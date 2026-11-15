@@ -381,7 +381,9 @@ pub fn run() {
             ring::TRAY_OPEN => {
                 quick::show_editor(app);
             }
-            ring::TRAY_QUIT => app.exit(0),
+            // The tray's Quit asks as the menu's does: it ended the app with
+            // unsaved changes and all.
+            ring::TRAY_QUIT => quit::quit_asking(app),
             menu::QUIT_ID => quit::quit_asking(app),
             id if presence::on_menu(app, id) => {}
             id => menu::forward(app, id),
@@ -532,6 +534,7 @@ pub fn run() {
             quit::open_report,
             quit::quit_ask_get,
             quit::quit_ask_set,
+            quit::close_words,
             updates::unsaved_total,
             quick::quick_job,
             quick::quick_close,
@@ -667,6 +670,11 @@ pub fn run() {
         .on_window_event(|window, event| {
             // The last window of a run that is not kept in the background
             // ends it: the ring's hidden window must not keep it alive.
+            // A window with unsaved changes asks before it closes (src/quit.rs).
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                quit::close_asking(window, api);
+                return;
+            }
             if let WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 if let Some(bridge) = app.try_state::<core_bridge::CoreBridge>() {

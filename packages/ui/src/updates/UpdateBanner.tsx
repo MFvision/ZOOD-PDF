@@ -7,7 +7,7 @@ import { useT } from '../i18n/useT';
 import { hasUnsavedEdits } from '../state/appReducer';
 import { useAppState, useServices } from '../state/AppContext';
 import { isTauriHost } from '../core/host-tauri';
-import { reportOpen, reportUnsaved, unsavedEverywhere, unsavedHere } from './unsaved';
+import { reportCloseWords, reportOpen, reportUnsaved, unsavedEverywhere, unsavedHere } from './unsaved';
 import {
   checkForUpdate,
   dismissUpdate,
@@ -48,6 +48,17 @@ function useReportUnsaved(): void {
   const { tabs, activeTab, liveEdited } = useServices();
   const count = unsavedHere(tabs, activeTab, state.document !== null && (hasUnsavedEdits(state) || liveEdited));
   useEffect(() => reportUnsaved(count), [count]);
+  // The host asks before a window with unsaved changes closes: in these words.
+  const t = useT();
+  useEffect(() => {
+    reportCloseWords({
+      title: t('native.closeUnsaved.title'),
+      one: t('native.closeUnsaved.one'),
+      many: t('native.closeUnsaved.many'),
+      close: t('native.closeUnsaved.close'),
+      cancel: t('native.quitUnsaved.cancel'),
+    });
+  }, [t]);
   // A browser tab closed or reloaded with unsaved work asks first, as the
   // desktop's window does (`updates.rs`): the browser shows its own question.
   useEffect(() => {
