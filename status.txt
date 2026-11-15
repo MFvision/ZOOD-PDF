@@ -1,0 +1,5 @@
+status: success
+version: 0.4.41
+commit: 0e1bf1b35a1059690be7fdfcc2d206776087d612
+run: https://github.com/MFvision/ZOOD-PDF/actions/runs/43742576212
+finished: 2026-11-15T17:49Z
