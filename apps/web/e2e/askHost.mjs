@@ -35,7 +35,8 @@ export async function serveDist() {
  * The desktop host, in the page. A call to the model waits until the test answers it (`__reply`),
  * and is ended by `ai_cancel` as the engine ends it, unless the scenario says the model is stuck.
  * `scenario.holds` names commands that wait for the test too (`__release`). `scenario.window` is the
- * window the person was in (its app, its title and the lines its picture shows), `scenario.files`
+ * window the person was in (its app, its title and the lines its picture shows, from the right when
+ * `rtl`; or `png`, a picture taken beforehand, in base64), `scenario.files`
  * the files selected, `scenario.words` what the ear hears, `scenario.storage` what Settings keeps,
  * `scenario.label` the window this page is (the island unless said), `scenario.notch` the screen's
  * notch, as on a MacBook that has one, `scenario.struck` the models this computer could not carry
@@ -91,14 +92,20 @@ export function host(scenario) {
   for (const [key, value] of Object.entries(scenario.storage ?? {})) localStorage.setItem(key, JSON.stringify(value));
   /** The window the person tapped in (`scenario.window`), drawn as a picture: what the host's capture would take. */
   async function windowPicture() {
+    // A picture taken beforehand, handed over as the host's capture would be.
+    if (scenario.window.png) return Uint8Array.from(atob(scenario.window.png), (c) => c.charCodeAt(0)).buffer;
     const canvas = new globalThis.OffscreenCanvas(1100, 420);
     const g = canvas.getContext('2d');
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, 1100, 420);
     g.fillStyle = '#111111';
-    g.font = '30px Arial, sans-serif';
-    g.direction = 'ltr';
-    scenario.window.lines.forEach((line, k) => g.fillText(line, 40, 70 + k * 56));
+    // In the faces the app ships (Inter, and Cairo for Arabic): the picture is the same on every machine, whatever fonts it has.
+    const words = scenario.window.lines.join(' ');
+    await Promise.all([globalThis.document.fonts.load('30px Inter', words), globalThis.document.fonts.load('30px Cairo', words)]).catch(() => []);
+    g.font = '30px Inter, Cairo, Arial, sans-serif';
+    g.direction = scenario.window.rtl ? 'rtl' : 'ltr';
+    g.textAlign = scenario.window.rtl ? 'right' : 'left';
+    scenario.window.lines.forEach((line, k) => g.fillText(line, scenario.window.rtl ? 1060 : 40, 70 + k * 56));
     const blob = await canvas.convertToBlob({ type: 'image/png' });
     return await blob.arrayBuffer();
   }

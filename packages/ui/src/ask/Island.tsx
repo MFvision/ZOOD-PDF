@@ -49,11 +49,14 @@ import { prefersReducedMotion } from '../components/useReducedMotion';
 import { useChosenLook } from '../settings/SettingsEffects';
 import { readJson, writeJson } from '../state/preferences';
 import {
+  anotherDraft,
   draftGrammar,
   draftSystemPrompt,
   draftUserMessage,
   lookupWords,
   readDraft,
+  speaksAsAssistant,
+  unprovenMoney,
   todayWords,
 } from './draft';
 import type { Draft, DocumentLine } from './draft';
@@ -426,8 +429,20 @@ type Phase =
   | { kind: 'pick'; words: string; offers: Picked[]; spoken: boolean }
   | { kind: 'tidy'; words: string; preview: TidyPreview; working: boolean }
   | { kind: 'tidied'; words: string; say: string; undo: boolean }
-  /** A draft pasted where the cursor was; `held`: not pasted yet, shown first (`heldWhy`: it quotes the Library, or the window is a terminal). */
-  | { kind: 'placed'; words: string; say: string; text: string; app: string; held?: 'library' | 'terminal' }
+  /**
+   * A draft pasted where the cursor was; `held`: not pasted yet, shown first (it quotes the Library, the
+   * window is a terminal, it names amounts, `unsure`, that nothing the model was given holds, or it
+   * speaks to the person as an assistant where their own message was wanted).
+   */
+  | {
+      kind: 'placed';
+      words: string;
+      say: string;
+      text: string;
+      app: string;
+      held?: 'library' | 'terminal' | 'figures' | 'assistant';
+      unsure?: string;
+    }
   | { kind: 'ideas'; draft: Draft }
   | {
       kind: 'guide';
@@ -590,6 +605,8 @@ function Island() {
   const [goneFile, setGoneFile] = useState<string | null>(null);
   /** The tapped window's words, read once per moment. */
   const windowText = useRef<Promise<string> | null>(null);
+  /** The draft before, when "Write it again" asked for another: the text written next is asked for in other words. */
+  const another = useRef('');
   /** The buttons of the window in front, as read for one request. */
   const controlsRead = useRef<{ asked: number; at: number; list: Control[] } | null>(null);
   /** Counts the guides begun: a guide whose turn has passed stops. */
@@ -984,17 +1001,38 @@ function Island() {
    * person's own documents is shown first and pasted only when they say so
    * (what the window said picked those lines, and the window may be someone
    * else's words); into a terminal, where a pasted line runs as a command,
-   * it is never pasted, only shown to copy.
+   * it is never pasted, only shown to copy. One that names an amount of
+   * money nothing the model was given holds (`unsure`) is shown first too:
+   * the amount is the model's own. So is a reply (`reply`) that speaks to
+   * the person as an assistant: it is not a message to send.
    */
-  const place = async (words: string, say: string, text: string, app: string, quotes = false) => {
+  const place = async (words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
     if (TERMINAL.test(app)) return setPhase({ kind: 'placed', words, say, text, app, held: 'terminal' });
     if (quotes) return setPhase({ kind: 'placed', words, say, text, app, held: 'library' });
+    if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: 'figures', unsure: unsure.join(' · ') });
+    if (reply && speaksAsAssistant(text)) return setPhase({ kind: 'placed', words, say, text, app, held: 'assistant' });
     await invokeHost('ask_paste', { text });
     setPhase({ kind: 'placed', words, say, text, app });
   };
 
-  /** Double tap: read the window, then draft the reply or suggest. */
-  const draft = async () => {
+  /**
+   * The amounts of money a written reply names that are in nothing the model
+   * was given (`draft.ts`, `unprovenMoney`): `given` is the window's words when
+   * they were read, the person's notes and documents, and what they asked for.
+   * A model that was shown the window as a picture never had its words, so
+   * they are read now, and only when the reply names an amount at all.
+   */
+  const unsureAmounts = async (reply: string, given: readonly string[], moment: HostMoment, sawPicture: boolean): Promise<string[]> => {
+    const style = readStyle();
+    const known = [...given, style.about, style.examples].join('\n');
+    if (unprovenMoney(reply, known).length === 0) return [];
+    if (!sawPicture || !moment.readable) return unprovenMoney(reply, known);
+    windowText.current ??= readWindow().catch(() => '');
+    return unprovenMoney(reply, `${known}\n${await windowText.current}`);
+  };
+
+  /** Double tap: read the window, then draft the reply or suggest. `previous`: the draft before, when another is asked for. */
+  const draft = async (previous = '') => {
     const prefs = readAskPreferences();
     // A reply is read by someone: written by the best model there is.
     const brain = await writerFor(chosenBrain(prefs, await machineMemoryGiB()), await machineMemoryGiB());
@@ -1017,6 +1055,7 @@ function Island() {
         style: readStyle(),
         documents,
         today: todayWords(),
+        language: uiLang === 'ar' ? ('ar' as const) : ('en' as const),
       };
       request.current = `${id}-draft`;
       const done = (await invokeHost('ask_think', {
@@ -1025,7 +1064,7 @@ function Island() {
           model: brain.id,
           messages: [
             { role: 'system', content: draftSystemPrompt(context) },
-            { role: 'user', content: draftUserMessage(context) },
+            { role: 'user', content: draftUserMessage(context, previous) },
           ],
           grammar: draftGrammar(),
           maxTokens: 700,
@@ -1035,11 +1074,12 @@ function Island() {
         },
       })) as { text: string };
       request.current = null;
-      const result = readDraft(done.text);
+      const result = readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
-        return await place('', result.say, result.text, moment.app, documents.length > 0);
+        const unsure = await unsureAmounts(result.text, [text, ...documents.map((line) => line.text)], moment, sees);
+        return await place('', result.say, result.text, moment.app, documents.length > 0, unsure, true);
       }
       // The ideas are said with the question, so someone listening can answer one.
       if (shouldTalk(prefs.talkBack, false)) {
@@ -1820,6 +1860,9 @@ function Island() {
 
   /** A request, spoken or typed: decide, then do or show. */
   const respond = async (said: string, spoken: boolean, chosen?: QuickKey, past = false, part = false): Promise<void> => {
+    // Taken once: whatever this request turns out to be, the next one is not "another one" by itself.
+    const before = another.current;
+    another.current = '';
     // The ideas a double tap offered were read out: "the second", «الأول» or an idea's own words is that
     // idea, asked as it is written. (Until 0.4.38 an idea asked itself again without end here, so
     // pressing one did nothing.)
@@ -1993,7 +2036,7 @@ function Island() {
             { role: 'system', content: withMemory(systemPrompt(context), words, context.language ?? 'en') },
             // A reply or another general question sees the answer before it.
             ...(replying || general ? historyMessages(fresh ? last : null, Date.now()) : []),
-            { role: 'user', content: words },
+            { role: 'user', content: before ? `${words}\n\n${anotherDraft(before)}` : words },
           ],
           grammar: decisionGrammar(context),
           maxTokens: 700,
@@ -2012,8 +2055,11 @@ function Island() {
       const whole = decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say;
       if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
       else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
-      if (decision.act === 'write')
-        return await place(words, decision.say, decision.text, moment.app, documents.length > 0);
+      if (decision.act === 'write') {
+        const unsure = await unsureAmounts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen);
+        if (era.current !== mine) return;
+        return await place(words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true);
+      }
       if (decision.act === 'tool')
         return setPhase({
           kind: 'confirm',
@@ -3441,18 +3487,22 @@ function Island() {
               <p className="ask-say ask-held" dir="auto">
                 {phase.text}
               </p>
-              <p className="ask-detail">{t(phase.held === 'terminal' ? 'ask.heldTerminal' : 'ask.heldLibrary')}</p>
+              <p className="ask-detail">
+                {phase.held === 'figures'
+                  ? t('ask.heldFigures', { figures: phase.unsure ?? '' })
+                  : t(phase.held === 'terminal' ? 'ask.heldTerminal' : phase.held === 'assistant' ? 'ask.heldAssistant' : 'ask.heldLibrary')}
+              </p>
             </>
           ) : (
             <p className="ask-detail">{t(mac ? 'ask.placedHintMac' : 'ask.placedHint')}</p>
           )}
           <div className="ask-actions">
-            {phase.held === 'library' && (
+            {phase.held && phase.held !== 'terminal' && (
               <button
                 type="button"
                 className="ask-do"
                 onClick={() => {
-                  const { held: _held, ...shown } = phase;
+                  const { held: _held, unsure: _unsure, ...shown } = phase;
                   void invokeHost('ask_paste', { text: phase.text }).then(() => setPhase(shown), fail);
                 }}
               >
@@ -3464,10 +3514,12 @@ function Island() {
               className="ask-cancel"
               onClick={() => {
                 // The draft just pasted is undone first, in the app it went to.
-                void (phase.held ? Promise.resolve() : invokeHost('ask_undo')).then(
-                  () => (phase.words ? respond(phase.words, false) : draft()),
-                  fail,
-                );
+                // Another one: asked for the same way, the model writes the same draft word for word.
+                void (phase.held ? Promise.resolve() : invokeHost('ask_undo')).then(() => {
+                  if (!phase.words) return draft(phase.text);
+                  another.current = phase.text;
+                  return respond(phase.words, false);
+                }, fail);
               }}
             >
               <RotateCcw /> {t('ask.again')}

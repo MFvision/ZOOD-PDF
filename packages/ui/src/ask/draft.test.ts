@@ -5,8 +5,13 @@ import {
   draftSystemPrompt,
   draftUserMessage,
   fitWindowText,
+  holdsNoConversation,
   lookupWords,
+  plainLanguage,
   readDraft,
+  speaksAsAssistant,
+  unprovenMoney,
+  withoutBorrowedName,
 } from './draft';
 import type { DraftContext } from './draft';
 import { bestLines } from './memory';
@@ -23,6 +28,7 @@ const context: DraftContext = {
   },
   documents: [{ name: 'INV-20431.pdf', page: 0, text: 'Due date: 30/10/2026 · Total 12,500 SAR' }],
   today: 'Wednesday 21 October 2026',
+  language: 'en',
 };
 
 describe('drafting a reply', () => {
@@ -35,6 +41,32 @@ describe('drafting a reply', () => {
     expect(prompt).toContain('Wednesday 21 October 2026');
     expect(prompt).toContain('never invent facts');
     expect(draftUserMessage(context)).toContain('could you confirm when invoice');
+  });
+
+  it('asks for what it suggests in the person’s own language, whatever the window is in', () => {
+    expect(draftSystemPrompt(context)).toContain('Write "say" and "ideas" in English');
+    expect(draftSystemPrompt(context)).toContain('"Summarise this page"');
+    const arabic = draftSystemPrompt({ ...context, language: 'ar' });
+    expect(arabic).toContain('Write "say" and "ideas" in Arabic');
+    expect(arabic).toContain('«لخّص هذه الصفحة»');
+    // The reply itself stays in the conversation's language.
+    expect(arabic).toContain('in the language the conversation is in');
+  });
+
+  it('tells the model what the code can tell: the language of the words, and an app with nothing to answer', () => {
+    expect(plainLanguage('Hi Mohammed, could you confirm when the invoice will be paid?')).toBe('en');
+    expect(plainLanguage('السلام عليكم، نرجو إرسال الفاتورة رقم 452 اليوم.')).toBe('ar');
+    // Mixed, or too few letters to tell: left to the model.
+    expect(plainLanguage('Inbox  الوارد  Reply  رد  Forward  تحويل  Sara  سارة')).toBeNull();
+    expect(plainLanguage('452')).toBeNull();
+    expect(draftUserMessage(context)).toContain('The words in the window are in English: a reply to them is written in English.');
+    expect(draftUserMessage({ ...context, text: 'من: سارة الحربي\nالسلام عليكم، نرجو إرسال الفاتورة رقم 452 اليوم.' })).toContain('a reply to them is written in Arabic.');
+    expect(draftUserMessage({ ...context, sees: true })).not.toContain('The words in the window');
+    for (const app of ['Microsoft Word', 'WINWORD.EXE', 'Excel', 'Adobe Acrobat', 'Preview', 'ZOOD PDF', 'File Explorer']) expect(holdsNoConversation(app), app).toBe(true);
+    for (const app of ['Outlook', 'WhatsApp', 'Microsoft Teams', 'Google Chrome', 'Safari', 'Mail']) expect(holdsNoConversation(app), app).toBe(false);
+    expect(draftSystemPrompt({ ...context, app: 'Excel' })).toContain('Excel shows a document, a sheet or files, not a conversation');
+    expect(draftSystemPrompt(context)).not.toContain('not a conversation: choose');
+    expect(draftSystemPrompt(context)).toContain('never sign as ZOOD');
   });
 
   it('shows a model that sees the window, not its words', () => {
@@ -83,6 +115,96 @@ describe('drafting a reply', () => {
     ).toMatchObject({ kind: 'suggest' });
     expect(readDraft('{"kind":"reply","say":"","text":"","ideas":[]}')).toBeNull();
     expect(readDraft('not json')).toBeNull();
+  });
+
+  it('makes a button of each idea written in quotation marks in one line', () => {
+    // What the lighter model wrote for an Arabic sheet in the work exam: the three ideas in a row, as the example is.
+    const row = '«اكتب بريدًا عنها»، «ترجمها إلى الإنجليزية»، «اشرح هذه المصروفات بشكل مبسط»';
+    expect(readDraft(JSON.stringify({ kind: 'suggest', say: 'مصروفات نوفمبر.', text: '', ideas: [row] }))?.ideas).toEqual([
+      'اكتب بريدًا عنها',
+      'ترجمها إلى الإنجليزية',
+      'اشرح هذه المصروفات بشكل مبسط',
+    ]);
+    expect(readDraft(JSON.stringify({ kind: 'suggest', say: 'A page.', text: '', ideas: ['"Summarise this page", "Translate it"', 'Write an email'] }))?.ideas).toEqual([
+      'Summarise this page',
+      'Translate it',
+      'Write an email',
+    ]);
+    // One idea in quotation marks loses them; a quoted word inside an idea stays.
+    expect(readDraft(JSON.stringify({ kind: 'suggest', say: 'A page.', text: '', ideas: ['“Summarise this page”', 'Explain "net 30" in it'] }))?.ideas).toEqual([
+      'Summarise this page',
+      'Explain "net 30" in it',
+    ]);
+  });
+
+  it("takes the assistant's own name off the end of a reply", () => {
+    const reply = (text: string, notes = '') => readDraft(JSON.stringify({ kind: 'reply', say: 'A reply.', text, ideas: [] }), notes)?.text;
+    // What the lighter model wrote in the work exam, whatever its instructions say.
+    expect(reply('Hi Sara,\n\nThursday at 3 pm works for me.\n\nBest,\nZood')).toBe('Hi Sara,\n\nThursday at 3 pm works for me.\n\nBest,');
+    expect(reply('Dear Omar,\nThank you.\n\nBest regards,\nZOOD')).toBe('Dear Omar,\nThank you.\n\nBest regards,');
+    expect(reply('وعليكم السلام،\nتم الإرسال.\n\nتحياتي،\nزود')).toBe('وعليكم السلام،\nتم الإرسال.\n\nتحياتي،');
+    // The person's own name stays (their notes give it), and so does the company's name inside the message.
+    expect(reply('Thanks,\nMohammed', 'I am Mohammed.')).toBe('Thanks,\nMohammed');
+    expect(reply('We at ZOOD will send it today.\nMohammed')).toBe('We at ZOOD will send it today.\nMohammed');
+    expect(reply('ZOOD')).toBe('ZOOD');
+  });
+
+  it('finds the amounts a reply names that nothing it was given holds', () => {
+    const mail = 'We would like to buy 20 licences of your software. What is the price per licence, and when could you deliver?';
+    // What the lighter model wrote in the work exam.
+    expect(unprovenMoney('Our standard price is $50 per licence, and we can deliver within 14 days.', mail)).toEqual(['$50']);
+    expect(unprovenMoney('السعر ٥٠٠ ريالًا للرخصة مع خصم 10%.', mail)).toEqual(['٥٠٠ ريالا', '10%']);
+    expect(unprovenMoney('It costs 1,200 SAR, or USD 320.', mail)).toEqual(['1,200 SAR', 'USD 320']);
+    // An amount the window, the notes or the request holds is not the model's own, however it is written.
+    expect(unprovenMoney('I confirm the total of SAR 4,750.00.', 'Total due 4,750.00 SAR')).toEqual([]);
+    expect(unprovenMoney('نؤكد المبلغ ٤٬٧٥٠ ريال.', 'Total due 4,750.00 SAR')).toEqual([]);
+    expect(unprovenMoney('The price is 50 dollars per licence.', 'My price list: a licence is $50.')).toEqual([]);
+    // Times, dates, counts and a detail left open are not amounts.
+    expect(unprovenMoney('Thursday at 3 pm works. I will bring 20 copies on 14 December. The price is [price].', mail)).toEqual([]);
+    expect(unprovenMoney('Our users and dollars matter.', mail)).toEqual([]);
+  });
+
+  it('asks for another draft in other words when the person asks again', () => {
+    const base = { app: 'WhatsApp', title: 'خالد', sees: false, style: { about: '', examples: '' }, documents: [], today: 'Sunday 15 November 2026', language: 'ar' as const };
+    // "Write it again": the draft before goes with the request, so the same words do not come back.
+    const again = draftUserMessage({ ...base, text: 'خالد\nمتى توصل؟' }, 'في الطريق.');
+    expect(again).toContain('asked for another one');
+    expect(again).toContain('<draft>\nفي الطريق.\n</draft>');
+    expect(draftUserMessage({ ...base, sees: true, text: '' }, 'On my way.')).toContain('<draft>\nOn my way.\n</draft>');
+    // The first request is as it always was.
+    expect(draftUserMessage({ ...base, sees: true, text: '' })).toBe('Draft the reply, or suggest what to do.');
+    expect(draftUserMessage({ ...base, text: 'خالد\nمتى توصل؟' })).not.toContain('<draft>');
+  });
+
+  it('tells a note to the person from a message of theirs', () => {
+    // What the two models wrote in the work exam where the person's own reply was wanted.
+    expect(speaksAsAssistant('أهلاً وسهلاً بك يا محمد، كيف يمكنني مساعدتك؟')).toBe(true);
+    expect(speaksAsAssistant('وعليكم السلام، نعم، العميل ينتظر. هل تريدني أن أكتب لك رسالة تذكير له الآن؟')).toBe(true);
+    expect(speaksAsAssistant('نعم، العميل ينتظر بالفعل. سأقوم بكتابة رسالة توضح أنني أتحقق من الموعد الآن.')).toBe(true);
+    expect(speaksAsAssistant('Morning Ahmed, I can draft a quick reply for you to send. Would you like me to include the deadline?')).toBe(true);
+    // The person's own words to the other side.
+    expect(speaksAsAssistant('Morning Ahmed, yes I am on it and will have the draft ready for you by 5.')).toBe(false);
+    expect(speaksAsAssistant('Hi Sara, Thursday works. Would you like me to bring the contract?')).toBe(false);
+    expect(speaksAsAssistant('وعليكم السلام، أنا في الطريق وأصل خلال [عدد] دقائق.')).toBe(false);
+  });
+
+  it('takes off a signature that is not in what the person wrote about themselves', () => {
+    // A chat signed as the one who had written to the person, a mail as its sender.
+    expect(withoutBorrowedName("Hi Omar,\n\nI'll send the numbers before 2 pm.\n\nBest,\nSara", '')).toBe("Hi Omar,\n\nI'll send the numbers before 2 pm.\n\nBest,");
+    expect(withoutBorrowedName('السلام عليكم،\n\nأؤكد حضوري ورشة العمل.\n\nمع الشكر،\nنورة', '')).toBe('السلام عليكم،\n\nأؤكد حضوري ورشة العمل.\n\nمع الشكر،');
+    expect(withoutBorrowedName('Noted, will do.\n\nKind regards,\nSara Al-Harbi', 'I am Mohammed.')).toBe('Noted, will do.\n\nKind regards,');
+    // The person's own name, as their notes give it, stays; so does a name left open.
+    const mine = 'I am Mohammed, IT Director. I sign emails "Best regards, Mohammed".';
+    expect(withoutBorrowedName('Yes, I can join.\n\nBest regards,\nMohammed', mine)).toBe('Yes, I can join.\n\nBest regards,\nMohammed');
+    expect(withoutBorrowedName('نعم، يناسبني.\n\nتحياتي،\nمحمد', 'اسمي محمد الغماس')).toBe('نعم، يناسبني.\n\nتحياتي،\nمحمد');
+    expect(withoutBorrowedName('Yes, I can join.\n\nBest regards,\n[Your Name]', '')).toBe('Yes, I can join.\n\nBest regards,\n[Your Name]');
+    // A last line that is not a name after a closing is the message itself.
+    expect(withoutBorrowedName('Hi Sara,\nThursday works', '')).toBe('Hi Sara,\nThursday works');
+    expect(withoutBorrowedName('See you there.\nThanks Omar', '')).toBe('See you there.\nThanks Omar');
+    expect(withoutBorrowedName('Sara', '')).toBe('Sara');
+    // The island's reading of a draft takes it off with the notes it is given.
+    expect(readDraft(JSON.stringify({ kind: 'reply', say: 'ok', text: 'On it.\n\nBest,\nSara', ideas: [] }))?.text).toBe('On it.\n\nBest,');
+    expect(readDraft(JSON.stringify({ kind: 'reply', say: 'ok', text: 'On it.\n\nBest,\nSara', ideas: [] }), 'My name is Sara.')?.text).toBe('On it.\n\nBest,\nSara');
   });
 
   it('keeps the start and the newest end of a long window', () => {

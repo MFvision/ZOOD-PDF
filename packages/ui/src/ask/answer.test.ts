@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine } from './answer';
+import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine } from './answer';
 
 const now = new Date(2026, 10, 15, 9, 30);
 
@@ -20,7 +20,7 @@ describe('an answer in plain words', () => {
       files: ['Lease.pdf'],
       window: { app: 'Outlook', title: 'Lease renewal', text: 'Please confirm by Thursday.' },
     });
-    expect(turn).toContain('Today is Sunday, 15 November 2026, 09:30.');
+    expect(turn).toContain("Today's date, only for working out dates and times: Sunday, 15 November 2026, 09:30.");
     expect(turn).toContain('I am the IT director.');
     expect(turn).toContain('- My manager is Khalid');
     expect(turn).toContain('- Lease.pdf');
@@ -47,6 +47,24 @@ describe('an answer in plain words', () => {
     expect(cleanAnswer('عاصمة اليابان هي 东京 طوكيو.')).toBe('عاصمة اليابان هي  طوكيو.');
     // A table keeps its lines.
     expect(cleanAnswer('| A | B |\n| --- | --- |\n| 1 | 2 |')).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+    // A formula written as LaTeX is shown in plain signs (what the lighter model wrote in the work exam).
+    expect(cleanAnswer('Each hour has 60 minutes, so there are $24 \\times 60 = 1440$ minutes in a day.')).toBe('Each hour has 60 minutes, so there are 24 × 60 = 1440 minutes in a day.');
+    expect(cleanAnswer('The area is \\(\\frac{1}{2} \\cdot 6 \\cdot 4 = 12\\) and $x^2 \\geq 0$.')).toBe('The area is 1/2 · 6 · 4 = 12 and x² ≥ 0.');
+    expect(cleanAnswer('The tax is $15\\%$ of \\[3000\\]')).toBe('The tax is 15% of 3000');
+    // Prices are not formulas, a Windows path is not one, and a formula with no plain sign stays as written.
+    expect(cleanAnswer('It costs $5 in one shop and $10 in another.')).toBe('It costs $5 in one shop and $10 in another.');
+    expect(cleanAnswer('Open C:\\temp\\times.txt')).toBe('Open C:\\temp\\times.txt');
+    expect(cleanAnswer('$\\sum_{i=1}^{n} i$')).toBe('$\\sum_{i=1}^{n} i$');
+  });
+
+  it('shows one line that begins as a list item as a sentence, once it is finished', () => {
+    expect(finishedAnswer('- 15% of 2400 is 360.')).toBe('15% of 2400 is 360.');
+    expect(finishedAnswer('• مديرك هو خالد.')).toBe('مديرك هو خالد.');
+    expect(finishedAnswer('- Riyadh\n- Cairo')).toBe('- Riyadh\n- Cairo');
+    expect(finishedAnswer('-5 degrees')).toBe('-5 degrees');
+    // While it is written it stays as written: the next line may make it a list.
+    expect(cleanAnswer('- 15% of 2400 is 360.')).toBe('- 15% of 2400 is 360.');
+    expect(answerDecision('- 15% of 2400 is 360.').say).toBe('15% of 2400 is 360.');
   });
 
   it('says a short answer whole, and the first line of a longer one', () => {

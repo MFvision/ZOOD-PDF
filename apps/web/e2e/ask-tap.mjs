@@ -38,26 +38,88 @@ const windowOf = (content) => content.split('<window>')[1]?.split('</window>')[0
   const think = await asked(page, '-draft');
   const [system, user] = think.messages;
   const read = windowOf(user.content);
-  check(/20431/.test(read) && /Mohammed/.test(read), `the window was not read: ${user.content}`);
-  // Known since the reader began with Arabic on every line (Scan & OCR): an English sentence comes
-  // out in pieces. The models that plan look at the screen itself, so this reading is their fallback.
-  if (!/confirm when invoice 20431/i.test(read)) console.log(`note: the English window was misread: ${JSON.stringify(read)}`);
+  // An English window is read in English: Arabic with English alone took «Hi Mohammed,» for «1008106٠ Hi»
+  // on GitHub's machine and for «Mohammed, أ» on another (`ask/read.ts`).
+  // Its sentences in English and in order are the proof; a mark or two taken for an Arabic letter on another machine is not a failure.
+  const stray = (read.match(/[ء-ي٠-٩]/g) ?? []).length;
+  check(/Hi Mohammed/.test(read) && /confirm when invoice 20431/i.test(read) && stray <= 2, `the window was not read: ${user.content}`);
+  if (read !== 'From: Sara Ahmed\nHi Mohammed,\nCould you confirm when invoice 20431 will be paid?\nThanks, Sara') console.log(`note: the English window was not read word for word: ${JSON.stringify(read)}`);
   check(system.content.includes('Operations Manager at ZOOD') && system.content.includes('Best regards'), 'the writing style was not given');
   check(think.screen === false && think.grammar.includes('suggest'), 'not asked as a draft');
+  check(system.content.includes('Write "say" and "ideas" in English'), 'the model was not told the person’s language');
   check(think.maxMs > 0, 'the draft has no time limit');
   await reply(page, '-draft', answer);
   await expect(page.locator('.ask-title')).toHaveText(/Your draft is in Outlook/);
   await shoot(page, '2-placed');
   const [pasted] = await called(page, 'ask_paste');
   check(pasted?.text === draft, `pasted ${JSON.stringify(pasted)}`);
-  // Write it again: the first draft is undone, then a new one is pasted.
+  // Write it again: the first draft is undone, then a new one is pasted. The first goes with the request,
+  // to be written in other words: asked the same way, the model writes the same draft word for word.
   await page.locator('.ask-cancel', { hasText: 'Write it again' }).click();
+  await thinks(page, '-draft');
+  const another = (await asked(page, '-draft')).messages[1].content;
+  check(another.includes('asked for another one') && another.includes('The invoice will be paid on [date]'), `"Write it again" did not carry the draft before: ${another}`);
   await reply(page, '-draft', answer);
   await page.waitForFunction(() => globalThis.__calls.filter((c) => c.cmd === 'ask_paste').length === 2);
   const order = await page.evaluate(() => globalThis.__calls.map((c) => c.cmd).filter((cmd) => cmd === 'ask_undo' || cmd === 'ask_paste'));
   check(JSON.stringify(order) === JSON.stringify(['ask_paste', 'ask_undo', 'ask_paste']), `order ${order}`);
-  console.log('ok: double tap read the window, drafted in the person’s way, pasted, and wrote it again');
+  console.log('ok: double tap read the English window in English, drafted in the person’s way, pasted, and wrote it again');
   await page.close();
+}
+
+// 1b. Double tap in an Arabic email with an English line in it: the Arabic lines are read as Arabic, the English one in English.
+{
+  const page = await island({
+    window: { app: 'Outlook', title: 'رد: الفاتورة 20431', rtl: true, lines: ['من: سارة أحمد', 'مرحبًا محمد،', 'متى سيتم دفع الفاتورة 20431؟', 'Sent from Outlook for Windows'] },
+  });
+  await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: true, app: 'Outlook', title: 'رد: الفاتورة 20431' }));
+  await page.waitForFunction(() => globalThis.__pending().some((id) => id.endsWith('-draft')), null, { timeout: 60_000 });
+  const think = await asked(page, '-draft');
+  const read = windowOf(think.messages[1].content);
+  check(/الفاتورة/.test(read) && /20431/.test(read) && /Sent from Outlook/.test(read), `the Arabic window was not read: ${think.messages[1].content}`);
+  if (!/متى سيتم دفع الفاتورة 20431/.test(read)) console.log(`note: the Arabic window was not read word for word: ${JSON.stringify(read)}`);
+  console.log('ok: an Arabic window is read as Arabic, and its English line in English');
+  await page.close();
+}
+
+// 1c. A reply that names an amount the window does not hold, or that speaks to the person as an assistant, is
+// shown first and pasted only when the person says so.
+{
+  const waits = (page) => page.waitForFunction(() => globalThis.__pending().some((id) => id.endsWith('-draft')), null, { timeout: 60_000 });
+  const quote = { app: 'Outlook', title: 'Quote request', lines: ['From: Omar Al-Zahrani', 'We would like to buy 20 licences.', 'What is the price per licence?'] };
+  const page = await island({ window: quote });
+  await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: true, app: 'Outlook', title: 'Quote request' }));
+  await waits(page);
+  const priced = 'Dear Omar,\nOur price is $50 per licence for the 20 licences.\nBest regards,\nMohammed';
+  await reply(page, '-draft', JSON.stringify({ kind: 'reply', say: 'Replied with the price.', text: priced, ideas: [] }));
+  await expect(page.locator('.ask-title')).toHaveText(/Check it first/);
+  await expect(page.locator('.ask-detail')).toContainText('$50');
+  await expect(page.locator('.ask-held')).toHaveText(priced);
+  await shoot(page, '2c-held-amount');
+  check((await called(page, 'ask_paste')).length === 0, 'a reply with a made-up price was pasted');
+  // Written again, as a note to the person this time: it waits too.
+  await page.locator('.ask-cancel', { hasText: 'Write it again' }).click();
+  await thinks(page, '-draft');
+  check((await asked(page, '-draft')).messages[1].content.includes('$50 per licence'), 'the held draft did not go with "Write it again"');
+  await reply(page, '-draft', JSON.stringify({ kind: 'reply', say: 'Ready.', text: 'I can draft a reply to Omar for you. Would you like me to include a price?', ideas: [] }));
+  await expect(page.locator('.ask-detail')).toContainText('note to you');
+  await shoot(page, '2c-held-note');
+  check((await called(page, 'ask_paste')).length === 0, 'a note to the person was pasted');
+  check((await called(page, 'ask_undo')).length === 0, 'a draft that was never pasted was undone');
+  // The person may still paste it.
+  await page.locator('.ask-do', { hasText: 'Paste it' }).click();
+  await calls(page, 'ask_paste');
+  await expect(page.locator('.ask-title')).toHaveText(/Your draft is in Outlook/);
+  await page.close();
+  // An amount the window itself holds is the sender's, not the model's: pasted straight away.
+  const total = await island({ window: { app: 'Outlook', title: 'Invoice', lines: ['From: Omar Al-Zahrani', 'Please confirm the total of SAR 4,750 for invoice 20431.'] } });
+  await total.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: true, app: 'Outlook', title: 'Invoice' }));
+  await waits(total);
+  await reply(total, '-draft', JSON.stringify({ kind: 'reply', say: 'Confirmed the total.', text: 'Hi Omar,\nI confirm the total of 4,750 SAR for invoice 20431.', ideas: [] }));
+  await expect(total.locator('.ask-title')).toHaveText(/Your draft is in Outlook/);
+  check((await called(total, 'ask_paste')).length === 1, 'a reply with the window’s own amount was not pasted');
+  console.log('ok: a reply with a made-up amount, or one that speaks to the person, waits to be checked');
+  await total.close();
 }
 
 // 2. Double tap on a document, in Arabic: ideas, and one asked with a press.
@@ -68,7 +130,10 @@ const windowOf = (content) => content.split('<window>')[1]?.split('</window>')[0
   );
   await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: true, app: 'Chrome', title: 'Lease agreement' }));
   await page.waitForFunction(() => globalThis.__pending().some((id) => id.endsWith('-draft')), null, { timeout: 60_000 });
-  const first = windowOf((await asked(page, '-draft')).messages[1].content);
+  const drafted = await asked(page, '-draft');
+  const first = windowOf(drafted.messages[1].content);
+  // The app is in Arabic and the window in English: the ideas the island shows are asked for in Arabic.
+  check(drafted.messages[0].content.includes('Write "say" and "ideas" in Arabic'), 'an Arabic app did not ask for Arabic ideas');
   await reply(page, '-draft', JSON.stringify({ kind: 'suggest', say: 'هذه صفحة عقد إيجار. يمكنني مساعدتك فيها.', text: '', ideas: ['لخّص هذه الصفحة', 'ترجمها إلى العربية'] }));
   await expect(page.locator('.ask-idea-list button')).toHaveCount(2);
   await shoot(page, '3-ideas-ar');
