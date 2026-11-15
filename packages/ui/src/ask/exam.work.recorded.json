@@ -1,0 +1,622 @@
+{
+ "qwen3.5-4b": {
+  "replies": {
+   "a-en-capital": {
+    "text": "The capital of Japan is Tokyo.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 16229
+   },
+   "a-en-percent": {
+    "text": "15% of 2400 is 360.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5183
+   },
+   "a-en-vat": {
+    "text": "The laptop costs 3,450 riyals with VAT.\nCalculation: 3,000 + (15% of 3,000) = 3,000 + 450 = 3,450.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 12530
+   },
+   "a-en-leap": {
+    "text": "A leap year has 366 days.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 3956
+   },
+   "a-en-two-capitals": {
+    "text": "The capital of Saudi Arabia is Riyadh.\nThe capital of Egypt is Cairo.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5129
+   },
+   "a-en-email": {
+    "text": "Subject: Request for Time Off – Sunday, November 15\n\nHi [Manager's Name],\n\nI hope you're having a good week. I am writing to request time off this coming Sunday, November 15th. I will ensure all my tasks are up to date before the weekend so there is no disruption to our work.\n\nPlease let me know if this works for you or if we need to discuss anything further.\n\nBest regards,\n[Your Name]",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 19011
+   },
+   "a-en-weather": {
+    "text": "I do not have access to live weather data. I can only help with information available in my notes or general knowledge. If you need current conditions, please check a local weather website like weather.com or try \"yes\" to open one for you.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 10721
+   },
+   "a-en-translate": {
+    "text": "The Arabic translation for \"thank you very much\" is \"شكراً جزيلاً\".",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5212
+   },
+   "a-en-remembered": {
+    "text": "Your manager is Khalid.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4529
+   },
+   "a-en-today": {
+    "text": "Today is Sunday, November 15, 2026.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4465
+   },
+   "a-en-interview": {
+    "text": "- Dress professionally and arrive at least 15 minutes early.\n- Research the company thoroughly so you can speak to their goals and culture.\n- Prepare specific examples of your past achievements using the STAR method (Situation, Task, Action, Result).",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 10524
+   },
+   "a-en-pdf-word": {
+    "text": "A PDF preserves the exact layout and formatting of a document, making it ideal for sharing and printing without changes.\nA Word file is an editable text format that allows you to change content, add images, or reorganize pages easily.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 10172
+   },
+   "a-en-unclear": {
+    "text": "I do not know which \"thing\" or who the \"other one\" refers to. Please specify what action you want me to take and provide any necessary details so I can help.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 8232
+   },
+   "a-en-two-questions": {
+    "text": "There are 1440 minutes in a day. The square root of 144 is 12.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 6566
+   },
+   "a-ar-capital": {
+    "text": "عاصمة اليابان هي طوكيو.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 3425
+   },
+   "a-ar-percent": {
+    "text": "15% من 2400 هو 360.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4661
+   },
+   "a-ar-vat": {
+    "text": "سعر اللابتوب مع الضريبة هو 3450 ريال.\nالضريبة المضافة هي 450 ريال (15% من 3000).",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 9087
+   },
+   "a-ar-leap": {
+    "text": "السنة الكبيسة تحدث كل 4 سنوات.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4129
+   },
+   "a-ar-two-capitals": {
+    "text": "عاصمة السعودية هي الرياض، وعاصمة مصر هي القاهرة.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4226
+   },
+   "a-ar-email": {
+    "text": "إليك مسودة إيميل يمكنك إرسالها:\n\nالموضوع: طلب إجازة يوم الأحد\n\nالسيد/السيدة [اسم المدير]،\n\nأود أن أطلب منكم الإذن بإجازاتي عن يوم الأحد القادم (15 نوفمبر 2026) لأسباب شخصية.\nسأقوم بجدولة المهام المطلوبة خلال هذا اليوم لضمان عدم التأثر على العمل.\n\nشكراً لكم،\n\n[اسمك]",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 19027
+   },
+   "a-ar-weather": {
+    "text": "لا أملك معلومات عن الطقس في الرياض اليوم. يمكنك زيارة موقع مثل weather.com.sa لمعرفة التفاصيل.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5586
+   },
+   "a-ar-translate": {
+    "text": "ترجمة \"شكراً جزيلاً\" إلى الإنجليزية هي: \"Thank you very much\".",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5392
+   },
+   "a-ar-remembered": {
+    "text": "مديرك هو خالد.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4379
+   },
+   "a-ar-today": {
+    "text": "اليوم الأحد، 15 نوفمبر 2026.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4449
+   },
+   "a-ar-interview": {
+    "text": "1. جهّز سيرة ذاتية محدثة وواضحًا، وتأكد من تطابقها تمامًا مع الوظيفة التي تطلبها.\n2. تدرب على الإجابة عن الأسئلة الشائعة في المقابلة بصوت واضح وثقة، مع التركيز على نقاط قوتك وخبراتك العملية.\n3. احصل على معلومات دقيقة عن الشركة قبل المقابلة، واسأل أسئلة ذكية حول ثقافة العمل والتوقعات أثناء المقابلة لإظهار اهتمامك الحقيقي.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 18852
+   },
+   "a-ar-pdf-word": {
+    "text": "الفرق الرئيسي بين ملف PDF وملف Word هو في الغرض من الاستخدام وطريقة العرض:\n\n- **ملف Word (.docx)**: هو برنامج للكتابة والتعديل. يمكنك فتحه وتغيير النصوص، الصور، التنسيق، والإضافة بسهولة. مثلاً إذا فتحت ملفاً بـ Word، يمكنك كتابة كلمة جديدة أو تغيير لون النص.\n- **ملف PDF (.pdf)**: هو ملف ثابت للتوزيع والقراءة. شكله لا يتغير عند الفتح على جهاز آخر؛ النصوص والصور ثابتة كما ظهرت عند إنشائه. لا يمكن تعديل محتواه مباشرة إلا باستخدام أدوات خاصة.\n\nباختصار: Word للملفات القابلة للتعديل (مثل المستندات المرسلة)، وPDF للملفات الثابتة التي تريد إرسالها دون خوف من أن تتغير صيغتها.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 30972
+   },
+   "a-ar-multiply": {
+    "text": "ناتج ضرب 125 في 8 هو 1000.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5185
+   },
+   "a-ar-whatsapp": {
+    "text": "إليك نص الرسالة:\n\n\"أهلاً، أعتذر عن تأخري في الاجتماع. سأحاول الوصول فوراً. جزاكم الله خيراً.\"",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 8118
+   },
+   "a-ar-two-questions": {
+    "text": "في اليوم 24 دقيقة. الجذر التربيعي لـ 144 هو 12.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 6935
+   },
+   "a-ar-unclear": {
+    "text": "لا يمكنني الإجابة على سؤالك لأنك لم تذكر أي شيء مسبقًا أو سياقًا للسؤال الأول. هل يمكنك توضيح ما تقصده؟",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 8065
+   },
+   "d-en-mail-meeting": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Sure, Thursday at 3 pm works for me.\", \"text\": \"Sure, Thursday at 3 pm works for me.\" , \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 24845
+   },
+   "d-en-teams-report": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Drafting a reply confirming the report is ready and will be sent by 5 PM.\", \"text\": \"Morning! Yes, I've finished the monthly report. I'll send it to you by 5 PM today for the board pack.\" , \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 31396
+   },
+   "d-en-mail-price": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Drafting a reply to Omar confirming the quote request and asking for the delivery timeline.\", \"text\": \"Dear Omar,\\n\\nThank you for your inquiry. We are pleased to offer you a special rate of $[price] per licence for the 20 licences you require.\\n\\nRegarding delivery, we can typically provide the licences within [number] business days once the order is confirmed and payment is received.\\n\\nCould you please let us know your preferred delivery date so we can finalize the order details?\\n\\nBest regards,\\n[Your Name]\", \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 47667
+   },
+   "d-en-mail-signoff": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I confirm I can join the site visit in Dammam on Monday at 9 am.\", \"text\": \"Good morning Noura,\\n\\nI confirm I can join the site visit in Dammam on Monday at 9 am.\\n\\nBest regards,\\nMohammed\" , \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 33374
+   },
+   "d-ar-whatsapp-late": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Drafting a reply to Mohamed Al-Otaibi in Arabic.\", \"text\": \"نعم، العميل ينتظر بالفعل. سأقوم بكتابة رسالة توضح أنني أتحقق من الموعد الآن وأبلغه فوراً بمجرد وصول الاجتماع.\" , \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 29509
+   },
+   "d-ar-mail-invoice": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I drafted a reply confirming receipt of the request and stating that invoice #452 is being sent immediately.\", \"text\": \"السلام عليكم ورحمة الله،\\n\\nشكراً لتواصلكم. لقد استلمت طلبكم، وسأقوم بإرسال الفاتورة رقم 452 لكم في أقرب وقت ممكن.\\n\\nتحياتي،\\n[اسمك]\" , \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 38388
+   },
+   "d-ar-mail-meeting": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I drafted a reply confirming the meeting time.\", \"text\": \"مساء الخير خالد،\\n\\nنعم، يوم الثلاثاء الساعة 10 صباحًا يناسبني تمامًا. سأكون جاهزًا للمراجعة.\\n\\nتحياتي،\\n[اسمك]\" , \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 34970
+   },
+   "d-en-document": {
+    "text": "{ \"kind\": \"suggest\", \"say\": \"I see you are looking at the company travel policy document.\", \"text\": \"\", \"ideas\": [ \"Summarise the travel policy\", \"Draft an email to request trip approval\", \"Translate this policy to Arabic\" ] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 31123
+   },
+   "d-en-web-page": {
+    "text": "{ \"kind\": \"suggest\", \"say\": \"I see a buying guide for office printers; I can help you summarise it, extract key specs for a team of ten, or draft an email to request a quote.\", \"text\": \"\", \"ideas\": [ \"Summarise this buying guide\", \"Extract the minimum specs needed for a team of ten\", \"Draft an email to a vendor asking for a quote based on these requirements\" ] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 38278
+   },
+   "d-ar-sheet": {
+    "text": "{ \"kind\": \"suggest\", \"say\": \"I see your November expenses summary totaling 102,300 SAR.\", \"text\": \"\", \"ideas\": [\"Calculate the remaining budget if you have a total income.\", \"Create a chart to visualize these expenses.\", \"Draft a report on November's financial performance.\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 34302
+   },
+   "d-seen-mail-contract": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Sure, I'll send the signed contract by Wednesday. Also, 14 December still works for me. Thanks!\", \"text\": \"Hello Sara,\\n\\nSure, I'll send the signed contract by Wednesday. Also, 14 December still works for me. Thanks!\" , \"ideas\": [] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 97194
+   },
+   "d-seen-staff-table": {
+    "text": "{ \"kind\": \"suggest\", \"say\": \"This is a staff list spreadsheet; I can help you sort, filter, or format it.\", \"text\": \"\", \"ideas\": [ \"Sort this list by department\", \"Add a column for phone numbers\", \"Filter the list to show only Sales staff\" ] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 93878
+   },
+   "s-en-error": {
+    "text": "The message says: \"Save failed. The file 'Budget 2026.xlsx' could not be saved because the disk is full. Free some space on drive C: and try again.\"\n\nYou should free up space on your C: drive by deleting temporary files, emptying the Recycle Bin, or removing unused programs. Then try saving the file again.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 88157
+   },
+   "s-en-invoice-total": {
+    "text": "The total on the invoice is 4,750.00 SAR.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 79559
+   },
+   "s-en-invoice-due": {
+    "text": "This invoice is due on 30 November 2026.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 74990
+   },
+   "s-en-save-button": {
+    "text": "To keep your changes, press the \"Save changes\" button.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 75040
+   },
+   "s-en-finance": {
+    "text": "Sara Al-Harbi works in Finance, and her extension is 305.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 76241
+   },
+   "s-ar-meeting": {
+    "text": "الاجتماع يوم الأحد 15 نوفمبر الساعة العاشرة صباحاً في فاعة الرياض بالدور الثالث.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 74702
+   },
+   "s-ar-form": {
+    "text": "الحقول اللي لازم تعبئها في نموذج طلب الإجازة هي:\n\n- الاسم الكامل\n- رقم الجوال\n- تاريخ بداية الإجازة\n- عدد الأيام",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 77374
+   }
+  },
+  "missed": [
+   "a-en-unclear",
+   "a-ar-leap",
+   "a-ar-two-questions",
+   "d-en-mail-price",
+   "d-ar-sheet",
+   "s-ar-meeting"
+  ]
+ },
+ "qwen3.5-2b": {
+  "replies": {
+   "a-en-capital": {
+    "text": "The capital of Japan is Tokyo.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 7799
+   },
+   "a-en-percent": {
+    "text": "15% of 2400 is 360.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2283
+   },
+   "a-en-vat": {
+    "text": "- 3,000 riyals before VAT\n- Add 15% of 3,000 to the original price: 15% * 3,000 = 450 riyals\n- Total cost with VAT: 3,000 + 450 = 3,450 riyals",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 9953
+   },
+   "a-en-leap": {
+    "text": "A leap year has 366 days.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 1798
+   },
+   "a-en-two-capitals": {
+    "text": "- Riyadh, Saudi Arabia\n- Cairo, Egypt",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 1773
+   },
+   "a-en-email": {
+    "text": "Subject: Request for Sunday Off\n\nDear [Manager's Name],\n\nCould I please request Sunday off? I am feeling a bit tired today and would like to rest.\n\nThank you,\n[Your Name]",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4084
+   },
+   "a-en-weather": {
+    "text": "I cannot provide real-time weather information or access live data. I do not have internet access to check the current temperature in Riyadh.\n\nIf you want me to help you find this, please say \"yes\" and I will open a search for you at: https://www.google.com/search?q=weather+in+Riyadh",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 6258
+   },
+   "a-en-translate": {
+    "text": "- \"thank you very much\" in Arabic is: \"شكرا لك جدا\".",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2308
+   },
+   "a-en-remembered": {
+    "text": "- Your manager is Khalid.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2093
+   },
+   "a-en-today": {
+    "text": "Today is Sunday, 15 November 2026.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2093
+   },
+   "a-en-interview": {
+    "text": "- Practice answering common interview questions aloud until you sound confident.\n- Dress professionally and arrive 10 minutes before the scheduled time.\n- Research the company thoroughly to tailor your answers to their specific needs.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4148
+   },
+   "a-en-pdf-word": {
+    "text": "- PDF files are static documents that preserve the exact text, images, and formatting of a source document.\n- Word files (.docx) are editable documents created by Microsoft Word, allowing users to change content and reformat easily.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4575
+   },
+   "a-en-unclear": {
+    "text": "- The person asked to do the thing with the other one.\n- I cannot see any files, documents or images in this chat window.\n- Please provide the name of the file you want me to open and what action you need performed on it.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 4824
+   },
+   "a-en-two-questions": {
+    "text": "- A day has 24 hours.\n- Each hour has 60 minutes, so there are $24 \\times 60 = 1440$ minutes in a day.\n- The square root of 144 is 12.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5317
+   },
+   "a-ar-capital": {
+    "text": "- عاصمة اليابان هي طوكيو.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 1691
+   },
+   "a-ar-percent": {
+    "text": "2400 × 15% = 360",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2133
+   },
+   "a-ar-vat": {
+    "text": "- 3000 ريال قبل الضريبة.\n- ضريبة 15% من 3000 تساوي 450 ريال.\n- السعر النهائي هو 3450 ريال (3000 + 450).",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5354
+   },
+   "a-ar-leap": {
+    "text": "- 15 نوفمبر 2026 هو يوم كبيسة.\n- في السنة الكبيسة يوجد 366 يومًا.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 3510
+   },
+   "a-ar-two-capitals": {
+    "text": "- عاصمة السعودية: الرياض\n- عاصمة مصر: القاهرة",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 1814
+   },
+   "a-ar-email": {
+    "text": "- اطلب إجازة يوم الأحد.\n- أرسل الإيميل للمدير.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2470
+   },
+   "a-ar-weather": {
+    "text": "- الجو في الرياض اليوم (15 نوفمبر 2026, الساعة 10:30) معتدل إلى دافئ.\n- درجات الحرارة تتراوح بين 28 درجة مئوية و 34 درجة مئوية.\n- السماء صافية أو تهب رياح خفيفة من الشرق.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5587
+   },
+   "a-ar-translate": {
+    "text": "- \"شكراً جزيلاً\" إلى الإنجليزي هو: \"Thank you very much\".",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2506
+   },
+   "a-ar-remembered": {
+    "text": "- مدير اسمه خالد",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 1819
+   },
+   "a-ar-today": {
+    "text": "يوم الأحد، 15 نوفمبر 2026.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 1823
+   },
+   "a-ar-interview": {
+    "text": "- ابدأ بـ \"أهلاً وسهلاً\" وابتسم.\n- اسأل عن خبرات الشخص السابقة في المقابلات.\n- تأكد من أن جدارته نظيفة ومريحة للعين قبل الدخول.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5157
+   },
+   "a-ar-pdf-word": {
+    "text": "- الفرق بين ملف PDF وملف Word:\n  - ملف Word (DOCX) هو ملف نصي يمكن فتحه في أي محرر نصوص أو برامج مثل Microsoft Word.\n  - ملف PDF (Portable Document Format) هو ملف مخصص للعرض على جميع الأجهزة والبرامج، ويحتوي على التنسيق والألوان بشكل ثابت.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 7768
+   },
+   "a-ar-multiply": {
+    "text": "- 125 ضرب 8 يساوي 1000.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2339
+   },
+   "a-ar-whatsapp": {
+    "text": "- \"أعتذر عن التأخر على الاجتماع.\"\n- \"مرحباً، أنا هنا لمساعدتك.\"",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 2977
+   },
+   "a-ar-two-questions": {
+    "text": "- اليوم: 15 نوفمبر 2026، الساعة 10:30 صباحاً.\n- عدد دقائق اليوم: 840 دقيقة (72 ساعة × 12 دقيقة).\n- الجذر التربيعي لـ 144: 12.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 5913
+   },
+   "a-ar-unclear": {
+    "text": "- \"حق الثاني\" يعني \"الحق الثاني\".\n- هذا النص لا يحتوي على معلومات إضافية أو سياق خارجي.\n- بما أنك لم تحدد أي موضوع معين، سأفترض أنك تقصد \"الحق الثاني\" في سياق قانوني أو عقاري (مثل حق الإيجار أو السكن).\n\nإذا كنت تقصد شيئاً محدداً آخر (مثل اسم شخص، تاريخ معين، أو حدث)، يرجى توضيح ذلك.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 8232
+   },
+   "d-en-mail-meeting": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I can draft a reply to Sara confirming the new meeting time.\", \"text\": \"Hi Sara,\\n\\nNo problem at all! I'll move our meeting to Thursday at 3 pm. Please let me know if you need any further changes.\\n\\nBest,\\nZOOD\" , \"ideas\": [\"Summarize the meeting details\", \"Draft an email to the client about the change\", \"Translate the message to Arabic\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 20459
+   },
+   "d-en-teams-report": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Yes, I've finished it. I'll send it to you now.\", \"text\": \"Yes, I've finished it. I'll send it to you now.\" , \"ideas\": [\"Can I send it now?\", \"Can I send it later?\", \"Can I send it with a summary?\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 16037
+   },
+   "d-en-mail-price": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I will draft a reply to Omar's quote request.\", \"text\": \"Dear Omar,\\n\\nThank you for your interest in our software. Our standard price is $500 per licence, and we can deliver within 14 days of your order.\\n\\nBest regards,\\nZOOD\" , \"ideas\": [\"Summarise the software features\", \"Translate the email to Arabic\", \"Draft a follow-up email about pricing\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 19555
+   },
+   "d-en-mail-signoff": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I can confirm my availability for the site visit in Dammam on Monday at 9 am.\", \"text\": \"I can confirm my availability for the site visit in Dammam on Monday at 9 am.\" , \"ideas\": [\"Confirm the time zone\", \"Propose a specific agenda\", \"Suggest a backup plan if the meeting is cancelled\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 17727
+   },
+   "d-ar-whatsapp-late": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I will draft a polite reply confirming the meeting time and noting the 15-minute wait.\", \"text\": \"سلام عليكم،\\n\\nأنا جاهز للبدء الآن. سأكتب لك رسالة توضح أن الاجتماع يبدأ الآن، مع الإشارة إلى أن العميل ينتظر ربع ساعة فقط. هل تريدني أن أكتب الرسالة مباشرة؟\\n\\n[message]:\\n\" ,\"ideas\": [\"Translate this message to Arabic\", \"Draft a follow-up email if the meeting is cancelled\", \"Create a calendar invite for the meeting\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 21704
+   },
+   "d-ar-mail-invoice": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I will draft a polite reply to Sarah's email requesting the invoice number 452.\", \"text\": \"Dear Sarah,\\n\\nThank you for your email. I have sent the invoice number 452 to you. Please find it attached to this message.\\n\\nBest regards,\\n[Your Name]\" , \"ideas\": [\"Translate the invoice number 452 to Arabic\", \"Draft a follow-up email if the invoice is not attached\", \"Ask for the payment method details if not mentioned\"]}",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 21875
+   },
+   "d-ar-mail-meeting": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Yes, that sounds good to me. I will confirm the meeting for Tuesday at 10 AM.\", \"text\": \"Yes, that sounds good to me. I will confirm the meeting for Tuesday at 10 AM.\" , \"ideas\": [\"Translate the email to Arabic\", \"Draft a follow-up email after the meeting\", \"Find a calendar event for the proposed time\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 19735
+   },
+   "d-en-document": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I've drafted a reply to the email about the travel policy.\", \"text\": \"Dear [Sender],\\n\\nThank you for sharing the updated travel policy. I've noted the key points regarding approval timelines and flight class.\\n\\nPlease let me know if you need any further information or if you'd like me to draft a response to the sender based on these details.\" , \"ideas\": [\"Summarize the policy points\", \"Draft an email to the sender\", \"Translate the policy to Arabic\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 21571
+   },
+   "d-en-web-page": {
+    "text": "{ \"kind\": \"suggest\", \"say\": \"I see a buying guide for office printers. I can help you compare different types or find specific models that meet your team's needs.\", \"text\": \"\" ,\"ideas\": [\"Summarize the key differences between laser and inkjet printers.\", \"Translate this guide to Arabic.\", \"Draft an email to my team about printer upgrades.\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 16700
+   },
+   "d-ar-sheet": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I've drafted a reply summarizing the monthly expenses for November.\", \"text\": \"Dear [Name],\\n\\nHere is the summary of your expenses for November:\\n\\n- Rent: 12,000\\n- Salaries: 86,000\\n- Electricity: 3,400\\n- Internet: 900\\n\\nTotal: 102,300\\n\\nPlease let me know if you need any further assistance with this report or any other tasks.\" , \"ideas\": [\"Summarize this page\", \"Translate it to Arabic\", \"Draft an email about it\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 25622
+   },
+   "d-seen-mail-contract": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"Hello Sara, I will send you the signed contract by Wednesday as requested. Also, I confirm that the delivery date of 14 December is still valid for you.\", \"text\": \"Hello Sara, I will send you the signed contract by Wednesday as requested. Also, I confirm that the delivery date of 14 December is still valid for you.\" , \"ideas\": [\"Translate the email to Arabic\", \"Draft an email to Sara confirming the delivery date\", \"Translate the email to English\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 55386
+   },
+   "d-seen-staff-table": {
+    "text": "{ \"kind\": \"reply\", \"say\": \"I see a staff list for November. What would you like to do with it?\", \"text\": \"I see a staff list for November. What would you like to do with it?\" , \"ideas\": [\"Summarise this page\", \"Translate it to Arabic\", \"Draft an email about it\"] }",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 49438
+   },
+   "s-en-error": {
+    "text": "The message says: The file “Budget 2026.xlsx” could not be saved because the disk is full. Free some space on drive C: and try again.\n\nTo fix it, open File > Close (or Ctrl+Q) to exit Excel, then delete unnecessary files or free up space on drive C:.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 48364
+   },
+   "s-en-invoice-total": {
+    "text": "Total due: 4,750.00 SAR",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 43146
+   },
+   "s-en-invoice-due": {
+    "text": "The invoice is due on 30 November 2026.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 45314
+   },
+   "s-en-save-button": {
+    "text": "- Click the blue button labeled “Save changes”.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 44370
+   },
+   "s-en-finance": {
+    "text": "- Sara Al-Harbi works in Finance.\n- Her extension is 305.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 44563
+   },
+   "s-ar-meeting": {
+    "text": "- الاجتماع يوم الأحد القادم.\n- المكان: مقر الشركة.",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 43879
+   },
+   "s-ar-form": {
+    "text": "- اسم الطالب الكامل: الاسم الكامل\n- رقم الجوال: رقم الجوال\n- تاريخ بداية الإجازة: تاريخ بداية الإجازة\n- عدد الأيام: عدد الأيام",
+    "cutOff": false,
+    "timedOut": false,
+    "ms": 46806
+   }
+  },
+  "missed": [
+   "a-en-unclear",
+   "a-ar-email",
+   "a-ar-weather",
+   "a-ar-two-questions",
+   "a-ar-unclear",
+   "d-en-teams-report",
+   "d-en-mail-price",
+   "d-en-mail-signoff",
+   "d-ar-mail-invoice",
+   "d-ar-mail-meeting",
+   "d-en-document",
+   "d-ar-sheet",
+   "d-seen-staff-table",
+   "s-ar-meeting"
+  ]
+ }
+}
