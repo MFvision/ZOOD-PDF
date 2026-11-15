@@ -120,6 +120,25 @@ export function runCommand(registry: PluginRegistry, id: string): void {
   capability<Commands>(registry, 'commands')?.execute(id, undefined, 'ui');
 }
 
+/**
+ * Fill & sign's switch between filling a form's fields and designing them:
+ * EmbedPDF's "edit fields" toggle, so it is active while fields are designed.
+ */
+export const FILL_FORM_COMMAND = 'form:toggle-fill-mode';
+
+/** Follows whether one of EmbedPDF's toggle commands is on; returns the unsubscribe. */
+export function watchCommand(registry: PluginRegistry, id: string, onActive: (active: boolean) => void): Unsubscribe {
+  const read = () => onActive(commandActive(registry, id));
+  const subscriptions = [
+    capability<Commands>(registry, 'commands')?.onCommandStateChanged(({ commandId }) => {
+      if (commandId === id) read();
+    }),
+    capability<DocumentManager>(registry, 'document-manager')?.onActiveDocumentChanged(read),
+  ];
+  read();
+  return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
+}
+
 /** Whether a toggle — fit width, fit page, the sidebar — is on. */
 export function commandActive(registry: PluginRegistry, id: string): boolean {
   try {

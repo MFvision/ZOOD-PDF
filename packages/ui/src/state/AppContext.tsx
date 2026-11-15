@@ -39,7 +39,7 @@ import type { PickedFile } from '../core/host-tauri';
 import type { CoreClient, RemoteDocument } from '../core/client';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import type { PageInView } from '../embed/embedControl';
-import { EMBED_COMMANDS, NO_TOGGLES, addRedactionMarks, capability, disabledCategories, pageInView, printAllowed, runCommand, scrollToPage, setKeyboard, watch, watchPendingRedactions, watchToggles } from '../embed/embedControl';
+import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, capability, commandActive, disabledCategories, pageInView, printAllowed, runCommand, scrollToPage, setKeyboard, watch, watchPendingRedactions, watchToggles } from '../embed/embedControl';
 import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedControl';
 import { installViewText } from '../embed/embedText';
 import { uuidV4 } from '@embedpdf/models';
@@ -1355,7 +1355,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const activeTool = state.rightPane.activeTool;
   useEffect(() => {
     const mode = activeTool ? findTool(activeTool)?.mode : undefined;
-    if (mode && !warraqOwnsDocument(stateRef.current)) runEmbedCommand(mode);
+    if (!mode || warraqOwnsDocument(stateRef.current)) return;
+    runEmbedCommand(mode);
+    // Fill & sign shares EmbedPDF's form mode with Prepare form, which opens
+    // on designing fields: the page showed no boxes to fill at all until
+    // "Fill form fields" was pressed (owner's review, 2026-11-15). Filling is
+    // what Fill & sign is for, so it opens there; Prepare form, the other way.
+    const registry = embedRef.current;
+    if (!registry || (activeTool !== 'fillSign' && activeTool !== 'prepareForm')) return;
+    // The command is EmbedPDF's "edit fields" switch: on = designing.
+    if (commandActive(registry, FILL_FORM_COMMAND) !== (activeTool === 'prepareForm')) runCommand(registry, FILL_FORM_COMMAND);
   }, [activeTool, runEmbedCommand]);
 
   /**

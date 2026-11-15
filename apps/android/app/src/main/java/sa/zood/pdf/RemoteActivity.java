@@ -100,6 +100,11 @@ public final class RemoteActivity extends WebHostActivity {
     }
 
     @Override
+    protected boolean allowsMedia() {
+        return false;
+    }
+
+    @Override
     protected boolean trusted(Uri origin) {
         return origin != null && sameComputer(origin);
     }

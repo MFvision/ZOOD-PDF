@@ -361,6 +361,15 @@ abstract class WebHostActivity extends Activity implements Bridge.Host {
         else asked.grant(granted.toArray(new String[0]));
     }
 
+    /**
+     * Whether the page may use the camera and microphone at all. The editor may
+     * (scanning, Ask ZOOD); the computer's remote never needs them, and a QR code
+     * pointing at someone else's page on the network must not get them.
+     */
+    protected boolean allowsMedia() {
+        return true;
+    }
+
     /** Whether the page asking for the camera or the microphone is one this activity trusts. */
     protected abstract boolean trusted(Uri origin);
 
@@ -398,7 +407,7 @@ abstract class WebHostActivity extends Activity implements Bridge.Host {
         @Override
         public void onPermissionRequest(PermissionRequest request) {
             main.post(() -> {
-                if (!trusted(request.getOrigin())) {
+                if (!trusted(request.getOrigin()) || !allowsMedia()) {
                     request.deny();
                     return;
                 }

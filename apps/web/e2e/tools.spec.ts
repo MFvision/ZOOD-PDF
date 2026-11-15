@@ -132,7 +132,8 @@ test.describe('each tool changes the file, not just the screen', () => {
     await page.goto('/');
     await openPdf(page, ARABIC_FORM);
     await chooseTool(page, 'Fill & sign');
-    await action(page, 'Fill form fields').click();
+    // It opens on filling the fields, and says so (owner's review, 2026-11-15).
+    await expect(action(page, 'Fill form fields')).toHaveAttribute('aria-pressed', 'true');
     // EmbedPDF draws each field as a real input named after it — not the first
     // input in the viewer, which is its zoom box.
     const field = page.locator('embedpdf-container input[name="Text2"]');
@@ -152,12 +153,24 @@ test.describe('each tool changes the file, not just the screen', () => {
     await page.goto('/');
     await openPdf(page, ARABIC_FORM);
     await chooseTool(page, 'Fill & sign');
-    await action(page, 'Fill form fields').click();
+    // It opens on filling the fields, and says so (owner's review, 2026-11-15).
+    await expect(action(page, 'Fill form fields')).toHaveAttribute('aria-pressed', 'true');
     const field = page.locator('embedpdf-container input[name="Text3"]');
     await field.click();
     const value = 'مرحبا بالعالم';
     await field.fill(value);
     await field.press('Tab');
+    // Left, the field still shows its Arabic: PDFium's own picture of it,
+    // drawn in a font with no Arabic, used to show it empty until reopened.
+    await expect(field).toHaveValue(value);
+    // (the box's wrapper is see-through while PDFium's picture shows instead)
+    const shown = () =>
+      field.evaluate((input) => {
+        let box: HTMLElement | null = input;
+        while (box && box.style.opacity === '') box = box.parentElement;
+        return box?.style.opacity ?? 'none';
+      });
+    await expect.poll(shown).toBe('1');
     const saved = await save(page);
     expect(saved.text).toContain('/WarraqAr');
     await page.goto('/');

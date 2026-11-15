@@ -253,10 +253,6 @@ export const CHAPTERS = [
         ar: 'يعمل على جهازك افتراضيًا، فلا يغادره شيء.',
         en: 'It runs on your device by default, so nothing leaves it.',
       },
-      {
-        ar: 'أو استخدم مفتاحك الخاص لـ Claude أو نموذجًا محليًا، وترى النص قبل أن يُرسل.',
-        en: 'Or use your own Claude key or a local model, and see the exact text before it is sent.',
-      },
     ],
     note: {
       ar: 'على آيفون وآيباد يعمل بنموذج النظام المدمج: ',
