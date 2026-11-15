@@ -1,6 +1,31 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Saved": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تم الحفظ" } }
+      }
+    },
+    "Save the changes to “%@”?": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "حفظ التغييرات في «%@»؟" } }
+      }
+    },
+    "Don’t save": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "عدم الحفظ" } }
+      }
+    },
+    "You left this document without saving.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "غادرت هذا المستند دون حفظ." } }
+      }
+    },
+    "Changes you had not saved were kept as a copy in My documents.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "التغييرات التي لم تحفظها حُفظت كنسخة في «مستنداتي»." } }
+      }
+    },
     "Open this link?": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "فتح هذا الرابط؟" } }

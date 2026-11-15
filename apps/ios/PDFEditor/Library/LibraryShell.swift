@@ -300,6 +300,21 @@ struct LibraryShell: View {
         .onReceive(NotificationCenter.default.publisher(for: AppRoute.notification)) { _ in
             library.takePendingRoute()
         }
+        // A document left with changes not saved: Save, or Don't save. It
+        // cannot be waved away, so nothing is lost by a stray tap.
+        .alert(Text("Save the changes to “\(library.unsavedDocuments.first?.name ?? "")”?"),
+               isPresented: Binding(get: { !library.unsavedDocuments.isEmpty && library.error == nil }, set: { _ in })) {
+            Button("Save") {
+                if let model = library.unsavedDocuments.first { Task { await library.saveUnsaved(model) } }
+            }
+            .accessibilityIdentifier("unsaved.save")
+            Button("Don’t save", role: .destructive) {
+                if let model = library.unsavedDocuments.first { library.dropUnsaved(model) }
+            }
+            .accessibilityIdentifier("unsaved.discard")
+        } message: {
+            Text("You left this document without saving.")
+        }
         .alert("Could not open", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -308,6 +323,7 @@ struct LibraryShell: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
+                library.settleRecoveryCopies()
                 library.takeInbox()
                 library.refresh()
                 library.takePendingRoute()
@@ -321,6 +337,7 @@ struct LibraryShell: View {
                 }
                 Task { await lock.unlock() }
             case .background:
+                library.keepRecoveryCopies()
                 lock.lock()
             default:
                 break

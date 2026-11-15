@@ -366,6 +366,47 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(LibraryModel.isOwn(URL(filePath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/a.pdf")))
     }
 
+    /// Leaving a document with changes not saved keeps them until the person
+    /// answers; Save writes them to the file.
+    @MainActor
+    func testLeavingWithChangesKeepsThemUntilAnswered() async throws {
+        let documents = folder.appending(path: "Unsaved", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: documents, as: "Lease.pdf")
+        let before = try Data(contentsOf: file)
+        let library = LibraryModel(documentsFolder: documents, indexURL: folder.appending(path: "index3/library.wlx"))
+        library.open(url: file)
+        let model = try XCTUnwrap(library.opened)
+        await model.load()
+        struct Turn: Encodable {
+            let pages: [Int]
+            let quarterTurns: Int
+        }
+        _ = try await model.apply("pages.rotate", args: Turn(pages: [0], quarterTurns: 1), undoManager: nil)
+        XCTAssertTrue(model.isEdited)
+
+        // Back: the document leaves the screen, its changes do not.
+        library.opened = nil
+        XCTAssertEqual(library.unsavedDocuments.count, 1)
+        XCTAssertEqual(try Data(contentsOf: file), before, "nothing is written until the person says Save")
+        await library.saveUnsaved(model)
+        XCTAssertTrue(library.unsavedDocuments.isEmpty)
+        XCTAssertNotEqual(try Data(contentsOf: file), before, "Save wrote the changes")
+    }
+
+    /// Copies left by a run that was closed come back as "(recovered)".
+    @MainActor
+    func testRecoveredCopiesGoToMyDocuments() throws {
+        let documents = folder.appending(path: "RecDocs", directoryHint: .isDirectory)
+        let left = folder.appending(path: "Left/abc", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: left, as: "Lease.pdf")
+        XCTAssertEqual(LibraryModel.recover(from: left.deletingLastPathComponent(), into: documents), 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: documents.appending(path: "Lease (recovered).pdf").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
     func testRecentlyDeletedSurvivesALostList() throws {
         let root = folder.appending(path: "Lost", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

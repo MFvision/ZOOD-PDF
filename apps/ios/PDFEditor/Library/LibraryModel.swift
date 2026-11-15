@@ -110,7 +110,44 @@ final class LibraryModel {
     /// The paths starred on this device.
     private(set) var starred: Set<String> = []
     /// The document on screen, in the detail column or pushed on the stack.
-    var opened: DocumentModel?
+    var opened: DocumentModel? {
+        didSet {
+            guard let old = oldValue, old !== opened else { return }
+            guard !discardingOpened else {
+                old.close()
+                return
+            }
+            // Pen strokes still on the canvas (the pen was not put down with
+            // Done) become part of the document first, so they are asked
+            // about with the rest instead of vanishing.
+            if let editor = old.screen.editor, editor.hasUncommittedInk {
+                editor.commitInk()
+                Task {
+                    await editor.settle()
+                    letGo(old)
+                }
+            } else {
+                letGo(old)
+            }
+        }
+    }
+
+    /// A document that left the screen (Back, or another opened over it).
+    /// With changes not saved it is kept until the person says Save or
+    /// Don't save: changes are never dropped silently.
+    private func letGo(_ old: DocumentModel) {
+        guard opened !== old else { return }
+        if old.isEdited, old.url != nil {
+            if !unsavedDocuments.contains(where: { $0 === old }) { unsavedDocuments.append(old) }
+        } else {
+            old.close()
+        }
+    }
+
+    /// Documents that left the screen with changes not saved: the shell
+    /// asks about each (Save, or Don't save).
+    private(set) var unsavedDocuments: [DocumentModel] = []
+    @ObservationIgnored private var discardingOpened = false
     /// The thumbnail the open document was opened from, which it zooms out
     /// of and back into; nil when it came from somewhere with no thumbnail.
     var zoomSource: String?
@@ -487,7 +524,6 @@ final class LibraryModel {
             model.currentPage = page - 1
         }
         arriving = nil
-        opened?.close()
         opened = model
         Task {
             await model.load()
@@ -537,7 +573,6 @@ final class LibraryModel {
                 let bytes = try chosenFolder?.withAccess { _ in try Data(contentsOf: url) } ?? Data(contentsOf: url)
                 let made = try await PDFMaker.pdf(fromPictures: [bytes])
                 let model = DocumentModel(bytes: made, name: url.deletingPathExtension().lastPathComponent)
-                opened?.close()
                 opened = model
                 await model.load()
             } catch {
@@ -601,9 +636,88 @@ final class LibraryModel {
         }
     }
 
+    /// Closes the document on screen and lets its unsaved changes go (the
+    /// file was deleted, or everything is being cleared).
     func closeDocument() {
-        opened?.close()
+        discardingOpened = true
         opened = nil
+        discardingOpened = false
+    }
+
+    // MARK: - Changes not saved
+
+    /// Save, for a document that left the screen with changes.
+    func saveUnsaved(_ model: DocumentModel) async {
+        unsavedDocuments.removeAll { $0 === model }
+        do {
+            try await model.save()
+            if opened !== model { model.close() }
+            refresh()
+            notice = "Saved"
+        } catch {
+            // Back in the list, so the question comes back: the changes are
+            // not lost because one save failed.
+            unsavedDocuments.append(model)
+            self.error = LocalizedStringKey(error.localizedDescription)
+        }
+    }
+
+    /// Don't save.
+    func dropUnsaved(_ model: DocumentModel) {
+        unsavedDocuments.removeAll { $0 === model }
+        if opened !== model { model.close() }
+    }
+
+    private static var recoveryFolder: URL {
+        URL.applicationSupportDirectory.appending(path: "Unsaved", directoryHint: .isDirectory)
+    }
+    /// Copies left by an earlier run have been looked for in this run.
+    private static var recoveredThisLaunch = false
+    @ObservationIgnored private let recoveryID = UUID().uuidString
+    private var ownRecovery: URL { Self.recoveryFolder.appending(path: recoveryID, directoryHint: .isDirectory) }
+
+    /// As the app leaves the screen: a copy of every document with changes
+    /// not saved, in case iOS closes the app before the person comes back.
+    func keepRecoveryCopies() {
+        guard Self.recoveredThisLaunch else { return }
+        let folder = ownRecovery
+        try? FileManager.default.removeItem(at: folder)
+        let edited = ([opened].compactMap { $0 } + unsavedDocuments).filter { $0.isEdited && $0.url != nil }
+        guard !edited.isEmpty else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for model in edited {
+            let name = LibraryFiles.cleanName(model.name)
+            let file = LibraryFiles.freeURL(for: (name.isEmpty ? "Document" : name) + ".pdf", in: folder, isFolder: false)
+            try? model.bytes.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
+    }
+
+    /// As the app comes to the front. Still alive: the changes are in
+    /// memory and this run's copies are not needed. The first time in a
+    /// run: copies left by a run that iOS closed go to My documents as
+    /// "… (recovered)", and the banner says so.
+    func settleRecoveryCopies() {
+        try? FileManager.default.removeItem(at: ownRecovery)
+        guard !Self.recoveredThisLaunch else { return }
+        Self.recoveredThisLaunch = true
+        let kept = Self.recover(from: Self.recoveryFolder, into: documentsFolder)
+        if kept > 0 {
+            notice = "Changes you had not saved were kept as a copy in My documents."
+        }
+    }
+
+    /// Moves every PDF under `folder` into `documents` as "… (recovered)",
+    /// and removes `folder`. Answers how many were kept.
+    static func recover(from folder: URL, into documents: URL) -> Int {
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return 0 }
+        var kept = 0
+        for case let file as URL in walker where file.pathExtension.lowercased() == "pdf" {
+            let name = file.deletingPathExtension().lastPathComponent + " (recovered).pdf"
+            let target = LibraryFiles.freeURL(for: name, in: documents, isFolder: false)
+            if (try? FileManager.default.moveItem(at: file, to: target)) != nil { kept += 1 }
+        }
+        try? FileManager.default.removeItem(at: folder)
+        return kept
     }
 
     // MARK: - Remembering
