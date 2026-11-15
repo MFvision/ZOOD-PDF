@@ -301,9 +301,17 @@ struct LibraryShell: View {
         } message: {
             Text(library.error ?? "")
         }
+        // A document left with changes not saved: asked about, not dropped.
+        .alert("Save the changes?", isPresented: Binding(get: { !library.leftUnsaved.isEmpty }, set: { _ in }), presenting: library.leftUnsaved.first) { _ in
+            Button("Save") { library.resolveUnsaved(save: true) }
+            Button("Don’t Save", role: .destructive) { library.resolveUnsaved(save: false) }
+        } message: { model in
+            Text(verbatim: model.name)
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
+                library.takeUnsavedCopies()
                 library.takeInbox()
                 library.refresh()
                 library.takePendingRoute()
@@ -317,6 +325,7 @@ struct LibraryShell: View {
                 }
                 Task { await lock.unlock() }
             case .background:
+                library.keepUnsavedCopies()
                 lock.lock()
             default:
                 break

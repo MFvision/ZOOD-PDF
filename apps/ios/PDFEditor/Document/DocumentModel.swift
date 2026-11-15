@@ -293,6 +293,12 @@ final class DocumentModel: Identifiable, Hashable {
         revision += 1
     }
 
+    /// How many steps of undo a document of this size keeps: each holds the
+    /// file as it was, so about 300 MB of them at most, between 3 and 20.
+    nonisolated static func undoLevels(forBytes size: Int) -> Int {
+        max(3, min(20, 300_000_000 / max(size, 1)))
+    }
+
     private func registerUndo(to before: Data?, with undoManager: UndoManager?) {
         registerUndo(to: before, passwordBefore: password, with: undoManager)
     }
