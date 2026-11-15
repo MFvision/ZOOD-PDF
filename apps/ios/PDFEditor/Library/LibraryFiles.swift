@@ -307,7 +307,9 @@ enum LibraryFiles {
         let stored = storedURL(of: item, root: root)
         try FileManager.default.createDirectory(at: stored.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: url, to: stored)
-        var items = trashed(root: root)
+        // The file is already in its place in the bin, so the listing finds
+        // it there without its record: its real record takes that one's place.
+        var items = trashed(root: root).filter { $0.id != item.id }
         items.append(item)
         do {
             try save(items, root: root)
