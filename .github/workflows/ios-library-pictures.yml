@@ -116,3 +116,22 @@ jobs:
           gh release delete library-shots -R "$GITHUB_REPOSITORY" -y 2>/dev/null || true
           gh release create library-shots -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
             --title "Library pictures (draft, not a release)" --notes "Raw pictures from run $GITHUB_RUN_ID." library-shots.zip
+      # And, smaller, on the library-shots branch (as ci-logs holds the
+      # Windows logs), which a cloud session can fetch with git alone.
+      - name: Pictures on the library-shots branch
+        if: always()
+        run: |
+          [ -d shots ] || exit 0
+          mkdir small
+          (cd shots && find . -name '*.png') | while read -r f; do
+            mkdir -p "small/$(dirname "$f")"
+            sips -s format jpeg -s formatOptions 70 -Z 1400 "shots/$f" --out "small/${f%.png}.jpg" >/dev/null
+          done
+          grep -hE "Test Case .*(passed|failed)|error:|XCTAssert" test-*.log | sort -u | head -200 > small/results.txt || true
+          cd small
+          git init -q -b library-shots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Library pictures from run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" library-shots
