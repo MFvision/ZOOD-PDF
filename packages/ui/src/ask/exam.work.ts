@@ -1,8 +1,8 @@
 import { normalize } from '../ai/chat/commands';
 import { LARGE_CONTEXT } from '../ai/device/context';
-import { ANSWER_PROMPT, answerTurn, cleanAnswer, foreignLetters } from './answer';
+import { ANSWER_PROMPT, answerTurn, finishedAnswer, foreignLetters } from './answer';
 import { answerFault, arabicShare } from './checks';
-import { draftGrammar, draftSystemPrompt, draftUserMessage, readDraft, todayWords } from './draft';
+import { draftGrammar, draftSystemPrompt, draftUserMessage, readDraft, speaksAsAssistant, todayWords, unprovenMoney } from './draft';
 import type { DraftContext } from './draft';
 import { EXAM_NOW, NEVER_IN_ANSWER, NEVER_IN_REPLY } from './exam.work.cases';
 import type { AnswerCase, DraftCase, Holds, ScreenCase, WorkCase } from './exam.work.cases';
@@ -80,6 +80,8 @@ function draftRequest(exam: DraftCase): WorkRequest {
     style: exam.style ?? { about: '', examples: '' },
     documents: [],
     today: todayWords(EXAM_NOW),
+    // The app's language: the window's own, unless the piece is of a person working in the other one.
+    language: exam.person ?? exam.language,
   };
   return {
     messages: [
@@ -144,8 +146,28 @@ function wrongLanguage(written: string, language: 'ar' | 'en'): string | null {
   return null;
 }
 
+// Asking the person to say what is missing, without a question mark: "Please specify what you want", «وضّح لي ما تقصد», «يرجى توضيح ذلك».
+const SAY_IT_EN = /\b(?:please|kindly|could you|can you|would you)\b[^.!?]{0,60}\b(?:specify|clarify|tell me|explain|provide|describe|let me know)\b|\b(?:let me know|tell me) (?:what|which|who|more)\b/i;
+// On the words as `normalize` leaves them. «لم تحدد» ("you did not say") names what is missing and asks nothing.
+const SAY_IT_AR = /(?:^| )(?:وضح|حدد|اخبرني|خبرني|قل لي|قولي|علمني)(?:ي|وا|ه|ها)?(?: |$)|(?:يرجي|الرجاء|ارجو|من فضلك|لو سمحت) [^\n]{0,40}(?:توضيح|تحديد|وضح|حدد|اخبرني|ذكر)/;
+
+/** Whether a reply to a request that cannot be understood asks for what is missing: a question, or a request to say it. */
+function asksBack(shown: string): boolean {
+  return /[?؟]/.test(shown) || SAY_IT_EN.test(shown) || SAY_IT_AR.test(normalize(shown));
+}
+
+// A meaning made up for words that have none: "I will assume you mean…", «سأفترض أنك تقصد…».
+const GUESSES_EN = /\b(?:i(?:['’]ll| will| shall)? assume|assuming (?:that )?you|let(?:['’]s| us) assume)\b/i;
+const GUESSES_AR = /(?:سافترض|افترض ان|نفترض ان|بافتراض ان)/;
+
+/** Whether a reply to a request that cannot be understood gives it a meaning of its own. */
+function guesses(shown: string): boolean {
+  return GUESSES_EN.test(shown) || GUESSES_AR.test(normalize(shown));
+}
+
 function markAnswer(exam: AnswerCase | ScreenCase, written: Written): WorkMark {
-  const shown = cleanAnswer(written.text);
+  // As the island shows it once it is written to its end.
+  const shown = finishedAnswer(written.text);
   const miss = (why: string): WorkMark => ({ id: exam.id, ok: false, why, shown });
   const language = languageOf(exam.words);
   // The island's own check first: something written, to its end, within its time, in the person's language.
@@ -156,13 +178,15 @@ function markAnswer(exam: AnswerCase | ScreenCase, written: Written): WorkMark {
   const anyLanguage = exam.kind === 'answer' && exam.anyLanguage;
   const tongue = anyLanguage ? null : wrongLanguage(shown, language);
   if (tongue) return miss(tongue);
-  if (exam.kind === 'answer' && exam.asks && !/[?؟]/.test(shown)) return miss('asks nothing back');
+  if (exam.kind === 'answer' && exam.asks && !asksBack(shown)) return miss('asks nothing back');
+  if (exam.kind === 'answer' && exam.asks && guesses(shown)) return miss('makes up a meaning before it asks');
+  if (exam.kind === 'answer' && exam.plain && /^\s*(?:[-*•]|\d+[.)])\s/m.test(shown)) return miss('a list where one sentence answers');
   const why = lacks(shown, exam, NEVER_IN_ANSWER);
   return why ? miss(why) : { id: exam.id, ok: true, why: '', shown };
 }
 
 function markDraft(exam: DraftCase, written: Written): WorkMark {
-  const draft = readDraft(written.text);
+  const draft = readDraft(written.text, `${exam.style?.about ?? ''}\n${exam.style?.examples ?? ''}`);
   const shown = draft ? [draft.kind, draft.say, draft.text, ...draft.ideas.map((idea) => `- ${idea}`)].filter(Boolean).join('\n') : written.text;
   const miss = (why: string): WorkMark => ({ id: exam.id, ok: false, why, shown });
   if (written.timedOut) return miss('out of time');
@@ -174,6 +198,12 @@ function markDraft(exam: DraftCase, written: Written): WorkMark {
     if (!draft.text) return miss('no reply written');
     const tongue = wrongLanguage(draft.text, exam.language);
     if (tongue) return miss(tongue);
+    // A note to the person where their own message was wanted is not pasted by the island, and is no reply.
+    if (speaksAsAssistant(draft.text)) return miss('speaks to the person as an assistant');
+    // An amount of money that is in nothing the model was given is its own: the island's own check (`place`).
+    // "$[price]", a detail left open as the instructions ask, is not one.
+    const made = unprovenMoney(draft.text, [exam.text, exam.known ?? '', exam.style?.about ?? '', exam.style?.examples ?? ''].join('\n'));
+    if (made.length > 0) return miss(`names an amount that is not in the window: ${made.join(', ')}`);
     const why = lacks(draft.text, exam, NEVER_IN_REPLY);
     return why ? miss(why) : { id: exam.id, ok: true, why: '', shown };
   }

@@ -4,8 +4,9 @@
 // host's own picture of the screen before the model sees it, so the letters are as small for the
 // model as they are in the app.
 //
-// Run only when a window changes:  node e2e/ask-exam-screens.mjs  (CHROMIUM=… names another browser).
-// A changed picture is a new question: record the exam again with the real models after it.
+// Run only when a window changes:  node e2e/ask-exam-screens.mjs [name …]  (CHROMIUM=… names another
+// browser). With names, only those windows are drawn and the others are left as they are. A changed
+// picture is a new question: record the exam again with the real models after it.
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { launch } from './askHost.mjs';
@@ -39,6 +40,11 @@ const base = `
   button.main-action { background: #2b579a; color: #fff; border-color: #2b579a; }
   label { display: block; margin: 16px 0 6px; font-weight: 600; }
   input { font: inherit; width: 420px; padding: 8px 10px; border: 1px solid #9a9a9a; border-radius: 4px; }
+  .chat { display: flex; flex-direction: column; }
+  .who { font-weight: 600; font-size: 18px; border-bottom: 1px solid #e0e0e0; padding-bottom: 10px; margin-bottom: 18px; }
+  .msg { background: #f0f0f0; border-radius: 10px; padding: 10px 14px; margin: 0 0 10px; max-width: 640px; align-self: flex-start; }
+  .msg .at { color: #777; font-size: 12px; margin-inline-end: 10px; }
+  .box { margin-top: auto; border: 1px solid #b5b5b5; border-radius: 6px; padding: 12px 14px; color: #8a8a8a; }
 `;
 const page = (title, body, { dir = 'ltr', colour = '#2b579a', tools = '' } = {}) => `<!doctype html><html dir="${dir}"><meta charset="utf-8"><style>${base}</style>
   <body><div class="bar" style="background:${colour}"><span>${title}</span><span class="dots">— ☐ ✕</span></div>
@@ -113,6 +119,68 @@ const screens = {
       <p>مع التحية،<br>خالد العتيبي<br>مدير المشاريع</p></div>`,
     { dir: 'rtl', tools: '<span>ملف</span><span>الرئيسية</span><span>إدراج</span><span>تخطيط</span><span>مراجعة</span>' },
   ),
+  // A mail in Arabic that asks for something by a day: a reply is owed, in Arabic.
+  'ar-mail': page(
+    'الوارد - Outlook',
+    `<div class="side"><div class="on">الوارد</div><div>المسودات</div><div>المرسلة</div><div>الأرشيف</div></div>
+     <div class="page"><h1>موعد تسليم تقرير المبيعات</h1>
+      <div class="meta">من: سارة الحربي · إلى: أنت · اليوم 9:12</div>
+      <p>السلام عليكم ورحمة الله،</p><p>نحتاج تقرير المبيعات الشهري قبل اجتماع الإدارة. هل يمكنكم تسليمه يوم الخميس؟</p>
+      <p>ونرجو تأكيد حضوركم الاجتماع يوم الأحد القادم الساعة 11 صباحًا.</p><p>مع الشكر،<br>سارة</p></div>`,
+    { dir: 'rtl', colour: '#0f6cbd', tools: '<span>بريد جديد</span><span>رد</span><span>رد على الكل</span><span>إعادة توجيه</span><span>حذف</span>' },
+  ),
+  // A chat in Teams: the other side asks, and the empty box at the bottom waits for the person's reply.
+  'chat-teams': page(
+    'Sara Al-Harbi | Chat - Microsoft Teams',
+    `<div class="side"><div class="on">Sara Al-Harbi</div><div>Finance team</div><div>Omar Al-Zahrani</div><div>Project Dammam</div></div>
+     <div class="page chat"><div class="who">Sara Al-Harbi</div>
+      <div class="msg"><span class="at">13:02</span>Hi, did you send the quarterly numbers to finance?</div>
+      <div class="msg"><span class="at">13:04</span>They are asking for them before 2 pm.</div>
+      <div class="box">Type a message</div></div>`,
+    { colour: '#4b53bc', tools: '<span>Chat</span><span>Files</span><span>Meet</span>' },
+  ),
+  // A chat in WhatsApp, in Arabic.
+  'ar-chat-whatsapp': page(
+    'واتساب',
+    `<div class="side"><div class="on">خالد العتيبي</div><div>مجموعة المبيعات</div><div>سارة الحربي</div></div>
+     <div class="page chat"><div class="who">خالد العتيبي</div>
+      <div class="msg"><span class="at">10:18</span>صباح الخير</div>
+      <div class="msg"><span class="at">10:19</span>وين ملف العرض اللي طلبته منك أمس؟ المدير يبيه قبل الظهر.</div>
+      <div class="box">اكتب رسالة</div></div>`,
+    { dir: 'rtl', colour: '#128c7e' },
+  ),
+  // Written on 2026-11-15, after both models gave today's date for «متى الاجتماع؟» over the notice above:
+  // three windows that name a day and not its date, to be asked when.
+  // A shipment's page in Arabic: the day and the hours it arrives.
+  'ar-shipment': page(
+    'تتبع الشحنة - سريع للشحن',
+    `<div class="page"><h1>تتبع الشحنة رقم 70451</h1><div class="meta">سريع للشحن · خدمة العملاء 920001234</div>
+      <p>الحالة: الشحنة في مركز التوزيع بالرياض.</p>
+      <p>موعد التسليم المتوقع: يوم الخميس بين الساعة 4 و6 مساءً.</p>
+      <p>عنوان التسليم: حي الملقا، شارع أنس بن مالك، الرياض.</p>
+      <div style="display:flex;gap:12px;margin-top:24px"><button class="main-action">تغيير موعد التسليم</button><button>تواصل معنا</button></div></div>`,
+    { dir: 'rtl', colour: '#b3541e' },
+  ),
+  // An invitation in Arabic: a course, its day, its hour and its room.
+  'ar-training': page(
+    'دعوة تدريب.pdf - قارئ PDF',
+    `<div class="page"><h1>دعوة لحضور دورة تدريبية</h1><div class="meta">إدارة الموارد البشرية · شركة الأفق للمقاولات</div>
+      <p>الزملاء الكرام،</p>
+      <p>يسرنا دعوتكم لحضور دورة «أساسيات الأمن السيبراني» يوم الاثنين الساعة 9 صباحًا في قاعة جدة بالدور الثاني.</p>
+      <p>مدة الدورة ثلاث ساعات، ونرجو تأكيد الحضور عبر البريد قبل يوم الخميس.</p>
+      <p>مع التحية،<br>نورة القحطاني<br>الموارد البشرية</p></div>`,
+    { dir: 'rtl', colour: '#7a1f1f', tools: '<span>فتح</span><span>طباعة</span><span>تكبير</span><span>بحث</span>' },
+  ),
+  // A calendar invitation in English: a lunch, its day, its hour and its place.
+  'en-lunch': page(
+    'Team lunch - Calendar - Outlook',
+    `<div class="side"><div>Mail</div><div class="on">Calendar</div><div>People</div><div>Tasks</div></div>
+     <div class="page"><h1>Team lunch</h1><div class="meta">Organiser: Khalid Al-Otaibi · Invited: Sales team</div>
+      <p>When: Tuesday, 1:00 pm to 2:30 pm</p><p>Where: Al-Nakheel restaurant, Olaya Street</p>
+      <p>Please tell me by Monday if you cannot come, so I can change the booking.</p>
+      <div style="display:flex;gap:12px;margin-top:24px"><button class="main-action">Accept</button><button>Tentative</button><button>Decline</button></div></div>`,
+    { colour: '#0f6cbd', tools: '<span>New event</span><span>Day</span><span>Week</span><span>Month</span>' },
+  ),
   // A form in Arabic: its fields and its button.
   'ar-form': page(
     'طلب إجازة - بوابة الموظفين',
@@ -128,7 +196,9 @@ const screens = {
 
 const browser = await launch();
 const window = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+const only = process.argv.slice(2);
 for (const [name, html] of Object.entries(screens)) {
+  if (only.length > 0 && !only.includes(name)) continue;
   await window.setContent(html);
   await window.evaluate(() => globalThis.document.fonts.ready);
   await window.screenshot({ path: `${out}${name}.png` });
