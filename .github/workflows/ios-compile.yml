@@ -81,6 +81,8 @@ jobs:
             -only-testing:PDFEditorTests/ExportTests -only-testing:PDFEditorTests/BatchTests \
             -only-testing:PDFEditorTests/LibraryTests -only-testing:PDFEditorTests/DocumentModelTests \
             -only-testing:PDFEditorTests/RemoteAddressTests \
+            -only-testing:PDFEditorTests/AnnotateTests/testInkStrokesBecomeInkAnnotations \
+            -only-testing:PDFEditorTests/AnnotateTests/testAMarkerStaysSeeThroughInTheFile \
             -only-testing:PDFEditorTests/RemoteFinderTests/testTheTagMatchesTheComputers \
             -only-testing:PDFEditorTests/RemoteFinderTests/testOnlyTheRealComputerIsOpened \
             -only-testing:PDFEditorTests/RemoteFinderTests/testPairingsFromThePageAreChecked \

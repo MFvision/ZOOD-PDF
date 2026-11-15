@@ -58,6 +58,7 @@ struct OnboardingView: View {
             message: "Reorder, rotate, crop and delete pages, or combine files into one. Export to Word, plain text, pictures or PDF/A, and set a password on what should have one.",
             points: [
                 OnboardingPoint(symbol: "books.vertical", text: "A library you can search across every document"),
+                OnboardingPoint(symbol: "folder", text: "Folders for your files, and deleted ones kept for 30 days"),
                 OnboardingPoint(symbol: "lock", text: "A password on the file, and Face ID on the app"),
             ]
         ),
@@ -95,7 +96,7 @@ struct OnboardingView: View {
             message: "On a Windows PC or a Mac with \(AppName.isolated), open Phone remote there, then scan its code from Phone remote in your Library.",
             points: [
                 OnboardingPoint(symbol: "rectangle.on.rectangle", text: "Move through slides while you present"),
-                OnboardingPoint(symbol: "arrow.up.arrow.down", text: "Send files and signatures both ways"),
+                OnboardingPoint(symbol: "arrow.up.arrow.down", text: "Send to computer from any file’s menu, and get files back"),
                 OnboardingPoint(symbol: "wifi", text: "The phone and the computer on the same Wi-Fi"),
             ]
         ),

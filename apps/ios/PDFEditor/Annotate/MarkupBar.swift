@@ -194,6 +194,25 @@ struct PenPalette: View {
 
     private var row: some View {
         HStack(spacing: Space.x3) {
+            // Once an Apple Pencil has drawn, a finger scrolls; this turns
+            // finger drawing back on.
+            if PencilUse.shared.seen {
+                let on = PencilUse.shared.fingerDraws
+                Button {
+                    PencilUse.shared.fingerDraws.toggle()
+                } label: {
+                    Image(systemName: "hand.draw")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 40, height: 40)
+                        .foregroundStyle(on ? Color.white : Surface.label)
+                        .background(on ? Color.accentColor : Color.clear, in: Circle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel(Text("Draw with finger"))
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("pen.finger")
+                Rectangle().fill(Surface.separator).frame(width: 0.5, height: 24)
+            }
             ForEach(InkKind.allCases) { kind in
                 Button {
                     editor.inkKind = kind

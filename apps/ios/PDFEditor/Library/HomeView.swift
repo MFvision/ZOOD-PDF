@@ -17,17 +17,34 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x7) {
                 IndexStatusView(library: library)
-                hero
-                    .padding(.horizontal, Space.x5)
-                ActionCardsRow(actions: actions)
-                    .padding(.horizontal, Space.x5)
-                DocumentRow(library: library, title: "Recents", section: .recents, items: library.recents.map(library.item),
-                            emptyMessage: "Documents you open appear here, with their first page.")
-                if !library.starredItems.isEmpty {
-                    DocumentRow(library: library, title: "Starred", section: .starred, items: library.starredItems, emptyMessage: nil)
+                // The first time, the welcome; once there are documents,
+                // a one-line greeting and the person's files first: people
+                // open the app to get back to a file.
+                if returning {
+                    greetingLine
+                        .padding(.horizontal, Space.x5)
+                    // Files, never an empty row: with nothing opened yet,
+                    // My documents takes the first place.
+                    if library.recents.isEmpty {
+                        documentsRow
+                    } else {
+                        recentsRow
+                    }
+                    if !library.starredItems.isEmpty {
+                        DocumentRow(library: library, title: "Starred", section: .starred, items: library.starredItems, emptyMessage: nil)
+                    }
+                    ActionCardsRow(actions: actions)
+                        .padding(.horizontal, Space.x5)
+                } else {
+                    hero
+                        .padding(.horizontal, Space.x5)
+                    ActionCardsRow(actions: actions)
+                        .padding(.horizontal, Space.x5)
+                    recentsRow
                 }
-                DocumentRow(library: library, title: "My documents", section: .documents, items: library.documents.map(library.item),
-                            emptyMessage: "PDFs saved here from the share sheet, and scans, appear in this row.")
+                if !(returning && library.recents.isEmpty) {
+                    documentsRow
+                }
                 if library.chosenFolder != nil {
                     DocumentRow(library: library, title: LocalizedStringKey(library.chosenFolder?.name ?? ""), section: .folder,
                                 items: library.folderFiles.map(library.item), emptyMessage: "Nothing in this folder is on this device yet.")
@@ -42,6 +59,34 @@ struct HomeView: View {
         .refreshable { library.refresh() }
         .themedGround()
         .accessibilityIdentifier("library.home")
+    }
+
+    /// Someone who has used the app: there is something to go back to.
+    private var returning: Bool {
+        !library.recents.isEmpty || !library.documents.isEmpty
+    }
+
+    private var documentsRow: some View {
+        DocumentRow(library: library, title: "My documents", section: .documents, items: library.documents.map(library.item),
+                    emptyMessage: "PDFs saved here from the share sheet, and scans, appear in this row.")
+    }
+
+    private var recentsRow: some View {
+        DocumentRow(library: library, title: "Recents", section: .recents, items: library.recents.map(library.item),
+                    emptyMessage: "Documents you open appear here, with their first page.")
+    }
+
+    /// The mark and the greeting on one line, for a returning person.
+    private var greetingLine: some View {
+        HStack(spacing: Space.x4) {
+            ZoodMark(size: 28)
+            Text(Self.greeting())
+                .themeFont(.headline)
+                .foregroundStyle(Surface.label)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.hero")
     }
 
     // MARK: - Hero
@@ -319,7 +364,8 @@ struct ActionCard: View {
                         .multilineTextAlignment(.leading)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Every card the same height, however long its hint.
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
             .padding(Space.x5)
             .glassCard()
             .contentShape(Rectangle())
@@ -388,6 +434,9 @@ struct DocumentRow: View {
                 }
             }
         }
+        // A container with a name of its own: the row's name must not
+        // replace the names of "See all" and the cards inside it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.row.\(section.rawValue)")
     }
 
@@ -441,20 +490,27 @@ struct DocumentRow: View {
                                 .padding(Space.x2)
                         }
                     }
+                    // The paper is the page's size on every card, whatever
+                    // the length of the name under it.
+                    .frame(width: Self.cardWidth - Space.x5 * 2, height: (Self.cardWidth - Space.x5 * 2) * 297 / 210)
                 )
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: Space.x1) {
-                        Text(item.name)
-                            .themeFont(.callout)
-                            .foregroundStyle(Surface.label)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Text(DocumentDate.text(item.date))
-                            .themeFont(.caption)
-                            .foregroundStyle(Surface.secondaryLabel)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 28)
+                VStack(alignment: .leading, spacing: Space.x1) {
+                    // The name has the card's whole width and always two
+                    // lines' room, so the cards of a row line up; only the
+                    // date makes way for the ⋯ button beside it.
+                    Text(item.name)
+                        .themeFont(.callout)
+                        .foregroundStyle(Surface.label)
+                        .lineLimit(2, reservesSpace: true)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(DocumentDate.text(item.date))
+                        .themeFont(.caption)
+                        .foregroundStyle(Surface.secondaryLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 28)
                 }
             }
             .padding(Space.x5)
@@ -463,6 +519,12 @@ struct DocumentRow: View {
         }
         .buttonStyle(.pressable)
         .zoomSource(source)
+        // The card's own name and hint, before the ⋯ menu joins it: given
+        // to both, VoiceOver read the menu as the document ("opens the
+        // document") too.
+        .accessibilityLabel(Text(item.name))
+        .accessibilityHint(Text("Opens the document"))
+        .accessibilityIdentifier(identifier(item))
         .contextMenu { menu(item, starred: starred) }
         // The ⋯ menu sits over the card, not inside its button, so its own
         // tap is its own.
@@ -472,17 +534,15 @@ struct DocumentRow: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .foregroundStyle(Surface.secondaryLabel)
-                    .frame(width: 32, height: 32)
+                    // A finger's width to press, the dots where they were.
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .padding(.trailing, Space.x3)
-            .padding(.bottom, Space.x3)
+            .padding(.trailing, Space.x1)
+            .padding(.bottom, Space.x1)
             .accessibilityLabel(Text("More"))
             .accessibilityIdentifier("home.more.\(item.name)")
         }
-        .accessibilityLabel(Text(item.name))
-        .accessibilityHint(Text("Opens the document"))
-        .accessibilityIdentifier(identifier(item))
     }
 
     /// The same identifiers the grid's cells carry, so a test finds a

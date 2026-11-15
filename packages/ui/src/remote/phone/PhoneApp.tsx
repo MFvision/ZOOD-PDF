@@ -21,7 +21,7 @@ import type { InkTool, PagePoint, PcMessage, PhoneMessage, RemoteDocumentState }
 import { Catch } from './Catch';
 import { Files } from './Files';
 import { Logo } from './Logo';
-import { tellLost } from './native';
+import { onFilesFromApp, tellLost } from './native';
 import { SendTab } from './Send';
 import type { RemoteLink } from './link';
 import { PhoneSession } from './session';
@@ -62,9 +62,36 @@ const THUMB_WIDTH = 180;
  */
 export function PhoneApp() {
   const [session] = useState(() => new PhoneSession());
-  const { link: linkState, pcName, pcControl, pcOs, state, clip, received, catching, coming, joined, changes } = useSyncExternalStore(session.subscribe, session.read, session.read);
-  const [tab, setTab] = useState<Tab>('present');
+  const { link: linkState, pcName, pcControl, pcOs, state, clip, received, catching, coming, joined, changes, typingHere } = useSyncExternalStore(session.subscribe, session.read, session.read);
+  const [tab, setTabNow] = useState<Tab>('present');
+  // Once the person picks a tab, the page no longer picks one for them.
+  const picked = useRef(false);
+  // Files the iPhone app handed over ("Send to computer") wait on Send's
+  // stage; leaving Send lets them go from here (they stay on the stage).
+  const [fromApp, setFromApp] = useState<readonly File[]>([]);
+  const setTab = useCallback((next: Tab) => {
+    picked.current = true;
+    if (next !== 'send') setFromApp([]);
+    setTabNow(next);
+  }, []);
   const { send, picture } = session;
+  // Sharing comes first: with no document open on the PC there is nothing to
+  // present, so the page opens on Send.
+  const hasDoc = Boolean(state?.doc);
+  const stateArrived = state !== null;
+  useEffect(() => {
+    if (picked.current || !stateArrived) return;
+    setTabNow(hasDoc ? 'present' : 'send');
+  }, [hasDoc, stateArrived]);
+  const showing = linkState === 'open' || (joined && linkState === 'connecting');
+  useEffect(() => {
+    if (!showing) return;
+    return onFilesFromApp((files) => {
+      picked.current = true;
+      setTabNow('send');
+      setFromApp(files);
+    });
+  }, [showing]);
   // Still connecting a while after this wait began: say why it may be.
   const [stuckAt, setStuckAt] = useState(-1);
   useEffect(() => {
@@ -132,17 +159,17 @@ export function PhoneApp() {
       )}
       <section className="phone-body">
         {tab === 'present' && <PresentTab context={context} state={state} />}
-        {tab === 'pc' && <Trackpad send={send} enabled={pcControl} mac={pcOs === 'macos'} />}
+        {tab === 'pc' && <Trackpad send={send} enabled={pcControl} mac={pcOs === 'macos'} typingHere={typingHere} />}
         {tab === 'send' && (
-          <SendTab send={send} sendFile={session.sendFile} clip={clip} received={received} coming={coming} pcName={pcName}>
+          <SendTab send={send} sendFile={session.sendFile} clip={clip} received={received} coming={coming} pcName={pcName} incoming={fromApp}>
             <Files context={context} />
           </SendTab>
         )}
       </section>
       <nav className="phone-tabs" aria-label="ZOOD">
+        <TabButton active={tab === 'send'} icon={<Send />} label={ps('tabSend')} onClick={() => setTab('send')} />
         <TabButton active={tab === 'present'} icon={<Presentation />} label={ps('tabPresent')} onClick={() => setTab('present')} />
         <TabButton active={tab === 'pc'} icon={<MousePointer2 />} label={ps('tabPc')} onClick={() => setTab('pc')} />
-        <TabButton active={tab === 'send'} icon={<Send />} label={ps('tabSend')} onClick={() => setTab('send')} />
       </nav>
       {catching && <Catch file={catching.file} count={catching.count} pcName={pcName} onDone={session.putAway} />}
     </main>

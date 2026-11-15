@@ -98,7 +98,7 @@ enum LibraryListing {
     static let maxDepth = 8
 
     static func files(documentsFolder: URL, chosen: ChosenFolder?) -> [LibraryFile] {
-        var files = list(folder: documentsFolder, source: .documents, deep: false)
+        var files = list(folder: documentsFolder, source: .documents, deep: true)
         if let chosen {
             files += chosen.withAccess { list(folder: $0, source: .folder, deep: true) }
         }
@@ -120,7 +120,10 @@ enum LibraryListing {
             }
             guard let values = try? url.resourceValues(forKeys: keys) else { continue }
             if values.isDirectory == true {
-                if !deep { enumerator.skipDescendants() }
+                // iOS's own Inbox in Documents is not one of the person's folders.
+                if !deep || (source == .documents && enumerator.level == 1 && LibraryFiles.systemFolders.contains(url.lastPathComponent)) {
+                    enumerator.skipDescendants()
+                }
                 continue
             }
             guard values.isRegularFile == true, let kind = LibraryFileKind(url: url) else { continue }
@@ -144,13 +147,22 @@ enum LibraryListing {
     static func url(for key: String, documentsFolder: URL, chosen: ChosenFolder?) -> URL? {
         if key.hasPrefix(LibrarySource.documents.keyPrefix) {
             let url = documentsFolder.appending(path: String(key.dropFirst(LibrarySource.documents.keyPrefix.count)))
+            guard isInside(url, documentsFolder) else { return nil }
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         }
         if key.hasPrefix(LibrarySource.folder.keyPrefix), let chosen {
             let url = chosen.url.appending(path: String(key.dropFirst(LibrarySource.folder.keyPrefix.count)))
+            guard isInside(url, chosen.url) else { return nil }
             return chosen.withAccess { _ in FileManager.default.fileExists(atPath: url.path) } ? url : nil
         }
         return nil
+    }
+
+    /// A key can come from outside the app (a link another app opens), so it
+    /// is never allowed to climb out of its folder with "..".
+    static func isInside(_ url: URL, _ folder: URL) -> Bool {
+        let base = folder.standardizedFileURL.path
+        return url.standardizedFileURL.path.hasPrefix(base.hasSuffix("/") ? base : base + "/")
     }
 
     /// A file name for a key, safe for the thumbnails folder.

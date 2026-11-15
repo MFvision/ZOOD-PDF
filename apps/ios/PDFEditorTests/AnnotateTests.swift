@@ -117,6 +117,31 @@ final class AnnotateTests: XCTestCase {
         model.close()
     }
 
+    /// A marker is see-through in the file too, not only on this screen, and
+    /// keeps the thickness it was drawn with.
+    func testAMarkerStaysSeeThroughInTheFile() async throws {
+        let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
+        let editor = AnnotationEditor(model: model)
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: 100, y: 400))
+        path.addLine(to: CGPoint(x: 260, y: 400))
+        editor.inkPaths[0] = [InkPath(path: path, color: UIColor.yellow.withAlphaComponent(0.6), width: 16)]
+        editor.commitInk()
+        await editor.settle()
+        let ink = try XCTUnwrap(try annotations(in: model.bytes).first { $0.type == "Ink" })
+        XCTAssertEqual(ink.border?.lineWidth, 16)
+        // However the file says it: the annotation's own opacity (/CA), which
+        // PDFKit reads back into the colour, or the drawing's (/ca).
+        let keyed = (ink.annotationKeyValues[PDFAnnotationKey(rawValue: "/CA")] as? NSNumber)?.doubleValue
+        var alpha: CGFloat = 1
+        ink.color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        let text = String(decoding: model.bytes, as: UTF8.self)
+        let inFile = text.contains("/CA 0.6") || text.contains("/CA .6") || text.contains("/ca 0.6") || text.contains("/ca .6")
+        XCTAssertTrue(keyed.map { abs($0 - 0.6) < 0.05 } == true || abs(alpha - 0.6) < 0.05 || inFile,
+                      "the marker is not see-through in the file: /CA key \(String(describing: keyed)), colour alpha \(alpha), in bytes \(inFile), keys \(ink.annotationKeyValues.keys.map { "\($0)" }.sorted())")
+        model.close()
+    }
+
     func testStampIsWrittenByTheCoreAsShapedText() async throws {
         let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
         let original = model.bytes

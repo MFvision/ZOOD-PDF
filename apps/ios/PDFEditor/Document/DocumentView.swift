@@ -662,6 +662,17 @@ struct DocumentView: View {
                 Button("Add to My documents", systemImage: "tray.and.arrow.down", action: addToLibrary)
                     .accessibilityIdentifier("document.addToLibrary")
             }
+            if let library, model.url?.isFileURL == true {
+                // To the computer through the phone remote: the edits saved first,
+                // so the computer gets what is on screen.
+                Button("Send to computer", systemImage: "laptopcomputer.and.arrow.down") {
+                    Task {
+                        if model.isEdited { try? await model.save() }
+                        if let url = model.url { library.sendToComputer = [url] }
+                    }
+                }
+                .accessibilityIdentifier("document.sendToComputer")
+            }
             Button("Export…", systemImage: "square.and.arrow.up.on.square") { showingExport = true }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.export")

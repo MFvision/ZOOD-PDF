@@ -1,6 +1,51 @@
+import Observation
 import PDFKit
 import PencilKit
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+/// Whether an Apple Pencil is in use in this run of the app. Until one
+/// touches a page, a finger draws (an iPhone, an iPad with no Pencil). From
+/// the Pencil's first touch only the Pencil draws, so a resting palm leaves
+/// no marks and one finger scrolls the page as it does everywhere else; the
+/// pen palette then offers "Draw with finger" to turn that back.
+@MainActor @Observable
+final class PencilUse {
+    static let shared = PencilUse()
+    static let changed = Notification.Name("zood.pencilUse.changed")
+
+    private(set) var seen = false
+    var fingerDraws = false {
+        didSet { NotificationCenter.default.post(name: Self.changed, object: nil) }
+    }
+
+    var policy: PKCanvasViewDrawingPolicy { seen && !fingerDraws ? .pencilOnly : .anyInput }
+
+    func pencilTouched() {
+        guard !seen else { return }
+        seen = true
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+    }
+}
+
+/// Notices an Apple Pencil touching the canvas, and takes nothing: it fails
+/// at once, so the stroke is PencilKit's as before.
+final class PencilSpotter: UIGestureRecognizer {
+    var onPencil: (() -> Void)?
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        onPencil?()
+        state = .failed
+    }
+}
 
 /// The view PDFKit lays over each page (`PDFPageOverlayViewProvider`): the
 /// Pencil's canvas while the drawing tool is in hand,
@@ -24,6 +69,7 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
     weak var form: FormModel?
 
     private var canvas: PKCanvasView?
+    nonisolated(unsafe) private var pencilObserver: (any NSObjectProtocol)?
     private var editLayer: EditPageLayer?
     private var redactLayer: RedactPageLayer?
     private var formLayer: FormPageLayer?
@@ -57,6 +103,10 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        if let pencilObserver { NotificationCenter.default.removeObserver(pencilObserver) }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -152,16 +202,23 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
             let canvas = PKCanvasView(frame: bounds)
             canvas.backgroundColor = .clear
             canvas.isOpaque = false
-            canvas.drawingPolicy = .anyInput
+            canvas.drawingPolicy = PencilUse.shared.policy
             canvas.delegate = self
             canvas.isScrollEnabled = false
             canvas.accessibilityIdentifier = "page.canvas.\(pageIndex)"
             canvas.tool = editor?.inkTool ?? PKInkingTool(.pen, color: .black, width: 4)
             // The Pencil's double-tap: eraser and back, as the palette shows.
             canvas.addInteraction(UIPencilInteraction(delegate: self))
+            let spotter = PencilSpotter(target: nil, action: nil)
+            spotter.onPencil = { PencilUse.shared.pencilTouched() }
+            canvas.addGestureRecognizer(spotter)
+            pencilObserver = NotificationCenter.default.addObserver(forName: PencilUse.changed, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.canvas?.drawingPolicy = PencilUse.shared.policy }
+            }
             addSubview(canvas)
             self.canvas = canvas
         }
+        canvas?.drawingPolicy = PencilUse.shared.policy
         // The strokes not yet committed, or a clean canvas.
         canvas?.drawing = editor?.inkDrawings[pageIndex] ?? PKDrawing()
         canvas?.tool = editor?.inkTool ?? PKInkingTool(.pen, color: .black, width: 4)
@@ -191,6 +248,12 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard let editor, let pdfView else { return }
         editor.inkDrawings[pageIndex] = canvasView.drawing
+        // How long one point of the canvas is on the page, so a stroke keeps
+        // the thickness it was drawn with at any zoom.
+        let origin = pdfView.convert(canvasView.convert(CGPoint.zero, to: pdfView), to: page)
+        let along = pdfView.convert(canvasView.convert(CGPoint(x: 100, y: 0), to: pdfView), to: page)
+        let measured = hypot(along.x - origin.x, along.y - origin.y) / 100
+        let scale = measured.isFinite && measured > 0 ? measured : 1
         editor.inkPaths[pageIndex] = canvasView.drawing.strokes.map { stroke in
             let path = UIBezierPath()
             let count = stroke.path.count
@@ -211,9 +274,26 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
                     path.addLine(to: CGPoint(x: first.x + 0.5, y: first.y))
                 }
             }
-            let width = stroke.ink.inkType == .marker ? 8 : max(stroke.path.first?.size.width ?? 3, 1)
-            return InkPath(path: path, color: stroke.ink.color, width: width)
+            return InkPath(path: path, color: stroke.ink.color,
+                           width: Self.width(of: stroke, step: step) * scale)
         }
+    }
+
+    /// A stroke's thickness in canvas points. A PDF ink has one width, so
+    /// it is the stroke's average: the first point alone is where the
+    /// Pencil had only just touched down, and far thinner than the line. A
+    /// marker's tip is a chisel, so its longer side is its thickness.
+    static func width(of stroke: PKStroke, step: Int) -> CGFloat {
+        let marker = stroke.ink.inkType == .marker
+        var total: CGFloat = 0
+        var counted: CGFloat = 0
+        for i in stride(from: 0, to: stroke.path.count, by: max(step, 1)) {
+            let size = stroke.path[i].size
+            total += marker ? max(size.width, size.height) : size.width
+            counted += 1
+        }
+        guard counted > 0 else { return marker ? 12 : 3 }
+        return min(max(total / counted, 0.5), 60)
     }
 
     // MARK: - Gestures

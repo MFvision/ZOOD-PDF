@@ -60,25 +60,37 @@ final class ScanCameraTests: XCTestCase {
         XCTAssertFalse(app.buttons["scan.shutter"].isHittable)
     }
 
-    /// And closing the camera leaves the scanner, rather than opening it again
-    /// for ever — which would be a room with no door.
-    func testClosingTheCameraDoesNotOpenItAgain() throws {
+    /// Cancel in the camera, with nothing scanned, leaves the scanner too: one
+    /// thing opened, one tap closes it. (Before, the camera slid over the
+    /// scanner and Cancel left a second, empty screen to close.)
+    func testCancellingTheCameraLeavesTheScanner() throws {
         let app = launch(camera: "ready")
         openScanner(in: app)
         XCTAssertTrue(app.descendants(matching: .any)["scan.camera"].waitForExistence(timeout: 20))
         app.buttons["scan.camera.cancel"].tap()
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: app.descendants(matching: .any)["scan.camera"])
+        expectation(for: gone, evaluatedWith: app.buttons["scan.shutter"])
         waitForExpectations(timeout: 15)
+        XCTAssertTrue(app.buttons["library.scan"].waitForExistence(timeout: 10), "back in the Library")
+        // And it opens again when asked again.
+        app.buttons["library.scan"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["scan.camera"].waitForExistence(timeout: 20))
+    }
+
+    /// A camera opened from inside the scanner (the shutter) closes back to
+    /// the scanner, with its pages still there.
+    func testACameraOpenedFromTheScannerClosesBackToIt() throws {
+        let app = launch(camera: "ready", scan: [try fixture("page-crooked")])
+        openScanner(in: app)
+        XCTAssertTrue(app.buttons["scan.page.0"].waitForExistence(timeout: 90), "the picture became a page")
+        app.buttons["scan.shutter"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["scan.camera"].waitForExistence(timeout: 15))
+        app.buttons["scan.camera.cancel"].tap()
         XCTAssertTrue(app.buttons["scan.shutter"].waitForExistence(timeout: 10), "the scanner is there, with its shutter")
-        // Still shut a few seconds later.
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 3))
+        XCTAssertTrue(app.buttons["scan.page.0"].exists, "and its page")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
         XCTAssertFalse(app.descendants(matching: .any)["scan.camera"].exists, "it did not reopen on its own")
-        // And the empty stage offers the way back in.
-        XCTAssertTrue(app.descendants(matching: .any)["scan.empty"].exists)
-        app.buttons["scan.emptyAction"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["scan.camera"].waitForExistence(timeout: 15),
-                      "the empty stage's button opens the camera again")
     }
 
     /// Never asked before: the scanner asks, and opens the camera on a yes.

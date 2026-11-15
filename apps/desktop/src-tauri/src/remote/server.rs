@@ -695,6 +695,22 @@ async fn connect<H: Host>(
     );
 }
 
+/// At most one "typing goes to ZOOD" note every few seconds.
+fn typing_note_due() -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let last = LAST.load(Ordering::Relaxed);
+    if now < last + 4 {
+        return false;
+    }
+    LAST.store(now, Ordering::Relaxed);
+    true
+}
+
 /// What a phone's message does: PC control here, everything about the
 /// document in the interface.
 fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
@@ -710,6 +726,11 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
                 return;
             }
             if let Some(act) = input::parse(&message) {
+                // Typing while ZOOD PDF itself has the keyboard goes nowhere
+                // the person can see: the phone says so, and how to fix it.
+                if !from_pc && act.is_typing() && typing_note_due() && shared.host.front_is_ours() {
+                    shared.to_peer(peer, json!({ "t": "typingHere" }));
+                }
                 input::perform(act);
             }
         }
