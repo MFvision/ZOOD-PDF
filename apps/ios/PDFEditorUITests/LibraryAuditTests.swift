@@ -72,9 +72,34 @@ final class LibraryAuditTests: XCTestCase {
             XCTFail("\(id) is not there")
             return false
         }
-        if !target.isHittable { app.swipeUp() }
+        if !target.isHittable { swipeLibrary(app) }
         target.tap()
         return true
+    }
+
+    /// Scrolls the Library's own pane. On the iPad the middle of the screen
+    /// is the document's pane, so a swipe there moves the wrong one.
+    private func swipeLibrary(_ app: XCUIApplication, up: Bool = true) {
+        for id in ["library.home", "library.grid"] {
+            let pane = element(app, id)
+            if pane.exists {
+                if up { pane.swipeUp() } else { pane.swipeDown() }
+                return
+            }
+        }
+        if up { app.swipeUp() } else { app.swipeDown() }
+    }
+
+    /// Back in the Library's pane, by its own Back button.
+    private func back(_ app: XCUIApplication) {
+        let named = app.buttons["BackButton"].firstMatch
+        if named.exists && named.isHittable {
+            named.tap()
+        } else {
+            let first = app.navigationBars.buttons.firstMatch
+            if first.exists { first.tap() }
+        }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
     }
 
     /// A row of the iPad's sidebar. Home's own rows into the sections carry
@@ -87,10 +112,13 @@ final class LibraryAuditTests: XCTestCase {
         return element(app, "sidebar.\(name)")
     }
 
-    /// The document is on screen, where a finger reaches it.
+    /// The document's page is on screen, not in a pane that is put away.
+    /// (Not `isHittable`: the pen's layer lies over the page.)
     private func documentIsShown(_ app: XCUIApplication) -> Bool {
         let page = element(app, "document.page")
-        return page.waitForExistence(timeout: 20) && page.isHittable
+        guard page.waitForExistence(timeout: 20) else { return false }
+        let shown = page.frame.intersection(app.frame)
+        return shown.width > 200 && shown.height > 200
     }
 
     /// A button by its label in either language.
@@ -121,12 +149,13 @@ final class LibraryAuditTests: XCTestCase {
             let app = try launch(language)
             let arabic = language == PartBApp.arabic
             shot("01-home", language)
-            app.swipeUp()
+            swipeLibrary(app)
             shot("02-home-below", language)
 
             // My documents.
             if isPad {
-                sidebarRow(app, "documents").tap()
+                let row = sidebarRow(app, "documents")
+                if row.exists { row.tap() } else { XCTFail("My documents from the iPad's Library") }
             } else {
                 let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["My files", "ملفاتي"])).firstMatch
                 if tab.waitForExistence(timeout: 10) { tab.tap() }
@@ -161,7 +190,7 @@ final class LibraryAuditTests: XCTestCase {
             }
 
             // The same menu on a long press of a file that is fully in view.
-            app.swipeDown()
+            swipeLibrary(app, up: false)
             let pressed = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'document.' AND NOT identifier BEGINSWITH 'document.more.'")).firstMatch
             if pressed.waitForExistence(timeout: 5) {
                 pressed.press(forDuration: 1.3)
@@ -172,7 +201,7 @@ final class LibraryAuditTests: XCTestCase {
                 if rename.exists {
                     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
                 } else if !element(app, "library.grid").exists {
-                    app.navigationBars.buttons.firstMatch.tap()
+                    back(app)
                 }
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
             }
@@ -202,8 +231,7 @@ final class LibraryAuditTests: XCTestCase {
             if tap(app, "documents.bin") {
                 XCTAssertTrue(element(app, "library.bin").waitForExistence(timeout: 10))
                 shot("10-bin", language)
-                app.navigationBars.buttons.firstMatch.tap()
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+                back(app)
             }
 
             // Inside the folder, in the Library's own pane.
@@ -222,7 +250,7 @@ final class LibraryAuditTests: XCTestCase {
                             shot("14-closed", language)
                         }
                     } else {
-                        app.navigationBars.buttons.firstMatch.tap()
+                        back(app)
                     }
                 }
             }
@@ -231,8 +259,9 @@ final class LibraryAuditTests: XCTestCase {
             // pane, and a document from there opens beside it (it used to
             // take the document's pane and hide what was opened).
             if isPad {
-                sidebarRow(app, "home").tap()
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+                // Out of the folder and My documents, back to Home.
+                for _ in 0..<4 where !element(app, "library.home").exists { back(app) }
+                XCTAssertTrue(element(app, "library.home").waitForExistence(timeout: 5), "Back leads to Home")
                 shot("15-home-after", language)
                 var seeAll = element(app, "home.seeAll.documents")
                 if !seeAll.waitForExistence(timeout: 5) { seeAll = button(app, ["See all", "عرض الكل"]) }
@@ -263,8 +292,8 @@ final class LibraryAuditTests: XCTestCase {
     func test02Remote() throws {
         for language in Self.languages {
             let app = try launch(language)
-            app.swipeUp()
-            app.swipeUp()
+            swipeLibrary(app)
+            swipeLibrary(app)
             if tap(app, "home.remote") {
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
                 shot("12-remote", language)

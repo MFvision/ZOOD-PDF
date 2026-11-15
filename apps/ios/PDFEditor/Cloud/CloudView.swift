@@ -375,6 +375,9 @@ struct LibraryNoticeBanner: View {
                     library.notice = nil
                     library.lastDeleted = []
                 }
+                // The line keeps its own name and Undo keeps its own: a name
+                // on a plain stack replaces the names of what is inside it.
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("library.notice")
             }
         }

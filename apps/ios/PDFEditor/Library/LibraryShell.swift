@@ -115,6 +115,9 @@ struct LibraryShell: View {
     @SceneStorage("library.section") private var sectionID = LibrarySection.home.rawValue
     @SceneStorage("library.document") private var restoredBookmark: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// My documents is what the Library column shows, reached from Home
+    /// ("See all" or its row) rather than from the sidebar.
+    @State private var documentsInColumn = false
     /// The window's width, for the two-pane book layout (`bookWidth`).
     @State private var width: CGFloat = 0
     /// The iPhone's menu: the tab bar, or the classic stack (Settings).
@@ -195,13 +198,12 @@ struct LibraryShell: View {
     /// Every iPad held upright is below it (the 13-inch is 1032 points wide);
     /// the 11-inch and 13-inch on their sides are above it.
     static let bookBreakpoint: CGFloat = 1150
-    /// From here up the sidebar has room beside the Library; below it the
-    /// sidebar slides over, and the Library takes half the screen.
-    static let sidebarBeside: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
-    /// The two halves of a book: the Library up to the fold.
-    private var halves: Bool { bookWidth && width < Self.sidebarBeside }
+    /// The two halves of a book: the Library up to the fold, the sidebar
+    /// sliding over it when asked for. iPadOS shows two panes at most on an
+    /// iPad held upright, the 13-inch included, so every book is halves.
+    private var halves: Bool { bookWidth }
 
     var body: some View {
         Group {
@@ -423,9 +425,11 @@ struct LibraryShell: View {
                 .navigationTitle(section.wrappedValue?.title ?? "Home")
                 .toolbar { libraryToolbar }
                 .themedToolbar()
-                .navigationDestination(for: LibrarySection.self) { section in
-                    content(for: section)
-                        .navigationTitle(section.title)
+                .navigationDestination(for: LibrarySection.self) { pushed in
+                    content(for: pushed)
+                        .navigationTitle(pushed.title)
+                        .onAppear { if pushed == .documents { documentsInColumn = true } }
+                        .onDisappear { if pushed == .documents { documentsInColumn = false } }
                 }
                 .libraryDestinations(library)
             }
@@ -445,7 +449,7 @@ struct LibraryShell: View {
                                 .accessibilityIdentifier("document.close")
                         }
                     }
-            } else if !library.recents.isEmpty || (!library.documents.isEmpty && section.wrappedValue != .documents) {
+            } else if !library.recents.isEmpty || (!library.documents.isEmpty && section.wrappedValue != .documents && !documentsInColumn) {
                 // Not half a screen of nothing: the documents to go back to
                 // (not My documents a second time beside its own list).
                 PickUpPanel(library: library) { showingImporter = true }
@@ -471,11 +475,6 @@ struct LibraryShell: View {
                 columnVisibility = .all
             }
         }
-        // An iPad mini turned on its side stays a book, with room for the
-        // sidebar beside it.
-        .onChange(of: halves) {
-            arrangeBook()
-        }
     }
 
     /// On a book-width screen a document opened takes the whole screen and
@@ -486,7 +485,7 @@ struct LibraryShell: View {
         if library.opened != nil {
             columnVisibility = .detailOnly
         } else {
-            columnVisibility = halves ? .doubleColumn : .all
+            columnVisibility = .doubleColumn
         }
     }
 
