@@ -3,7 +3,9 @@ import './zoodMark.css';
 
 /**
  * ZOOD's own mark (website/assets/brand/mark.svg: the brand's five strokes,
- * the paths exactly as its identity package draws them), in bronze. With
+ * the paths exactly as its identity package draws them), in bronze, or in
+ * the colours the place it is drawn in gives it (`--zood-mark-hi`, `-mid`
+ * and `-lo` in `zoodMark.css`: Ask ZOOD's bubble follows the look). With
  * `loop`, the strokes rise in one after another and a sheen crosses them,
  * again every few seconds; Reduce Motion leaves it still. Purely
  * decorative: whatever sits beside it names the app.
@@ -33,9 +35,9 @@ export function ZoodMark({ size = 64, loop = false, className }: { size?: number
     >
       <defs>
         <linearGradient id={metal} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="507" y2="409">
-          <stop offset="0" stopColor="#c9a27c" />
-          <stop offset="0.5" stopColor="#977756" />
-          <stop offset="1" stopColor="#7a5c3f" />
+          <stop offset="0" className="zood-mark-hi" />
+          <stop offset="0.5" className="zood-mark-mid" />
+          <stop offset="1" className="zood-mark-lo" />
         </linearGradient>
         <linearGradient id={shine} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#fff" stopOpacity="0" />

@@ -17,14 +17,44 @@ html.ask-point-page body {
 
 /* ------------------------------------------------------------- island */
 
+/*
+ * The island is drawn in the look chosen in Settings (styles/looks.css, the
+ * premium themes, a chosen accent): the look's window colour, its text and
+ * its accent, on its light side or its dark one. Nothing below names a
+ * colour of its own but these.
+ *
+ * First the look's own colours as they are, which every engine the app runs
+ * on can draw (a Mac older than macOS 13.1 cannot mix colours). Then, where
+ * colours can be mixed, the finer ones.
+ */
 .ask-island {
-  --ask-bronze: #ae8b66;
-  --ask-ink: #f6f1ea;
-  --ask-muted: rgb(246 241 234 / 66%);
+  --ask-surface: var(--window-background);
+  --ask-ink: var(--label);
+  --ask-muted: var(--secondary-label);
+  --ask-accent: var(--accent);
 
-  /* A tick and a cross in the list: light enough to read on the island's black. */
-  --ask-good: #6fd49b;
-  --ask-bad: #ff8f8f;
+  /* The accent as words and small marks on the surface, and what fills the main button and the orb. */
+  --ask-accent-ink: var(--accent);
+  --ask-fill: var(--accent);
+  --ask-on-fill: var(--accent-contrast);
+  --ask-orb-light: var(--accent);
+  --ask-wave-top: var(--accent);
+
+  /* For fields, lines and the places the pointer rests on. */
+  --ask-wash: var(--quaternary-fill);
+  --ask-wash-strong: var(--secondary-fill);
+  --ask-line: var(--separator);
+  --ask-rim: var(--separator);
+  --ask-tint: var(--tertiary-fill);
+  --ask-tint-strong: var(--fill);
+  --ask-breath: transparent;
+  --ask-ring: var(--separator);
+  --ask-light: var(--accent);
+
+  /* A tick and a cross in the list, deep enough to read on a light surface. */
+  --ask-good: #14713c;
+  --ask-bad: #b3261e;
+  --ask-shade: rgb(0 0 0 / 24%);
   --ask-ear: 14px;
 
   position: relative;
@@ -34,21 +64,82 @@ html.ask-point-page body {
   border-radius: 0 0 26px 26px;
   color: var(--ask-ink);
 
-  /* The notch's own black, so on a Mac the island reads as the notch grown. */
+  /* A breath of the accent at the top, gone before the corners, where the ears are plain. */
   background:
-    radial-gradient(120% 140% at 50% 0%, rgb(174 139 102 / 22%), transparent 62%),
-    #000;
+    radial-gradient(78% 150% at 50% 0%, var(--ask-breath), transparent 64%),
+    var(--ask-surface);
   box-shadow:
-    inset 0 -1px 0 rgb(232 184 120 / 28%),
-    0 14px 34px rgb(0 0 0 / 38%);
+    inset 0 -1px 0 var(--ask-ring),
+    0 14px 34px var(--ask-shade);
   font-family: var(--font-ui, system-ui, sans-serif);
   font-size: 14px;
   line-height: 1.45;
   transform-origin: top center;
 }
 
-/* Below the camera on a Mac with a notch. */
+/* The look's dark side: marks light enough to read on it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .ask-island {
+    --ask-good: #6fd49b;
+    --ask-bad: #ff8f8f;
+    --ask-shade: rgb(0 0 0 / 38%);
+  }
+}
+
+:root[data-theme='dark'] .ask-island {
+  --ask-good: #6fd49b;
+  --ask-bad: #ff8f8f;
+  --ask-shade: rgb(0 0 0 / 38%);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .ask-island {
+    --ask-muted: color-mix(in srgb, var(--ask-ink) 78%, var(--ask-surface));
+
+    /*
+     * The accent deepened until it reads on the surface as words. The main
+     * button and the orb are filled with it and hold the surface's colour,
+     * so they read as surely as a link does, whatever accent a look or the
+     * person chose (e2e/ask-theme.mjs reads every pair in every look).
+     */
+    --ask-accent-ink: color-mix(in srgb, var(--accent) 62%, #000);
+    --ask-fill: var(--ask-accent-ink);
+    --ask-on-fill: var(--ask-surface);
+    --ask-orb-light: color-mix(in srgb, var(--ask-accent-ink) 84%, #fff);
+    --ask-wave-top: color-mix(in srgb, var(--ask-accent) 55%, #fff);
+
+    /* Ink and accent thinned. */
+    --ask-wash: color-mix(in srgb, var(--ask-ink) 6%, transparent);
+    --ask-wash-strong: color-mix(in srgb, var(--ask-ink) 11%, transparent);
+    --ask-line: color-mix(in srgb, var(--ask-ink) 15%, transparent);
+    --ask-rim: color-mix(in srgb, var(--ask-accent) 45%, transparent);
+    --ask-tint: color-mix(in srgb, var(--ask-accent) 14%, transparent);
+    --ask-tint-strong: color-mix(in srgb, var(--ask-accent) 24%, transparent);
+    --ask-breath: color-mix(in srgb, var(--ask-accent) 18%, transparent);
+    --ask-ring: color-mix(in srgb, var(--ask-accent) 34%, transparent);
+    --ask-light: color-mix(in srgb, var(--ask-accent) 70%, transparent);
+  }
+
+  /* On the dark side the accent is lifted to read, not deepened. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) .ask-island {
+      --ask-accent-ink: color-mix(in srgb, var(--accent) 56%, #fff);
+    }
+  }
+
+  :root[data-theme='dark'] .ask-island {
+    --ask-accent-ink: color-mix(in srgb, var(--accent) 56%, #fff);
+  }
+}
+
+/*
+ * Below the camera on a Mac with a notch: the notch's own black, so the
+ * island reads as the notch grown. Its window keeps to the look's dark side
+ * there (Island.tsx), so the ink and the accent are the ones made for dark.
+ */
 .ask-island.has-notch {
+  --ask-surface: #000;
+
   padding-block-start: calc(var(--notch-h) + 6px);
 }
 
@@ -75,20 +166,20 @@ html.ask-point-page body {
 
 .ask-island::before {
   inset-inline-start: calc(var(--ask-ear) * -1);
-  background: radial-gradient(circle at 0 100%, transparent calc(var(--ask-ear) - 0.5px), #000 var(--ask-ear));
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--ask-ear) - 0.5px), var(--ask-surface) var(--ask-ear));
 }
 
 .ask-island::after {
   inset-inline-end: calc(var(--ask-ear) * -1);
-  background: radial-gradient(circle at 100% 100%, transparent calc(var(--ask-ear) - 0.5px), #000 var(--ask-ear));
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--ask-ear) - 0.5px), var(--ask-surface) var(--ask-ear));
 }
 
 :root[dir='rtl'] .ask-island::before {
-  background: radial-gradient(circle at 100% 100%, transparent calc(var(--ask-ear) - 0.5px), #000 var(--ask-ear));
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--ask-ear) - 0.5px), var(--ask-surface) var(--ask-ear));
 }
 
 :root[dir='rtl'] .ask-island::after {
-  background: radial-gradient(circle at 0 100%, transparent calc(var(--ask-ear) - 0.5px), #000 var(--ask-ear));
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--ask-ear) - 0.5px), var(--ask-surface) var(--ask-ear));
 }
 
 .ask-island[hidden] {
@@ -171,9 +262,9 @@ html.ask-point-page body {
   inline-size: 30px;
   block-size: 30px;
   border-radius: 50%;
-  color: #1a1714;
-  background: radial-gradient(circle at 35% 30%, #f4e3cc, var(--ask-bronze));
-  box-shadow: 0 0 calc(4px + var(--level) * 22px) calc(var(--level) * 6px) rgb(214 178 135 / 70%);
+  color: var(--ask-on-fill);
+  background: radial-gradient(circle at 35% 30%, var(--ask-orb-light), var(--ask-fill));
+  box-shadow: 0 0 calc(4px + var(--level) * 22px) calc(var(--level) * 6px) var(--ask-light);
   transition: box-shadow 80ms linear;
 }
 
@@ -207,7 +298,7 @@ html.ask-point-page body {
 
 .ask-close:hover {
   color: var(--ask-ink);
-  background: rgb(255 255 255 / 10%);
+  background: var(--ask-wash-strong);
 }
 
 .ask-close svg {
@@ -243,7 +334,7 @@ html.ask-point-page body {
 .ask-plan {
   margin-block-start: 10px;
   padding-block-start: 10px;
-  border-block-start: 1px solid rgb(255 255 255 / 10%);
+  border-block-start: 1px solid var(--ask-line);
 }
 
 .ask-plan > p {
@@ -299,13 +390,13 @@ html.ask-point-page body {
 }
 
 .ask-do {
-  color: #1a1714;
-  background: linear-gradient(180deg, #e6cfb1, var(--ask-bronze));
+  color: var(--ask-on-fill);
+  background: var(--ask-fill);
 }
 
 .ask-cancel {
   color: var(--ask-ink);
-  background: rgb(255 255 255 / 10%);
+  background: var(--ask-wash-strong);
 }
 
 .ask-do svg {
@@ -335,14 +426,14 @@ html.ask-point-page body {
 }
 
 .ask-hits button:hover {
-  background: rgb(255 255 255 / 8%);
+  background: var(--ask-wash-strong);
 }
 
 .ask-hits svg {
   grid-row: span 2;
   inline-size: 18px;
   block-size: 18px;
-  color: var(--ask-bronze);
+  color: var(--ask-accent-ink);
 }
 
 .ask-hit-name {
@@ -371,18 +462,18 @@ html.ask-point-page body {
   min-block-size: 44px;
   max-block-size: 160px;
   padding: 9px 12px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--ask-line);
   border-radius: 14px;
   color: var(--ask-ink);
-  background: rgb(255 255 255 / 6%);
+  background: var(--ask-wash);
   font: inherit;
   resize: none;
   outline: none;
 }
 
 .ask-type textarea:focus {
-  border-color: var(--ask-bronze);
-  box-shadow: 0 0 0 3px rgb(174 139 102 / 30%);
+  border-color: var(--ask-accent);
+  box-shadow: 0 0 0 3px var(--ask-ring);
 }
 
 .ask-type textarea::placeholder {
@@ -397,8 +488,8 @@ html.ask-point-page body {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  color: #1a1714;
-  background: linear-gradient(180deg, #e6cfb1, var(--ask-bronze));
+  color: var(--ask-on-fill);
+  background: var(--ask-fill);
   cursor: pointer;
 }
 
@@ -439,7 +530,7 @@ html.ask-point-page body {
 .ask-table-wrap {
   margin-block-end: 8px;
   overflow-x: auto;
-  border: 1px solid rgb(255 255 255 / 12%);
+  border: 1px solid var(--ask-line);
   border-radius: 10px;
 }
 
@@ -452,14 +543,14 @@ html.ask-point-page body {
 .ask-table th,
 .ask-table td {
   padding: 6px 10px;
-  border-block-end: 1px solid rgb(255 255 255 / 8%);
+  border-block-end: 1px solid var(--ask-wash-strong);
   text-align: start;
   vertical-align: top;
 }
 
 .ask-table th {
   color: var(--ask-ink);
-  background: rgb(174 139 102 / 22%);
+  background: var(--ask-tint);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -469,14 +560,14 @@ html.ask-point-page body {
 }
 
 .ask-table tbody tr:nth-child(even) td {
-  background: rgb(255 255 255 / 4%);
+  background: var(--ask-wash);
 }
 
 .ask-link {
   display: inline;
   padding: 0;
   border: 0;
-  color: #e6cfb1;
+  color: var(--ask-accent-ink);
   background: none;
   font: inherit;
   text-decoration: underline;
@@ -504,23 +595,23 @@ html.ask-point-page body {
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  border: 1px solid rgb(174 139 102 / 45%);
+  border: 1px solid var(--ask-rim);
   border-radius: 999px;
   color: var(--ask-ink);
-  background: rgb(174 139 102 / 14%);
+  background: var(--ask-tint);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 
 .ask-idea-list button:hover {
-  background: rgb(174 139 102 / 28%);
+  background: var(--ask-tint-strong);
 }
 
 .ask-idea-list svg {
   inline-size: 13px;
   block-size: 13px;
-  color: #e6cfb1;
+  color: var(--ask-accent-ink);
 }
 
 /* Drafting: the light gathers while the reply is written. */
@@ -531,11 +622,33 @@ html.ask-point-page body {
 
 @keyframes ask-gather {
   50% {
-    box-shadow: 0 0 22px 6px rgb(214 178 135 / 70%);
+    box-shadow: 0 0 22px 6px var(--ask-light);
   }
 }
 
 /* ------------------------------------------------------------ pointer */
+
+/*
+ * The pointer is light drawn on the screen, over any app: the chosen look's
+ * accent, lifted so it shows on dark and on light alike, and a label in the
+ * look's own window colour and ink (its window keeps to the look's dark
+ * side, Point.tsx; the welcome tour draws the same pointer in its own).
+ */
+.ask-point,
+.ask-pointer {
+  --ask-beam: var(--accent);
+  --ask-beam-light: var(--accent);
+  --ask-beam-rim: var(--accent);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .ask-point,
+  .ask-pointer {
+    --ask-beam: color-mix(in srgb, var(--accent) 72%, #fff);
+    --ask-beam-light: color-mix(in srgb, var(--accent) 70%, transparent);
+    --ask-beam-rim: color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+}
 
 .ask-point {
   position: fixed;
@@ -560,8 +673,8 @@ html.ask-point-page body {
 .ask-point-ring {
   inline-size: 64px;
   block-size: 64px;
-  border: 3px solid #d6b287;
-  box-shadow: 0 0 18px rgb(214 178 135 / 70%);
+  border: 3px solid var(--ask-beam);
+  box-shadow: 0 0 18px var(--ask-beam-light);
   animation: ask-pulse 1.4s ease-out infinite;
 }
 
@@ -572,7 +685,7 @@ html.ask-point-page body {
 .ask-point-dot {
   inline-size: 14px;
   block-size: 14px;
-  background: #ae8b66;
+  background: var(--accent);
   box-shadow: 0 0 0 3px rgb(255 255 255 / 90%);
 }
 
@@ -594,8 +707,8 @@ html.ask-point-page body {
   max-inline-size: 320px;
   padding: 8px 12px;
   border-radius: 12px;
-  color: #f6f1ea;
-  background: rgb(24 22 20 / 92%);
+  color: var(--label);
+  background: var(--window-background);
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -623,11 +736,11 @@ html.ask-point-page body {
   position: absolute;
   inset-block-start: -2px;
   inset-inline-start: -2px;
-  filter: drop-shadow(0 0 10px rgb(214 178 135 / 85%)) drop-shadow(0 2px 4px rgb(0 0 0 / 40%));
+  filter: drop-shadow(0 0 10px var(--ask-beam-light)) drop-shadow(0 2px 4px rgb(0 0 0 / 40%));
 }
 
 .ask-guide-arrow path {
-  fill: #ae8b66;
+  fill: var(--accent);
   stroke: #fff;
   stroke-width: 2;
   stroke-linejoin: round;
@@ -640,7 +753,7 @@ html.ask-point-page body {
   inline-size: 56px;
   block-size: 56px;
   box-sizing: border-box;
-  border: 3px solid #d6b287;
+  border: 3px solid var(--ask-beam);
   border-radius: 50%;
   opacity: 0;
   transform: translate(-50%, -50%);
@@ -664,10 +777,10 @@ html.ask-point-page body {
   inline-size: max-content;
   max-inline-size: 300px;
   padding: 8px 12px;
-  border: 1px solid rgb(214 178 135 / 60%);
+  border: 1px solid var(--ask-beam-rim);
   border-radius: 12px;
-  color: #f6f1ea;
-  background: rgb(24 22 20 / 94%);
+  color: var(--label);
+  background: var(--window-background);
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   font-size: 14px;
   line-height: 1.4;
@@ -750,7 +863,7 @@ html.ask-point-page body {
   inline-size: 4px;
   block-size: calc(4px + var(--h) * 30px);
   border-radius: 3px;
-  background: linear-gradient(180deg, #f4e3cc, var(--ask-bronze));
+  background: linear-gradient(180deg, var(--ask-wave-top), var(--ask-accent));
   opacity: calc(0.35 + var(--h) * 0.65);
   transition:
     block-size 90ms linear,
@@ -758,7 +871,7 @@ html.ask-point-page body {
 }
 
 .ask-wave i:last-child {
-  box-shadow: 0 0 10px rgb(232 184 120 / 60%);
+  box-shadow: 0 0 10px var(--ask-light);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -828,10 +941,10 @@ html.ask-point-page body {
   box-sizing: border-box;
   inline-size: 100%;
   padding: 8px 12px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--ask-line);
   border-radius: 12px;
   color: var(--ask-ink);
-  background: rgb(255 255 255 / 6%);
+  background: var(--ask-wash);
   font: inherit;
   font-size: 1rem;
   resize: none;
@@ -840,8 +953,8 @@ html.ask-point-page body {
 
 .ask-deck input:focus,
 .ask-deck textarea:focus {
-  border-color: var(--ask-bronze);
-  box-shadow: 0 0 0 3px rgb(174 139 102 / 30%);
+  border-color: var(--ask-accent);
+  box-shadow: 0 0 0 3px var(--ask-ring);
 }
 
 .ask-deck-choices {
@@ -859,7 +972,7 @@ html.ask-point-page body {
 
 .ask-deck-choices button {
   padding: 5px 12px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--ask-line);
   border-radius: 999px;
   color: var(--ask-ink);
   background: transparent;
@@ -868,8 +981,8 @@ html.ask-point-page body {
 }
 
 .ask-deck-choices button[aria-pressed='true'] {
-  border-color: var(--ask-bronze);
-  background: rgb(174 139 102 / 25%);
+  border-color: var(--ask-accent);
+  background: var(--ask-tint-strong);
 }
 
 /*
@@ -932,7 +1045,7 @@ html.ask-point-page body {
 }
 
 .ask-steps li.is-now .ask-step-mark {
-  color: var(--ask-bronze);
+  color: var(--ask-accent-ink);
 }
 
 .ask-step-body {
@@ -1000,7 +1113,7 @@ html.ask-point-page body {
 .ask-step-show {
   padding: 0;
   border: 0;
-  color: var(--ask-bronze);
+  color: var(--ask-accent-ink);
   background: transparent;
   font: inherit;
   font-size: 11.5px;
@@ -1010,7 +1123,7 @@ html.ask-point-page body {
 }
 
 .ask-step-show:focus-visible {
-  outline: 2px solid var(--ask-bronze);
+  outline: 2px solid var(--ask-accent-ink);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -1027,7 +1140,7 @@ html.ask-point-page body {
   margin: 0 0 8px;
   padding: 8px 10px;
   border-radius: 12px;
-  background: rgb(255 255 255 / 6%);
+  background: var(--ask-wash);
 }
 
 .ask-made .ask-detail {
@@ -1086,7 +1199,7 @@ html.ask-point-page body {
 .ask-shown {
   margin-block-start: 10px;
   padding-block-start: 8px;
-  border-block-start: 1px solid rgb(255 255 255 / 12%);
+  border-block-start: 1px solid var(--ask-line);
 }
 
 /* Said once: the lighter model has taken over on this computer. */
@@ -1094,8 +1207,8 @@ html.ask-point-page body {
   margin: 0 0 8px;
   padding: 8px 10px;
   border-radius: 12px;
-  border-inline-start: 3px solid var(--ask-bronze);
-  background: rgb(174 139 102 / 16%);
+  border-inline-start: 3px solid var(--ask-accent);
+  background: var(--ask-tint);
   font-size: 12.5px;
 }
 

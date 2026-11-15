@@ -46,9 +46,8 @@ import { useI18n } from '../i18n/useT';
 import { translate } from '../i18n/messages';
 import type { TKey } from '../i18n/messages';
 import { prefersReducedMotion } from '../components/useReducedMotion';
-import { applyAppearance } from '../settings/SettingsEffects';
-import { useSettings } from '../state/settings';
-import { defaultLook, readPreferences } from '../state/preferences';
+import { useChosenLook } from '../settings/SettingsEffects';
+import { readJson, writeJson } from '../state/preferences';
 import {
   draftGrammar,
   draftSystemPrompt,
@@ -467,6 +466,35 @@ function offeredSite(words: string, decision: Decision): string | null {
 
 /** Marks an answer that opened a site, so a "yes" after it does not open it again. */
 const SITE_OPENED = 'site:';
+
+/** The screen's notch, in points (`src-tauri/src/ask/notch.rs`). */
+interface Notch {
+  width: number;
+  height: number;
+}
+
+/**
+ * The notch the island last sat under, kept between runs of the app: under a
+ * notch the island is the notch's black on the look's dark side, and the
+ * host's answer comes a moment after the first frame, so the first request
+ * is drawn from what was true the last time.
+ */
+const NOTCH_KEY = 'warraq.ask.notch';
+
+function lastNotch(): Notch | null {
+  const kept = readJson<unknown>(NOTCH_KEY, null);
+  if (typeof kept !== 'object' || kept === null) return null;
+  const { width, height } = kept as Partial<Notch>;
+  const sound = (size: unknown): size is number => typeof size === 'number' && Number.isFinite(size) && size > 0 && size < 1000;
+  return sound(width) && sound(height) ? { width, height } : null;
+}
+
+function keepNotch(found: Notch | null): Notch | null {
+  const kept = lastNotch();
+  // Written only when it changed: every write wakes the app's other windows.
+  if (kept?.width !== found?.width || kept?.height !== found?.height) writeJson(NOTCH_KEY, found);
+  return found;
+}
 const WAITS_MS = 25000;
 const SHORT_STAYS_MS = 2600;
 /** How long the island takes to go back into the notch. */
@@ -504,7 +532,6 @@ function errorKey(error: unknown): { message: TKey; detail: string } {
  */
 function Island() {
   const { t, lang: uiLang } = useI18n();
-  const settings = useSettings();
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [bars, setBars] = useState<number[]>([]);
@@ -513,7 +540,7 @@ function Island() {
   /** The last listening began with a tap. */
   const lastTapped = useRef(false);
   /** The screen's notch, in points, for the island to grow out of; null where it draws its own. */
-  const [notch, setNotch] = useState<{ width: number; height: number } | null>(null);
+  const [notch, setNotch] = useState<Notch | null>(lastNotch);
   /** Moved to the bottom of the screen, out of the way of the step the pointer shows. */
   const [aside, setAside] = useState(false);
   /** Shrinking back into the notch before the window goes. */
@@ -596,22 +623,9 @@ function Island() {
     }
   };
 
-  // The look the main window chose.
-  useEffect(() => {
-    const apply = () => {
-      const root = document.documentElement;
-      const { theme, look } = readPreferences();
-      if (theme && theme !== 'system') root.dataset.theme = theme;
-      else delete root.dataset.theme;
-      const shown = look ?? defaultLook();
-      if (shown !== 'glass') root.dataset.look = shown;
-      else delete root.dataset.look;
-      applyAppearance(root, settings);
-    };
-    apply();
-    window.addEventListener('storage', apply);
-    return () => window.removeEventListener('storage', apply);
-  }, [settings]);
+  // The look the main window chose, in its light or dark side; under the
+  // screen's notch the island is the notch's black, so it keeps to the dark side.
+  useChosenLook(notch !== null);
 
   // The window is as tall as the card, so the screen below stays clickable.
   useEffect(() => {
@@ -2640,8 +2654,8 @@ function Island() {
       window.clearTimeout(leaveTimer.current);
       setLeaving(false);
       void invokeHost('ask_notch').then(
-        (found) => setNotch((found as { width: number; height: number } | null) ?? null),
-        () => setNotch(null),
+        (found) => setNotch(keepNotch((found as Notch | null) ?? null)),
+        () => setNotch(keepNotch(null)),
       );
       stopSpeaking();
       if (request.current)

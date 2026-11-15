@@ -14,12 +14,24 @@ html.ask-glow-page .ask-glow {
 }
 
 
+/*
+ * The light: ZOOD's own gold, bronze, terracotta and cream, as they were
+ * tuned, in its own look with its own accent, and on an engine that cannot
+ * mix colours (a Mac older than macOS 13.1). In every other look, and with
+ * an accent chosen in Settings, the light is that accent (styles/looks.css,
+ * the premium themes), with three lifts of it towards white so the band
+ * still turns from deep to bright. The glow window keeps to the look's dark
+ * side (Glow.tsx), where every accent is one made to shine.
+ */
 .ask-glow {
   --level: 0;
   --ask-glow-a: #e8b878;
   --ask-glow-b: #ae8b66;
   --ask-glow-c: #d9825c;
   --ask-glow-d: #f6e2c4;
+  --ask-glow-far: rgb(214 118 78 / 62%);
+  --ask-glow-mid: rgb(232 178 112 / 78%);
+  --ask-glow-near: rgb(248 228 198 / 90%);
   --ask-glow-band: 7px;
 
   position: absolute;
@@ -30,18 +42,31 @@ html.ask-glow-page .ask-glow {
   transition: opacity 260ms ease;
 }
 
+@supports (color: color-mix(in srgb, red, blue)) {
+  html:not([data-look='zood']) .ask-glow,
+  html[data-accent] .ask-glow {
+    --ask-glow-a: color-mix(in srgb, var(--accent) 62%, #fff);
+    --ask-glow-b: var(--accent);
+    --ask-glow-c: color-mix(in srgb, var(--accent) 84%, #fff);
+    --ask-glow-d: color-mix(in srgb, var(--accent) 22%, #fff);
+    --ask-glow-far: color-mix(in srgb, var(--ask-glow-c) 62%, transparent);
+    --ask-glow-mid: color-mix(in srgb, var(--ask-glow-a) 78%, transparent);
+    --ask-glow-near: color-mix(in srgb, var(--ask-glow-d) 90%, transparent);
+  }
+}
+
 .ask-glow.is-on {
   opacity: 1;
 }
 
-/* The warm light inside the edges, fuller as the voice rises. */
+/* The light inside the edges, fuller as the voice rises. */
 .ask-glow-haze {
   position: absolute;
   inset: 0;
   box-shadow:
-    inset 0 0 calc(110px + var(--level) * 150px) calc(26px + var(--level) * 56px) rgb(214 118 78 / 62%),
-    inset 0 0 calc(44px + var(--level) * 60px) calc(10px + var(--level) * 22px) rgb(232 178 112 / 78%),
-    inset 0 0 calc(14px + var(--level) * 16px) calc(3px + var(--level) * 5px) rgb(248 228 198 / 90%);
+    inset 0 0 calc(110px + var(--level) * 150px) calc(26px + var(--level) * 56px) var(--ask-glow-far),
+    inset 0 0 calc(44px + var(--level) * 60px) calc(10px + var(--level) * 22px) var(--ask-glow-mid),
+    inset 0 0 calc(14px + var(--level) * 16px) calc(3px + var(--level) * 5px) var(--ask-glow-near);
   opacity: calc(0.7 + var(--level) * 0.3);
   transition:
     box-shadow 110ms linear,

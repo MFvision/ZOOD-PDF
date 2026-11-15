@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import './ask.css';
 import { prefersReducedMotion } from '../components/useReducedMotion';
 import { invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
+import { useChosenLook } from '../settings/SettingsEffects';
 
 /** The point the host sends (`src-tauri/src/ask/mod.rs`, `ask_point`): 0..1 across and down the screen. */
 interface Point {
@@ -32,6 +33,9 @@ export function isAskPointWindow(): boolean {
  */
 export function AskPointApp() {
   const [point, setPoint] = useState<(Point & { key: number }) | null>(null);
+
+  // The chosen look's accent, from its dark side: the pointer is light on the screen.
+  useChosenLook(true);
 
   useEffect(() => {
     document.documentElement.classList.add('ask-point-page');

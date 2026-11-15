@@ -31,7 +31,8 @@ export async function serveDist() {
  * `scenario.holds` names commands that wait for the test too (`__release`). `scenario.window` is the
  * window the person was in (its app, its title and the lines its picture shows), `scenario.files`
  * the files selected, `scenario.words` what the ear hears, `scenario.storage` what Settings keeps,
- * `scenario.label` the window this page is (the island unless said).
+ * `scenario.label` the window this page is (the island unless said), `scenario.notch` the screen's
+ * notch, as on a MacBook that has one.
  */
 export function host(scenario) {
   const callbacks = new Map();
@@ -130,6 +131,8 @@ export function host(scenario) {
           return { state: ready.includes(args.id) ? 'ready' : 'missing' };
         case 'ai_struck':
           return scenario.struck ?? [];
+        case 'ask_notch':
+          return scenario.notch ?? null;
         case 'ask_moment':
           return {
             files: scenario.files ?? [],
