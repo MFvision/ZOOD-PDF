@@ -89,10 +89,10 @@ export const LOCALE_GLOBAL = '__warraqEmbedLocale';
 const getter = (key: string, english: string) => `get ${key}(){return ${t(english)}}`;
 
 /** In a form field's fill view: whether its text has letters PDFium's field fonts cannot draw. */
-const OWN_TEXT = '/[^\\u0000-\\u00ff]/.test(String(u.current?.value??t?.field?.value??""))';
+const OWN_TEXT = '/[^\\u0000-\\u00ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
 
 /** …and whether it is written right to left (Arabic, Hebrew), so it starts at the field's right edge. */
-const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??t?.field?.value??""))';
+const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
 
 export const EMBED_PATCHES: EmbedPatch[] = [
   {
@@ -206,8 +206,9 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     // Helvetica, which has no Arabic: the moment the person left a field they
     // had typed Arabic into, the page showed it empty (First Five, 2026-10-31;
     // seen again 2026-11-15). The file itself was right, redrawn on save by
-    // `forms.fix_appearances`. While a field holds text outside Latin-1 (`u`
-    // is its text box, `t.field` the value the file opened with), that box
+    // `forms.fix_appearances`. While a field holds text outside Latin-1 (in
+    // `u`, its text box, or in `t.field`, the value the file holds: the box
+    // empties for a moment while the value is on its way to the file), that box
     // stays on screen in place of PDFium's picture, with a thin frame where
     // the picture drew the field's own, and Arabic starts at the right.
     why: 'Arabic typed into a form field vanished from the page once the field was left',

@@ -139,6 +139,11 @@ export function watchCommand(registry: PluginRegistry, id: string, onActive: (ac
   return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
+/** Calls back each time another file becomes the one on screen; returns the unsubscribe. */
+export function watchActiveDocument(registry: PluginRegistry, onChange: () => void): Unsubscribe {
+  return capability<DocumentManager>(registry, 'document-manager')?.onActiveDocumentChanged(() => onChange()) ?? (() => {});
+}
+
 /** Whether a toggle — fit width, fit page, the sidebar — is on. */
 export function commandActive(registry: PluginRegistry, id: string): boolean {
   try {

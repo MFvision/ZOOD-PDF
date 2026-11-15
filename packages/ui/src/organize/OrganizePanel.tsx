@@ -132,7 +132,9 @@ export function OrganizePanel() {
           {t('organize.selected', { count: pages.length, total: count })}
         </p>
       )}
-      <div className="tool-actions">
+      {/* A picture of the actions, not a list (owner's rule, 2026-10-26): tiles with
+          their icon, lit once pages are picked. */}
+      <div className="tool-actions organize-actions">
         <IconButton
           label={t('organize.rotateLeft')}
           icon={<Icon of={RotateCcw} />}
@@ -339,15 +341,15 @@ export function OrganizePanel() {
             onChange={() => setSplitMode('every')}
           />
           <label htmlFor="organize-split-every">{t('organize.splitEvery')}</label>
-          <input
-            className="text-input organize-split-size"
-            type="number"
+          <Stepper
+            className="organize-split-size"
             min={1}
             max={Math.max(1, count)}
+            step={1}
             value={splitSize}
             aria-label={t('organize.splitSize')}
             disabled={splitMode !== 'every'}
-            onChange={(event) => setSplitSize(Math.max(1, Math.floor(Number(event.target.value)) || 1))}
+            onChange={(value) => setSplitSize(Math.max(1, Math.floor(value) || 1))}
           />
           <span>{t('organize.splitPages')}</span>
         </div>

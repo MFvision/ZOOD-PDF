@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
@@ -35,6 +36,9 @@ async function drag(page: Page, from: [number, number], to: [number, number]): P
   await page.mouse.move(box.x + box.width * to[0], box.y + box.height * to[1], { steps: 15 });
   await page.mouse.up();
 }
+
+/** A second file with form fields, from the forms fixtures. */
+const SECOND_FORM = fileURLToPath(new URL('../../../tests/fixtures/forms/scripts-not-run.pdf', import.meta.url));
 
 const action = (page: Page, name: string) =>
   page.locator('.pane-end').getByRole('button', { name, exact: true });
@@ -146,6 +150,20 @@ test.describe('each tool changes the file, not just the screen', () => {
     await expect.poll(() => fieldValues(page)).toContain('Warraq 123');
   });
 
+  test('Fill & sign: a second file opened beside the first is ready to fill too', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, ARABIC_FORM);
+    await chooseTool(page, 'Fill & sign');
+    await expect(action(page, 'Fill form fields')).toHaveAttribute('aria-pressed', 'true');
+    // EmbedPDF keeps the switch per file: the next file used to open on designing.
+    await page.locator('input.sr-only[type="file"]').setInputFiles(SECOND_FORM);
+    await expect(page.getByRole('toolbar')).toContainText('scripts-not-run');
+    await expect(action(page, 'Fill form fields')).toHaveAttribute('aria-pressed', 'true');
+    // Writing on the page still works while the fields are open to fill.
+    await action(page, 'Type on the page').click();
+    await expect(action(page, 'Fill form fields')).toBeEnabled();
+  });
+
   test('Fill & sign: an Arabic value is drawn into the saved file, not left blank', async ({
     page,
     stayLocal: _,
@@ -166,7 +184,7 @@ test.describe('each tool changes the file, not just the screen', () => {
     // (the box's wrapper is see-through while PDFium's picture shows instead)
     const shown = () =>
       field.evaluate((input) => {
-        let box: HTMLElement | null = input;
+        let box = input as HTMLElement | null;
         while (box && box.style.opacity === '') box = box.parentElement;
         return box?.style.opacity ?? 'none';
       });
