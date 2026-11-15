@@ -292,14 +292,36 @@ struct MyDocumentsView: View {
             tap(file)
         }
         .overlay(alignment: .topTrailing) {
-            if selecting { checkmark(selection.contains(file.url)).padding(Space.x3) }
+            if selecting {
+                checkmark(selection.contains(file.url)).padding(Space.x3)
+            } else {
+                moreButton(file).padding(Space.x2)
+            }
         }
         .contextMenu { if !selecting { menu(file) } }
         .draggableToNewWindow(DocumentReference(url: file.url), enabled: supportsMultipleWindows && !selecting)
         .accessibilityIdentifier("document.\(file.name)")
     }
 
+    /// The file's menu on a button anyone can see: a long press is easy to
+    /// never find.
+    private func moreButton(_ file: LocalDocument) -> some View {
+        Menu {
+            menu(file)
+        } label: {
+            Image(systemName: "ellipsis.circle.fill")
+                .font(.system(size: 24))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Surface.label, Surface.groupedCell)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text("More"))
+        .accessibilityIdentifier("document.more.\(file.name)")
+    }
+
     private func listRow(_ file: LocalDocument) -> some View {
+      HStack(spacing: 0) {
         Button { tap(file) } label: {
             HStack(spacing: Space.x4) {
                 if selecting { checkmark(selection.contains(file.url)) }
@@ -319,13 +341,16 @@ struct MyDocumentsView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, Space.x5)
+            .padding(.leading, Space.x5)
             .padding(.vertical, Space.x3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu { if !selecting { menu(file) } }
         .accessibilityIdentifier("document.\(file.name)")
+        if !selecting { moreButton(file) }
+      }
+      .padding(.trailing, Space.x3)
     }
 
     private func checkmark(_ on: Bool) -> some View {

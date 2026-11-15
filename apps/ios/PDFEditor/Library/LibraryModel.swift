@@ -606,16 +606,43 @@ final class LibraryModel {
         case .nameTaken: fileProblem = "Something here already has that name."
         case .intoItself: fileProblem = "A folder can’t go inside itself."
         case .notFound: fileProblem = "That file is no longer here."
+        case .openWithChanges: fileProblem = "Save the open document first, then try again."
         case nil: fileProblem = LocalizedStringKey(error.localizedDescription)
         }
     }
 
-    /// A star follows its file when the file is renamed or moved.
-    private func carryStar(from old: URL, to new: URL) {
-        guard old.standardizedFileURL != new.standardizedFileURL, isStarred(old) else { return }
-        try? stars.toggle(old)
-        if !stars.isStarred(new) { try? stars.toggle(new) }
-        starred = stars.load()
+    /// Stars and tags follow a file when it is renamed or moved, and every
+    /// file of a folder when the folder is.
+    private func carry(from old: URL, to new: URL) {
+        let oldPath = old.standardizedFileURL.path
+        let newPath = new.standardizedFileURL.path
+        guard oldPath != newPath else { return }
+        var paths = stars.load()
+        let moved = paths.filter { $0 == oldPath || $0.hasPrefix(oldPath + "/") }
+        if !moved.isEmpty {
+            for path in moved {
+                paths.remove(path)
+                paths.insert(newPath + path.dropFirst(oldPath.count))
+            }
+            try? stars.save(paths)
+            starred = stars.load()
+        }
+        let prefix = LibrarySource.documents.keyPrefix
+        let oldKey = prefix + LibraryFiles.relativePath(of: old, in: documentsFolder)
+        let newKey = prefix + LibraryFiles.relativePath(of: new, in: documentsFolder)
+        for (key, tags) in tagsUnder(oldKey) {
+            indexer?.carryTags(tags, to: newKey + key.dropFirst(oldKey.count))
+        }
+    }
+
+    /// The tags of the document with this key, or of every document in the
+    /// folder with this key.
+    private func tagsUnder(_ key: String) -> [String: [String]] {
+        var found: [String: [String]] = [:]
+        for (known, document) in indexer?.catalog ?? [:] where !document.tags.isEmpty {
+            if known == key || known.hasPrefix(key + "/") { found[known] = document.tags }
+        }
+        return found
     }
 
     /// The document on screen, when it is this file or inside this folder.
@@ -623,6 +650,24 @@ final class LibraryModel {
         guard let open = opened?.url?.standardizedFileURL.path else { return false }
         let path = url.standardizedFileURL.path
         return open == path || open.hasPrefix(path + "/")
+    }
+
+    /// Before a file on screen is renamed or moved: with changes not saved
+    /// yet it stays put (they would be written to the old place); otherwise
+    /// the answer is where it is open from, to open it again afterwards.
+    private func openedPath(under urls: [URL]) throws -> String? {
+        guard urls.contains(where: isOpen), let open = opened else { return nil }
+        if open.isEdited { throw LibraryFileError.openWithChanges }
+        return open.url?.standardizedFileURL.path
+    }
+
+    /// Opens the document again where it went.
+    private func reopen(_ openPath: String?, from old: URL, to new: URL) {
+        guard let openPath else { return }
+        let oldPath = old.standardizedFileURL.path
+        guard openPath == oldPath || openPath.hasPrefix(oldPath + "/") else { return }
+        let page = opened?.currentPage
+        open(url: URL(filePath: new.standardizedFileURL.path + openPath.dropFirst(oldPath.count)), page: page.map { $0 + 1 })
     }
 
     @discardableResult
@@ -640,9 +685,11 @@ final class LibraryModel {
     @discardableResult
     func rename(_ url: URL, to name: String) -> URL? {
         do {
+            let openPath = try openedPath(under: [url])
             let renamed = try LibraryFiles.rename(url, to: name)
-            carryStar(from: url, to: renamed)
+            carry(from: url, to: renamed)
             filesChanged()
+            reopen(openPath, from: url, to: renamed)
             return renamed
         } catch {
             report(error)
@@ -662,9 +709,11 @@ final class LibraryModel {
 
     func move(_ urls: [URL], into folder: URL) {
         do {
+            let openPath = try openedPath(under: urls)
             let moved = try LibraryFiles.move(urls, into: folder)
-            for (old, new) in zip(urls, moved) { carryStar(from: old, to: new) }
+            for (old, new) in zip(urls, moved) { carry(from: old, to: new) }
             filesChanged()
+            for (old, new) in zip(urls, moved) { reopen(openPath, from: old, to: new) }
             notice = urls.count == 1 ? LocalizedStringKey("Moved") : LocalizedStringKey("Moved \(urls.count) items")
         } catch {
             report(error)
@@ -678,7 +727,10 @@ final class LibraryModel {
         for url in urls {
             if isOpen(url) { closeDocument() }
             do {
-                gone.append(try LibraryFiles.trash(url, root: documentsFolder))
+                let key = LibrarySource.documents.keyPrefix + LibraryFiles.relativePath(of: url, in: documentsFolder)
+                var tags: [String: [String]] = [:]
+                for (known, list) in tagsUnder(key) { tags[String(known.dropFirst(key.count).drop { $0 == "/" })] = list }
+                gone.append(try LibraryFiles.trash(url, root: documentsFolder, tags: tags))
                 if let recent = recents.first(where: { $0.resolveURL()?.standardizedFileURL == url.standardizedFileURL }) {
                     forget(recent)
                 }
@@ -699,14 +751,22 @@ final class LibraryModel {
         lastDeleted = []
         notice = nil
         for item in items {
-            do { try LibraryFiles.restore(item, root: documentsFolder) } catch { report(error) }
+            do { giveBackTags(of: item, at: try LibraryFiles.restore(item, root: documentsFolder)) } catch { report(error) }
         }
         filesChanged()
     }
 
+    /// The tags a deleted document had, for when the index reads it again.
+    private func giveBackTags(of item: TrashedItem, at url: URL) {
+        let key = LibrarySource.documents.keyPrefix + LibraryFiles.relativePath(of: url, in: documentsFolder)
+        for (inside, tags) in item.tags ?? [:] {
+            indexer?.carryTags(tags, to: inside.isEmpty ? key : key + "/" + inside)
+        }
+    }
+
     func restore(_ item: TrashedItem) {
         do {
-            try LibraryFiles.restore(item, root: documentsFolder)
+            giveBackTags(of: item, at: try LibraryFiles.restore(item, root: documentsFolder))
             notice = "Put back"
         } catch {
             report(error)

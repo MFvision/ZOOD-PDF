@@ -43,6 +43,9 @@ struct TrashedItem: Identifiable, Codable, Hashable, Sendable {
     let originalPath: String
     let deletedAt: Date
     let isFolder: Bool
+    /// The tags its documents had, by their path inside it ("" for a file
+    /// itself), so putting it back brings them back.
+    var tags: [String: [String]]?
 
     var displayName: String { isFolder ? name : (name as NSString).deletingPathExtension }
 }
@@ -53,6 +56,8 @@ enum LibraryFileError: Error, Equatable {
     case nameTaken
     case intoItself
     case notFound
+    /// The document is on screen with changes not saved yet.
+    case openWithChanges
 }
 
 /// The file work behind My documents: folders, renaming, copies, moving,
@@ -255,14 +260,31 @@ enum LibraryFiles {
         trashFolder(root: root).appending(path: manifestName)
     }
 
-    /// What Recently deleted holds, newest first.
+    /// What Recently deleted holds, newest first. The list file says where
+    /// each thing was; anything in the bin the list has lost (a damaged or
+    /// missing list) is still shown, under its name, so it can be put back
+    /// and is cleared after 30 days like the rest: nothing is ever stranded.
     static func trashed(root: URL) -> [TrashedItem] {
-        guard let data = try? Data(contentsOf: manifestURL(root: root)),
-              let items = try? JSONDecoder.trash.decode([TrashedItem].self, from: data) else { return [] }
-        // Only what is really there.
-        return items
-            .filter { FileManager.default.fileExists(atPath: storedURL(of: $0, root: root).path) }
-            .sorted { $0.deletedAt > $1.deletedAt }
+        let listed: [TrashedItem] = (try? Data(contentsOf: manifestURL(root: root)))
+            .flatMap { try? JSONDecoder.trash.decode([TrashedItem].self, from: $0) } ?? []
+        // Only what is really there, and only plain names (never a path).
+        var items = listed.filter {
+            !$0.name.contains("/") && $0.name != ".." && $0.name != "."
+                && FileManager.default.fileExists(atPath: storedURL(of: $0, root: root).path)
+        }
+        let known = Set(items.map(\.id))
+        let keys: [URLResourceKey] = [.isDirectoryKey, .creationDateKey]
+        let slots = (try? FileManager.default.contentsOfDirectory(at: trashFolder(root: root), includingPropertiesForKeys: keys)) ?? []
+        for slot in slots {
+            guard let id = UUID(uuidString: slot.lastPathComponent), !known.contains(id),
+                  let inside = try? FileManager.default.contentsOfDirectory(at: slot, includingPropertiesForKeys: [.isDirectoryKey]),
+                  let kept = inside.first else { continue }
+            let isFolder = (try? kept.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            let deleted = (try? slot.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .now
+            items.append(TrashedItem(id: id, name: kept.lastPathComponent, originalPath: kept.lastPathComponent,
+                                     deletedAt: deleted, isFolder: isFolder))
+        }
+        return items.sorted { $0.deletedAt > $1.deletedAt }
     }
 
     private static func save(_ items: [TrashedItem], root: URL) throws {
@@ -277,11 +299,11 @@ enum LibraryFiles {
 
     /// Puts a file or folder in Recently deleted.
     @discardableResult
-    static func trash(_ url: URL, root: URL, now: Date = .now) throws -> TrashedItem {
+    static func trash(_ url: URL, root: URL, tags: [String: [String]]? = nil, now: Date = .now) throws -> TrashedItem {
         guard FileManager.default.fileExists(atPath: url.path) else { throw LibraryFileError.notFound }
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
         let item = TrashedItem(id: UUID(), name: url.lastPathComponent, originalPath: relativePath(of: url, in: root),
-                               deletedAt: now, isFolder: isFolder)
+                               deletedAt: now, isFolder: isFolder, tags: tags?.isEmpty == false ? tags : nil)
         let stored = storedURL(of: item, root: root)
         try FileManager.default.createDirectory(at: stored.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: url, to: stored)

@@ -470,7 +470,7 @@ final class RemoteHandOff {
     /// One part, before base64.
     static let part = 512 * 1024
     /// How long to wait for the page to connect.
-    static let patience: Duration = .seconds(120)
+    static let patience: Duration = .seconds(300)
 
     private var handed: [URL] = []
     private var task: Task<Void, Never>?
@@ -492,7 +492,7 @@ final class RemoteHandOff {
                     return
                 }
                 if ContinuousClock.now - started > Self.patience {
-                    report(.idle)
+                    report(.failed)
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(500))

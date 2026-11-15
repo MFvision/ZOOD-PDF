@@ -345,6 +345,42 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: LibraryFiles.storedURL(of: old, root: root).path))
     }
 
+    func testRecentlyDeletedSurvivesALostList() throws {
+        let root = folder.appending(path: "Lost", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let first = try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "One.pdf")
+        let bytes = try Data(contentsOf: first)
+        _ = try LibraryFiles.trash(first, root: root)
+        // The list is damaged: what is in the bin is still shown, and a
+        // later delete does not strand it.
+        let list = LibraryFiles.trashFolder(root: root).appending(path: LibraryFiles.manifestName)
+        try Data("not json".utf8).write(to: list)
+        XCTAssertEqual(LibraryFiles.trashed(root: root).map(\.name), ["One.pdf"])
+        _ = try LibraryFiles.trash(try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "Two.pdf"), root: root)
+        let items = LibraryFiles.trashed(root: root)
+        XCTAssertEqual(Set(items.map(\.name)), ["One.pdf", "Two.pdf"])
+        let one = try XCTUnwrap(items.first { $0.name == "One.pdf" })
+        let back = try LibraryFiles.restore(one, root: root)
+        XCTAssertEqual(LibraryFiles.relativePath(of: back, in: root), "One.pdf")
+        XCTAssertEqual(try Data(contentsOf: back), bytes)
+    }
+
+    @MainActor
+    func testStarsFollowAFoldersFiles() throws {
+        let documents = folder.appending(path: "StarDocs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let library = LibraryModel(documentsFolder: documents, indexURL: folder.appending(path: "index2/library.wlx"))
+        let sub = try XCTUnwrap(library.createFolder(named: "Contracts", in: documents))
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: sub, as: "Lease.pdf")
+        library.refresh()
+        library.toggleStar(file)
+        let renamed = try XCTUnwrap(library.rename(sub, to: "Contracts 2026"))
+        let moved = renamed.appending(path: "Lease.pdf")
+        XCTAssertTrue(library.isStarred(moved), "the star follows a file when its folder is renamed")
+        XCTAssertFalse(library.isStarred(file))
+        library.toggleStar(moved)
+    }
+
     @MainActor
     func testDeleteFromTheLibraryCanBeUndone() throws {
         let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)

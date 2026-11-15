@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Save the open document first, then try again.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "احفظ المستند المفتوح أولًا ثم حاول مرة أخرى." } }
+      }
+    },
     "This folder is empty": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "هذا المجلد فارغ" } }
