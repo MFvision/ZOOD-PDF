@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
+import { FILL_FORM_COMMAND, watchCommand } from '../embed/embedControl';
 import { FormNotices } from '../forms/FormNotices';
 import { useFormRuntime } from '../forms/FormRuntime';
 import { WalletFill } from '../ai/profile/WalletFill';
@@ -17,7 +19,15 @@ import { OpenFirst } from './OpenFirst';
 export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
   const t = useT();
   const state = useAppState();
-  const { runEmbedCommand, documentPassword } = useServices();
+  const { runEmbedCommand, documentPassword, embedRegistry } = useServices();
+  // "Fill form fields" is a switch: it shows whether the fields are open to
+  // fill, so a click never turns them off unseen (First Five, 2026-10-31).
+  const [designing, setDesigning] = useState(true);
+  const watchesFill = (tool.actions ?? []).some((action) => action.command === FILL_FORM_COMMAND);
+  useEffect(() => {
+    if (!watchesFill || !embedRegistry) return;
+    return watchCommand(embedRegistry, FILL_FORM_COMMAND, setDesigning);
+  }, [watchesFill, embedRegistry]);
   // A file that opened with a password: Protect's one button also takes it
   // off, which nothing said; it read "Set a password" (First Five, Rami).
   const locked = tool.id === 'protect' && documentPassword !== undefined && documentPassword !== '';
@@ -43,6 +53,7 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
             label={t(locked && action.command === 'document:protect' ? 'action.changePassword' : action.labelKey)}
             icon={<Icon of={action.icon} />}
             showLabel
+            pressed={action.command === FILL_FORM_COMMAND ? ready && !designing : undefined}
             disabled={!ready}
             onClick={() => runEmbedCommand(action.command)}
           />

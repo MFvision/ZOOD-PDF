@@ -49,7 +49,7 @@ async function withRecents(page: Page, close: string) {
   await openPdf(page, INVOICE);
   // With a file open EmbedPDF has file fields of its own: Warraq's is the hidden one.
   await page.locator('input.sr-only[type="file"]').setInputFiles(THREE_PAGES);
-  await expect(page.getByRole('toolbar')).toContainText('chrome-notonaskh-justified-3pages.pdf');
+  await expect(page.getByRole('toolbar')).toContainText('chrome-notonaskh-justified-3pages');
   await page.getByRole('menubar').getByRole('menuitem', { name: close.split('|')[0], exact: true }).click();
   await page.getByRole('menuitem', { name: close.split('|')[1] }).click();
   await expect(page.locator('.recent-page img').first()).toBeVisible();

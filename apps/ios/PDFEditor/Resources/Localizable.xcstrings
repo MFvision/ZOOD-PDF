@@ -12426,6 +12426,46 @@
           }
         }
       }
+    },
+    "Save the changes?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظ التغييرات؟"
+          }
+        }
+      }
+    },
+    "Don’t Save": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عدم الحفظ"
+          }
+        }
+      }
+    },
+    "Saved as a copy in My documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حُفظت نسخة في مستنداتي"
+          }
+        }
+      }
+    },
+    "Unsaved changes were kept as a copy in My documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حُفظت التغييرات غير المحفوظة نسخةً في مستنداتي"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

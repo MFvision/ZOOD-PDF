@@ -272,4 +272,64 @@ final class LibraryTests: XCTestCase {
         let again = try XCTUnwrap(library.addToLibrary(url: file))
         XCTAssertEqual(again.lastPathComponent, "فاتورة 2.pdf")
     }
+
+    /// A document left with changes not saved is kept until the person has
+    /// answered, and saving then writes its file; the changes used to go
+    /// with the document (launch review, 2026-11-15).
+    @MainActor
+    func testADocumentLeftUnsavedIsAskedAboutAndSaved() async throws {
+        let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: documents, as: "a.pdf")
+        let before = try Data(contentsOf: file)
+        let library = LibraryModel(documentsFolder: documents, indexURL: folder.appending(path: "index/library.wlx"))
+        let model = try DocumentModel(url: file)
+        await model.load()
+        library.opened = model
+        struct Rotate: Encodable { let pages: [Int]; let quarterTurns: Int }
+        try await model.apply("pages.rotate", args: Rotate(pages: [0], quarterTurns: 1))
+        XCTAssertTrue(model.isEdited)
+
+        // The app goes to the background: a copy waits, the file is untouched.
+        library.keepUnsavedCopies()
+        let kept = try FileManager.default.contentsOfDirectory(at: library.unsavedFolder, includingPropertiesForKeys: nil)
+        XCTAssertEqual(kept.map(\.lastPathComponent), ["0-a.pdf"])
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        // Back in front, still open: the copy goes.
+        library.takeUnsavedCopies()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.unsavedFolder.path))
+
+        // Left by the back button: asked about, then saved.
+        library.opened = nil
+        XCTAssertEqual(library.leftUnsaved.count, 1)
+        let left = try XCTUnwrap(library.leftUnsaved.first)
+        await library.saveLeft(left)
+        XCTAssertNotEqual(try Data(contentsOf: file), before)
+
+        // A document with nothing unsaved is simply let go of.
+        let again = try DocumentModel(url: file)
+        library.opened = again
+        library.opened = nil
+        XCTAssertEqual(library.leftUnsaved.count, 1, "only the one still waiting for its answer")
+        library.resolveUnsaved(save: false)
+        XCTAssertTrue(library.leftUnsaved.isEmpty)
+    }
+
+    /// Work a run left behind when it was ended in the background comes
+    /// back as a copy in My documents.
+    @MainActor
+    func testUnsavedWorkOfARunThatEndedComesBackAsACopy() throws {
+        let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let library = LibraryModel(documentsFolder: documents, indexURL: folder.appending(path: "index/library.wlx"))
+        try FileManager.default.createDirectory(at: library.unsavedFolder, withIntermediateDirectories: true)
+        let bytes = try fixture("coretext-sfarabic-mixed-invoice")
+        try bytes.write(to: library.unsavedFolder.appending(path: "0-عقد-2.pdf"))
+
+        library.takeUnsavedCopies()
+        let recovered = documents.appending(path: "عقد-2 (recovered).pdf")
+        XCTAssertEqual(try Data(contentsOf: recovered), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.unsavedFolder.path))
+        XCTAssertNotNil(library.notice)
+    }
 }

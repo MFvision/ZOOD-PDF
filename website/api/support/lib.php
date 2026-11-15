@@ -199,7 +199,7 @@ function file_ticket(array $ticket, array $payload): int
         $fact($payload['lang'] ?? ''),
         $fact($payload['screen'] ?? ''),
     ]));
-    $contact = ($payload['contact'] ?? '') !== '' ? "\n**Contact:** " . str_replace('@', '@' . "\u{200B}", (string) $payload['contact']) : '';
+    $contact = ($payload['contact'] ?? '') !== '' ? "\n**Contact:** " . str_replace('@', '@' . "\u{200B}", mb_substr(preg_replace('/[<>`\[\]\r\n|*_#!]+/u', ' ', (string) $payload['contact']), 0, 200)) : '';
     $log = ($payload['log'] ?? '') !== ''
         ? "\n\n<details><summary>App log</summary>\n\n```text\n" . str_replace('```', "'''", (string) $payload['log']) . "\n```\n</details>"
         : '';

@@ -39,7 +39,7 @@ import type { PickedFile } from '../core/host-tauri';
 import type { CoreClient, RemoteDocument } from '../core/client';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import type { PageInView } from '../embed/embedControl';
-import { EMBED_COMMANDS, NO_TOGGLES, addRedactionMarks, capability, disabledCategories, pageInView, printAllowed, runCommand, scrollToPage, setKeyboard, watch, watchPendingRedactions, watchToggles } from '../embed/embedControl';
+import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, capability, commandActive, disabledCategories, pageInView, printAllowed, runCommand, scrollToPage, setKeyboard, watch, watchActiveDocument, watchPendingRedactions, watchToggles } from '../embed/embedControl';
 import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedControl';
 import { installViewText } from '../embed/embedText';
 import { uuidV4 } from '@embedpdf/models';
@@ -162,6 +162,12 @@ export interface OpenOptions {
    * "Open it here"): its tab shows unsaved changes, and closing it asks first.
    */
   unsaved?: boolean;
+  /**
+   * Work brought back after a crash (`history/HistoryEffects.tsx`): these
+   * bytes are the document, even when its file is already open in a tab —
+   * that tab shows them, in place of what the file on disk holds.
+   */
+  recovered?: boolean;
 }
 
 /** What the person chose when a tab with unsaved changes was about to close. */
@@ -195,7 +201,8 @@ export interface AppServices {
   documentPassword: string | undefined;
   recent: string[];
   /** Opens a PDF; a protected one asks for its password (`passwordPrompt`) first. */
-  openFile: (file: File, password?: string, options?: OpenOptions) => Promise<void>;
+  /** Opens `file`; resolves `true` once it is on screen (or was already), `false` when it was not opened. */
+  openFile: (file: File, password?: string, options?: OpenOptions) => Promise<boolean>;
   /** The File the open document came from, by identity (null with none open): who opened it can tell it is theirs. */
   openedFile: File | null;
   /** Tries the protected file again with this password. */
@@ -667,35 +674,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openFile = useCallback(
-    async (file: File, password?: string, options?: OpenOptions) => {
+    async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
       // By content, not by name: see `pdfFile.ts`.
       if (!(await isPdf(file))) {
         // A Word, Excel or other file Create can make a PDF of goes there,
         // wherever it was opened from (Folders, the Library, Starred, search).
         if (namedForCreate(file)) startCreate([file], true);
         else dispatch({ type: 'DOCUMENT_FAILED', error: 'error.notPdf' });
-        return;
+        return false;
       }
       // A file already open in a tab is shown there, not opened twice.
       let switching = options?.tab;
       if (switching === undefined) {
         const open = tabOf(tabsRef.current, { name: file.name, size: file.size, path: nativePathOf(file) });
+        // Work brought back after a crash is shown in its file's tab whatever
+        // that tab holds: the session had already opened the file as it is on
+        // disk, "already open" was answered, and the recovered copy was then
+        // thrown away unread (launch review, 2026-11-15).
+        const recovered = options?.recovered === true;
         if (open) {
-          if (open.key === activeTabRef.current) return;
-          if (open.parked) {
-            file = open.parked;
-            password = open.password;
-          } else if (!open.lazy) return;
+          if (open.key === activeTabRef.current) {
+            if (!recovered) return true;
+          } else if (open.parked) {
+            if (!recovered) {
+              file = open.parked;
+              password = open.password;
+            }
+          } else if (!open.lazy && !recovered) return true;
           // A tab brought back from the last run, not read yet: this file is it,
           // read just now (or work brought back after a crash, still unsaved).
           switching = open.key;
-          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}) };
+          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}), ...(recovered ? { recovered } : {}) };
+        } else if (recovered) {
+          // Never sent to a window of its own (that reads the file on disk),
+          // and never refused for the number of tabs.
         } else if (getSettings().openIn === 'windows' && documentRef.current && nativePathOf(file) && (await openDocumentWindow(nativePathOf(file)!))) {
           // Settings › Viewing: a second document gets a window of its own.
-          return;
+          return true;
         } else if (tabsRef.current.length >= MAX_TABS) {
           dispatch({ type: 'TOAST', key: 'tabs.full' });
-          return;
+          return false;
         }
       }
       openSequence.current += 1;
@@ -703,7 +721,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'DOCUMENT_LOADING', name: file.name, keepError: switching !== undefined });
       try {
         // The live document, as it is now, for its tab while another shows.
-        const leaving = documentRef.current ? tabsRef.current.find((tab) => tab.key === activeTabRef.current) : undefined;
+        // (Not when the live tab itself takes recovered work: there is nothing to go back to.)
+        const leaving =
+          documentRef.current && switching !== activeTabRef.current ? tabsRef.current.find((tab) => tab.key === activeTabRef.current) : undefined;
         let parked: DocTab<SaveTarget> | null = null;
         if (leaving) {
           const now = await liveBytes.current().catch(() => null);
@@ -726,7 +746,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const opened = await client.open(bytes, password);
         if (sequence !== openSequence.current) {
           void opened.free();
-          return;
+          return false;
         }
         lockedFile.current = null;
         lockedOptions.current = undefined;
@@ -791,18 +811,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (path) rememberRecentPath(file.name, path);
           void keepFirstPage(file.name, opened, password, () => !pictureBlocked.current);
         }
+        return true;
       } catch (err) {
-        if (sequence !== openSequence.current) return;
+        if (sequence !== openSequence.current) return false;
         if (errorKeyFor(err) === 'error.password') {
           // Not a failure: ask, and keep the file for the answer.
           lockedFile.current = file;
           lockedOptions.current = options;
           dispatch({ type: 'PASSWORD_NEEDED', name: file.name, wrong: password !== undefined });
-          return;
+          return false;
         }
         // Which file, and what to do: "Could not open the file" stayed on
         // screen through later steps and read as if they had failed (First Five, Rami).
         dispatch({ type: 'DOCUMENT_FAILED', error: 'error.openNamed', name: file.name });
+        return false;
       }
     },
     [client, forgetLayerView, commitTabs, setSaveTarget, startCreate],
@@ -1355,8 +1377,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const activeTool = state.rightPane.activeTool;
   useEffect(() => {
     const mode = activeTool ? findTool(activeTool)?.mode : undefined;
-    if (mode && !warraqOwnsDocument(stateRef.current)) runEmbedCommand(mode);
-  }, [activeTool, runEmbedCommand]);
+    if (!mode || !embed) return;
+    // Fill & sign shares EmbedPDF's form mode with Prepare form, which opens
+    // on designing fields: the page showed no boxes to fill at all until
+    // "Fill form fields" was pressed (owner's review, 2026-11-15). Filling is
+    // what Fill & sign is for, so it opens there; Prepare form, the other way.
+    // EmbedPDF keeps that switch per file, so it is set again for each file
+    // that comes on screen while the tool stays open.
+    const apply = () => {
+      if (warraqOwnsDocument(stateRef.current)) return;
+      try {
+        runCommand(embed, mode);
+        if (activeTool !== 'fillSign' && activeTool !== 'prepareForm') return;
+        // The command is EmbedPDF's "edit fields" switch: on = designing.
+        if (commandActive(embed, FILL_FORM_COMMAND) !== (activeTool === 'prepareForm')) runCommand(embed, FILL_FORM_COMMAND);
+      } catch {
+        // No file on screen yet: the next one to arrive is set then.
+      }
+    };
+    apply();
+    return watchActiveDocument(embed, apply);
+  }, [activeTool, embed]);
 
   /**
    * The document exactly as EmbedPDF holds it, or null without a view.

@@ -107,7 +107,7 @@
 }
 
 .organize-split-size {
-  inline-size: 4.5em;
+  inline-size: 6em;
 }
 
 /* Crop: the four margins, two by two. */
@@ -129,4 +129,46 @@
   font-size: 12px;
   box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
   white-space: nowrap;
+}
+
+/*
+ * The page actions as tiles, three across: an icon over a short label, the
+ * way a phone's control centre shows its switches, instead of a column of
+ * grey rows. Done stays a full-width button under them.
+ */
+.tool-actions.organize-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.tool-actions.organize-actions > .icon-btn:not(.icon-btn-primary) {
+  flex-direction: column;
+  gap: var(--space-2);
+  justify-content: center;
+  min-block-size: 64px;
+  padding: var(--space-3) var(--space-2);
+  font-size: var(--text-subheadline);
+  line-height: 1.2;
+  text-align: center;
+  border-radius: var(--radius-10);
+}
+
+.tool-actions.organize-actions > .icon-btn:not(.icon-btn-primary) .lucide {
+  inline-size: 20px;
+  block-size: 20px;
+  color: var(--accent);
+}
+
+.tool-actions.organize-actions > .icon-btn:not(.icon-btn-primary) + .icon-btn:not(.icon-btn-primary)::before {
+  content: none;
+}
+
+.tool-actions.organize-actions > .icon-btn:not(.icon-btn-primary):disabled {
+  opacity: 0.55;
+}
+
+.tool-actions.organize-actions > .icon-btn-primary {
+  grid-column: 1 / -1;
+  margin-block-start: var(--space-3);
 }

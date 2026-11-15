@@ -125,7 +125,8 @@ test.describe('Prepare form finds the fields of a flat form, and runs their calc
 
     // Filling the form recalculates it, with Arabic-Indic digits typed too.
     await chooseTool(page, 'Fill & sign');
-    await panel(page).getByRole('button', { name: 'Fill form fields', exact: true }).click();
+    // Fill & sign opens on filling: the switch shows it, and is not pressed again.
+    await expect(panel(page).getByRole('button', { name: 'Fill form fields', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await fill(page, 'الكمية 1', '3');
     await fill(page, 'سعر الوحدة 1', '٢٠');
     await fill(page, 'الإجمالي 2', '15');
@@ -173,7 +174,8 @@ test.describe('Prepare form finds the fields of a flat form, and runs their calc
     await expect(editor.getByText('Saved in “رقم الهوية”.', { exact: false })).toBeVisible();
 
     await chooseTool(page, 'Fill & sign');
-    await panel(page).getByRole('button', { name: 'Fill form fields', exact: true }).click();
+    // Fill & sign opens on filling: the switch shows it, and is not pressed again.
+    await expect(panel(page).getByRole('button', { name: 'Fill form fields', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await fill(page, 'رقم الهوية', '1098765432');
     await fill(page, 'رقم الهوية', '42');
     await expect(page.getByRole('status').filter({ hasText: 'outside the field' })).toBeVisible();

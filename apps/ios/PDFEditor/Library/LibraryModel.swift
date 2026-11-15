@@ -45,7 +45,28 @@ final class LibraryModel {
     /// The paths starred on this device.
     private(set) var starred: Set<String> = []
     /// The document on screen, in the detail column or pushed on the stack.
-    var opened: DocumentModel?
+    ///
+    /// The one it replaces is let go of here, whichever way it was left
+    /// (the back button, the edge swipe, another file arriving): closed when
+    /// it has nothing unsaved, and otherwise kept in `leftUnsaved` until the
+    /// person has said what becomes of its changes. They used to go without
+    /// a word (launch review, 2026-11-15).
+    var opened: DocumentModel? {
+        didSet {
+            guard let left = oldValue, left !== opened else { return }
+            if left.isEdited, !discarding {
+                leftUnsaved.append(left)
+            } else {
+                left.close()
+            }
+        }
+    }
+    /// Documents left with changes not saved, oldest first: the Library asks
+    /// about the first (`resolveUnsaved(save:)`).
+    private(set) var leftUnsaved: [DocumentModel] = []
+    /// True while a document is closed on purpose with whatever it holds
+    /// ("Delete everything").
+    @ObservationIgnored private var discarding = false
     /// The thumbnail the open document was opened from, which it zooms out
     /// of and back into; nil when it came from somewhere with no thumbnail.
     var zoomSource: String?
@@ -392,7 +413,6 @@ final class LibraryModel {
             if let page, page > 0 {
                 model.currentPage = page - 1
             }
-            opened?.close()
             opened = model
             Task {
                 await model.load()
@@ -437,7 +457,6 @@ final class LibraryModel {
                 let bytes = try chosenFolder?.withAccess { _ in try Data(contentsOf: url) } ?? Data(contentsOf: url)
                 let made = try await PDFMaker.pdf(fromPictures: [bytes])
                 let model = DocumentModel(bytes: made, name: url.deletingPathExtension().lastPathComponent)
-                opened?.close()
                 opened = model
                 await model.load()
             } catch {
@@ -497,9 +516,113 @@ final class LibraryModel {
         }
     }
 
+    /// Closes the document on screen, with whatever it holds, and forgets
+    /// the ones left unsaved: for "Delete everything" and a fresh start.
     func closeDocument() {
-        opened?.close()
+        discarding = true
         opened = nil
+        discarding = false
+        for left in leftUnsaved { left.close() }
+        leftUnsaved.removeAll()
+        dropUnsavedCopies()
+    }
+
+    // MARK: - Unsaved changes
+
+    /// What becomes of the first document left with unsaved changes: saved
+    /// where it is (or, with no file of its own, as a new one in My
+    /// documents), or let go. A save that fails — the file gone, a drive
+    /// that cannot be written — keeps the work as a copy in My documents.
+    func resolveUnsaved(save: Bool) {
+        guard !leftUnsaved.isEmpty else { return }
+        let model = leftUnsaved.removeFirst()
+        guard save else {
+            model.close()
+            return
+        }
+        Task {
+            await saveLeft(model)
+        }
+    }
+
+    /// Saves a document left unsaved, then lets go of it.
+    func saveLeft(_ model: DocumentModel) async {
+        do {
+            if model.url != nil {
+                try await model.save()
+            } else {
+                _ = try adopt(bytes: model.bytes, name: model.name, open: false)
+            }
+        } catch {
+            if (try? adopt(bytes: model.bytes, name: model.name, open: false)) != nil {
+                notice = "Saved as a copy in My documents"
+            } else {
+                self.error = LocalizedStringKey(error.localizedDescription)
+            }
+        }
+        model.close()
+    }
+
+    /// Where unsaved work waits while the app is in the background.
+    var unsavedFolder: URL {
+        indexURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Unsaved", directoryHint: .isDirectory)
+    }
+
+    /// The app goes to the background, where the system may end it: every
+    /// document with unsaved changes is written to `unsavedFolder` first.
+    /// Nothing of the person's own files changes.
+    func keepUnsavedCopies() {
+        let models = ([opened].compactMap { $0 } + leftUnsaved).filter(\.isEdited)
+        dropUnsavedCopies()
+        guard !models.isEmpty else { return }
+        let folder = unsavedFolder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (index, model) in models.enumerated() {
+            let name = model.name.replacingOccurrences(of: "/", with: "-")
+            try? model.bytes.write(to: folder.appending(path: "\(index)-\(name).pdf"), options: .atomic)
+        }
+        keptThisRun = true
+    }
+
+    /// Back in front with the documents still open: the copies are not needed.
+    func dropUnsavedCopies() {
+        try? FileManager.default.removeItem(at: unsavedFolder)
+    }
+
+    /// True once this run has written its own copies: what is in the folder
+    /// then belongs to documents still open, not to a run that ended.
+    @ObservationIgnored private var keptThisRun = false
+
+    /// The app comes to the front. Copies an earlier run left behind (it was
+    /// ended in the background with work unsaved) are brought into My
+    /// documents, named "… (recovered)"; this run's own are dropped.
+    func takeUnsavedCopies() {
+        if keptThisRun {
+            dropUnsavedCopies()
+            return
+        }
+        let folder = unsavedFolder
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            return
+        }
+        var moved = false
+        for file in files where file.pathExtension.lowercased() == "pdf" {
+            var base = file.deletingPathExtension().lastPathComponent
+            if let dash = base.firstIndex(of: "-"), base[..<dash].allSatisfy(\.isNumber) {
+                base = String(base[base.index(after: dash)...])
+            }
+            let destination = freeName(for: "\(base) (recovered).pdf", in: documentsFolder)
+            if (try? FileManager.default.moveItem(at: file, to: destination)) != nil {
+                moved = true
+            }
+        }
+        dropUnsavedCopies()
+        if moved {
+            documents = listDocuments()
+            indexNow()
+            notice = "Unsaved changes were kept as a copy in My documents"
+        }
     }
 
     // MARK: - Remembering
