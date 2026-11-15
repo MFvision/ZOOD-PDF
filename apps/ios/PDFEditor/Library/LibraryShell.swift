@@ -198,12 +198,16 @@ struct LibraryShell: View {
     /// Every iPad held upright is below it (the 13-inch is 1032 points wide);
     /// the 11-inch and 13-inch on their sides are above it.
     static let bookBreakpoint: CGFloat = 1150
+    /// Below this the Library takes half the screen, up to the fold. From
+    /// here up (a 13-inch iPad held upright, 1024 or 1032 points) it keeps
+    /// its own width beside the document's pane, as Mail's list does. Half
+    /// was tried there: iPadOS then found room for the sidebar as well and
+    /// squeezed the Library to a 280-point strip between the two.
+    static let halfBelow: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
-    /// The two halves of a book: the Library up to the fold, the sidebar
-    /// sliding over it when asked for. iPadOS shows two panes at most on an
-    /// iPad held upright, the 13-inch included, so every book is halves.
-    private var halves: Bool { bookWidth }
+    /// The two halves of a book: the Library up to the fold.
+    private var halves: Bool { bookWidth && width < Self.halfBelow }
 
     var body: some View {
         Group {
@@ -475,6 +479,9 @@ struct LibraryShell: View {
                 columnVisibility = .all
             }
         }
+        .onChange(of: halves) {
+            arrangeBook()
+        }
     }
 
     /// On a book-width screen a document opened takes the whole screen and
@@ -485,7 +492,9 @@ struct LibraryShell: View {
         if library.opened != nil {
             columnVisibility = .detailOnly
         } else {
-            columnVisibility = .doubleColumn
+            // Wider than halves, iPadOS itself puts the sidebar away when
+            // the three do not fit (an iPad held upright).
+            columnVisibility = halves ? .doubleColumn : .all
         }
     }
 
@@ -1015,9 +1024,11 @@ extension View {
 }
 
 /// The Library column's width. On a book (two halves) it is half the
-/// window, so the split falls on iPhone Duo's fold. Elsewhere it is wide
-/// enough for Home's cards two abreast: left to itself the split view gives
-/// it under 300 points, narrower than any iPhone.
+/// window, so the split falls on iPhone Duo's fold. Elsewhere it is an
+/// iPhone's width, so Home's cards sit two abreast as they do there: left
+/// to itself the split view gives it under 300 points, narrower than any
+/// iPhone. (The least stays 320: with less, iPadOS fits the sidebar in on
+/// an iPad held upright and the Library becomes a strip.)
 private struct LibraryColumn: ViewModifier {
     let half: CGFloat?
     /// A 13-inch iPad on its side has room for a wider column.
@@ -1025,7 +1036,7 @@ private struct LibraryColumn: ViewModifier {
 
     func body(content: Content) -> some View {
         let width = half.map { max($0, 280) }
-        return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 340), max: width ?? 440)
+        return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
     }
 }
 

@@ -68,11 +68,19 @@ final class LibraryAuditTests: XCTestCase {
     @discardableResult
     private func tap(_ app: XCUIApplication, _ id: String, timeout: TimeInterval = 15) -> Bool {
         let target = element(app, id)
-        guard target.waitForExistence(timeout: timeout) else {
+        var found = target.waitForExistence(timeout: timeout)
+        // What is below the fold is scrolled to; a lazy grid has not even
+        // made it until then.
+        var swipes = 0
+        while !(found && target.isHittable) && swipes < 6 {
+            swipeLibrary(app)
+            swipes += 1
+            found = target.waitForExistence(timeout: 1)
+        }
+        guard found, target.isHittable else {
             XCTFail("\(id) is not there")
             return false
         }
-        if !target.isHittable { swipeLibrary(app) }
         target.tap()
         return true
     }
@@ -102,14 +110,17 @@ final class LibraryAuditTests: XCTestCase {
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
     }
 
-    /// A row of the iPad's sidebar. Home's own rows into the sections carry
-    /// the same names, so the sidebar's is asked for as a cell first.
-    private func sidebarRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        let cell = app.cells["sidebar.\(name)"].firstMatch
-        if cell.waitForExistence(timeout: 5) { return cell }
-        let inside = app.cells.descendants(matching: .any)["sidebar.\(name)"].firstMatch
-        if inside.exists { return inside }
-        return element(app, "sidebar.\(name)")
+    /// The way into a section on the iPad: the sidebar's row when the
+    /// sidebar is showing, else Home's own row of the same name (held
+    /// upright the sidebar is put away, and its rows cannot be pressed).
+    private func sectionRow(_ app: XCUIApplication, _ name: String) -> XCUIElement? {
+        let rows = app.descendants(matching: .any).matching(identifier: "sidebar.\(name)")
+        _ = rows.firstMatch.waitForExistence(timeout: 5)
+        for _ in 0..<5 {
+            if let row = rows.allElementsBoundByIndex.first(where: { $0.isHittable }) { return row }
+            swipeLibrary(app)
+        }
+        return nil
     }
 
     /// The document's page is on screen, not in a pane that is put away.
@@ -154,8 +165,7 @@ final class LibraryAuditTests: XCTestCase {
 
             // My documents.
             if isPad {
-                let row = sidebarRow(app, "documents")
-                if row.exists { row.tap() } else { XCTFail("My documents from the iPad's Library") }
+                if let row = sectionRow(app, "documents") { row.tap() } else { XCTFail("My documents from the iPad's Library") }
             } else {
                 let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["My files", "ملفاتي"])).firstMatch
                 if tab.waitForExistence(timeout: 10) { tab.tap() }
@@ -263,26 +273,17 @@ final class LibraryAuditTests: XCTestCase {
                 for _ in 0..<4 where !element(app, "library.home").exists { back(app) }
                 XCTAssertTrue(element(app, "library.home").waitForExistence(timeout: 5), "Back leads to Home")
                 shot("15-home-after", language)
-                var seeAll = element(app, "home.seeAll.documents")
-                if !seeAll.waitForExistence(timeout: 5) { seeAll = button(app, ["See all", "عرض الكل"]) }
-                if seeAll.waitForExistence(timeout: 5) {
-                    seeAll.tap()
+                if tap(app, "home.seeAll.documents", timeout: 5) {
                     XCTAssertTrue(element(app, "library.grid").waitForExistence(timeout: 10), "See all opens My documents")
                     shot("16-see-all", language)
                     let remainingName = arabic ? "نظام حماية حقوق المؤلف" : "Copyright law"
-                    let remaining = element(app, "document.\(remainingName)")
-                    if remaining.waitForExistence(timeout: 5) {
-                        remaining.tap()
+                    if tap(app, "document.\(remainingName)", timeout: 5) {
                         XCTAssertTrue(documentIsShown(app), "a document from See all opens on screen")
                         shot("17-opened-from-see-all", language)
                         tap(app, "document.close")
                         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
                         shot("18-closed-again", language)
-                    } else {
-                        XCTFail("the remaining document under See all")
                     }
-                } else {
-                    XCTFail("See all on Home's My documents row")
                 }
             }
             app.terminate()
@@ -294,7 +295,7 @@ final class LibraryAuditTests: XCTestCase {
             let app = try launch(language)
             swipeLibrary(app)
             swipeLibrary(app)
-            if tap(app, "home.remote") {
+            if tap(app, "home.remote", timeout: 2) {
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
                 shot("12-remote", language)
             }
