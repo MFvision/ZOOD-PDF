@@ -1,0 +1,193 @@
+import UIKit
+import XCTest
+
+/// Pictures of the Library's screens for a design check: Home for someone
+/// with documents, My documents with a folder, a file's menu, Move, Select,
+/// the Undo banner, Recently deleted and the phone remote's start — on the
+/// iPhone and the iPad, in Arabic and English. Into WARRAQ_STORE_DIR (the
+/// "Library pictures" workflow sets it; without it every test is skipped).
+/// Each step also checks the screen is there, so it doubles as a UI test of
+/// the new Library.
+@MainActor
+final class LibraryAuditTests: XCTestCase {
+    private static let languages = [PartBApp.arabic, PartBApp.english]
+
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+        guard Self.directory != nil else {
+            throw XCTSkip("WARRAQ_STORE_DIR is not set; the Library pictures workflow sets it")
+        }
+    }
+
+    private static var directory: String? {
+        let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"]
+        return directory?.isEmpty == false ? directory : nil
+    }
+
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    private func demoLibrary(_ language: String) throws -> URL {
+        let names: [(fixture: String, ar: String, en: String)] = [
+            ("variant-arabic-metadata-outlines-annots", "نظام حماية حقوق المؤلف", "Copyright law"),
+            ("coretext-sfarabic-mixed-invoice", "فاتورة أكتوبر", "October invoice"),
+            ("chrome-notonaskh-justified-3pages", "تقرير الربع الثالث", "Q3 report"),
+            ("acroform-pdflib-arabic-fields", "نموذج طلب إجازة", "Leave request form"),
+        ]
+        final class Marker {}
+        let bundle = Bundle(for: Marker.self)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "audit-\(language)-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for entry in names {
+            guard let source = bundle.url(forResource: entry.fixture, withExtension: "pdf") else { continue }
+            try FileManager.default.copyItem(at: source, to: folder.appending(path: "\(language == PartBApp.arabic ? entry.ar : entry.en).pdf"))
+        }
+        return folder
+    }
+
+    private func launch(_ language: String) throws -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(\(language))",
+            "-AppleLocale", language == PartBApp.arabic ? "ar_SA" : "en_US",
+            "-language", language,
+            "-appearance", "light",
+            "-theme", "zood",
+            "-warraqFresh", "1",
+            "-warraqImport", try demoLibrary(language).path,
+        ]
+        app.launch()
+        XCTAssertTrue(element(app, "library.home").waitForExistence(timeout: 90), "the home screen")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 5))
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    @discardableResult
+    private func tap(_ app: XCUIApplication, _ id: String, timeout: TimeInterval = 15) -> Bool {
+        let target = element(app, id)
+        guard target.waitForExistence(timeout: timeout) else {
+            XCTFail("\(id) is not there")
+            return false
+        }
+        if !target.isHittable { app.swipeUp() }
+        target.tap()
+        return true
+    }
+
+    /// A button by its label in either language.
+    private func button(_ app: XCUIApplication, _ labels: [String]) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+    }
+
+    private func shot(_ name: String, _ language: String) {
+        guard let directory = Self.directory else { return }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
+        let data = XCUIScreen.main.screenshot().pngRepresentation
+        let device = ProcessInfo.processInfo.environment["WARRAQ_DEVICE_SLUG"] ?? (isPad ? "iPad" : "iPhone")
+        let folder = URL(filePath: directory, directoryHint: .isDirectory).appending(path: "\(device)/\(language)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appending(path: "\(name).png"), options: .atomic)
+    }
+
+    func test00WarmUp() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-warraqFresh", "1"]
+        app.launch()
+        _ = element(app, "library.home").waitForExistence(timeout: 120)
+        app.terminate()
+    }
+
+    func test01Library() throws {
+        for language in Self.languages {
+            let app = try launch(language)
+            let arabic = language == PartBApp.arabic
+            shot("01-home", language)
+            app.swipeUp()
+            shot("02-home-below", language)
+
+            // My documents.
+            if isPad {
+                tap(app, "sidebar.documents")
+            } else {
+                let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["My files", "ملفاتي"])).firstMatch
+                if tab.waitForExistence(timeout: 10) { tab.tap() }
+                tap(app, "files.documents")
+            }
+            XCTAssertTrue(element(app, "library.grid").waitForExistence(timeout: 15), "My documents")
+            shot("03-documents", language)
+
+            // A new folder.
+            tap(app, "documents.newFolder")
+            tap(app, "documents.newFolder.make")
+            let folderName = arabic ? "مجلد جديد" : "New folder"
+            XCTAssertTrue(element(app, "folder.\(folderName)").waitForExistence(timeout: 10), "the new folder's card")
+            shot("04-folder", language)
+
+            // A file's menu, then Move to the folder.
+            let invoice = element(app, "document.\(arabic ? "فاتورة أكتوبر" : "October invoice")")
+            if invoice.waitForExistence(timeout: 10) {
+                invoice.press(forDuration: 1.2)
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+                shot("05-menu", language)
+                let move = button(app, ["Move to…", "نقل إلى…"])
+                if move.waitForExistence(timeout: 5) {
+                    move.tap()
+                    shot("06-move", language)
+                    tap(app, "move.\(folderName)")
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+                    shot("07-moved", language)
+                } else {
+                    XCTFail("Move to… in the menu")
+                }
+            } else {
+                XCTFail("the invoice's cell")
+            }
+
+            // Select two, then delete them: the Undo banner.
+            tap(app, "documents.arrange")
+            let select = button(app, ["Select", "تحديد"])
+            if select.waitForExistence(timeout: 5) { select.tap() }
+            for name in arabic ? ["قصيدة", "نموذج طلب إجازة", "تقرير الربع الثالث"] : ["Poem", "Leave request form", "Q3 report"] {
+                let cell = element(app, "document.\(name)")
+                if cell.exists { cell.tap() }
+            }
+            shot("08-select", language)
+            tap(app, "documents.select.delete")
+            let confirm = element(app, "documents.delete.confirm")
+            if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+            XCTAssertTrue(element(app, "library.undo").waitForExistence(timeout: 5), "Undo on the banner")
+            shot("09-undo", language)
+
+            // Recently deleted.
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 7))
+            if tap(app, "documents.bin") {
+                XCTAssertTrue(element(app, "library.bin").waitForExistence(timeout: 10))
+                shot("10-bin", language)
+            }
+
+            // Inside the folder.
+            app.navigationBars.buttons.firstMatch.tap()
+            if tap(app, "folder.\(folderName)") {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+                shot("11-inside-folder", language)
+            }
+            app.terminate()
+        }
+    }
+
+    func test02Remote() throws {
+        for language in Self.languages {
+            let app = try launch(language)
+            app.swipeUp()
+            app.swipeUp()
+            if tap(app, "home.remote") {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+                shot("12-remote", language)
+            }
+            app.terminate()
+        }
+    }
+}
