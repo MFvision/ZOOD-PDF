@@ -17,14 +17,24 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x7) {
                 IndexStatusView(library: library)
-                hero
-                    .padding(.horizontal, Space.x5)
-                ActionCardsRow(actions: actions)
-                    .padding(.horizontal, Space.x5)
-                DocumentRow(library: library, title: "Recents", section: .recents, items: library.recents.map(library.item),
-                            emptyMessage: "Documents you open appear here, with their first page.")
-                if !library.starredItems.isEmpty {
-                    DocumentRow(library: library, title: "Starred", section: .starred, items: library.starredItems, emptyMessage: nil)
+                // The first time, the welcome; once there are documents,
+                // a one-line greeting and the person's files first: people
+                // open the app to get back to a file.
+                if returning {
+                    greetingLine
+                        .padding(.horizontal, Space.x5)
+                    recentsRow
+                    if !library.starredItems.isEmpty {
+                        DocumentRow(library: library, title: "Starred", section: .starred, items: library.starredItems, emptyMessage: nil)
+                    }
+                    ActionCardsRow(actions: actions)
+                        .padding(.horizontal, Space.x5)
+                } else {
+                    hero
+                        .padding(.horizontal, Space.x5)
+                    ActionCardsRow(actions: actions)
+                        .padding(.horizontal, Space.x5)
+                    recentsRow
                 }
                 DocumentRow(library: library, title: "My documents", section: .documents, items: library.documents.map(library.item),
                             emptyMessage: "PDFs saved here from the share sheet, and scans, appear in this row.")
@@ -42,6 +52,29 @@ struct HomeView: View {
         .refreshable { library.refresh() }
         .themedGround()
         .accessibilityIdentifier("library.home")
+    }
+
+    /// Someone who has used the app: there is something to go back to.
+    private var returning: Bool {
+        !library.recents.isEmpty || !library.documents.isEmpty
+    }
+
+    private var recentsRow: some View {
+        DocumentRow(library: library, title: "Recents", section: .recents, items: library.recents.map(library.item),
+                    emptyMessage: "Documents you open appear here, with their first page.")
+    }
+
+    /// The mark and the greeting on one line, for a returning person.
+    private var greetingLine: some View {
+        HStack(spacing: Space.x4) {
+            ZoodMark(size: 28)
+            Text(Self.greeting())
+                .themeFont(.headline)
+                .foregroundStyle(Surface.label)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.hero")
     }
 
     // MARK: - Hero
@@ -319,7 +352,8 @@ struct ActionCard: View {
                         .multilineTextAlignment(.leading)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Every card the same height, however long its hint.
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
             .padding(Space.x5)
             .glassCard()
             .contentShape(Rectangle())

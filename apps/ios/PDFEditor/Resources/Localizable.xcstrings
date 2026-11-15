@@ -1,6 +1,271 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "This folder is empty": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "هذا المجلد فارغ" } }
+      }
+    },
+    "Move documents here from their menu, or with Select.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "انقل المستندات إلى هنا من قائمتها، أو باستخدام «تحديد»." } }
+      }
+    },
+    "New folder": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "مجلد جديد" } }
+      }
+    },
+    "Make": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "إنشاء" } }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "إعادة التسمية" } }
+      }
+    },
+    "Couldn’t do that": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذّر ذلك" } }
+      }
+    },
+    "Delete this?": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "هل تريد حذف هذا؟" } }
+      }
+    },
+    "Delete %lld items?": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "هل تريد حذف %lld عناصر؟" } }
+      }
+    },
+    "It stays in Recently deleted for 30 days.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "سيبقى في «المحذوفة مؤخرًا» مدة ٣٠ يومًا." } }
+      }
+    },
+    "Select none": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "إلغاء التحديد" } }
+      }
+    },
+    "Select all": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تحديد الكل" } }
+      }
+    },
+    "Arrange": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "الترتيب" } }
+      }
+    },
+    "Select": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تحديد" } }
+      }
+    },
+    "View": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "العرض" } }
+      }
+    },
+    "Sort by": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "الترتيب حسب" } }
+      }
+    },
+    "Newest first": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "الأحدث أولًا" } }
+      }
+    },
+    "Move": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نقل" } }
+      }
+    },
+    "To computer": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "إلى الكمبيوتر" } }
+      }
+    },
+    "Rename…": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "إعادة التسمية…" } }
+      }
+    },
+    "Move to…": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نقل إلى…" } }
+      }
+    },
+    "Recently deleted": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "المحذوفة مؤخرًا" } }
+      }
+    },
+    "%lld documents": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "%lld مستند" } }
+      }
+    },
+    "Share…": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "مشاركة…" } }
+      }
+    },
+    "Send to computer": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "إرسال إلى الكمبيوتر" } }
+      }
+    },
+    "Duplicate": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تكرار" } }
+      }
+    },
+    "Move to": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نقل إلى" } }
+      }
+    },
+    "Move %lld items to": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نقل %lld عناصر إلى" } }
+      }
+    },
+    "Make and move here": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "أنشئه وانقل إليه" } }
+      }
+    },
+    "Deleted %@": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "حُذف %@" } }
+      }
+    },
+    "Put back": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "استرجاع" } }
+      }
+    },
+    "Delete now": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "حذف الآن" } }
+      }
+    },
+    "Deleted documents are kept here for 30 days, then deleted for good.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تبقى المستندات المحذوفة هنا ٣٠ يومًا، ثم تُحذف نهائيًا." } }
+      }
+    },
+    "Nothing deleted": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "لا يوجد شيء محذوف" } }
+      }
+    },
+    "Empty": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "إفراغ" } }
+      }
+    },
+    "Delete everything here for good?": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "هل تريد حذف كل ما هنا نهائيًا؟" } }
+      }
+    },
+    "Delete for good": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "حذف نهائي" } }
+      }
+    },
+    "This can’t be undone.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "لا يمكن التراجع عن هذا." } }
+      }
+    },
+    "Type a name first.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "اكتب اسمًا أولًا." } }
+      }
+    },
+    "Something here already has that name.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "يوجد هنا ما يحمل هذا الاسم." } }
+      }
+    },
+    "A folder can’t go inside itself.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "لا يمكن نقل مجلد إلى داخل نفسه." } }
+      }
+    },
+    "That file is no longer here.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "لم يعد هذا الملف هنا." } }
+      }
+    },
+    "Copy made": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "أُنشئت نسخة" } }
+      }
+    },
+    "Moved": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نُقل" } }
+      }
+    },
+    "Moved %lld items": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نُقلت %lld عناصر" } }
+      }
+    },
+    "Moved to Recently deleted": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نُقل إلى «المحذوفة مؤخرًا»" } }
+      }
+    },
+    "Moved %lld items to Recently deleted": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نُقلت %lld عناصر إلى «المحذوفة مؤخرًا»" } }
+      }
+    },
+    "Once connected, your file is ready to swipe up to the computer.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "بعد الاتصال، يصبح ملفك جاهزًا لتسحبه للأعلى إلى الكمبيوتر." } }
+      }
+    },
+    "Connecting to the computer…": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ الاتصال بالكمبيوتر…" } }
+      }
+    },
+    "Getting your files ready…": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ تجهيز ملفاتك…" } }
+      }
+    },
+    "Update ZOOD PDF on your computer to send from here. Until then, choose the file on the Send tab.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "حدّث محرر زود PDF على الكمبيوتر لتتمكن من الإرسال من هنا. وحتى ذلك الحين، اختر الملف من تبويب «إرسال»." } }
+      }
+    },
+    "That file is too big to send from here. Choose it on the Send tab instead.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "هذا الملف أكبر من أن يُرسل من هنا. اختره من تبويب «إرسال» بدلًا من ذلك." } }
+      }
+    },
+    "Couldn’t get the file ready. Choose it on the Send tab instead.": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذّر تجهيز الملف. اختره من تبويب «إرسال» بدلًا من ذلك." } }
+      }
+    },
+    "Pick up where you left off": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "تابع من حيث توقفت" } }
+      }
+    },
     "Your organisation's admin must allow ZOOD PDF before work accounts can open OneDrive. An admin signs in once and ticks \"Consent on behalf of your organization\"; after that everyone can sign in.": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "يجب أن يسمح مسؤول جهتك لمحرر زود PDF قبل أن تفتح حسابات العمل OneDrive. يسجّل المسؤول الدخول مرة واحدة ويختار «الموافقة نيابة عن مؤسستك»، وبعدها يستطيع الجميع تسجيل الدخول." } }

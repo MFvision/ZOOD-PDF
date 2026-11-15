@@ -98,7 +98,7 @@ enum LibraryListing {
     static let maxDepth = 8
 
     static func files(documentsFolder: URL, chosen: ChosenFolder?) -> [LibraryFile] {
-        var files = list(folder: documentsFolder, source: .documents, deep: false)
+        var files = list(folder: documentsFolder, source: .documents, deep: true)
         if let chosen {
             files += chosen.withAccess { list(folder: $0, source: .folder, deep: true) }
         }
@@ -120,7 +120,10 @@ enum LibraryListing {
             }
             guard let values = try? url.resourceValues(forKeys: keys) else { continue }
             if values.isDirectory == true {
-                if !deep { enumerator.skipDescendants() }
+                // iOS's own Inbox in Documents is not one of the person's folders.
+                if !deep || (source == .documents && enumerator.level == 1 && LibraryFiles.systemFolders.contains(url.lastPathComponent)) {
+                    enumerator.skipDescendants()
+                }
                 continue
             }
             guard values.isRegularFile == true, let kind = LibraryFileKind(url: url) else { continue }

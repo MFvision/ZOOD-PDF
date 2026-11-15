@@ -235,14 +235,18 @@ struct LibraryShell: View {
         .overlay(alignment: .top) {
             LibraryNoticeBanner(library: library)
         }
-        .fullScreenCover(isPresented: $showingRemote) {
+        .fullScreenCover(isPresented: $showingRemote, onDismiss: { library.sendToComputer = [] }) {
             // A PDF sent from the computer joins the Library and opens.
-            RemoteView { file in
+            RemoteView(sending: library.sendToComputer) { file in
                 guard let bytes = try? Data(contentsOf: file) else { return }
                 showingRemote = false
                 _ = try? library.adopt(bytes: bytes, name: file.deletingPathExtension().lastPathComponent)
             }
             .appEnvironment()
+        }
+        // "Send to computer" on a document: the remote opens with it.
+        .onChange(of: library.sendToComputer) { _, files in
+            if !files.isEmpty { showingRemote = true }
         }
         // Batch: a sequence of steps over many files (Batch/).
         .fullScreenCover(isPresented: $showingBatch) {
@@ -393,12 +397,16 @@ struct LibraryShell: View {
                 content(for: section)
                     .navigationTitle(section.title)
             }
+            .libraryDestinations(library)
             // A book: the section takes the half up to the fold.
             .modifier(BookColumn(width: bookWidth ? width / 2 : nil))
         } detail: {
             if let opened = library.opened {
                 DocumentView(model: opened)
                     .id(opened.id)
+            } else if !library.recents.isEmpty {
+                // Not half a screen of nothing: the documents to go back to.
+                PickUpPanel(library: library) { showingImporter = true }
             } else {
                 EmptyState(symbol: "doc.text", title: "No document open", message: "Choose a document, or open one from Files.", actionTitle: "Open…") {
                     showingImporter = true
@@ -447,6 +455,7 @@ struct LibraryShell: View {
         switch section {
         case .home: HomeView(library: library, actions: actions)
         case .tags: TagsView(library: library)
+        case .documents: MyDocumentsView(library: library, place: LibraryPlace(url: library.documentsFolder))
         default: DocumentGrid(library: library, section: section)
         }
     }
@@ -480,6 +489,7 @@ struct LibraryShell: View {
                 content(for: section)
                     .navigationTitle(section.title)
             }
+            .libraryDestinations(library)
             .environment(\.zoomNamespace, zoom)
         }
     }
@@ -567,6 +577,7 @@ struct LibraryShell: View {
                     content(for: section)
                         .navigationTitle(section.title)
                 }
+                .libraryDestinations(library)
                 .environment(\.zoomNamespace, zoom)
         }
     }
@@ -961,5 +972,43 @@ private struct BookColumn: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The iPad's document column while nothing is open: the recent documents
+/// as first pages, so the space is the way back into them.
+struct PickUpPanel: View {
+    let library: LibraryModel
+    let open: () -> Void
+    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: Space.x6, alignment: .top)]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.x6) {
+                HStack {
+                    Text("Pick up where you left off")
+                        .themeFont(.title)
+                        .foregroundStyle(Surface.label)
+                    Spacer()
+                    Button("Open…", systemImage: "folder.badge.plus", action: open)
+                        .buttonStyle(.bordered)
+                }
+                LazyVGrid(columns: columns, alignment: .leading, spacing: Space.x7) {
+                    ForEach(library.recents.prefix(12)) { recent in
+                        DocumentGridCell(
+                            name: recent.name,
+                            detail: Text(recent.lastOpened, format: .relative(presentation: .named)),
+                            thumbnail: recent.thumbnailURL.flatMap { UIImage(contentsOfFile: $0.path) }
+                        ) {
+                            library.open(recent)
+                        }
+                        .accessibilityIdentifier("pickUp.\(recent.name)")
+                    }
+                }
+            }
+            .padding(Space.x8)
+        }
+        .background(Surface.underPage)
+        .accessibilityIdentifier("library.pickUp")
     }
 }

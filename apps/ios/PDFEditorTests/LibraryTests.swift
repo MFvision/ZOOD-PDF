@@ -272,4 +272,99 @@ final class LibraryTests: XCTestCase {
         let again = try XCTUnwrap(library.addToLibrary(url: file))
         XCTAssertEqual(again.lastPathComponent, "فاتورة 2.pdf")
     }
+
+    // MARK: - My documents: folders, names, Recently deleted
+
+    func testFoldersRenamesCopiesAndMoves() throws {
+        let root = folder.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "فاتورة.pdf")
+        try FileManager.default.createDirectory(at: root.appending(path: "Inbox"), withIntermediateDirectories: true)
+
+        let contracts = try LibraryFiles.createFolder(named: " العقود/2025 ", in: root)
+        XCTAssertEqual(contracts.lastPathComponent, "العقود-2025", "no slash in a name, trimmed")
+        XCTAssertEqual(try LibraryFiles.createFolder(named: "العقود-2025", in: root).lastPathComponent, "العقود-2025 2")
+        XCTAssertThrowsError(try LibraryFiles.createFolder(named: "  ", in: root))
+        XCTAssertEqual(try LibraryFiles.createFolder(named: "..hidden", in: root).lastPathComponent, "hidden", "never a hidden name")
+
+        let top = LibraryFiles.contents(of: root, root: root)
+        XCTAssertEqual(Set(top.folders.map(\.name)), ["العقود-2025", "العقود-2025 2", "hidden"], "iOS's Inbox is not shown")
+        XCTAssertEqual(top.files.map(\.name), ["فاتورة"])
+
+        // Rename keeps the kind, refuses a taken name, takes the same name typed with its extension.
+        let renamed = try LibraryFiles.rename(file, to: "فاتورة أكتوبر.pdf")
+        XCTAssertEqual(renamed.lastPathComponent, "فاتورة أكتوبر.pdf")
+        let copy = try LibraryFiles.duplicate(renamed)
+        XCTAssertEqual(copy.lastPathComponent, "فاتورة أكتوبر 2.pdf")
+        XCTAssertThrowsError(try LibraryFiles.rename(copy, to: "فاتورة أكتوبر")) { error in
+            XCTAssertEqual(error as? LibraryFileError, .nameTaken)
+        }
+
+        // Moving into a folder; the key is the path inside My documents.
+        let moved = try LibraryFiles.move([copy], into: contracts)
+        XCTAssertEqual(moved.first?.deletingLastPathComponent().standardizedFileURL, contracts.standardizedFileURL)
+        let inside = LibraryFiles.contents(of: contracts, root: root).files
+        XCTAssertEqual(inside.first?.key, "documents/العقود-2025/فاتورة أكتوبر 2.pdf")
+        XCTAssertEqual(LibraryFiles.contents(of: root, root: root).folders.first { $0.name == "العقود-2025" }?.count, 1)
+        XCTAssertEqual(LibraryFiles.allDocuments(in: root, root: root).count, 2, "every PDF, its folders' too")
+
+        // A folder never goes inside itself.
+        XCTAssertThrowsError(try LibraryFiles.move([contracts], into: contracts)) { error in
+            XCTAssertEqual(error as? LibraryFileError, .intoItself)
+        }
+        // The index lists the folder's files by the same key.
+        let listed = LibraryListing.files(documentsFolder: root, chosen: nil).map(\.key)
+        XCTAssertTrue(listed.contains("documents/العقود-2025/فاتورة أكتوبر 2.pdf"))
+    }
+
+    func testRecentlyDeletedKeepsAndPutsBack() throws {
+        let root = folder.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let sub = try LibraryFiles.createFolder(named: "Contracts", in: root)
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: sub, as: "Lease.pdf")
+        let bytes = try Data(contentsOf: file)
+
+        let item = try LibraryFiles.trash(file, root: root, now: Date(timeIntervalSince1970: 1_000_000))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(LibraryFiles.trashed(root: root).map(\.originalPath), ["Contracts/Lease.pdf"])
+        XCTAssertTrue(LibraryFiles.allDocuments(in: root, root: root).isEmpty, "the bin is hidden from the Library")
+        XCTAssertTrue(LibraryListing.files(documentsFolder: root, chosen: nil).isEmpty, "and from the index")
+
+        // Its folder went too: it is made again on the way back.
+        try FileManager.default.removeItem(at: sub)
+        let back = try LibraryFiles.restore(item, root: root)
+        XCTAssertEqual(LibraryFiles.relativePath(of: back, in: root), "Contracts/Lease.pdf")
+        XCTAssertEqual(try Data(contentsOf: back), bytes)
+        XCTAssertTrue(LibraryFiles.trashed(root: root).isEmpty)
+
+        // Older than 30 days: deleted for good.
+        let old = try LibraryFiles.trash(back, root: root, now: Date(timeIntervalSince1970: 1_000_000))
+        let recent = try LibraryFiles.trash(try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "New.pdf"), root: root)
+        LibraryFiles.purge(root: root)
+        XCTAssertEqual(LibraryFiles.trashed(root: root).map(\.id), [recent.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: LibraryFiles.storedURL(of: old, root: root).path))
+    }
+
+    @MainActor
+    func testDeleteFromTheLibraryCanBeUndone() throws {
+        let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: documents, as: "Invoice.pdf")
+        let library = LibraryModel(documentsFolder: documents, indexURL: folder.appending(path: "index/library.wlx"))
+        library.refresh()
+        let local = try XCTUnwrap(library.documents.first)
+        library.toggleStar(local.url)
+
+        let renamed = try XCTUnwrap(library.rename(local.url, to: "Invoice October"))
+        XCTAssertTrue(library.isStarred(renamed), "the star follows the file")
+        XCTAssertEqual(library.documents.map(\.name), ["Invoice October"])
+
+        library.trash([renamed])
+        XCTAssertTrue(library.documents.isEmpty)
+        XCTAssertEqual(library.lastDeleted.count, 1)
+        XCTAssertNotNil(library.notice)
+        library.undoDelete()
+        XCTAssertEqual(library.documents.map(\.name), ["Invoice October"])
+        XCTAssertTrue(library.trashedItems.isEmpty)
+    }
 }

@@ -43,6 +43,8 @@ export function SendTab({
   received,
   coming,
   pcName,
+  incoming = [],
+  onIncomingTaken,
   children,
 }: {
   send: Send;
@@ -51,6 +53,9 @@ export function SendTab({
   received: readonly Received[];
   coming: { name: string; done: number } | null;
   pcName: string;
+  /** Files the iPhone app handed over, to put on the stage. */
+  incoming?: readonly File[];
+  onIncomingTaken?: () => void;
   children?: React.ReactNode;
 }) {
   const [items, setItems] = useState<Item[]>([]);
@@ -82,6 +87,15 @@ export function SendTab({
     setItems((list) => [...fresh, ...list].slice(0, 30));
     if (fresh.length > 0) setStaging(true);
   };
+
+  // Files from the app go on the stage like files chosen here.
+  useEffect(() => {
+    if (incoming.length === 0) return;
+    add([...incoming]);
+    onIncomingTaken?.();
+    // `add` is the same work every render; only new files matter here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming]);
 
   const change = (id: string, patch: Partial<Item>) => setItems((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 

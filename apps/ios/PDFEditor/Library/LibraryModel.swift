@@ -12,10 +12,23 @@ struct LocalDocument: Identifiable, Hashable, Sendable {
     let name: String
     let size: Int
     let modified: Date
+    /// Where it is inside My documents ("Contracts/Report.pdf"); its name
+    /// alone at the top.
+    var relativePath: String
+
+    init(url: URL, name: String, size: Int, modified: Date, relativePath: String? = nil) {
+        self.url = url
+        self.name = name
+        self.size = size
+        self.modified = modified
+        self.relativePath = relativePath ?? url.lastPathComponent
+    }
 
     var id: URL { url }
-    /// Its key in the Library's index.
-    var key: String { LibrarySource.documents.keyPrefix + url.lastPathComponent }
+    /// Its key in the Library's index (the same path the index lists it by).
+    var key: String { LibrarySource.documents.keyPrefix + relativePath }
+    /// The folder it is in, inside My documents; empty at the top.
+    var folderPath: String { (relativePath as NSString).deletingLastPathComponent }
 }
 
 /// A document as the home screen's rows and the Starred section list it,
@@ -90,27 +103,16 @@ final class LibraryModel {
         recents = store.load()
         documents = listDocuments()
         starred = stars.load()
+        LibraryFiles.purge(root: documentsFolder)
         chosenFolder = ChosenFolder.current()
         folderFiles = chosenFolder.map { chosen in
             LibraryListing.files(documentsFolder: documentsFolder, chosen: chosen).filter { $0.source == .folder }
         } ?? []
     }
 
+    /// Every PDF in My documents, its folders' too, newest first.
     private func listDocuments() -> [LocalDocument] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: documentsFolder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
-            return []
-        }
-        return urls
-            .filter { $0.pathExtension.lowercased() == "pdf" }
-            .compactMap { url -> LocalDocument? in
-                guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { return nil }
-                return LocalDocument(url: url,
-                                     name: url.deletingPathExtension().lastPathComponent,
-                                     size: values.fileSize ?? 0,
-                                     modified: values.contentModificationDate ?? .distantPast)
-            }
-            .sorted { $0.modified > $1.modified }
+        LibraryFiles.sorted(LibraryFiles.allDocuments(in: documentsFolder, root: documentsFolder), by: .date)
     }
 
     // MARK: - Items and stars
@@ -537,18 +539,191 @@ final class LibraryModel {
         QuickActions.update(lastDocument: recents.first)
     }
 
-    /// Deletes a file from the app's Documents folder, and from the index.
+    /// Deletes a file from My documents: it goes to Recently deleted for 30
+    /// days, and the banner offers Undo.
     func delete(_ local: LocalDocument) {
-        do {
-            try FileManager.default.removeItem(at: local.url)
-            if let recent = recents.first(where: { $0.resolveURL()?.standardizedFileURL == local.url.standardizedFileURL }) {
-                forget(recent)
+        trash([local.url])
+    }
+
+    // MARK: - My documents: folders, names, Recently deleted
+
+    /// Goes up by one whenever My documents changes (a folder made, a file
+    /// renamed or moved), so a screen showing a folder lists it again.
+    private(set) var filesVersion = 0
+    /// What the last delete put in Recently deleted, while Undo is offered.
+    var lastDeleted: [TrashedItem] = []
+    /// Something a file change could not do, in the app's own words.
+    var fileProblem: LocalizedStringKey?
+    /// Files asked to go to the computer ("Send to computer"): the shell
+    /// opens the phone remote with them.
+    var sendToComputer: [URL] = []
+
+    /// What Recently deleted holds now.
+    var trashedItems: [TrashedItem] {
+        _ = filesVersion
+        return LibraryFiles.trashed(root: documentsFolder)
+    }
+
+    /// The folders and PDFs directly in a folder of My documents.
+    func contents(of folder: URL) -> (folders: [LibraryFolder], files: [LocalDocument]) {
+        _ = filesVersion
+        _ = documents
+        return LibraryFiles.contents(of: folder, root: documentsFolder)
+    }
+
+    /// Every folder of My documents, for "Move to…": its top first.
+    func allFolders() -> [LibraryPlace] {
+        var places = [LibraryPlace(url: documentsFolder)]
+        func walk(_ folder: URL, depth: Int) {
+            guard depth < LibraryFiles.maxDepth else { return }
+            for child in LibraryFiles.sorted(LibraryFiles.contents(of: folder, root: documentsFolder).folders, by: .name) {
+                places.append(LibraryPlace(url: child.url))
+                walk(child.url, depth: depth + 1)
             }
-            documents = listDocuments()
-            Task { await indexer?.forget(keys: [local.key]) }
-        } catch {
-            self.error = LocalizedStringKey(error.localizedDescription)
         }
+        walk(documentsFolder, depth: 0)
+        return places
+    }
+
+    /// A folder's name as the Library shows it: "My documents" at the top,
+    /// and the path inside it below.
+    func placeName(_ place: LibraryPlace) -> String? {
+        let path = LibraryFiles.relativePath(of: place.url, in: documentsFolder)
+        return place.url.standardizedFileURL.path == documentsFolder.standardizedFileURL.path ? nil : path
+    }
+
+    private func filesChanged() {
+        filesVersion += 1
+        documents = listDocuments()
+        recents = store.load()
+        indexNow()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func report(_ error: Error) {
+        switch error as? LibraryFileError {
+        case .emptyName: fileProblem = "Type a name first."
+        case .nameTaken: fileProblem = "Something here already has that name."
+        case .intoItself: fileProblem = "A folder can’t go inside itself."
+        case .notFound: fileProblem = "That file is no longer here."
+        case nil: fileProblem = LocalizedStringKey(error.localizedDescription)
+        }
+    }
+
+    /// A star follows its file when the file is renamed or moved.
+    private func carryStar(from old: URL, to new: URL) {
+        guard old.standardizedFileURL != new.standardizedFileURL, isStarred(old) else { return }
+        try? stars.toggle(old)
+        if !stars.isStarred(new) { try? stars.toggle(new) }
+        starred = stars.load()
+    }
+
+    /// The document on screen, when it is this file or inside this folder.
+    private func isOpen(_ url: URL) -> Bool {
+        guard let open = opened?.url?.standardizedFileURL.path else { return false }
+        let path = url.standardizedFileURL.path
+        return open == path || open.hasPrefix(path + "/")
+    }
+
+    @discardableResult
+    func createFolder(named name: String, in parent: URL) -> URL? {
+        do {
+            let url = try LibraryFiles.createFolder(named: name, in: parent)
+            filesChanged()
+            return url
+        } catch {
+            report(error)
+            return nil
+        }
+    }
+
+    @discardableResult
+    func rename(_ url: URL, to name: String) -> URL? {
+        do {
+            let renamed = try LibraryFiles.rename(url, to: name)
+            carryStar(from: url, to: renamed)
+            filesChanged()
+            return renamed
+        } catch {
+            report(error)
+            return nil
+        }
+    }
+
+    func duplicate(_ url: URL) {
+        do {
+            try LibraryFiles.duplicate(url)
+            filesChanged()
+            notice = "Copy made"
+        } catch {
+            report(error)
+        }
+    }
+
+    func move(_ urls: [URL], into folder: URL) {
+        do {
+            let moved = try LibraryFiles.move(urls, into: folder)
+            for (old, new) in zip(urls, moved) { carryStar(from: old, to: new) }
+            filesChanged()
+            notice = urls.count == 1 ? LocalizedStringKey("Moved") : LocalizedStringKey("Moved \(urls.count) items")
+        } catch {
+            report(error)
+            filesChanged()
+        }
+    }
+
+    /// Puts files or folders in Recently deleted; Undo brings them back.
+    func trash(_ urls: [URL]) {
+        var gone: [TrashedItem] = []
+        for url in urls {
+            if isOpen(url) { closeDocument() }
+            do {
+                gone.append(try LibraryFiles.trash(url, root: documentsFolder))
+                if let recent = recents.first(where: { $0.resolveURL()?.standardizedFileURL == url.standardizedFileURL }) {
+                    forget(recent)
+                }
+            } catch {
+                report(error)
+            }
+        }
+        filesChanged()
+        if !gone.isEmpty {
+            lastDeleted = gone
+            notice = gone.count == 1 ? LocalizedStringKey("Moved to Recently deleted") : LocalizedStringKey("Moved \(gone.count) items to Recently deleted")
+        }
+    }
+
+    /// Undo for the last delete.
+    func undoDelete() {
+        let items = lastDeleted
+        lastDeleted = []
+        notice = nil
+        for item in items {
+            do { try LibraryFiles.restore(item, root: documentsFolder) } catch { report(error) }
+        }
+        filesChanged()
+    }
+
+    func restore(_ item: TrashedItem) {
+        do {
+            try LibraryFiles.restore(item, root: documentsFolder)
+            notice = "Put back"
+        } catch {
+            report(error)
+        }
+        filesChanged()
+    }
+
+    func deleteForever(_ items: [TrashedItem]) {
+        for item in items {
+            do { try LibraryFiles.deleteForever(item, root: documentsFolder) } catch { report(error) }
+        }
+        filesChanged()
+    }
+
+    /// Clears out what has been in Recently deleted longer than 30 days.
+    func purgeOldDeleted() {
+        LibraryFiles.purge(root: documentsFolder)
     }
 
     /// "Delete everything": the documents, the index, Spotlight's items,
@@ -557,9 +732,15 @@ final class LibraryModel {
     func deleteEverything() async {
         closeDocument()
         await indexer?.deleteEverything()
+        // Every PDF of My documents (its folders' too), Recently deleted, and
+        // the folders left empty. Anything else someone put there stays.
         for document in documents {
             try? FileManager.default.removeItem(at: document.url)
         }
+        try? FileManager.default.removeItem(at: LibraryFiles.trashFolder(root: documentsFolder))
+        LibraryFiles.removeEmptyFolders(in: documentsFolder)
+        lastDeleted = []
+        filesVersion += 1
         try? store.clear()
         try? searches.clear()
         try? stars.clear()

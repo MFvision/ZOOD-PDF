@@ -352,20 +352,30 @@ struct LibraryNoticeBanner: View {
     var body: some View {
         Group {
             if let notice = library.notice {
-                Label { Text(notice) } icon: { Image(systemName: "checkmark.circle") }
-                    .font(TextStyle.callout)
-                    .foregroundStyle(Surface.label)
-                    .padding(.horizontal, Space.x5)
-                    .padding(.vertical, Space.x3)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, Space.x3)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .onTapGesture { library.notice = nil }
-                    .task {
-                        try? await Task.sleep(for: .seconds(3))
-                        library.notice = nil
+                HStack(spacing: Space.x4) {
+                    Label { Text(notice) } icon: { Image(systemName: library.lastDeleted.isEmpty ? "checkmark.circle" : "trash") }
+                    // A delete can be taken back while the line is up.
+                    if !library.lastDeleted.isEmpty {
+                        Button("Undo") { library.undoDelete() }
+                            .font(TextStyle.callout.weight(.semibold))
+                            .accessibilityIdentifier("library.undo")
                     }
-                    .accessibilityIdentifier("library.notice")
+                }
+                .font(TextStyle.callout)
+                .foregroundStyle(Surface.label)
+                .padding(.horizontal, Space.x5)
+                .padding(.vertical, Space.x3)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.top, Space.x3)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .onTapGesture { if library.lastDeleted.isEmpty { library.notice = nil } }
+                .task(id: library.filesVersion) {
+                    // Long enough to reach Undo.
+                    try? await Task.sleep(for: .seconds(library.lastDeleted.isEmpty ? 3 : 6))
+                    library.notice = nil
+                    library.lastDeleted = []
+                }
+                .accessibilityIdentifier("library.notice")
             }
         }
         .animation(Motion.travel, value: library.notice != nil)

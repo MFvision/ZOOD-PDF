@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import VisionKit
 import WebKit
 
@@ -20,6 +21,9 @@ import WebKit
 /// reached where it was, the app looks for it on the Wi-Fi by its name
 /// (`RemoteFinder`) and opens it at its new address with the same pairing.
 struct RemoteView: View {
+    /// Files from the Library to send ("Send to computer"): once the page is
+    /// connected they wait on its Send stage, to be swiped up.
+    var sending: [URL] = []
     var onPDF: (URL) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     /// The last computer's address, without its key: paired phones need no code.
@@ -38,6 +42,7 @@ struct RemoteView: View {
     @State private var scanning = false
     @State private var problem: LocalizedStringKey?
     @State private var received: ReceivedFile?
+    @State private var handOff: RemoteHandOff.State = .idle
 
     var body: some View {
         NavigationStack {
@@ -46,6 +51,8 @@ struct RemoteView: View {
                     RemoteWebView(
                         url: address,
                         bringing: bringing,
+                        sending: sending,
+                        onHandOff: { handOff = $0 },
                         onFile: { file in
                             if file.pathExtension.lowercased() == "pdf" {
                                 onPDF(file)
@@ -63,6 +70,7 @@ struct RemoteView: View {
                         }
                     )
                     .ignoresSafeArea(edges: .bottom)
+                    .overlay(alignment: .top) { handOffBanner }
                 } else {
                     start
                 }
@@ -113,6 +121,11 @@ struct RemoteView: View {
             Text("On the computer, open ZOOD PDF and choose Phone remote in the toolbar. Then scan the QR code it shows. Your phone and computer need to be on the same Wi-Fi.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
+            if !sending.isEmpty {
+                Label("Once connected, your file is ready to swipe up to the computer.", systemImage: "arrow.up.doc")
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+            }
             if let problem {
                 Text(problem)
                     .foregroundStyle(.red)
@@ -136,6 +149,31 @@ struct RemoteView: View {
         }
         .padding(24)
         .frame(maxWidth: 480)
+    }
+
+    /// How the files from the Library are getting on, over the page.
+    @ViewBuilder
+    private var handOffBanner: some View {
+        let line: LocalizedStringKey? = switch handOff {
+        case .idle, .done: nil
+        case .waiting: "Connecting to the computer…"
+        case .handing: "Getting your files ready…"
+        case .needsUpdate: "Update ZOOD PDF on your computer to send from here. Until then, choose the file on the Send tab."
+        case .tooBig: "That file is too big to send from here. Choose it on the Send tab instead."
+        case .failed: "Couldn’t get the file ready. Choose it on the Send tab instead."
+        }
+        if let line {
+            Label { Text(line) } icon: { Image(systemName: "arrow.up.doc") }
+                .font(.callout)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.black.opacity(0.55), in: Capsule())
+                .padding(.top, 8)
+                .padding(.horizontal, 16)
+                .transition(.opacity)
+                .accessibilityIdentifier("remote.handOff")
+        }
     }
 
     private func take(_ text: String) {
@@ -286,6 +324,9 @@ struct RemoteWebView: UIViewRepresentable {
     let url: URL
     /// The pairing the page at `url` is given, when it was found there.
     var bringing: RemotePairings.Pairing?
+    /// Files to hand to the page once it can take them.
+    var sending: [URL] = []
+    var onHandOff: (RemoteHandOff.State) -> Void = { _ in }
     var onFile: (URL) -> Void = { _ in }
     var onPaired: (String) -> Void = { _ in }
     var onLost: () -> Void = {}
@@ -306,6 +347,7 @@ struct RemoteWebView: UIViewRepresentable {
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.load(URLRequest(url: url))
         context.coordinator.loaded = url
+        context.coordinator.handOff.start(sending, in: view, report: onHandOff)
         return view
     }
 
@@ -323,9 +365,11 @@ struct RemoteWebView: UIViewRepresentable {
             scripts.addUserScript(RemoteBridge.script(bringing: bringing, to: Self.host(url)))
             view.load(URLRequest(url: url))
         }
+        coordinator.handOff.start(sending, in: view, report: onHandOff)
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.handOff.stop()
         view.configuration.userContentController.removeScriptMessageHandler(forName: RemoteBridge.name)
     }
 
@@ -343,6 +387,7 @@ struct RemoteWebView: UIViewRepresentable {
         var onFile: (URL) -> Void
         var onLost: () -> Void
         let bridge = RemoteBridge()
+        let handOff = RemoteHandOff()
         /// Where each download is being written, until it finishes.
         private var destinations: [ObjectIdentifier: URL] = [:]
 
@@ -399,4 +444,107 @@ struct RemoteWebView: UIViewRepresentable {
             destinations.removeValue(forKey: ObjectIdentifier(download))
         }
     }
+}
+
+/// "Send to computer" from the Library: hands files to the computer's page
+/// inside the remote (`packages/ui/src/remote/phone/native.ts`,
+/// `onFilesFromApp`). It waits until the page is connected and can take
+/// them, then passes each file in base64 parts; the page puts them on its
+/// Send stage, where they are swiped up like any other file. An older
+/// computer app whose page cannot take them is told apart, and the person is
+/// asked to update it.
+@MainActor
+final class RemoteHandOff {
+    enum State: Equatable {
+        case idle
+        case waiting
+        case handing
+        case done
+        case needsUpdate
+        case tooBig
+        case failed
+    }
+
+    /// The most handed over in one go: the page holds it all in memory.
+    static let most = 300 * 1024 * 1024
+    /// One part, before base64.
+    static let part = 512 * 1024
+    /// How long to wait for the page to connect.
+    static let patience: Duration = .seconds(120)
+
+    private var handed: [URL] = []
+    private var task: Task<Void, Never>?
+
+    func start(_ files: [URL], in view: WKWebView, report: @escaping (State) -> Void) {
+        guard !files.isEmpty, files != handed else { return }
+        handed = files
+        task?.cancel()
+        task = Task { [weak view] in
+            report(.waiting)
+            let started = ContinuousClock.now
+            // Until the page says it can take them, or that it can't.
+            while !Task.isCancelled {
+                guard let view else { return }
+                let answer = (try? await view.callAsyncJavaScript(Self.ask, contentWorld: .page)) as? String
+                if answer == "ready" { break }
+                if answer == "old" {
+                    report(.needsUpdate)
+                    return
+                }
+                if ContinuousClock.now - started > Self.patience {
+                    report(.idle)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            guard !Task.isCancelled, let view else { return }
+            report(.handing)
+            let total = files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            guard total <= Self.most else {
+                report(.tooBig)
+                return
+            }
+            var ids: [String] = []
+            for file in files {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
+                    report(.failed)
+                    return
+                }
+                let id = UUID().uuidString
+                let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                var offset = 0
+                repeat {
+                    let end = min(offset + Self.part, data.count)
+                    let chunk = data.subdata(in: offset..<end).base64EncodedString()
+                    let taken = (try? await view.callAsyncJavaScript(
+                        "return window.zoodApp && window.zoodApp.filePart ? window.zoodApp.filePart(id, name, type, b64) : false",
+                        arguments: ["id": id, "name": file.lastPathComponent, "type": type, "b64": chunk],
+                        contentWorld: .page)) as? Bool
+                    guard taken == true, !Task.isCancelled else {
+                        report(.failed)
+                        return
+                    }
+                    offset = end
+                } while offset < data.count
+                ids.append(id)
+            }
+            let ended = (try? await view.callAsyncJavaScript(
+                "return window.zoodApp && window.zoodApp.fileEnd ? window.zoodApp.fileEnd(ids) : false",
+                arguments: ["ids": ids], contentWorld: .page)) as? Bool
+            report(ended == true ? .done : .failed)
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    /// "ready", "wait", or "old" (a page from before this, which can't take files).
+    private static let ask = """
+    const app = window.zoodApp;
+    if (!app) return 'wait';
+    if (typeof app.canTake === 'function') return app.canTake() ? 'ready' : 'wait';
+    return document.readyState === 'complete' ? 'old' : 'wait';
+    """
 }
