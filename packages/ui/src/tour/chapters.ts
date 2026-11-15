@@ -64,8 +64,9 @@ export const TOUR_VERSION = 18;
  * the shared clipboard, files to the phone from the drop panel, and one
  * mouse for two computers, and in version 17 tabs as a browser has them
  * (groups, top or side, back after a restart), and in version 18 the
- * Ask ZOOD chapter again: several things in one request, and what it
- * remembers from earlier conversations. Folders comes
+ * Ask ZOOD chapter again: several things in one request, shown as a list
+ * that ticks itself with a timer and Stop on every step, what it remembers
+ * from earlier conversations, and the request history. Folders comes
  * right after the basics, before every later chapter, on every platform.
  */
 export function newSince(version: number, ask: boolean, desktop = true): ChapterId {

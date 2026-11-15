@@ -3828,7 +3828,7 @@
   "ask.memory.empty": "Nothing kept yet.",
   "ask.memory.forget": "Forget",
   "ask.memory.forgetAll": "Forget everything",
-  "tour.ask.several": "New: say several things at once, like “turn on dark mode and summarise this”, and ZOOD does each in turn. It also remembers earlier conversations, so “what did we say yesterday about the budget?” works, and “remember that…” keeps a fact for later (Settings › AI › Ask ZOOD).",
+  "tour.ask.several": "New: say several things at once, like “turn on dark mode and summarise this”. ZOOD shows them as a list and ticks each one only when it is really done, or says why not. Every step has a timer and a Stop button.",
   "ask.step.do": "Do",
   "ask.step.file.pdf": "Keep as PDF",
   "ask.step.file.word": "Keep as Word",
@@ -3907,5 +3907,6 @@
   "ask.history.deleteOne": "Delete this request: {words}",
   "ask.history.showAll": "Show the whole answer",
   "ask.history.showLess": "Show less",
-  "ask.settings.brainOut": "Twice, the app closed unexpectedly or this computer restarted while {name} was working, so Ask ZOOD uses a lighter model here. To try a larger one again, choose it by name in this list."
+  "ask.settings.brainOut": "Twice, the app closed unexpectedly or this computer restarted while {name} was working, so Ask ZOOD uses a lighter model here. To try a larger one again, choose it by name in this list.",
+  "tour.ask.remembers": "It remembers earlier conversations, so “what did we say yesterday about the budget?” works, and “remember that…” keeps a fact for later. Every request, with its answer and its files, stays in Settings › AI › Ask ZOOD › Request history."
 }

@@ -338,12 +338,24 @@ export const ARTICLES: readonly Article[] = [
       { ar: 'غيّر المفاتيح من الإعدادات › الذكاء الاصطناعي › اسأل زود.', en: 'Change the keys in Settings › AI › Ask ZOOD.' },
       { ar: 'في الإعدادات نفسها: اختر المايكروفون، واكتب «كلماتك» (أسماء أشخاص وشركات ومنتجات، كل كلمة في سطر) ليسمعها زود صحيحة.', en: 'In the same settings, choose the microphone and add Your words (names of people, companies and products, one a line) so ZOOD hears them right.' },
       { ar: 'تحت كل جواب زرّان: «نسخ» و«اقرأ».', en: 'Under every answer are two buttons: Copy and Read.' },
+      {
+        ar: 'اطلب أكثر من شيء في رسالة واحدة: يعرضها زود كقائمة، ويضع علامة صح على كل شيء عندما يتم فعلًا، أو يذكر السبب إن لم يتم. لكل خطوة مؤقّت، ومعها «تخطَّ هذه الخطوة» و«أوقف».',
+        en: 'Ask for several things in one message: ZOOD shows them as a list and ticks each one only when it is really done, or says why not. Every step has a timer, with Skip this step and Stop.',
+      },
+      {
+        ar: 'قل «تذكّر أن…» ليحفظ المعلومة، واسأله لاحقًا عن محادثة سابقة، مثل «وش قلنا أمس عن الميزانية؟».',
+        en: 'Say “remember that…” to keep a fact, and ask later about an earlier conversation, like “what did we say yesterday about the budget?”.',
+      },
+      {
+        ar: 'كل طلباتك بأجوبتها وملفاتها في الإعدادات › الذكاء الاصطناعي › اسأل زود › سجل الطلبات. الملفات التي يصنعها تُحفظ في المستندات › ZOOD PDF.',
+        en: 'Every request, with its answer and its files, is in Settings › AI › Ask ZOOD › Request history. The files it makes are saved in Documents › ZOOD PDF.',
+      },
     ],
     tips: [
       { ar: 'على ماك يحتاج إذن «تسجيل المدخلات» و«تسهيلات الاستخدام» والميكروفون.', en: 'On a Mac it needs Input Monitoring, Accessibility and the microphone.' },
       { ar: 'خذ وقتك للتفكير أثناء الكلام: لا يتوقف عن الاستماع عند وقفة قصيرة، ويحذف «اممم». وإن قلت «لا، قصدي…» يكتب ما قصدته في النهاية فقط.', en: 'Take your time to think while you speak: a short pause does not stop it, and “umm” is left out. Say “no, I mean…” and only what you meant in the end is written.' },
     ],
-    keywords: ['ask zood', 'voice', 'keys', 'shortcut', 'assistant', 'bubble', 'tray', 'do it for me', 'اسال زود', 'صوت', 'مفاتيح', 'اختصار', 'مساعد', 'فقاعه', 'نفذها'],
+    keywords: ['ask zood', 'voice', 'keys', 'shortcut', 'assistant', 'bubble', 'tray', 'do it for me', 'request history', 'remember that', 'اسال زود', 'صوت', 'مفاتيح', 'اختصار', 'مساعد', 'فقاعه', 'نفذها', 'سجل الطلبات', 'تذكر'],
     tour: 'ask',
     desktopOnly: true,
     guide: { steps: [{ say: { ar: 'هذه إعدادات «اسأل زود»: المفاتيح والصوت.', en: 'These are the Ask ZOOD settings: keys and voice.' }, run: 'settings:ai' }] },
