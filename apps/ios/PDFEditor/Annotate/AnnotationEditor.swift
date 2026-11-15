@@ -209,6 +209,14 @@ final class AnnotationEditor {
         border.lineWidth = width
         annotation.border = border
         annotation.add(ink.path)
+        // A marker is see-through. The colour's alpha is what this app
+        // draws; /CA says the same to every other reader, so the marker
+        // never covers the words under it there.
+        var alpha: CGFloat = 1
+        ink.color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        if alpha < 0.99 {
+            annotation.setValue(NSNumber(value: Double(alpha)), forAnnotationKey: PDFAnnotationKey(rawValue: "/CA"))
+        }
         return annotation
     }
 

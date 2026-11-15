@@ -73,6 +73,8 @@ export type HostMessage =
   /** `os` is the PC's system (`windows`, `macos`), for what its keys are called. */
   | { t: 'ready'; pc: string; pcControl: boolean; os?: string }
   | { t: 'pcControl'; on: boolean }
+  /** What the phone types is going to ZOOD PDF's own window on the PC. */
+  | { t: 'typingHere' }
   /** Copied on the PC (`remote/clip.rs`): text, or a picture as PNG base64. */
   | { t: 'clip'; text?: string; png?: string }
   /** A flicked file was saved on the PC's Desktop under `name`, or not. */

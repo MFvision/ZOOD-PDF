@@ -47,6 +47,8 @@ export interface PhoneSnapshot {
   joined: boolean;
   /** How many times the link's state changed, to tell one wait from the next. */
   changes: number;
+  /** When the PC last said typing lands in ZOOD PDF's own window (ms), or 0. */
+  typingHere: number;
 }
 
 /**
@@ -55,7 +57,7 @@ export interface PhoneSnapshot {
  * The page reads it with `useSyncExternalStore`.
  */
 export class PhoneSession {
-  private snapshot: PhoneSnapshot = { link: 'connecting', pcName: '', pcControl: false, state: null, pictures: new Map(), clip: null, received: [], catching: null, coming: null, pcOs: '', joined: false, changes: 0 };
+  private snapshot: PhoneSnapshot = { link: 'connecting', pcName: '', pcControl: false, state: null, pictures: new Map(), clip: null, received: [], catching: null, coming: null, pcOs: '', joined: false, changes: 0, typingHere: 0 };
   private landedHandler: ((message: LandedMessage) => void) | null = null;
   private nextReceived = 1;
   private readonly listeners = new Set<() => void>();
@@ -87,6 +89,15 @@ export class PhoneSession {
           case 'pcControl':
             this.update({ pcControl: message.on });
             return;
+          case 'typingHere': {
+            // Shown while the typing keeps going there; gone a while after.
+            const at = Date.now();
+            this.update({ typingHere: at });
+            window.setTimeout(() => {
+              if (this.snapshot.typingHere === at) this.update({ typingHere: 0 });
+            }, 12_000);
+            return;
+          }
           case 'state': {
             const key = message.doc ? `${message.doc.name}:${message.doc.pages}` : '';
             if (key !== this.docKey) {

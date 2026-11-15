@@ -67,6 +67,12 @@ final class LibraryIndexer {
     let thumbnailsFolder: URL
     private let knownKeysURL: URL
     private var task: Task<Void, Never>?
+    /// A run asked for while one was going: it follows as soon as that ends,
+    /// so a file renamed or moved meanwhile is never left unread.
+    @ObservationIgnored private var runAgain: ChosenFolder??
+    /// Tags to give a document once it is in the index under its new key
+    /// (after a rename, a move, or coming back from Recently deleted).
+    @ObservationIgnored private var tagsToCarry: [String: [String]] = [:]
 
     var isRunning: Bool { progress != nil }
 
@@ -105,7 +111,10 @@ final class LibraryIndexer {
     /// Reads every file of the sources that is new or changed. One run at a
     /// time; a second call while one runs does nothing.
     func run(chosen: ChosenFolder?) {
-        guard task == nil else { return }
+        guard task == nil else {
+            runAgain = .some(chosen)
+            return
+        }
         error = nil
         summary = nil
         progress = IndexingProgress(done: 0, total: 0, current: "", stage: .listing)
@@ -132,6 +141,30 @@ final class LibraryIndexer {
                     self.error = failure.localizedDescription
                 }
                 WidgetCenter.shared.reloadAllTimelines()
+                self.giveCarriedTags()
+                if let again = self.runAgain {
+                    self.runAgain = nil
+                    self.run(chosen: again)
+                }
+            }
+        }
+    }
+
+    /// The tags a document had go with it to its new key: given as soon as
+    /// the index holds that key (the run after the change).
+    func carryTags(_ tags: [String], to key: String) {
+        guard !tags.isEmpty else { return }
+        tagsToCarry[key] = tags
+    }
+
+    private func giveCarriedTags() {
+        let ready = tagsToCarry.filter { catalog[$0.key] != nil }
+        guard !ready.isEmpty else { return }
+        for key in ready.keys { tagsToCarry[key] = nil }
+        Task {
+            for (key, tags) in ready {
+                let all = Array(Set(tags).union(catalog[key]?.tags ?? []))
+                await setTags(all, on: key)
             }
         }
     }

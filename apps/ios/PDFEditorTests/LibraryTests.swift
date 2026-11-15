@@ -273,6 +273,242 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(again.lastPathComponent, "فاتورة 2.pdf")
     }
 
+    // MARK: - My documents: folders, names, Recently deleted
+
+    func testFoldersRenamesCopiesAndMoves() throws {
+        let root = folder.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "فاتورة.pdf")
+        try FileManager.default.createDirectory(at: root.appending(path: "Inbox"), withIntermediateDirectories: true)
+
+        let contracts = try LibraryFiles.createFolder(named: " العقود/2025 ", in: root)
+        XCTAssertEqual(contracts.lastPathComponent, "العقود-2025", "no slash in a name, trimmed")
+        XCTAssertEqual(try LibraryFiles.createFolder(named: "العقود-2025", in: root).lastPathComponent, "العقود-2025 2")
+        XCTAssertThrowsError(try LibraryFiles.createFolder(named: "  ", in: root))
+        XCTAssertEqual(try LibraryFiles.createFolder(named: "..hidden", in: root).lastPathComponent, "hidden", "never a hidden name")
+
+        let top = LibraryFiles.contents(of: root, root: root)
+        XCTAssertEqual(Set(top.folders.map(\.name)), ["العقود-2025", "العقود-2025 2", "hidden"], "iOS's Inbox is not shown")
+        XCTAssertEqual(top.files.map(\.name), ["فاتورة"])
+
+        // Rename keeps the kind, refuses a taken name, takes the same name typed with its extension.
+        let renamed = try LibraryFiles.rename(file, to: "فاتورة أكتوبر.pdf")
+        XCTAssertEqual(renamed.lastPathComponent, "فاتورة أكتوبر.pdf")
+        let copy = try LibraryFiles.duplicate(renamed)
+        XCTAssertEqual(copy.lastPathComponent, "فاتورة أكتوبر 2.pdf")
+        XCTAssertThrowsError(try LibraryFiles.rename(copy, to: "فاتورة أكتوبر")) { error in
+            XCTAssertEqual(error as? LibraryFileError, .nameTaken)
+        }
+
+        // Moving into a folder; the key is the path inside My documents.
+        let moved = try LibraryFiles.move([copy], into: contracts)
+        XCTAssertEqual(moved.first?.deletingLastPathComponent().standardizedFileURL, contracts.standardizedFileURL)
+        let inside = LibraryFiles.contents(of: contracts, root: root).files
+        XCTAssertEqual(inside.first?.key, "documents/العقود-2025/فاتورة أكتوبر 2.pdf")
+        XCTAssertEqual(LibraryFiles.contents(of: root, root: root).folders.first { $0.name == "العقود-2025" }?.count, 1)
+        XCTAssertEqual(LibraryFiles.allDocuments(in: root, root: root).count, 2, "every PDF, its folders' too")
+
+        // A folder never goes inside itself.
+        XCTAssertThrowsError(try LibraryFiles.move([contracts], into: contracts)) { error in
+            XCTAssertEqual(error as? LibraryFileError, .intoItself)
+        }
+        // The index lists the folder's files by the same key.
+        let listed = LibraryListing.files(documentsFolder: root, chosen: nil).map(\.key)
+        XCTAssertTrue(listed.contains("documents/العقود-2025/فاتورة أكتوبر 2.pdf"))
+    }
+
+    func testRecentlyDeletedKeepsAndPutsBack() throws {
+        let root = folder.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let sub = try LibraryFiles.createFolder(named: "Contracts", in: root)
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: sub, as: "Lease.pdf")
+        let bytes = try Data(contentsOf: file)
+
+        let item = try LibraryFiles.trash(file, root: root, now: Date(timeIntervalSince1970: 1_000_000))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(LibraryFiles.trashed(root: root).map(\.originalPath), ["Contracts/Lease.pdf"])
+        XCTAssertTrue(LibraryFiles.allDocuments(in: root, root: root).isEmpty, "the bin is hidden from the Library")
+        XCTAssertTrue(LibraryListing.files(documentsFolder: root, chosen: nil).isEmpty, "and from the index")
+
+        // Its folder went too: it is made again on the way back.
+        try FileManager.default.removeItem(at: sub)
+        let back = try LibraryFiles.restore(item, root: root)
+        XCTAssertEqual(LibraryFiles.relativePath(of: back, in: root), "Contracts/Lease.pdf")
+        XCTAssertEqual(try Data(contentsOf: back), bytes)
+        XCTAssertTrue(LibraryFiles.trashed(root: root).isEmpty)
+
+        // Older than 30 days: deleted for good.
+        let old = try LibraryFiles.trash(back, root: root, now: Date(timeIntervalSince1970: 1_000_000))
+        let recent = try LibraryFiles.trash(try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "New.pdf"), root: root)
+        LibraryFiles.purge(root: root)
+        XCTAssertEqual(LibraryFiles.trashed(root: root).map(\.id), [recent.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: LibraryFiles.storedURL(of: old, root: root).path))
+    }
+
+    /// A key can arrive from another app's link: it never reaches a file
+    /// outside its folder.
+    func testAKeyCannotClimbOutOfItsFolder() throws {
+        let root = folder.appending(path: "Inside", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "Mine.pdf")
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: folder, as: "Outside.pdf")
+        XCTAssertNotNil(LibraryListing.url(for: "documents/Mine.pdf", documentsFolder: root, chosen: nil))
+        XCTAssertNil(LibraryListing.url(for: "documents/../Outside.pdf", documentsFolder: root, chosen: nil))
+        XCTAssertNil(LibraryListing.url(for: "documents/sub/../../Outside.pdf", documentsFolder: root, chosen: nil))
+    }
+
+    /// The app's own files open at once; anything else is fetched away from
+    /// the main thread first.
+    @MainActor
+    func testOnlyTheAppsOwnFilesOpenAtOnce() throws {
+        XCTAssertTrue(LibraryModel.isOwn(FileManager.default.temporaryDirectory.appending(path: "a.pdf")))
+        XCTAssertTrue(LibraryModel.isOwn(URL(filePath: NSHomeDirectory()).appending(path: "Documents/a.pdf")))
+        XCTAssertFalse(LibraryModel.isOwn(URL(filePath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/a.pdf")))
+    }
+
+    /// Two Library windows on an iPad: one coming to the front neither drops
+    /// nor "recovers" the copy the other keeps while it is out of sight.
+    @MainActor
+    func testOneWindowLeavesAnotherWindowsCopyAlone() async throws {
+        let documents = folder.appending(path: "TwoWindows", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: documents, as: "Lease.pdf")
+        let index = folder.appending(path: "index3/library.wlx")
+        let first = LibraryModel(documentsFolder: documents, indexURL: index)
+        let second = LibraryModel(documentsFolder: documents, indexURL: index)
+        let model = try DocumentModel(url: file)
+        await model.load()
+        first.opened = model
+        struct Turn: Encodable {
+            let pages: [Int]
+            let quarterTurns: Int
+        }
+        _ = try await model.apply("pages.rotate", args: Turn(pages: [0], quarterTurns: 1), undoManager: nil)
+        XCTAssertTrue(model.isEdited)
+
+        // The first window leaves the screen; the second comes to the front.
+        first.keepUnsavedCopies()
+        second.takeUnsavedCopies()
+        XCTAssertEqual(pdfs(under: first.unsavedFolder), ["0-Lease.pdf"], "the other window's copy is still there")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path).filter { $0.hasSuffix(".pdf") }, ["Lease.pdf"],
+                       "and it was not taken for a run that ended")
+        XCTAssertNil(second.notice)
+
+        // Its own window comes back: its changes are in memory, the copy goes.
+        first.takeUnsavedCopies()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.unsavedFolder.path))
+        XCTAssertTrue(model.isEdited)
+    }
+
+    /// Every PDF under a folder, by name.
+    private func pdfs(under folder: URL) -> [String] {
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return [] }
+        var names: [String] = []
+        for case let file as URL in walker where file.pathExtension == "pdf" {
+            names.append(file.lastPathComponent)
+        }
+        return names.sorted()
+    }
+
+    /// Copies left by a run that was closed come back as "(recovered)".
+    @MainActor
+    func testRecoveredCopiesGoToMyDocuments() throws {
+        let documents = folder.appending(path: "RecDocs", directoryHint: .isDirectory)
+        let left = folder.appending(path: "Left/abc", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: left, as: "Lease.pdf")
+        XCTAssertEqual(LibraryModel.recover(from: left.deletingLastPathComponent(), into: documents), 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: documents.appending(path: "Lease (recovered).pdf").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
+    /// An iPad window closed with changes not saved: the copy it kept while
+    /// out of sight goes to My documents as the window goes.
+    func testAWindowsUnsavedChangesAreKeptWhenItGoes() throws {
+        let documents = folder.appending(path: "WindowDocs", directoryHint: .isDirectory)
+        let unsaved = folder.appending(path: "WindowUnsaved", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        var window: WindowRecovery? = WindowRecovery(in: unsaved, documents: documents)
+        window?.keep(Data("%PDF-1.4 changed".utf8), name: "Report")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: documents.appending(path: "Report (recovered).pdf").path), "not while the window lives")
+        window = nil
+        let kept = documents.appending(path: "Report (recovered).pdf")
+        XCTAssertEqual(try Data(contentsOf: kept), Data("%PDF-1.4 changed".utf8))
+    }
+
+    /// The window came back on screen: its changes are in memory, and no
+    /// copy is left to turn up later as a file nobody asked for.
+    func testAWindowBackOnScreenLeavesNoCopy() throws {
+        let documents = folder.appending(path: "WindowDocs2", directoryHint: .isDirectory)
+        let unsaved = folder.appending(path: "WindowUnsaved2", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        var window: WindowRecovery? = WindowRecovery(in: unsaved, documents: documents)
+        window?.keep(Data("%PDF-1.4 changed".utf8), name: "Report")
+        window?.drop()
+        window = nil
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), [])
+    }
+
+    func testRecentlyDeletedSurvivesALostList() throws {
+        let root = folder.appending(path: "Lost", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let first = try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "One.pdf")
+        let bytes = try Data(contentsOf: first)
+        _ = try LibraryFiles.trash(first, root: root)
+        // The list is damaged: what is in the bin is still shown, and a
+        // later delete does not strand it.
+        let list = LibraryFiles.trashFolder(root: root).appending(path: LibraryFiles.manifestName)
+        try Data("not json".utf8).write(to: list)
+        XCTAssertEqual(LibraryFiles.trashed(root: root).map(\.name), ["One.pdf"])
+        _ = try LibraryFiles.trash(try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "Two.pdf"), root: root)
+        let items = LibraryFiles.trashed(root: root)
+        XCTAssertEqual(Set(items.map(\.name)), ["One.pdf", "Two.pdf"])
+        let one = try XCTUnwrap(items.first { $0.name == "One.pdf" })
+        let back = try LibraryFiles.restore(one, root: root)
+        XCTAssertEqual(LibraryFiles.relativePath(of: back, in: root), "One.pdf")
+        XCTAssertEqual(try Data(contentsOf: back), bytes)
+    }
+
+    @MainActor
+    func testStarsFollowAFoldersFiles() throws {
+        let documents = folder.appending(path: "StarDocs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let library = LibraryModel(documentsFolder: documents, indexURL: folder.appending(path: "index2/library.wlx"))
+        let sub = try XCTUnwrap(library.createFolder(named: "Contracts", in: documents))
+        let file = try copyFixture("coretext-sfarabic-mixed-invoice", into: sub, as: "Lease.pdf")
+        library.refresh()
+        library.toggleStar(file)
+        let renamed = try XCTUnwrap(library.rename(sub, to: "Contracts 2026"))
+        let moved = renamed.appending(path: "Lease.pdf")
+        XCTAssertTrue(library.isStarred(moved), "the star follows a file when its folder is renamed")
+        XCTAssertFalse(library.isStarred(file))
+        library.toggleStar(moved)
+    }
+
+    @MainActor
+    func testDeleteFromTheLibraryCanBeUndone() throws {
+        let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: documents, as: "Invoice.pdf")
+        let library = LibraryModel(documentsFolder: documents, indexURL: folder.appending(path: "index/library.wlx"))
+        library.refresh()
+        let local = try XCTUnwrap(library.documents.first)
+        library.toggleStar(local.url)
+
+        let renamed = try XCTUnwrap(library.rename(local.url, to: "Invoice October"))
+        XCTAssertTrue(library.isStarred(renamed), "the star follows the file")
+        XCTAssertEqual(library.documents.map(\.name), ["Invoice October"])
+
+        library.trash([renamed])
+        XCTAssertTrue(library.documents.isEmpty)
+        XCTAssertEqual(library.lastDeleted.count, 1)
+        XCTAssertNotNil(library.notice)
+        library.undoDelete()
+        XCTAssertEqual(library.documents.map(\.name), ["Invoice October"])
+        XCTAssertTrue(library.trashedItems.isEmpty)
+    }
+
     /// A document left with changes not saved is kept until the person has
     /// answered, and saving then writes its file; the changes used to go
     /// with the document (launch review, 2026-11-15).
@@ -292,8 +528,7 @@ final class LibraryTests: XCTestCase {
 
         // The app goes to the background: a copy waits, the file is untouched.
         library.keepUnsavedCopies()
-        let kept = try FileManager.default.contentsOfDirectory(at: library.unsavedFolder, includingPropertiesForKeys: nil)
-        XCTAssertEqual(kept.map(\.lastPathComponent), ["0-a.pdf"])
+        XCTAssertEqual(pdfs(under: library.unsavedFolder), ["0-a.pdf"])
         XCTAssertEqual(try Data(contentsOf: file), before)
         // Back in front, still open: the copy goes.
         library.takeUnsavedCopies()

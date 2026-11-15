@@ -12,10 +12,34 @@ struct LocalDocument: Identifiable, Hashable, Sendable {
     let name: String
     let size: Int
     let modified: Date
+    /// Where it is inside My documents ("Contracts/Report.pdf"); its name
+    /// alone at the top.
+    var relativePath: String
+
+    init(url: URL, name: String, size: Int, modified: Date, relativePath: String? = nil) {
+        self.url = url
+        self.name = name
+        self.size = size
+        self.modified = modified
+        self.relativePath = relativePath ?? url.lastPathComponent
+    }
 
     var id: URL { url }
-    /// Its key in the Library's index.
-    var key: String { LibrarySource.documents.keyPrefix + url.lastPathComponent }
+    /// Its key in the Library's index (the same path the index lists it by).
+    var key: String { LibrarySource.documents.keyPrefix + relativePath }
+    /// The folder it is in, inside My documents; empty at the top.
+    var folderPath: String { (relativePath as NSString).deletingLastPathComponent }
+}
+
+/// A thumbnail kept in memory, with the date of the file it was read from.
+final class CachedThumbnail {
+    let image: UIImage
+    let modified: Date
+
+    init(image: UIImage, modified: Date) {
+        self.image = image
+        self.modified = modified
+    }
 }
 
 /// A document as the home screen's rows and the Starred section list it,
@@ -37,7 +61,48 @@ struct LibraryItem: Identifiable, Hashable {
 /// and the document open on screen.
 @MainActor @Observable
 final class LibraryModel {
-    private(set) var recents: [RecentDocument] = []
+    private(set) var recents: [RecentDocument] = [] {
+        didSet {
+            recentURLs = [:]
+            recentsByPath = nil
+        }
+    }
+    /// Where each recent document is now. Finding that out (resolving its
+    /// bookmark) is slow, and the screens ask for it for every row each time
+    /// they draw, so the answer is kept until the recents change.
+    @ObservationIgnored private var recentURLs: [UUID: URL?] = [:]
+    @ObservationIgnored private var recentsByPath: [String: RecentDocument]?
+    /// Thumbnails already read from disk, so scrolling the Library does not
+    /// read and decode each picture again every time a row is drawn.
+    @ObservationIgnored private let thumbnails = NSCache<NSString, CachedThumbnail>()
+
+    func url(of recent: RecentDocument) -> URL? {
+        if let known = recentURLs[recent.id] { return known }
+        let url = recent.resolveURL()
+        recentURLs[recent.id] = .some(url)
+        return url
+    }
+
+    private func recent(at url: URL) -> RecentDocument? {
+        if recentsByPath == nil {
+            var map: [String: RecentDocument] = [:]
+            for recent in recents {
+                if let path = self.url(of: recent)?.standardizedFileURL.path, map[path] == nil { map[path] = recent }
+            }
+            recentsByPath = map
+        }
+        return recentsByPath?[url.standardizedFileURL.path]
+    }
+
+    /// A picture file as an image, read once (again only if the file changed).
+    func image(at file: URL) -> UIImage? {
+        let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        let key = file.path as NSString
+        if let hit = thumbnails.object(forKey: key), hit.modified == modified { return hit.image }
+        guard let image = UIImage(contentsOfFile: file.path) else { return nil }
+        thumbnails.setObject(CachedThumbnail(image: image, modified: modified), forKey: key)
+        return image
+    }
     private(set) var documents: [LocalDocument] = []
     /// The files of the chosen folder, as listed on the last refresh.
     private(set) var folderFiles: [LibraryFile] = []
@@ -47,25 +112,46 @@ final class LibraryModel {
     /// The document on screen, in the detail column or pushed on the stack.
     ///
     /// The one it replaces is let go of here, whichever way it was left
-    /// (the back button, the edge swipe, another file arriving): closed when
-    /// it has nothing unsaved, and otherwise kept in `leftUnsaved` until the
-    /// person has said what becomes of its changes. They used to go without
-    /// a word (launch review, 2026-11-15).
+    /// (the back button, the edge swipe, another file arriving, Close on an
+    /// iPad): closed when it has nothing unsaved, and otherwise kept in
+    /// `leftUnsaved` until the person has said what becomes of its changes.
+    /// They used to go without a word (launch review, 2026-11-15).
     var opened: DocumentModel? {
         didSet {
             guard let left = oldValue, left !== opened else { return }
-            if left.isEdited, !discarding {
-                leftUnsaved.append(left)
-            } else {
+            guard !discarding else {
                 left.close()
+                return
+            }
+            // Pen strokes still on the canvas (the pen was not put down with
+            // Done) become part of the document first, so they are asked
+            // about with the rest instead of vanishing.
+            if let editor = left.screen.editor, editor.hasUncommittedInk {
+                editor.commitInk()
+                Task {
+                    await editor.settle()
+                    letGo(left)
+                }
+            } else {
+                letGo(left)
             }
         }
     }
+
+    private func letGo(_ left: DocumentModel) {
+        guard opened !== left else { return }
+        if left.isEdited {
+            if !leftUnsaved.contains(where: { $0 === left }) { leftUnsaved.append(left) }
+        } else {
+            left.close()
+        }
+    }
+
     /// Documents left with changes not saved, oldest first: the Library asks
     /// about the first (`resolveUnsaved(save:)`).
     private(set) var leftUnsaved: [DocumentModel] = []
     /// True while a document is closed on purpose with whatever it holds
-    /// ("Delete everything").
+    /// (its file was deleted, "Delete everything").
     @ObservationIgnored private var discarding = false
     /// The thumbnail the open document was opened from, which it zooms out
     /// of and back into; nil when it came from somewhere with no thumbnail.
@@ -109,6 +195,9 @@ final class LibraryModel {
 
     func refresh() {
         recents = store.load()
+        LibraryFiles.purge(root: documentsFolder)
+        forgetListings()
+        filesVersion += 1
         documents = listDocuments()
         starred = stars.load()
         chosenFolder = ChosenFolder.current()
@@ -117,21 +206,9 @@ final class LibraryModel {
         } ?? []
     }
 
+    /// Every PDF in My documents, its folders' too, newest first.
     private func listDocuments() -> [LocalDocument] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: documentsFolder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
-            return []
-        }
-        return urls
-            .filter { $0.pathExtension.lowercased() == "pdf" }
-            .compactMap { url -> LocalDocument? in
-                guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { return nil }
-                return LocalDocument(url: url,
-                                     name: url.deletingPathExtension().lastPathComponent,
-                                     size: values.fileSize ?? 0,
-                                     modified: values.contentModificationDate ?? .distantPast)
-            }
-            .sorted { $0.modified > $1.modified }
+        LibraryFiles.sorted(LibraryFiles.allDocuments(in: documentsFolder, root: documentsFolder), by: .date)
     }
 
     // MARK: - Items and stars
@@ -147,7 +224,7 @@ final class LibraryModel {
     }
 
     func item(_ recent: RecentDocument) -> LibraryItem {
-        LibraryItem(id: "recent:" + recent.id.uuidString, name: recent.name, url: recent.resolveURL(), key: nil,
+        LibraryItem(id: "recent:" + recent.id.uuidString, name: recent.name, url: url(of: recent), key: nil,
                     recentID: recent.id, date: recent.lastOpened, detail: nil)
     }
 
@@ -183,7 +260,7 @@ final class LibraryModel {
             return image
         }
         if let id = item.recentID, let recent = recents.first(where: { $0.id == id }),
-           let file = recent.thumbnailURL, let image = UIImage(contentsOfFile: file.path) {
+           let file = recent.thumbnailURL, let image = image(at: file) {
             return image
         }
         if let url = item.url {
@@ -372,13 +449,17 @@ final class LibraryModel {
     /// The thumbnail for a file in the Library: the one the index drew, or
     /// the one the recents keep.
     func thumbnail(forKey key: String, url: URL?) -> UIImage? {
-        if let file = indexer?.thumbnailURL(for: key), let image = UIImage(contentsOfFile: file.path) {
+        if let file = indexer?.thumbnailURL(for: key), let image = image(at: file) {
             return image
         }
-        if let url, let recent = recents.first(where: { $0.resolveURL()?.standardizedFileURL == url.standardizedFileURL }),
-           let file = recent.thumbnailURL, let image = UIImage(contentsOfFile: file.path) {
+        if let url, let recent = recent(at: url), let file = recent.thumbnailURL, let image = image(at: file) {
             return image
         }
+        // Not drawn yet. Whoever asked is told as the index reads each file,
+        // so a first page appears on Home the moment it exists (Home showed
+        // blank pages until it was left and opened again).
+        _ = indexer?.progress?.done
+        _ = indexer?.summary
         return nil
     }
 
@@ -406,21 +487,66 @@ final class LibraryModel {
     // MARK: - Opening
 
     /// Opens a file where it is and remembers it; at `page` (from one)
-    /// when a search hit asked for it.
+    /// when a search hit asked for it. A file of the app's own opens at
+    /// once. One from elsewhere (iCloud, OneDrive, a USB stick, another
+    /// app) may have to be fetched first, so it is read away from the main
+    /// thread and the app stays alive while it comes.
     func open(url: URL, page: Int? = nil) {
-        do {
-            let model = try DocumentModel(url: url)
-            if let page, page > 0 {
-                model.currentPage = page - 1
+        guard !Self.isOwn(url) else {
+            do {
+                show(try DocumentModel(url: url), page: page)
+            } catch {
+                self.error = LocalizedStringKey(error.localizedDescription)
             }
-            opened = model
-            Task {
-                await model.load()
-                await remember(model)
-            }
-        } catch {
-            self.error = LocalizedStringKey(error.localizedDescription)
+            return
         }
+        arriving = url
+        notice = "Opening…"
+        Task {
+            do {
+                let model = try await DocumentModel.reading(url)
+                // Something else was opened meanwhile: that one stays.
+                guard arriving == url else {
+                    model.close()
+                    return
+                }
+                arriving = nil
+                if askWhenOpened {
+                    askWhenOpened = false
+                    model.asksZood = true
+                }
+                show(model, page: page)
+            } catch {
+                if arriving == url { arriving = nil }
+                askWhenOpened = false
+                self.error = LocalizedStringKey(error.localizedDescription)
+            }
+        }
+    }
+
+    /// A file from outside the app that is being fetched to be opened.
+    private(set) var arriving: URL?
+    /// Ask ZOOD was asked for while its document was still arriving.
+    @ObservationIgnored private var askWhenOpened = false
+
+    private func show(_ model: DocumentModel, page: Int?) {
+        if let page, page > 0 {
+            model.currentPage = page - 1
+        }
+        arriving = nil
+        opened = model
+        Task {
+            await model.load()
+            await remember(model)
+        }
+    }
+
+    /// Whether a file is inside the app's own storage (its Documents, its
+    /// shared container, its temporary files): always on this device.
+    static func isOwn(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let homes = [URL(filePath: NSHomeDirectory()), AppGroup.containerURL, FileManager.default.temporaryDirectory]
+        return homes.contains { path.hasPrefix($0.standardizedFileURL.resolvingSymlinksInPath().path + "/") }
     }
 
     func open(_ recent: RecentDocument) {
@@ -482,6 +608,8 @@ final class LibraryModel {
     func handle(_ route: AppRoute) {
         switch route {
         case .scan:
+            // Always the camera, whatever the scanner was last opened for.
+            scanStart = .camera
             scanRequested = true
         case let .open(id):
             if let recent = store.load().first(where: { $0.id == id }) {
@@ -503,6 +631,8 @@ final class LibraryModel {
             }
             if let opened {
                 opened.asksZood = true
+            } else if arriving != nil {
+                askWhenOpened = true
             } else {
                 error = "Open a PDF first, then ask ZOOD about it."
             }
@@ -517,7 +647,8 @@ final class LibraryModel {
     }
 
     /// Closes the document on screen, with whatever it holds, and forgets
-    /// the ones left unsaved: for "Delete everything" and a fresh start.
+    /// the ones left unsaved: its file was deleted, "Delete everything", a
+    /// fresh start.
     func closeDocument() {
         discarding = true
         opened = nil
@@ -537,7 +668,7 @@ final class LibraryModel {
         guard !leftUnsaved.isEmpty else { return }
         let model = leftUnsaved.removeFirst()
         guard save else {
-            model.close()
+            if opened !== model { model.close() }
             return
         }
         Task {
@@ -553,14 +684,20 @@ final class LibraryModel {
             } else {
                 _ = try adopt(bytes: model.bytes, name: model.name, open: false)
             }
+            notice = "Saved"
         } catch {
             if (try? adopt(bytes: model.bytes, name: model.name, open: false)) != nil {
                 notice = "Saved as a copy in My documents"
             } else {
+                // Neither its file nor a copy could be written: the question
+                // comes back, so the work is not lost to one failed save.
+                if !leftUnsaved.contains(where: { $0 === model }) { leftUnsaved.append(model) }
                 self.error = LocalizedStringKey(error.localizedDescription)
+                return
             }
         }
-        model.close()
+        if opened !== model { model.close() }
+        refresh()
     }
 
     /// Where unsaved work waits while the app is in the background.
@@ -569,59 +706,129 @@ final class LibraryModel {
             .appending(path: "Unsaved", directoryHint: .isDirectory)
     }
 
+    /// The same place for the app's own Library, for a document window
+    /// (it has no Library of its own).
+    nonisolated static var defaultUnsavedFolder: URL {
+        URL.applicationSupportDirectory.appending(path: "Unsaved", directoryHint: .isDirectory)
+    }
+
+    /// This run of the app. Every folder of copies it keeps is named with
+    /// it, so the look for what an earlier run left behind never takes the
+    /// copies of documents still open — in this window or another (an iPad
+    /// can have several Library windows, and documents in windows of their
+    /// own).
+    nonisolated static let launchID = UUID().uuidString
+    @ObservationIgnored private let copiesID = UUID().uuidString
+    /// This Library's own folder of copies.
+    private var ownCopies: URL {
+        unsavedFolder.appending(path: "\(Self.launchID)-\(copiesID)", directoryHint: .isDirectory)
+    }
+
+    /// The app is out of sight (between `keepUnsavedCopies` and
+    /// `takeUnsavedCopies`).
+    @ObservationIgnored private var outOfSight = false
+
     /// The app goes to the background, where the system may end it: every
     /// document with unsaved changes is written to `unsavedFolder` first.
-    /// Nothing of the person's own files changes.
+    /// Nothing of the person's own files changes. Pen strokes still on the
+    /// canvas become part of the document before that: someone who draws
+    /// for a long while without putting the pen down would lose all of it.
     func keepUnsavedCopies() {
-        let models = ([opened].compactMap { $0 } + leftUnsaved).filter(\.isEdited)
+        outOfSight = true
+        if let editor = opened?.screen.editor, editor.hasUncommittedInk {
+            let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
+            editor.commitInk()
+            Task {
+                await editor.settle()
+                if outOfSight { writeUnsavedCopies() }
+                UIApplication.shared.endBackgroundTask(background)
+            }
+        } else {
+            writeUnsavedCopies()
+        }
+    }
+
+    private func writeUnsavedCopies() {
         dropUnsavedCopies()
+        let models = ([opened].compactMap { $0 } + leftUnsaved).filter(\.isEdited)
         guard !models.isEmpty else { return }
-        let folder = unsavedFolder
+        let folder = ownCopies
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (index, model) in models.enumerated() {
-            let name = model.name.replacingOccurrences(of: "/", with: "-")
-            try? model.bytes.write(to: folder.appending(path: "\(index)-\(name).pdf"), options: .atomic)
+            try? model.bytes.write(to: folder.appending(path: Self.copyName(index, model.name)),
+                                   options: [.atomic, .completeFileProtectionUnlessOpen])
         }
-        keptThisRun = true
     }
 
-    /// Back in front with the documents still open: the copies are not needed.
+    /// "0-Name.pdf": the number keeps two documents of one name apart.
+    nonisolated static func copyName(_ index: Int, _ name: String) -> String {
+        let clean = LibraryFiles.cleanName(name)
+        return "\(index)-\(clean.isEmpty ? "Document" : clean).pdf"
+    }
+
+    /// Back in front with the documents still open: this Library's copies
+    /// are not needed.
     func dropUnsavedCopies() {
-        try? FileManager.default.removeItem(at: unsavedFolder)
+        try? FileManager.default.removeItem(at: ownCopies)
+        Self.removeIfEmpty(unsavedFolder)
     }
-
-    /// True once this run has written its own copies: what is in the folder
-    /// then belongs to documents still open, not to a run that ended.
-    @ObservationIgnored private var keptThisRun = false
 
     /// The app comes to the front. Copies an earlier run left behind (it was
     /// ended in the background with work unsaved) are brought into My
-    /// documents, named "… (recovered)"; this run's own are dropped.
+    /// documents, named "… (recovered)"; this Library's own are dropped.
     func takeUnsavedCopies() {
-        if keptThisRun {
-            dropUnsavedCopies()
-            return
+        outOfSight = false
+        dropUnsavedCopies()
+        guard Self.recoverCopies(leftIn: unsavedFolder, into: documentsFolder) > 0 else { return }
+        documents = listDocuments()
+        indexNow()
+        notice = "Unsaved changes were kept as a copy in My documents"
+    }
+
+    /// Everything under `root` that is not this run's goes into `documents`
+    /// as "… (recovered)". Answers how many documents came back.
+    nonisolated static func recoverCopies(leftIn root: URL, into documents: URL) -> Int {
+        let entries = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        var kept = 0
+        for entry in entries where !entry.lastPathComponent.hasPrefix(launchID) {
+            kept += recover(from: entry, into: documents)
         }
-        let folder = unsavedFolder
-        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
-            return
+        removeIfEmpty(root)
+        return kept
+    }
+
+    /// Moves the PDF at `place`, or every PDF under it, into `documents` as
+    /// "… (recovered)", and removes `place`. Answers how many were kept.
+    nonisolated static func recover(from place: URL, into documents: URL) -> Int {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: place.path, isDirectory: &isFolder) else { return 0 }
+        var files: [URL] = []
+        if isFolder.boolValue {
+            if let walker = FileManager.default.enumerator(at: place, includingPropertiesForKeys: nil) {
+                for case let file as URL in walker where file.pathExtension.lowercased() == "pdf" {
+                    files.append(file)
+                }
+            }
+        } else if place.pathExtension.lowercased() == "pdf" {
+            files = [place]
         }
-        var moved = false
-        for file in files where file.pathExtension.lowercased() == "pdf" {
+        var kept = 0
+        for file in files {
             var base = file.deletingPathExtension().lastPathComponent
-            if let dash = base.firstIndex(of: "-"), base[..<dash].allSatisfy(\.isNumber) {
+            // "0-Name": the number only kept two copies of one name apart.
+            if let dash = base.firstIndex(of: "-"), dash != base.startIndex, base[..<dash].allSatisfy(\.isNumber) {
                 base = String(base[base.index(after: dash)...])
             }
-            let destination = freeName(for: "\(base) (recovered).pdf", in: documentsFolder)
-            if (try? FileManager.default.moveItem(at: file, to: destination)) != nil {
-                moved = true
-            }
+            let target = LibraryFiles.freeURL(for: "\(base) (recovered).pdf", in: documents, isFolder: false)
+            if (try? FileManager.default.moveItem(at: file, to: target)) != nil { kept += 1 }
         }
-        dropUnsavedCopies()
-        if moved {
-            documents = listDocuments()
-            indexNow()
-            notice = "Unsaved changes were kept as a copy in My documents"
+        try? FileManager.default.removeItem(at: place)
+        return kept
+    }
+
+    nonisolated private static func removeIfEmpty(_ folder: URL) {
+        if let left = try? FileManager.default.contentsOfDirectory(atPath: folder.path), left.isEmpty {
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 
@@ -633,7 +840,7 @@ final class LibraryModel {
     func remember(_ model: DocumentModel) async {
         guard model.isReady, model.metadata?.encrypted != true, let url = model.url else { return }
         guard let bookmark = try? url.bookmarkData(options: .minimalBookmark) else { return }
-        let id = recents.first { $0.resolveURL()?.standardizedFileURL == url.standardizedFileURL }?.id ?? UUID()
+        let id = recent(at: url)?.id ?? UUID()
         let thumbnailFile = writeThumbnail(of: model, id: id)
         let entry = RecentDocument(id: id, name: model.name, bookmark: bookmark, lastOpened: .now,
                                    pageCount: model.pageCount, thumbnailFile: thumbnailFile)
@@ -660,18 +867,270 @@ final class LibraryModel {
         QuickActions.update(lastDocument: recents.first)
     }
 
-    /// Deletes a file from the app's Documents folder, and from the index.
+    /// Deletes a file from My documents: it goes to Recently deleted for 30
+    /// days, and the banner offers Undo.
     func delete(_ local: LocalDocument) {
-        do {
-            try FileManager.default.removeItem(at: local.url)
-            if let recent = recents.first(where: { $0.resolveURL()?.standardizedFileURL == local.url.standardizedFileURL }) {
-                forget(recent)
+        trash([local.url])
+    }
+
+    // MARK: - My documents: folders, names, Recently deleted
+
+    /// Goes up by one whenever My documents changes (a folder made, a file
+    /// renamed or moved), so a screen showing a folder lists it again.
+    private(set) var filesVersion = 0
+    /// What the last delete put in Recently deleted, while Undo is offered.
+    var lastDeleted: [TrashedItem] = []
+    /// Something a file change could not do, in the app's own words.
+    var fileProblem: LocalizedStringKey?
+    /// Files asked to go to the computer ("Send to computer"): the shell
+    /// opens the phone remote with them.
+    var sendToComputer: [URL] = []
+
+    /// What the screens last read from disk, kept until the files change:
+    /// a screen asks again every time it draws, and counting what is in
+    /// every folder each time made a big library slow to scroll and select.
+    @ObservationIgnored private var listed: [String: (folders: [LibraryFolder], files: [LocalDocument])] = [:]
+    @ObservationIgnored private var listedTrash: [TrashedItem]?
+
+    private func forgetListings() {
+        listed = [:]
+        listedTrash = nil
+    }
+
+    /// What Recently deleted holds now.
+    var trashedItems: [TrashedItem] {
+        _ = filesVersion
+        if let listedTrash { return listedTrash }
+        let items = LibraryFiles.trashed(root: documentsFolder)
+        listedTrash = items
+        return items
+    }
+
+    /// The folders and PDFs directly in a folder of My documents.
+    func contents(of folder: URL) -> (folders: [LibraryFolder], files: [LocalDocument]) {
+        _ = filesVersion
+        _ = documents
+        let key = folder.standardizedFileURL.path
+        if let known = listed[key] { return known }
+        let found = LibraryFiles.contents(of: folder, root: documentsFolder)
+        listed[key] = found
+        return found
+    }
+
+    /// Every folder of My documents, for "Move to…": its top first.
+    func allFolders() -> [LibraryPlace] {
+        var places = [LibraryPlace(url: documentsFolder)]
+        func walk(_ folder: URL, depth: Int) {
+            guard depth < LibraryFiles.maxDepth else { return }
+            for child in LibraryFiles.sorted(LibraryFiles.contents(of: folder, root: documentsFolder).folders, by: .name) {
+                places.append(LibraryPlace(url: child.url))
+                walk(child.url, depth: depth + 1)
             }
-            documents = listDocuments()
-            Task { await indexer?.forget(keys: [local.key]) }
-        } catch {
-            self.error = LocalizedStringKey(error.localizedDescription)
         }
+        walk(documentsFolder, depth: 0)
+        return places
+    }
+
+    /// A folder's name as the Library shows it: "My documents" at the top,
+    /// and the path inside it below.
+    func placeName(_ place: LibraryPlace) -> String? {
+        let path = LibraryFiles.relativePath(of: place.url, in: documentsFolder)
+        return place.url.standardizedFileURL.path == documentsFolder.standardizedFileURL.path ? nil : path
+    }
+
+    private func filesChanged() {
+        forgetListings()
+        filesVersion += 1
+        documents = listDocuments()
+        recents = store.load()
+        indexNow()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func report(_ error: Error) {
+        switch error as? LibraryFileError {
+        case .emptyName: fileProblem = "Type a name first."
+        case .nameTaken: fileProblem = "Something here already has that name."
+        case .intoItself: fileProblem = "A folder can’t go inside itself."
+        case .notFound: fileProblem = "That file is no longer here."
+        case .openWithChanges: fileProblem = "Save the open document first, then try again."
+        case nil: fileProblem = LocalizedStringKey(error.localizedDescription)
+        }
+    }
+
+    /// Stars and tags follow a file when it is renamed or moved, and every
+    /// file of a folder when the folder is.
+    private func carry(from old: URL, to new: URL) {
+        let oldPath = old.standardizedFileURL.path
+        let newPath = new.standardizedFileURL.path
+        guard oldPath != newPath else { return }
+        var paths = stars.load()
+        let moved = paths.filter { $0 == oldPath || $0.hasPrefix(oldPath + "/") }
+        if !moved.isEmpty {
+            for path in moved {
+                paths.remove(path)
+                paths.insert(newPath + path.dropFirst(oldPath.count))
+            }
+            try? stars.save(paths)
+            starred = stars.load()
+        }
+        let prefix = LibrarySource.documents.keyPrefix
+        let oldKey = prefix + LibraryFiles.relativePath(of: old, in: documentsFolder)
+        let newKey = prefix + LibraryFiles.relativePath(of: new, in: documentsFolder)
+        for (key, tags) in tagsUnder(oldKey) {
+            indexer?.carryTags(tags, to: newKey + key.dropFirst(oldKey.count))
+        }
+    }
+
+    /// The tags of the document with this key, or of every document in the
+    /// folder with this key.
+    private func tagsUnder(_ key: String) -> [String: [String]] {
+        var found: [String: [String]] = [:]
+        for (known, document) in indexer?.catalog ?? [:] where !document.tags.isEmpty {
+            if known == key || known.hasPrefix(key + "/") { found[known] = document.tags }
+        }
+        return found
+    }
+
+    /// The document on screen, when it is this file or inside this folder.
+    private func isOpen(_ url: URL) -> Bool {
+        guard let open = opened?.url?.standardizedFileURL.path else { return false }
+        let path = url.standardizedFileURL.path
+        return open == path || open.hasPrefix(path + "/")
+    }
+
+    /// Before a file on screen is renamed or moved: with changes not saved
+    /// yet it stays put (they would be written to the old place); otherwise
+    /// the answer is where it is open from, to open it again afterwards.
+    private func openedPath(under urls: [URL]) throws -> String? {
+        guard urls.contains(where: isOpen), let open = opened else { return nil }
+        if open.isEdited { throw LibraryFileError.openWithChanges }
+        return open.url?.standardizedFileURL.path
+    }
+
+    /// Opens the document again where it went.
+    private func reopen(_ openPath: String?, from old: URL, to new: URL) {
+        guard let openPath else { return }
+        let oldPath = old.standardizedFileURL.path
+        guard openPath == oldPath || openPath.hasPrefix(oldPath + "/") else { return }
+        let page = opened?.currentPage
+        open(url: URL(filePath: new.standardizedFileURL.path + openPath.dropFirst(oldPath.count)), page: page.map { $0 + 1 })
+    }
+
+    @discardableResult
+    func createFolder(named name: String, in parent: URL) -> URL? {
+        do {
+            let url = try LibraryFiles.createFolder(named: name, in: parent)
+            filesChanged()
+            return url
+        } catch {
+            report(error)
+            return nil
+        }
+    }
+
+    @discardableResult
+    func rename(_ url: URL, to name: String) -> URL? {
+        do {
+            let openPath = try openedPath(under: [url])
+            let renamed = try LibraryFiles.rename(url, to: name)
+            carry(from: url, to: renamed)
+            filesChanged()
+            reopen(openPath, from: url, to: renamed)
+            return renamed
+        } catch {
+            report(error)
+            return nil
+        }
+    }
+
+    func duplicate(_ url: URL) {
+        do {
+            try LibraryFiles.duplicate(url)
+            filesChanged()
+            notice = "Copy made"
+        } catch {
+            report(error)
+        }
+    }
+
+    func move(_ urls: [URL], into folder: URL) {
+        do {
+            let openPath = try openedPath(under: urls)
+            let moved = try LibraryFiles.move(urls, into: folder)
+            for (old, new) in zip(urls, moved) { carry(from: old, to: new) }
+            filesChanged()
+            for (old, new) in zip(urls, moved) { reopen(openPath, from: old, to: new) }
+            notice = urls.count == 1 ? LocalizedStringKey("Moved") : LocalizedStringKey("Moved \(urls.count) items")
+        } catch {
+            report(error)
+            filesChanged()
+        }
+    }
+
+    /// Puts files or folders in Recently deleted; Undo brings them back.
+    func trash(_ urls: [URL]) {
+        var gone: [TrashedItem] = []
+        for url in urls {
+            if isOpen(url) { closeDocument() }
+            do {
+                let key = LibrarySource.documents.keyPrefix + LibraryFiles.relativePath(of: url, in: documentsFolder)
+                var tags: [String: [String]] = [:]
+                for (known, list) in tagsUnder(key) { tags[String(known.dropFirst(key.count).drop { $0 == "/" })] = list }
+                gone.append(try LibraryFiles.trash(url, root: documentsFolder, tags: tags))
+                if let recent = recent(at: url) {
+                    forget(recent)
+                }
+            } catch {
+                report(error)
+            }
+        }
+        filesChanged()
+        if !gone.isEmpty {
+            lastDeleted = gone
+            notice = gone.count == 1 ? LocalizedStringKey("Moved to Recently deleted") : LocalizedStringKey("Moved \(gone.count) items to Recently deleted")
+        }
+    }
+
+    /// Undo for the last delete.
+    func undoDelete() {
+        let items = lastDeleted
+        lastDeleted = []
+        notice = nil
+        for item in items {
+            do { giveBackTags(of: item, at: try LibraryFiles.restore(item, root: documentsFolder)) } catch { report(error) }
+        }
+        filesChanged()
+    }
+
+    /// The tags a deleted document had, for when the index reads it again.
+    private func giveBackTags(of item: TrashedItem, at url: URL) {
+        let key = LibrarySource.documents.keyPrefix + LibraryFiles.relativePath(of: url, in: documentsFolder)
+        for (inside, tags) in item.tags ?? [:] {
+            indexer?.carryTags(tags, to: inside.isEmpty ? key : key + "/" + inside)
+        }
+    }
+
+    func restore(_ item: TrashedItem) {
+        do {
+            giveBackTags(of: item, at: try LibraryFiles.restore(item, root: documentsFolder))
+            notice = "Put back"
+        } catch {
+            report(error)
+        }
+        filesChanged()
+    }
+
+    func deleteForever(_ items: [TrashedItem]) {
+        for item in items {
+            do { try LibraryFiles.deleteForever(item, root: documentsFolder) } catch { report(error) }
+        }
+        filesChanged()
+    }
+
+    /// Clears out what has been in Recently deleted longer than 30 days.
+    func purgeOldDeleted() {
+        LibraryFiles.purge(root: documentsFolder)
     }
 
     /// "Delete everything": the documents, the index, Spotlight's items,
@@ -680,9 +1139,16 @@ final class LibraryModel {
     func deleteEverything() async {
         closeDocument()
         await indexer?.deleteEverything()
+        // Every PDF of My documents (its folders' too), Recently deleted, and
+        // the folders left empty. Anything else someone put there stays.
         for document in documents {
             try? FileManager.default.removeItem(at: document.url)
         }
+        try? FileManager.default.removeItem(at: LibraryFiles.trashFolder(root: documentsFolder))
+        LibraryFiles.removeEmptyFolders(in: documentsFolder)
+        lastDeleted = []
+        forgetListings()
+        filesVersion += 1
         try? store.clear()
         try? searches.clear()
         try? stars.clear()

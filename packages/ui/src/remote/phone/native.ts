@@ -83,3 +83,72 @@ export function tellPaired(pairing: { device: string; key: string }, pc: string)
 export function tellLost(): void {
   handler()?.postMessage({ kind: 'lost' });
 }
+
+/*
+ * Files the app hands to the page ("Send to computer" on a document in the
+ * app's library): they arrive in base64 parts and wait on the Send tab's
+ * stage, to be swiped up like any file chosen here. The app first asks
+ * `canTake()`, so an older page that lacks this is told apart.
+ */
+type Incoming = { name: string; type: string; parts: Uint8Array<ArrayBuffer>[]; size: number };
+/** The most the app may hand over in one go. */
+const MOST_FROM_APP = 2 * 1024 * 1024 * 1024;
+const incoming = new Map<string, Incoming>();
+let filesHandler: ((files: File[]) => void) | null = null;
+let heldFiles: File[] = [];
+
+function decode(b64: string): Uint8Array<ArrayBuffer> {
+  const text = atob(b64);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
+  return bytes;
+}
+
+if (typeof window !== 'undefined' && window.zoodApp) {
+  const app = window.zoodApp as NonNullable<Window['zoodApp']> & Record<string, unknown>;
+  app.canTake = () => filesHandler !== null;
+  app.filePart = (id: unknown, name: unknown, type: unknown, b64: unknown) => {
+    if (typeof id !== 'string' || typeof b64 !== 'string') return false;
+    let file = incoming.get(id);
+    if (!file) {
+      if (incoming.size > 50) return false;
+      file = { name: typeof name === 'string' && name ? name.slice(0, 200) : 'file', type: typeof type === 'string' ? type : '', parts: [], size: 0 };
+      incoming.set(id, file);
+    }
+    const bytes = decode(b64);
+    if (file.size + bytes.length > MOST_FROM_APP) {
+      incoming.delete(id);
+      return false;
+    }
+    file.parts.push(bytes);
+    file.size += bytes.length;
+    return true;
+  };
+  app.fileEnd = (ids: unknown) => {
+    if (!Array.isArray(ids)) return false;
+    const files: File[] = [];
+    for (const id of ids) {
+      const file = typeof id === 'string' ? incoming.get(id) : undefined;
+      if (!file) continue;
+      incoming.delete(id as string);
+      files.push(new File(file.parts, file.name, { type: file.type }));
+    }
+    if (files.length === 0) return false;
+    if (filesHandler) filesHandler(files);
+    else heldFiles = [...heldFiles, ...files];
+    return true;
+  };
+}
+
+/** Files the app hands over arrive here (and any that came before). */
+export function onFilesFromApp(handler: (files: File[]) => void): () => void {
+  filesHandler = handler;
+  if (heldFiles.length > 0) {
+    const files = heldFiles;
+    heldFiles = [];
+    handler(files);
+  }
+  return () => {
+    if (filesHandler === handler) filesHandler = null;
+  };
+}

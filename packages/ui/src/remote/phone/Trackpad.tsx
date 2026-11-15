@@ -55,7 +55,7 @@ function accelerate(d: number): number {
  * two-finger tap is a right-click, and a held touch drags. Under it, the
  * everyday shortcuts (copy, paste, undo, switch app) in the PC's own keys.
  */
-export function Trackpad({ send, enabled, mac = false }: { send: Send; enabled: boolean; mac?: boolean }) {
+export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send: Send; enabled: boolean; mac?: boolean; typingHere?: number }) {
   const surface = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [mode, setMode] = useState<Mode>('pad');
@@ -304,7 +304,13 @@ export function Trackpad({ send, enabled, mac = false }: { send: Send; enabled: 
         {field}
         {typing && (
           <>
-            <p className="phone-muted">{ps('typeHint')}</p>
+            {typingHere > 0 ? (
+              <p className="phone-note" role="status">
+                {ps('typingHere')}
+              </p>
+            ) : (
+              <p className="phone-muted">{ps('typeHint')}</p>
+            )}
             <div className="phone-type-keys">
               <button type="button" className="phone-key phone-key-label" onClick={key('escape')}>Esc</button>
               <button type="button" className="phone-key phone-key-label" onClick={key('tab')}>Tab</button>

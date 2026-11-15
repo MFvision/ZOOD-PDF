@@ -80,6 +80,8 @@ struct PDFKitView: UIViewRepresentable {
         // pages it made in between had no overlay — no markup and no editor
         // on them, as often as not on iPad.
         view.pageOverlayViewProvider = context.coordinator
+        // Links ask before they open, and show where they really go.
+        view.delegate = context.coordinator
         view.document = document
         view.onMarkup = { [weak editor] tool, selection in
             editor?.markup(selection, as: tool)
@@ -273,7 +275,11 @@ struct PDFKitView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, @preconcurrency PDFPageOverlayViewProvider {
+    final class Coordinator: NSObject, @preconcurrency PDFPageOverlayViewProvider, @preconcurrency PDFViewDelegate {
+        func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+            LinkGuard.ask(url, from: sender)
+        }
+
         var parent: PDFKitView
         var layout: PageLayout = .continuous
         var night = false
