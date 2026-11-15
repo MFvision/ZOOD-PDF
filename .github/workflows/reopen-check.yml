@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: '0.4.39'
+  VERSION: '0.4.41'
 
 jobs:
   windows:
