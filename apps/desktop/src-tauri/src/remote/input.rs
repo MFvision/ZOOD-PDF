@@ -51,6 +51,32 @@ pub enum Named {
     PreviousTrack,
 }
 
+impl Named {
+    /// The keys the system itself takes (volume, music), wherever the focus is.
+    pub fn is_media(self) -> bool {
+        matches!(
+            self,
+            Named::VolumeUp
+                | Named::VolumeDown
+                | Named::Mute
+                | Named::PlayPause
+                | Named::NextTrack
+                | Named::PreviousTrack
+        )
+    }
+}
+
+impl Act {
+    /// Letters or a key that go to the window in front (not media keys).
+    pub fn is_typing(&self) -> bool {
+        match self {
+            Act::Text(_) => true,
+            Act::Key(named) => !named.is_media(),
+            _ => false,
+        }
+    }
+}
+
 /// One thing the phone asked the PC to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {

@@ -104,11 +104,22 @@ pub trait Host: Send + Sync + 'static {
     /// Another computer wants to use its mouse and keyboard here: true only
     /// once the person allows it, having seen `digits` match on both screens.
     fn allow_new_pc(&self, name: &str, digits: &str) -> Pin<Box<dyn Future<Output = bool> + Send>>;
+    /// Whether one of ZOOD PDF's own windows has the keyboard: what a phone
+    /// types then lands in ZOOD itself, not in the app the person meant.
+    fn front_is_ours(&self) -> bool {
+        false
+    }
 }
 
 impl<R: Runtime> Host for AppHandle<R> {
     fn tell(&self, event: &str, payload: Value) {
         let _ = self.emit(event, payload);
+    }
+
+    fn front_is_ours(&self) -> bool {
+        self.webview_windows()
+            .values()
+            .any(|window| window.is_focused().unwrap_or(false))
     }
 
     fn asset(&self, name: &str) -> Option<(Vec<u8>, String)> {
