@@ -370,16 +370,16 @@ export const PLATFORMS = [
     id: 'windows',
     name: { ar: 'ويندوز', en: 'Windows' },
     status: {
-      ar: 'الإصدار 0.4.39، ويحدّث نفسه.',
-      en: 'Version 0.4.39, and it updates itself.',
+      ar: 'الإصدار 0.4.41، ويحدّث نفسه.',
+      en: 'Version 0.4.41, and it updates itself.',
     },
   },
   {
     id: 'mac',
     name: { ar: 'ماك', en: 'Mac' },
     status: {
-      ar: 'الإصدار 0.4.39، ويحدّث نفسه.',
-      en: 'Version 0.4.39, and it updates itself.',
+      ar: 'الإصدار 0.4.41، ويحدّث نفسه.',
+      en: 'Version 0.4.41, and it updates itself.',
     },
   },
   {
@@ -422,8 +422,8 @@ export const DOWNLOADS = [
   {
     id: 'windows',
     label: { ar: 'ويندوز', en: 'Windows' },
-    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.39/ZOOD-PDF-Setup-0.4.39.exe',
-    sha256: '1512c996cfed9cf8d404cb856b0286bc0cbcde35b2d7c315c4e55ff843f3b08c',
+    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.41/ZOOD-PDF-Setup-0.4.41.exe',
+    sha256: '74acb011341731e36cec69fef1e43dab538db1b17413bc6bbe91ef57b8a08d63',
     steps: {
       ar: 'افتح الملف الذي نزّلته واتبع خطوات التثبيت.',
       en: 'Open the file you downloaded and follow the installer.',
@@ -432,8 +432,8 @@ export const DOWNLOADS = [
   {
     id: 'mac',
     label: { ar: 'ماك', en: 'Mac' },
-    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.39/ZOOD-PDF-0.4.39-mac.dmg',
-    sha256: '4d59e11c519bf490c2b6b4870f1ea52d8bf710a05e3794295b3af4f89149e1ed',
+    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.41/ZOOD-PDF-0.4.41-mac.dmg',
+    sha256: '1ccc0cd5754659975660149fe86760c4c57ff5100dd42aacde9b2c6bc990fa7f',
     steps: {
       ar: 'اسحب زود PDF إلى التطبيقات وافتحه.',
       en: 'Drag ZOOD PDF to Applications and open it.',
