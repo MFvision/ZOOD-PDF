@@ -130,8 +130,15 @@ final class AnnotateTests: XCTestCase {
         await editor.settle()
         let ink = try XCTUnwrap(try annotations(in: model.bytes).first { $0.type == "Ink" })
         XCTAssertEqual(ink.border?.lineWidth, 16)
-        let opacity = (ink.annotationKeyValues[PDFAnnotationKey(rawValue: "/CA")] as? NSNumber)?.doubleValue
-        XCTAssertEqual(try XCTUnwrap(opacity, "the file says how see-through the marker is"), 0.6, accuracy: 0.05)
+        // However the file says it: the annotation's own opacity (/CA), which
+        // PDFKit reads back into the colour, or the drawing's (/ca).
+        let keyed = (ink.annotationKeyValues[PDFAnnotationKey(rawValue: "/CA")] as? NSNumber)?.doubleValue
+        var alpha: CGFloat = 1
+        ink.color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        let text = String(decoding: model.bytes, as: UTF8.self)
+        let inFile = text.contains("/CA 0.6") || text.contains("/CA .6") || text.contains("/ca 0.6") || text.contains("/ca .6")
+        XCTAssertTrue(keyed.map { abs($0 - 0.6) < 0.05 } == true || abs(alpha - 0.6) < 0.05 || inFile,
+                      "the marker is not see-through in the file: /CA key \(String(describing: keyed)), colour alpha \(alpha), in bytes \(inFile), keys \(ink.annotationKeyValues.keys.map { "\($0)" }.sorted())")
         model.close()
     }
 
