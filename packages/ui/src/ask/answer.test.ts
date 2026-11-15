@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine } from './answer';
+
+const now = new Date(2026, 10, 15, 9, 30);
+
+describe('an answer in plain words', () => {
+  it('gives the model the same short instructions for every answer', () => {
+    expect(ANSWER_PROMPT).toContain('Reply in the language the person used');
+    expect(ANSWER_PROMPT).toContain('Never invent facts');
+    // The engine keeps what never changes: nothing of the moment may be in it.
+    expect(ANSWER_PROMPT).not.toMatch(/\b20\d\d\b/);
+  });
+
+  it("puts what bears on the question in the person's turn: the date, the notes, the files, the window", () => {
+    const turn = answerTurn('what does it say about notice?', null, {
+      now,
+      language: 'en',
+      notes: ['What you remember about the person:', '- My manager is Khalid', ''],
+      about: 'I am the IT director.',
+      files: ['Lease.pdf'],
+      window: { app: 'Outlook', title: 'Lease renewal', text: 'Please confirm by Thursday.' },
+    });
+    expect(turn).toContain("Today's date, only for working out dates and times: Sunday, 15 November 2026, 09:30.");
+    expect(turn).toContain('I am the IT director.');
+    expect(turn).toContain('- My manager is Khalid');
+    expect(turn).toContain('- Lease.pdf');
+    expect(turn).toContain('The person was working in: Outlook — Lease renewal.');
+    expect(turn).toContain('<window>\nPlease confirm by Thursday.\n</window>');
+    expect(turn).toContain('The person said: what does it say about notice?');
+    expect(turn.trimEnd().endsWith('Reply in English.')).toBe(true);
+  });
+
+  it('names the question to answer when the rest of the message was done by other steps', () => {
+    const turn = answerTurn('وش عاصمة اليابان', 'صغر الملف وقل لي وش عاصمة اليابان', { now, language: 'ar', notes: [] });
+    expect(turn).toContain('The person said: صغر الملف وقل لي وش عاصمة اليابان');
+    expect(turn).toContain('ZOOD does the rest of that itself. Answer this now:\nوش عاصمة اليابان');
+    expect(turn.trimEnd().endsWith('Reply in Arabic.')).toBe(true);
+    // The whole message said once when it is all a question.
+    expect(answerTurn('hello', 'hello', { now, language: 'en', notes: [] })).not.toContain('Answer this now');
+  });
+
+  it('shows an answer without its thinking, its Markdown marks, or a stray word of another script', () => {
+    expect(cleanAnswer('<think>the user asks</think>\n\nTokyo.')).toBe('Tokyo.');
+    // Still thinking: nothing to show yet.
+    expect(cleanAnswer('<think>the user asks')).toBe('');
+    expect(cleanAnswer('## Result\n**Tokyo** is the capital.   \nIt is large.')).toBe('Result\nTokyo is the capital.\nIt is large.');
+    expect(cleanAnswer('عاصمة اليابان هي 东京 طوكيو.')).toBe('عاصمة اليابان هي  طوكيو.');
+    // A table keeps its lines.
+    expect(cleanAnswer('| A | B |\n| --- | --- |\n| 1 | 2 |')).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+    // A formula written as LaTeX is shown in plain signs (what the lighter model wrote in the work exam).
+    expect(cleanAnswer('Each hour has 60 minutes, so there are $24 \\times 60 = 1440$ minutes in a day.')).toBe('Each hour has 60 minutes, so there are 24 × 60 = 1440 minutes in a day.');
+    expect(cleanAnswer('The area is \\(\\frac{1}{2} \\cdot 6 \\cdot 4 = 12\\) and $x^2 \\geq 0$.')).toBe('The area is 1/2 · 6 · 4 = 12 and x² ≥ 0.');
+    expect(cleanAnswer('The tax is $15\\%$ of \\[3000\\]')).toBe('The tax is 15% of 3000');
+    // Prices are not formulas, a Windows path is not one, and a formula with no plain sign stays as written.
+    expect(cleanAnswer('It costs $5 in one shop and $10 in another.')).toBe('It costs $5 in one shop and $10 in another.');
+    expect(cleanAnswer('Open C:\\temp\\times.txt')).toBe('Open C:\\temp\\times.txt');
+    expect(cleanAnswer('$\\sum_{i=1}^{n} i$')).toBe('$\\sum_{i=1}^{n} i$');
+  });
+
+  it('shows one line that begins as a list item as a sentence, once it is finished', () => {
+    expect(finishedAnswer('- 15% of 2400 is 360.')).toBe('15% of 2400 is 360.');
+    expect(finishedAnswer('• مديرك هو خالد.')).toBe('مديرك هو خالد.');
+    expect(finishedAnswer('- Riyadh\n- Cairo')).toBe('- Riyadh\n- Cairo');
+    expect(finishedAnswer('-5 degrees')).toBe('-5 degrees');
+    // While it is written it stays as written: the next line may make it a list.
+    expect(cleanAnswer('- 15% of 2400 is 360.')).toBe('- 15% of 2400 is 360.');
+    expect(answerDecision('- 15% of 2400 is 360.').say).toBe('15% of 2400 is 360.');
+  });
+
+  it('says a short answer whole, and the first line of a longer one', () => {
+    expect(answerDecision('Tokyo.')).toMatchObject({ act: 'answer', say: 'Tokyo.', text: '' });
+    const long = answerDecision('Tokyo is the capital of Japan.\nIt has about 14 million people.\nIt was once called Edo.');
+    expect(long.say).toBe('Tokyo is the capital of Japan.');
+    expect(long.text).toBe('It has about 14 million people.\nIt was once called Edo.');
+    // A list from its first line: nothing is said for it, it is all to read.
+    const list = answerDecision('- one\n- two\n- three');
+    expect(list.say).toBe('');
+    expect(list.text).toBe('- one\n- two\n- three');
+    expect(answerDecision('   ')).toMatchObject({ say: '', text: '' });
+  });
+
+  it('puts the answer before in front of a reply to it, while it is fresh', () => {
+    const turn = { words: 'what is the capital of Japan', say: 'Tokyo.', text: 'It has about 14 million people.', url: null, at: now.getTime() };
+    expect(plainHistory(turn, now.getTime() + 60_000)).toEqual([
+      { role: 'user', content: 'what is the capital of Japan' },
+      { role: 'assistant', content: 'Tokyo.\nIt has about 14 million people.' },
+    ]);
+    expect(plainHistory(turn, now.getTime() + 60 * 60_000)).toEqual([]);
+    expect(plainHistory(null, now.getTime())).toEqual([]);
+  });
+
+  it('asks a second try for what the first one missed', () => {
+    expect(retryLine('shorter', 'en')).toContain('at most 120 words');
+    expect(retryLine('language', 'ar')).toContain('Arabic');
+    expect(retryLine('language', 'en')).toContain('English, not in Arabic');
+    expect(retryLine('plain', 'en')).toBe('');
+  });
+});

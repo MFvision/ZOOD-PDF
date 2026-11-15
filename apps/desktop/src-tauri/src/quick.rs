@@ -82,6 +82,27 @@ pub struct QuickRequest {
 pub struct QuickJob {
     pub tool: Option<String>,
     pub files: Vec<QuickFile>,
+    /// Set when Ask ZOOD asked for this as a step of a request: the island
+    /// is told how it ended (`TOOL_DONE_EVENT`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<u32>,
+}
+
+/// A quick tool that Ask ZOOD started as one step of a request has ended:
+/// its window reported what it made, or was closed. Payload: [`ToolDone`].
+pub const TOOL_DONE_EVENT: &str = "ask://tool-done";
+
+/// How a quick tool run for Ask ZOOD ended.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDone {
+    pub ticket: u32,
+    pub tool: Option<String>,
+    /// The files it wrote, each there on the disk when this was sent.
+    pub made: Vec<QuickFile>,
+    pub failed: u32,
+    /// The window was closed before the tool reported anything.
+    pub closed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -102,7 +123,19 @@ pub struct QuickState {
     /// Quick windows that have asked for their job: their page is up.
     taken: Mutex<HashSet<String>>,
     next: AtomicU32,
+    /// Requests Ask ZOOD made as a step of a list, by tool, until their
+    /// window opens: the ticket the island waits on.
+    tickets: Mutex<HashMap<String, u32>>,
+    next_ticket: AtomicU32,
+    /// Quick windows that have said how their work ended.
+    reported: Mutex<HashSet<String>>,
+    /// What quick windows wrote in this run: the only files a later step of
+    /// the same request may be run on besides the ones selected.
+    made: Mutex<HashSet<PathBuf>>,
 }
+
+/// The most results remembered for a later step.
+const MAX_MADE: usize = 2000;
 
 /// The quick request in a launch's arguments (after the program's own name),
 /// or `None` when the launch is not one. Relative paths are taken from `cwd`;
@@ -218,10 +251,92 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
     });
 }
 
-fn job_of(tool: Option<String>, files: Vec<PathBuf>) -> QuickJob {
+fn job_of(tool: Option<String>, files: Vec<PathBuf>, ticket: Option<u32>) -> QuickJob {
     QuickJob {
         tool,
         files: files_of(files),
+        ticket,
+    }
+}
+
+/// A request Ask ZOOD makes as one step of a list: the same quick window as
+/// any other, and a ticket the island is told the end of (`TOOL_DONE_EVENT`).
+pub fn request_for_ask<R: Runtime>(app: &AppHandle<R>, tool: &str, files: Vec<PathBuf>) -> u32 {
+    let ticket = app
+        .try_state::<QuickState>()
+        .map(|state| {
+            let ticket = state.next_ticket.fetch_add(1, Ordering::Relaxed) + 1;
+            if let Ok(mut tickets) = state.tickets.lock() {
+                tickets.insert(tool.to_string(), ticket);
+            }
+            ticket
+        })
+        .unwrap_or(0);
+    request(
+        app,
+        QuickRequest {
+            tool: Some(tool.to_string()),
+            files,
+        },
+    );
+    ticket
+}
+
+/// Whether a quick window wrote `file` in this run.
+pub fn was_made<R: Runtime>(app: &AppHandle<R>, file: &Path) -> bool {
+    app.try_state::<QuickState>().is_some_and(|state| {
+        state
+            .made
+            .lock()
+            .map(|made| made.contains(file))
+            .unwrap_or(false)
+    })
+}
+
+/// Tells the island how the quick tool it asked for ended.
+fn tell_ask<R: Runtime>(app: &AppHandle<R>, done: ToolDone) {
+    crate::ring::log(&format!(
+        "quick: ticket {} ended: {} made, {} failed{}",
+        done.ticket,
+        done.made.len(),
+        done.failed,
+        if done.closed { ", closed" } else { "" }
+    ));
+    let _ = tauri::Emitter::emit_to(app, crate::ask::LABEL, TOOL_DONE_EVENT, done);
+}
+
+/// A quick window is gone, however it went: when Ask ZOOD waits on it and
+/// it never said how its work ended, the island is told it was closed.
+pub fn window_gone<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if !is_quick_window(label) {
+        return;
+    }
+    let Some(state) = app.try_state::<QuickState>() else {
+        return;
+    };
+    let job = state
+        .jobs
+        .lock()
+        .ok()
+        .and_then(|mut jobs| jobs.remove(label));
+    let reported = state
+        .reported
+        .lock()
+        .map(|mut reported| reported.remove(label))
+        .unwrap_or(true);
+    if let Some(job) = job {
+        if let (Some(ticket), false) = (job.ticket, reported) {
+            tell_ask(
+                app,
+                ToolDone {
+                    ticket,
+                    tool: job.tool,
+                    made: Vec::new(),
+                    failed: 0,
+                    closed: true,
+                },
+            );
+        }
     }
 }
 
@@ -258,6 +373,7 @@ fn open_window<R: Runtime>(
         .map(|mut settled| settled.drain().collect())
         .unwrap_or_default();
     for old in done {
+        window_gone(app, &old);
         if let Ok(mut jobs) = state.jobs.lock() {
             jobs.remove(&old);
         }
@@ -265,8 +381,14 @@ fn open_window<R: Runtime>(
             let _ = window.close();
         }
     }
+    // Asked for by Ask ZOOD as a step of a list: this window carries its ticket.
+    let ticket = state
+        .tickets
+        .lock()
+        .ok()
+        .and_then(|mut tickets| tickets.remove(tool.as_deref().unwrap_or_default()));
     if let Ok(mut jobs) = state.jobs.lock() {
-        jobs.insert(label.clone(), job_of(tool, files));
+        jobs.insert(label.clone(), job_of(tool, files, ticket));
     }
     let window =
         WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html?quick=1".into()))
@@ -330,6 +452,58 @@ pub fn quick_job<R: Runtime>(
     job
 }
 
+/// How the quick window asking ended its work: the files it wrote and how
+/// many it could not do. The files are written down as made in this run (a
+/// later step of the same request may be run on them, `ask_step_tool`), and
+/// when Ask ZOOD asked for this tool, the island is told.
+#[tauri::command(async)]
+pub fn quick_outcome<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    state: State<'_, QuickState>,
+    made: Vec<String>,
+    failed: u32,
+) {
+    let scope = app.fs_scope();
+    // Only what is really there, and only where this run may write.
+    let files: Vec<PathBuf> = made
+        .iter()
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_file() && scope.is_allowed(p))
+        .take(MAX_FILES)
+        .collect();
+    if let Ok(mut kept) = state.made.lock() {
+        if kept.len() + files.len() > MAX_MADE {
+            kept.clear();
+        }
+        kept.extend(files.iter().cloned());
+    }
+    let job = state
+        .jobs
+        .lock()
+        .ok()
+        .and_then(|jobs| jobs.get(window.label()).cloned());
+    let Some((ticket, tool)) = job.and_then(|job| Some((job.ticket?, job.tool))) else {
+        return;
+    };
+    if let Ok(mut reported) = state.reported.lock() {
+        reported.insert(window.label().to_owned());
+    }
+    for file in &files {
+        crate::ask::made::record(&app, file);
+    }
+    tell_ask(
+        &app,
+        ToolDone {
+            ticket,
+            tool,
+            made: files_of(files),
+            failed,
+            closed: false,
+        },
+    );
+}
+
 /// What the quick window asking did, for the log: "done: 2 made, 0 failed",
 /// "closed itself". No file's name.
 #[tauri::command]
@@ -370,6 +544,8 @@ pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
 /// window, the app ends with it, as it started for it alone.
 #[tauri::command]
 pub fn quick_close<R: Runtime>(window: WebviewWindow<R>, state: State<'_, QuickState>) {
+    // Ask ZOOD waits on this window: it hears that it went (`window_gone` forgets the job).
+    window_gone(window.app_handle(), window.label());
     if let Ok(mut jobs) = state.jobs.lock() {
         jobs.remove(window.label());
     }
@@ -446,7 +622,7 @@ mod tests {
     fn a_job_carries_each_file_name_and_size() {
         let dir = scratch("job");
         std::fs::write(dir.join("تقرير.pdf"), b"%PDF-1.7").unwrap();
-        let job = job_of(Some("word".into()), vec![dir.join("تقرير.pdf")]);
+        let job = job_of(Some("word".into()), vec![dir.join("تقرير.pdf")], None);
         assert_eq!(job.files[0].name, "تقرير.pdf");
         assert_eq!(job.files[0].size, 8);
         assert!(job.files[0].path.ends_with("تقرير.pdf"));

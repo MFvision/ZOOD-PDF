@@ -13,6 +13,7 @@ use tauri::{AppHandle, DragDropEvent, Emitter, Manager, Runtime, State, WindowEv
 use tauri_plugin_fs::FsExt;
 
 pub mod ai;
+pub mod ai_health;
 pub mod arrival;
 pub mod ask;
 pub mod batch;
@@ -393,6 +394,11 @@ pub fn run() {
         .setup(|app| {
             // First: what holds the main thread up is written down (src/stall.rs).
             stall::start(app.handle());
+            // Before any model works in this run: whether the last one ended in
+            // the middle of a model's work (src/ai_health.rs).
+            if let Ok(dir) = app.path().app_data_dir() {
+                ai_health::start(dir);
+            }
             let bridge = core_bridge::setup(app.handle());
             println!("warraq: core engine = {}", bridge.engine());
             app.manage(bridge);
@@ -540,6 +546,7 @@ pub fn run() {
             quick::quick_close,
             quick::quick_settled,
             quick::quick_note,
+            quick::quick_outcome,
             quick_open_in_editor,
             shell_menu::shell_menu_set,
             shell_menu::shell_menu_state,
@@ -625,6 +632,11 @@ pub fn run() {
             ask::ask_think,
             ask::ask_moment,
             ask::ask_run_tool,
+            ask::ask_step_tool,
+            ask::made::ask_made_check,
+            ask::made::ask_made_open,
+            ai_health::ai_struck,
+            ai_health::ai_forgive,
             ask::tidy::ask_tidy_plan,
             ask::tidy::ask_tidy_apply,
             ask::tidy::ask_tidy_last,
@@ -680,6 +692,8 @@ pub fn run() {
                 if let Some(bridge) = app.try_state::<core_bridge::CoreBridge>() {
                     bridge.window_closed(window.label());
                 }
+                // A quick tool's window closed by its own button: Ask ZOOD, if it waits on it, is told.
+                quick::window_gone(app, window.label());
                 let others = app.webview_windows().keys().any(|label| {
                     label != window.label() && label != ring::LABEL && label != sort::ZONE_LABEL
                 });
@@ -819,6 +833,12 @@ pub fn run() {
             // handlers newest first, so one registered now, after those
             // destructors, runs before them and ends the process. Tauri's own
             // cleanup and an update's restart still happen before exit().
+            // Quitting in the middle of an answer is not the model failing the computer.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(dir) = ai_health::dir() {
+                    ai_health::end(dir);
+                }
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Exit = event {
                 extern "C" fn end_now() {

@@ -59,6 +59,8 @@ describe('Ask ZOOD on the web', () => {
     expect(system!.content).toContain('Markdown table');
     expect(system!.content).toContain('2026-10-31');
     expect(system!.content).toContain('Never invent a price');
+    // A table says which of its rows to choose, in a line of its own.
+    expect(system!.content).toContain('begins "Best pick:"');
     expect(user!.content).toContain('[1] Best hubs\nhttps://a.example/hubs');
     expect(user!.content).toContain('[2] Docks\nhttps://b.example/docks\ndocks compared');
     expect(user!.content.length).toBeLessThan(2200);
@@ -94,5 +96,17 @@ describe('Ask ZOOD on the web', () => {
     const lines = answerSheet('الطقس', 'الجو اليوم معتدل\nالمصادر: [1]');
     expect(lines.rtl).toBe(true);
     expect(lines.rows).toHaveLength(2);
+  });
+
+  it('puts the best pick under the table of the sheet, after an empty row', () => {
+    const answer = ['| Item | Price |', '| --- | --- |', '| Hub | $35 |', '| Dock | $80 |'].join('\n');
+    const sheet = answerSheet('Hubs', answer, ['**Best pick:** Hub — the lowest price of the two.']);
+    expect(sheet.rows).toHaveLength(5);
+    expect(sheet.rows[3]).toEqual([null, null]);
+    expect(sheet.rows[4]).toEqual([{ value: { kind: 'text', text: 'Best pick: Hub — the lowest price of the two.' } }, null]);
+    // It runs across the row: no column is made wider for it.
+    expect(sheet.widths).toEqual(answerSheet('Hubs', answer).widths);
+    // Lines with no table have nothing to put it under.
+    expect(answerSheet('Notes', 'one\ntwo', ['Best pick: one']).rows).toHaveLength(2);
   });
 });

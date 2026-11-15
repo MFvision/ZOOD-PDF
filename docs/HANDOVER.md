@@ -328,3 +328,103 @@ on disk, names can't climb), `sort/plan.test.ts`, `sort/voice.test.ts`. **Not tr
 Windows or a Mac**: on Windows the zone also comes down for a rubber-band selection dragged to the
 top from Explorer (the watcher cannot tell it from a file drag); it goes away when the button is
 let go.
+
+## Ask ZOOD as one local agent (2026-11-15, PR #135)
+The owner's test of 0.4.37: a message with two things did one of them, a question could end in
+"I didn't catch what to do", a tick meant only that a lane had stopped, and nothing about Ask ZOOD
+could be measured. The causes: a whole message went to the first word rule that matched, and an
+answer was written inside a JSON decision that was thrown away when it was not well formed.
+Everything stays on the device (no Claude, no keys).
+
+**One planner for a whole request** (`ask/agent.ts`). The model reads the message once and marks
+where each thing begins and what kind it is (`tool`, `answer`, `web`, `remember`, `file`, `do`),
+held by a grammar to the person's own words, so nothing said is dropped. Every label is checked
+against its words (`settle`): a quick tool runs only when the words name it; a label the words do
+not bear out becomes a question to answer. The order is fixed (`arrange`): quick things, searches
+with their files, then one answer to every question.
+
+**A list that ticks itself** (`ask/run.ts`, `ask/checks.ts`, host `ask/made.rs`). One line per
+thing asked. A tick only when its check passes: the answer written to its end in the person's
+language, the made file on the disk, whole and of its kind, every row of a search tied to a page
+really found, the fact reading back from memory. Otherwise a cross with the reason; the rest of
+the list still runs; the card ends with a count ("3 of 3 done") and the files made, each with
+Open. Files are saved in Documents › ZOOD PDF and written down by the host (`ask-made.json`): Open
+opens only a file on that list. They show in the Library only when that folder is one of the
+Library's folders.
+
+**A limit, a clock and Stop on every step** (`LIMIT_MS` in `ask/run.ts`: an answer 3 minutes, a
+search 6, a quick tool 10). A step stopped at its limit says so; one that will not stop within 20
+seconds ends the request. **Restart guard** (`ai_health.rs`): a model that was working when the
+app ended gets a strike; two within 14 days and Ask ZOOD uses the lighter model and says so once.
+Settings › AI names the model that went out, and choosing the larger one by name brings it back at
+once, in the island's own window too (`ask/settings.ts`: `forgiveModel`, `followStruck`).
+
+**Answers in plain text** (`ask/answer.ts`), shown word by word; a second try when the first is
+cut, empty or in the wrong language. **Memory and history** (`ask/journal.ts`, `AskMemory.tsx`,
+`AskHistory.tsx`): facts ("remember that…"), every request with its steps, answer and files,
+recalled by subject on later days; Settings › AI › Ask ZOOD › Request history is searched, deleted
+from and cleared. **Research** ends with one best pick among the rows that are proven, and the
+sheet asked for (`ask/research.ts`). **The look** chosen in Settings is on the island, the bubble,
+the pointer and the glow, and follows a change (`settings/SettingsEffects.tsx`).
+
+**Models** (`ai/device/models.json`): Qwen3.5 4B from 12 GB of memory, Qwen3.5 2B on 8 GB,
+Qwen3.5 0.8B below that; the first two see the screen through their projectors. The older models
+are no longer offered.
+
+**Two exams on the real models**, both through the desktop host's own engine
+(`examples/ai_stdio.rs`) and the island's own code, their replies kept in the repository and
+marked again in every test run. How to run them, and what the numbers mean: `docs/local-ai.md`,
+"Ask ZOOD's exams".
+- How a request is read (`ask/exam.cases.ts`, 120 requests): first run 107 of 120 for the 4B and
+  98 of 120 for the 2B; after the rules were put right both replay every recorded reply right.
+- The work itself (`ask/exam.work.cases.ts`, 82 pieces: 42 answers, 28 double taps, 12 questions
+  about a window shown as a picture). As it ships: **71 of 82 for the 4B and 63 of 82 for the 2B**.
+  The first 49 pieces before anything was put right: 44 and 34. The unit tests fail when the kept
+  replies fall under 80% and 70%, or when a reply is marked differently from what is recorded.
+
+**Double tap** (`ask/draft.ts`; `draft()` and `place()` in `Island.tsx`). The model's instructions
+are the ones the exam measured. What it writes goes through checks that need no model, and a
+reply is pasted at once only when they pass; otherwise the card shows it with "Paste it":
+an amount of money that is in nothing the model was given (`unprovenMoney`), a text that speaks
+to the person as an assistant where their own message was wanted (`speaksAsAssistant`), a
+terminal, a file from the Library. A signature as ZOOD, and a name under a closing that is not in
+what the person wrote about themselves (`withoutBorrowedName`), are taken off. "Write it again"
+sends the draft before with the request, so the next one is another one. The window reader for a
+model that cannot see (`ask/read.ts`) reads a window with English lines a second time in English
+alone and keeps, place by place, the reading that was surer.
+
+**Scripted checks of the island** (`apps/web/e2e/ask-*.mjs`, the desktop host stood in for by
+`askHost.mjs`): `pnpm --filter @warraq/web e2e:ask` builds the desktop interface into a folder of
+its own and runs six scripts, 34 cases, in English and Arabic. GitHub's `web` job runs them on
+every pull request. **Tour version 18** shows the Ask ZOOD chapter again with the list, the timer
+and Stop, memory and Request history.
+
+**Not tested**: a real WebKit and the real windows on a Mac or a PC (the scripts run in Chromium);
+the real model inside the app's own window (the exams run the app's engine outside it); research
+against the live internet; a computer with a graphics card; the window reader on real screenshots
+(it is measured on drawn windows).
+
+**Not finished: the list for the next update** (the owner asked for it on 2026-11-15, to look at
+the week after). Prototypes for 3 to 6 and 8 were written and set aside unmeasured; they are kept
+outside the repository, in the project's shared files (`ask-zood-next/`, with a README).
+1. *Agreed next build.* Outlook and Planner summaries per employee through MCP after one Microsoft
+   sign-in. Not started.
+2. *Agreed next build.* A graphics-card tier on Windows: about a fifth of the staff PCs have an
+   RTX 5090 and 32 to 64 GB; a model of about 30B chosen by itself, same installer (the Windows
+   build is CPU only today). Not started; the owner helps with one test on such a PC.
+3. Arabic read from a picture of the window. The 2B (8 GB Macs) answered rightly from the picture
+   in 1 of 7 Arabic windows, the 4B in 3 of 7; from the window's words the same windows were
+   answered well. The fix: give the window's words with the picture when the window is Arabic.
+4. A day written in an Arabic window is answered as today's day by both models ("is the meeting
+   today?" was answered yes). The fix: one line in the answer's instructions.
+5. The window reader mixes a side list (mail folders, the list of chats) into the message's lines,
+   and a reply went to a name from that list. It needs a reader that separates columns and still
+   keeps a table's rows together (a first try broke tables and was taken out).
+6. Double tap in chats: the model now and then speaks as an assistant, or gives the sender's own
+   sentences back. The island holds the first; the second is pasted. The fix is a change to the
+   instructions, written and not measured. On the words path a chat does not say who wrote which
+   line.
+7. The 2B's weak Arabic answers (a translation, a leap year, the date read out unasked).
+8. Ten more Arabic "this file" requests for the planner exam: written, never run.
+9. Later, asked for by the owner: made files in the Library by themselves, books and guides into
+   the Library, hands-free conversation.

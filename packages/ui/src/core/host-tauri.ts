@@ -387,6 +387,16 @@ export function quickSettled(done: boolean): Promise<void> {
   return invoke('quick_settled', { done }).then(() => undefined);
 }
 
+/**
+ * What this quick window's run made, and how many of its files failed. When
+ * Ask ZOOD started the tool as a step of a request it waits for this: the
+ * files are what its tick is proven by, and what the next tool works on.
+ */
+export function quickOutcome(made: readonly string[], failed: number): Promise<void> {
+  if (!internals()) return Promise.resolve();
+  return invoke('quick_outcome', { made: [...made], failed }).then(() => undefined);
+}
+
 /** A line for the ring log (what this quick window did), for when a tool seems to do nothing. */
 export function quickNote(note: string): Promise<void> {
   if (!internals()) return Promise.resolve();
@@ -1583,9 +1593,15 @@ export function onLibraryWatch(onEvent: (event: LibraryWatchEvent) => void): () 
  * Word file — in Documents › ZOOD PDF, never over a file already there, and
  * opens it (`ask/deck.rs`). Returns the path.
  */
-export async function saveDeck(bytes: Uint8Array, title: string, kind: 'pptx' | 'pdf' | 'docx' | 'xlsx' = 'pptx'): Promise<string> {
+export async function saveDeck(
+  bytes: Uint8Array,
+  title: string,
+  kind: 'pptx' | 'pdf' | 'docx' | 'xlsx' = 'pptx',
+  open = true,
+): Promise<string> {
   return (await invoke('ask_save_deck', bytes, {
-    headers: { 'x-warraq-name': encodeURIComponent(title), 'x-warraq-kind': kind },
+    // `open` off: a step of a longer request saves its file and shows an Open button instead.
+    headers: { 'x-warraq-name': encodeURIComponent(title), 'x-warraq-kind': kind, 'x-warraq-open': open ? '1' : '0' },
   })) as string;
 }
 

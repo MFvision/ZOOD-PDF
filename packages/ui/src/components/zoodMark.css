@@ -4,6 +4,19 @@
   overflow: visible;
 }
 
+/* The metal the strokes are filled with: the brand's bronze, unless the place gives its own. */
+.zood-mark-hi {
+  stop-color: var(--zood-mark-hi, #c9a27c);
+}
+
+.zood-mark-mid {
+  stop-color: var(--zood-mark-mid, #977756);
+}
+
+.zood-mark-lo {
+  stop-color: var(--zood-mark-lo, #7a5c3f);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .zood-mark-loop .zood-mark-stroke {
     transform-box: fill-box;

@@ -2877,10 +2877,13 @@ html[data-reduce-motion="on"] .mock[data-phase="2"] .mock-line-edit > span {
   z-index: 2;
 }
 
+/* On the screen the pointer's label is drawn on the look's dark side (Point.tsx): dark here too, whatever side this window is on. */
 .guide-stage .ask-guide-label {
   max-inline-size: 180px;
   padding: 5px 9px;
   font-size: 12px;
+  color: #f6f1ea;
+  background: rgb(24 22 20 / 94%);
 }
 
 .guide-mock {

@@ -28,6 +28,8 @@ use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{AddBos, LlamaChatMessage, LlamaModel};
 use llama_cpp_2::mtmd::{MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputText};
 use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::token::LlamaToken;
+use llama_cpp_2::{LlamaStateSeqFlags, SeqState};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -62,6 +64,10 @@ pub struct ModelSpec {
     /// The memory, in GiB, a computer needs to run it (`models.json`).
     #[serde(default, rename = "ramGiB")]
     pub ram_gib: f64,
+    /// It thinks aloud before it answers unless told not to (Qwen3.5): its
+    /// turn is opened with an empty thought, so the answer starts at once.
+    #[serde(default)]
+    pub thinks: bool,
 }
 
 /// Whether a computer with `memory` bytes can hold `spec`, with the half
@@ -674,6 +680,20 @@ pub struct GenerateRequest {
     /// not given, and always kept inside what the engine allows.
     #[serde(default)]
     pub context_tokens: Option<u32>,
+    /// The system turn is the same for many requests (Ask ZOOD's planner,
+    /// its answers): it is kept the first time it is read (`Prefixes`).
+    /// Without this the engine still learns what repeats, from the second
+    /// request that begins the same way.
+    #[serde(default)]
+    pub keep_instructions: bool,
+    /// The longest this request may work, in milliseconds, from the moment
+    /// the engine takes it up; never more than `HARD_CEILING`. Past it, a
+    /// prompt still being read fails with `E_TIMEOUT`, and a reply being
+    /// written ends where it is (`Generated::timed_out`). Ask ZOOD gives each
+    /// step of a request its own limit, so a slow or stuck step is stopped
+    /// and the list goes on.
+    #[serde(default)]
+    pub max_ms: Option<u64>,
     /// What the model is shown or played besides the text, in order: one
     /// `MEDIA_MARKER` in the messages for each. Never from the interface —
     /// only the host puts a picture of the screen or the microphone here.
@@ -694,6 +714,10 @@ pub enum Media {
     Sound { rate: u32, samples: Vec<f32> },
 }
 
+/// What opens the reply of a model that `thinks`: a thought already over,
+/// as its own template writes it when thinking is turned off.
+pub const EMPTY_THOUGHT: &str = "<think>\n\n</think>\n\n";
+
 /// Where a picture or a sound goes in a message: llama.cpp's own marker.
 pub const MEDIA_MARKER: &str = "<__media__>";
 
@@ -702,6 +726,8 @@ pub const MEDIA_MARKER: &str = "<__media__>";
 pub struct Generated {
     pub text: String,
     pub cut_off: bool,
+    /// The reply ended at the request's time limit, not at its own end.
+    pub timed_out: bool,
     pub tokens: u32,
     pub ms: u64,
 }
@@ -730,6 +756,25 @@ pub fn context_for(request: &GenerateRequest) -> u32 {
         .clamp(MIN_CONTEXT, MAX_CONTEXT)
 }
 const BATCH: usize = 512;
+
+/// No request works longer than this, whatever it asks for: nothing is left
+/// writing for an hour on a computer that cannot carry it. Ten minutes is
+/// several times the longest honest answer on the slowest company laptop.
+pub const HARD_CEILING: Duration = Duration::from_secs(10 * 60);
+
+/// When a request taken up at `started` must stop.
+pub fn deadline_for(request: &GenerateRequest, started: Instant) -> Instant {
+    let limit = request
+        .max_ms
+        .map(Duration::from_millis)
+        .map_or(HARD_CEILING, |asked| asked.min(HARD_CEILING));
+    started + limit
+}
+
+/// The error of a request stopped by its time limit before it wrote a word.
+fn timed_out() -> String {
+    "E_TIMEOUT: this took longer than its time limit and was stopped".to_string()
+}
 
 /// llama.cpp's backend: started once for the whole app and kept, so the
 /// engine thread and Ask ZOOD's quick decider (`decide.rs`) can each hold a
@@ -776,6 +821,230 @@ pub struct Engine {
     /// The projector, for a model that sees or hears.
     media: Option<MtmdContext>,
     projector: Option<PathBuf>,
+    /// The instructions read most lately, as the model left them
+    /// (`Prefixes`): a request that starts with the same ones is read
+    /// from where they end.
+    prefixes: Mutex<Prefixes>,
+}
+
+/// How many read beginnings are kept: the planner's instructions and the
+/// answers', the decision's with and without a picture, a chat going on.
+const PREFIXES_KEPT: usize = 6;
+/// And how much memory they may take together: a state is tens of
+/// megabytes, and a computer with 8 GB has none to spare.
+const PREFIXES_BYTES: usize = 192 << 20;
+/// A beginning shorter than this is read again: keeping it saves little.
+const PREFIX_WORTH: usize = 192;
+/// And no more than this much of a prompt is kept: a longer state is large,
+/// and what repeats is the instructions at the start.
+const PREFIX_MOST: usize = 3072;
+/// The last prompts whose beginnings are remembered, to see what repeats.
+const PROMPTS_SEEN: usize = 8;
+
+/// What a model has read before, so it is not read again. Every request
+/// used to start from nothing: Ask ZOOD's instructions — the same words
+/// every time — took a 4-core computer 10 to 60 seconds to read, before the
+/// person's own words were even looked at.
+///
+/// Now the engine remembers how the last prompts began (`seen`). When a new
+/// prompt begins the way an earlier one did, that shared beginning is read
+/// once more and the model's state after it is kept (`kept`); every later
+/// prompt that begins so starts from there, and only what is new is read.
+/// A request whose system turn is known to repeat (`keep_instructions`) is
+/// kept the first time. Kept by the window size too: a state only goes back
+/// into a window of the size it came from.
+#[derive(Default)]
+struct Prefixes {
+    /// The states kept, the one used last at the end.
+    kept: Vec<Prefix>,
+    seen: std::collections::VecDeque<Seen>,
+}
+
+struct Prefix {
+    context: u32,
+    tokens: Vec<LlamaToken>,
+    state: SeqState,
+}
+
+struct Seen {
+    context: u32,
+    tokens: Vec<LlamaToken>,
+}
+
+/// How many tokens two prompts begin with alike.
+fn shared(a: &[LlamaToken], b: &[LlamaToken]) -> usize {
+    a.iter().zip(b).take_while(|(x, y)| x == y).count()
+}
+
+impl Prefixes {
+    /// The longest kept beginning of `tokens`, now the one used last.
+    fn find(&mut self, context: u32, tokens: &[LlamaToken]) -> Option<&Prefix> {
+        let at = self
+            .kept
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.context == context
+                    && p.tokens.len() < tokens.len()
+                    && tokens.starts_with(&p.tokens)
+            })
+            .max_by_key(|(_, p)| p.tokens.len())
+            .map(|(at, _)| at)?;
+        // The one used goes last, so the oldest is the first dropped.
+        let prefix = self.kept.remove(at);
+        self.kept.push(prefix);
+        self.kept.last()
+    }
+
+    /// How much of the beginning of `tokens` was read before, in a prompt
+    /// seen or a state kept: what is worth keeping from this one. Always
+    /// short of the whole prompt, whose last token is read for the answer.
+    fn repeats(&self, context: u32, tokens: &[LlamaToken]) -> usize {
+        let seen = self
+            .seen
+            .iter()
+            .filter(|s| s.context == context)
+            .map(|s| shared(&s.tokens, tokens));
+        let kept = self
+            .kept
+            .iter()
+            .filter(|p| p.context == context)
+            .map(|p| shared(&p.tokens, tokens));
+        seen.chain(kept)
+            .max()
+            .unwrap_or(0)
+            .min(PREFIX_MOST)
+            .min(tokens.len().saturating_sub(1))
+    }
+
+    /// Remembers how this prompt began.
+    fn saw(&mut self, context: u32, tokens: &[LlamaToken]) {
+        while self.seen.len() >= PROMPTS_SEEN {
+            self.seen.pop_front();
+        }
+        self.seen.push_back(Seen {
+            context,
+            tokens: tokens[..tokens.len().min(PREFIX_MOST)].to_vec(),
+        });
+    }
+
+    fn keep(&mut self, context: u32, tokens: Vec<LlamaToken>, state: SeqState) {
+        self.kept
+            .retain(|p| !(p.context == context && p.tokens == tokens));
+        if state.byte_len() > PREFIXES_BYTES {
+            return;
+        }
+        let held = |kept: &[Prefix]| kept.iter().map(|p| p.state.byte_len()).sum::<usize>();
+        while !self.kept.is_empty()
+            && (self.kept.len() >= PREFIXES_KEPT
+                || held(&self.kept) + state.byte_len() > PREFIXES_BYTES)
+        {
+            self.kept.remove(0);
+        }
+        self.kept.push(Prefix {
+            context,
+            tokens,
+            state,
+        });
+    }
+}
+
+/// How many tokens of `tokens` the request's system turn alone makes, when
+/// the request says that turn repeats (`keep_instructions`). 0 when it does
+/// not, or when the template does not make the system turn a clean
+/// beginning of the whole prompt.
+fn instructions_len(
+    model: &LlamaModel,
+    template: &llama_cpp_2::model::LlamaChatTemplate,
+    request: &GenerateRequest,
+    tokens: &[LlamaToken],
+) -> usize {
+    if !request.keep_instructions || request.messages.len() < 2 {
+        return 0;
+    }
+    let Some(first) = request.messages.first().filter(|m| m.role == "system") else {
+        return 0;
+    };
+    let Ok(alone) = LlamaChatMessage::new(first.role.clone(), first.content.clone()) else {
+        return 0;
+    };
+    let Ok(text) = model.apply_chat_template(template, &[alone], false) else {
+        return 0;
+    };
+    let Ok(part) = model.str_to_token(&text, AddBos::Always) else {
+        return 0;
+    };
+    if part.len() < tokens.len() && tokens.starts_with(&part) {
+        part.len().min(PREFIX_MOST)
+    } else {
+        0
+    }
+}
+
+/// The threads the engine computes with: one for each real core, eight at
+/// most. Two threads on one core (hyper-threading) only get in each other's
+/// way in this work, and leave the rest of the computer nothing to run on.
+fn threads() -> i32 {
+    static THREADS: OnceLock<i32> = OnceLock::new();
+    *THREADS.get_or_init(|| {
+        let logical = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
+        let cores = physical_cores()
+            .filter(|&cores| cores >= 1 && cores <= logical)
+            .unwrap_or(logical);
+        cores.min(8) as i32
+    })
+}
+
+/// The processor's real cores, where the system says: on Windows, where the
+/// engine runs on the processor alone. Elsewhere the count of threads it
+/// has always used stands.
+#[cfg(target_os = "windows")]
+fn physical_cores() -> Option<usize> {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetLogicalProcessorInformationEx, RelationProcessorCore,
+    };
+    let mut len: u32 = 0;
+    // SAFETY: no buffer and a zero length only ask how many bytes are needed.
+    unsafe {
+        GetLogicalProcessorInformationEx(RelationProcessorCore, std::ptr::null_mut(), &mut len);
+    }
+    if len == 0 {
+        return None;
+    }
+    // Eight-byte words: the records hold 64-bit masks and are aligned so.
+    let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
+    // SAFETY: the buffer holds at least the `len` bytes the first call asked for.
+    let ok = unsafe {
+        GetLogicalProcessorInformationEx(
+            RelationProcessorCore,
+            buffer.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    // One record for each core; each begins with its kind and its own size.
+    let bytes: Vec<u8> = buffer.iter().flat_map(|word| word.to_ne_bytes()).collect();
+    let mut cores = 0usize;
+    let mut at = 0usize;
+    while at + 8 <= (len as usize).min(bytes.len()) {
+        let size = u32::from_ne_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]])
+            as usize;
+        if size == 0 {
+            break;
+        }
+        cores += 1;
+        at += size;
+    }
+    (cores > 0).then_some(cores)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn physical_cores() -> Option<usize> {
+    None
 }
 
 impl Engine {
@@ -796,9 +1065,7 @@ impl Engine {
     pub fn load_with_projector(path: &Path, projector: Option<&Path>) -> Result<Self, String> {
         let mut engine = Self::load(path)?;
         if let Some(projector) = projector {
-            let threads = std::thread::available_parallelism()
-                .map(|n| n.get().min(8) as i32)
-                .unwrap_or(4);
+            let threads = threads();
             let params = MtmdContextParams {
                 use_gpu: cfg!(target_os = "macos"),
                 print_timings: false,
@@ -830,6 +1097,7 @@ impl Engine {
             path: path.to_path_buf(),
             media: None,
             projector: None,
+            prefixes: Mutex::new(Prefixes::default()),
         })
     }
 
@@ -889,6 +1157,7 @@ impl Engine {
         mut emit: impl FnMut(&str),
     ) -> Result<Generated, String> {
         let started = Instant::now();
+        let deadline = deadline_for(request, started);
         let model = &self.model;
         let template = model
             .chat_template(None)
@@ -901,9 +1170,12 @@ impl Engine {
                     .map_err(|e| format!("E_AI: {e}"))
             })
             .collect::<Result<_, _>>()?;
-        let prompt = model
+        let mut prompt = model
             .apply_chat_template(&template, &chat, true)
             .map_err(|e| format!("E_AI: {e}"))?;
+        if model_spec(&request.model).is_ok_and(|spec| spec.thinks) {
+            prompt.push_str(EMPTY_THOUGHT);
+        }
         let context = context_for(request);
         let max_tokens = request.max_tokens.clamp(1, context / 2);
         // A picture or a sound: the projector reads the prompt into chunks
@@ -937,9 +1209,7 @@ impl Engine {
                 context - max_tokens
             ));
         }
-        let threads = std::thread::available_parallelism()
-            .map(|n| n.get().min(8) as i32)
-            .unwrap_or(4);
+        let threads = threads();
         let params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(context))
             .with_n_batch(BATCH as u32)
@@ -952,6 +1222,59 @@ impl Engine {
         // The prompt, in batches, with logits asked of its last token only.
         let mut batch = LlamaBatch::new(BATCH, 1);
         let mut pos = tokens.len() as i32;
+        // The beginning of the prompt, from what was kept when one like it
+        // was read, and what repeats beyond that read now and kept
+        // (`Prefixes`). Text only: a picture changes what follows it.
+        let mut from = 0usize;
+        if chunks.is_none() {
+            let repeats = {
+                let mut prefixes = self.prefixes.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(kept) = prefixes.find(context, &tokens) {
+                    if ctx.state_seq_set(&kept.state, 0).is_ok() {
+                        from = kept.tokens.len();
+                    } else {
+                        ctx.clear_kv_cache();
+                    }
+                }
+                let repeats = prefixes
+                    .repeats(context, &tokens)
+                    .max(instructions_len(model, &template, request, &tokens));
+                prefixes.saw(context, &tokens);
+                repeats
+            };
+            if repeats >= PREFIX_WORTH && repeats >= from + PREFIX_WORTH {
+                for (start, chunk) in tokens[from..repeats]
+                    .chunks(BATCH)
+                    .enumerate()
+                    .map(|(i, c)| (from + i * BATCH, c))
+                {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err("E_CANCELLED: stopped".to_string());
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(timed_out());
+                    }
+                    batch.clear();
+                    for (offset, token) in chunk.iter().enumerate() {
+                        batch
+                            .add(*token, (start + offset) as i32, &[0], false)
+                            .map_err(|e| format!("E_AI: {e}"))?;
+                    }
+                    ctx.decode(&mut batch).map_err(|e| format!("E_AI: {e}"))?;
+                }
+                from = repeats;
+                if let Ok(state) = ctx.state_seq_get(0, LlamaStateSeqFlags::empty()) {
+                    let bytes = state.byte_len();
+                    self.prefixes
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .keep(context, tokens[..repeats].to_vec(), state);
+                    debug_log(format!(
+                        "ai: kept the first {repeats} tokens of a prompt ({bytes} bytes)"
+                    ));
+                }
+            }
+        }
         if let (Some(chunks), Some(projector)) = (&chunks, &self.media) {
             if cancel.load(Ordering::Relaxed) {
                 return Err("E_CANCELLED: stopped".to_string());
@@ -961,14 +1284,18 @@ impl Engine {
                 .map_err(|e| format!("E_AI: {e}"))?;
         }
         let last = tokens.len().saturating_sub(1);
-        for (start, chunk) in tokens
+        for (start, chunk) in tokens[from..]
             .chunks(BATCH)
             .enumerate()
-            .map(|(i, c)| (i * BATCH, c))
+            .map(|(i, c)| (from + i * BATCH, c))
         {
-            // Reading a long prompt takes the CPU a while: Stop is heard between its batches too.
+            // Reading a long prompt takes the CPU a while: Stop is heard between its batches too,
+            // and so is the time limit.
             if cancel.load(Ordering::Relaxed) {
                 return Err("E_CANCELLED: stopped".to_string());
+            }
+            if Instant::now() >= deadline {
+                return Err(timed_out());
             }
             batch.clear();
             for (offset, token) in chunk.iter().enumerate() {
@@ -1014,9 +1341,19 @@ impl Engine {
         let mut text = String::new();
         let mut produced = 0u32;
         let mut cut_off = false;
+        let mut timed_out_at_limit = false;
         loop {
             if cancel.load(Ordering::Relaxed) {
                 return Err("E_CANCELLED: stopped".to_string());
+            }
+            // Out of time: what is written so far is the reply, marked as cut.
+            if Instant::now() >= deadline {
+                if produced == 0 {
+                    return Err(timed_out());
+                }
+                cut_off = true;
+                timed_out_at_limit = true;
+                break;
             }
             let token = sampler.sample(&ctx, -1);
             if model.is_eog_token(token) {
@@ -1044,6 +1381,7 @@ impl Engine {
         Ok(Generated {
             text,
             cut_off,
+            timed_out: timed_out_at_limit,
             tokens: produced,
             ms: started.elapsed().as_millis() as u64,
         })
@@ -1090,42 +1428,90 @@ struct Job {
     work: Work,
 }
 
-/// The engine thread: loads the model named by the first job — and again
-/// only when a job names another file — and does one job at a time.
+/// The engine thread: loads the model a job names when it is not loaded
+/// already, and does one job at a time. On a computer with the memory for
+/// it, the two models used last stay loaded (`kept_models`): Ask ZOOD's ear
+/// and its brain each answer at once, instead of one being thrown out and
+/// read from the disk again for every spoken question.
 fn engine_thread(jobs: mpsc::Receiver<Job>) {
-    let mut engine: Option<Engine> = None;
-    for job in jobs {
+    let mut engines: Vec<Engine> = Vec::new();
+    let keep = kept_models(total_memory());
+    loop {
+        let job = match jobs.recv_timeout(IDLE_RELEASE) {
+            Ok(job) => job,
+            // Nobody asked for a while: the models leave the memory (on a
+            // Mac, the graphics memory) for the person's other work. The
+            // next question reads them again.
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if !engines.is_empty() {
+                    engines.clear();
+                    debug_log("ai: models let go after a quiet while");
+                }
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         // A panic in one job drops its reply, so that request fails, and
-        // throws the engine away so the next job loads it afresh; the thread
+        // throws the engines away so the next job loads afresh; the thread
         // itself lives on.
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            engine_job(&mut engine, job)
+            engine_job(&mut engines, keep, job)
         }));
         if ran.is_err() {
-            engine = None;
+            engines.clear();
         }
     }
 }
 
+/// How long the loaded models stay with nobody asking, before they are let
+/// go. Until 0.4.37 a model once used stayed in memory until the app quit.
+const IDLE_RELEASE: Duration = Duration::from_secs(20 * 60);
+
+/// How many models stay loaded together: two from 12 GB (the ear and the
+/// brain together are under 6.5 GB), one below, where a second model is
+/// what froze an 8 GB Mac (2026-10-31).
+pub fn kept_models(memory: Option<u64>) -> usize {
+    match memory {
+        Some(bytes) if bytes >= (23 << 29) => 2,
+        _ => 1,
+    }
+}
+
 /// One job on the engine thread, loading the model first when it must.
-fn engine_job(engine: &mut Option<Engine>, job: Job) {
-    if engine
-        .as_ref()
-        .is_none_or(|e| e.path() != job.path || e.projector() != job.projector.as_deref())
-    {
-        *engine = None;
-        match Engine::load_with_projector(&job.path, job.projector.as_deref()) {
-            Ok(loaded) => *engine = Some(loaded),
-            Err(e) => {
-                match job.work {
-                    Work::Generate { reply, .. } => drop(reply.send(Err(e))),
-                    Work::Count { reply, .. } => drop(reply.send(Err(e))),
+fn engine_job(engines: &mut Vec<Engine>, keep: usize, job: Job) {
+    // From before the model is read into memory until its reply ends: a run
+    // that ends inside this is a strike against the model (`ai_health`).
+    let _at_work = match &job.work {
+        Work::Generate { request, .. } => Some(crate::ai_health::AtWork::new(&request.model)),
+        Work::Count { .. } => None,
+    };
+    let at = engines
+        .iter()
+        .position(|e| e.path() == job.path && e.projector() == job.projector.as_deref());
+    match at {
+        // The one used goes last: the first is the one let go.
+        Some(at) => {
+            let engine = engines.remove(at);
+            engines.push(engine);
+        }
+        None => {
+            // Room first: the model let go is out of memory before the next is read.
+            while engines.len() >= keep.max(1) {
+                engines.remove(0);
+            }
+            match Engine::load_with_projector(&job.path, job.projector.as_deref()) {
+                Ok(loaded) => engines.push(loaded),
+                Err(e) => {
+                    match job.work {
+                        Work::Generate { reply, .. } => drop(reply.send(Err(e))),
+                        Work::Count { reply, .. } => drop(reply.send(Err(e))),
+                    }
+                    return;
                 }
-                return;
             }
         }
     }
-    let Some(loaded) = engine.as_ref() else {
+    let Some(loaded) = engines.last() else {
         return;
     };
     match job.work {
@@ -1399,6 +1785,25 @@ mod tests {
     }
 
     #[test]
+    fn the_newer_brains_fit_the_memory_they_are_offered_at() {
+        let gib = |n: u64| Some(n << 30);
+        let four = model_spec("qwen3.5-4b").unwrap();
+        let two = model_spec("qwen3.5-2b").unwrap();
+        assert!(four.thinks && four.sees && two.thinks && two.sees);
+        assert!(!fits_memory(four, gib(8)), "a 4B model froze an 8 GB Mac");
+        assert!(fits_memory(two, gib(8)));
+        assert!(fits_memory(four, Some((16 << 30) - (300 << 20))));
+    }
+
+    #[test]
+    fn two_models_stay_loaded_only_with_the_memory_for_both() {
+        assert_eq!(kept_models(Some(8 << 30)), 1);
+        assert_eq!(kept_models(Some((12 << 30) - (300 << 20))), 2);
+        assert_eq!(kept_models(Some(16 << 30)), 2);
+        assert_eq!(kept_models(None), 1);
+    }
+
+    #[test]
     fn a_relative_redirect_stays_on_the_host_it_came_from() {
         let from = "https://huggingface.co/Supertone/supertonic-3/resolve/abc/LICENSE";
         let next = next_hop(
@@ -1425,7 +1830,23 @@ mod tests {
                 assert!(part.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
                 assert!(part.bytes > 10_000_000, "{}", part.file);
                 assert!(part.url.starts_with("https://huggingface.co/"));
-                assert!(part.url.ends_with(&part.file));
+                // A file is saved under the name in its address. A projector its
+                // repository calls only by its precision (`mmproj-F16.gguf`) is
+                // saved with its model's name in it, so the projectors of two
+                // models never share a file.
+                let named = part.url.rsplit('/').next().unwrap_or_default();
+                let by_precision = named
+                    .strip_prefix("mmproj-")
+                    .filter(|rest| !rest.contains('-'));
+                assert!(
+                    part.url.ends_with(&part.file)
+                        || by_precision.is_some_and(|rest| {
+                            part.file.starts_with("mmproj-") && part.file.ends_with(rest)
+                        }),
+                    "{} is not the file of {}",
+                    part.file,
+                    part.url
+                );
                 assert!(part.file.ends_with(".gguf"));
             }
             // A model that sees or hears does so through its projector.
@@ -1514,6 +1935,8 @@ mod tests {
             grammar: None,
             max_tokens: 16,
             context_tokens,
+            keep_instructions: false,
+            max_ms: None,
             media: Vec::new(),
         };
         assert_eq!(context_for(&request(None)), DEFAULT_CONTEXT);
@@ -1549,6 +1972,8 @@ mod tests {
             grammar: None,
             max_tokens: 16,
             context_tokens: None,
+            keep_instructions: false,
+            max_ms: None,
             media: Vec::new(),
         };
         let mut pieces = Vec::new();
@@ -1569,6 +1994,8 @@ mod tests {
                 content: "كلمة ".repeat(3000),
             }],
             context_tokens: Some(2048),
+            keep_instructions: false,
+            max_ms: None,
             ..request.clone()
         };
         let refused = engine.generate(&long, &AtomicBool::new(false), |_| {});
@@ -1595,5 +2022,120 @@ mod tests {
             .generate(&request, &AtomicBool::new(false), |_| {})
             .unwrap();
         println!("{} ms\n{}", started.elapsed().as_millis(), done.text);
+    }
+
+    /// What two prompts begin with alike is found, short of the whole prompt.
+    #[test]
+    fn the_engine_sees_what_two_prompts_begin_with_alike() {
+        let tokens = |ids: &[i32]| ids.iter().map(|&id| LlamaToken(id)).collect::<Vec<_>>();
+        assert_eq!(shared(&tokens(&[1, 2, 3, 4]), &tokens(&[1, 2, 9, 4])), 2);
+        assert_eq!(shared(&tokens(&[1, 2]), &tokens(&[1, 2, 3])), 2);
+        assert_eq!(shared(&tokens(&[5]), &tokens(&[6])), 0);
+
+        let mut prefixes = Prefixes::default();
+        let first: Vec<LlamaToken> = (0..400).map(LlamaToken).collect();
+        // Nothing was read before: nothing repeats.
+        assert_eq!(prefixes.repeats(4096, &first), 0);
+        prefixes.saw(4096, &first);
+        // The same instructions, other words after them: the instructions repeat.
+        let mut second: Vec<LlamaToken> = (0..300).map(LlamaToken).collect();
+        second.extend((1000..1040).map(LlamaToken));
+        assert_eq!(prefixes.repeats(4096, &second), 300);
+        // A window of another size starts afresh.
+        assert_eq!(prefixes.repeats(8192, &second), 0);
+        // The very same prompt again: all of it but the last token, which is read for the answer.
+        assert_eq!(prefixes.repeats(4096, &first), 399);
+        // No state is kept yet, so there is none to start from.
+        assert!(prefixes.find(4096, &second).is_none());
+        // Only the last few prompts are remembered.
+        for n in 0..PROMPTS_SEEN as i32 {
+            prefixes.saw(4096, &tokens(&[-1, n]));
+        }
+        assert_eq!(prefixes.repeats(4096, &second), 0);
+    }
+
+    #[test]
+    fn the_engine_uses_real_cores() {
+        let threads = threads();
+        assert!((1..=8).contains(&threads));
+        if let Some(cores) = physical_cores() {
+            assert!(cores >= 1);
+        }
+    }
+
+    /// What repeats is read once: the same request again gives the same
+    /// answer from only the person's words, with the hint the first time
+    /// and without it from the second request that begins the same way.
+    /// `WARRAQ_MODEL` is a GGUF file and `WARRAQ_MODEL_ID` its catalogue id
+    /// (for a model that thinks).
+    #[test]
+    #[ignore]
+    fn the_real_model_reads_what_repeats_once() {
+        let Ok(model) = std::env::var("WARRAQ_MODEL") else {
+            return;
+        };
+        let id = std::env::var("WARRAQ_MODEL_ID").unwrap_or_else(|_| "t".into());
+        let path = PathBuf::from(model);
+        let system: String = (1..=60)
+            .map(|n| {
+                format!("Rule {n}: answer briefly, plainly and truthfully, in one short line. ")
+            })
+            .collect();
+        let ask = |words: &str, keep: bool| GenerateRequest {
+            id: "t".into(),
+            model: id.clone(),
+            messages: vec![
+                Message {
+                    role: "system".into(),
+                    content: system.clone(),
+                },
+                Message {
+                    role: "user".into(),
+                    content: words.into(),
+                },
+            ],
+            grammar: None,
+            max_tokens: 24,
+            context_tokens: Some(4096),
+            keep_instructions: keep,
+            max_ms: None,
+            media: Vec::new(),
+        };
+        let run = |engine: &Engine, words: &str, keep: bool| {
+            engine
+                .generate(&ask(words, keep), &AtomicBool::new(false), |_| {})
+                .unwrap()
+        };
+        let four = "What is 2 + 2? Answer with the number.";
+        let paris = "What is the capital of France? One word.";
+
+        // Told that the instructions repeat: kept the first time.
+        let hinted = Engine::load(&path).unwrap();
+        let first = run(&hinted, four, true);
+        let again = run(&hinted, four, true);
+        let other = run(&hinted, paris, true);
+        println!(
+            "hinted: first {} ms, again {} ms, other {} ms: {:?} {:?} {:?}",
+            first.ms, again.ms, other.ms, first.text, again.text, other.text
+        );
+        assert!(again.ms < first.ms && other.ms < first.ms);
+        assert_eq!(first.text, again.text);
+        assert!(first.text.contains('4'));
+        assert!(other.text.to_lowercase().contains("paris"));
+        drop(hinted);
+
+        // Not told: learnt from the second request, used from the third.
+        let learner = Engine::load(&path).unwrap();
+        let one = run(&learner, four, false);
+        let two = run(&learner, paris, false);
+        let three = run(&learner, four, false);
+        println!(
+            "learnt: one {} ms, two {} ms, three {} ms: {:?} {:?} {:?}",
+            one.ms, two.ms, three.ms, one.text, two.text, three.text
+        );
+        assert!(three.ms < one.ms);
+        assert_eq!(one.text, three.text);
+        assert_eq!(first.text, one.text);
+        assert!(two.text.to_lowercase().contains("paris"));
     }
 }

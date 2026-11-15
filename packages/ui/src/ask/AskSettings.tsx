@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useReducer, useState } from 'react';
 import './askSettings.css';
 import { DeviceSection } from '../ai/device/DeviceSection';
 import { formatBytes, modelBytes, shortModelName } from '../ai/device/models';
@@ -12,6 +12,8 @@ import { formatShortcut } from '../shell/menuModel';
 import { isolate } from '../signatures/model';
 import { useAppDispatch } from '../state/AppContext';
 import { openTourAt } from '../tour/openAt';
+import { AskHistory } from './AskHistory';
+import { AskMemory } from './AskMemory';
 import { AskSetup } from './AskSetup';
 import { configurePresence, presenceSettings } from './presence';
 import { quickModel } from './quick';
@@ -27,6 +29,8 @@ import {
   defaultBrainFor,
   earFor,
   earModels,
+  forgiveModel,
+  loadStruck,
   microphones,
   onMac,
   ONE_TAPS,
@@ -34,8 +38,10 @@ import {
   oneTapDoes,
   parseWords,
   readAskPreferences,
+  struckBrains,
   TAP_KEYS,
   tapKeyLabel,
+  tooMuch,
   voiceAvailable,
   writeAskPreferences,
 } from './settings';
@@ -67,7 +73,22 @@ export function AskSettings() {
   useEffect(() => {
     void presenceSettings().then((presence) => setBubble(presence?.bubble ?? null));
   }, []);
+  // The models this computer could not carry (`ai_health.rs`), read from the host as Settings opens
+  // and drawn with once they are known: the model shown is then the one Ask ZOOD really uses here,
+  // the list says which one went out, and choosing a model by its name gives it another chance.
+  const [, drawAgain] = useReducer((times: number) => times + 1, 0);
+  useEffect(() => {
+    let live = true;
+    void loadStruck().then(() => live && drawAgain());
+    return () => {
+      live = false;
+    };
+  }, []);
   const brain = chosenBrain(prefs, memory);
+  // A model bigger than this computer's memory is not offered: it would freeze it.
+  const brains = brainChoices().filter((model) => fitsMemory(model, memory));
+  /** The model that went out, while a larger one than the one now used is held back and can be chosen again. */
+  const wentOut = brains.some((model) => model.bytes > brain.bytes && tooMuch(model)) ? struckBrains()[0] : undefined;
   const voice = voiceAvailable();
   const ear = earFor(memory);
   const earView = useDeviceModel(ear?.id ?? null);
@@ -143,7 +164,7 @@ export function AskSettings() {
     return () => {
       live = false;
     };
-  }, [prefs, memory, earReady, olderEarReady, brainReady]);
+  }, [prefs, memory, earReady, olderEarReady, brainReady, brain.id]);
 
   const update = (patch: Partial<AskPreferences>) => {
     const next = { ...prefs, ...patch };
@@ -332,15 +353,14 @@ export function AskSettings() {
       )}
       <Pick
         label={t('ask.settings.brain')}
-        hint={t('ask.settings.brainHint')}
+        hint={wentOut ? t('ask.settings.brainOut', { name: isolate(shortModelName(wentOut.name)) }) : t('ask.settings.brainHint')}
         value={prefs.brain && brain.id === prefs.brain ? prefs.brain : ''}
         options={[
           {
             value: '',
             label: t('ask.settings.brainAuto', { name: shortModelName(fallback.name) }),
           },
-          // A model bigger than this computer's memory is not offered: it would freeze it.
-          ...brainChoices().filter((model) => fitsMemory(model, memory)).map((model) => ({
+          ...brains.map((model) => ({
             value: model.id,
             label: t(model.sees ? 'ask.settings.brainSees' : 'ask.settings.brainLight', {
               name: shortModelName(model.name),
@@ -349,7 +369,12 @@ export function AskSettings() {
             }),
           })),
         ]}
-        onChange={(value) => update({ brain: value || null })}
+        onChange={(value) => {
+          // Chosen by its name: a model this computer could not carry gets another chance,
+          // before the choice is drawn (what keeps it out is let go of at once).
+          if (value) void forgiveModel(value);
+          update({ brain: value || null });
+        }}
       />
       {brain.sees && (
         <Toggle
@@ -395,6 +420,8 @@ export function AskSettings() {
           onChange={(event) => updateStyle({ examples: event.target.value })}
         />
       </Row>
+      <AskMemory />
+      <AskHistory />
       {voice && (
         <>
           <h4 className="prefs-subhead">{t('ask.settings.ear')}</h4>

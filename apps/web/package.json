@@ -12,7 +12,8 @@
     "preview": "vite preview --port 4173 --strictPort",
     "lint": "eslint .",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:ask": "vite build --mode tauri --outDir node_modules/.cache/ask-island --emptyOutDir && node e2e/ask.mjs"
   },
   "dependencies": {
     "@warraq/ui": "workspace:*",

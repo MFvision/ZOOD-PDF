@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '../i18n/useT';
 import { Icon } from './Icon';
@@ -54,7 +54,13 @@ export function Dialog({ open, title, onClose, children, className, closeOnBackd
   // closes the dialog because `open` went false. Passing that on as the
   // person's close made the password prompt cancel the retry that had just
   // reopened it. Only a close nobody asked for through `open` is reported.
-  const onNativeClose = () => {
+  //
+  // React hands a dialog's `close` up to the dialogs around it, which the
+  // browser does not: a question asked from inside Settings ("Clear the
+  // history?") closed Settings with it, whatever was answered. Only this
+  // dialog's own close counts.
+  const onNativeClose = (event: SyntheticEvent<HTMLDialogElement>) => {
+    if (event.target !== ref.current) return;
     if (openRef.current) onClose();
   };
 
@@ -63,7 +69,9 @@ export function Dialog({ open, title, onClose, children, className, closeOnBackd
   };
 
   // Explicit Escape handling: some embedders do not turn the key into a native close request.
+  // One Escape closes one dialog: pressed in a dialog inside this one, it is that one's.
   const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+    if (event.target instanceof Element && event.target.closest('dialog') !== ref.current) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       onClose();

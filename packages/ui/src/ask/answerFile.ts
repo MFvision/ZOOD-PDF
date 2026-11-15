@@ -3,22 +3,28 @@ import { buildDocx, readsRtl } from '../export/docx';
 import type { ExportParagraph } from '../export/paragraphs';
 import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
 import { appCreateEnvironment } from '../create/environment';
-import { answerXlsx } from './research';
+import { bestPick } from './checks';
+import { answerXlsx, researchQuery } from './research';
 
 /**
  * An answer of Ask ZOOD kept as a file: "make it a PDF", "as a Word file".
  * The question is the title and the answer the body, laid out by ZOOD's own
  * writers (Create PDF's typesetter for a PDF, PDF → Word's writer for a
- * .docx), on this computer; an Excel sheet is its table, or its lines
- * (`research.ts`). A presentation is written by the deck lane
- * instead (`deck.ts`), from the answer.
+ * .docx), on this computer; an Excel sheet is its table with the best pick
+ * under it, or its lines (`research.ts`). A presentation is written by the
+ * deck lane instead (`deck.ts`), from the answer.
  */
 
 export type AnswerFileKind = 'pdf' | 'docx' | 'xlsx';
 
-/** The question as a title: one line, no question mark, at most 80 letters. */
+/**
+ * The question as a title: one line, no question mark, at most 80 letters.
+ * A search is named by what was searched for ("the best wireless mice"),
+ * not by "search the web for…".
+ */
 export function answerTitle(question: string, fallback: string): string {
-  const line = question.replace(/\s+/g, ' ').replace(/[?؟.!…]+$/, '').trim();
+  const asked = question.replace(/\s+/g, ' ').trim();
+  const line = (asked ? researchQuery(asked) : '').replace(/[?؟.!…]+$/, '').trim();
   if (!line) return fallback;
   const title = line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
   return title.charAt(0).toLocaleUpperCase() + title.slice(1);
@@ -58,7 +64,10 @@ export async function answerFile(
   answer: string,
   client: Pick<CoreClient, 'callStatic'>,
 ): Promise<Uint8Array> {
-  if (kind === 'xlsx') return answerXlsx(title, answer);
+  if (kind === 'xlsx') {
+    const pick = bestPick(answer);
+    return answerXlsx(title, answer, pick ? [pick] : []);
+  }
   if (kind === 'docx') {
     const paragraphs = answerParagraphs(title, answer);
     return buildDocx([{ number: 1, text: paragraphs.map((one) => one.text).join('\n'), paragraphs }]);

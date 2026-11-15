@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import './glow.css';
 import { useReducedMotion } from '../components/useReducedMotion';
 import { announceReady, isTauriHost, onHostEvent } from '../core/host-tauri';
-import { applyAppearance } from '../settings/SettingsEffects';
+import { useChosenLook } from '../settings/SettingsEffects';
 
 /** True in the window that glows round the screen while Ask ZOOD listens. */
 export function isAskGlowWindow(): boolean {
@@ -16,8 +16,9 @@ export function isAskGlowWindow(): boolean {
 }
 
 /**
- * The glow itself: a band of ZOOD's bronze and gold that runs round the
- * edges, and a haze inside it that swells with the voice (`level`, 0..1).
+ * The glow itself: a band of light in the chosen look's accent (ZOOD's
+ * bronze and gold in its own look) that runs round the edges, and a haze
+ * inside it that swells with the voice (`level`, 0..1).
  * Fills its nearest positioned parent: the whole screen in the glow
  * window, a pretend screen in the welcome tour. With Reduce Motion the
  * band stays still and only the haze answers the voice.
@@ -51,10 +52,12 @@ export function AskGlowApp() {
   const [on, setOn] = useState(true);
   const [level, setLevel] = useState(0);
 
+  // The chosen look's accent, from its dark side: the glow is light on the screen.
+  useChosenLook(true);
+
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add('ask-glow-page');
-    applyAppearance(root);
     const stops = [
       onHostEvent<boolean>('ask://listen', (listening) => {
         setLevel(0);

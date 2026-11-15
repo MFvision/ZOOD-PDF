@@ -36,6 +36,7 @@ pub mod ear;
 pub mod eye;
 pub mod guide;
 pub mod hands;
+pub mod made;
 pub mod notch;
 pub mod reach;
 pub mod tap;
@@ -1211,6 +1212,8 @@ pub async fn ask_transcribe<R: Runtime>(
         grammar: None,
         max_tokens: 400,
         context_tokens: Some(4096),
+        keep_instructions: false,
+        max_ms: None,
         media: vec![Media::Sound {
             rate: clean::MODEL_RATE,
             samples,
@@ -1483,6 +1486,69 @@ pub fn ask_run_tool<R: Runtime>(
         },
     );
     Ok(count)
+}
+
+/// What a quick tool started as a step of a list was given.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StepTool {
+    /// The island is told how the tool ended under this number (`quick::TOOL_DONE_EVENT`).
+    pub ticket: u32,
+    pub count: usize,
+}
+
+/// A quick tool run as one step of a list. Unlike `ask_run_tool`, the island
+/// stays and the moment is kept, so the steps after it still have the
+/// selected files and can be seen; and the island is told how the tool
+/// ended, which is the check behind this step's tick.
+///
+/// `files` are the results of the step before, so "compress it, then add
+/// page numbers" numbers the compressed file: each must be a file a quick
+/// tool wrote in this run, a file Ask ZOOD itself saved (`made.rs`), or one
+/// of the files selected. Without it, the selected files.
+#[tauri::command]
+pub fn ask_step_tool<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AskState>,
+    tool: String,
+    files: Option<Vec<String>>,
+) -> Result<StepTool, String> {
+    let tool = crate::quick::TOOLS
+        .iter()
+        .find(|t| **t == tool)
+        .ok_or_else(|| format!("E_ARGS: there is no tool called {tool:?}"))?;
+    let selected = state
+        .moment
+        .lock()
+        .ok()
+        .and_then(|m| m.files.clone())
+        .unwrap_or_default();
+    let files: Vec<PathBuf> = match files {
+        Some(named) if !named.is_empty() => {
+            let named: Vec<PathBuf> = named.into_iter().map(PathBuf::from).collect();
+            // A file of this request: one the person selected, one a quick
+            // window wrote for it, or one the island itself saved (an answer
+            // kept as a PDF, then compressed).
+            if let Some(stray) = named.iter().find(|file| {
+                !selected.contains(file)
+                    && !crate::quick::was_made(&app, file)
+                    && !made::is_made(&app, file)
+            }) {
+                return Err(format!(
+                    "E_SCOPE: {} is not a file of this request",
+                    stray.display()
+                ));
+            }
+            named
+        }
+        _ => selected,
+    };
+    if files.is_empty() {
+        return Err("E_ASK: no files were selected".to_string());
+    }
+    let count = files.len();
+    let ticket = crate::quick::request_for_ask(&app, tool, files);
+    Ok(StepTool { ticket, count })
 }
 
 /// Opens a Library file the island found, in the editor. Only a file the

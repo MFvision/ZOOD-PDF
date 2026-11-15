@@ -33,7 +33,7 @@ const ALL: readonly Chapter[] = [
   { id: 'tabs', icon: Layers, label: 'tour.ch.tabs', title: 'tour.tabs.title', body: 'tour.tabs.body', hue: '#2f6fe0', desktopOnly: true, since: 17 },
   { id: 'folders', icon: FolderOpen, label: 'tour.ch.folders', title: 'tour.folders.title', body: 'tour.folders.body', hue: '#3c6db0', since: 11 },
   { id: 'quick', icon: MousePointerClick, label: 'tour.ch.quick', title: 'tour.quick.title', body: 'tour.quick.body', hue: '#e09a1a', desktopOnly: true },
-  { id: 'ask', icon: Keyboard, label: 'tour.ch.ask', title: 'tour.ask.title', body: 'tour.ask.body', hue: '#d4467e', desktopOnly: true, askOnly: true, since: 5 },
+  { id: 'ask', icon: Keyboard, label: 'tour.ch.ask', title: 'tour.ask.title', body: 'tour.ask.body', hue: '#d4467e', desktopOnly: true, askOnly: true, since: 18 },
   { id: 'quickask', icon: FolderInput, label: 'tour.ch.quickask', title: 'tour.quickask.title', body: 'tour.quickask.body', hue: '#1f9bb4', desktopOnly: true, askOnly: true, since: 6 },
   { id: 'reach', icon: BellRing, label: 'tour.ch.reach', title: 'tour.reach.title', body: 'tour.reach.body', hue: '#c0663a', desktopOnly: true, since: 12 },
   { id: 'sort', icon: FolderTree, label: 'tour.ch.sort', title: 'tour.sort.title', body: 'tour.sort.body', hue: '#9a6b3f', desktopOnly: true, since: 15 },
@@ -48,7 +48,7 @@ export function tourChapters(desktop: boolean, ask = false): Chapter[] {
 }
 
 /** The tour as it was last seen: a newer tour opens once more on its own, at what is new. */
-export const TOUR_VERSION = 17;
+export const TOUR_VERSION = 18;
 /**
  * Where a tour seen before opens, by the version it was seen at: Ask ZOOD
  * came in version 3, one tap to talk (with its setup) in version 4,
@@ -63,7 +63,10 @@ export const TOUR_VERSION = 17;
  * Send, Print) and Put away, and in version 16 the phone chapter again:
  * the shared clipboard, files to the phone from the drop panel, and one
  * mouse for two computers, and in version 17 tabs as a browser has them
- * (groups, top or side, back after a restart). Folders comes
+ * (groups, top or side, back after a restart), and in version 18 the
+ * Ask ZOOD chapter again: several things in one request, shown as a list
+ * that ticks itself with a timer and Stop on every step, what it remembers
+ * from earlier conversations, and the request history. Folders comes
  * right after the basics, before every later chapter, on every platform.
  */
 export function newSince(version: number, ask: boolean, desktop = true): ChapterId {

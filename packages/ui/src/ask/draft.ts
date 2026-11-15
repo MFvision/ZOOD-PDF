@@ -1,3 +1,4 @@
+import { normalize } from '../ai/chat/commands';
 import { schemaToGrammar } from '../ai/device/grammar';
 import { examplesFor } from './style';
 import type { WritingStyle } from './style';
@@ -25,6 +26,8 @@ export interface DraftContext {
   documents: readonly DocumentLine[];
   /** Today, as the model is told it (dates in replies). */
   today: string;
+  /** The person's own language (the app's): what ZOOD suggests is written in it, whatever the window is in. */
+  language: 'ar' | 'en';
 }
 
 export interface DocumentLine {
@@ -94,8 +97,33 @@ export function documentLines(documents: readonly DocumentLine[]): string[] {
   return lines;
 }
 
+// Apps that show a document, a sheet or files, never a conversation to answer.
+const NO_CONVERSATION = /(?:\bword\b|winword|excel|powerpoint|powerpnt|acrobat|acrord|\bpreview\b|\bnumbers\b|\bpages\b|keynote|notepad|textedit|zood pdf|pdf reader|\bfinder\b|\bexplorer\b)/i;
+
+/** Whether the app in front holds no message to answer: a document, a sheet, a file manager. */
+export function holdsNoConversation(app: string): boolean {
+  return NO_CONVERSATION.test(app);
+}
+
+/** The language a window's words are plainly in, or null when they are mixed or too few to tell. */
+export function plainLanguage(text: string): 'ar' | 'en' | null {
+  const arabic = text.match(/[ء-ي]/g)?.length ?? 0;
+  const latin = text.match(/[A-Za-z]/g)?.length ?? 0;
+  if (arabic + latin < 20) return null;
+  const share = arabic / (arabic + latin);
+  if (share >= 0.6) return 'ar';
+  return share <= 0.15 ? 'en' : null;
+}
+
 export function draftSystemPrompt(context: DraftContext): string {
   const where = [context.app, context.title].filter(Boolean).join(' — ') || 'an app';
+  // The ideas are the person's own next requests, so they are in the person's language: left to the
+  // model, an Arabic sheet got English ideas. A reply stays in its conversation's language.
+  const mine = context.language === 'ar' ? 'Arabic' : 'English';
+  const ideas =
+    context.language === 'ar'
+      ? '«لخّص هذه الصفحة»، «ترجمها إلى الإنجليزية»، «اكتب بريدًا عنها»'
+      : '"Summarise this page", "Translate it to Arabic", "Draft an email about it"';
   const lines = [
     `You are ZOOD, an assistant running on the person's own computer. They double-tapped a key while working in ${where}. Today is ${context.today}.`,
     context.sees
@@ -103,8 +131,12 @@ export function draftSystemPrompt(context: DraftContext): string {
       : 'Below is the text of that window, read from the screen (it may have small reading mistakes and parts of the app around it).',
     '',
     'Decide one thing:',
-    '- "reply": the window shows an email, chat or message the person should answer. Write, in "text", the reply they would send, as them, in the language the conversation is in (Arabic or English). Only the message body: no subject line, and do not repeat the earlier messages. Put a short note of what you wrote in "say".',
-    '- "suggest": the window is not a conversation to answer (a document, a web page, a form, a spreadsheet). In "say", say in one short sentence what you see and how you can help; in "ideas", give up to three short requests the person could ask you next, in their language (for example "Summarise this page", "Translate it to Arabic", "Draft an email about it"). Leave "text" empty.',
+    '- "reply": the window shows an email, chat or message the person should answer. Write, in "text", the reply the person themselves would send, in the first person, in the language the conversation is in: an Arabic message gets an Arabic reply, an English one an English reply. Only the message body: no subject line, and do not repeat the earlier messages. It is the message itself, ready to send: never write about writing one ("I will write a message…"), and never offer help in it. Words like "Type a message" or «اكتب رسالة» at the bottom of the window are the empty box where the reply goes, not something to answer. End with the person\'s own name only when the notes below give it; never sign as ZOOD or as an assistant. Put a short note of what you wrote in "say".',
+    `- "suggest": the window is not a conversation to answer (a document, a web page, a form, a spreadsheet). In "say", say in one short sentence what you see and how you can help; in "ideas", give up to three short requests the person could ask you next (for example ${ideas}). Write "say" and "ideas" in ${mine}, the person's own language, whatever language the window is in. Leave "text" empty.`,
+    // What the code can tell is not left to the model: the lighter one answered a policy in Word and a sheet in Excel as mail.
+    ...(holdsNoConversation(context.app)
+      ? [`${context.app} shows a document, a sheet or files, not a conversation: choose "suggest", unless the window plainly shows a message someone sent to the person.`]
+      : []),
     '',
     ...styleLines(context.style),
     ...documentLines(context.documents),
@@ -113,10 +145,77 @@ export function draftSystemPrompt(context: DraftContext): string {
   return lines.join('\n');
 }
 
-export function draftUserMessage(context: DraftContext): string {
-  if (context.sees) return 'Draft the reply, or suggest what to do.';
+/**
+ * What "Write it again" adds to the request: the draft before, to be written
+ * in other words. Without it the same request gets the same draft, word for
+ * word (the engine picks its likeliest words when it is held to a shape).
+ */
+export function anotherDraft(previous: string): string {
+  return `The person read this draft and asked for another one. Write it again in other words, not longer, by the same rules:\n<draft>\n${previous.trim().slice(0, 2000)}\n</draft>`;
+}
+
+// A note to the person where their own message was wanted: an offer to write or to help.
+const ASSISTANT_TALK = [
+  'i can draft',
+  'i will draft',
+  "i'll draft",
+  'draft a reply',
+  'draft a response',
+  'draft a message',
+  'draft the reply',
+  'here is the draft',
+  'here is a draft',
+  "here's a draft",
+  'i will write a',
+  "i'll write a",
+  'write a reply for you',
+  'write you a',
+  'would you like me to write',
+  'would you like me to draft',
+  'would you like me to include',
+  'do you want me to write',
+  'do you want me to draft',
+  'should i just write',
+  'how can i help',
+  'how may i help',
+  'how can i assist',
+  'ready to help you',
+  'سأكتب لك',
+  'سأكتب رسالة',
+  'سأقوم بكتابة',
+  'أكتب لك رسالة',
+  'هل تريدني أن أكتب',
+  'هل تريد أن أكتب',
+  'هل ترغب أن أكتب',
+  'هل ترغب في أن أكتب',
+  'كيف يمكنني مساعدتك',
+  'كيف أستطيع مساعدتك',
+  'يمكنني كتابة',
+  'أستطيع كتابة',
+  'إليك المسودة',
+] as const;
+const ASSISTANT_WORDS = ASSISTANT_TALK.map((words) => normalize(words));
+
+/**
+ * Whether a reply written for the person to send speaks to the person
+ * instead, as an assistant: «هل تريدني أن أكتب لك رسالة؟», "I can draft a
+ * quick reply for you". Such a draft is shown first and never pasted by
+ * itself (`Island.tsx`, `place`), and the work exam marks it wrong.
+ */
+export function speaksAsAssistant(reply: string): boolean {
+  const text = ` ${normalize(reply)} `;
+  return ASSISTANT_WORDS.some((words) => text.includes(` ${words} `));
+}
+
+export function draftUserMessage(context: DraftContext, previous = ''): string {
+  const again = previous.trim() ? `\n\n${anotherDraft(previous)}` : '';
+  if (context.sees) return `Draft the reply, or suggest what to do.${again}`;
   const text = fitWindowText(context.text);
-  return `The window's text:\n<window>\n${text || '(no text could be read)'}\n</window>\n\nDraft the reply, or suggest what to do.`;
+  // The language is the code's to tell where the words are plainly in one: the lighter model answered Arabic mail in English.
+  const tongue = plainLanguage(text);
+  const named = tongue === 'ar' ? 'Arabic' : 'English';
+  const reply = tongue ? `\n\nThe words in the window are in ${named}: a reply to them is written in ${named}.` : '';
+  return `The window's text:\n<window>\n${text || '(no text could be read)'}\n</window>${reply}\n\nDraft the reply, or suggest what to do.${again}`;
 }
 
 export function draftGrammar(): string {
@@ -132,8 +231,50 @@ export function draftGrammar(): string {
   });
 }
 
-/** The model's JSON as a draft, or null when it is not one. */
-export function readDraft(json: string): Draft | null {
+/**
+ * One idea as the words of its button. Several in quotation marks on one
+ * line («لخّص هذه الصفحة»، «ترجمها إلى الإنجليزية») are the ideas themselves,
+ * written in a row as the instructions' example is (the lighter model does
+ * this): each is its own button. One in quotation marks loses them.
+ */
+function ideasOf(line: string): string[] {
+  const quoted = [...line.matchAll(/[«"“]([^«»"“”]{2,80})[»"”]/g)].map((match) => match[1]!.trim());
+  if (quoted.length > 1) return quoted;
+  return [/^[«"“][^«»"“”]*[»"”]$/.test(line) ? line.slice(1, -1).trim() : line];
+}
+
+// The assistant's own name alone on a reply's last line: the lighter model closes a mail "Best regards, ZOOD",
+// whatever its instructions say. The closing stays, for the person's own name.
+const SIGNED_AS_ZOOD = /\n[ \t]*(?:ask zood|zood pdf|zood|اسأل زود|مساعد زود|زود)[ \t.]*$/i;
+
+// A line that closes a message, as `normalize` leaves it: after it, a name alone on the last line is a signature.
+const CLOSING =
+  /^(?:best|all the best|best regards|best wishes|kind regards|warm regards|regards|thanks|thanks again|thank you|many thanks|sincerely|yours sincerely|yours|cheers|مع التحيه|تحياتي|مع تحياتي|مع الشكر|مع خالص التحيه|مع خالص الشكر|مع الشكر والتقدير|مع خالص الشكر والتقدير|مع التقدير|شكرا|شكرا لك|شكرا لكم|وشكرا|ودمتم|وتقبلوا تحياتي|شاكرين تعاونكم)$/;
+// A name alone on a line: one to three words of letters.
+const NAME_LINE = /^\p{L}[\p{L}'’.-]*(?: \p{L}[\p{L}'’.-]*){0,2}$/u;
+
+/**
+ * A reply without a signature the person's notes do not give. A name after
+ * the closing line that is in nothing the person wrote about themselves is
+ * not theirs: the lighter model signed a chat as «Sara», the one who had
+ * written to the person, and a mail as «نورة», its sender (work exam,
+ * 2026-11-15). The closing stays, and a name left open ("[Your Name]") does.
+ */
+export function withoutBorrowedName(reply: string, notes: string): string {
+  const lines = reply.trimEnd().split('\n');
+  if (lines.length < 2) return reply;
+  const name = lines.at(-1)!.trim();
+  if (name.length > 40 || !NAME_LINE.test(name) || !CLOSING.test(normalize(lines.at(-2)!))) return reply;
+  if (` ${normalize(notes)} `.includes(` ${normalize(name)} `)) return reply;
+  return lines.slice(0, -1).join('\n').trimEnd();
+}
+
+/**
+ * The model's JSON as a draft, or null when it is not one. `notes` is what
+ * the person wrote about themselves and how they write: a signature that is
+ * in none of it is taken off the reply.
+ */
+export function readDraft(json: string, notes = ''): Draft | null {
   let raw: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(json);
@@ -143,10 +284,12 @@ export function readDraft(json: string): Draft | null {
     return null;
   }
   const say = typeof raw.say === 'string' ? raw.say.trim().slice(0, 300) : '';
-  const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 8000) : '';
+  const written = typeof raw.text === 'string' ? raw.text.trim().slice(0, 8000).replace(SIGNED_AS_ZOOD, '').trimEnd() : '';
+  const text = withoutBorrowedName(written, notes);
   const ideas = Array.isArray(raw.ideas)
     ? raw.ideas
         .filter((idea): idea is string => typeof idea === 'string')
+        .flatMap((idea) => ideasOf(idea.trim()))
         .map((idea) => idea.trim().slice(0, 80))
         .filter((idea) => idea.length > 0)
         .slice(0, 3)
@@ -154,6 +297,46 @@ export function readDraft(json: string): Draft | null {
   if (raw.kind === 'reply' && text) return { kind: 'reply', say, text, ideas: [] };
   if (say || ideas.length) return { kind: 'suggest', say, text: '', ideas };
   return null;
+}
+
+// An amount of money or a percentage, as a reply writes it: "$50", "50 USD", "SAR 4,600", «٥٠ ريالًا», "15%".
+const FIGURE = String.raw`[0-9٠-٩۰-۹](?:[0-9٠-٩۰-۹.,٫٬]*[0-9٠-٩۰-۹])?`;
+const SIGN = String.raw`[$€£¥﷼]`;
+const CODE = String.raw`(?:usd|sar|aed|eur|gbp|kwd|qar|bhd|omr|egp|dollars?|riyals?|dirhams?|dinars?|pounds?|euros?)`;
+const NAME_AR = String.raw`(?:ريال(?:ات|ا)?|دولار(?:ات|ا)?|درهم(?:ا)?|دراهم|دينار(?:ا)?|دنانير|جنيه(?:ات|ا)?|يورو|ر\.س)`;
+const MONEY = new RegExp(
+  String.raw`${SIGN}\s?(${FIGURE})|(?<![a-z])${CODE}\s?(${FIGURE})|ر\.س\.?\s?(${FIGURE})|(${FIGURE})\s?(?:${SIGN}|[%٪]|${CODE}(?![a-z])|${NAME_AR})`,
+  'giu',
+);
+
+/** A number as it is compared: Western digits, no thousands marks, no zeros after its point ("4,600.00" is "4600"). */
+function plainNumber(written: string): string {
+  const western = written
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/٫/g, '.')
+    .replace(/[,٬]/g, '');
+  return western.includes('.') ? western.replace(/0+$/, '').replace(/\.$/, '') : western;
+}
+
+/**
+ * The amounts of money and the percentages a reply names that nothing the
+ * model was given holds (`known`: the window's words, the person's notes and
+ * documents, what they asked for): the model's own. The lighter model answered
+ * a request for a quote with "$50 per licence", whatever its instructions say,
+ * so a reply that names such an amount is shown before it is pasted
+ * (`Island.tsx`, `place`). Each is given as the reply writes it.
+ */
+export function unprovenMoney(reply: string, known: string): string[] {
+  const bare = (text: string) => text.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
+  const have = new Set([...bare(known).matchAll(new RegExp(FIGURE, 'gu'))].map((found) => plainNumber(found[0])));
+  const amounts: string[] = [];
+  for (const found of bare(reply).matchAll(MONEY)) {
+    const figure = found[1] ?? found[2] ?? found[3] ?? found[4];
+    const written = found[0].trim();
+    if (figure && !have.has(plainNumber(figure)) && !amounts.includes(written)) amounts.push(written);
+  }
+  return amounts.slice(0, 4);
 }
 
 const STOP = new Set(

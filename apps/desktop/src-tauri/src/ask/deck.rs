@@ -122,6 +122,11 @@ pub fn looks_like(bytes: &[u8], kind: Kind) -> bool {
 
 /// Saves the presentation the island built and opens it. The body is the
 /// file; `x-warraq-name` (percent-encoded) its title. Returns the path.
+///
+/// With `x-warraq-open: 0` it is saved and not opened: a step of a longer
+/// request does not put Excel in front of the steps after it; the island
+/// shows an Open button instead. The file is written down as one Ask ZOOD
+/// made, which is what that button may open (`made.rs`).
 #[tauri::command(async)]
 pub fn ask_save_deck<R: Runtime>(
     app: AppHandle<R>,
@@ -155,6 +160,15 @@ pub fn ask_save_deck<R: Runtime>(
     let path = free(&folder.join(file_name_for(&title, kind)));
     std::fs::write(&path, bytes).map_err(|e| format!("E_IO: {e}"))?;
     let shown = path.to_string_lossy().into_owned();
+    super::made::record(&app, &path);
+    let stays_closed = request
+        .headers()
+        .get("x-warraq-open")
+        .and_then(|value| value.to_str().ok())
+        == Some("0");
+    if stays_closed {
+        return Ok(shown);
+    }
     let mut child = crate::opener(&shown)
         .spawn()
         .map_err(|e| format!("E_IO: saved, but it could not be opened: {e}"))?;

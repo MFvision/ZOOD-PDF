@@ -161,7 +161,12 @@ html[data-look="mono"] .prefs-nav-icon {
 
 /* ---- Page ---------------------------------------------------------------- */
 
+/* The page is what scrolls, and what its hidden headings are placed against:
+   placed against the window, those far down a long page (AI) let the whole
+   window be scrolled when Ask ZOOD brought a row into view, its title bar
+   sliding up out of sight. */
 .prefs-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);

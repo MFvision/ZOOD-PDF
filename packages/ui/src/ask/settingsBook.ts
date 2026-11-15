@@ -645,6 +645,15 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     desktop: true,
   },
   {
+    // Every request with its ticks, its answer and its files (AskHistory.tsx). "History" alone stays the History and privacy page.
+    id: 'askHistory',
+    section: 'ai',
+    label: 'ask.history.title',
+    kind: 'show',
+    names: ['ask zood history', 'ask history', 'history of my requests', 'history of requests', 'requests history', 'my requests', 'my earlier requests', 'my past requests', 'سجل طلباتي', 'سجل اسال زود', 'طلباتي السابقه', 'طلباتي'],
+    desktop: true,
+  },
+  {
     id: 'voice',
     section: 'ai',
     label: 'settings.speech',
@@ -847,6 +856,10 @@ export function choiceSaid(entry: SettingEntry, said: string): string | null {
 const ABOUT_SETTING =
   /\b(?:start|change|set|edit|adjust|switch|turn|make|use|enable|disable|show|hide|remove|stop|where|keep|put|open|choose|pick|reset|clear|delete|check|add|install|connect)\b|(?:^| )(?:on|off)$|(?:^| )(?:غير|غيري|بدل|عدل|اضبط|حول|خل|خلي|اجعل|شغل|فعل|طف|طفي|اطفي|وقف|الغ|اظهر|اخف|شيل|وين|حط|افتح|اختار|اختر|رجع|امسح|احذف|اضف|ضيف|ركب|اربط|دور|ابي|ابغي|ابغى|لا)(?= |$)/;
 
+// "Put my ID and phone in here", «حط هويتي هنا»: saved details wanted where the cursor is, not the page that keeps them.
+const TYPES_HERE =
+  /\b(?:put|type|write|enter|fill|paste|insert)\b.*\b(?:here|(?:in|into|on) this|(?:in|into) the (?:form|field|box))\b|(?:^| )(?:حط|اكتب|عبي|ادخل|الصق|ضع)\S*(?: \S+)* (?:هنا|هني|في هذا|في هذي|في الخانه|في النموذج)(?= |$)/;
+
 /** Whether `words` ask to change, find or switch a setting, not only name it. */
 export function asksAboutSetting(words: string): boolean {
   return ABOUT_SETTING.test(plain(words)) || ABOUT_SETTING.test(normalize(words));
@@ -913,6 +926,7 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
   }
   if (!found) return bareChoice(words, said, desktop) ?? choiceAlone(words, said, desktop);
   const { entry, invert } = found;
+  if (entry.id === 'wallet' && TYPES_HERE.test(said)) return null;
   const named = entry.kind === 'choice' ? choiceSaid(entry, said) : null;
   // A setting only named in passing ("print my name in bold") is not asked about.
   if (!named && !asksAboutSetting(words) && found.length / Math.max(1, said.length) < 0.5) return null;

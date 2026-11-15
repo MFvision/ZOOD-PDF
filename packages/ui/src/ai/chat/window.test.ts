@@ -183,10 +183,15 @@ describe('the window and the model, by the machine', () => {
   });
 
   it('both on-device models are offered where the machine can run the larger, the larger first; the small one alone elsewhere', () => {
-    expect(runnableModels(8, false).map((model) => model.id)).toEqual(['qwen2.5-1.5b', 'qwen2.5-0.5b']);
+    expect(runnableModels(8, false).map((model) => model.id)).toEqual(['qwen3.5-2b', 'qwen2.5-1.5b', 'qwen2.5-0.5b']);
     expect(runnableModels(4, false).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
     expect(runnableModels(null, false).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
     expect(runnableModels(16, true).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
     expect(shortModelName('Qwen2.5 1.5B Instruct (Q4_K_M)')).toBe('Qwen2.5 1.5B');
+    // The newer names have no "Instruct": their build details go all the same.
+    expect(shortModelName('Qwen3.5 4B (Q4_K_M)')).toBe('Qwen3.5 4B');
+    expect(shortModelName('Qwen3.5 0.8B (Q8_0)')).toBe('Qwen3.5 0.8B');
+    expect(shortModelName('Jev-Style 0.8B Decision v3 (Q4_K_M)')).toBe('Jev-Style 0.8B Decision v3');
+    expect(shortModelName('Plain name')).toBe('Plain name');
   });
 });

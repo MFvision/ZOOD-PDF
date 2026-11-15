@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import './bubble.css';
 import { ZoodMark } from '../components/ZoodMark';
 import { BUBBLE_DRAG_EVENT, invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
-import { applyAppearance } from '../settings/SettingsEffects';
+import { useChosenLook } from '../settings/SettingsEffects';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useT } from '../i18n/useT';
 
@@ -25,7 +25,8 @@ const DRAG_FROM = 4;
  * key); a drag moves it, and the host keeps where it was left. It glows
  * while Ask ZOOD listens. It never takes the keyboard, so the app in front
  * stays the one Ask ZOOD helps with. Files dropped on it are sorted
- * (`sort/`): with files over it, it opens up to take them.
+ * (`sort/`): with files over it, it opens up to take them. It is drawn in
+ * the look chosen in Settings: its surface, its rim, its light and the mark.
  */
 export function AskBubbleApp() {
   return (
@@ -41,10 +42,12 @@ function AskBubble() {
   const [filesOver, setFilesOver] = useState(false);
   const pressed = useRef<{ x: number; y: number } | null>(null);
 
+  // The look the main window chose, light or dark, and it follows a change at once.
+  useChosenLook();
+
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add('ask-bubble-page');
-    applyAppearance(root);
     const stops = [
       onHostEvent<unknown>('ask://listen', () => setListening(true)),
       onHostEvent<unknown>('ask://heard', () => setListening(false)),

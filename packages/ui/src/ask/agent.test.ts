@@ -1,0 +1,403 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MOST_STEPS,
+  PLANNER_PROMPT,
+  arrange,
+  asksHow,
+  asksToRemember,
+  factOf,
+  fileNamed,
+  mightHoldSeveral,
+  namesTool,
+  needsWeb,
+  planGrammar,
+  plannerTurn,
+  readPlan,
+  settle,
+  toolsNamed,
+} from './agent';
+import type { Step } from './agent';
+
+const plan = (steps: unknown[]) => JSON.stringify({ steps });
+
+describe("Ask ZOOD's planner", () => {
+  it('sees when a message may hold more than one thing', () => {
+    expect(mightHoldSeveral('compress this and tell me the capital of Japan')).toBe(true);
+    expect(mightHoldSeveral('صغر الملف وبعدين حوله وورد')).toBe(true);
+    expect(mightHoldSeveral('وش عاصمة اليابان؟ وكم فرق الساعة بينا وبينهم؟')).toBe(true);
+    expect(mightHoldSeveral('find my contract, then email it')).toBe(true);
+    // A single plain command goes the way it always has.
+    expect(mightHoldSeveral('rotate it')).toBe(false);
+    expect(mightHoldSeveral('compress this file')).toBe(false);
+    expect(mightHoldSeveral('احمه بكلمة سر')).toBe(false);
+  });
+
+  it('puts each part back where its words stand in the message', () => {
+    const words = 'turn on dark mode and then summarise this document';
+    const steps = readPlan(
+      plan([
+        { words: 'turn on dark mode', kind: 'do' },
+        { words: 'summarise this document', kind: 'answer' },
+      ]),
+      words,
+    );
+    expect(steps).toEqual([
+      { kind: 'do', words: 'turn on dark mode' },
+      { kind: 'answer', words: 'summarise this document' },
+    ]);
+  });
+
+  it('takes an Arabic part with the «و» that joins it left off, and leaves a word that begins with one alone', () => {
+    const words = 'شغل الوضع الليلي ولخص لي الملف ووش الطقس اليوم';
+    const steps = readPlan(
+      plan([
+        { words: 'شغل الوضع الليلي', kind: 'do' },
+        { words: 'لخص لي الملف', kind: 'answer' },
+        { words: 'وش الطقس اليوم', kind: 'web' },
+      ]),
+      words,
+    );
+    expect(steps?.map((step) => step.words)).toEqual(['شغل الوضع الليلي', 'لخص لي الملف', 'وش الطقس اليوم']);
+  });
+
+  it('reads a tool and a file with what they are', () => {
+    const steps = readPlan(
+      plan([
+        { words: 'compress these files', kind: 'tool', tool: 'compress' },
+        { words: 'put it in Excel', kind: 'file', type: 'excel' },
+        { words: 'bogus', kind: 'tool', tool: 'explode' },
+      ]),
+      'compress these files and put it in Excel',
+    );
+    expect(steps).toEqual([
+      { kind: 'tool', words: 'compress these files', tool: 'compress' },
+      { kind: 'file', words: 'put it in Excel', file: 'excel' },
+    ]);
+  });
+
+  it('never drops what the model left out when it asks for something', () => {
+    // The joke was copied into no part: it becomes a question of its own.
+    const steps = readPlan(
+      plan([{ words: 'open settings, make the voice a man\'s voice,', kind: 'do' }]),
+      "open settings, make the voice a man's voice, and tell me a joke",
+    );
+    expect(steps).toEqual([
+      { kind: 'do', words: 'open settings' },
+      // One of ZOOD's own settings stands alone, so it is a part of its own.
+      { kind: 'do', words: "make the voice a man's voice" },
+      { kind: 'answer', words: 'tell me a joke' },
+    ]);
+    // A second question the model left out is a question too.
+    expect(
+      readPlan(plan([{ words: 'وش عاصمة اليابان؟', kind: 'answer' }]), 'وش عاصمة اليابان؟ وكم فرق الساعة بينا وبينهم؟'),
+    ).toEqual([
+      { kind: 'answer', words: 'وش عاصمة اليابان؟' },
+      { kind: 'answer', words: 'وكم فرق الساعة بينا وبينهم؟' },
+    ]);
+    // Words no rule knows stay with the part they were said beside: every word is in a part.
+    const messy = 'um so like I need, uh, the thing where you make the PDF smaller, you know';
+    expect(readPlan(plan([{ words: 'make the PDF smaller', kind: 'tool', tool: 'compress' }]), messy)).toEqual([
+      { kind: 'tool', words: messy, tool: 'compress' },
+    ]);
+  });
+
+  it('takes a part said over and over once, and parts that overlap apart', () => {
+    const words = 'افتح الإعدادات وغير الصوت لصوت رجل';
+    const again = { words: 'افتح الإعدادات', kind: 'do' };
+    expect(readPlan(plan([again, again, again, again]), words)).toEqual([
+      { kind: 'do', words: 'افتح الإعدادات' },
+      // What the model never got to is still done.
+      { kind: 'do', words: 'غير الصوت لصوت رجل' },
+    ]);
+    const steps = readPlan(
+      plan([
+        { words: 'compress this and rotate', kind: 'tool', tool: 'compress' },
+        { words: 'rotate it', kind: 'tool', tool: 'rotate' },
+      ]),
+      'compress this and rotate it',
+    );
+    // The second part says where the second thing begins.
+    expect(steps).toEqual([
+      { kind: 'tool', words: 'compress this', tool: 'compress' },
+      { kind: 'tool', words: 'rotate it', tool: 'rotate' },
+    ]);
+  });
+
+  it('still places words a model without the grammar changed a little', () => {
+    const steps = readPlan(
+      plan([
+        { words: 'Turn on Dark Mode', kind: 'do' },
+        { words: 'summarize the document please', kind: 'answer' },
+      ]),
+      'turn on dark mode and summarise the document',
+    );
+    expect(steps?.[0]).toEqual({ kind: 'do', words: 'turn on dark mode' });
+    expect(readPlan('not json', 'anything at all')).toBeNull();
+    expect(readPlan(plan([]), 'anything at all')).toBeNull();
+    expect(readPlan(plan([{ words: 'nothing of the message', kind: 'do' }]), 'compress this')).toBeNull();
+  });
+
+  it('holds the model to the words of the message', () => {
+    const grammar = planGrammar('say "hi" ولخص الملف، وبعدين اطبعه');
+    expect(grammar).toContain('root ::= "{\\"steps\\":["');
+    // A word with a quote in it is the JSON text of that word.
+    expect(grammar).toContain('"\\\\\\"hi\\\\\\""');
+    // A part may begin after the joined «و», and end before the comma.
+    expect(grammar).toContain('v2 ::= "لخص"');
+    expect(grammar).toMatch(/w3 ::= \("الملف،" \(" " w4\)\? \| "الملف"\)/);
+    expect(grammar).toContain('span ::= w0 | w1 | w2 | v2 | w3 | w4 | v4 | w5');
+    // At most MOST_STEPS parts.
+    expect(grammar.match(/\("," step\)\?/g)).toHaveLength(MOST_STEPS - 1);
+    expect(plannerTurn('  two   spaces\nand a line ')).toBe('two spaces and a line');
+    expect(PLANNER_PROMPT).toContain('"words"');
+  });
+
+  it('checks a label against the words it was given for', () => {
+    const settled = settle([
+      // "How do I…" is a question, whatever the model called it.
+      { kind: 'tool', words: 'how do I compress this PDF', tool: 'compress' },
+      // The words name no such tool.
+      { kind: 'tool', words: 'لخص لي الملف', tool: 'word' },
+      { kind: 'tool', words: 'صغر الملف', tool: 'compress' },
+      // Asks to be told, not to be reminded later.
+      { kind: 'remember', words: 'remind me what the notice period usually is in Saudi' },
+      { kind: 'remember', words: 'ذكرني أجهز العرض' },
+      // Nothing live in it.
+      { kind: 'web', words: 'كم فرق الساعة بينا وبينهم' },
+      { kind: 'web', words: 'وش الطقس اليوم في جدة' },
+    ]);
+    expect(settled.map((step) => step.kind)).toEqual(['answer', 'answer', 'tool', 'answer', 'remember', 'answer', 'web']);
+    // The words say which file, whatever the model said.
+    expect(settle([{ kind: 'file', words: 'put it in Excel', file: 'pdf' }])).toEqual([{ kind: 'file', words: 'put it in Excel', file: 'excel' }]);
+    // The same tool twice is once.
+    expect(settle([{ kind: 'tool', words: 'compress it', tool: 'compress' }, { kind: 'tool', words: 'make it smaller', tool: 'compress' }])).toHaveLength(1);
+  });
+
+  it('knows the words that bear a label out', () => {
+    expect(asksHow('tell me how to sign it')).toBe(true);
+    expect(asksHow('ابي اعرف كيف اوقع الملف')).toBe(true);
+    expect(asksHow('sign it')).toBe(false);
+    expect(namesTool('images', 'ابغى الشي ذاك اللي يخلي الصفحات صور')).toBe(true);
+    expect(namesTool('protect', 'احمه بكلمة سر')).toBe(true);
+    expect(namesTool('sign', 'summarise this')).toBe(false);
+    expect(asksToRemember('remember that my manager is Khalid')).toBe(true);
+    expect(asksToRemember('تذكر إن مديري اسمه خالد')).toBe(true);
+    expect(asksToRemember('ذكرني وش قلنا أمس')).toBe(false);
+    expect(needsWeb('search the web for the price of the iPhone 17')).toBe(true);
+    expect(needsWeb('what is the capital of Japan')).toBe(false);
+    expect(fileNamed('وسوّ لي ملف PDF فيه النتائج')).toBe('pdf');
+    expect(fileNamed('وبعدين عرض بوربوينت')).toBe('powerpoint');
+    expect(fileNamed('tell me a joke')).toBeNull();
+    expect(factOf('remember that my manager is Khalid')).toBe('my manager is Khalid');
+    expect(factOf('تذكر إن مديري اسمه خالد')).toBe('مديري اسمه خالد');
+    expect(factOf('remind me to call the bank tomorrow at ten')).toBe('remind me to call the bank tomorrow at ten');
+  });
+
+  it('does what is quick first, then searches, then answers every question at once', () => {
+    const steps: Step[] = [
+      { kind: 'answer', words: "what's the capital of Japan" },
+      { kind: 'tool', words: 'compress this', tool: 'compress' },
+      { kind: 'answer', words: 'how big is it now' },
+      { kind: 'remember', words: 'remind me to send it' },
+    ];
+    expect(arrange(steps, 1)).toEqual([
+      { kind: 'tool', words: 'compress this', tool: 'compress' },
+      { kind: 'remember', words: 'remind me to send it' },
+      { kind: 'answer', words: "what's the capital of Japan\nhow big is it now" },
+    ]);
+  });
+
+  it('makes each file from the search or the answer said before it', () => {
+    // Research, then a PDF, then a presentation: both files come from the search.
+    expect(
+      arrange(
+        [
+          { kind: 'web', words: 'research the best CRM systems' },
+          { kind: 'file', words: 'make a PDF of it', file: 'pdf' },
+          { kind: 'file', words: 'and a presentation', file: 'powerpoint' },
+        ],
+        0,
+      ).map((step) => step.file ?? step.kind),
+    ).toEqual(['web', 'pdf', 'powerpoint']);
+    // A translation, kept as Word: the file follows the answer, after the quick things.
+    expect(
+      arrange(
+        [
+          { kind: 'answer', words: 'translate this page to Arabic' },
+          { kind: 'file', words: 'save it as a Word file', file: 'word' },
+          { kind: 'do', words: 'turn on dark mode' },
+        ],
+        0,
+      ).map((step) => step.file ?? step.kind),
+    ).toEqual(['do', 'answer', 'word']);
+    // "Put it in Excel" after a search with no file selected is a file to make, not the PDF-to-Excel tool…
+    expect(arrange([{ kind: 'web', words: 'search the price' }, { kind: 'tool', words: 'put it in Excel', tool: 'excel' }], 0)[1]).toEqual({
+      kind: 'file',
+      words: 'put it in Excel',
+      file: 'excel',
+    });
+    // …and with a PDF selected it is the tool.
+    expect(arrange([{ kind: 'web', words: 'search the price' }, { kind: 'tool', words: 'convert it to Excel', tool: 'excel' }], 1)[0]?.kind).toBe('tool');
+    // A file with nothing before it to make it from: written first; a presentation asks its own questions.
+    expect(arrange([{ kind: 'file', words: 'make a PDF about our leave policy', file: 'pdf' }], 0).map((step) => step.file ?? step.kind)).toEqual(['answer', 'pdf']);
+    expect(arrange([{ kind: 'file', words: 'make a presentation about marketing', file: 'powerpoint' }], 0)).toEqual([
+      { kind: 'do', words: 'make a presentation about marketing' },
+    ]);
+  });
+});
+
+/** The steps the island runs for a planner's reply (`exam.ts`), each as its kind and its words. */
+function run(reply: unknown[], words: string, files = 0): string[] | null {
+  const read = readPlan(plan(reply), words);
+  if (!read) return null;
+  return arrange(settle(read), files).map((step) => `${step.tool ? `tool:${step.tool}` : step.file ? `file:${step.file}` : step.kind} ${step.words}`);
+}
+const tool = (words: string, name: string) => ({ words, kind: 'tool', tool: name });
+const part = (words: string, kind: string) => ({ words, kind });
+const file = (words: string, type: string) => ({ words, kind: 'file', type });
+
+describe('what the fresh exam questions taught the planner', () => {
+  it('keeps a fact said with «احفظ لي ان», also when the model split it at its joining word', () => {
+    const words = 'صغر الملف وبعدين حط عليه رقم سري واحفظ لي ان رقم ملف العميل ٤٤٥٥';
+    const wanted = ['tool:compress صغر الملف', 'tool:protect حط عليه رقم سري', 'remember احفظ لي ان رقم ملف العميل ٤٤٥٥'];
+    // The fact as one part…
+    expect(run([tool('صغر الملف', 'compress'), tool('بعدين حط عليه رقم سري', 'protect'), part('احفظ لي ان رقم ملف العميل ٤٤٥٥', 'remember')], words, 1)).toEqual(wanted);
+    // …and cut in two with «ان» left out, both halves called Protect.
+    expect(run([tool('صغر الملف', 'compress'), tool('حط عليه رقم سري', 'protect'), tool('احفظ لي', 'protect'), tool('رقم ملف العميل ٤٤٥٥', 'protect')], words, 1)).toEqual(wanted);
+    expect(asksToRemember('واحفظ لي ان رقم ملف العميل ٤٤٥٥')).toBe(true);
+    expect(asksToRemember('احفظ لي الملف pdf')).toBe(false);
+    expect(factOf('احفظ لي ان رقم ملف العميل ٤٤٥٥')).toBe('رقم ملف العميل ٤٤٥٥');
+    expect(factOf('سجل لي أن موعد التسليم يوم الخميس')).toBe('موعد التسليم يوم الخميس');
+    // "remind me" + "to" + "call the bank" is one reminder; "who do I send it to" ends where it ends.
+    expect(run([part('remind me', 'remember'), part('call the bank at 3', 'do')], 'remind me to call the bank at 3')).toEqual(['remember remind me to call the bank at 3']);
+    expect(run([part('who do I send it to', 'answer'), tool('compress this', 'compress')], 'who do I send it to compress this', 1)).toEqual([
+      'tool:compress compress this',
+      'answer who do I send it to',
+    ]);
+  });
+
+  it('takes what a thing is together with what to do with it', () => {
+    const arabic = 'هذي فاتورة مصورة اقرا النص اللي فيها وحولها وورد';
+    // Said as two parts of the same tool, then a file with files selected: the scan is read, then converted.
+    expect(run([tool('هذي فاتورة مصورة', 'ocr'), tool('اقرا النص اللي فيها', 'ocr'), file('حولها وورد', 'word')], arabic, 1)).toEqual([
+      'tool:ocr هذي فاتورة مصورة اقرا النص اللي فيها',
+      'tool:word حولها وورد',
+    ]);
+    // Said as two questions and the wrong tool.
+    expect(run([part('هذي فاتورة مصورة', 'answer'), part('اقرا النص اللي فيها', 'answer'), tool('وحولها وورد', 'text')], arabic, 1)).toEqual([
+      'tool:ocr هذي فاتورة مصورة اقرا النص اللي فيها',
+      'tool:word وحولها وورد',
+    ]);
+    const english = 'this is a scanned invoice, read the text in it and then turn it into excel';
+    expect(run([part('read the text in it', 'answer'), tool('turn it into excel', 'excel')], english, 1)).toEqual([
+      'tool:ocr this is a scanned invoice, read the text in it',
+      'tool:excel turn it into excel',
+    ]);
+    // The statement holds the fact; the command after it says what to do with it.
+    expect(run([part('this is my new number 0555123456', 'answer'), part('remember it', 'remember')], 'this is my new number 0555123456 remember it')).toEqual([
+      'remember this is my new number 0555123456 remember it',
+    ]);
+    expect(run([part('I have a meeting at 5', 'answer'), part('what should I prepare', 'answer')], 'I have a meeting at 5 what should I prepare')).toEqual([
+      'answer I have a meeting at 5 what should I prepare',
+    ]);
+    // A statement that goes on to its own command is a part of its own.
+    expect(run([part('this is my manager, send him an email', 'do'), tool('compress this', 'compress')], 'this is my manager, send him an email and compress this', 1)).toEqual([
+      'do this is my manager, send him an email',
+      'tool:compress compress this',
+    ]);
+    // Three words that state the thing and name the tool are a request, not small talk.
+    expect(run([part('هالملف كبير صغره', 'answer')], 'هالملف كبير صغره', 1)).toEqual(['tool:compress هالملف كبير صغره']);
+  });
+
+  it('unlocks when a password is spoken of and taken away, and adds nothing on a statement', () => {
+    const ramble = 'ok so uh this pdf has a password and I forgot, I mean I know it, just remove it please';
+    expect(run([part(ramble, 'answer')], ramble, 1)).toEqual([`tool:unlock ${ramble}`]);
+    expect(run([tool('remove it please', 'unlock')], ramble, 1)).toEqual([`tool:unlock ${ramble}`]);
+    expect(run([part('هذا الملف عليه رقم سري وانا اعرفه بس شيله', 'answer')], 'هذا الملف عليه رقم سري وانا اعرفه بس شيله', 1)).toEqual([
+      'tool:unlock هذا الملف عليه رقم سري وانا اعرفه بس شيله',
+    ]);
+    // "This PDF has a password" asks for nothing: Protect is never run on it.
+    expect(run([tool('this pdf has a password', 'protect')], 'this pdf has a password', 1)).toEqual(['answer this pdf has a password']);
+    expect(run([tool('هذا الملف عليه رقم سري', 'protect')], 'هذا الملف عليه رقم سري', 1)).toEqual(['answer هذا الملف عليه رقم سري']);
+    expect(run([tool('هذا الملف حط عليه رقم سري', 'protect')], 'هذا الملف حط عليه رقم سري', 1)).toEqual(['tool:protect هذا الملف حط عليه رقم سري']);
+    // What follows the statement is not the tool's own command.
+    expect(run([part('this pdf has a password, add it to my notes', 'answer')], 'this pdf has a password, add it to my notes', 1)).toEqual([
+      'answer this pdf has a password, add it to my notes',
+    ]);
+    expect(run([part('this is a sign that we should stop', 'answer')], 'this is a sign that we should stop', 1)).toEqual(['answer this is a sign that we should stop']);
+  });
+
+  it('never names a tool that adds for words that take away', () => {
+    expect(toolsNamed('remove the watermark')).toEqual([]);
+    expect(toolsNamed('take off the page numbers')).toEqual([]);
+    expect(toolsNamed('شيل الترقيم من الملف')).toEqual([]);
+    expect(toolsNamed('احذف التوقيع')).toEqual([]);
+    expect(toolsNamed('add a watermark')).toEqual(['watermark']);
+    expect(toolsNamed('delete it and add page numbers')).toEqual(['numbers']);
+    // Taking a password away is a tool of its own.
+    expect(toolsNamed('remove the password')).toEqual(['unlock']);
+    expect(toolsNamed('عليه باسورد شيله')).toEqual(['unlock']);
+    expect(toolsNamed('add a password and remove the last page')).toEqual(['protect']);
+    expect(namesTool('ocr', 'get the text from this scanned page')).toBe(true);
+  });
+
+  it('converts the selected file when a file is named and nothing was written before it', () => {
+    expect(arrange([{ kind: 'file', words: 'turn it into excel', file: 'excel' }], 1)).toEqual([{ kind: 'tool', words: 'turn it into excel', tool: 'excel' }]);
+    expect(arrange([{ kind: 'file', words: 'حولها وورد', file: 'word' }], 2)).toEqual([{ kind: 'tool', words: 'حولها وورد', tool: 'word' }]);
+    // With nothing selected, or with a subject to write about, the file is written.
+    expect(arrange([{ kind: 'file', words: 'turn it into excel', file: 'excel' }], 0).map((step) => step.file ?? step.kind)).toEqual(['answer', 'excel']);
+    expect(arrange([{ kind: 'file', words: 'make a word file about the benefits of exercise', file: 'word' }], 1).map((step) => step.file ?? step.kind)).toEqual(['answer', 'word']);
+    // After an answer it is made from the answer, whatever is selected.
+    expect(arrange([{ kind: 'answer', words: 'translate this page' }, { kind: 'file', words: 'save it as a word file', file: 'word' }], 1).map((step) => step.file ?? step.kind)).toEqual([
+      'answer',
+      'word',
+    ]);
+  });
+
+  it('cuts a file, a signing and a sending out of what the model called one thing', () => {
+    const translate = 'ترجم لي هالصفحة انجليزي وعطني اياها ملف وورد';
+    expect(run([part(translate, 'answer')], translate)).toEqual(['answer ترجم لي هالصفحة انجليزي', 'file:word وعطني اياها ملف وورد']);
+    const sign = 'وقع لي العقد وارسله للمحامي';
+    expect(run([part(sign, 'do')], sign, 1)).toEqual(['tool:sign وقع لي العقد', 'do وارسله للمحامي']);
+    expect(run([tool('compress this and send it to Khalid', 'compress')], 'compress this and send it to Khalid', 1)).toEqual(['tool:compress compress this', 'do send it to Khalid']);
+    expect(run([part('read this page to me and print it', 'do')], 'read this page to me and print it')).toEqual(['do read this page to me', 'do print it']);
+    // A password or a signature that is not a file's stays with the lane that reads one request.
+    expect(run([part('change the password of my account', 'do')], 'change the password of my account', 1)).toEqual(['do change the password of my account']);
+    expect(run([part('add my signature at the end of the email', 'do')], 'add my signature at the end of the email', 1)).toEqual(['do add my signature at the end of the email']);
+  });
+
+  it('reads spoken Arabic and words in front of the request', () => {
+    // «وورد» is Word, not "and" before another word; «وترقم» is "and number".
+    expect(run([tool('حول الملف وورد وترقم الصفحات', 'word')], 'حول الملف وورد وترقم الصفحات', 1)).toEqual(['tool:word حول الملف وورد', 'tool:numbers وترقم الصفحات']);
+    expect(run([part('افتح الاعدادات وتطفي الوضع الليلي', 'do')], 'افتح الاعدادات وتطفي الوضع الليلي')).toEqual(['do افتح الاعدادات', 'do وتطفي الوضع الليلي']);
+    expect(run([part('basically what I need is compress this file', 'answer')], 'basically what I need is compress this file', 1)).toEqual([
+      'tool:compress basically what I need is compress this file',
+    ]);
+    // The last words of a part said again are no second part; the file's kind said after the file is the same file.
+    expect(run([tool('احم الملف', 'protect'), file('الملف', 'pdf')], 'احم الملف', 1)).toEqual(['tool:protect احم الملف']);
+    expect(
+      run([part('search the web for the best laptops', 'web'), file('and put it in a file, Word', 'pdf')], 'search the web for the best laptops and put it in a file, Word'),
+    ).toEqual(['web search the web for the best laptops', 'file:word put it in a file, Word']);
+  });
+});
+
+describe("what the island's scripted run taught the planner", () => {
+  it('takes a tool said with "this" between the verb and the file, in Arabic', () => {
+    // «اضغط هذا الملف» was taken for a click, so its step waited on the wrong lane.
+    expect(toolsNamed('اضغط هذا الملف')).toEqual(['compress']);
+    expect(toolsNamed('صغّر هذا الملف')).toEqual(['compress']);
+    expect(toolsNamed('صغر لي هذي الملفات')).toEqual(['compress']);
+    expect(toolsNamed('ضغط هذا الملف')).toEqual(['compress']);
+    expect(toolsNamed('رقّم هذه الصفحات')).toEqual(['numbers']);
+    expect(toolsNamed('دور هذه الصفحة')).toEqual(['rotate']);
+    expect(run([tool('اضغط هذا الملف', 'compress'), part('قل لي ما هي عاصمة اليابان', 'answer')], 'اضغط هذا الملف وبعدين قل لي ما هي عاصمة اليابان', 1)).toEqual([
+      'tool:compress اضغط هذا الملف',
+      'answer قل لي ما هي عاصمة اليابان',
+    ]);
+    // A click is still a click: no file is named, or it is clicked "on".
+    expect(toolsNamed('اضغط هذا الزر')).toEqual([]);
+    expect(toolsNamed('اضغط على هذا الملف')).toEqual([]);
+    expect(toolsNamed('اضغط هذا')).toEqual([]);
+    expect(toolsNamed('صغر هذا الخط')).toEqual([]);
+  });
+});

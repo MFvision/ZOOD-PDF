@@ -13,7 +13,7 @@ import './quick.css';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { getSharedCoreClient } from '../core/client';
-import { isQuickWindow, quickClose, quickJob, quickNote, quickOpenInEditor, quickSettled } from '../core/host-tauri';
+import { isQuickWindow, quickClose, quickJob, quickNote, quickOpenInEditor, quickOutcome, quickSettled } from '../core/host-tauri';
 import type { QuickJob } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
@@ -110,6 +110,10 @@ function QuickWindow() {
   const [outputs, setOutputs] = useState<Map<number, string>>(new Map());
   const [retry, setRetry] = useState<number[]>([]);
   const stopper = useRef<AbortController | null>(null);
+  /** Every file this window's runs have made, for whoever started it (`quickOutcome`). */
+  const madeAll = useRef<string[]>([]);
+  /** How each file ended, across a run and its tries again. */
+  const endedAll = useRef<Map<number, FileState>>(new Map());
   const client = useMemo(() => getSharedCoreClient(), []);
 
 
@@ -153,7 +157,11 @@ function QuickWindow() {
       keys.forEach((key) => next.set(key, { state: 'waiting' }));
       return next;
     });
-    if (!only) setOutputs(new Map());
+    if (!only) {
+      setOutputs(new Map());
+      madeAll.current = [];
+      endedAll.current = new Map();
+    }
     const controller = new AbortController();
     stopper.current = controller;
     const finals = new Map<number, FileState>();
@@ -170,9 +178,13 @@ function QuickWindow() {
         signal: controller.signal,
         onState: (index, state) => {
           finals.set(keys[index]!, state);
+          endedAll.current.set(keys[index]!, state);
           setState(keys[index]!, state);
         },
-        onOutput: (index, path) => setOutput(keys[index]!, path),
+        onOutput: (index, path) => {
+          setOutput(keys[index]!, path);
+          if (!madeAll.current.includes(path)) madeAll.current.push(path);
+        },
       });
     } finally {
       stopper.current = null;
@@ -184,6 +196,11 @@ function QuickWindow() {
     const ended = [...finals.values()];
     const failed = ended.filter((state) => state.state === 'failed').length;
     void quickNote(`${picked.id}: ${ended.filter((state) => state.state === 'done').length} done, ${failed} failed`).catch(() => undefined);
+    // Ask ZOOD, when it started this tool, is told what was made — once nothing waits for a password any more.
+    if (locked.length === 0) {
+      const failedAll = [...endedAll.current.values()].filter((state) => state.state === 'failed').length;
+      void quickOutcome(madeAll.current, failedAll).catch(() => undefined);
+    }
     // All done: the window goes by itself once the tick has shown. A failure keeps it, marked.
     if (locked.length === 0 && ended.length > 0 && ended.every((state) => state.state === 'done')) {
       window.setTimeout(() => void quickClose(), AUTO_CLOSE_MS);

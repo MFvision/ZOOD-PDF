@@ -8,34 +8,118 @@ html.ask-bubble-page body {
   user-select: none;
 }
 
+/*
+ * Drawn in the look chosen in Settings (styles/looks.css, the premium
+ * themes, a chosen accent), on its light side or its dark one: the look's
+ * own surfaces under the mark, its accent for the rim and the light, and the
+ * mark itself in the accent. ZOOD's own look keeps the mark's own bronze.
+ *
+ * First the look's colours as they are, which every engine the app runs on
+ * can draw; then, where colours can be mixed, the finer ones.
+ */
 .ask-bubble {
+  --bubble-rim: var(--separator);
+
+  /* While it listens: a ring of light, and more of it further out. */
+  --bubble-ring: var(--accent);
+  --bubble-halo: var(--accent);
+  --bubble-shade: rgb(0 0 0 / 26%);
+
+  /* The mark's metal, from the accent. */
+  --zood-mark-hi: var(--accent);
+  --zood-mark-mid: var(--accent);
+  --zood-mark-lo: var(--accent);
+
   position: fixed;
   inset: 6px;
   display: grid;
   place-items: center;
-  border: 1px solid rgb(201 162 124 / 55%);
+  border: 1px solid var(--bubble-rim);
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fffaf3, #f3e6d4 70%);
-  box-shadow: 0 6px 18px rgb(40 28 16 / 28%);
+  background: radial-gradient(circle at 35% 30%, var(--content-background), var(--window-background) 72%);
+  box-shadow: 0 6px 18px var(--bubble-shade);
   cursor: pointer;
   padding: 0;
   transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .ask-bubble {
+    --bubble-shade: rgb(0 0 0 / 42%);
+
+    background: var(--window-background);
+  }
+}
+
+:root[data-theme='dark'] .ask-bubble {
+  --bubble-shade: rgb(0 0 0 / 42%);
+
+  background: var(--window-background);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .ask-bubble {
+    --bubble-rim: color-mix(in srgb, var(--accent) 55%, transparent);
+    --bubble-ring: color-mix(in srgb, color-mix(in srgb, var(--accent) 72%, #fff) 62%, transparent);
+    --bubble-halo: color-mix(in srgb, var(--accent) 55%, transparent);
+
+    /* Deepened on a light bubble, lifted on a dark one, so the mark shows on both. */
+    --zood-mark-mid: color-mix(in srgb, var(--accent) 80%, #000);
+    --zood-mark-lo: color-mix(in srgb, var(--accent) 62%, #000);
+  }
+
+  /* On a dark side the look's page colour is the deeper one: the light falls from the window's. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) .ask-bubble {
+      --zood-mark-hi: color-mix(in srgb, var(--accent) 60%, #fff);
+      --zood-mark-mid: color-mix(in srgb, var(--accent) 82%, #fff);
+      --zood-mark-lo: var(--accent);
+
+      background: radial-gradient(
+        circle at 35% 30%,
+        color-mix(in srgb, var(--window-background) 86%, #fff),
+        var(--window-background) 72%
+      );
+    }
+  }
+
+  :root[data-theme='dark'] .ask-bubble {
+    --zood-mark-hi: color-mix(in srgb, var(--accent) 60%, #fff);
+    --zood-mark-mid: color-mix(in srgb, var(--accent) 82%, #fff);
+    --zood-mark-lo: var(--accent);
+
+    background: radial-gradient(
+      circle at 35% 30%,
+      color-mix(in srgb, var(--window-background) 86%, #fff),
+      var(--window-background) 72%
+    );
+  }
+}
+
+/* ZOOD's own look, with its own accent: the mark's bronze, and the brand's gold and terracotta light. */
+html[data-look='zood']:not([data-accent]) .ask-bubble {
+  --bubble-rim: rgb(201 162 124 / 55%);
+  --bubble-ring: rgb(232 184 120 / 60%);
+  --bubble-halo: rgb(217 130 92 / 55%);
+  --zood-mark-hi: initial;
+  --zood-mark-mid: initial;
+  --zood-mark-lo: initial;
+}
+
 .ask-bubble:hover {
   transform: scale(1.06);
-  box-shadow: 0 8px 22px rgb(40 28 16 / 34%);
+  box-shadow: 0 8px 22px var(--bubble-shade);
 }
 
 .ask-bubble:focus-visible {
-  outline: 2px solid #d9825c;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .ask-bubble.is-listening {
   box-shadow:
-    0 0 0 3px rgb(232 184 120 / 60%),
-    0 0 18px 6px rgb(217 130 92 / 55%);
+    0 0 0 3px var(--bubble-ring),
+    0 0 18px 6px var(--bubble-halo);
   animation: ask-bubble-breathe 1.4s ease-in-out infinite;
 }
 
@@ -43,22 +127,15 @@ html.ask-bubble-page body {
 .ask-bubble.is-taking {
   transform: scale(1.12);
   box-shadow:
-    0 0 0 3px rgb(232 184 120 / 75%),
-    0 0 22px 8px rgb(174 139 102 / 55%);
+    0 0 0 3px var(--bubble-ring),
+    0 0 22px 8px var(--bubble-halo);
 }
 
 @keyframes ask-bubble-breathe {
   50% {
     box-shadow:
-      0 0 0 5px rgb(232 184 120 / 40%),
-      0 0 26px 10px rgb(217 130 92 / 40%);
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .ask-bubble {
-    background: radial-gradient(circle at 35% 30%, #3a2c20, #1f1812 75%);
-    border-color: rgb(201 162 124 / 45%);
+      0 0 0 5px color-mix(in srgb, var(--bubble-ring) 66%, transparent),
+      0 0 26px 10px color-mix(in srgb, var(--bubble-halo) 72%, transparent);
   }
 }
 

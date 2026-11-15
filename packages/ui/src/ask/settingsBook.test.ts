@@ -45,6 +45,18 @@ describe('the settings book', () => {
     expect(ask('وين صوت القراءة')).toEqual(['voice', null]);
   });
 
+  it('opens the request history by its own names, and leaves History and privacy its page', () => {
+    expect(ask('show my requests history')).toEqual(['askHistory', null]);
+    expect(ask('open the ask zood history')).toEqual(['askHistory', null]);
+    expect(ask('where is the request history')).toEqual(['askHistory', null]);
+    expect(ask('وين سجل طلباتي')).toEqual(['askHistory', null]);
+    expect(ask('افتح سجل الطلبات')).toEqual(['askHistory', null]);
+    // Only in the desktop app, where Ask ZOOD is.
+    expect(ask('show my requests history', false)).toBeNull();
+    expect(ask('open the history settings')).toBeNull();
+    expect(settingsPageAsked('open the history settings')).toBe('history');
+  });
+
   it('leaves what is not a setting alone', () => {
     expect(ask('convert this to Excel')).toBeNull();
     expect(ask('compress the file')).toBeNull();
@@ -57,6 +69,16 @@ describe('the settings book', () => {
     expect(ask('show the recent files')).toBeNull();
     expect(ask('remove the background')).toBeNull();
     expect(ask('ارسم دائرة')).toBeNull();
+  });
+
+  it('leaves saved details that are to be typed where the cursor is to the model', () => {
+    // The island's scripted run opened Settings at My details for this, instead of typing them.
+    expect(settingAsked('put my ID and phone in here')).toBeNull();
+    expect(settingAsked('type my address into this form')).toBeNull();
+    expect(settingAsked('حط هويتي هنا')).toBeNull();
+    expect(settingAsked('open my details')?.entry.id).toBe('wallet');
+    expect(settingAsked('my details')?.entry.id).toBe('wallet');
+    expect(settingAsked('وين بياناتي')?.entry.id).toBe('wallet');
   });
 
   it('keeps the desktop settings to the desktop', () => {

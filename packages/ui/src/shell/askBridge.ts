@@ -78,44 +78,74 @@ export function buttonOf(id: string, label: string): HTMLElement | null {
 }
 
 let spot: HTMLDivElement | null = null;
+/** The frame in which a lit element is next looked for. */
+let following = 0;
 
 /**
  * Where a light goes: in an open dialog, which sits above the page (the
  * top layer), or on the page; and how far the dialog moves what is fixed in
- * it, when it makes its own frame (a transform, a filter).
+ * it, when it makes its own frame (a transform, a filter): by where it is,
+ * less how far its own content is scrolled.
  */
-function layerOf(element: HTMLElement): { host: HTMLElement; dx: number; dy: number } {
+function layerOf(element: HTMLElement): { host: HTMLElement; shift: () => { dx: number; dy: number } } {
   const dialog = element.closest<HTMLElement>('dialog[open]');
-  if (!dialog) return { host: document.body, dx: 0, dy: 0 };
+  if (!dialog) return { host: document.body, shift: () => ({ dx: 0, dy: 0 }) };
   const style = getComputedStyle(dialog);
   const framed = style.transform !== 'none' || style.filter !== 'none' || (style.backdropFilter ?? 'none') !== 'none';
-  const box = dialog.getBoundingClientRect();
-  return { host: dialog, dx: framed ? box.left : 0, dy: framed ? box.top : 0 };
+  return {
+    host: dialog,
+    shift: () => {
+      if (!framed) return { dx: 0, dy: 0 };
+      const box = dialog.getBoundingClientRect();
+      return { dx: box.left - dialog.scrollLeft, dy: box.top - dialog.scrollTop };
+    },
+  };
 }
 
-/** Lights `element` with `words` beside it. */
+/**
+ * Lights `element` with `words` beside it. The light stays on its element
+ * while it is lit: a page still settling under it (a scroll, a part above
+ * it that arrives a moment later) left the ring where the element had been.
+ */
 function light(element: HTMLElement, words: string): void {
   unlight();
-  const box = element.getBoundingClientRect();
-  const { host, dx, dy } = layerOf(element);
+  const { host, shift } = layerOf(element);
   const ring = document.createElement('div');
   ring.className = 'ask-spot';
-  ring.style.left = `${box.left - 6 - dx}px`;
-  ring.style.top = `${box.top - 6 - dy}px`;
-  ring.style.width = `${box.width + 12}px`;
-  ring.style.height = `${box.height + 12}px`;
-  if (words) {
-    const label = document.createElement('span');
+  const label = words ? document.createElement('span') : null;
+  if (label) {
     label.className = 'ask-spot-label';
     label.textContent = words;
-    if (box.top > innerHeight - 80) label.dataset.above = 'true';
     ring.append(label);
   }
+  let placed = '';
+  const place = () => {
+    const box = element.getBoundingClientRect();
+    const { dx, dy } = shift();
+    const at = `${box.left - 6 - dx},${box.top - 6 - dy},${box.width + 12},${box.height + 12}`;
+    if (at === placed) return;
+    placed = at;
+    ring.style.left = `${box.left - 6 - dx}px`;
+    ring.style.top = `${box.top - 6 - dy}px`;
+    ring.style.width = `${box.width + 12}px`;
+    ring.style.height = `${box.height + 12}px`;
+    if (!label) return;
+    if (box.top > innerHeight - 80) label.dataset.above = 'true';
+    else delete label.dataset.above;
+  };
+  place();
   host.append(ring);
   spot = ring;
+  const follow = () => {
+    if (spot !== ring) return;
+    place();
+    following = requestAnimationFrame(follow);
+  };
+  following = requestAnimationFrame(follow);
 }
 
 function unlight(): void {
+  cancelAnimationFrame(following);
   spot?.remove();
   spot = null;
 }
@@ -125,10 +155,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(r
 /** A setting's row in the open Settings window, by its label (or its group, by the group's title). */
 export function settingRow(label: string): HTMLElement | null {
   const name = label.trim();
-  const titled = Array.from(document.querySelectorAll<HTMLElement>('.prefs-row-label, .prefs-group-title')).find(
+  const titled = Array.from(document.querySelectorAll<HTMLElement>('.prefs-row-label, .prefs-group-title, .prefs-subhead')).find(
     (element) => element.textContent?.trim() === name,
   );
   if (!titled) return null;
+  // A part of a page under its own heading (Ask ZOOD's History): the heading with what it says.
+  if (titled.classList.contains('prefs-subhead')) return titled.closest<HTMLElement>('.prefs-part') ?? titled;
   return titled.closest<HTMLElement>('.prefs-row') ?? titled.closest<HTMLElement>('.prefs-group') ?? titled;
 }
 

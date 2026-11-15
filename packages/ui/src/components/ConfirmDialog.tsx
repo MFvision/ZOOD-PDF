@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Trash2, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useT } from '../i18n/useT';
@@ -24,10 +25,14 @@ interface ConfirmDialogProps {
  * The app's own question before something that cannot be taken back: in the
  * interface's language and direction, unlike the browser's confirm() box.
  * Escape, the close box or Cancel all leave things as they are.
+ *
+ * It is drawn beside the window's other dialogs, never inside the one that
+ * asked: a question from a Settings page was laid out as a part of Settings
+ * (squeezed into its top, its last line cut off).
  */
 export function ConfirmDialog({ open, title, body, action, icon = Trash2, onConfirm, onCancel }: ConfirmDialogProps) {
   const t = useT();
-  return (
+  const dialog = (
     <Dialog open={open} title={title} onClose={onCancel}>
       <p>{body}</p>
       <p className="tool-panel-note">{t('confirm.cannotUndo')}</p>
@@ -43,6 +48,8 @@ export function ConfirmDialog({ open, title, body, action, icon = Trash2, onConf
       </div>
     </Dialog>
   );
+  if (typeof document === 'undefined') return dialog;
+  return createPortal(dialog, document.querySelector('.shell') ?? document.body);
 }
 
 interface ConfirmRequest {
