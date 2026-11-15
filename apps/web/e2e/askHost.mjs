@@ -38,7 +38,8 @@ export async function serveDist() {
  * window the person was in (its app, its title and the lines its picture shows), `scenario.files`
  * the files selected, `scenario.words` what the ear hears, `scenario.storage` what Settings keeps,
  * `scenario.label` the window this page is (the island unless said), `scenario.notch` the screen's
- * notch, as on a MacBook that has one.
+ * notch, as on a MacBook that has one, `scenario.struck` the models this computer could not carry
+ * (the list of one host for every window of the script, where `oneHost` made it so).
  */
 export function host(scenario) {
   const callbacks = new Map();
@@ -112,6 +113,7 @@ export function host(scenario) {
   // The models downloaded here: the two that plan and answer, and the ear. Not the small decider, so
   // every request is read by the planner the test answers for.
   const ready = scenario.ready ?? ['qwen3.5-4b', 'qwen3.5-2b', 'qwen3-asr-1.7b'];
+  const struck = [...(scenario.struck ?? [])];
   globalThis.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: scenario.label ?? 'ask' } },
     transformCallback(callback) {
@@ -136,7 +138,11 @@ export function host(scenario) {
         case 'ai_model_status':
           return { state: ready.includes(args.id) ? 'ready' : 'missing' };
         case 'ai_struck':
-          return scenario.struck ?? [];
+          return globalThis.__hostStruck ? await globalThis.__hostStruck() : [...struck];
+        case 'ai_forgive':
+          if (globalThis.__hostForgive) await globalThis.__hostForgive(args.model);
+          else struck.splice(0, struck.length, ...struck.filter((id) => id !== args.model));
+          return null;
         case 'ask_notch':
           return scenario.notch ?? null;
         case 'ask_moment':
@@ -200,11 +206,33 @@ export function host(scenario) {
 }
 
 /**
+ * One host for several windows, as the app has: its pages share what Settings keeps (a choice in
+ * one reaches the others as it does in the app) and the host's list of the models this computer
+ * could not carry (`struck`), which `ai_forgive` from any window shortens for all. Pass `context`
+ * to `openEditor` and `openIsland`; `out` is the list as it stands.
+ */
+export async function oneHost(browser, struck, { locale = 'en-US' } = {}) {
+  const context = await browser.newContext({ locale });
+  const out = [...struck];
+  await context.exposeFunction('__hostStruck', () => [...out]);
+  await context.exposeFunction('__hostForgive', (model) => void out.splice(0, out.length, ...out.filter((id) => id !== model)));
+  return { context, out };
+}
+
+/** A window of the script's own, or one more window of a host that several share (`oneHost`). */
+async function newWindow(browser, context, width, height, locale) {
+  if (!context) return browser.newPage({ viewport: { width, height }, locale });
+  const page = await context.newPage();
+  await page.setViewportSize({ width, height });
+  return page;
+}
+
+/**
  * The editor's own window with that host, as on a Mac (Ask ZOOD is in the desktop app on a Mac or
  * Windows only), once it listens for the island.
  */
-export async function openEditor(browser, base, scenario, { locale = 'en-US', width = 1180, height = 860 } = {}) {
-  const page = await browser.newPage({ viewport: { width, height }, locale });
+export async function openEditor(browser, base, scenario, { locale = 'en-US', width = 1180, height = 860, context = null } = {}) {
+  const page = await newWindow(browser, context, width, height, locale);
   page.on('pageerror', (e) => console.error('page error:', e.message));
   await page.addInitScript(() => Object.defineProperty(globalThis.navigator, 'platform', { get: () => 'MacIntel' }));
   await page.addInitScript(host, { ...scenario, label: 'main' });
@@ -214,8 +242,8 @@ export async function openEditor(browser, base, scenario, { locale = 'en-US', wi
 }
 
 /** The island's page with that host, once it listens. `clock`: its time is the test's to move. */
-export async function openIsland(browser, base, scenario, { clock = false, locale = 'en-US', height = 720 } = {}) {
-  const page = await browser.newPage({ viewport: { width: 460, height }, locale });
+export async function openIsland(browser, base, scenario, { clock = false, locale = 'en-US', height = 720, context = null } = {}) {
+  const page = await newWindow(browser, context, 460, height, locale);
   page.on('pageerror', (e) => console.error('page error:', e.message));
   if (clock) await page.clock.install();
   await page.addInitScript(host, scenario);

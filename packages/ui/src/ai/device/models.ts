@@ -93,7 +93,11 @@ export function shortChecksum(sha256: string): string {
   return `${sha256.slice(0, 12)}…${sha256.slice(-8)}`;
 }
 
-/** "Qwen2.5 1.5B": the model's name without its build details, as the chat shows which model is answering. */
+/**
+ * "Qwen2.5 1.5B", "Qwen3.5 4B": the model's name without its build details
+ * ("Instruct", the quantisation in brackets), as the chat shows which model
+ * is answering and Settings names the one Ask ZOOD thinks with.
+ */
 export function shortModelName(name: string): string {
-  return name.replace(/\s+Instruct\b.*$/i, '');
+  return name.replace(/\s+Instruct\b.*$/i, '').replace(/\s*\([^()]*\)\s*$/, '');
 }

@@ -163,12 +163,14 @@ export async function readyEar(memoryGiB: number | null): Promise<DeviceModel | 
   return undefined;
 }
 
-/** The models that can decide, the one that sees first. */
+/**
+ * The models that can be chosen to decide, the ones that see first. The
+ * older brains (`LEGACY_BRAINS`) are not offered: choosing one changes
+ * nothing, since the newer model in its place is the one used.
+ */
 export function brainChoices(): DeviceModel[] {
-  return [
-    ...DEVICE_MODELS.filter((model) => model.sees && !model.hears),
-    ...DEVICE_MODELS.filter((model) => !model.sees && !model.hears && !model.decides),
-  ];
+  const offered = DEVICE_MODELS.filter((model) => !model.hears && !LEGACY_BRAINS[model.id]);
+  return [...offered.filter((model) => model.sees), ...offered.filter((model) => !model.sees && !model.decides)];
 }
 
 /** Ask ZOOD is in this build: the desktop, on Windows or a Mac. Typing and the taps need only the model that decides. */
@@ -227,6 +229,8 @@ export const LEGACY_BRAINS: Readonly<Record<string, string>> = {
  */
 let struck: ReadonlySet<string> = new Set();
 const STRUCK_TOLD = 'warraq.ask.struckTold';
+/** Written once a model was given another chance: the app's other windows then read again which are out (`followStruck`). */
+const STRUCK_CHANGED = 'warraq.ask.struckChanged';
 
 /** Reads which models are out on this computer; call once when a window starts. */
 export async function loadStruck(): Promise<string[]> {
@@ -251,27 +255,71 @@ export function isStruck(id: string): boolean {
   return struck.has(id);
 }
 
+/** The models that think and are out on this computer, the largest first: the one Settings names beside its list. */
+export function struckBrains(): DeviceModel[] {
+  return DEVICE_MODELS.filter((model) => struck.has(model.id) && !model.hears).sort((a, b) => b.bytes - a.bytes);
+}
+
+/** Whether a model that is out keeps `model` from being chosen: it is that model, or one of its kind and no heavier. */
+function keepsOut(out: DeviceModel, model: DeviceModel): boolean {
+  return out.id === model.id || (Boolean(out.hears) === Boolean(model.hears) && out.bytes <= model.bytes);
+}
+
 /**
  * Whether a model is not to be chosen here: it is out itself, or it is as
  * heavy as one of its kind that is (the older 4B brain would freeze the
  * computer the newer 4B froze).
  */
-function tooMuch(model: DeviceModel): boolean {
+export function tooMuch(model: DeviceModel): boolean {
   if (struck.size === 0) return false;
-  if (struck.has(model.id)) return true;
-  return DEVICE_MODELS.some((one) => struck.has(one.id) && Boolean(one.hears) === Boolean(model.hears) && one.bytes <= model.bytes);
+  return DEVICE_MODELS.some((one) => struck.has(one.id) && keepsOut(one, model));
 }
 
-/** The person chose `id` again in Settings: it gets another chance. */
+/** The ids the island has told the person about (`struckToTell`), whatever the storage holds. */
+function toldIds(): string[] {
+  const kept = readJson<unknown>(STRUCK_TOLD, []);
+  return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/**
+ * The person chose `id` by its name in Settings: it gets another chance. So
+ * does every model that keeps it out (`keepsOut`): a lighter one of its
+ * kind that is out holds the heavier ones back too, and choosing one of
+ * those would otherwise change nothing. The island tells the person again
+ * if the same model goes out a second time.
+ */
 export async function forgiveModel(id: string): Promise<void> {
-  if (!struck.has(id)) return;
-  setStruck([...struck].filter((one) => one !== id));
-  writeJson(STRUCK_TOLD, readJson<string[]>(STRUCK_TOLD, []).filter((one) => one !== id));
-  try {
-    await invokeHost('ai_forgive', { model: id });
-  } catch {
-    // An older host: it never struck the model either.
+  const model = DEVICE_MODELS.find((one) => one.id === id);
+  if (!model) return;
+  const again = DEVICE_MODELS.filter((one) => struck.has(one.id) && keepsOut(one, model)).map((one) => one.id);
+  if (again.length === 0) return;
+  // Before anything is awaited: what is drawn next already has the model back.
+  setStruck([...struck].filter((one) => !again.includes(one)));
+  writeJson(STRUCK_TOLD, toldIds().filter((one) => !again.includes(one)));
+  for (const one of again) {
+    try {
+      await invokeHost('ai_forgive', { model: one });
+    } catch {
+      // An older host: it never struck the model either.
+    }
   }
+  // After the host has let go of them: the island's own window reads the list again and gets the new one.
+  writeJson(STRUCK_CHANGED, Date.now());
+}
+
+/**
+ * Keeps this window's list of the models that are out as the host has it:
+ * read now, and again whenever another window gave one another chance
+ * (Settings is in the main window, Ask ZOOD answers in its own). Returns
+ * what stops it.
+ */
+export function followStruck(): () => void {
+  void loadStruck();
+  const again = (event: StorageEvent) => {
+    if (event.key === STRUCK_CHANGED) void loadStruck();
+  };
+  globalThis.addEventListener('storage', again);
+  return () => globalThis.removeEventListener('storage', again);
 }
 
 /**
@@ -279,7 +327,7 @@ export async function forgiveModel(id: string): Promise<void> {
  * marked as told: the island says it once, in plain words.
  */
 export function struckToTell(): string[] {
-  const told = new Set(readJson<string[]>(STRUCK_TOLD, []).filter((id) => typeof id === 'string'));
+  const told = new Set(toldIds());
   const fresh = [...struck].filter((id) => !told.has(id));
   if (fresh.length) writeJson(STRUCK_TOLD, [...told, ...fresh].slice(-32));
   return fresh;

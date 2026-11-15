@@ -171,7 +171,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
-import { chosenBrain, loadStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
+import { chosenBrain, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
 import { isolate } from '../signatures/model';
 import { readStyle } from './style';
 import { shouldTalk, stopSpeaking, talk } from './voice';
@@ -2720,10 +2720,9 @@ function Island() {
   }, []);
 
   // Which models this computer could not carry (`ai_health.rs`): they are not
-  // chosen here any more, and the first request after says so, once.
-  useEffect(() => {
-    if (isTauriHost()) void loadStruck();
-  }, []);
+  // chosen here any more, and the first request after says so, once. Read
+  // again when one is chosen again in Settings, so it answers from then on.
+  useEffect(() => (isTauriHost() ? followStruck() : undefined), []);
 
   // A minute after the app starts, a computer set up with an older brain gets
   // its newer one in the background; the older one answers until it is here.

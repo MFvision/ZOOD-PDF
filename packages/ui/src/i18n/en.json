@@ -3906,5 +3906,6 @@
   "ask.history.clearConfirm": "Clear every request from the history? The files Ask ZOOD made stay where they are, and what you asked it to remember is kept.",
   "ask.history.deleteOne": "Delete this request: {words}",
   "ask.history.showAll": "Show the whole answer",
-  "ask.history.showLess": "Show less"
+  "ask.history.showLess": "Show less",
+  "ask.settings.brainOut": "Twice, the app closed unexpectedly or this computer restarted while {name} was working, so Ask ZOOD uses a lighter model here. To try a larger one again, choose it by name in this list."
 }

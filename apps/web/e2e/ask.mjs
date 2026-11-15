@@ -1,7 +1,8 @@
 // Every scripted check of Ask ZOOD, one after another: the island's list, its ticks and limits, a
-// request spoken, typed and tapped, the request history in Settings, and the look chosen in Settings
-// on the island, the bubble, the pointer and the glow (`ask-*.mjs`, with the desktop host stood in
-// for by `askHost.mjs` and the model's replies scripted).
+// request spoken, typed and tapped, the request history in Settings, the model chosen again after
+// this computer could not carry it, and the look chosen in Settings on the island, the bubble, the
+// pointer and the glow (`ask-*.mjs`, with the desktop host stood in for by `askHost.mjs` and the
+// model's replies scripted).
 //
 // `pnpm --filter @warraq/web e2e:ask` builds the desktop interface into a folder of its own first
 // (so the web build in `dist`, which the click-through suite and the published site use, is left as
@@ -20,7 +21,7 @@ if (!existsSync(join(built, 'index.html'))) {
   process.exit(1);
 }
 
-const scripts = ['ask-list', 'ask-island', 'ask-tap', 'ask-history', 'ask-theme'];
+const scripts = ['ask-list', 'ask-island', 'ask-tap', 'ask-history', 'ask-model', 'ask-theme'];
 const pictures = process.argv[2] ?? null;
 const failed = [];
 for (const script of scripts) {
