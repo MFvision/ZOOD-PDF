@@ -263,6 +263,10 @@ struct DocumentView: View {
                 pageText = await model.text(ofPage: model.currentPage)
             }
             .onChange(of: undoManager, initial: true) { _, manager in
+                // Each step back holds the whole file as it was: a few for a
+                // big scan, twenty for an ordinary document. Without a limit
+                // a long session on a large file ran the phone out of memory.
+                manager?.levelsOfUndo = DocumentModel.undoLevels(forBytes: model.bytes.count)
                 editor?.undoManager = manager
                 pagesModel?.undoManager = manager
                 edit?.undoManager = manager

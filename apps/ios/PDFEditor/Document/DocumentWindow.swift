@@ -35,9 +35,9 @@ final class WindowRecovery: Sendable {
     private let folder: URL
     private let documents: URL
 
-    init(in recoveryFolder: URL = LibraryModel.recoveryFolder,
+    init(in unsavedFolder: URL = LibraryModel.defaultUnsavedFolder,
          documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]) {
-        self.folder = recoveryFolder
+        self.folder = unsavedFolder
             .appending(path: "\(LibraryModel.launchID)-window-\(UUID().uuidString)", directoryHint: .isDirectory)
         self.documents = documents
     }
@@ -45,9 +45,8 @@ final class WindowRecovery: Sendable {
     func keep(_ bytes: Data, name: String) {
         drop()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let clean = LibraryFiles.cleanName(name)
-        let file = folder.appending(path: (clean.isEmpty ? "Document" : clean) + ".pdf")
-        try? bytes.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+        try? bytes.write(to: folder.appending(path: LibraryModel.copyName(0, name)),
+                         options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// The window is on screen again: its changes are in memory.

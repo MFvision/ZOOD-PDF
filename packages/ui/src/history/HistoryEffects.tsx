@@ -32,6 +32,7 @@ export function HistoryEffects() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const stateRef = useRef(state);
   const servicesRef = useRef(services);
+  const keptParked = useRef(new WeakSet<File>());
   useEffect(() => {
     stateRef.current = state;
     servicesRef.current = services;
@@ -51,6 +52,18 @@ export function HistoryEffects() {
     const timer = setInterval(() => {
       const { document } = stateRef.current;
       const { activeTab, canUndo, bytesForSave } = servicesRef.current;
+      // The tabs behind the one on screen, too: work done in a tab and left
+      // within the minute had no copy at all (launch review, 2026-11-15).
+      // Each tab's parked document is kept once, not every minute.
+      for (const tab of servicesRef.current.tabs) {
+        const parked = tab.parked;
+        if (tab.key === activeTab || !tab.edited || !parked || keptParked.current.has(parked)) continue;
+        keptParked.current.add(parked);
+        void parked
+          .arrayBuffer()
+          .then((bytes) => keepRecovery(recoveryKey(tab.key), { name: tab.name, bytes, path: tab.path }))
+          .catch(() => keptParked.current.delete(parked));
+      }
       if (!document || activeTab === null) return;
       const name = document.name;
       const tab = servicesRef.current.tabs.find((each) => each.key === activeTab);
@@ -86,11 +99,15 @@ export function HistoryEffects() {
     // Unsaved work, brought back: its tab says so and closing it asks first.
     // Opened as if saved, it closed without a word and the work was gone for
     // good, its copy already dropped below (break-zood, files-ui).
-    await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
+    // `recovered`: these bytes are shown even when the file is already open
+    // in a tab (the session brings it back as it is on disk). The copy is
+    // dropped only once it is on screen; a failed open keeps it for the next start.
+    const shown = await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
       recent: false,
       unsaved: true,
+      recovered: true,
     });
-    await dropRecovery(first.tab);
+    if (shown) await dropRecovery(first.tab);
   };
   const discard = async () => {
     setOffers([]);

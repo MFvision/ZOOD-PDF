@@ -335,6 +335,12 @@
   background: color-mix(in srgb, var(--grouped-background) 88%, var(--label));
 }
 
+/* A row that is a switch (Fill form fields) shows when it is on. */
+.tool-actions > .icon-btn:not(.icon-btn-primary)[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--grouped-background) 86%, var(--accent));
+}
+
 /* The ends of each run of rows are rounded; rows inside a run are divided by
    a hairline that starts where the text does. */
 .tool-actions > .icon-btn:not(.icon-btn-primary):first-child,

@@ -172,6 +172,108 @@ pub fn quit_asking<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// The words a window's own close question is asked in. The page sends them
+/// on every system (the menu's words reach the host on macOS only); until it
+/// has, or from an older page, the English ones are said.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CloseWords {
+    title: String,
+    one: String,
+    /// With `{count}`.
+    many: String,
+    /// The button that closes.
+    close: String,
+    cancel: String,
+}
+
+static CLOSE_WORDS: Mutex<Option<CloseWords>> = Mutex::new(None);
+
+/// Windows whose close question is on screen: asked once, not once a click.
+static CLOSE_ASKING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+pub fn close_words(words: CloseWords) {
+    if let Ok(mut said) = CLOSE_WORDS.lock() {
+        *said = Some(words);
+    }
+}
+
+/// The close question for `count` unsaved documents: title, message, the
+/// button that closes, the one that cancels.
+fn close_question(count: u32, said: Option<&CloseWords>) -> (String, String, String, String) {
+    let pick = |text: Option<&String>, english: &str| {
+        text.filter(|text| !text.trim().is_empty())
+            .cloned()
+            .unwrap_or_else(|| english.to_string())
+            .replace("{count}", &count.to_string())
+    };
+    let message = if count == 1 {
+        pick(
+            said.map(|w| &w.one),
+            "One document has unsaved changes. Closing now loses them.",
+        )
+    } else {
+        pick(
+            said.map(|w| &w.many),
+            "{count} documents have unsaved changes. Closing now loses them.",
+        )
+    };
+    (
+        pick(said.map(|w| &w.title), "Close without saving?"),
+        message,
+        pick(said.map(|w| &w.close), "Close Anyway"),
+        pick(said.map(|w| &w.cancel), "Cancel"),
+    )
+}
+
+/// A window about to close — its close button, Alt+F4, the red button — with
+/// unsaved changes in it: held open, and asked about first. It used to close
+/// without a word and the work was gone (launch review, 2026-11-15); only
+/// the menu's Quit asked. The question is the system's own, so it is asked
+/// even while the page is too busy to answer.
+pub fn close_asking<R: Runtime>(window: &tauri::Window<R>, api: &tauri::CloseRequestApi) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    let app = window.app_handle();
+    let label = window.label().to_string();
+    let mut unsaved = 0;
+    if let Some(state) = app.try_state::<UnsavedState>() {
+        if let Ok(counts) = state.0.lock() {
+            unsaved = counts.get(&label).copied().unwrap_or(0);
+        }
+    }
+    if unsaved == 0 {
+        return;
+    }
+    api.prevent_close();
+    {
+        let Ok(mut asking) = CLOSE_ASKING.lock() else {
+            return;
+        };
+        if asking.contains(&label) {
+            return;
+        }
+        asking.push(label.clone());
+    }
+    let said = CLOSE_WORDS.lock().ok().and_then(|words| words.clone());
+    let (title, message, close, cancel) = close_question(unsaved, said.as_ref());
+    let closing = window.clone();
+    app.dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(close, cancel))
+        .show(move |close| {
+            if let Ok(mut asking) = CLOSE_ASKING.lock() {
+                asking.retain(|each| each != &label);
+            }
+            if close {
+                let _ = closing.destroy();
+            }
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +285,26 @@ mod tests {
         assert_eq!(what_to_ask(2, 0, false), Ask::Nothing);
         assert_eq!(what_to_ask(2, 1, false), Ask::Unsaved(1));
         assert_eq!(what_to_ask(0, 1, true), Ask::Unsaved(1));
+    }
+
+    #[test]
+    fn a_closing_window_asks_in_the_page_language_or_in_english() {
+        let (title, message, close, cancel) = close_question(3, None);
+        assert_eq!(title, "Close without saving?");
+        assert!(message.starts_with("3 documents"));
+        assert_eq!(
+            (close.as_str(), cancel.as_str()),
+            ("Close Anyway", "Cancel")
+        );
+        assert!(close_question(1, None).1.starts_with("One document"));
+        let said: CloseWords = serde_json::from_str(
+            r#"{"title":"إغلاق دون حفظ؟","many":"في {count} مستندات تغييرات غير محفوظة","close":" "}"#,
+        )
+        .unwrap();
+        let (title, message, close, _) = close_question(4, Some(&said));
+        assert_eq!(title, "إغلاق دون حفظ؟");
+        assert_eq!(message, "في 4 مستندات تغييرات غير محفوظة");
+        assert_eq!(close, "Close Anyway");
     }
 
     #[test]

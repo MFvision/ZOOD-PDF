@@ -128,7 +128,18 @@ public final class MainActivity extends WebHostActivity {
         // A file:// path must not reach into the app's own data.
         if ("file".equals(scheme)) {
             String path = uri.getPath();
-            if (path == null || path.startsWith(getApplicationInfo().dataDir) || path.contains("/data/data/")) return false;
+            if (path == null) return false;
+            // Checked on the real path: "/sdcard/../data/user/0/sa.zood.pdf/…" read
+            // as outside the app's data before it was resolved.
+            String real;
+            try {
+                real = new File(path).getCanonicalPath();
+            } catch (IOException e) {
+                return false;
+            }
+            String data = getApplicationInfo().dataDir;
+            if (real.startsWith(data) || real.startsWith("/data/data/") || real.startsWith("/data/user/")) return false;
+            uri = Uri.fromFile(new File(real));
         }
         File dir = new File(getCacheDir(), Files.INCOMING);
         if (!dir.isDirectory() && !dir.mkdirs()) return false;

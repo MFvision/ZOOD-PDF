@@ -1,4 +1,6 @@
 import { expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { chooseTool, corpus, documentStatus, openPdf, test } from './helpers';
 
 /**
@@ -56,4 +58,73 @@ test('work restored from autosave stays unsaved until it is saved', async ({
     .first()
     .click();
   await expect(page.getByRole('dialog', { name: 'Save the changes?' })).toBeVisible();
+});
+
+/**
+ * After a crash the session brings the file back as it is on disk, in the tab
+ * on screen; "Restore" then asked for a file that tab already showed, was
+ * answered "already open", and the recovered copy was thrown away unread
+ * (launch review, 2026-11-15). The recovered work now takes that tab.
+ */
+test('restoring over the same file, already on screen, shows the recovered work', async ({
+  page,
+  stayLocal: _,
+}) => {
+  const original = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
+  await page.clock.install();
+  await page.goto('/');
+  await openPdf(page, original);
+  await chooseTool(page, 'Organize');
+  const pane = page.locator('.pane-end');
+  await pane.getByRole('button', { name: 'Select all', exact: true }).click();
+  await pane.getByRole('button', { name: 'Rotate clockwise', exact: true }).click();
+  await pane.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(documentStatus(page)).toContainText('Edited');
+  await page.clock.fastForward(65_000);
+
+  // The size of the copy kept, once it is.
+  const keptSize = () =>
+    page.evaluate(async () =>
+      !(await indexedDB.databases()).some((db) => db.name === 'zood-recovery')
+        ? 0
+        : new Promise<number>((resolve) => {
+            const open = indexedDB.open('zood-recovery');
+            open.onerror = () => resolve(0);
+            open.onsuccess = () => {
+              const db = open.result;
+              if (!db.objectStoreNames.contains('entries')) return resolve(0);
+              const all = db.transaction('entries').objectStore('entries').getAll();
+              all.onsuccess = () =>
+                resolve(
+                  (all.result as { value: { bytes: ArrayBuffer } }[])[0]?.value.bytes.byteLength ??
+                    0,
+                );
+              all.onerror = () => resolve(0);
+            };
+          }),
+    );
+  await expect.poll(keptSize).toBeGreaterThan(0);
+  const size = await keptSize();
+  await page.reload();
+  const banner = page.locator('.banner-recovery');
+  await expect(banner).toBeVisible();
+
+  // The file as it is on disk, on screen first (here the same name and the
+  // same size as the copy, which is how a browser tells two files are one;
+  // on the desktop it is the same path).
+  const disk = readFileSync(original);
+  expect(size).toBeGreaterThanOrEqual(disk.length);
+  const padded = Buffer.concat([disk, Buffer.alloc(size - disk.length, 0x0a)]);
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: basename(original), mimeType: 'application/pdf', buffer: padded });
+  const tabs = page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).not.toContainText('•');
+
+  await banner.getByRole('button', { name: 'Restore' }).click();
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toContainText('•');
+  // And the copy is gone only now that its work is on screen.
+  await expect.poll(keptSize).toBe(0);
 });
