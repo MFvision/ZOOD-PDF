@@ -73,8 +73,8 @@ export const CHAPTERS = [
     devices: [],
     eyebrow: { ar: 'زود PDF', en: 'ZOOD PDF' },
     title: {
-      ar: 'حرّر ملفات PDF بالعربية [[دون أن تنقلب كلماتها]].',
-      en: 'Edit Arabic PDFs [[without the words falling apart]].',
+      ar: 'محرّر PDF [[يتقن العربية]].',
+      en: 'A PDF editor [[that gets Arabic right]].',
     },
     lead: {
       ar: 'انسخ وابحث وعدّل والعربية في مكانها، ومعك مساعد ذكي يعمل على حاسوبك.',
