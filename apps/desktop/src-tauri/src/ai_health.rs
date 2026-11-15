@@ -256,7 +256,10 @@ mod tests {
         begin(&dir, "qwen3.5-4b", 1_000);
         // The computer was restarted: the next start finds the mark.
         assert_eq!(settle(&dir, 1_500).as_deref(), Some("qwen3.5-4b"));
-        assert!(!dir.join(WORKING).exists(), "the mark is of the last run only");
+        assert!(
+            !dir.join(WORKING).exists(),
+            "the mark is of the last run only"
+        );
         assert!(struck(&dir, 1_500).is_empty(), "once may be chance");
         // A clean start in between changes nothing.
         assert_eq!(settle(&dir, 1_600), None);
@@ -300,11 +303,7 @@ mod tests {
         std::fs::write(dir.join(WORKING), b"{not json").unwrap();
         assert_eq!(settle(&dir, 1_000), None);
         assert!(!dir.join(WORKING).exists());
-        std::fs::write(
-            dir.join(WORKING),
-            br#"{"model":"../../etc/passwd","at":5}"#,
-        )
-        .unwrap();
+        std::fs::write(dir.join(WORKING), br#"{"model":"../../etc/passwd","at":5}"#).unwrap();
         assert_eq!(settle(&dir, 1_000), None);
         std::fs::write(dir.join(STRIKES), vec![b'x'; 100_000]).unwrap();
         assert!(struck(&dir, 1_000).is_empty());

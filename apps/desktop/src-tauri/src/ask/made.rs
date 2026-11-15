@@ -80,9 +80,7 @@ pub fn record_in(list: &Path, file: &Path) {
 /// Whether `file` is one Ask ZOOD made.
 pub fn is_made_in(list: &Path, file: &Path) -> bool {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read_list(list)
-        .iter()
-        .any(|one| same(Path::new(one), file))
+    read_list(list).iter().any(|one| same(Path::new(one), file))
 }
 
 pub fn record<R: Runtime>(app: &AppHandle<R>, file: &Path) {
@@ -346,15 +344,27 @@ mod tests {
         let sheet = dir.join("Laptops.xlsx");
         std::fs::write(
             &sheet,
-            zip_of(&["[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"]),
+            zip_of(&[
+                "[Content_Types].xml",
+                "xl/workbook.xml",
+                "xl/worksheets/sheet1.xml",
+            ]),
         )
         .unwrap();
         assert!(check(&sheet).opens, "{:?}", check(&sheet));
         let deck = dir.join("خطة.pptx");
-        std::fs::write(&deck, zip_of(&["[Content_Types].xml", "ppt/presentation.xml"])).unwrap();
+        std::fs::write(
+            &deck,
+            zip_of(&["[Content_Types].xml", "ppt/presentation.xml"]),
+        )
+        .unwrap();
         assert!(check(&deck).opens);
         let letter = dir.join("Letter.docx");
-        std::fs::write(&letter, zip_of(&["[Content_Types].xml", "word/document.xml"])).unwrap();
+        std::fs::write(
+            &letter,
+            zip_of(&["[Content_Types].xml", "word/document.xml"]),
+        )
+        .unwrap();
         assert!(check(&letter).opens);
     }
 
@@ -447,6 +457,8 @@ mod tests {
         let kept = read_list(&list);
         assert_eq!(kept.len(), KEPT);
         assert!(kept.last().unwrap().ends_with(&format!("{}.pdf", KEPT + 4)));
-        assert!(!kept.iter().any(|one| one.ends_with(&format!("{}0.pdf", std::path::MAIN_SEPARATOR))));
+        assert!(!kept
+            .iter()
+            .any(|one| one.ends_with(&format!("{}0.pdf", std::path::MAIN_SEPARATOR))));
     }
 }

@@ -2061,14 +2061,22 @@ mod tests {
         let id = std::env::var("WARRAQ_MODEL_ID").unwrap_or_else(|_| "t".into());
         let path = PathBuf::from(model);
         let system: String = (1..=60)
-            .map(|n| format!("Rule {n}: answer briefly, plainly and truthfully, in one short line. "))
+            .map(|n| {
+                format!("Rule {n}: answer briefly, plainly and truthfully, in one short line. ")
+            })
             .collect();
         let ask = |words: &str, keep: bool| GenerateRequest {
             id: "t".into(),
             model: id.clone(),
             messages: vec![
-                Message { role: "system".into(), content: system.clone() },
-                Message { role: "user".into(), content: words.into() },
+                Message {
+                    role: "system".into(),
+                    content: system.clone(),
+                },
+                Message {
+                    role: "user".into(),
+                    content: words.into(),
+                },
             ],
             grammar: None,
             max_tokens: 24,
@@ -2078,7 +2086,9 @@ mod tests {
             media: Vec::new(),
         };
         let run = |engine: &Engine, words: &str, keep: bool| {
-            engine.generate(&ask(words, keep), &AtomicBool::new(false), |_| {}).unwrap()
+            engine
+                .generate(&ask(words, keep), &AtomicBool::new(false), |_| {})
+                .unwrap()
         };
         let four = "What is 2 + 2? Answer with the number.";
         let paris = "What is the capital of France? One word.";
@@ -2088,7 +2098,10 @@ mod tests {
         let first = run(&hinted, four, true);
         let again = run(&hinted, four, true);
         let other = run(&hinted, paris, true);
-        println!("hinted: first {} ms, again {} ms, other {} ms: {:?} {:?} {:?}", first.ms, again.ms, other.ms, first.text, again.text, other.text);
+        println!(
+            "hinted: first {} ms, again {} ms, other {} ms: {:?} {:?} {:?}",
+            first.ms, again.ms, other.ms, first.text, again.text, other.text
+        );
         assert!(again.ms < first.ms && other.ms < first.ms);
         assert_eq!(first.text, again.text);
         assert!(first.text.contains('4'));
@@ -2100,7 +2113,10 @@ mod tests {
         let one = run(&learner, four, false);
         let two = run(&learner, paris, false);
         let three = run(&learner, four, false);
-        println!("learnt: one {} ms, two {} ms, three {} ms: {:?} {:?} {:?}", one.ms, two.ms, three.ms, one.text, two.text, three.text);
+        println!(
+            "learnt: one {} ms, two {} ms, three {} ms: {:?} {:?} {:?}",
+            one.ms, two.ms, three.ms, one.text, two.text, three.text
+        );
         assert!(three.ms < one.ms);
         assert_eq!(one.text, three.text);
         assert_eq!(first.text, one.text);
