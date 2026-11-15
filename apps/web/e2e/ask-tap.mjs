@@ -2,16 +2,17 @@
 // a double tap in an email window (its picture read by the app's own Tesseract, the reply drafted
 // and pasted), a double tap away from a conversation (ideas, one of them asked), and one tap to
 // type a request.
-// Run after `vite build --mode tauri`:  CHROMIUM=… node e2e/ask-tap.mjs [out-dir]
+// Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
+// `vite build --mode tauri`:  node e2e/ask-tap.mjs [out-dir]  (CHROMIUM=… names another browser).
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, expect } from '@playwright/test';
-import { asked, called, calls, check, openIsland, plan, reply, serveDist, thinks } from './askHost.mjs';
+import { expect } from '@playwright/test';
+import { asked, called, calls, check, launch, openIsland, plan, reply, serveDist, thinks } from './askHost.mjs';
 
 const out = process.argv[2] ?? null;
 if (out) await mkdir(out, { recursive: true });
 const { base, close } = await serveDist();
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const browser = await launch();
 const shoot = async (page, name) => {
   if (!out) return;
   await page.waitForTimeout(500);

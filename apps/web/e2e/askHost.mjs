@@ -3,9 +3,15 @@
 // so each case is the same every run.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, resolve } from 'node:path';
+import { chromium } from '@playwright/test';
 
-const dist = new URL('../dist/', import.meta.url).pathname;
+// The built desktop interface: `dist` after `vite build --mode tauri`, or the folder `ASK_DIST`
+// names (`e2e/ask.mjs` builds into one of its own, so the web build in `dist` is left as it is).
+const dist = process.env.ASK_DIST ? `${resolve(process.env.ASK_DIST)}/` : new URL('../dist/', import.meta.url).pathname;
+
+/** The browser the scripts drive: the one `CHROMIUM` names, or the Google Chrome on the machine, as the click-through suite uses. */
+export const launch = () => chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'chrome' });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 
 /** Serves the built interface (`vite build --mode tauri`); returns its address and what closes it. */

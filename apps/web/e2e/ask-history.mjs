@@ -2,16 +2,17 @@
 // in for (`askHost.mjs`): the island's History button opens it and lights it, every request shows
 // its ticks, its answer and its files, a file opens from here (or is said to be gone), the list is
 // searched, one request is deleted, and all of them cleared after a question.
-// Run after `vite build --mode tauri`:  CHROMIUM=… node e2e/ask-history.mjs [out-dir]
+// Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
+// `vite build --mode tauri`:  node e2e/ask-history.mjs [out-dir]  (CHROMIUM=… names another browser).
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, expect } from '@playwright/test';
-import { called, check, openEditor, serveDist } from './askHost.mjs';
+import { expect } from '@playwright/test';
+import { called, check, launch, openEditor, serveDist } from './askHost.mjs';
 
 const out = process.argv[2] ?? null;
 if (out) await mkdir(out, { recursive: true });
 const { base, close } = await serveDist();
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const browser = await launch();
 const shoot = async (page, name) => {
   if (!out) return;
   await page.waitForTimeout(400);

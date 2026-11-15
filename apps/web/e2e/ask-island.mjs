@@ -1,11 +1,12 @@
 // Ask ZOOD's island and pointer, drawn by the real interface with the desktop host stood in for
 // (`askHost.mjs`): the keys held, the words heard, the model's decision, Do it with its tick, saved
 // details typed, a tap that is not a question, and a point on the screen.
-// Run after `vite build --mode tauri`:  CHROMIUM=… node e2e/ask-island.mjs [out-dir]
+// Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
+// `vite build --mode tauri`:  node e2e/ask-island.mjs [out-dir]  (CHROMIUM=… names another browser).
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, expect } from '@playwright/test';
-import { asked, called, calls, check, host, openIsland, plan, reply, say, serveDist } from './askHost.mjs';
+import { expect } from '@playwright/test';
+import { asked, called, calls, check, host, launch, openIsland, plan, reply, say, serveDist } from './askHost.mjs';
 
 // Ask ZOOD shows only once the catalogue names a model that hears (its checksums pinned).
 const catalogue = JSON.parse(await readFile(new URL('../../../packages/ui/src/ai/device/models.json', import.meta.url), 'utf8'));
@@ -17,7 +18,7 @@ if (!catalogue.models.some((model) => model.hears)) {
 const out = process.argv[2] ?? null;
 if (out) await mkdir(out, { recursive: true });
 const { base, close } = await serveDist();
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const browser = await launch();
 const shoot = async (page, name) => {
   if (!out) return;
   await page.waitForTimeout(500);

@@ -96,6 +96,14 @@ jobs:
         run: pnpm --filter @warraq/web e2e
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # Ask ZOOD's island, bubble, pointer and glow, and its request history:
+      # the desktop interface with the host stood in for and the model's
+      # replies scripted (apps/web/e2e/ask-*.mjs), in the same Chrome. Built
+      # into a folder of its own, so the web build above is uploaded as it is.
+      - name: Ask ZOOD, scripted
+        run: pnpm --filter @warraq/web e2e:ask
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - name: Validate the extension (manifest keys + Chrome --pack-extension)
         run: pnpm --filter @warraq/extension check
       - uses: actions/upload-artifact@v4

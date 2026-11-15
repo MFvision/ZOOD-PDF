@@ -2,16 +2,17 @@
 // every request as a list with a tick or a cross and the reason, the clock and the limit on each
 // step, Skip and Stop, the files made with Open, a search tied to the pages it found, and a step
 // that will not stop.
-// Run after `vite build --mode tauri`:  CHROMIUM=… node e2e/ask-list.mjs [out-dir]
+// Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
+// `vite build --mode tauri`:  node e2e/ask-list.mjs [out-dir]  (CHROMIUM=… names another browser).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, expect } from '@playwright/test';
-import { asked, called, calls, check, openIsland, plan, reply, serveDist, thinks, type } from './askHost.mjs';
+import { expect } from '@playwright/test';
+import { asked, called, calls, check, launch, openIsland, plan, reply, serveDist, thinks, type } from './askHost.mjs';
 
 const out = process.argv[2] ?? null;
 if (out) await mkdir(out, { recursive: true });
 const { base, close } = await serveDist();
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const browser = await launch();
 let shots = 0;
 const shoot = async (page, name) => {
   if (!out) return;

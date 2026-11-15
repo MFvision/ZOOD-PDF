@@ -2,11 +2,12 @@
 // for (`askHost.mjs`): the island, the bubble, the pointer and the glow take the look's colours and
 // its light or dark side, follow a choice made in another window at once, and every pair of words
 // and surface on the island reads in every look, on both sides, with every accent.
-// Run after `vite build --mode tauri`:  CHROMIUM=… node e2e/ask-theme.mjs [out-dir]
+// Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
+// `vite build --mode tauri`:  node e2e/ask-theme.mjs [out-dir]  (CHROMIUM=… names another browser).
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, expect } from '@playwright/test';
-import { calls, check, host, plan, reply, serveDist, thinks } from './askHost.mjs';
+import { expect } from '@playwright/test';
+import { calls, check, host, launch, plan, reply, serveDist, thinks } from './askHost.mjs';
 
 // Ask ZOOD shows only once the catalogue names a model that hears (its checksums pinned).
 const catalogue = JSON.parse(await readFile(new URL('../../../packages/ui/src/ai/device/models.json', import.meta.url), 'utf8'));
@@ -18,7 +19,7 @@ if (!catalogue.models.some((model) => model.hears)) {
 const out = process.argv[2] ?? null;
 if (out) await mkdir(out, { recursive: true });
 const { base, close } = await serveDist();
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const browser = await launch();
 
 const LOOKS = ['zood', 'glass', 'concept', 'workbench', 'mono', 'lantern', 'garden', 'silver', 'amethyst', 'walnut', 'latte', 'terra', 'atlas'];
 const SIDES = ['light', 'dark'];
