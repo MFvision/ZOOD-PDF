@@ -24,12 +24,27 @@ import { normalize } from '../ai/chat/commands';
  */
 
 const KEY = 'warraq.ask.journal.v1';
+/** The key it is stored under: a window that shows it reads it again when another window changes it. */
+export const JOURNAL_KEY = KEY;
 /** Turns kept: the oldest go first. */
 export const TURNS_KEPT = 300;
 /** Facts kept. */
 export const FACTS_KEPT = 60;
-/** How much of an answer is kept: enough to link back to it. */
-const ANSWER_KEPT = 1500;
+/** How much of an answer is kept: enough to read it again in History (a table of a few rows with its pages). */
+const ANSWER_KEPT = 4000;
+
+/**
+ * An answer as it is kept: whole when it fits, otherwise its whole lines up
+ * to the limit and a line that says there was more, so a table is never
+ * left with half a row.
+ */
+export function keptAnswer(text: string): string {
+  if (text.length <= ANSWER_KEPT) return text;
+  const most = ANSWER_KEPT - 2;
+  const cut = text.slice(0, most);
+  const line = cut.lastIndexOf('\n');
+  return `${line > most / 2 ? cut.slice(0, line) : cut}\n…`;
+}
 
 /** A step of a request as History shows it: what it was, how it ended, and the proof or the reason. */
 export interface TurnStep {
@@ -166,7 +181,7 @@ export function keepTurn(turn: Turn, to: Store | null = store()): void {
     at: turn.at,
     words,
     say: turn.say.slice(0, 1000),
-    text: turn.text.slice(0, ANSWER_KEPT),
+    text: keptAnswer(turn.text),
     ...(steps.length ? { steps } : {}),
     ...(files.length ? { files } : {}),
   });

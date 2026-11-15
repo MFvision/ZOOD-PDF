@@ -9,6 +9,7 @@ import {
   forgetTurns,
   keepFact,
   keepTurn,
+  keptAnswer,
   memoryNotes,
   readJournal,
   recallTurns,
@@ -165,6 +166,26 @@ describe('what Ask ZOOD remembers', () => {
       JSON.stringify({ turns: [{ at: 1, words: 'w', say: 's', text: '', steps: [{ label: 'x', end: 'exploded', note: '' }, { label: 'y', end: 'done', note: '' }], files: [{ path: 5 }] }], facts: [] }),
     );
     expect(readJournal(store).turns).toEqual([{ at: 1, words: 'w', say: 's', text: '', steps: [{ label: 'y', end: 'done', note: '' }] }]);
+  });
+
+  it('keeps a long answer by its whole lines, and says there was more', () => {
+    expect(keptAnswer('Riyadh.')).toBe('Riyadh.');
+    const row = (n: number) => `| Mouse ${n} | ${n} SAR | https://example.com/mouse-${n} |`;
+    const table = ['| Mouse | Price | Page |', '|---|---|---|', ...Array.from({ length: 120 }, (_, n) => row(n + 1))].join('\n');
+    const kept = keptAnswer(table);
+    expect(kept.length).toBeLessThanOrEqual(4000);
+    const lines = kept.split('\n');
+    expect(lines[lines.length - 1]).toBe('…');
+    // Every line kept is a whole row of the table.
+    expect(lines.slice(2, -1).every((line, n) => line === row(n + 1))).toBe(true);
+    // One long line with nowhere to break is cut where the limit falls.
+    const one = keptAnswer('x'.repeat(9000));
+    expect(one.length).toBeLessThanOrEqual(4000);
+    expect(one.endsWith('\n…')).toBe(true);
+    // And it is what a request keeps.
+    const store = memoryStore();
+    keepTurn({ at: 1, words: 'find mice', say: '', text: table }, store);
+    expect(readJournal(store).turns[0]!.text).toBe(kept);
   });
 
   it('searches History by any of its words, and forgets one request or all of them', () => {

@@ -1159,11 +1159,11 @@ function Island() {
     void invokeHost('ask_made_open', { path: file.path, reveal }).catch(() => setGoneFile(file.path));
   };
 
-  /** History: Settings › AI, where every request is kept with its ticks, its answer and its files. */
+  /** History: Settings › AI at its Request history, where every request is kept with its ticks, its answer and its files. */
   const openHistory = () => {
     void (async () => {
       if (await invokeHost('ask_open_editor').catch(() => false)) await sleep(2500);
-      const step: BookStep = { id: 'setting', setting: 'page:ai', value: null, label: t('ask.plan.history') };
+      const step: BookStep = { id: 'setting', setting: 'askHistory', value: null, label: t('ask.history.title') };
       await invokeHost('ask_command', { step, mode: 'do' }).catch(() => undefined);
     })();
   };

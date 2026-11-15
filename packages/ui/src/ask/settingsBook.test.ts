@@ -45,6 +45,18 @@ describe('the settings book', () => {
     expect(ask('وين صوت القراءة')).toEqual(['voice', null]);
   });
 
+  it('opens the request history by its own names, and leaves History and privacy its page', () => {
+    expect(ask('show my requests history')).toEqual(['askHistory', null]);
+    expect(ask('open the ask zood history')).toEqual(['askHistory', null]);
+    expect(ask('where is the request history')).toEqual(['askHistory', null]);
+    expect(ask('وين سجل طلباتي')).toEqual(['askHistory', null]);
+    expect(ask('افتح سجل الطلبات')).toEqual(['askHistory', null]);
+    // Only in the desktop app, where Ask ZOOD is.
+    expect(ask('show my requests history', false)).toBeNull();
+    expect(ask('open the history settings')).toBeNull();
+    expect(settingsPageAsked('open the history settings')).toBe('history');
+  });
+
   it('leaves what is not a setting alone', () => {
     expect(ask('convert this to Excel')).toBeNull();
     expect(ask('compress the file')).toBeNull();

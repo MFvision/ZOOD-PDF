@@ -645,6 +645,15 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     desktop: true,
   },
   {
+    // Every request with its ticks, its answer and its files (AskHistory.tsx). "History" alone stays the History and privacy page.
+    id: 'askHistory',
+    section: 'ai',
+    label: 'ask.history.title',
+    kind: 'show',
+    names: ['ask zood history', 'ask history', 'history of my requests', 'history of requests', 'requests history', 'my requests', 'my earlier requests', 'my past requests', 'سجل طلباتي', 'سجل اسال زود', 'طلباتي السابقه', 'طلباتي'],
+    desktop: true,
+  },
+  {
     id: 'voice',
     section: 'ai',
     label: 'settings.speech',

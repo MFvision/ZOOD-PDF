@@ -16,7 +16,7 @@ export function AskMemory() {
     <>
       <h4 className="prefs-subhead">{t('ask.memory.title')}</h4>
       <p className="tool-panel-note">{t('ask.memory.lead', { count: journal.turns.length })}</p>
-      {journal.facts.length === 0 && <p className="tool-panel-note">{t('ask.memory.empty')}</p>}
+      {journal.facts.length === 0 && <p className="tool-panel-note ask-memory-note">{t('ask.memory.empty')}</p>}
       {journal.facts.map((fact) => (
         <Row key={fact.at} label={fact.text}>
           <button

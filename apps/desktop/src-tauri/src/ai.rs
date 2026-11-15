@@ -1830,7 +1830,23 @@ mod tests {
                 assert!(part.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
                 assert!(part.bytes > 10_000_000, "{}", part.file);
                 assert!(part.url.starts_with("https://huggingface.co/"));
-                assert!(part.url.ends_with(&part.file));
+                // A file is saved under the name in its address. A projector its
+                // repository calls only by its precision (`mmproj-F16.gguf`) is
+                // saved with its model's name in it, so the projectors of two
+                // models never share a file.
+                let named = part.url.rsplit('/').next().unwrap_or_default();
+                let by_precision = named
+                    .strip_prefix("mmproj-")
+                    .filter(|rest| !rest.contains('-'));
+                assert!(
+                    part.url.ends_with(&part.file)
+                        || by_precision.is_some_and(|rest| {
+                            part.file.starts_with("mmproj-") && part.file.ends_with(rest)
+                        }),
+                    "{} is not the file of {}",
+                    part.file,
+                    part.url
+                );
                 assert!(part.file.ends_with(".gguf"));
             }
             // A model that sees or hears does so through its projector.

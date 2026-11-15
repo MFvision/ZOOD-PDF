@@ -30,7 +30,8 @@ export async function serveDist() {
  * and is ended by `ai_cancel` as the engine ends it, unless the scenario says the model is stuck.
  * `scenario.holds` names commands that wait for the test too (`__release`). `scenario.window` is the
  * window the person was in (its app, its title and the lines its picture shows), `scenario.files`
- * the files selected, `scenario.words` what the ear hears, `scenario.storage` what Settings keeps.
+ * the files selected, `scenario.words` what the ear hears, `scenario.storage` what Settings keeps,
+ * `scenario.label` the window this page is (the island unless said).
  */
 export function host(scenario) {
   const callbacks = new Map();
@@ -105,7 +106,7 @@ export function host(scenario) {
   // every request is read by the planner the test answers for.
   const ready = scenario.ready ?? ['qwen3.5-4b', 'qwen3.5-2b', 'qwen3-asr-1.7b'];
   globalThis.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: 'ask' } },
+    metadata: { currentWindow: { label: scenario.label ?? 'ask' } },
     transformCallback(callback) {
       const id = next++;
       callbacks.set(id, callback);
@@ -187,6 +188,20 @@ export function host(scenario) {
       }
     },
   };
+}
+
+/**
+ * The editor's own window with that host, as on a Mac (Ask ZOOD is in the desktop app on a Mac or
+ * Windows only), once it listens for the island.
+ */
+export async function openEditor(browser, base, scenario, { locale = 'en-US', width = 1180, height = 860 } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, locale });
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  await page.addInitScript(() => Object.defineProperty(globalThis.navigator, 'platform', { get: () => 'MacIntel' }));
+  await page.addInitScript(host, { ...scenario, label: 'main' });
+  await page.goto(`${base}/index.html`);
+  await page.waitForFunction(() => globalThis.__calls.some((c) => c.cmd === 'plugin:event|listen' && c.args.event === 'ask://command'));
+  return page;
 }
 
 /** The island's page with that host, once it listens. `clock`: its time is the test's to move. */
