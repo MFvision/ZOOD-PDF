@@ -73,8 +73,8 @@ export const CHAPTERS = [
     devices: [],
     eyebrow: { ar: 'زود PDF', en: 'ZOOD PDF' },
     title: {
-      ar: 'حرّر ملفات PDF بالعربية [[دون أن تنقلب كلماتها]].',
-      en: 'Edit Arabic PDFs [[without the words falling apart]].',
+      ar: 'محرّر PDF [[يتقن العربية]].',
+      en: 'A PDF editor [[that gets Arabic right]].',
     },
     lead: {
       ar: 'انسخ وابحث وعدّل والعربية في مكانها، ومعك مساعد ذكي يعمل على حاسوبك.',
@@ -370,16 +370,16 @@ export const PLATFORMS = [
     id: 'windows',
     name: { ar: 'ويندوز', en: 'Windows' },
     status: {
-      ar: 'الإصدار 0.4.37، ويحدّث نفسه. غير موقّع بعد، فقد ينبّهك ويندوز قبل تشغيله أول مرة.',
-      en: 'Version 0.4.37, and it updates itself. Not signed yet, so Windows may warn you the first time it runs.',
+      ar: 'الإصدار 0.4.39، ويحدّث نفسه.',
+      en: 'Version 0.4.39, and it updates itself.',
     },
   },
   {
     id: 'mac',
     name: { ar: 'ماك', en: 'Mac' },
     status: {
-      ar: 'الإصدار 0.4.37، ويحدّث نفسه. إلى أن يُضاف توثيق Apple، اسمح بفتحه مرة من الإعدادات › الخصوصية والأمن.',
-      en: "Version 0.4.37, and it updates itself. Until Apple's notarisation is added, allow it once in System Settings › Privacy & Security.",
+      ar: 'الإصدار 0.4.39، ويحدّث نفسه.',
+      en: 'Version 0.4.39, and it updates itself.',
     },
   },
   {
@@ -411,7 +411,8 @@ export const PLATFORMS = [
 // The download chapter: only versions people can install today (no "Coming soon").
 // The visitor's own system comes first as the big button. `sha256` is the
 // release asset's digest on GitHub; update it with the link on every release.
-// `steps` is the one thing to do the first time, while the app is unsigned.
+// `steps` is the one thing to do the first time. No signing or install
+// warnings here (owner, 2026-11-15).
 // The App Store page of the iPhone and iPad app (also js/phone-app.js).
 export const APP_STORE_URL = 'https://apps.apple.com/app/id6816571917';
 // The Google Play page of the Android app (also js/phone-app.js).
@@ -421,21 +422,21 @@ export const DOWNLOADS = [
   {
     id: 'windows',
     label: { ar: 'ويندوز', en: 'Windows' },
-    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.37/ZOOD-PDF-Setup-0.4.37.exe',
-    sha256: '8399f0f69f4135f947555ff5f243382fc900539e060b6ef19cb8106c67f1cc18',
+    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.39/ZOOD-PDF-Setup-0.4.39.exe',
+    sha256: '1512c996cfed9cf8d404cb856b0286bc0cbcde35b2d7c315c4e55ff843f3b08c',
     steps: {
-      ar: 'إن ظهر تنبيه ويندوز الأزرق، اختر «مزيد من المعلومات» ثم «تشغيل على أي حال». يظهر لأن التطبيق جديد وغير موقّع بعد.',
-      en: 'If the blue Windows box appears, choose More info, then Run anyway. It shows because the app is new and not signed yet.',
+      ar: 'افتح الملف الذي نزّلته واتبع خطوات التثبيت.',
+      en: 'Open the file you downloaded and follow the installer.',
     },
   },
   {
     id: 'mac',
     label: { ar: 'ماك', en: 'Mac' },
-    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.37/ZOOD-PDF-0.4.37-mac.dmg',
-    sha256: 'a4e22612671dfbca4b85f7a6f79b7a5aa007d8bcaf87c0455ec7d301b9cf331b',
+    href: 'https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.39/ZOOD-PDF-0.4.39-mac.dmg',
+    sha256: '4d59e11c519bf490c2b6b4870f1ea52d8bf710a05e3794295b3af4f89149e1ed',
     steps: {
-      ar: 'اسحب زود PDF إلى التطبيقات وافتحه. إن منعه ماك، افتح الإعدادات › الخصوصية والأمن واختر «فتح على أي حال» مرة واحدة.',
-      en: 'Drag ZOOD PDF to Applications and open it. If your Mac stops it, open System Settings › Privacy & Security and choose Open Anyway, once.',
+      ar: 'اسحب زود PDF إلى التطبيقات وافتحه.',
+      en: 'Drag ZOOD PDF to Applications and open it.',
     },
   },
   {
@@ -890,13 +891,6 @@ export const FAQ = {
       a: {
         ar: 'نعم. التحرير والتعرّف على النص يعملان دون اتصال، والمساعد الذكي يعمل على جهازك بعد تحميله مرة واحدة.',
         en: 'Yes. Editing and OCR work offline, and the AI assistant runs on your device once you download it.',
-      },
-    },
-    {
-      q: { ar: 'لماذا ينبّهني ويندوز أو ماك؟', en: 'Why does Windows or Mac warn me?' },
-      a: {
-        ar: 'لأن التطبيق لم يُوقَّع بشهادة بعد. الخطوة المكتوبة تحت زر التحميل تكفي مرة واحدة.',
-        en: 'The app is not signed with a certificate yet. The step under the download button is needed only once.',
       },
     },
     {
