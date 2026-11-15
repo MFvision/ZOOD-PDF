@@ -23,7 +23,13 @@ struct HomeView: View {
                 if returning {
                     greetingLine
                         .padding(.horizontal, Space.x5)
-                    recentsRow
+                    // Files, never an empty row: with nothing opened yet,
+                    // My documents takes the first place.
+                    if library.recents.isEmpty {
+                        documentsRow
+                    } else {
+                        recentsRow
+                    }
                     if !library.starredItems.isEmpty {
                         DocumentRow(library: library, title: "Starred", section: .starred, items: library.starredItems, emptyMessage: nil)
                     }
@@ -36,8 +42,9 @@ struct HomeView: View {
                         .padding(.horizontal, Space.x5)
                     recentsRow
                 }
-                DocumentRow(library: library, title: "My documents", section: .documents, items: library.documents.map(library.item),
-                            emptyMessage: "PDFs saved here from the share sheet, and scans, appear in this row.")
+                if !(returning && library.recents.isEmpty) {
+                    documentsRow
+                }
                 if library.chosenFolder != nil {
                     DocumentRow(library: library, title: LocalizedStringKey(library.chosenFolder?.name ?? ""), section: .folder,
                                 items: library.folderFiles.map(library.item), emptyMessage: "Nothing in this folder is on this device yet.")
@@ -57,6 +64,11 @@ struct HomeView: View {
     /// Someone who has used the app: there is something to go back to.
     private var returning: Bool {
         !library.recents.isEmpty || !library.documents.isEmpty
+    }
+
+    private var documentsRow: some View {
+        DocumentRow(library: library, title: "My documents", section: .documents, items: library.documents.map(library.item),
+                    emptyMessage: "PDFs saved here from the share sheet, and scans, appear in this row.")
     }
 
     private var recentsRow: some View {

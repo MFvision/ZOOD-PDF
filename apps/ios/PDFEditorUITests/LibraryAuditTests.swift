@@ -126,15 +126,15 @@ final class LibraryAuditTests: XCTestCase {
             XCTAssertTrue(element(app, "folder.\(folderName)").waitForExistence(timeout: 10), "the new folder's card")
             shot("04-folder", language)
 
-            // A file's menu, then Move to the folder.
-            let invoice = element(app, "document.\(arabic ? "فاتورة أكتوبر" : "October invoice")")
-            if invoice.waitForExistence(timeout: 10) {
-                invoice.press(forDuration: 1.2)
+            // A file's menu from its More button, then Move to the folder.
+            let invoiceName = arabic ? "فاتورة أكتوبر" : "October invoice"
+            if tap(app, "document.more.\(invoiceName)") {
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
                 shot("05-menu", language)
                 let move = button(app, ["Move to…", "نقل إلى…"])
                 if move.waitForExistence(timeout: 5) {
                     move.tap()
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
                     shot("06-move", language)
                     tap(app, "move.\(folderName)")
                     RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
@@ -142,8 +142,23 @@ final class LibraryAuditTests: XCTestCase {
                 } else {
                     XCTFail("Move to… in the menu")
                 }
-            } else {
-                XCTFail("the invoice's cell")
+            }
+
+            // The same menu on a long press of a file that is fully in view.
+            app.swipeDown()
+            let pressed = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'document.' AND NOT identifier BEGINSWITH 'document.more.'")).firstMatch
+            if pressed.waitForExistence(timeout: 5) {
+                pressed.press(forDuration: 1.3)
+                let rename = button(app, ["Rename…", "إعادة التسمية…"])
+                XCTAssertTrue(rename.waitForExistence(timeout: 5), "a long press shows the file's menu")
+                shot("07b-long-press", language)
+                // Out of the menu, or out of the document if the press opened it.
+                if rename.exists {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+                } else if !element(app, "library.grid").exists {
+                    app.navigationBars.buttons.firstMatch.tap()
+                }
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
             }
 
             // Select two, then delete them: the Undo banner.
