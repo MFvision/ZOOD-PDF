@@ -207,10 +207,21 @@ final class LibraryAuditTests: XCTestCase {
                 let rename = button(app, ["Rename…", "إعادة التسمية…"])
                 XCTAssertTrue(rename.waitForExistence(timeout: 5), "a long press shows the file's menu")
                 shot("07b-long-press", language)
-                // Out of the menu, or out of the document if the press opened it.
                 if rename.exists {
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+                    // Out of the menu by one of its own lines: Rename asks
+                    // for the name, and Cancel leaves the file as it was.
+                    // (A tap beside the menu does not always close it on
+                    // the iPad.)
+                    rename.tap()
+                    let cancel = app.alerts.buttons.matching(NSPredicate(format: "identifier != 'documents.rename.done'")).firstMatch
+                    if cancel.waitForExistence(timeout: 5) {
+                        shot("07c-rename", language)
+                        cancel.tap()
+                    } else {
+                        XCTFail("Rename asks for the new name")
+                    }
                 } else if !element(app, "library.grid").exists {
+                    // The press opened the document instead.
                     back(app)
                 }
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
@@ -222,7 +233,7 @@ final class LibraryAuditTests: XCTestCase {
             if select.waitForExistence(timeout: 5) { select.tap() }
             for name in arabic ? ["قصيدة", "نموذج طلب إجازة", "تقرير الربع الثالث"] : ["Poem", "Leave request form", "Q3 report"] {
                 let cell = element(app, "document.\(name)")
-                if cell.exists { cell.tap() }
+                if cell.exists && cell.isHittable { cell.tap() }
             }
             shot("08-select", language)
             if tap(app, "documents.select.delete") {
@@ -249,9 +260,7 @@ final class LibraryAuditTests: XCTestCase {
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
                 shot("11-inside-folder", language)
                 // The file moved there opens, and on the iPad Close puts it away.
-                let moved = element(app, "document.\(invoiceName)")
-                if moved.waitForExistence(timeout: 5) {
-                    moved.tap()
+                if tap(app, "document.\(invoiceName)", timeout: 5) {
                     XCTAssertTrue(documentIsShown(app), "a document in a folder opens on screen")
                     shot("13-opened-from-folder", language)
                     if isPad {
