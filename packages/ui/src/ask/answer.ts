@@ -118,6 +118,11 @@ const THOUGHT = /<think>[\s\S]*?<\/think>\s*/g;
 // Letters of scripts the person did not write in: a small model now and then drops a Chinese word into Arabic.
 const FOREIGN = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]+/g;
 
+/** The letters of another script a model left in what it wrote (taken out of what is shown): what the work exam counts. */
+export function foreignLetters(text: string): string {
+  return (text.replace(THOUGHT, '').match(FOREIGN) ?? []).join('');
+}
+
 /** The answer as it is shown, while it is written and after: no thinking left in, no stray foreign script. */
 export function cleanAnswer(text: string): string {
   return text

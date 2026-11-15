@@ -2,7 +2,7 @@
 //! assistant by hand with the real model and the interface's own code:
 //!
 //! ```text
-//! cargo run --release --example ai_stdio -- path/to/model.gguf
+//! cargo run --release --example ai_stdio -- path/to/model.gguf [path/to/mmproj.gguf]
 //! ```
 //!
 //! One JSON object a line in, one or more a line out:
@@ -12,6 +12,10 @@
 //!   `"keepInstructions"`) →
 //!   `{"token":"…"}` for each piece, then `{"done":{…}}` or `{"error":"…"}`;
 //!   `"maxMs"` is the request's time limit, as the island gives each step;
+//!   `"picture"` is a PNG file the model is shown, when the model's
+//!   projector was given as the second argument: it is made as small as the
+//!   picture of the screen the host takes (`ask::eye::shrink`) and put
+//!   before the person's last words, as `ask_think` puts it;
 //! - `{"op":"cancel"}` while an answer is written stops it, as the island's
 //!   Stop does (`{"error":"E_CANCELLED: …"}`);
 //! - `{"op":"count","text":"…"}` → `{"count":N}`;
@@ -22,13 +26,15 @@
 //! but the webview's message channel. So does Ask ZOOD's exam
 //! (`packages/ui/src/ask/exam.test.ts`). Never part of the app.
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 
 use serde::Deserialize;
 use serde_json::json;
-use warraq_desktop_lib::ai::{Engine, GenerateRequest, Message};
+use warraq_desktop_lib::ai::{Engine, GenerateRequest, Media, Message, MEDIA_MARKER};
+use warraq_desktop_lib::ask::eye;
+use warraq_desktop_lib::remote::clip;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -51,6 +57,9 @@ enum Op {
         /// The request's time limit, as the island gives each step one.
         #[serde(default)]
         max_ms: Option<u64>,
+        /// A PNG file shown to the model as the picture of the screen is.
+        #[serde(default)]
+        picture: Option<PathBuf>,
     },
     /// Stops the answer being written, as the island's Stop does.
     Cancel,
@@ -78,13 +87,28 @@ fn peak_mib() -> f64 {
     0.0
 }
 
+/// A PNG file as the model is shown the screen: no larger than the host's
+/// own picture of it, RGB.
+fn picture(path: &Path) -> Result<Media, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("E_ARGS: the picture: {e}"))?;
+    let (width, height, rgba) = clip::decode_png(&bytes)
+        .ok_or_else(|| "E_ARGS: the picture is not a PNG this can read".to_string())?;
+    let (width, height, rgb) = eye::shrink(width as u32, height as u32, &rgba);
+    Ok(Media::Picture { width, height, rgb })
+}
+
 fn main() {
-    let model = PathBuf::from(std::env::args().nth(1).expect("usage: ai_stdio MODEL.gguf"));
+    let mut args = std::env::args().skip(1);
+    let model = PathBuf::from(
+        args.next()
+            .expect("usage: ai_stdio MODEL.gguf [MMPROJ.gguf]"),
+    );
+    let projector = args.next().map(PathBuf::from);
     // WARRAQ_AI_CPU=1 keeps the model off the graphics processor: what a machine without Metal does.
     let engine = if std::env::var_os("WARRAQ_AI_CPU").is_some() {
         Engine::load_on_processor(&model)
     } else {
-        Engine::load(&model)
+        Engine::load_with_projector(&model, projector.as_deref())
     }
     .expect("model loads");
     let stdout = std::io::stdout();
@@ -136,14 +160,33 @@ fn main() {
                 Err(e) => say(json!({ "error": e })),
             },
             Ok(Op::Generate {
-                messages,
+                mut messages,
                 max_tokens,
                 context_tokens,
                 keep_instructions,
                 model,
                 grammar,
                 max_ms,
+                picture: shown,
             }) => {
+                let mut media = Vec::new();
+                if let Some(path) = shown {
+                    let last = messages.iter_mut().rev().find(|m| m.role == "user");
+                    match (picture(&path), last) {
+                        (Ok(one), Some(last)) => {
+                            last.content = format!("{MEDIA_MARKER}\n{}", last.content);
+                            media.push(one);
+                        }
+                        (Err(e), _) => {
+                            say(json!({ "error": e }));
+                            continue;
+                        }
+                        (_, None) => {
+                            say(json!({ "error": "E_ARGS: nothing to ask" }));
+                            continue;
+                        }
+                    }
+                }
                 let request = GenerateRequest {
                     id: "stdio".into(),
                     model: model.unwrap_or_else(|| "stdio".into()),
@@ -153,7 +196,7 @@ fn main() {
                     context_tokens,
                     keep_instructions,
                     max_ms,
-                    media: Vec::new(),
+                    media,
                 };
                 match engine.generate(&request, &cancel, |piece| say(json!({ "token": piece }))) {
                     Ok(done) => say(json!({ "done": done })),
