@@ -851,18 +851,18 @@ struct DocumentGrid: View {
         DocumentGridCell(
             name: recent.name,
             detail: Text("\(recent.pageCount) pages · \(recent.lastOpened, format: .relative(presentation: .named))"),
-            thumbnail: recent.thumbnailURL.flatMap { UIImage(contentsOfFile: $0.path) }
+            thumbnail: recent.thumbnailURL.flatMap { library.image(at: $0) }
         ) {
             library.open(recent)
         }
         .contextMenu {
-            starButton(recent.resolveURL())
-            if supportsMultipleWindows, let url = recent.resolveURL(), let reference = DocumentReference(url: url) {
+            starButton(library.url(of: recent))
+            if supportsMultipleWindows, let url = library.url(of: recent), let reference = DocumentReference(url: url) {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
                     openWindow(id: "document", value: reference)
                 }
             }
-            if let url = recent.resolveURL(), !library.isInLibrary(url) {
+            if let url = library.url(of: recent), !library.isInLibrary(url) {
                 Button("Add to My documents", systemImage: "tray.and.arrow.down") {
                     library.addToLibrary(url: url)
                 }
@@ -871,7 +871,7 @@ struct DocumentGrid: View {
                 library.forget(recent)
             }
         }
-        .draggableToNewWindow(recent.resolveURL().flatMap(DocumentReference.init(url:)), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(library.url(of: recent).flatMap(DocumentReference.init(url:)), enabled: supportsMultipleWindows)
         .accessibilityIdentifier("recent.\(recent.id.uuidString)")
     }
 
@@ -998,7 +998,7 @@ struct PickUpPanel: View {
                         DocumentGridCell(
                             name: recent.name,
                             detail: Text(recent.lastOpened, format: .relative(presentation: .named)),
-                            thumbnail: recent.thumbnailURL.flatMap { UIImage(contentsOfFile: $0.path) }
+                            thumbnail: recent.thumbnailURL.flatMap { library.image(at: $0) }
                         ) {
                             library.open(recent)
                         }

@@ -357,6 +357,15 @@ final class LibraryTests: XCTestCase {
         XCTAssertNil(LibraryListing.url(for: "documents/sub/../../Outside.pdf", documentsFolder: root, chosen: nil))
     }
 
+    /// The app's own files open at once; anything else is fetched away from
+    /// the main thread first.
+    @MainActor
+    func testOnlyTheAppsOwnFilesOpenAtOnce() throws {
+        XCTAssertTrue(LibraryModel.isOwn(FileManager.default.temporaryDirectory.appending(path: "a.pdf")))
+        XCTAssertTrue(LibraryModel.isOwn(URL(filePath: NSHomeDirectory()).appending(path: "Documents/a.pdf")))
+        XCTAssertFalse(LibraryModel.isOwn(URL(filePath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/a.pdf")))
+    }
+
     func testRecentlyDeletedSurvivesALostList() throws {
         let root = folder.appending(path: "Lost", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

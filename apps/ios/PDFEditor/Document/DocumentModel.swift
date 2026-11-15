@@ -74,6 +74,40 @@ final class DocumentModel: Identifiable, Hashable {
     /// in Files) while the model lives.
     init(url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
+        do {
+            self.original = try Self.coordinatedRead(url)
+        } catch {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            throw error
+        }
+        self.url = url
+        self.name = url.deletingPathExtension().lastPathComponent
+        self.holdsSecurityScope = scoped
+    }
+
+    /// The same, with the reading done away from the main thread: a file
+    /// in iCloud, OneDrive or another place the Files app reaches may have to
+    /// be fetched first, and the screen must not freeze while it is.
+    static func reading(_ url: URL) async throws -> DocumentModel {
+        let scoped = url.startAccessingSecurityScopedResource()
+        do {
+            let bytes = try await Task.detached(priority: .userInitiated) { try Self.coordinatedRead(url) }.value
+            return DocumentModel(url: url, bytes: bytes, holdsSecurityScope: scoped)
+        } catch {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            throw error
+        }
+    }
+
+    private init(url: URL, bytes: Data, holdsSecurityScope: Bool) {
+        self.url = url
+        self.name = url.deletingPathExtension().lastPathComponent
+        self.original = bytes
+        self.holdsSecurityScope = holdsSecurityScope
+    }
+
+    /// The file's bytes, read in step with anything else using the file.
+    nonisolated private static func coordinatedRead(_ url: URL) throws -> Data {
         var readError: NSError?
         var bytes = Data()
         var innerError: (any Error)?
@@ -84,14 +118,8 @@ final class DocumentModel: Identifiable, Hashable {
                 innerError = error
             }
         }
-        if let error = readError ?? (innerError as NSError?) {
-            if scoped { url.stopAccessingSecurityScopedResource() }
-            throw error
-        }
-        self.url = url
-        self.name = url.deletingPathExtension().lastPathComponent
-        self.original = bytes
-        self.holdsSecurityScope = scoped
+        if let error = readError ?? (innerError as NSError?) { throw error }
+        return bytes
     }
 
     /// From bytes already in hand (a `DocumentGroup` scene, a test).
