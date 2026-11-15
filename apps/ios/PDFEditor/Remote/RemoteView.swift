@@ -407,7 +407,12 @@ struct RemoteWebView: UIViewRepresentable {
             if RemoteAddress.isLocal(target) || ["blob", "data", "about"].contains(target.scheme ?? "") {
                 return .allow
             }
-            await UIApplication.shared.open(target)
+            // Anything else leaves the remote only when the person tapped a
+            // link, and only to a web page: the page cannot send the phone
+            // to another app by itself.
+            if action.navigationType == .linkActivated, ["https", "http"].contains(target.scheme?.lowercased() ?? "") {
+                await UIApplication.shared.open(target)
+            }
             return .cancel
         }
 

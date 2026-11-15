@@ -465,6 +465,8 @@ final class LibraryModel {
     func handle(_ route: AppRoute) {
         switch route {
         case .scan:
+            // Always the camera, whatever the scanner was last opened for.
+            scanStart = .camera
             scanRequested = true
         case let .open(id):
             if let recent = store.load().first(where: { $0.id == id }) {

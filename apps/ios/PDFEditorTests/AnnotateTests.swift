@@ -117,6 +117,24 @@ final class AnnotateTests: XCTestCase {
         model.close()
     }
 
+    /// A marker is see-through in the file too, not only on this screen, and
+    /// keeps the thickness it was drawn with.
+    func testAMarkerStaysSeeThroughInTheFile() async throws {
+        let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
+        let editor = AnnotationEditor(model: model)
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: 100, y: 400))
+        path.addLine(to: CGPoint(x: 260, y: 400))
+        editor.inkPaths[0] = [InkPath(path: path, color: UIColor.yellow.withAlphaComponent(0.6), width: 16)]
+        editor.commitInk()
+        await editor.settle()
+        let ink = try XCTUnwrap(try annotations(in: model.bytes).first { $0.type == "Ink" })
+        XCTAssertEqual(ink.border?.lineWidth, 16)
+        let opacity = (ink.annotationKeyValues[PDFAnnotationKey(rawValue: "/CA")] as? NSNumber)?.doubleValue
+        XCTAssertEqual(try XCTUnwrap(opacity, "the file says how see-through the marker is"), 0.6, accuracy: 0.05)
+        model.close()
+    }
+
     func testStampIsWrittenByTheCoreAsShapedText() async throws {
         let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
         let original = model.bytes

@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Open this link?": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "فتح هذا الرابط؟" } }
+      }
+    },
+    "Draw with finger": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "الرسم بالإصبع" } }
+      }
+    },
     "Save the open document first, then try again.": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "احفظ المستند المفتوح أولًا ثم حاول مرة أخرى." } }

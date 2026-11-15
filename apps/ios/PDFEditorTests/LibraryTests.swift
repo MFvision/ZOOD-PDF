@@ -345,6 +345,18 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: LibraryFiles.storedURL(of: old, root: root).path))
     }
 
+    /// A key can arrive from another app's link: it never reaches a file
+    /// outside its folder.
+    func testAKeyCannotClimbOutOfItsFolder() throws {
+        let root = folder.appending(path: "Inside", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: root, as: "Mine.pdf")
+        _ = try copyFixture("coretext-sfarabic-mixed-invoice", into: folder, as: "Outside.pdf")
+        XCTAssertNotNil(LibraryListing.url(for: "documents/Mine.pdf", documentsFolder: root, chosen: nil))
+        XCTAssertNil(LibraryListing.url(for: "documents/../Outside.pdf", documentsFolder: root, chosen: nil))
+        XCTAssertNil(LibraryListing.url(for: "documents/sub/../../Outside.pdf", documentsFolder: root, chosen: nil))
+    }
+
     func testRecentlyDeletedSurvivesALostList() throws {
         let root = folder.appending(path: "Lost", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

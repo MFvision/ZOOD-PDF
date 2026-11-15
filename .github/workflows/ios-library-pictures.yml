@@ -89,7 +89,7 @@ jobs:
             TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots" TEST_RUNNER_WARRAQ_DEVICE_SLUG="$slug" \
               xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -derivedDataPath dd \
               -destination "id=$udid" CODE_SIGNING_ALLOWED=NO \
-              -only-testing:PDFEditorUITests/LibraryAuditTests test-without-building > "test-$slug.log" 2>&1 || true
+              -only-testing:PDFEditorUITests/LibraryAuditTests -only-testing:PDFEditorUITests/ScanCameraTests test-without-building > "test-$slug.log" 2>&1 || true
             grep -E "Test Case .*(passed|failed|skipped)|error:|\*\* TEST" "test-$slug.log" | sort -u | head -80 || true
             xcrun simctl shutdown "$udid" || true
           done

@@ -42,6 +42,9 @@ struct ScanView: View {
     /// person closes it, only the shutter opens it again: reopening it on its
     /// own would leave no way out of the scanner.
     @State private var offeredCamera = false
+    /// The camera was opened by the person from inside the scanner (the
+    /// shutter, the empty stage's button), not by the scanner as it appeared.
+    @State private var cameraByHand = false
     /// Pictures a UI test handed in on the command line are on their way in,
     /// so the camera must not cover them.
     @State private var expectingLaunchPictures = false
@@ -63,9 +66,34 @@ struct ScanView: View {
         initialImages = images
         self.start = start
         self.onSaved = onSaved
+        // Asked for the camera, and it may open: the camera is the first
+        // thing drawn, not something that slides over the scanner a moment
+        // later (which looked like a second app opening).
+        var cameraFirst = start == .camera && images.isEmpty && CameraAccess.now == .ready
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "warraqScan")?.isEmpty == false { cameraFirst = false }
+        #endif
+        _showingCamera = State(initialValue: cameraFirst)
     }
 
     var body: some View {
+        ZStack {
+            scanner
+                .accessibilityHidden(showingCamera)
+                .allowsHitTesting(!showingCamera)
+            // The camera is part of this screen, not a screen over it: one
+            // thing opens, and one Cancel leaves.
+            if showingCamera {
+                cameraCover
+                    .zIndex(1)
+                    .transition(.opacity)
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+    }
+
+    private var scanner: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 stage
@@ -86,7 +114,6 @@ struct ScanView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar { toolbar }
         }
-        .preferredColorScheme(.dark)
         .onAppear(perform: applyStoredSettings)
         .task {
             if !initialImages.isEmpty, session.pages.isEmpty {
@@ -98,9 +125,6 @@ struct ScanView: View {
         .onChange(of: scenePhase) { _, phase in
             // Back from Settings, where the camera may have been switched on.
             if phase == .active { access = CameraAccess.now }
-        }
-        .fullScreenCover(isPresented: $showingCamera) {
-            cameraCover
         }
         .photosPicker(isPresented: $showingPhotos, selection: $picked, maxSelectionCount: retaking == nil ? ScanSession.maxPages : 1, matching: .images)
         .onChange(of: picked) { _, items in
@@ -158,7 +182,7 @@ struct ScanView: View {
     private var cameraCover: some View {
         #if DEBUG
         if CameraAccess.overridden != nil, !CameraAccess.hasCamera {
-            DocumentCameraStandIn { showingCamera = false }
+            DocumentCameraStandIn { cameraCancelled() }
         } else {
             documentCamera
         }
@@ -172,7 +196,7 @@ struct ScanView: View {
             showingCamera = false
             take(images, origin: .documentCamera)
         } onCancel: {
-            showingCamera = false
+            cameraCancelled()
         } onError: { message in
             showingCamera = false
             session.error = LocalizedStringKey(message)
@@ -284,7 +308,10 @@ struct ScanView: View {
                 showingPhotos = true
             }
         case .ready, .notAsked:
-            { Task { await openCamera() } }
+            {
+                cameraByHand = true
+                Task { await openCamera() }
+            }
         }
     }
 
@@ -455,6 +482,18 @@ struct ScanView: View {
 
     // MARK: - Opening the camera
 
+    /// Cancel in the camera. Someone who came for the camera and took
+    /// nothing leaves the scanner with that one tap; with pages on the
+    /// stage, or a camera opened from inside the scanner, only the camera
+    /// closes.
+    private func cameraCancelled() {
+        showingCamera = false
+        if session.pages.isEmpty, !cameraByHand, start == .camera, !session.isBusy {
+            dismiss()
+        }
+        cameraByHand = false
+    }
+
     /// The camera, the moment the scanner appears — the owner's first
     /// complaint was that it did not. It opens only when the scanner has
     /// nothing to show: with a page already on the stage, or pictures on their
@@ -490,6 +529,7 @@ struct ScanView: View {
     /// The shutter and Retake: the camera where it can open, the photo library
     /// where it cannot, so neither control is ever dead.
     private func openCameraOrPhotos() async {
+        cameraByHand = true
         await openCamera()
         guard !showingCamera else { return }
         showingPhotos = true

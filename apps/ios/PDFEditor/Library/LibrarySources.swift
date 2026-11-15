@@ -147,13 +147,22 @@ enum LibraryListing {
     static func url(for key: String, documentsFolder: URL, chosen: ChosenFolder?) -> URL? {
         if key.hasPrefix(LibrarySource.documents.keyPrefix) {
             let url = documentsFolder.appending(path: String(key.dropFirst(LibrarySource.documents.keyPrefix.count)))
+            guard isInside(url, documentsFolder) else { return nil }
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         }
         if key.hasPrefix(LibrarySource.folder.keyPrefix), let chosen {
             let url = chosen.url.appending(path: String(key.dropFirst(LibrarySource.folder.keyPrefix.count)))
+            guard isInside(url, chosen.url) else { return nil }
             return chosen.withAccess { _ in FileManager.default.fileExists(atPath: url.path) } ? url : nil
         }
         return nil
+    }
+
+    /// A key can come from outside the app (a link another app opens), so it
+    /// is never allowed to climb out of its folder with "..".
+    static func isInside(_ url: URL, _ folder: URL) -> Bool {
+        let base = folder.standardizedFileURL.path
+        return url.standardizedFileURL.path.hasPrefix(base.hasSuffix("/") ? base : base + "/")
     }
 
     /// A file name for a key, safe for the thumbnails folder.
