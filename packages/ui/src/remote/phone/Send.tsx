@@ -18,6 +18,8 @@ const FLICK_DISTANCE = 90;
 const FLICK_SPEED = 0.6;
 const FLICK_MIN = 30;
 
+const NO_FILES: readonly File[] = [];
+
 type Status = 'ready' | 'sending' | 'landed' | 'failed' | 'tooBig';
 
 interface Item {
@@ -43,8 +45,7 @@ export function SendTab({
   received,
   coming,
   pcName,
-  incoming = [],
-  onIncomingTaken,
+  incoming = NO_FILES,
   children,
 }: {
   send: Send;
@@ -53,9 +54,8 @@ export function SendTab({
   received: readonly Received[];
   coming: { name: string; done: number } | null;
   pcName: string;
-  /** Files the iPhone app handed over, to put on the stage. */
+  /** Files the iPhone app handed over, to put on the stage (each new batch once). */
   incoming?: readonly File[];
-  onIncomingTaken?: () => void;
   children?: React.ReactNode;
 }) {
   const [items, setItems] = useState<Item[]>([]);
@@ -88,14 +88,13 @@ export function SendTab({
     if (fresh.length > 0) setStaging(true);
   };
 
-  // Files from the app go on the stage like files chosen here.
-  useEffect(() => {
-    if (incoming.length === 0) return;
-    add([...incoming]);
-    onIncomingTaken?.();
-    // `add` is the same work every render; only new files matter here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [incoming]);
+  // Files from the app go on the stage like files chosen here: each new
+  // batch once, taken while rendering (React's way to follow a prop).
+  const [taken, setTaken] = useState<readonly File[]>(NO_FILES);
+  if (incoming !== taken) {
+    setTaken(incoming);
+    if (incoming.length > 0) add([...incoming]);
+  }
 
   const change = (id: string, patch: Partial<Item>) => setItems((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 

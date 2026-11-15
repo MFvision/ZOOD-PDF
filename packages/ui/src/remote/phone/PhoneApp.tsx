@@ -66,8 +66,12 @@ export function PhoneApp() {
   const [tab, setTabNow] = useState<Tab>('present');
   // Once the person picks a tab, the page no longer picks one for them.
   const picked = useRef(false);
+  // Files the iPhone app handed over ("Send to computer") wait on Send's
+  // stage; leaving Send lets them go from here (they stay on the stage).
+  const [fromApp, setFromApp] = useState<readonly File[]>([]);
   const setTab = useCallback((next: Tab) => {
     picked.current = true;
+    if (next !== 'send') setFromApp([]);
     setTabNow(next);
   }, []);
   const { send, picture } = session;
@@ -79,15 +83,13 @@ export function PhoneApp() {
     if (picked.current || !stateArrived) return;
     setTabNow(hasDoc ? 'present' : 'send');
   }, [hasDoc, stateArrived]);
-  // Files the iPhone app hands over ("Send to computer") wait on Send's stage.
-  const [fromApp, setFromApp] = useState<File[]>([]);
   const showing = linkState === 'open' || (joined && linkState === 'connecting');
   useEffect(() => {
     if (!showing) return;
     return onFilesFromApp((files) => {
       picked.current = true;
       setTabNow('send');
-      setFromApp((list) => [...list, ...files]);
+      setFromApp(files);
     });
   }, [showing]);
   // Still connecting a while after this wait began: say why it may be.
@@ -159,7 +161,7 @@ export function PhoneApp() {
         {tab === 'present' && <PresentTab context={context} state={state} />}
         {tab === 'pc' && <Trackpad send={send} enabled={pcControl} mac={pcOs === 'macos'} />}
         {tab === 'send' && (
-          <SendTab send={send} sendFile={session.sendFile} clip={clip} received={received} coming={coming} pcName={pcName} incoming={fromApp} onIncomingTaken={() => setFromApp([])}>
+          <SendTab send={send} sendFile={session.sendFile} clip={clip} received={received} coming={coming} pcName={pcName} incoming={fromApp}>
             <Files context={context} />
           </SendTab>
         )}
