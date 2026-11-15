@@ -82,6 +82,9 @@ struct MyDocumentsView: View {
             .padding(.vertical, Space.x4)
             .padding(.bottom, selecting ? 80 : 0)
         }
+        // On the list itself: given to the whole screen it would also be the
+        // name of every button in the bar under it.
+        .accessibilityIdentifier("library.grid")
         .refreshable {
             library.refresh()
             library.indexNow()
@@ -146,7 +149,6 @@ struct MyDocumentsView: View {
         .sheet(item: $tagging) { document in
             DocumentTagsSheet(library: library, document: document)
         }
-        .accessibilityIdentifier("library.grid")
     }
 
     // MARK: - Toolbar
@@ -291,6 +293,11 @@ struct MyDocumentsView: View {
         DocumentGridCell(name: file.name, detail: detail(file), thumbnail: library.thumbnail(forKey: file.key, url: file.url)) {
             tap(file)
         }
+        // The cell's name, before the More button joins it: a name given
+        // outside would be the button's name too.
+        .accessibilityIdentifier("document.\(file.name)")
+        .contextMenu { if !selecting { menu(file) } }
+        .draggableToNewWindow(DocumentReference(url: file.url), enabled: supportsMultipleWindows && !selecting)
         .overlay(alignment: .topTrailing) {
             if selecting {
                 checkmark(selection.contains(file.url)).padding(Space.x3)
@@ -298,9 +305,6 @@ struct MyDocumentsView: View {
                 moreButton(file).padding(Space.x2)
             }
         }
-        .contextMenu { if !selecting { menu(file) } }
-        .draggableToNewWindow(DocumentReference(url: file.url), enabled: supportsMultipleWindows && !selecting)
-        .accessibilityIdentifier("document.\(file.name)")
     }
 
     /// The file's menu on a button anyone can see: a long press is easy to

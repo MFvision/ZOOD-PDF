@@ -128,6 +128,9 @@ struct LibraryShell: View {
     @State private var pendingCreate: CreateChoice?
     /// The classic stack's sections, so Open with › My files can start there.
     @State private var classicPath: [LibrarySection] = []
+    /// What the iPad's Library column has pushed over its section: a folder,
+    /// Recently deleted, a section reached from Home.
+    @State private var columnPath = NavigationPath()
     @State private var showingSettings = false
     @State private var showingImporter = false
     @State private var showingCombiner = false
@@ -188,10 +191,17 @@ struct LibraryShell: View {
     }
 
     /// Room for two panes, not three: below this the three columns would
-    /// leave the pages a strip.
-    static let bookBreakpoint: CGFloat = 900
+    /// leave the pages a strip, so a document opened takes the whole screen.
+    /// Every iPad held upright is below it (the 13-inch is 1032 points wide);
+    /// the 11-inch and 13-inch on their sides are above it.
+    static let bookBreakpoint: CGFloat = 1150
+    /// From here up the sidebar has room beside the Library; below it the
+    /// sidebar slides over, and the Library takes half the screen.
+    static let sidebarBeside: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
+    /// The two halves of a book: the Library up to the fold.
+    private var halves: Bool { bookWidth && width < Self.sidebarBeside }
 
     var body: some View {
         Group {
@@ -401,28 +411,45 @@ struct LibraryShell: View {
             .themedScrollBackground()
             .navigationTitle(Text(verbatim: AppName.isolated))
         } content: {
-            // The actions sit with the content, where the design target puts
-            // them, and where they are in portrait too (the sidebar is then
-            // an overlay).
-            SearchHost(library: library) {
-                content(for: section.wrappedValue ?? .home)
+            // The Library column is a stack of its own: a folder, Recently
+            // deleted and "See all" open in this column, with a way back,
+            // and the column beside it stays the document's. (Without the
+            // stack they took the document's column and hid what was opened.)
+            NavigationStack(path: $columnPath) {
+                // The actions sit with the content, where the design target
+                // puts them, and where they are in portrait too (the sidebar
+                // is then an overlay).
+                SearchHost(library: library) {
+                    content(for: section.wrappedValue ?? .home)
+                }
+                .navigationTitle(section.wrappedValue?.title ?? "Home")
+                .toolbar { libraryToolbar }
+                .themedToolbar()
+                .navigationDestination(for: LibrarySection.self) { section in
+                    content(for: section)
+                        .navigationTitle(section.title)
+                }
+                .libraryDestinations(library)
             }
-            .navigationTitle(section.wrappedValue?.title ?? "Home")
-            .toolbar { libraryToolbar }
-            .themedToolbar()
-            .navigationDestination(for: LibrarySection.self) { section in
-                content(for: section)
-                    .navigationTitle(section.title)
-            }
-            .libraryDestinations(library)
-            // A book: the section takes the half up to the fold.
-            .modifier(BookColumn(width: bookWidth ? width / 2 : nil))
+            // A book: the section takes the half up to the fold. Elsewhere
+            // wide enough for Home's cards two abreast, never a strip.
+            .modifier(LibraryColumn(half: halves ? width / 2 : nil, roomy: width >= 1300))
         } detail: {
             if let opened = library.opened {
                 DocumentView(model: opened)
                     .id(opened.id)
-            } else if !library.recents.isEmpty {
-                // Not half a screen of nothing: the documents to go back to.
+                    // A way to put the document away: on an iPad nothing
+                    // else closes it, and held upright it has the whole
+                    // screen.
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Close", systemImage: "xmark") { library.opened = nil }
+                                .accessibilityIdentifier("document.close")
+                        }
+                    }
+            } else if !library.recents.isEmpty || (!library.documents.isEmpty && section.wrappedValue != .documents) {
+                // Not half a screen of nothing: the documents to go back to
+                // (not My documents a second time beside its own list).
                 PickUpPanel(library: library) { showingImporter = true }
             } else {
                 EmptyState(symbol: "doc.text", title: "No document open", message: "Choose a document, or open one from Files.", actionTitle: "Open…") {
@@ -435,12 +462,21 @@ struct LibraryShell: View {
         .onChange(of: library.opened?.id) {
             arrangeBook()
         }
+        // Another section starts from its own first screen.
+        .onChange(of: sectionID) {
+            columnPath = NavigationPath()
+        }
         .onChange(of: bookWidth, initial: true) { wasBook, isBook in
             if isBook {
                 arrangeBook()
             } else if wasBook {
                 columnVisibility = .all
             }
+        }
+        // An iPad mini turned on its side stays a book, with room for the
+        // sidebar beside it.
+        .onChange(of: halves) {
+            arrangeBook()
         }
     }
 
@@ -449,7 +485,11 @@ struct LibraryShell: View {
     /// columns as the person left them.
     private func arrangeBook() {
         guard bookWidth else { return }
-        columnVisibility = library.opened != nil ? .detailOnly : .doubleColumn
+        if library.opened != nil {
+            columnVisibility = .detailOnly
+        } else {
+            columnVisibility = halves ? .doubleColumn : .all
+        }
     }
 
     private func run(_ tool: LibraryTool) {
@@ -977,49 +1017,68 @@ extension View {
     }
 }
 
-/// The section's column on a book-width screen: half the window, so the
-/// split falls on iPhone Duo's fold. Elsewhere the split view's own widths.
-private struct BookColumn: ViewModifier {
-    let width: CGFloat?
+/// The Library column's width. On a book (two halves) it is half the
+/// window, so the split falls on iPhone Duo's fold. Elsewhere it is wide
+/// enough for Home's cards two abreast: left to itself the split view gives
+/// it under 300 points, narrower than any iPhone.
+private struct LibraryColumn: ViewModifier {
+    let half: CGFloat?
+    /// A 13-inch iPad on its side has room for a wider column.
+    let roomy: Bool
 
     func body(content: Content) -> some View {
-        if let width {
-            let half = max(width, 280)
-            content.navigationSplitViewColumnWidth(min: 280, ideal: half, max: half)
-        } else {
-            content
-        }
+        let width = half.map { max($0, 280) }
+        return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 340), max: width ?? 440)
     }
 }
 
 /// The iPad's document column while nothing is open: the recent documents
-/// as first pages, so the space is the way back into them.
+/// as first pages, so the space is the way back into them — or, before
+/// anything has been opened, the newest of My documents.
 struct PickUpPanel: View {
     let library: LibraryModel
     let open: () -> Void
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: Space.x6, alignment: .top)]
 
     var body: some View {
+        let recents = library.recents
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x6) {
-                HStack {
-                    Text("Pick up where you left off")
-                        .themeFont(.title)
-                        .foregroundStyle(Surface.label)
-                    Spacer()
-                    Button("Open…", systemImage: "folder.badge.plus", action: open)
-                        .buttonStyle(.bordered)
+                // The title gives way before the button does.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        title(recents.isEmpty)
+                        Spacer()
+                        openButton
+                    }
+                    VStack(alignment: .leading, spacing: Space.x4) {
+                        title(recents.isEmpty)
+                        openButton
+                    }
                 }
                 LazyVGrid(columns: columns, alignment: .leading, spacing: Space.x7) {
-                    ForEach(library.recents.prefix(12)) { recent in
-                        DocumentGridCell(
-                            name: recent.name,
-                            detail: Text(recent.lastOpened, format: .relative(presentation: .named)),
-                            thumbnail: recent.thumbnailURL.flatMap { library.image(at: $0) }
-                        ) {
-                            library.open(recent)
+                    if recents.isEmpty {
+                        ForEach(library.documents.prefix(12)) { file in
+                            DocumentGridCell(
+                                name: file.name,
+                                detail: Text(file.modified, format: .relative(presentation: .named)),
+                                thumbnail: library.thumbnail(forKey: file.key, url: file.url)
+                            ) {
+                                library.open(file)
+                            }
+                            .accessibilityIdentifier("pickUp.\(file.name)")
                         }
-                        .accessibilityIdentifier("pickUp.\(recent.name)")
+                    } else {
+                        ForEach(recents.prefix(12)) { recent in
+                            DocumentGridCell(
+                                name: recent.name,
+                                detail: Text(recent.lastOpened, format: .relative(presentation: .named)),
+                                thumbnail: recent.thumbnailURL.flatMap { library.image(at: $0) }
+                            ) {
+                                library.open(recent)
+                            }
+                            .accessibilityIdentifier("pickUp.\(recent.name)")
+                        }
                     }
                 }
             }
@@ -1027,5 +1086,18 @@ struct PickUpPanel: View {
         }
         .background(Surface.underPage)
         .accessibilityIdentifier("library.pickUp")
+    }
+
+    private func title(_ fresh: Bool) -> some View {
+        let words: LocalizedStringKey = fresh ? "My documents" : "Pick up where you left off"
+        return Text(words)
+            .themeFont(.title)
+            .foregroundStyle(Surface.label)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var openButton: some View {
+        Button("Open…", systemImage: "folder.badge.plus", action: open)
+            .buttonStyle(.bordered)
     }
 }

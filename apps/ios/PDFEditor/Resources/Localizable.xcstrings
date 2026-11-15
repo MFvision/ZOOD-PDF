@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Folders for your files, and deleted ones kept for 30 days": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "مجلدات لملفاتك، والمحذوف يبقى 30 يومًا" } }
+      }
+    },
+    "Send to computer from any file’s menu, and get files back": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "«إرسال إلى الكمبيوتر» من قائمة أي ملف، واستقبال الملفات منه" } }
+      }
+    },
     "Saved": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "تم الحفظ" } }

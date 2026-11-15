@@ -450,6 +450,11 @@ final class LibraryModel {
         if let url, let recent = recent(at: url), let file = recent.thumbnailURL, let image = image(at: file) {
             return image
         }
+        // Not drawn yet. Whoever asked is told as the index reads each file,
+        // so a first page appears on Home the moment it exists (Home showed
+        // blank pages until it was left and opened again).
+        _ = indexer?.progress?.done
+        _ = indexer?.summary
         return nil
     }
 
@@ -668,18 +673,44 @@ final class LibraryModel {
         if opened !== model { model.close() }
     }
 
-    private static var recoveryFolder: URL {
+    nonisolated static var recoveryFolder: URL {
         URL.applicationSupportDirectory.appending(path: "Unsaved", directoryHint: .isDirectory)
     }
     /// Copies left by an earlier run have been looked for in this run.
     private static var recoveredThisLaunch = false
+    /// This run of the app. A document window names its folder of copies
+    /// with it, so the look for an earlier run's copies leaves this run's
+    /// alone.
+    nonisolated static let launchID = UUID().uuidString
     @ObservationIgnored private let recoveryID = UUID().uuidString
     private var ownRecovery: URL { Self.recoveryFolder.appending(path: recoveryID, directoryHint: .isDirectory) }
 
+    /// The app is out of sight (between `keepRecoveryCopies` and
+    /// `settleRecoveryCopies`).
+    @ObservationIgnored private var outOfSight = false
+
     /// As the app leaves the screen: a copy of every document with changes
     /// not saved, in case iOS closes the app before the person comes back.
+    /// Pen strokes still on the canvas become part of the document first:
+    /// someone who draws for a long while without putting the pen down
+    /// would otherwise lose all of it.
     func keepRecoveryCopies() {
+        outOfSight = true
         guard Self.recoveredThisLaunch else { return }
+        if let editor = opened?.screen.editor, editor.hasUncommittedInk {
+            let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
+            editor.commitInk()
+            Task {
+                await editor.settle()
+                if outOfSight { writeRecoveryCopies() }
+                UIApplication.shared.endBackgroundTask(background)
+            }
+        } else {
+            writeRecoveryCopies()
+        }
+    }
+
+    private func writeRecoveryCopies() {
         let folder = ownRecovery
         try? FileManager.default.removeItem(at: folder)
         let edited = ([opened].compactMap { $0 } + unsavedDocuments).filter { $0.isEdited && $0.url != nil }
@@ -697,10 +728,15 @@ final class LibraryModel {
     /// run: copies left by a run that iOS closed go to My documents as
     /// "… (recovered)", and the banner says so.
     func settleRecoveryCopies() {
+        outOfSight = false
         try? FileManager.default.removeItem(at: ownRecovery)
         guard !Self.recoveredThisLaunch else { return }
         Self.recoveredThisLaunch = true
-        let kept = Self.recover(from: Self.recoveryFolder, into: documentsFolder)
+        var kept = 0
+        let left = (try? FileManager.default.contentsOfDirectory(at: Self.recoveryFolder, includingPropertiesForKeys: nil)) ?? []
+        for folder in left where !folder.lastPathComponent.hasPrefix(Self.launchID) {
+            kept += Self.recover(from: folder, into: documentsFolder)
+        }
         if kept > 0 {
             notice = "Changes you had not saved were kept as a copy in My documents."
         }
@@ -708,7 +744,7 @@ final class LibraryModel {
 
     /// Moves every PDF under `folder` into `documents` as "… (recovered)",
     /// and removes `folder`. Answers how many were kept.
-    static func recover(from folder: URL, into documents: URL) -> Int {
+    nonisolated static func recover(from folder: URL, into documents: URL) -> Int {
         guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return 0 }
         var kept = 0
         for case let file as URL in walker where file.pathExtension.lowercased() == "pdf" {

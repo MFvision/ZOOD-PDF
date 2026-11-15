@@ -407,6 +407,33 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
     }
 
+    /// An iPad window closed with changes not saved: the copy it kept while
+    /// out of sight goes to My documents as the window goes.
+    func testAWindowsUnsavedChangesAreKeptWhenItGoes() throws {
+        let documents = folder.appending(path: "WindowDocs", directoryHint: .isDirectory)
+        let unsaved = folder.appending(path: "WindowUnsaved", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        var window: WindowRecovery? = WindowRecovery(in: unsaved, documents: documents)
+        window?.keep(Data("%PDF-1.4 changed".utf8), name: "Report")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: documents.appending(path: "Report (recovered).pdf").path), "not while the window lives")
+        window = nil
+        let kept = documents.appending(path: "Report (recovered).pdf")
+        XCTAssertEqual(try Data(contentsOf: kept), Data("%PDF-1.4 changed".utf8))
+    }
+
+    /// The window came back on screen: its changes are in memory, and no
+    /// copy is left to turn up later as a file nobody asked for.
+    func testAWindowBackOnScreenLeavesNoCopy() throws {
+        let documents = folder.appending(path: "WindowDocs2", directoryHint: .isDirectory)
+        let unsaved = folder.appending(path: "WindowUnsaved2", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        var window: WindowRecovery? = WindowRecovery(in: unsaved, documents: documents)
+        window?.keep(Data("%PDF-1.4 changed".utf8), name: "Report")
+        window?.drop()
+        window = nil
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), [])
+    }
+
     func testRecentlyDeletedSurvivesALostList() throws {
         let root = folder.appending(path: "Lost", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

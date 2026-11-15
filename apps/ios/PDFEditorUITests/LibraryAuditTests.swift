@@ -77,6 +77,22 @@ final class LibraryAuditTests: XCTestCase {
         return true
     }
 
+    /// A row of the iPad's sidebar. Home's own rows into the sections carry
+    /// the same names, so the sidebar's is asked for as a cell first.
+    private func sidebarRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        let cell = app.cells["sidebar.\(name)"].firstMatch
+        if cell.waitForExistence(timeout: 5) { return cell }
+        let inside = app.cells.descendants(matching: .any)["sidebar.\(name)"].firstMatch
+        if inside.exists { return inside }
+        return element(app, "sidebar.\(name)")
+    }
+
+    /// The document is on screen, where a finger reaches it.
+    private func documentIsShown(_ app: XCUIApplication) -> Bool {
+        let page = element(app, "document.page")
+        return page.waitForExistence(timeout: 20) && page.isHittable
+    }
+
     /// A button by its label in either language.
     private func button(_ app: XCUIApplication, _ labels: [String]) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
@@ -110,7 +126,7 @@ final class LibraryAuditTests: XCTestCase {
 
             // My documents.
             if isPad {
-                tap(app, "sidebar.documents")
+                sidebarRow(app, "documents").tap()
             } else {
                 let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["My files", "ملفاتي"])).firstMatch
                 if tab.waitForExistence(timeout: 10) { tab.tap() }
@@ -170,24 +186,75 @@ final class LibraryAuditTests: XCTestCase {
                 if cell.exists { cell.tap() }
             }
             shot("08-select", language)
-            tap(app, "documents.select.delete")
-            let confirm = element(app, "documents.delete.confirm")
-            if confirm.waitForExistence(timeout: 5) { confirm.tap() }
-            XCTAssertTrue(element(app, "library.undo").waitForExistence(timeout: 5), "Undo on the banner")
-            shot("09-undo", language)
+            if tap(app, "documents.select.delete") {
+                let confirm = element(app, "documents.delete.confirm")
+                if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+                XCTAssertTrue(element(app, "library.undo").waitForExistence(timeout: 5), "Undo on the banner")
+                shot("09-undo", language)
+            } else {
+                // Out of Select, so the steps below start from the list.
+                let done = element(app, "documents.select.done")
+                if done.exists { done.tap() }
+            }
 
-            // Recently deleted.
+            // Recently deleted, and back.
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 7))
             if tap(app, "documents.bin") {
                 XCTAssertTrue(element(app, "library.bin").waitForExistence(timeout: 10))
                 shot("10-bin", language)
+                app.navigationBars.buttons.firstMatch.tap()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
             }
 
-            // Inside the folder.
-            app.navigationBars.buttons.firstMatch.tap()
+            // Inside the folder, in the Library's own pane.
             if tap(app, "folder.\(folderName)") {
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
                 shot("11-inside-folder", language)
+                // The file moved there opens, and on the iPad Close puts it away.
+                let moved = element(app, "document.\(invoiceName)")
+                if moved.waitForExistence(timeout: 5) {
+                    moved.tap()
+                    XCTAssertTrue(documentIsShown(app), "a document in a folder opens on screen")
+                    shot("13-opened-from-folder", language)
+                    if isPad {
+                        if tap(app, "document.close") {
+                            XCTAssertTrue(element(app, "library.grid").waitForExistence(timeout: 10), "Close brings the Library back")
+                            shot("14-closed", language)
+                        }
+                    } else {
+                        app.navigationBars.buttons.firstMatch.tap()
+                    }
+                }
+            }
+
+            // The iPad: Home's "See all" opens My documents in the Library's
+            // pane, and a document from there opens beside it (it used to
+            // take the document's pane and hide what was opened).
+            if isPad {
+                sidebarRow(app, "home").tap()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+                shot("15-home-after", language)
+                var seeAll = element(app, "home.seeAll.documents")
+                if !seeAll.waitForExistence(timeout: 5) { seeAll = button(app, ["See all", "عرض الكل"]) }
+                if seeAll.waitForExistence(timeout: 5) {
+                    seeAll.tap()
+                    XCTAssertTrue(element(app, "library.grid").waitForExistence(timeout: 10), "See all opens My documents")
+                    shot("16-see-all", language)
+                    let remainingName = arabic ? "نظام حماية حقوق المؤلف" : "Copyright law"
+                    let remaining = element(app, "document.\(remainingName)")
+                    if remaining.waitForExistence(timeout: 5) {
+                        remaining.tap()
+                        XCTAssertTrue(documentIsShown(app), "a document from See all opens on screen")
+                        shot("17-opened-from-see-all", language)
+                        tap(app, "document.close")
+                        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+                        shot("18-closed-again", language)
+                    } else {
+                        XCTFail("the remaining document under See all")
+                    }
+                } else {
+                    XCTFail("See all on Home's My documents row")
+                }
             }
             app.terminate()
         }
