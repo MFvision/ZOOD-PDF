@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import {
+  answerFault,
+  answerVerdict,
+  bestPick,
+  bestPickGrammar,
+  clock,
+  factVerdict,
+  fileVerdict,
+  researchVerdict,
+  rowNames,
+  sizeWords,
+  tally,
+  tieRows,
+  toolVerdict,
+} from './checks';
+import type { MadeFile, ToolDone } from './checks';
+import type { WebHit, WebPage } from './research';
+
+const hits: WebHit[] = [
+  { title: 'Logitech MX Master 3S review', url: 'https://www.example-shop.sa/mice/mx-master-3s', snippet: 'The MX Master 3S is 399 SAR.' },
+  { title: 'Best mice 2026', url: 'https://reviews.example.org/best-mice', snippet: 'We tested the Razer Basilisk V3 and others.' },
+  { title: 'Microsoft Arc Mouse', url: 'https://store.example.com/arc-mouse/', snippet: 'Arc Mouse, 289 SAR.' },
+];
+const pages: (WebPage | null)[] = [
+  { url: hits[0]!.url, title: 'Logitech MX Master 3S', text: 'Logitech MX Master 3S wireless mouse. Price 399 SAR. See also https://www.example-shop.sa/mice/mx-anywhere-3' },
+  { url: hits[1]!.url, title: 'Best mice 2026', text: 'Razer Basilisk V3: 249 SAR. Great for small hands.' },
+  null,
+];
+
+describe('an answer is ticked only when it holds', () => {
+  it('finds nothing wrong with a whole answer in the language asked', () => {
+    expect(answerFault('Tokyo is the capital of Japan.', 'what is the capital of Japan', 'en')).toBeNull();
+    expect(answerFault('عاصمة اليابان هي طوكيو، وهي أكبر مدنها.', 'وش عاصمة اليابان', 'ar')).toBeNull();
+  });
+
+  it('names an empty answer, one stopped by the time limit and one cut at its length', () => {
+    expect(answerFault('   ', 'anything', 'en')).toBe('empty');
+    expect(answerFault('The first of three points is', 'explain', 'en', { timedOut: true, cutOff: true })).toBe('time');
+    expect(answerFault('The first of three points is', 'explain', 'en', { cutOff: true })).toBe('cut');
+  });
+
+  it('notices an Arabic question answered in English, and the other way round', () => {
+    const english = 'The contract says that the tenant must give ninety days of notice before leaving the apartment, and pay the last month in full.';
+    const arabic = 'ينص العقد على أن المستأجر يجب أن يعطي إشعارًا قبل تسعين يومًا من مغادرة الشقة، وأن يدفع إيجار الشهر الأخير كاملًا دون تأخير.';
+    expect(answerFault(english, 'وش يقول العقد عن الإشعار', 'ar')).toBe('language');
+    expect(answerFault(arabic, 'what does the contract say about notice', 'en')).toBe('language');
+  });
+
+  it('lets an answer be in another language when the person asked for that, or when it is a few words', () => {
+    const english = 'The contract says that the tenant must give ninety days of notice before leaving the apartment, and pay the last month in full.';
+    expect(answerFault(english, 'ترجم لي هذا للانجليزي', 'ar')).toBeNull();
+    expect(answerFault(english, 'اكتب لي ايميل بالانجليزي عن الإشعار', 'ar')).toBeNull();
+    expect(answerFault('Ctrl+Shift+S', 'وش اختصار الحفظ باسم', 'ar')).toBeNull();
+  });
+
+  it('turns a fault into a cross with its reason, and no fault into a tick', () => {
+    expect(answerVerdict(null, 'en')).toEqual({ end: 'done', note: '' });
+    expect(answerVerdict('cut', 'en').end).toBe('failed');
+    expect(answerVerdict('time', 'en', 3).note).toContain('3');
+    expect(answerVerdict('empty', 'ar').note).toMatch(/[؀-ۿ]/);
+  });
+});
+
+describe('every row of a search leads to a page that was found', () => {
+  const table = (rows: string[]) => ['Here are three mice.', '', '| Mouse | Price | Link |', '| --- | --- | --- |', ...rows, '', 'Prices may have changed.'].join('\n');
+
+  it('keeps a row whose address is one of the results, or stands in a page that was read', () => {
+    const tied = tieRows(
+      table([
+        '| Logitech MX Master 3S | 399 SAR | https://www.example-shop.sa/mice/mx-master-3s |',
+        '| MX Anywhere 3 | 299 SAR | https://www.example-shop.sa/mice/mx-anywhere-3 |',
+      ]),
+      hits,
+      pages,
+    );
+    expect(tied).toMatchObject({ table: true, rows: 2, dropped: 0 });
+    expect(tied.answer).toContain('https://www.example-shop.sa/mice/mx-anywhere-3');
+  });
+
+  it('gives a row with an invented address on a real site the address that was found there', () => {
+    const tied = tieRows(table(['| Arc Mouse | 289 SAR | https://store.example.com/products/arc-mouse-2026-black |']), hits, pages);
+    expect(tied.rows).toBe(1);
+    expect(tied.answer).toContain('https://store.example.com/arc-mouse/');
+    expect(tied.answer).not.toContain('arc-mouse-2026-black');
+  });
+
+  it('turns a source number into that result, and ties a row with no source by its name', () => {
+    const tied = tieRows(table(['| Razer Basilisk V3 | 249 SAR | [2] |', '| Logitech MX Master 3S | 399 SAR | |']), hits, pages);
+    expect(tied.rows).toBe(2);
+    expect(tied.answer).toContain('| Razer Basilisk V3 | 249 SAR | https://reviews.example.org/best-mice |');
+    expect(tied.answer).toContain('| Logitech MX Master 3S | 399 SAR | https://www.example-shop.sa/mice/mx-master-3s |');
+  });
+
+  it('leaves out a row nothing found backs, and says how many', () => {
+    const tied = tieRows(
+      table(['| Razer Basilisk V3 | 249 SAR | [2] |', '| Zephyr Phantom X9 | 99 SAR | https://made-up.example.net/x9 |']),
+      hits,
+      pages,
+    );
+    expect(tied).toMatchObject({ rows: 1, dropped: 1 });
+    expect(tied.answer).not.toContain('Zephyr');
+    expect(researchVerdict({ results: 3, read: 2, tied, empty: false }, 'en')).toMatchObject({ end: 'done' });
+    expect(researchVerdict({ results: 3, read: 2, tied, empty: false }, 'en').note).toMatch(/1 rows with no real source/);
+  });
+
+  it('adds a link column to a table that has none', () => {
+    const answer = ['| Mouse | Price |', '| --- | --- |', '| Razer Basilisk V3 | 249 SAR |'].join('\n');
+    const tied = tieRows(answer, hits, pages);
+    expect(tied.answer).toContain('| Mouse | Price | Link |');
+    expect(tied.answer).toContain('https://reviews.example.org/best-mice');
+  });
+
+  it('is a cross when nothing was found, or when no row can be tied to anything', () => {
+    const none = tieRows(table(['| Zephyr Phantom X9 | 99 SAR | https://made-up.example.net/x9 |']), hits, pages);
+    expect(none).toMatchObject({ table: true, rows: 0, dropped: 1 });
+    expect(researchVerdict({ results: 3, read: 2, tied: none, empty: false }, 'en').end).toBe('failed');
+    const plain = tieRows('Riyadh has about 7.6 million people. Sources: [1]', hits, pages);
+    expect(plain.table).toBe(false);
+    expect(researchVerdict({ results: 0, read: 0, tied: plain, empty: false }, 'en').end).toBe('failed');
+    expect(researchVerdict({ results: 3, read: 2, tied: plain, empty: true }, 'en').end).toBe('failed');
+    expect(researchVerdict({ results: 3, read: 2, tied: plain, empty: false }, 'ar')).toMatchObject({ end: 'done' });
+  });
+});
+
+describe('the best pick', () => {
+  const answer = [
+    '| Mouse | Price | Link |',
+    '| --- | --- | --- |',
+    '| Logitech MX Master 3S | 399 SAR | [1] |',
+    '| Razer Basilisk V3 | 249 SAR | [2] |',
+    '',
+    '**Best pick:** Razer Basilisk V3, the lowest price of the three.',
+    'Prices may have changed.',
+  ].join('\n');
+
+  it('is the line that names a row of the table', () => {
+    expect(bestPick(answer)).toBe('Best pick: Razer Basilisk V3, the lowest price of the three.');
+    expect(bestPick(answer.replace('Razer Basilisk V3, the', 'the cheapest one, the'))).toBeNull();
+    expect(bestPick('| A | B |\n| --- | --- |\n| ماوس لوجيتك | 399 |\n\nالأفضل: ماوس لوجيتك لأنه الأرخص.')).toContain('لوجيتك');
+    expect(bestPick('No table here. Best pick: nothing.')).toBeNull();
+  });
+
+  it('can be asked for alone, as one of the rows by name', () => {
+    expect(rowNames(answer)).toEqual(['Logitech MX Master 3S', 'Razer Basilisk V3']);
+    const grammar = bestPickGrammar(['Logitech "MX" Master', 'ماوس لوجيتك']);
+    expect(grammar).toContain('name ::= "Logitech \\"MX\\" Master" | "ماوس لوجيتك"');
+    expect(grammar).toContain('root ::= name " — " reason');
+  });
+});
+
+describe('files, facts and tools', () => {
+  const file: MadeFile = { path: '/docs/ZOOD PDF/Report.xlsx', name: 'Report.xlsx' };
+
+  it('ticks a file that is on the disk and opens, and says which of the two a bad one is not', () => {
+    expect(fileVerdict({ name: 'Report.xlsx', exists: true, bytes: 12_400, opens: true, why: '' }, file, 'en')).toEqual({
+      end: 'done',
+      note: 'On the disk and opens: Report.xlsx (12 KB).',
+      files: [file],
+    });
+    expect(fileVerdict(null, file, 'en').end).toBe('failed');
+    expect(fileVerdict({ name: 'Report.xlsx', exists: false, bytes: 0, opens: false, why: 'gone' }, file, 'en').note).toContain('not on the disk');
+    expect(fileVerdict({ name: 'Report.xlsx', exists: true, bytes: 0, opens: false, why: 'empty' }, file, 'en').note).toContain('empty');
+    expect(fileVerdict({ name: 'Report.xlsx', exists: true, bytes: 40, opens: false, why: 'not a zip' }, file, 'en').note).toContain('does not open');
+  });
+
+  it('ticks a fact only when it reads back', () => {
+    const journal = { turns: [], facts: [{ at: 1, text: 'My manager is Khalid' }] };
+    expect(factVerdict('my manager is Khalid', journal, 'en').end).toBe('done');
+    expect(factVerdict('my manager is Fahad', journal, 'en').end).toBe('failed');
+    expect(factVerdict('  ', journal, 'en').end).toBe('failed');
+  });
+
+  it('ticks a quick tool by the files it made', () => {
+    const report = (made: MadeFile[], failed = 0, closed = false): ToolDone => ({ ticket: 1, tool: 'compress', made, failed, closed });
+    expect(toolVerdict(report([file]), 'en', 10)).toMatchObject({ end: 'done', files: [file] });
+    expect(toolVerdict(report([file], 1), 'en', 10)).toMatchObject({ end: 'failed', files: [file] });
+    expect(toolVerdict(report([], 2), 'en', 10).note).toContain('2');
+    expect(toolVerdict(report([]), 'en', 10).end).toBe('failed');
+    expect(toolVerdict(report([], 0, true), 'en', 10).note).toContain('closed');
+    expect(toolVerdict(null, 'en', 10).note).toContain('10');
+    expect(toolVerdict(report([file]), 'en', 10, [file]).end).toBe('failed');
+  });
+
+  it('counts what is done of what was asked', () => {
+    expect(tally(['done', 'failed', 'done'], 3)).toEqual({ done: 2, of: 3 });
+    expect(tally(['done', undefined], 2)).toEqual({ done: 1, of: 2 });
+    expect(tally(['done', 'stopped', 'done', 'done'], 3)).toEqual({ done: 2, of: 3 });
+  });
+
+  it('writes times and sizes as people read them', () => {
+    expect(clock(0)).toBe('0:00');
+    expect(clock(42_400)).toBe('0:42');
+    expect(clock(185_000)).toBe('3:05');
+    expect(sizeWords(900)).toBe('900 B');
+    expect(sizeWords(12_400)).toBe('12 KB');
+    expect(sizeWords(3_600_000)).toBe('3.4 MB');
+  });
+});

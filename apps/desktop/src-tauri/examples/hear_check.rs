@@ -104,6 +104,8 @@ fn main() {
                 grammar: None,
                 max_tokens: 400,
                 context_tokens: Some(4096),
+                keep_instructions: false,
+                max_ms: None,
                 media: vec![sound],
             };
             let started = std::time::Instant::now();

@@ -296,6 +296,7 @@ function SpeakPractice({ tap, lit, state, onShow }: { tap: string; lit: boolean;
         <p className="tour-note ask-more">
           <Icon of={Keyboard} size={13} /> {t('tour.ask.speakTypeInstead')}
         </p>
+        <p className="tour-note ask-more">{t('tour.ask.several')}</p>
       </div>
       <div className="tour-stage ask-stage ask-glow-stage">
         <GlowEdges level={level} on={on} />

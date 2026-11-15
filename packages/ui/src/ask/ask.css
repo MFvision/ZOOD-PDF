@@ -867,3 +867,59 @@ html.ask-point-page body {
   border-color: var(--ask-bronze);
   background: rgb(174 139 102 / 25%);
 }
+
+/* A request split into steps (agent.ts): the steps, the one being done, the ones done. */
+.ask-steps {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.ask-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  opacity: 0.6;
+  min-width: 0;
+}
+.ask-steps li.is-now {
+  opacity: 1;
+  font-weight: 600;
+}
+.ask-steps li.is-done {
+  opacity: 0.8;
+}
+.ask-step-mark {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.ask-step-mark svg {
+  inline-size: 12px;
+  block-size: 12px;
+}
+.ask-step-kind {
+  flex: none;
+}
+.ask-step-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+.ask-step-detail::before {
+  content: '· ';
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ask-steps li {
+    transition: opacity 200ms ease;
+  }
+}

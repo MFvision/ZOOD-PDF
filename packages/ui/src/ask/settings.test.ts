@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEVICE_MODELS } from '../ai/device/models';
 import {
+  LEGACY_BRAINS,
   brainChoices,
   chosenBrain,
   DEFAULT_SHORTCUT,
@@ -11,6 +12,8 @@ import {
   oneTapDoes,
   parseWords,
   readAskPreferences,
+  setStruck,
+  struckToTell,
   tapKeyLabel,
   writeAskPreferences,
 } from './settings';
@@ -32,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   Reflect.deleteProperty(globalThis, 'localStorage');
+  setStruck([]);
 });
 
 describe('Ask ZOOD settings', () => {
@@ -77,25 +81,67 @@ describe('Ask ZOOD settings', () => {
     });
   });
 
-  it('decides with a model that sees where the memory allows, the lighter ones otherwise', () => {
-    const seeing = DEVICE_MODELS.find((model) => model.sees && !model.hears);
-    if (seeing) expect(defaultBrainFor(seeing.ramGiB).id).toBe(seeing.id);
-    expect(defaultBrainFor(8).sees ?? false).toBe(seeing ? seeing.ramGiB <= 8.5 : false);
-    expect(defaultBrainFor(4).id).toBe('qwen2.5-0.5b');
+  it('thinks with Qwen3.5 by the memory: the 4B from 12 GB, the 2B from 8 GB, the 0.8B below', () => {
+    expect(defaultBrainFor(16).id).toBe('qwen3.5-4b');
+    expect(defaultBrainFor(12).id).toBe('qwen3.5-4b');
+    expect(defaultBrainFor(8).id).toBe('qwen3.5-2b');
+    expect(defaultBrainFor(null).id).toBe('qwen3.5-2b');
+    expect(defaultBrainFor(4).id).toBe('qwen3.5-0.8b');
+    expect(defaultBrainFor(16).sees).toBe(true);
+    expect(defaultBrainFor(8).sees).toBe(true);
     expect(
       chosenBrain(
-        { enabled: true, brain: 'qwen2.5-0.5b', screen: true, shortcut: DEFAULT_SHORTCUT, ...TAPS },
+        { enabled: true, brain: 'qwen3.5-0.8b', screen: true, shortcut: DEFAULT_SHORTCUT, ...TAPS },
         64,
       ).id,
-    ).toBe('qwen2.5-0.5b');
+    ).toBe('qwen3.5-0.8b');
   });
 
   it('never thinks with a model bigger than the computer, even when it was chosen', () => {
     // The 4B model chosen on an 8 GB MacBook Air froze the whole Mac (2026-10-31).
-    const big = { enabled: true, brain: 'qwen3-vl-4b', screen: true, shortcut: DEFAULT_SHORTCUT, ...TAPS };
-    expect(chosenBrain(big, 8).id).toBe('qwen2.5-1.5b');
-    expect(chosenBrain(big, 16).id).toBe('qwen3-vl-4b');
+    const big = { enabled: true, brain: 'qwen3.5-4b', screen: true, shortcut: DEFAULT_SHORTCUT, ...TAPS };
+    expect(chosenBrain(big, 8).id).toBe('qwen3.5-2b');
+    expect(chosenBrain(big, 16).id).toBe('qwen3.5-4b');
     expect(chosenBrain(big, null).id).not.toBe('');
+  });
+
+  it('gives way to the lighter model when this computer could not carry the larger one', () => {
+    // Twice the computer was restarted while the 4B was working (`ai_health.rs`).
+    const chose = { enabled: true, brain: 'qwen3.5-4b', screen: true, shortcut: DEFAULT_SHORTCUT, ...TAPS };
+    setStruck(['qwen3.5-4b']);
+    expect(defaultBrainFor(16).id).toBe('qwen3.5-2b');
+    expect(chosenBrain(chose, 16).id).toBe('qwen3.5-2b');
+    // Nor the older brain of the same weight, which would freeze it the same way.
+    expect(chosenBrain({ ...chose, brain: 'qwen3-vl-4b' }, 16).id).toBe('qwen3.5-2b');
+    // The lighter one is not blamed, and the lightest stays whatever happened.
+    expect(defaultBrainFor(8).id).toBe('qwen3.5-2b');
+    setStruck(['qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b']);
+    expect(defaultBrainFor(16).id).toBe('qwen3.5-0.8b');
+    // The ear gives way by itself too, and only the ear.
+    setStruck(['qwen3-asr-1.7b']);
+    expect(earFor(16)?.id).toBe('qwen3-asr-0.6b');
+    expect(defaultBrainFor(16).id).toBe('qwen3.5-4b');
+    // Chosen again in Settings: back.
+    setStruck([]);
+    expect(chosenBrain(chose, 16).id).toBe('qwen3.5-4b');
+  });
+
+  it('tells the person once about a model that is out', () => {
+    setStruck(['qwen3.5-4b']);
+    expect(struckToTell()).toEqual(['qwen3.5-4b']);
+    expect(struckToTell()).toEqual([]);
+    setStruck(['qwen3.5-4b', 'qwen3-asr-1.7b']);
+    expect(struckToTell()).toEqual(['qwen3-asr-1.7b']);
+  });
+
+  it('moves a person who chose an older brain to the newer one in its place', () => {
+    const old = { enabled: true, brain: 'qwen3-vl-4b', screen: true, shortcut: DEFAULT_SHORTCUT, ...TAPS };
+    expect(chosenBrain(old, 16).id).toBe('qwen3.5-4b');
+    expect(chosenBrain({ ...old, brain: 'qwen2.5-1.5b' }, 8).id).toBe('qwen3.5-2b');
+    for (const [from, to] of Object.entries(LEGACY_BRAINS)) {
+      expect(DEVICE_MODELS.some((model) => model.id === from), from).toBe(true);
+      expect(DEVICE_MODELS.find((model) => model.id === to)?.thinks, to).toBe(true);
+    }
   });
 
   it('never offers a model that only hears as the one that decides', () => {

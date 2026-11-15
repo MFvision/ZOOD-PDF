@@ -12,6 +12,7 @@ import { formatShortcut } from '../shell/menuModel';
 import { isolate } from '../signatures/model';
 import { useAppDispatch } from '../state/AppContext';
 import { openTourAt } from '../tour/openAt';
+import { AskMemory } from './AskMemory';
 import { AskSetup } from './AskSetup';
 import { configurePresence, presenceSettings } from './presence';
 import { quickModel } from './quick';
@@ -395,6 +396,7 @@ export function AskSettings() {
           onChange={(event) => updateStyle({ examples: event.target.value })}
         />
       </Row>
+      <AskMemory />
       {voice && (
         <>
           <h4 className="prefs-subhead">{t('ask.settings.ear')}</h4>

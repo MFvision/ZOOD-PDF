@@ -7,17 +7,24 @@
 //!
 //! One JSON object a line in, one or more a line out:
 //!
-//! - `{"op":"generate","messages":[…],"maxTokens":N,"contextTokens":N}` →
+//! - `{"op":"generate","messages":[…],"maxTokens":N,"contextTokens":N}`
+//!   (and, when wanted, `"grammar"`, `"model"`: its catalogue id, and
+//!   `"keepInstructions"`) →
 //!   `{"token":"…"}` for each piece, then `{"done":{…}}` or `{"error":"…"}`;
+//!   `"maxMs"` is the request's time limit, as the island gives each step;
+//! - `{"op":"cancel"}` while an answer is written stops it, as the island's
+//!   Stop does (`{"error":"E_CANCELLED: …"}`);
 //! - `{"op":"count","text":"…"}` → `{"count":N}`;
 //! - `{"op":"memory"}` → `{"peakMiB":N}`, the process's peak so far.
 //!
 //! `packages/ui/src/ai/chat/realModel.test.ts` drives it: the chat's own
 //! chunking, analysis and answering, against `Engine::generate` — everything
-//! but the webview's message channel. Never part of the app.
+//! but the webview's message channel. So does Ask ZOOD's exam
+//! (`packages/ui/src/ask/exam.test.ts`). Never part of the app.
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -32,9 +39,21 @@ enum Op {
         max_tokens: u32,
         #[serde(default)]
         context_tokens: Option<u32>,
+        /// The system turn repeats: kept the first time it is read.
+        #[serde(default)]
+        keep_instructions: bool,
+        /// The model's id in the catalogue, for what the engine does by it
+        /// (a model that thinks is told not to).
+        #[serde(default)]
+        model: Option<String>,
         #[serde(default)]
         grammar: Option<String>,
+        /// The request's time limit, as the island gives each step one.
+        #[serde(default)]
+        max_ms: Option<u64>,
     },
+    /// Stops the answer being written, as the island's Stop does.
+    Cancel,
     Count {
         text: String,
     },
@@ -75,13 +94,42 @@ fn main() {
         let _ = out.flush();
     };
     say(json!({ "ready": true }));
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        match serde_json::from_str::<Op>(&line) {
-            Err(e) => say(json!({ "error": format!("E_ARGS: {e}") })),
+    // Lines are read on a thread of their own, so a Stop is heard while an
+    // answer is being written: it sets the flag the engine looks at; every
+    // other line waits its turn.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (ops, queue) = mpsc::channel::<Result<Op, String>>();
+    {
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { break };
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let op = match serde_json::from_str::<Op>(&line) {
+                    Ok(Op::Cancel) => {
+                        cancel.store(true, Ordering::Relaxed);
+                        continue;
+                    }
+                    // A new request is not stopped by a Stop meant for the one before.
+                    Ok(op @ Op::Generate { .. }) => {
+                        cancel.store(false, Ordering::Relaxed);
+                        Ok(op)
+                    }
+                    Ok(op) => Ok(op),
+                    Err(e) => Err(format!("E_ARGS: {e}")),
+                };
+                if ops.send(op).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    for op in queue {
+        match op {
+            Err(e) => say(json!({ "error": e })),
+            Ok(Op::Cancel) => {}
             Ok(Op::Memory) => say(json!({ "peakMiB": peak_mib() })),
             Ok(Op::Count { text }) => match engine.count_tokens(&text) {
                 Ok(count) => say(json!({ "count": count })),
@@ -91,20 +139,23 @@ fn main() {
                 messages,
                 max_tokens,
                 context_tokens,
+                keep_instructions,
+                model,
                 grammar,
+                max_ms,
             }) => {
                 let request = GenerateRequest {
                     id: "stdio".into(),
-                    model: "stdio".into(),
+                    model: model.unwrap_or_else(|| "stdio".into()),
                     messages,
                     grammar,
                     max_tokens,
                     context_tokens,
+                    keep_instructions,
+                    max_ms,
                     media: Vec::new(),
                 };
-                match engine.generate(&request, &AtomicBool::new(false), |piece| {
-                    say(json!({ "token": piece }))
-                }) {
+                match engine.generate(&request, &cancel, |piece| say(json!({ "token": piece }))) {
                     Ok(done) => say(json!({ "done": done })),
                     Err(e) => say(json!({ "error": e })),
                 }

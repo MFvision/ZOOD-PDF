@@ -183,7 +183,7 @@ describe('the window and the model, by the machine', () => {
   });
 
   it('both on-device models are offered where the machine can run the larger, the larger first; the small one alone elsewhere', () => {
-    expect(runnableModels(8, false).map((model) => model.id)).toEqual(['qwen2.5-1.5b', 'qwen2.5-0.5b']);
+    expect(runnableModels(8, false).map((model) => model.id)).toEqual(['qwen3.5-2b', 'qwen2.5-1.5b', 'qwen2.5-0.5b']);
     expect(runnableModels(4, false).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
     expect(runnableModels(null, false).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
     expect(runnableModels(16, true).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);

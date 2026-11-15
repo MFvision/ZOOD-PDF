@@ -74,6 +74,11 @@ const QUESTION =
 const HERE =
   /\b(?:this|that|these|those|here|screen|window|page|tab|button|menu|click|selected|file|files|folder|email|message|pdf|document|see|look|showing|picture|image|photo|error|my (?:computer|mac|pc|laptop))\b|(?:^| )(?:هذا|هذي|هذه|هاذا|هذاك|هنا|شوف|تشوف|الصوره|الصورة|الخطا|جهازي|الشاشه|الشاشة|النافذه|النافذة|الصفحه|الصفحة|الزر|اضغط|الملف|الملفات|المجلد|الايميل|الرساله|الرسالة|المستند)(?= |$)/;
 
+/** Whether the words are about what is in front of the person (the window, a file, a message): answering needs it. */
+export function pointsHere(words: string): boolean {
+  return HERE.test(simple(words)) || asksAboutWords(words) || asksToReadOut(words);
+}
+
 /**
  * A question for a general assistant, about the world and not about the
  * screen: "what is the weather like in winter?", "how do I set up a company

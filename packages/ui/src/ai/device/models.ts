@@ -35,6 +35,10 @@ export interface DeviceModel {
   sees?: boolean;
   /** It only decides — picks one of a list, writes nothing: Ask ZOOD's quick lane, never a chat model. */
   decides?: boolean;
+  /** It thinks before it answers unless told not to (Qwen3.5): the host opens its turn with an empty thought. */
+  thinks?: boolean;
+  /** It splits a request into steps well enough to be Ask ZOOD's planner (`ask/agent.ts`). */
+  plans?: boolean;
   /** Its own licence, where it is not the catalogue's. */
   licence?: string;
 }
@@ -48,11 +52,12 @@ export function modelBytes(model: DeviceModel): number {
 
 /**
  * The models the AI tool chats with: not the ones that only hear, and in a
- * browser only plain text models (WebAssembly runs no projector).
+ * browser only plain text models (WebAssembly runs no projector) that do
+ * not think first (only the desktop host opens such a model's turn).
  */
 export function chatModels(inBrowser: boolean): DeviceModel[] {
   return DEVICE_MODELS.filter(
-    (model) => !model.hears && !model.decides && !(inBrowser && model.projector),
+    (model) => !model.hears && !model.decides && !(inBrowser && (model.projector || model.thinks)),
   );
 }
 export const MODEL_LICENCE = catalogue.licence;

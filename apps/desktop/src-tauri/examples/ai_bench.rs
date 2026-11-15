@@ -59,6 +59,8 @@ fn main() {
         grammar: None,
         max_tokens: 200,
         context_tokens: None,
+        keep_instructions: false,
+        max_ms: None,
         media: Vec::new(),
     };
     let done = engine

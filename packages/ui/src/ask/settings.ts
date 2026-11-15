@@ -144,7 +144,8 @@ export function earModels(): DeviceModel[] {
 export function earFor(memoryGiB: number | null): DeviceModel | undefined {
   const ears = [...earModels()].sort((a, b) => b.bytes - a.bytes);
   return (
-    ears.find((model) => memoryGiB !== null && memoryGiB + 0.5 >= model.ramGiB) ?? ears.at(-1)
+    // The larger ear gives way too when this computer could not carry it.
+    ears.find((model) => !tooMuch(model) && memoryGiB !== null && memoryGiB + 0.5 >= model.ramGiB) ?? ears.at(-1)
   );
 }
 
@@ -205,15 +206,100 @@ export function onMac(): boolean {
 }
 
 /**
- * The model for this machine: one that sees on a computer with the memory
- * its card asks for (most of the company's have 16 GB or more), the larger
- * text model at 8 GB, the small one below that.
+ * The brains Ask ZOOD used before 0.4.38, and the newer model that takes
+ * each one's place. A person who chose one of these chose it before the
+ * newer one existed: the newer one is used once it is downloaded, and the
+ * old one keeps answering until then.
+ */
+export const LEGACY_BRAINS: Readonly<Record<string, string>> = {
+  'qwen3-vl-4b': 'qwen3.5-4b',
+  'qwen2.5-1.5b': 'qwen3.5-2b',
+  'qwen2.5-0.5b': 'qwen3.5-0.8b',
+};
+
+/**
+ * The models this computer could not carry: twice within two weeks the app
+ * ended (the computer froze and was restarted, or the system closed the
+ * app) while one of them was working (`ai_health.rs`). They are not chosen
+ * any more here until the person picks one again in Settings. Read from the
+ * host once per window (`loadStruck`); empty until then and outside the
+ * desktop.
+ */
+let struck: ReadonlySet<string> = new Set();
+const STRUCK_TOLD = 'warraq.ask.struckTold';
+
+/** Reads which models are out on this computer; call once when a window starts. */
+export async function loadStruck(): Promise<string[]> {
+  try {
+    const found = (await invokeHost('ai_struck')) as unknown;
+    const ids = Array.isArray(found) ? found.filter((id): id is string => typeof id === 'string') : [];
+    struck = new Set(ids);
+    return ids;
+  } catch {
+    // An older host, or not the desktop: nothing is out.
+    return [];
+  }
+}
+
+/** For tests, and for Settings after the person chose a model again. */
+export function setStruck(ids: readonly string[]): void {
+  struck = new Set(ids);
+}
+
+/** Whether a model is out on this computer. */
+export function isStruck(id: string): boolean {
+  return struck.has(id);
+}
+
+/**
+ * Whether a model is not to be chosen here: it is out itself, or it is as
+ * heavy as one of its kind that is (the older 4B brain would freeze the
+ * computer the newer 4B froze).
+ */
+function tooMuch(model: DeviceModel): boolean {
+  if (struck.size === 0) return false;
+  if (struck.has(model.id)) return true;
+  return DEVICE_MODELS.some((one) => struck.has(one.id) && Boolean(one.hears) === Boolean(model.hears) && one.bytes <= model.bytes);
+}
+
+/** The person chose `id` again in Settings: it gets another chance. */
+export async function forgiveModel(id: string): Promise<void> {
+  if (!struck.has(id)) return;
+  setStruck([...struck].filter((one) => one !== id));
+  writeJson(STRUCK_TOLD, readJson<string[]>(STRUCK_TOLD, []).filter((one) => one !== id));
+  try {
+    await invokeHost('ai_forgive', { model: id });
+  } catch {
+    // An older host: it never struck the model either.
+  }
+}
+
+/**
+ * The models that are out and that the person has not been told about yet,
+ * marked as told: the island says it once, in plain words.
+ */
+export function struckToTell(): string[] {
+  const told = new Set(readJson<string[]>(STRUCK_TOLD, []).filter((id) => typeof id === 'string'));
+  const fresh = [...struck].filter((id) => !told.has(id));
+  if (fresh.length) writeJson(STRUCK_TOLD, [...told, ...fresh].slice(-32));
+  return fresh;
+}
+
+/** Ask ZOOD's own brains, from the largest to the lightest. */
+const BRAIN_LADDER = ['qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b'] as const;
+
+/**
+ * The model for this machine (Qwen3.5, which reads, sees and plans in one
+ * model): the 4B with 12 GB or more, the 2B from 8 GB (an 8 GB Mac froze
+ * with a 4B model, 2026-10-31), the 0.8B below that. Unknown memory gets
+ * the 2B, which every company computer can hold. A model this computer
+ * could not carry (`struck`) gives way to the next lighter one.
  */
 export function defaultBrainFor(memoryGiB: number | null): DeviceModel {
-  const seeing = DEVICE_MODELS.find((model) => model.sees && !model.hears);
-  if (seeing && memoryGiB !== null && memoryGiB + 0.5 >= seeing.ramGiB) return seeing;
-  if (memoryGiB !== null && memoryGiB < 7.5) return deviceModel('qwen2.5-0.5b');
-  return deviceModel('qwen2.5-1.5b');
+  const first = memoryGiB !== null && memoryGiB + 0.5 >= 12 ? 0 : memoryGiB !== null && memoryGiB < 7.5 ? 2 : 1;
+  // The lightest one stays, whatever happened: there is nothing lighter to give way to.
+  const id = BRAIN_LADDER.slice(first).find((one) => !tooMuch(deviceModel(one))) ?? 'qwen3.5-0.8b';
+  return deviceModel(id);
 }
 
 /**
@@ -226,33 +312,81 @@ export function fitsMemory(model: DeviceModel, memoryGiB: number | null): boolea
 
 /**
  * The model Ask ZOOD thinks with: the one chosen in Settings, unless this
- * computer is too small for it. The 4B model chosen on an 8 GB Mac took so
- * much memory that the whole Mac froze (2026-10-31), so a choice too big
- * for the machine is set aside for the one its memory calls for.
+ * computer is too small for it (the 4B model chosen on an 8 GB Mac took so
+ * much memory that the whole Mac froze, 2026-10-31) or it is one of the
+ * older brains (`LEGACY_BRAINS`): then the one its memory calls for.
  */
 export function chosenBrain(prefs: AskPreferences, memoryGiB: number | null): DeviceModel {
-  const chosen = prefs.brain ? DEVICE_MODELS.find((model) => model.id === prefs.brain) : undefined;
-  return chosen && fitsMemory(chosen, memoryGiB) ? chosen : defaultBrainFor(memoryGiB);
+  const chosen =
+    prefs.brain && !LEGACY_BRAINS[prefs.brain]
+      ? DEVICE_MODELS.find((model) => model.id === prefs.brain)
+      : undefined;
+  return chosen && fitsMemory(chosen, memoryGiB) && !tooMuch(chosen) ? chosen : defaultBrainFor(memoryGiB);
+}
+
+/** The models that can think for Ask ZOOD on this computer, best first: the newer kind, then the larger. */
+function brainsFor(memoryGiB: number | null): DeviceModel[] {
+  return DEVICE_MODELS.filter(
+    (model) => !model.hears && !model.decides && !tooMuch(model) && memoryGiB !== null && memoryGiB + 0.5 >= model.ramGiB,
+  ).sort((a, b) => Number(Boolean(b.plans)) - Number(Boolean(a.plans)) || b.bytes - a.bytes);
+}
+
+/**
+ * The model that answers now: `brain` once it is downloaded, otherwise the
+ * best one that is (an older brain keeps working while the newer one comes
+ * down), otherwise `brain` itself, for the setup to fetch.
+ */
+export async function readyBrain(brain: DeviceModel, memoryGiB: number | null): Promise<DeviceModel> {
+  if (await modelReady(brain)) return brain;
+  for (const model of brainsFor(memoryGiB)) if (model !== brain && (await modelReady(model))) return model;
+  return brain;
 }
 
 /**
  * The model that writes what is read or heard — a reply, a summary, advice,
- * an answer said aloud: the biggest one downloaded that this computer can
- * run, when it is bigger than the everyday one, so words never come from a
- * small model while a better one is there. The everyday model still decides
- * the quick things; with nothing bigger downloaded it writes too.
+ * an answer said aloud: the best one downloaded that this computer can run,
+ * when it is better than the everyday one, so words never come from a
+ * small model while a better one is there.
  */
 export async function writerFor(brain: DeviceModel, memoryGiB: number | null): Promise<DeviceModel> {
-  const bigger = DEVICE_MODELS.filter(
+  const ready = await readyBrain(brain, memoryGiB);
+  const better = brainsFor(memoryGiB).filter(
     (model) =>
-      !model.hears &&
-      !model.decides &&
-      model.bytes > brain.bytes &&
-      memoryGiB !== null &&
-      memoryGiB + 0.5 >= model.ramGiB,
-  ).sort((a, b) => b.bytes - a.bytes);
-  for (const model of bigger) if (await modelReady(model)) return model;
-  return brain;
+      model !== ready &&
+      (Number(Boolean(model.plans)) > Number(Boolean(ready.plans)) ||
+        (Boolean(model.plans) === Boolean(ready.plans) && model.bytes > ready.bytes)),
+  );
+  for (const model of better) if (await modelReady(model)) return model;
+  return ready;
+}
+
+/**
+ * Brings this computer's brain down by itself when Ask ZOOD was set up with
+ * an older one: the person set it up once and should not have to again.
+ * Nothing is fetched for someone who never set Ask ZOOD up. True when a
+ * download was started.
+ */
+export async function upgradeBrain(memoryGiB: number | null): Promise<boolean> {
+  const best = defaultBrainFor(memoryGiB);
+  if (await modelReady(best)) return false;
+  let setUp = false;
+  for (const old of Object.keys(LEGACY_BRAINS)) {
+    const model = DEVICE_MODELS.find((one) => one.id === old);
+    if (model && (await modelReady(model))) setUp = true;
+  }
+  // A model that is out was set up here too: the lighter one that takes its place comes down by itself.
+  for (const id of struck) {
+    const model = DEVICE_MODELS.find((one) => one.id === id);
+    if (model && !model.hears && (await modelReady(model))) setUp = true;
+  }
+  if (!setUp) return false;
+  try {
+    await invokeHost('ai_model_download', { id: best.id });
+    return true;
+  } catch {
+    // Busy (already coming down), offline, or no room: tried again next start.
+    return false;
+  }
 }
 
 /** Whether every file of a model is downloaded and checked. */
