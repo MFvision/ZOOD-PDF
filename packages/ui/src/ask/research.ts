@@ -114,7 +114,7 @@ export function researchMessages(
     `You are Ask ZOOD, an assistant on the person's computer. You searched the web for them; the results are below, numbered. Today is ${today}.`,
     'Answer the request from these sources only. Never invent a price, a date, a number or a product the sources do not show; when a source does not give one, write "not shown" (in Arabic «غير مذكور»).',
     table
-      ? 'Answer with a Markdown table and nothing before it except one short line. The first row is the header. One row for each item, as many as they asked for (five when they did not say). Include the price when it matters, and make the last column "Link" (in Arabic «الرابط») with the full address of the source the row comes from. After the table, one line saying prices may have changed.'
+      ? 'Answer with a Markdown table and nothing before it except one short line. The first row is the header. One row for each item, as many as they asked for (five when they did not say). Include the price when it matters, and make the last column "Link" (in Arabic «الرابط») with the full address of the source the row comes from. After the table, one line that begins "Best pick:" (in Arabic «الأفضل:») and names the one row that fits the request best, by its name exactly as the table writes it, with the reason in a few words from what the table shows. Then one line saying prices may have changed.'
       : 'Answer in a few short sentences or numbered points, then a last line "Sources:" (in Arabic «المصادر:») with the numbers you used, like [1] [3].',
     language === 'ar'
       ? 'Write in Arabic, the language of the request.'
@@ -176,9 +176,11 @@ function cellOf(text: string): SheetCell | null {
 
 /**
  * An answer as a sheet: its table, header row first, or each line a row
- * when it has none. Right to left when the answer is Arabic.
+ * when it has none. Right to left when the answer is Arabic. `under` are
+ * lines that go below a table, after an empty row: the best pick, so the
+ * sheet says which row to choose as the answer did.
  */
-export function answerSheet(name: string, answer: string): Sheet {
+export function answerSheet(name: string, answer: string, under: readonly string[] = []): Sheet {
   const table = markdownTable(answer);
   const rows = table ?? answer.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => [line]);
   const columns = Math.max(1, ...rows.map((row) => row.length));
@@ -189,10 +191,21 @@ export function answerSheet(name: string, answer: string): Sheet {
   if (table && cells[0]) {
     cells[0] = cells[0].map((cell) => (cell ? { ...cell, fill: '1F3A5F', color: 'FFFFFF', border: true } : cell));
   }
+  const below = table ? under.map((line) => cellText(line)).filter(Boolean) : [];
+  if (below.length) {
+    const blank = (): (SheetCell | null)[] => Array.from({ length: columns }, () => null);
+    cells.push(blank());
+    for (const line of below) {
+      const row = blank();
+      // Text, whatever it looks like, and it never widens a column: it runs across the row.
+      row[0] = { value: { kind: 'text', text: line } };
+      cells.push(row);
+    }
+  }
   return { name: sheetNames([name])[0] ?? 'Sheet1', rtl: ARABIC.test(answer), rows: cells, widths };
 }
 
 /** The answer as an Excel workbook. */
-export function answerXlsx(name: string, answer: string): Uint8Array<ArrayBuffer> {
-  return buildXlsx([answerSheet(name, answer)]);
+export function answerXlsx(name: string, answer: string, under: readonly string[] = []): Uint8Array<ArrayBuffer> {
+  return buildXlsx([answerSheet(name, answer, under)]);
 }

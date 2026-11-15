@@ -174,6 +174,21 @@ export function keepTurn(turn: Turn, to: Store | null = store()): void {
   write(journal, to);
 }
 
+/**
+ * A file made later from a request's answer (its "Keep it as" buttons),
+ * added to that request, so History opens it from there too. `at` is the
+ * time the request was kept under.
+ */
+export function addTurnFile(at: number, file: TurnFile, to: Store | null = store()): void {
+  const journal = readJournal(to);
+  const turn = journal.turns.find((one) => one.at === at);
+  if (!turn) return;
+  const files = filesOf([...(turn.files ?? []).filter((one) => one.path !== file.path), file]);
+  if (files.length === 0) return;
+  turn.files = files;
+  write(journal, to);
+}
+
 /** One request taken out of History (and of what is remembered). */
 export function forgetTurn(at: number, to: Store | null = store()): void {
   const journal = readJournal(to);

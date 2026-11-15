@@ -1504,8 +1504,8 @@ pub struct StepTool {
 ///
 /// `files` are the results of the step before, so "compress it, then add
 /// page numbers" numbers the compressed file: each must be a file a quick
-/// tool wrote in this run or one of the files selected. Without it, the
-/// selected files.
+/// tool wrote in this run, a file Ask ZOOD itself saved (`made.rs`), or one
+/// of the files selected. Without it, the selected files.
 #[tauri::command]
 pub fn ask_step_tool<R: Runtime>(
     app: AppHandle<R>,
@@ -1526,10 +1526,14 @@ pub fn ask_step_tool<R: Runtime>(
     let files: Vec<PathBuf> = match files {
         Some(named) if !named.is_empty() => {
             let named: Vec<PathBuf> = named.into_iter().map(PathBuf::from).collect();
-            if let Some(stray) = named
-                .iter()
-                .find(|file| !selected.contains(file) && !crate::quick::was_made(&app, file))
-            {
+            // A file of this request: one the person selected, one a quick
+            // window wrote for it, or one the island itself saved (an answer
+            // kept as a PDF, then compressed).
+            if let Some(stray) = named.iter().find(|file| {
+                !selected.contains(file)
+                    && !crate::quick::was_made(&app, file)
+                    && !made::is_made(&app, file)
+            }) {
                 return Err(format!(
                     "E_SCOPE: {} is not a file of this request",
                     stray.display()

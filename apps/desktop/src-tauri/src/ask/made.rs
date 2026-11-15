@@ -91,7 +91,8 @@ pub fn record<R: Runtime>(app: &AppHandle<R>, file: &Path) {
     }
 }
 
-fn is_made<R: Runtime>(app: &AppHandle<R>, file: &Path) -> bool {
+/// Whether `file` is one Ask ZOOD made, on this computer's own list.
+pub fn is_made<R: Runtime>(app: &AppHandle<R>, file: &Path) -> bool {
     list_path(app).is_some_and(|list| is_made_in(&list, file))
 }
 

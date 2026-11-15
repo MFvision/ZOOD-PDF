@@ -13,6 +13,7 @@ import {
   tally,
   tieRows,
   toolVerdict,
+  withBestPick,
 } from './checks';
 import type { MadeFile, ToolDone } from './checks';
 import type { WebHit, WebPage } from './research';
@@ -101,7 +102,7 @@ describe('every row of a search leads to a page that was found', () => {
     expect(tied).toMatchObject({ rows: 1, dropped: 1 });
     expect(tied.answer).not.toContain('Zephyr');
     expect(researchVerdict({ results: 3, read: 2, tied, empty: false }, 'en')).toMatchObject({ end: 'done' });
-    expect(researchVerdict({ results: 3, read: 2, tied, empty: false }, 'en').note).toMatch(/1 rows with no real source/);
+    expect(researchVerdict({ results: 3, read: 2, tied, empty: false }, 'en').note).toMatch(/Rows with a real link: 1\. Rows left out for having no real source: 1\./);
   });
 
   it('adds a link column to a table that has none', () => {
@@ -139,6 +140,21 @@ describe('the best pick', () => {
     expect(bestPick(answer.replace('Razer Basilisk V3, the', 'the cheapest one, the'))).toBeNull();
     expect(bestPick('| A | B |\n| --- | --- |\n| ماوس لوجيتك | 399 |\n\nالأفضل: ماوس لوجيتك لأنه الأرخص.')).toContain('لوجيتك');
     expect(bestPick('No table here. Best pick: nothing.')).toBeNull();
+  });
+
+  it('is set right after the table, and a line that names no row of it is taken out', () => {
+    const rows = answer.split('\n').slice(0, 4).join('\n');
+    const pick = 'Best pick: Razer Basilisk V3 — the lowest price.';
+    const invented = answer.replace('Razer Basilisk V3, the lowest price of the three.', 'Zephyr Phantom X9, it is new.');
+    expect(withBestPick(invented, pick)).toBe([rows, pick, 'Prices may have changed.'].join('\n\n'));
+    // The line the answer wrote itself is set in the same place, once.
+    expect(withBestPick(answer, bestPick(answer))).toBe(
+      [rows, 'Best pick: Razer Basilisk V3, the lowest price of the three.', 'Prices may have changed.'].join('\n\n'),
+    );
+    expect(withBestPick(answer, null)).toBe([rows, 'Prices may have changed.'].join('\n\n'));
+    expect(withBestPick('No table here. Best pick: nothing.', pick)).toBe('No table here. Best pick: nothing.');
+    // What stands before the table stays before it.
+    expect(withBestPick(`Three mice.\n\n${rows}`, pick)).toBe(['Three mice.', rows, pick].join('\n\n'));
   });
 
   it('can be asked for alone, as one of the rows by name', () => {

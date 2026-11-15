@@ -59,6 +59,16 @@ describe('the settings book', () => {
     expect(ask('ارسم دائرة')).toBeNull();
   });
 
+  it('leaves saved details that are to be typed where the cursor is to the model', () => {
+    // The island's scripted run opened Settings at My details for this, instead of typing them.
+    expect(settingAsked('put my ID and phone in here')).toBeNull();
+    expect(settingAsked('type my address into this form')).toBeNull();
+    expect(settingAsked('حط هويتي هنا')).toBeNull();
+    expect(settingAsked('open my details')?.entry.id).toBe('wallet');
+    expect(settingAsked('my details')?.entry.id).toBe('wallet');
+    expect(settingAsked('وين بياناتي')?.entry.id).toBe('wallet');
+  });
+
   it('keeps the desktop settings to the desktop', () => {
     expect(ask('turn off the ring', false)).toBeNull();
   });

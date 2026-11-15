@@ -1,0 +1,259 @@
+// The desktop host stood in for, for the scripts that draw Ask ZOOD's island with the real interface
+// (`ask-list.mjs`, `ask-island.mjs`). The model's replies are given by the test, one call at a time,
+// so each case is the same every run.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+
+const dist = new URL('../dist/', import.meta.url).pathname;
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+
+/** Serves the built interface (`vite build --mode tauri`); returns its address and what closes it. */
+export async function serveDist() {
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    try {
+      const body = await readFile(join(dist, path === '/' ? 'index.html' : path));
+      res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+}
+
+/**
+ * The desktop host, in the page. A call to the model waits until the test answers it (`__reply`),
+ * and is ended by `ai_cancel` as the engine ends it, unless the scenario says the model is stuck.
+ * `scenario.holds` names commands that wait for the test too (`__release`). `scenario.window` is the
+ * window the person was in (its app, its title and the lines its picture shows), `scenario.files`
+ * the files selected, `scenario.words` what the ear hears, `scenario.storage` what Settings keeps.
+ */
+export function host(scenario) {
+  const callbacks = new Map();
+  const listeners = [];
+  const pending = new Map();
+  const held = [];
+  let next = 1;
+  let ticket = 40;
+  globalThis.__calls = [];
+  globalThis.__saved = [];
+  globalThis.__emit = (event, payload) => {
+    for (const one of listeners) if (one.event === event) callbacks.get(one.handler)?.({ event, payload });
+  };
+  const find = (suffix) => [...pending.keys()].find((id) => id.endsWith(suffix) || id.includes(suffix)) ?? null;
+  globalThis.__pending = () => [...pending.keys()];
+  globalThis.__request = (suffix) => pending.get(find(suffix))?.request ?? null;
+  globalThis.__tokens = (suffix, text) => {
+    const id = find(suffix);
+    if (id) globalThis.__emit('warraq://ai-token', { id, text });
+    return id;
+  };
+  globalThis.__reply = (suffix, text, more) => {
+    const id = find(suffix);
+    if (!id) return null;
+    const one = pending.get(id);
+    pending.delete(id);
+    one.resolve({ text, cutOff: false, timedOut: false, tokens: 40, ms: 900, ...(more ?? {}) });
+    return id;
+  };
+  globalThis.__fail = (suffix, message) => {
+    const id = find(suffix);
+    if (!id) return null;
+    const one = pending.get(id);
+    pending.delete(id);
+    one.reject(message);
+    return id;
+  };
+  globalThis.__held = () => held.map((one) => one.cmd);
+  globalThis.__release = (cmd, value, fails) => {
+    const at = held.findIndex((one) => one.cmd === cmd);
+    if (at < 0) return false;
+    const [one] = held.splice(at, 1);
+    if (fails) one.reject(value);
+    else one.resolve(value);
+    return true;
+  };
+  globalThis.__ticket = () => ticket;
+  // What Settings keeps for the person, set before the island reads it.
+  for (const [key, value] of Object.entries(scenario.storage ?? {})) localStorage.setItem(key, JSON.stringify(value));
+  /** The window the person tapped in (`scenario.window`), drawn as a picture: what the host's capture would take. */
+  async function windowPicture() {
+    const canvas = new globalThis.OffscreenCanvas(1100, 420);
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 1100, 420);
+    g.fillStyle = '#111111';
+    g.font = '30px Arial, sans-serif';
+    g.direction = 'ltr';
+    scenario.window.lines.forEach((line, k) => g.fillText(line, 40, 70 + k * 56));
+    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    return await blob.arrayBuffer();
+  }
+  const wallet = {
+    v: 2,
+    profiles: [{ id: 'p1', name: 'Me', details: scenario.details ?? {}, addresses: [], banks: [], custom: [] }],
+    memory: [],
+    memoryOn: true,
+    memoryToCloud: false,
+    labels: {},
+  };
+  // The models downloaded here: the two that plan and answer, and the ear. Not the small decider, so
+  // every request is read by the planner the test answers for.
+  const ready = scenario.ready ?? ['qwen3.5-4b', 'qwen3.5-2b', 'qwen3-asr-1.7b'];
+  globalThis.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'ask' } },
+    transformCallback(callback) {
+      const id = next++;
+      callbacks.set(id, callback);
+      return id;
+    },
+    unregisterCallback(id) {
+      callbacks.delete(id);
+    },
+    async invoke(cmd, args, options) {
+      globalThis.__calls.push({ cmd, args: args instanceof Uint8Array ? { bytes: args.length } : args });
+      if ((scenario.holds ?? []).includes(cmd)) return new Promise((resolve, reject) => held.push({ cmd, resolve, reject }));
+      switch (cmd) {
+        case 'plugin:event|listen':
+          listeners.push({ event: args.event, handler: args.handler });
+          return listeners.length;
+        case 'plugin:event|unlisten':
+          return null;
+        case 'ai_memory_bytes':
+          return (scenario.memoryGiB ?? 16) * 1024 ** 3;
+        case 'ai_model_status':
+          return { state: ready.includes(args.id) ? 'ready' : 'missing' };
+        case 'ai_struck':
+          return scenario.struck ?? [];
+        case 'ask_moment':
+          return {
+            files: scenario.files ?? [],
+            screen: false,
+            app: scenario.window?.app ?? '',
+            title: scenario.window?.title ?? '',
+            readable: Boolean(scenario.window),
+            ours: false,
+          };
+        case 'ask_window_png':
+          return scenario.window ? await windowPicture() : null;
+        case 'profile_get':
+          return JSON.stringify(wallet);
+        case 'ask_transcribe':
+          return scenario.words ?? '';
+        case 'ask_point_last':
+          return scenario.point ?? null;
+        case 'ask_think':
+          return new Promise((resolve, reject) => pending.set(args.request.id, { resolve, reject, request: args.request }));
+        case 'ai_cancel': {
+          const one = pending.get(args.id);
+          if (one && !scenario.stuck) {
+            pending.delete(args.id);
+            one.reject('E_CANCELLED: stopped');
+          }
+          return null;
+        }
+        case 'ask_step_tool': {
+          const count = args.files ? args.files.length : (scenario.files ?? []).length;
+          if (count === 0) throw 'E_ASK: no files were selected';
+          ticket += 1;
+          return { ticket, count };
+        }
+        case 'ask_made_check': {
+          const name = args.path.split(/[\\/]/).pop();
+          return { name, exists: true, bytes: 48_213, opens: true, why: '', ...((scenario.made ?? {})[name] ?? {}) };
+        }
+        case 'ask_made_open':
+          if ((scenario.gone ?? []).includes(args.path.split(/[\\/]/).pop())) throw 'E_ASK: that file is not there any more';
+          return null;
+        case 'ask_save_deck': {
+          const name = decodeURIComponent(options.headers['x-warraq-name']);
+          const kind = options.headers['x-warraq-kind'];
+          let binary = '';
+          for (const byte of args) binary += String.fromCharCode(byte);
+          globalThis.__saved.push({ name, kind, open: options.headers['x-warraq-open'], base64: btoa(binary) });
+          return `/Users/me/Documents/ZOOD PDF/${name}.${kind}`;
+        }
+        case 'ask_web_search':
+          if (scenario.offline) throw 'E_NET: no connection';
+          return scenario.hits ?? [];
+        case 'ask_web_read':
+          return (scenario.pages ?? {})[args.url] ?? { url: args.url, title: '', text: '' };
+        default:
+          return null;
+      }
+    },
+  };
+}
+
+/** The island's page with that host, once it listens. `clock`: its time is the test's to move. */
+export async function openIsland(browser, base, scenario, { clock = false, locale = 'en-US', height = 720 } = {}) {
+  const page = await browser.newPage({ viewport: { width: 460, height }, locale });
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  if (clock) await page.clock.install();
+  await page.addInitScript(host, scenario);
+  await page.goto(`${base}/index.html?ask=1`);
+  await page.waitForFunction(() => globalThis.__calls.filter((c) => c.cmd === 'plugin:event|listen').length >= 6);
+  return page;
+}
+
+/** A typed request, as the keys open the box for it. */
+export async function type(page, words) {
+  await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'type', screen: false }));
+  await page.locator('.ask-type textarea').fill(words);
+  await page.locator('.ask-type textarea').press('Enter');
+}
+
+/** A spoken request: the keys held, then let go; the host's ear gives `scenario.words`. */
+export async function say(page) {
+  await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false }));
+  await page.evaluate(() => globalThis.__emit('ask://level', 0.8));
+  await page.evaluate(() => globalThis.__emit('ask://heard', { seconds: 1.8, short: false }));
+}
+
+/** What the card says and what the island asked of the host, for a case that did not go as written. */
+export async function describe(page) {
+  const card = await page.locator('.ask-island').innerText().catch(() => '(no card)');
+  const seen = await page.evaluate(() => ({
+    pending: globalThis.__pending(),
+    calls: globalThis.__calls.map((one) => one.cmd).filter((cmd) => !cmd.startsWith('plugin:') && cmd !== 'ask_resize' && cmd !== 'ai_model_status' && cmd !== 'ai_memory_bytes'),
+  }));
+  return `the card: ${card.replace(/\n+/g, ' | ')}\nwaiting model calls: ${seen.pending.join(', ') || 'none'}\nhost calls: ${seen.calls.join(', ')}`;
+}
+
+/** Waits for a call to the model whose id holds `suffix` ("-plan", "-answer", "-web", "-pick", "-think"). */
+export async function thinks(page, suffix) {
+  try {
+    await page.waitForFunction((s) => globalThis.__pending().some((id) => id.includes(s)), suffix, { timeout: 15_000 });
+  } catch {
+    throw new Error(`the model was never asked for ${suffix}\n${await describe(page)}`);
+  }
+}
+
+/** Answers that call as the model would. */
+export async function reply(page, suffix, text, more) {
+  await thinks(page, suffix);
+  const id = await page.evaluate(([s, t, m]) => globalThis.__reply(s, t, m), [suffix, text, more ?? null]);
+  if (!id) throw new Error(`no model call ${suffix} to answer`);
+}
+
+/** What that call asked. */
+export const asked = (page, suffix) => page.evaluate((s) => globalThis.__request(s), suffix);
+/** The arguments of every call of a host command so far. */
+export const called = (page, cmd) => page.evaluate((c) => globalThis.__calls.filter((one) => one.cmd === c).map((one) => one.args), cmd);
+/** Waits until a host command has been called. */
+export async function calls(page, cmd) {
+  try {
+    await page.waitForFunction((c) => globalThis.__calls.some((one) => one.cmd === c), cmd, { timeout: 15_000 });
+  } catch {
+    throw new Error(`the host was never asked for ${cmd}\n${await describe(page)}`);
+  }
+}
+/** A planner's reply. */
+export const plan = (list) => JSON.stringify({ steps: list });
+export const check = (truth, what) => {
+  if (!truth) throw new Error(what);
+};

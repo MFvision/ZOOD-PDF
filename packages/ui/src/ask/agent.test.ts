@@ -380,3 +380,24 @@ describe('what the fresh exam questions taught the planner', () => {
     ).toEqual(['web search the web for the best laptops', 'file:word put it in a file, Word']);
   });
 });
+
+describe("what the island's scripted run taught the planner", () => {
+  it('takes a tool said with "this" between the verb and the file, in Arabic', () => {
+    // «اضغط هذا الملف» was taken for a click, so its step waited on the wrong lane.
+    expect(toolsNamed('اضغط هذا الملف')).toEqual(['compress']);
+    expect(toolsNamed('صغّر هذا الملف')).toEqual(['compress']);
+    expect(toolsNamed('صغر لي هذي الملفات')).toEqual(['compress']);
+    expect(toolsNamed('ضغط هذا الملف')).toEqual(['compress']);
+    expect(toolsNamed('رقّم هذه الصفحات')).toEqual(['numbers']);
+    expect(toolsNamed('دور هذه الصفحة')).toEqual(['rotate']);
+    expect(run([tool('اضغط هذا الملف', 'compress'), part('قل لي ما هي عاصمة اليابان', 'answer')], 'اضغط هذا الملف وبعدين قل لي ما هي عاصمة اليابان', 1)).toEqual([
+      'tool:compress اضغط هذا الملف',
+      'answer قل لي ما هي عاصمة اليابان',
+    ]);
+    // A click is still a click: no file is named, or it is clicked "on".
+    expect(toolsNamed('اضغط هذا الزر')).toEqual([]);
+    expect(toolsNamed('اضغط على هذا الملف')).toEqual([]);
+    expect(toolsNamed('اضغط هذا')).toEqual([]);
+    expect(toolsNamed('صغر هذا الخط')).toEqual([]);
+  });
+});

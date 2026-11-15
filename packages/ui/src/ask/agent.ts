@@ -237,7 +237,7 @@ const STARTS_DOING =
  */
 const TOOL_NAMES: Record<AskTool, RegExp> = {
   compress:
-    /\b(?:compress|shrink)\w*|\b(?:reduce|cut|lower) (?:the |its |their )?(?:file )?size\b|\bmake (?:it|this|that|them|these|those|(?:the|this|that|my|these|those) (?:pdfs?|files?|documents?|docs?|attachments?)) (?:much |a bit |a little |way )?(?:smaller|lighter)\b|\b(?:smaller|lighter) (?:file|pdf|size)\b|(?:^| )و?(?:ت|ي)?صغر(?:ه|ها|هم)?(?: لي)?(?: (?:ه|ها)?(?:ال)?(?:ملف|مستند|حجم|pdf)\S*| pdf|$)|(?:^| )و?(?:ا|ت)ضغط(?:ه|ها|هم)?(?: لي)?(?: (?:ه|ها)?(?:ال)?(?:ملف|مستند|حجم|pdf)\S*|$)|(?:تصغير|ضغط|قلل|خفف|اصغر) (?:ال)?(?:ملف|حجم)\S*/,
+    /\b(?:compress|shrink)\w*|\b(?:reduce|cut|lower) (?:the |its |their )?(?:file )?size\b|\bmake (?:it|this|that|them|these|those|(?:the|this|that|my|these|those) (?:pdfs?|files?|documents?|docs?|attachments?)) (?:much |a bit |a little |way )?(?:smaller|lighter)\b|\b(?:smaller|lighter) (?:file|pdf|size)\b|(?:^| )و?(?:ت|ي)?صغر(?:ه|ها|هم)?(?: لي)?(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))?(?: (?:ه|ها)?(?:ال)?(?:ملف|مستند|حجم|pdf)\S*| pdf|$)|(?:^| )و?(?:ا|ت)ضغط(?:ه|ها|هم)?(?: لي)?(?:(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ه|ها)?(?:ال)?(?:ملف|مستند|حجم|pdf)\S*|$)|(?:تصغير|ضغط|قلل|خفف|اصغر)(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:ملف|حجم)\S*/,
   word: /\b(?:to|into|as|in) (?:a |an )?(?:ms )?(?:word|docx?)\b|\bword (?:file|document|doc|format|version)\b|\bdocx\b|(?:^| )(?:ل|لل|الي |ب)?(?:ال)?(?:وورد|ورد|word)(?= |$)/,
   excel: /\bexcel\b|\bxlsx?\b|\bspreadsheet\b|(?:^| )(?:ل|لل|الي |ب)?(?:ال)?(?:اكسل|اكسيل)(?= |$)/,
   powerpoint:
@@ -253,12 +253,12 @@ const TOOL_NAMES: Record<AskTool, RegExp> = {
   unlock:
     /\bunlock\w*|\b(?:remove|take off|delete|drop) (?:the |its )?(?:password|protection|lock)\b|\bdecrypt\w*|\btake (?:the )?password off\b|(?:فك|شيل|ازل|احذف|الغ)\S*(?: \S+){0,2} (?:كلمه (?:ال)?(?:سر|مرور)|باسورد|قفل|حمايه|تشفير|رقم سري)|فك (?:ال)?(?:قفل|تشفير|حمايه)|\bpassword\b.{0,60}\b(?:remove|delete|drop|get rid of|take off|strip)\b(?! (?:the |all |every |any )?(?:last |first |blank |empty |extra )?pages?\b)|(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم سري)(?: \S+){0,6} و?(?:شيل|احذف|ازل|الغ|فك)(?:ه|ها)(?= |$)/,
   rotate:
-    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
+    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
   extract:
     /\b(?:extract|take out|pull out|keep only|save only)\b.{0,24}\bpages?\b|\bextract pages?\b|\bpages? \d+ ?(?:-|to|through|and) ?\d+\b.{0,16}\b(?:out|only|new)\b|(?:استخرج|طلع|اسحب|خذ)\S*(?: لي)?(?: \S+){0,2} (?:ال)?صفح\S*|صفح\S* (?:من )?\d+ (?:الي|ل|-) ?\d+/,
   split: /\bsplit\w*|\bseparate (?:the |each |every )?(?:pages?|file|pdf)\b|\bdivide (?:the |this )?(?:file|pdf|document)\b|\b(?:one|a) (?:file|pdf) (?:per|for each) page\b|(?:^| )و?(?:قسم|تقسيم|افصل|فصل)(?:ه|ها)?(?= |$)|كل صفحه (?:في|ب) ?ملف/,
   resize: /\bresiz\w*|\bpage size\b|\b(?:to|as) (?:a[345]|letter|legal)\b|\b(?:a4|a3|a5|letter) size\b|(?:حجم|مقاس|قياس) (?:ال)?(?:صفح|ورق)\S*|(?:مقاس|قياس|ورق) a[345]|غير\S* (?:ال)?مقاس/,
-  numbers: /\bpage numbers?\b|\bnumber (?:the |all |each )?pages?\b|\bnumbering\b|\badd numbers\b|(?:^| )و?[تيا]?(?:رقم|ترقيم|ارقام)\S* (?:ال)?صفح\S*|(?:^| )و?ترقيم(?= |$)|(?:^| )و?رقم(?:ه|ها)(?= |$)/,
+  numbers: /\bpage numbers?\b|\bnumber (?:the |all |each )?pages?\b|\bnumbering\b|\badd numbers\b|(?:^| )و?[تيا]?(?:رقم|ترقيم|ارقام)\S*(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?صفح\S*|(?:^| )و?ترقيم(?= |$)|(?:^| )و?رقم(?:ه|ها)(?= |$)/,
   watermark: /\bwatermark\w*|\bstamp\b|علامه مائيه|(?:^| )و?(?:ختم|اختم)\S*(?= |$)/,
   sign: /\bsign\b(?! (?:in|up|out|off|into|on)\b)|\bsignature\b|\bsigning\b|(?:^| )و?(?:ا|ت)?وقع(?:ه|ها|لي)?(?= |$)|(?:^| )و?(?:توقيع|امض|امضاء|امضي)\S*(?= |$)|حط\S* (?:ال)?توقيع\S*/,
   topdf: /\b(?:to|into|as) (?:a |one )?pdf\b|\bmake (?:a |one )?pdf (?:of|from|out of)\b|\bpdf (?:of|from) (?:this|these|the|my) (?:pictures?|images?|photos?|word|excel|files?)\b|(?:^| )(?:ل|الي |الي ملف |لملف )pdf(?= |$)|(?:حول|خل)\S*(?: \S+){0,2} (?:ل|الي )?(?:ملف )?pdf(?= |$)|بي دي اف/,
@@ -275,7 +275,10 @@ const UNDOES: Partial<Record<AskTool, RegExp>> = {
 const ADDS = ['watermark', 'numbers', 'sign'] as const;
 
 /**
- * The quick tools the words name. One wording can sound like two tools:
+ * The quick tools the words name. In Arabic "this" may stand between the
+ * verb and the thing («صغّر هذا الملف», «رقّم هذه الصفحات»): the island's
+ * scripted run showed the list taking such a step for a click. One wording
+ * can sound like two tools:
  * "remove the password" is Unlock, not Protect; "take the text out" is
  * Text, not Extract pages; "this Word file to PDF" is To PDF, not Word.
  */

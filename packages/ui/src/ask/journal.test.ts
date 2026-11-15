@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { FACTS_KEPT, factsFor, forgetAll, forgetFact, keepFact, keepTurn, memoryNotes, readJournal, recallTurns, recentTurns, refersBack, subjectWords } from './journal';
+import {
+  FACTS_KEPT,
+  addTurnFile,
+  factsFor,
+  forgetAll,
+  forgetFact,
+  forgetTurn,
+  forgetTurns,
+  keepFact,
+  keepTurn,
+  memoryNotes,
+  readJournal,
+  recallTurns,
+  recentTurns,
+  refersBack,
+  searchTurns,
+  subjectWords,
+} from './journal';
 
 function memoryStore() {
   const map = new Map<string, string>();
@@ -115,6 +132,82 @@ describe('what Ask ZOOD remembers', () => {
     const facts = factsFor('when does my lease contract end', readJournal(store)).map((fact) => fact.text);
     expect(facts).toContain('The lease contract ends in March');
     expect(facts).toHaveLength(8);
+  });
+
+  it('keeps a request with its steps and its files, as History shows it', () => {
+    const store = memoryStore();
+    const now = Date.UTC(2026, 10, 15, 9);
+    keepTurn(
+      {
+        at: now,
+        words: 'compress this and find three mice then keep them as excel',
+        say: 'Compress: done.',
+        text: '| Mouse | Price |',
+        steps: [
+          { label: 'Compress: compress this', end: 'done', note: 'Files made: 1.' },
+          { label: 'Search the web: find three mice', end: 'failed', note: 'Nothing was found on the web.' },
+          { label: 'Keep as Excel', end: 'stopped', note: '' },
+        ],
+        files: [{ path: '/docs/ZOOD PDF/Report (smaller).pdf', name: 'Report (smaller).pdf' }],
+      },
+      store,
+    );
+    const [turn] = readJournal(store).turns;
+    expect(turn!.steps).toHaveLength(3);
+    expect(turn!.steps![1]).toEqual({ label: 'Search the web: find three mice', end: 'failed', note: 'Nothing was found on the web.' });
+    expect(turn!.files).toEqual([{ path: '/docs/ZOOD PDF/Report (smaller).pdf', name: 'Report (smaller).pdf' }]);
+    // A request that only did things, and said nothing, is still a request to keep.
+    keepTurn({ at: now + 10_000, words: 'rotate it', say: '', text: '', steps: [{ label: 'Rotate', end: 'done', note: 'Files made: 1.' }] }, store);
+    expect(readJournal(store).turns).toHaveLength(2);
+    // A step that is not well formed is left out, never the whole request.
+    store.setItem(
+      'warraq.ask.journal.v1',
+      JSON.stringify({ turns: [{ at: 1, words: 'w', say: 's', text: '', steps: [{ label: 'x', end: 'exploded', note: '' }, { label: 'y', end: 'done', note: '' }], files: [{ path: 5 }] }], facts: [] }),
+    );
+    expect(readJournal(store).turns).toEqual([{ at: 1, words: 'w', say: 's', text: '', steps: [{ label: 'y', end: 'done', note: '' }] }]);
+  });
+
+  it('searches History by any of its words, and forgets one request or all of them', () => {
+    const store = memoryStore();
+    const now = Date.UTC(2026, 10, 15, 9);
+    keepTurn({ at: now, words: 'what is the capital of Japan', say: 'Tokyo.', text: '' }, store);
+    keepTurn(
+      {
+        at: now + 60_000,
+        words: 'find three mice',
+        say: 'Here is what I found.',
+        text: '',
+        steps: [{ label: 'Search the web: find three mice', end: 'done', note: '8 results found, 4 pages read.' }],
+        files: [{ path: '/docs/ZOOD PDF/Mice.xlsx', name: 'Mice.xlsx' }],
+      },
+      store,
+    );
+    keepFact('My manager is Khalid', 1, store);
+    const all = searchTurns(readJournal(store), '');
+    expect(all.map((turn) => turn.words)).toEqual(['find three mice', 'what is the capital of Japan']);
+    expect(searchTurns(readJournal(store), 'tokyo').map((turn) => turn.words)).toEqual(['what is the capital of Japan']);
+    // By a file's name, and by what a step's note says.
+    expect(searchTurns(readJournal(store), 'mice.xlsx')).toHaveLength(1);
+    expect(searchTurns(readJournal(store), 'pages read')).toHaveLength(1);
+    expect(searchTurns(readJournal(store), 'budget')).toEqual([]);
+    forgetTurn(now, store);
+    expect(readJournal(store).turns.map((turn) => turn.words)).toEqual(['find three mice']);
+    forgetTurns(store);
+    // The history goes; what the person asked to be remembered stays.
+    expect(readJournal(store)).toEqual({ turns: [], facts: [{ at: 1, text: 'My manager is Khalid' }] });
+  });
+
+  it('adds a file made later from an answer to the request it came from', () => {
+    const store = memoryStore();
+    const now = Date.UTC(2026, 10, 15, 9);
+    keepTurn({ at: now, words: 'what is the capital of Japan', say: 'Tokyo.', text: '' }, store);
+    const file = { path: '/docs/ZOOD PDF/Capital.pdf', name: 'Capital.pdf' };
+    addTurnFile(now, file, store);
+    addTurnFile(now, file, store);
+    expect(readJournal(store).turns[0]!.files).toEqual([file]);
+    // No request was kept at that time: nothing is added anywhere.
+    addTurnFile(now + 5, { path: '/docs/Other.pdf', name: 'Other.pdf' }, store);
+    expect(readJournal(store).turns[0]!.files).toEqual([file]);
   });
 
   it('takes the subject words, not the small ones, and meets a word in its other forms', () => {

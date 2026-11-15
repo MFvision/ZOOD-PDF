@@ -1,10 +1,11 @@
-// Ask ZOOD's island and pointer, drawn by the real interface with the desktop host stood in for:
-// the keys held, the words heard, the model's decision, Do it, and a point on the screen.
+// Ask ZOOD's island and pointer, drawn by the real interface with the desktop host stood in for
+// (`askHost.mjs`): the keys held, the words heard, the model's decision, Do it with its tick, saved
+// details typed, a tap that is not a question, and a point on the screen.
 // Run after `vite build --mode tauri`:  CHROMIUM=… node e2e/ask-island.mjs [out-dir]
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
+import { asked, called, calls, check, host, openIsland, plan, reply, say, serveDist } from './askHost.mjs';
 
 // Ask ZOOD shows only once the catalogue names a model that hears (its checksums pinned).
 const catalogue = JSON.parse(await readFile(new URL('../../../packages/ui/src/ai/device/models.json', import.meta.url), 'utf8'));
@@ -13,141 +14,83 @@ if (!catalogue.models.some((model) => model.hears)) {
   process.exit(0);
 }
 
-const dist = new URL('../dist/', import.meta.url).pathname;
 const out = process.argv[2] ?? null;
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const server = createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://x').pathname;
-  try {
-    const body = await readFile(join(dist, path === '/' ? 'index.html' : path));
-    res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' });
-    res.end(body);
-  } catch {
-    res.writeHead(404);
-    res.end();
-  }
-});
-await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-const base = `http://127.0.0.1:${server.address().port}`;
-
-/** The desktop host, in the page: answers the island's commands and lets the test send its events. */
-function host(scenario) {
-  const callbacks = new Map();
-  const listeners = [];
-  let next = 1;
-  globalThis.__calls = [];
-  globalThis.__emit = (event, payload) => {
-    for (const one of listeners) if (one.event === event) callbacks.get(one.handler)?.({ event, payload });
-  };
-  const wallet = {
-    v: 2,
-    profiles: [{ id: 'p1', name: 'Me', details: { nameEn: 'Mohammed', nationalId: '1012345678', phone: '0500000000' }, addresses: [], banks: [], custom: [] }],
-    memory: [],
-    memoryOn: true,
-    memoryToCloud: false,
-    labels: {},
-  };
-  globalThis.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: 'ask' } },
-    transformCallback(callback) {
-      const id = next++;
-      callbacks.set(id, callback);
-      return id;
-    },
-    unregisterCallback(id) {
-      callbacks.delete(id);
-    },
-    async invoke(cmd, args) {
-      globalThis.__calls.push({ cmd, args });
-      switch (cmd) {
-        case 'plugin:event|listen':
-          listeners.push({ event: args.event, handler: args.handler });
-          return listeners.length;
-        case 'plugin:event|unlisten':
-          return null;
-        case 'ai_memory_bytes':
-          return 16 * 1024 ** 3;
-        case 'ask_transcribe':
-          return scenario.words;
-        case 'ask_moment':
-          return { files: scenario.files, screen: false };
-        case 'profile_get':
-          return JSON.stringify(wallet);
-        case 'ask_think':
-          return { text: JSON.stringify(scenario.decision), cutOff: false, tokens: 40, ms: 900 };
-        case 'ask_point_last':
-          return scenario.point ?? null;
-        default:
-          return null;
-      }
-    },
-  };
-}
-
+if (out) await mkdir(out, { recursive: true });
+const { base, close } = await serveDist();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
-const shoot = async (page, name) => out && page.screenshot({ path: join(out, `${name}.png`) });
+const shoot = async (page, name) => {
+  if (!out) return;
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+};
+const island = (scenario, options) => openIsland(browser, base, scenario, { height: 420, ...options });
 
-async function island(scenario) {
-  const page = await browser.newPage({ viewport: { width: 460, height: 360 }, locale: scenario.locale ?? 'en-US' });
-  page.on('pageerror', (e) => console.error('page error:', e.message));
-  await page.addInitScript(host, scenario);
-  await page.goto(`${base}/index.html?ask=1`);
-  await page.waitForFunction(() => globalThis.__calls.filter((c) => c.cmd === 'plugin:event|listen').length >= 3);
-  return page;
-}
-
-// 1. Compress the two selected files, in Arabic.
+// 1. Spoken in Arabic, with two files selected: the model decides on a quick tool, Do it runs it, and
+// the island stays to tick it with the files it made.
 {
-  const page = await island({
-    locale: 'ar',
-    words: 'اضغط هذه الملفات',
-    files: ['Contract.pdf', 'Invoice.pdf'],
-    decision: { say: 'سأضغط الملفين المحددين.', act: 'tool', tool: 'compress', query: '', fields: [], profile: 'Me' },
-  });
+  const words = 'جهز لي هذين للإرسال بالإيميل';
+  const page = await island({ words, files: ['/docs/Contract.pdf', '/docs/Invoice.pdf'] }, { locale: 'ar' });
   await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false }));
   await page.evaluate(() => globalThis.__emit('ask://level', 0.8));
   await expect(page.locator('.ask-island')).toBeVisible();
   await expect(page.locator('.ask-title')).toHaveText(/أستمع/);
   await shoot(page, '1-listening');
   await page.evaluate(() => globalThis.__emit('ask://heard', { seconds: 1.8, short: false }));
+  // The planner reads it as one thing to do; the decision then names the tool.
+  await reply(page, '-plan', plan([{ words, kind: 'do' }]));
+  const think = await (async () => {
+    await page.waitForFunction(() => globalThis.__pending().some((id) => id.endsWith('-think')));
+    return asked(page, '-think');
+  })();
+  check(think.grammar.includes('compress') && think.screen === false && think.messages[0].content.includes('Contract.pdf'), 'the model was not asked as it should be');
+  await reply(page, '-think', JSON.stringify({ say: 'سأضغط الملفين المحددين.', act: 'tool', tool: 'compress', query: '', fields: [], profile: 'Me' }));
   await expect(page.locator('.ask-do')).toBeVisible();
   await expect(page.locator('.ask-plan')).toContainText('2');
   await expect(page.locator('.ask-say')).toHaveText('سأضغط الملفين المحددين.');
   await shoot(page, '2-confirm-tool');
-  const think = await page.evaluate(() => globalThis.__calls.find((c) => c.cmd === 'ask_think').args.request);
-  if (!think.grammar.includes('compress') || think.screen !== false || !think.messages[0].content.includes('Contract.pdf')) throw new Error('the model was not asked as it should be');
   await page.locator('.ask-do').click();
-  await page.waitForFunction(() => globalThis.__calls.some((c) => c.cmd === 'ask_run_tool' && c.args.tool === 'compress'));
-  console.log('ok: tool, asked, confirmed, run');
+  await calls(page, 'ask_step_tool');
+  check((await called(page, 'ask_step_tool'))[0].tool === 'compress', 'Do it did not start the tool');
+  await expect(page.locator('.ask-steps > li')).toHaveClass(/is-now/);
+  const made = [
+    { name: 'Contract (smaller).pdf', path: '/docs/Contract (smaller).pdf', size: 9000 },
+    { name: 'Invoice (smaller).pdf', path: '/docs/Invoice (smaller).pdf', size: 7000 },
+  ];
+  await page.evaluate((files) => globalThis.__emit('ask://tool-done', { ticket: globalThis.__ticket(), tool: 'compress', made: files, failed: 0, closed: false }), made);
+  await expect(page.locator('.ask-steps > li')).toHaveClass(/is-done/);
+  await expect(page.locator('.ask-made li')).toHaveCount(2);
+  await shoot(page, '3-tool-done');
+  console.log('ok: spoken, decided, confirmed, run, and ticked with the files it made');
   await page.close();
 }
 
 // 2. Type saved details, in English.
 {
-  const page = await island({
-    words: 'fill my ID and phone',
-    files: [],
-    decision: { say: 'Typing your ID and phone.', act: 'fill', tool: 'none', query: '', fields: ['nationalId', 'phone', 'email'], profile: 'Me' },
-  });
-  await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false }));
-  await page.evaluate(() => globalThis.__emit('ask://heard', { seconds: 1.2, short: false }));
+  const words = 'put my ID and phone in here';
+  const page = await island({ words, files: [], details: { nameEn: 'Mohammed', nationalId: '1012345678', phone: '0500000000' } });
+  await say(page);
+  await reply(page, '-plan', plan([{ words, kind: 'do' }]));
+  await reply(page, '-think', JSON.stringify({ say: 'Typing your ID and phone.', act: 'fill', tool: 'none', query: '', fields: ['nationalId', 'phone', 'email'], profile: 'Me' }));
   await expect(page.locator('.ask-fields li')).toHaveCount(2);
   await expect(page.locator('.ask-fields')).toContainText('1012345678');
-  await shoot(page, '3-confirm-fill');
+  await shoot(page, '4-confirm-fill');
   await page.locator('.ask-do').click();
-  const typed = await page.evaluate(() => globalThis.__calls.find((c) => c.cmd === 'ask_type')?.args.parts);
-  if (JSON.stringify(typed) !== JSON.stringify(['1012345678', '0500000000'])) throw new Error(`typed ${JSON.stringify(typed)}`);
-  console.log('ok: fill, only saved details, in order');
+  await calls(page, 'ask_type');
+  const typed = (await called(page, 'ask_type'))[0].parts;
+  check(JSON.stringify(typed) === JSON.stringify(['1012345678', '0500000000']), `typed ${JSON.stringify(typed)}`);
+  // Typed where the cursor is: the island gets out of the way.
+  await expect(page.locator('.ask-island')).toBeHidden();
+  console.log('ok: fill, only saved details, in order, and the island left');
   await page.close();
 }
 
 // 3. A tap, not a question.
 {
-  const page = await island({ words: '', files: [], decision: {} });
+  const page = await island({ words: '', files: [] });
   await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false }));
   await page.evaluate(() => globalThis.__emit('ask://heard', { seconds: 0.1, short: true }));
   await expect(page.locator('.ask-title')).toHaveText(/Hold the keys/);
-  await shoot(page, '4-tap');
+  await shoot(page, '5-tap');
   console.log('ok: a tap says to hold');
   await page.close();
 }
@@ -160,10 +103,10 @@ async function island(scenario) {
   await expect(page.locator('.ask-point-label')).toHaveText('Click Save to keep your changes');
   const box = await page.locator('.ask-point').boundingBox();
   if (Math.abs(box.x - 0.72 * 1280) > 2 || Math.abs(box.y - 0.3 * 800) > 2) throw new Error(`point at ${box.x},${box.y}`);
-  await shoot(page, '5-point');
+  await shoot(page, '6-point');
   console.log('ok: the point is where the model said');
   await page.close();
 }
 
 await browser.close();
-server.close();
+close();

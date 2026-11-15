@@ -98,6 +98,21 @@ export function answerTurn(asked: string, whole: string | null, moment: AnswerMo
   return lines.join('\n');
 }
 
+/**
+ * The line a second try adds to the person's turn, after an answer that did
+ * not hold (`checks.ts`): one cut at its length is asked for shorter, one in
+ * the wrong language is told the language again. Nothing for a plain retry.
+ */
+export function retryLine(how: 'plain' | 'shorter' | 'language', language: 'ar' | 'en'): string {
+  if (how === 'shorter')
+    return 'Your last reply was too long and was cut off before its end. Reply again in at most 120 words, and finish your last sentence.';
+  if (how === 'language')
+    return language === 'ar'
+      ? 'Important: write the whole reply in Arabic (العربية), not in English.'
+      : 'Important: write the whole reply in English, not in Arabic.';
+  return '';
+}
+
 // What a model that thinks may leave in front of its answer.
 const THOUGHT = /<think>[\s\S]*?<\/think>\s*/g;
 // Letters of scripts the person did not write in: a small model now and then drops a Chinese word into Arabic.

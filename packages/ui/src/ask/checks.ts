@@ -279,6 +279,25 @@ export function bestPick(answer: string): string | null {
   return null;
 }
 
+/**
+ * The answer with its best-pick line set: `pick` right after the table, and
+ * any such line that was there taken out (one that names no row of the
+ * table, or the one `pick` is). With no table the answer is as it was.
+ */
+export function withBestPick(answer: string, pick: string | null): string {
+  const lines = answer.replace(/\r\n?/g, '\n').split('\n');
+  const start = lines.findIndex((line) => line.trim().startsWith('|'));
+  if (start < 0) return answer;
+  let end = start;
+  while (end < lines.length && lines[end]!.trim().startsWith('|')) end += 1;
+  const rest = (part: string[]) =>
+    part
+      .filter((line) => !BEST_LINE.test(line.trim()))
+      .join('\n')
+      .trim();
+  return [rest(lines.slice(0, start)), lines.slice(start, end).join('\n'), pick?.trim() ?? '', rest(lines.slice(end))].filter(Boolean).join('\n\n');
+}
+
 /** The rows of the answer's table by their names: what a best pick may be chosen from. */
 export function rowNames(answer: string): string[] {
   const parts = splitTable(answer);
