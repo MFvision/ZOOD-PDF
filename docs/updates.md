@@ -18,8 +18,13 @@ releases, with Tauri's updater plugin (`apps/desktop/src-tauri/src/updates.rs`,
 
 ## The stable channel
 
+This repository is private, so nothing can be downloaded from it. The installers and the channel live in the
+public, downloads-only repository `MFvision/ZOOD-PDF-downloads`. Both release workflows copy their files there
+with the `DOWNLOADS_TOKEN` secret (a fine-grained token with Contents: write on that repository only); without
+the secret they stop with a clear error before building. The website's download buttons point there too.
+
 The apps read one file:
-`https://github.com/MFvision/ZOOD-PDF/releases/download/updates-stable/latest.json`
+`https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/updates-stable/latest.json`
 (`plugins.updater.endpoints` in `tauri.conf.json`). The `updates-stable`
 release is a pre-release that only exists to hold that file; it is changed
 only by the release workflow below.
