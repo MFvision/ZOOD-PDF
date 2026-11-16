@@ -40,9 +40,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ inputs.version || github.ref_name }}
-      # The public downloads store the apps and the website read (docs/updates.md).
-      DOWNLOADS_REPO: MFvision/ZOOD-PDF-downloads
-      DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
     steps:
       - name: fetch the release's latest.json
         run: |
@@ -81,21 +78,5 @@ jobs:
           Windows: ZOOD-PDF-Setup-$VERSION.exe. Mac: ZOOD-PDF-$VERSION-mac.dmg. ZOOD PDF already installed updates itself."
           gh release edit "desktop-v$VERSION" --prerelease=false --latest --title "ZOOD PDF $VERSION" --notes "$body"
 
-      # The channel the apps really read is in the public downloads store.
-      - name: update the stable channel in the public downloads store
-        run: |
-          set -eu
-          VERSION="${VERSION#release/}"; VERSION="${VERSION#stable-v}"
-          if [ -z "$DOWNLOADS_TOKEN" ]; then
-            echo "::error::The DOWNLOADS_TOKEN secret is not set, so the update cannot reach installed apps."
-            exit 1
-          fi
-          export GH_TOKEN="$DOWNLOADS_TOKEN" GH_REPO="$DOWNLOADS_REPO"
-          gh release view "desktop-v$VERSION" >/dev/null
-          if ! gh release view updates-stable >/dev/null 2>&1; then
-            gh release create updates-stable --prerelease --title "Update channel (stable)" \
-              --notes "The apps read latest.json here to find updates. Do not delete this release."
-          fi
-          gh release upload updates-stable latest.json --clobber
-          gh release edit "desktop-v$VERSION" --prerelease=false --latest --title "ZOOD PDF $VERSION" \
-            --notes "Windows: ZOOD-PDF-Setup-$VERSION.exe. Mac: ZOOD-PDF-$VERSION-mac.dmg. ZOOD PDF already installed updates itself."
+      # Installed apps read the channel in the public downloads store, not this one: run
+      # "copy a release from ZOOD-PDF" there with this version and stable on (docs/updates.md).
