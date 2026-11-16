@@ -20,7 +20,7 @@ trap 'hdiutil detach -quiet "$work/mnt" 2>/dev/null || true; rm -rf "$work"' EXI
 if [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   version="$1"
   curl -fsSL -o "$work/in.dmg" \
-    "https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v$version/ZOOD-PDF-$version-mac.dmg"
+    "https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v$version/ZOOD-PDF-$version-mac.dmg"
 else
   version="$(basename "$1" .dmg)"
   cp "$1" "$work/in.dmg"

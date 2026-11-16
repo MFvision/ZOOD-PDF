@@ -40,6 +40,10 @@ permissions:
 env:
   VERSION: ${{ inputs.version || github.ref_name }}
   NOTES: ${{ inputs.notes }}
+  # The public, downloads-only repository: installers and the update channel live there, because this
+  # repository is private and nobody can download from it. Its "copy a release from ZOOD-PDF" workflow
+  # copies this release there while this repository is public for the build (docs/updates.md).
+  DOWNLOADS_REPO: MFvision/ZOOD-PDF-downloads
 
 jobs:
   build:
@@ -350,7 +354,8 @@ jobs:
         run: |
           set -eu
           VERSION="${VERSION#release/}"; VERSION="${VERSION#desktop-v}"
-          export VERSION BASE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/desktop-v$VERSION"
+          # The update files are read from the public downloads store (this repository is private).
+          export VERSION BASE="$GITHUB_SERVER_URL/$DOWNLOADS_REPO/releases/download/desktop-v$VERSION"
           mkdir release
           node - <<'EOF'
           const fs = require('fs');

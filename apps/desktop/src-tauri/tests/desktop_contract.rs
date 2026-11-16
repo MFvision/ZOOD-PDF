@@ -410,7 +410,7 @@ fn updates_come_signed_from_the_stable_channel() {
     assert_eq!(
         updater["endpoints"],
         serde_json::json!([
-            "https://github.com/MFvision/ZOOD-PDF/releases/download/updates-stable/latest.json"
+            "https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/updates-stable/latest.json"
         ]),
         "the updater must read the stable channel, which only the release workflow changes"
     );

@@ -77,3 +77,6 @@ jobs:
 
           Windows: ZOOD-PDF-Setup-$VERSION.exe. Mac: ZOOD-PDF-$VERSION-mac.dmg. ZOOD PDF already installed updates itself."
           gh release edit "desktop-v$VERSION" --prerelease=false --latest --title "ZOOD PDF $VERSION" --notes "$body"
+
+      # Installed apps read the channel in the public downloads store, not this one: run
+      # "copy a release from ZOOD-PDF" there with this version and stable on (docs/updates.md).
