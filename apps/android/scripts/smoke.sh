@@ -30,6 +30,9 @@ if [ -f "$pdf" ]; then
     sleep 15
     adb exec-out screencap -p > "$shots/2-opened.png"
     adb shell uiautomator dump /sdcard/opened.xml >/dev/null 2>&1 && adb pull /sdcard/opened.xml "$shots/2-opened.xml" >/dev/null 2>&1
+    # A slow emulator can still be drawing the page at the first picture.
+    sleep 25
+    adb exec-out screencap -p > "$shots/2-opened-later.png"
   fi
 fi
 
