@@ -78,7 +78,8 @@ WHATS_NEW = {
 # PDF" found nothing. Each name is tried in turn, in case Apple says one is
 # taken. 30 characters at most, each.
 STORE_NAMES = {
-    "en": {"names": ["ZOOD PDF: Arabic PDF Editor", "ZOOD PDF"], "subtitle": "Edit and sign PDFs in Arabic"},
+    "en": {"locale": "en-US", "names": ["ZOOD PDF: Arabic PDF Editor", "ZOOD PDF"],
+           "subtitle": "Edit and sign PDFs in Arabic"},
 }
 
 # Search words added to a language's keywords when there is room (100
@@ -263,28 +264,43 @@ def write_names(asc):
         print("store names left as they are: no editable app information",
               [info_state(i) for i in infos])
         return
-    for l in asc.all(f"/appInfos/{info['id']}/appInfoLocalizations"):
-        locale = l["attributes"]["locale"]
-        want = STORE_NAMES.get(lang_of(locale))
-        if not want:
-            continue
-        if l["attributes"].get("subtitle") != want["subtitle"]:
-            try:
-                asc.call("PATCH", f"/appInfoLocalizations/{l['id']}", {"data": {
-                    "type": "appInfoLocalizations", "id": l["id"], "attributes": {"subtitle": want["subtitle"]}}})
-                print(f"store subtitle for {locale}: {want['subtitle']}")
-            except SystemExit as e:
-                print(f"store subtitle not taken for {locale}: {str(e)[:300]}")
-        if l["attributes"].get("name") in want["names"][:1]:
-            continue
-        for name in want["names"]:
-            try:
-                asc.call("PATCH", f"/appInfoLocalizations/{l['id']}", {"data": {
-                    "type": "appInfoLocalizations", "id": l["id"], "attributes": {"name": name}}})
-                print(f"store name for {locale}: {name}")
-                break
-            except SystemExit as e:
-                print(f"store name {name!r} not taken for {locale}: {str(e)[:300]}")
+    for lang, want in STORE_NAMES.items():
+        if not any(set_name(asc, info["id"], lang, want, name) for name in want["names"]):
+            print(f"the {lang} store page keeps the name it had")
+
+
+def set_name(asc, info_id, lang, want, name):
+    """Writes one name (and the subtitle) for a language; False when Apple
+    refuses it. The language's entry is made when the editable information
+    has none yet, with the privacy links of the entry that is there. If
+    making it fails because Apple made one meanwhile, that one is changed."""
+    attributes = {"name": name, "subtitle": want["subtitle"]}
+    made = False
+    while True:
+        locs = asc.all(f"/appInfos/{info_id}/appInfoLocalizations")
+        mine = next((l for l in locs if lang_of(l["attributes"]["locale"]) == lang), None)
+        try:
+            if mine is None:
+                first = locs[0]["attributes"] if locs else {}
+                links = {k: first[k] for k in ("privacyPolicyUrl", "privacyChoicesUrl", "privacyPolicyText")
+                         if first.get(k)}
+                made = True
+                asc.call("POST", "/appInfoLocalizations", {"data": {
+                    "type": "appInfoLocalizations",
+                    "attributes": {"locale": want["locale"], **attributes, **links},
+                    "relationships": {"appInfo": {"data": {"type": "appInfos", "id": info_id}}}}})
+            elif (mine["attributes"].get("name"), mine["attributes"].get("subtitle")) != (name, want["subtitle"]):
+                asc.call("PATCH", f"/appInfoLocalizations/{mine['id']}", {"data": {
+                    "type": "appInfoLocalizations", "id": mine["id"], "attributes": attributes}})
+        except SystemExit as e:
+            if mine is None and made:
+                again = asc.all(f"/appInfos/{info_id}/appInfoLocalizations")
+                if any(lang_of(l["attributes"]["locale"]) == lang for l in again):
+                    continue
+            print(f"store name {name!r} not taken for {want['locale']}: {str(e)[:400]}")
+            return False
+        print(f"store name for {want['locale']}: {name} | {want['subtitle']}")
+        return True
 
 
 def duo_slot(asc, loc_id):
