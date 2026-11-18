@@ -1892,7 +1892,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
         return password ? 'wrongPassword' : 'locked';
       }
-      const before = documentRef.current?.pageCount ?? 0;
+      // As the file stands now, from the core: the open document's own
+      // `pageCount` is the one it opened with, so after one insert it was short
+      // and every second insert was refused as failed (Mac store pictures).
+      const doc = documentRef.current;
+      const before = doc ? await doc.page_count().catch(() => stateRef.current.document?.pageCount ?? doc.pageCount) : 0;
       // Every page it was counted with, or none: a damaged file counted one
       // page and brought none, and the insert still said it was done, with an
       // Undo step for nothing (break-zood, files-ui).
