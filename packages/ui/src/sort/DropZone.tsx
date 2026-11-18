@@ -119,6 +119,12 @@ const MISSED_SHOWN_MS = 9000;
 const FAILED_SHOWN_MS = 6000;
 /** How long the note at the top stays (unless the pointer is on it). */
 const NOTE_SHOWN_MS = 6000;
+/**
+ * How much longer the pointer can keep it. The note's window does not always
+ * hear the pointer leave (seen on a Mac after Undo), and a note that waited
+ * for that stayed at the top of the screen for good.
+ */
+const NOTE_HOVER_MAX_MS = 20000;
 
 /** The note at the top: a tile at work or done, or what Put away did. */
 type Note =
@@ -244,14 +250,16 @@ function Zone() {
 
   /* ------------------------------------------- the note, and the tiles */
 
-  /** The note goes after a while, unless the pointer is on it. */
+  /** The note goes after a while, unless the pointer is on it (for a while more at most). */
   const closeNoteLater = (ms = NOTE_SHOWN_MS) => {
     window.clearTimeout(noteTimer.current);
+    const latest = Date.now() + ms + NOTE_HOVER_MAX_MS;
     noteTimer.current = window.setTimeout(function close() {
-      if (noteHovered.current) {
+      if (noteHovered.current && Date.now() < latest) {
         noteTimer.current = window.setTimeout(close, 1000);
         return;
       }
+      noteHovered.current = false;
       setTopNote(null);
       void zoneNote(false);
     }, ms);
@@ -599,7 +607,9 @@ function Zone() {
     const working = isTile && !topNote.end;
     const words = isTile
       ? topNote.undone !== undefined
-        ? t('stow.undone', { count: topNote.undone })
+        ? topNote.undone === 1
+          ? t('stow.undone.one')
+          : t('stow.undone', { count: topNote.undone })
         : !topNote.end
           ? t('stow.working', { done: topNote.done, total: topNote.total })
           : topNote.made > 0

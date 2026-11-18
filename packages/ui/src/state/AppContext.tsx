@@ -2538,7 +2538,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'DOCUMENT_SAVED' });
           markLiveSaved();
         }
-        dispatch({ type: 'TOAST', key: 'file.saved' });
+        // On the desktop the Save panel chose the place: it is not Downloads.
+        dispatch({ type: 'TOAST', key: isTauriHost() ? 'file.savedHere' : 'file.saved' });
         return true;
       } catch (error) {
         const tooLarge = String(error instanceof Error ? error.message : error).includes('E_SIGNED_TOO_LARGE');
