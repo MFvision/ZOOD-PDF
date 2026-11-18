@@ -174,7 +174,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
-import { chosenBrain, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
+import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
 import { isolate } from '../signatures/model';
 import { readStyle } from './style';
 import { shouldTalk, stopSpeaking, talk } from './voice';
@@ -2776,8 +2776,12 @@ function Island() {
     if (!isTauriHost()) return;
     const timer = window.setTimeout(() => {
       void machineMemoryGiB()
-        .then((memory) => upgradeBrain(memory))
-        .then((started) => started && uiLog('ask: newer brain downloaded'))
+        .then(async (memory) => {
+          if (!(await upgradeBrain(memory))) return;
+          uiLog('ask: newer brain downloaded');
+          // Tell the host again, so the keys and the microphone use it now.
+          await configureAsk(readAskPreferences(), memory);
+        })
         .catch(() => undefined);
     }, 60_000);
     return () => window.clearTimeout(timer);
