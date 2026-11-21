@@ -48,3 +48,21 @@ export function useNativeGlass(look: UiLook, theme: ThemeMode): void {
     };
   }, [look, theme, less]);
 }
+
+/**
+ * The system's own toolbar (a trial, behind the host's WARRAQ_GLASS_TOOLBAR): asks the host
+ * once and marks <html data-native-toolbar="on"> when the window has it, so the page's own
+ * strip steps aside and the document runs under Apple's glass buttons.
+ */
+export function useNativeToolbar(): void {
+  useEffect(() => {
+    if (!isTauriHost()) return;
+    const root = globalThis.document.documentElement;
+    invokeHost('glass_toolbar_set')
+      .then((has) => {
+        uiLog(`glass: toolbar host=${String(has)}`);
+        if (has === true) root.dataset.nativeToolbar = 'on';
+      })
+      .catch((error: unknown) => uiLog(`glass: toolbar failed=${String(error)}`));
+  }, []);
+}

@@ -40,3 +40,10 @@ html[data-native-glass="on"] .home-body {
   background: var(--home-gradient), var(--window-background);
   border-start-start-radius: 14px;
 }
+
+/* The system's toolbar (trial): with a document open the page's own strip and tab bar step
+   aside, and the document runs from the top of the window under Apple's glass buttons. */
+html[data-native-toolbar="on"] .shell:not([data-view="home"]) .toolbar,
+html[data-native-toolbar="on"] .shell:not([data-view="home"]) .tab-bar {
+  display: none;
+}
