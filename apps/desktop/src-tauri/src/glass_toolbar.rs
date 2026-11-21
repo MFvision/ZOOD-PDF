@@ -178,6 +178,10 @@ mod system {
     /// NSWindowTitleVisible.
     const TITLE_VISIBLE: isize = 0;
     const TITLE_HIDDEN: isize = 1;
+    /// NSFontWeightSemibold, NSLineBreakByTruncatingTail, and the most room a name takes.
+    const SEMIBOLD: f64 = 0.3;
+    const TRUNCATE_TAIL: usize = 4;
+    const NAME_MOST: f64 = 260.0;
     /// NSLayoutAttributeWidth.
     const WIDTH: isize = 7;
     /// NSToolbarItemStylePlain and NSToolbarItemStyleProminent.
@@ -379,6 +383,26 @@ mod system {
             let plain = spec.kind == "gap" || spec.kind == "label";
             let _: () = msg_send![&*item, setBordered: !plain];
             let _: () = msg_send![&*item, setAutovalidates: false];
+            if spec.kind == "label" {
+                // The window's name in the system's own label colour, which
+                // follows light and dark (an item's bare title did not).
+                let words = NSString::from_str(&spec.title);
+                let field: Retained<AnyObject> =
+                    msg_send![class!(NSTextField), labelWithString: &*words];
+                let font: Retained<AnyObject> =
+                    msg_send![class!(NSFont), systemFontOfSize: 13.0f64, weight: SEMIBOLD];
+                let _: () = msg_send![&*field, setFont: &*font];
+                let _: () = msg_send![&*field, setLineBreakMode: TRUNCATE_TAIL];
+                let _: () = msg_send![&*field, setTranslatesAutoresizingMaskIntoConstraints: false];
+                let wide: Retained<AnyObject> = msg_send![&*field, widthAnchor];
+                let wide: Retained<AnyObject> =
+                    msg_send![&*wide, constraintLessThanOrEqualToConstant: NAME_MOST];
+                let _: () = msg_send![&*wide, setActive: true];
+                let _: () = msg_send![&*item, setView: &*field];
+                let label = NSString::from_str(&spec.label);
+                let _: () = msg_send![&*item, setLabel: &*label];
+                return Some(item);
+            }
             if spec.kind == "gap" {
                 // An empty view held to the width asked for.
                 let view: Retained<AnyObject> = msg_send![class!(NSView), new];
@@ -409,6 +433,15 @@ mod system {
             spec.width.clamp(0.0, 2000.0)
         } else {
             0.0
+        }
+    }
+
+    /// SAFETY: `item` is a `label` item made by `make_item`; main thread.
+    unsafe fn rename(item: &AnyObject, spec: &Item) {
+        let field: Option<Retained<AnyObject>> = msg_send![item, view];
+        if let Some(field) = field {
+            let words = NSString::from_str(&spec.title);
+            let _: () = msg_send![&*field, setStringValue: &*words];
         }
     }
 
@@ -549,7 +582,8 @@ mod system {
             if same {
                 for (item, spec) in shown.iter().zip(&model.items) {
                     match spec.kind.as_str() {
-                        "button" | "menu" | "label" => configure(item, spec, &owner),
+                        "button" | "menu" => configure(item, spec, &owner),
+                        "label" => rename(item, spec),
                         "gap" => resize_gap(item, spec),
                         _ => {}
                     }

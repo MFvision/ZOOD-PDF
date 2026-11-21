@@ -84,8 +84,26 @@ export const TOOLBAR_LEAD = 84;
 const PANEL_CLEAR = 12;
 
 let spaces = 0;
-const flex = (): ToolbarItem => ({ id: `flex-${(spaces += 1)}`, kind: 'flex', symbol: '', label: '', title: '', enabled: true, on: false, choices: [] });
-const space = (): ToolbarItem => ({ id: `space-${(spaces += 1)}`, kind: 'space', symbol: '', label: '', title: '', enabled: true, on: false, choices: [] });
+const flex = (): ToolbarItem => ({
+  id: `flex-${(spaces += 1)}`,
+  kind: 'flex',
+  symbol: '',
+  label: '',
+  title: '',
+  enabled: true,
+  on: false,
+  choices: [],
+});
+const space = (): ToolbarItem => ({
+  id: `space-${(spaces += 1)}`,
+  kind: 'space',
+  symbol: '',
+  label: '',
+  title: '',
+  enabled: true,
+  on: false,
+  choices: [],
+});
 
 /**
  * The toolbar for what is on screen. The system lays a toolbar out by the Mac's own language, so
@@ -98,10 +116,38 @@ export function toolbarModel(input: ToolbarInput): ToolbarModel {
   const command = (id: string, symbol = SYMBOLS[id] ?? ''): ToolbarItem[] => {
     const found = commands[id];
     if (!found) return [];
-    return [{ id, kind: 'button', symbol, label: found.label, title: '', enabled: found.enabled, on: found.on, choices: [] }];
+    return [
+      {
+        id,
+        kind: 'button',
+        symbol,
+        label: found.label,
+        title: '',
+        enabled: found.enabled,
+        on: found.on,
+        choices: [],
+      },
+    ];
   };
-  const menu = (id: string, symbol: string, from: { label: string; title?: string; choices: ToolbarChoice[] }): ToolbarItem[] =>
-    from.choices.length === 0 ? [] : [{ id, kind: 'menu', symbol, label: from.label, title: from.title ?? '', enabled: true, on: false, choices: from.choices }];
+  const menu = (
+    id: string,
+    symbol: string,
+    from: { label: string; title?: string; choices: ToolbarChoice[] },
+  ): ToolbarItem[] =>
+    from.choices.length === 0
+      ? []
+      : [
+          {
+            id,
+            kind: 'menu',
+            symbol,
+            label: from.label,
+            title: from.title ?? '',
+            enabled: true,
+            on: false,
+            choices: from.choices,
+          },
+        ];
   // The pane at the reading start is on the left in English and on the right in Arabic.
   const startSide = rtl ? 'sidebar.right' : 'sidebar.left';
   const endSide = rtl ? 'sidebar.left' : 'sidebar.right';
@@ -114,8 +160,27 @@ export function toolbarModel(input: ToolbarInput): ToolbarModel {
   const pastPanel = !rtl && input.hasDocument && input.leadingPanel !== null;
   if (pastPanel) {
     items.push(
-      { id: 'panel-gap', kind: 'gap', width: Math.max(0, (input.leadingPanel ?? 0) + PANEL_CLEAR - TOOLBAR_LEAD), symbol: '', label: '', title: '', enabled: true, on: false, choices: [] },
-      { id: 'window-title', kind: 'label', symbol: '', label: input.title, title: input.title, enabled: true, on: false, choices: [] },
+      {
+        id: 'panel-gap',
+        kind: 'gap',
+        width: Math.max(0, (input.leadingPanel ?? 0) + PANEL_CLEAR - TOOLBAR_LEAD),
+        symbol: '',
+        label: '',
+        title: '',
+        enabled: true,
+        on: false,
+        choices: [],
+      },
+      {
+        id: 'window-title',
+        kind: 'label',
+        symbol: '',
+        label: input.title,
+        title: input.title,
+        enabled: true,
+        on: false,
+        choices: [],
+      },
     );
   }
   if (input.hasDocument) {
@@ -123,9 +188,36 @@ export function toolbarModel(input: ToolbarInput): ToolbarModel {
     if (!input.organizing) {
       const { current, total } = input.page;
       items.push(
-        { id: 'page-previous', kind: 'button', symbol: back, label: input.page.previous, title: '', enabled: current > 1, on: false, choices: [] },
-        { id: 'page-go', kind: 'button', symbol: '', label: input.page.label, title: `${current} / ${total}`, enabled: true, on: false, choices: [] },
-        { id: 'page-next', kind: 'button', symbol: onward, label: input.page.next, title: '', enabled: current < total, on: false, choices: [] },
+        {
+          id: 'page-previous',
+          kind: 'button',
+          symbol: back,
+          label: input.page.previous,
+          title: '',
+          enabled: current > 1,
+          on: false,
+          choices: [],
+        },
+        {
+          id: 'page-go',
+          kind: 'button',
+          symbol: '',
+          label: input.page.label,
+          title: `${current} / ${total}`,
+          enabled: true,
+          on: false,
+          choices: [],
+        },
+        {
+          id: 'page-next',
+          kind: 'button',
+          symbol: onward,
+          label: input.page.next,
+          title: '',
+          enabled: current < total,
+          on: false,
+          choices: [],
+        },
         space(),
         ...command('zoom-out'),
         ...menu('zoom', '', input.zoom),
@@ -144,9 +236,19 @@ export function toolbarModel(input: ToolbarInput): ToolbarModel {
   if (input.hasDocument) {
     items.push(space());
     if (!input.organizing) items.push(...command('find'), ...command('read-aloud'));
-    items.push(...command('save'), ...menu('share', 'square.and.arrow.up', input.share), space(), ...command('present'));
+    items.push(
+      ...command('save'),
+      ...menu('share', 'square.and.arrow.up', input.share),
+      space(),
+      ...command('present'),
+    );
   }
   if (input.remoteOffered) items.push(...command('phone-remote'));
   if (input.inspectorOffered) items.push(space(), ...command('right-pane', endSide));
-  return { items: rtl ? [...items].reverse() : items, title: input.title, subtitle: input.subtitle, hideTitle: pastPanel };
+  return {
+    items: rtl ? [...items].reverse() : items,
+    title: input.title,
+    subtitle: input.subtitle,
+    hideTitle: pastPanel,
+  };
 }

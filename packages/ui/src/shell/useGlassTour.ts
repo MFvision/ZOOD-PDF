@@ -17,11 +17,14 @@ export function tourSteps(script: string): TourStep[] {
     .filter((part) => part !== '')
     .map((part) => {
       const at = part.indexOf(':');
-      return at < 0 ? { what: part, value: '' } : { what: part.slice(0, at), value: part.slice(at + 1) };
+      return at < 0
+        ? { what: part, value: '' }
+        : { what: part.slice(0, at), value: part.slice(at + 1) };
     });
 }
 
-const pause = (seconds: number) => new Promise<void>((done) => setTimeout(done, Math.min(Math.max(seconds, 0), 60) * 1000));
+const pause = (seconds: number) =>
+  new Promise<void>((done) => setTimeout(done, Math.min(Math.max(seconds, 0), 60) * 1000));
 
 /**
  * A trial's own tour of the macOS glass (the desktop host hands the steps over only in a debug
@@ -52,11 +55,18 @@ export function useGlassTour(): void {
           await pause(1.2);
           await invokeHost('glass_tour_mark', { name: value }).catch(() => undefined);
           await pause(2.5);
-        } else if (what === 'theme' && (value === 'dark' || value === 'light' || value === 'system')) now.current.dispatch({ type: 'SET_THEME', theme: value });
+        } else if (
+          what === 'theme' &&
+          (value === 'dark' || value === 'light' || value === 'system')
+        )
+          now.current.dispatch({ type: 'SET_THEME', theme: value });
         else if (what === 'lang' && (value === 'ar' || value === 'en')) now.current.setLang(value);
-        else if (what === 'home') now.current.dispatch({ type: 'SHOW_HOME', shown: value !== 'off' });
+        else if (what === 'home')
+          now.current.dispatch({ type: 'SHOW_HOME', shown: value !== 'off' });
         else if (what === 'scroll') {
-          const scroller = globalThis.document.querySelector('.embed-host embedpdf-container')?.shadowRoot?.querySelector('.bg-bg-app');
+          const scroller = globalThis.document
+            .querySelector('.embed-host embedpdf-container')
+            ?.shadowRoot?.querySelector('.bg-bg-app');
           if (scroller) scroller.scrollTop = Number(value) || 0;
         } else if (what === 'size') {
           const [width, height] = value.split('x').map(Number);

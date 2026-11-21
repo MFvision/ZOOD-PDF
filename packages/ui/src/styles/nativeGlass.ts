@@ -36,6 +36,8 @@ export interface GlassPanel {
 /** A side panel that can be glass: where it is found and what the page calls it. */
 export type PanelKind = 'embed' | 'pane-start' | 'pane-end' | 'home';
 
+const one = (element: Element | null | undefined): Element[] => (element ? [element] : []);
+
 /** The corner of a glass panel, in points: the window's own corner, less the gap around a panel. */
 export const PANEL_RADIUS = 16;
 
@@ -43,12 +45,19 @@ export const PANEL_RADIUS = 16;
  * Is this a side panel standing down the window's side? A panel that became a bottom sheet (a
  * narrow window) or that is hidden is not: glass under it would show in the wrong place.
  */
-export function standsAsPanel(rect: { width: number; height: number }, windowWidth: number, windowHeight: number): boolean {
+export function standsAsPanel(
+  rect: { width: number; height: number },
+  windowWidth: number,
+  windowHeight: number,
+): boolean {
   return rect.width >= 120 && rect.height >= windowHeight * 0.5 && rect.width <= windowWidth * 0.6;
 }
 
 /** The panel of glass under an element: its own box, held to the right edge when it stands there. */
-export function panelFor(rect: { x: number; y: number; width: number; height: number }, windowWidth: number): GlassPanel {
+export function panelFor(
+  rect: { x: number; y: number; width: number; height: number },
+  windowWidth: number,
+): GlassPanel {
   const round = (n: number) => Math.round(n * 2) / 2;
   return {
     x: round(rect.x),
@@ -69,15 +78,28 @@ export function srgb(colour: string): [number, number, number] | null {
   return null;
 }
 
-const KINDS: { kind: PanelKind; find: () => Element | null }[] = [
+const KINDS: { kind: PanelKind; find: () => Element[] }[] = [
   {
     kind: 'embed',
-    // EmbedPDF's own side bar (the pages), inside its shadow root.
-    find: () => globalThis.document.querySelector('.embed-host:not([hidden]) embedpdf-container')?.shadowRoot?.querySelector('#document-content > :not(.flex-1)') ?? null,
+    // EmbedPDF's own side bars (the pages at the start, Find at the end), inside its shadow root.
+    find: () => [
+      ...(globalThis.document
+        .querySelector('.embed-host:not([hidden]) embedpdf-container')
+        ?.shadowRoot?.querySelectorAll('#document-content > :not(.flex-1)') ?? []),
+    ],
   },
-  { kind: 'pane-start', find: () => globalThis.document.querySelector('.shell-body > .pane-start') },
-  { kind: 'pane-end', find: () => globalThis.document.querySelector('.shell-body > .pane-end') },
-  { kind: 'home', find: () => globalThis.document.querySelector('.shell[data-view="home"] .home-sidebar') },
+  {
+    kind: 'pane-start',
+    find: () => one(globalThis.document.querySelector('.shell-body > .pane-start')),
+  },
+  {
+    kind: 'pane-end',
+    find: () => one(globalThis.document.querySelector('.shell-body > .pane-end')),
+  },
+  {
+    kind: 'home',
+    find: () => one(globalThis.document.querySelector('.shell[data-view="home"] .home-sidebar')),
+  },
 ];
 
 /**
@@ -87,7 +109,8 @@ const KINDS: { kind: PanelKind; find: () => Element | null }[] = [
  */
 function ground(): [number, number, number] | null {
   const probe = globalThis.document.createElement('div');
-  probe.style.cssText = 'position:fixed;inline-size:0;block-size:0;background:var(--glass-ground, var(--under-page-background))';
+  probe.style.cssText =
+    'position:fixed;inline-size:0;block-size:0;background:var(--glass-ground, var(--under-page-background))';
   globalThis.document.body.append(probe);
   const colour = srgb(getComputedStyle(probe).backgroundColor);
   probe.remove();
@@ -127,17 +150,21 @@ export function useGlassPanels(active: boolean): void {
       const height = globalThis.innerHeight;
       const found: { kind: PanelKind; element: Element; panel: GlassPanel; tall: boolean }[] = [];
       for (const { kind, find } of KINDS) {
-        const element = find();
-        if (!element) continue;
-        const rect = element.getBoundingClientRect();
-        if (!standsAsPanel(rect, width, height)) continue;
-        const panel = panelFor(rect, width);
-        // On the window's left, with the document running up under the toolbar, the panel runs
-        // the whole height with the window's buttons in it, as a Finder side bar does.
-        const tall = kind !== 'pane-end' && !panel.right && getComputedStyle(element).getPropertyValue('--under-toolbar').trim() !== '';
-        found.push({ kind, element, panel, tall });
+        for (const element of find()) {
+          const rect = element.getBoundingClientRect();
+          if (!standsAsPanel(rect, width, height)) continue;
+          const panel = panelFor(rect, width);
+          // On the window's left, with the document running up under the toolbar, the panel runs
+          // the whole height with the window's buttons in it, as a Finder side bar does.
+          const tall =
+            kind !== 'pane-end' &&
+            !panel.right &&
+            getComputedStyle(element).getPropertyValue('--under-toolbar').trim() !== '';
+          found.push({ kind, element, panel, tall });
+        }
       }
-      for (const element of marked) if (!found.some((f) => f.element === element)) element.removeAttribute('data-glass');
+      for (const element of marked)
+        if (!found.some((f) => f.element === element)) element.removeAttribute('data-glass');
       marked = found.map((f) => f.element);
       for (const { element, tall } of found) {
         const mark = tall ? 'tall' : 'on';
@@ -145,7 +172,7 @@ export function useGlassPanels(active: boolean): void {
       }
       const leading = found.find((f) => f.tall);
       setTallPanelEdge(leading ? Math.round(leading.panel.x + leading.panel.width) : null);
-      const kinds = found.map((f) => f.kind).join(' ');
+      const kinds = [...new Set(found.map((f) => f.kind))].join(' ');
       if (kinds) root.dataset.glassPanels = kinds;
       else delete root.dataset.glassPanels;
 

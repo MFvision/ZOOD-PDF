@@ -18,7 +18,21 @@ import { useShareWays } from './ShareButton';
 /** Emitted by `glass_toolbar.rs` when an item of the system toolbar is chosen. */
 const TOOLBAR_EVENT = 'warraq://toolbar';
 /** The commands the toolbar shows, by the menu bar's ids. */
-const COMMANDS = ['left-pane', 'zoom-in', 'zoom-out', 'markup', 'edit-mode', 'undo', 'redo', 'find', 'read-aloud', 'save', 'present', 'phone-remote', 'right-pane'] as const;
+const COMMANDS = [
+  'left-pane',
+  'zoom-in',
+  'zoom-out',
+  'markup',
+  'edit-mode',
+  'undo',
+  'redo',
+  'find',
+  'read-aloud',
+  'save',
+  'present',
+  'phone-remote',
+  'right-pane',
+] as const;
 
 /**
  * The macOS app's own toolbar, Apple's Liquid Glass buttons over the document (a trial, on only
@@ -56,7 +70,8 @@ export function useNativeToolbar(): void {
     return watchZoom(embedRegistry, setEmbedZoom);
   }, [available, embedRegistry]);
 
-  const hasDocument = state.view === 'viewer' && state.document !== null;
+  // Home over an open document is Home: no document's buttons or name there.
+  const hasDocument = state.view === 'viewer' && state.document !== null && !state.homeShown;
   const organizing = hasDocument && state.rightPane.activeTool === 'organize';
   const run = new Map<string, () => void>();
   const commands: Record<string, ToolbarCommand | undefined> = {};
@@ -75,12 +90,24 @@ export function useNativeToolbar(): void {
   for (const id of ['fit-width', 'fit-page'] as const) {
     const item = menuItems.find((entry) => entry.id === id);
     if (!item) continue;
-    zoomChoices.push({ id: `zoom:${id}`, label: item.label, enabled: !item.disabled, checked: mode === id, separatorBefore: false });
+    zoomChoices.push({
+      id: `zoom:${id}`,
+      label: item.label,
+      enabled: !item.disabled,
+      checked: mode === id,
+      separatorBefore: false,
+    });
     if (item.onSelect) run.set(`zoom:${id}`, item.onSelect);
   }
   ZOOM_STEPS.forEach((step, index) => {
     const id = `zoom:${step}`;
-    zoomChoices.push({ id, label: formatZoom(step), enabled: true, checked: mode === 'custom' && Math.abs(step - scale) < 0.001, separatorBefore: index === 0 });
+    zoomChoices.push({
+      id,
+      label: formatZoom(step),
+      enabled: true,
+      checked: mode === 'custom' && Math.abs(step - scale) < 0.001,
+      separatorBefore: index === 0,
+    });
     run.set(id, () => {
       if (services.embedShowing && embedRegistry) setZoom(embedRegistry, step);
       else dispatch({ type: 'SET_ZOOM', zoom: step });
@@ -90,14 +117,26 @@ export function useNativeToolbar(): void {
   const toolChoices: ToolbarChoice[] = [];
   for (const item of menus.find((menu) => menu.id === 'tools')?.items ?? []) {
     if (!item.id.startsWith('tool-')) continue;
-    toolChoices.push({ id: item.id, label: item.label, enabled: !item.disabled, checked: item.checked === true, separatorBefore: false });
+    toolChoices.push({
+      id: item.id,
+      label: item.label,
+      enabled: !item.disabled,
+      checked: item.checked === true,
+      separatorBefore: false,
+    });
     if (item.onSelect) run.set(item.id, item.onSelect);
   }
   const activeTool = state.rightPane.activeTool ? findTool(state.rightPane.activeTool) : undefined;
 
   const shareChoices: ToolbarChoice[] = shareWays.map((way) => {
     run.set(`share:${way.id}`, way.onSelect);
-    return { id: `share:${way.id}`, label: way.label, enabled: true, checked: false, separatorBefore: false };
+    return {
+      id: `share:${way.id}`,
+      label: way.label,
+      enabled: true,
+      checked: false,
+      separatorBefore: false,
+    };
   });
 
   const { currentPage } = state;
@@ -111,17 +150,27 @@ export function useNativeToolbar(): void {
   const model = toolbarModel({
     rtl: dir === 'rtl',
     leadingPanel,
-    title: state.document ? documentStem(state.document.name) : t('app.name'),
-    subtitle: edited ? `${page} — ${t('shell.edited')}` : page,
+    title: hasDocument && state.document ? documentStem(state.document.name) : t('app.name'),
+    subtitle: !hasDocument ? '' : edited ? `${page} — ${t('shell.edited')}` : page,
     hasDocument,
     organizing,
     markupOffered: services.embedShowing,
     editing: state.edit.active,
     inspectorOffered: (hasDocument || state.rightPane.activeTool !== null) && !noInspector,
     remoteOffered: remoteAvailable(),
-    page: { current: currentPage, total, label: t('edit.goToPage'), previous: t('nav.prev'), next: t('nav.next') },
+    page: {
+      current: currentPage,
+      total,
+      label: t('edit.goToPage'),
+      previous: t('nav.prev'),
+      next: t('nav.next'),
+    },
     zoom: { title: formatZoom(scale), label: t('zoom.select'), choices: zoomChoices },
-    tools: { title: activeTool ? t(activeTool.labelKey) : t('menu.tools'), label: t('shell.chooseTool'), choices: toolChoices },
+    tools: {
+      title: activeTool ? t(activeTool.labelKey) : t('menu.tools'),
+      label: t('shell.chooseTool'),
+      choices: toolChoices,
+    },
     share: { label: t('share.label'), choices: shareChoices },
     commands,
   });

@@ -99,7 +99,7 @@ html[data-native-toolbar="on"] .shell {
   padding-block-start: var(--native-toolbar-h);
 }
 
-html[data-native-toolbar="on"] .shell:not([data-view="home"], :has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
+html[data-native-toolbar="on"] .shell:not([data-view="home"], [data-markup], :has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
   margin-block-start: calc(-1 * var(--native-toolbar-h));
 
   --under-toolbar: var(--native-toolbar-h);

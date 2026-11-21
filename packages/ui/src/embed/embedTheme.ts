@@ -88,6 +88,18 @@ export const EMBED_THEME_CSS = `
    buttons and scroll up beneath them. Nothing anywhere else: the variable is unset. */
 /* (The viewer writes its own 10px around the pages on the element itself, so this must outrank it.) */
 .bg-bg-app { padding-top: calc(var(--under-toolbar, 0px) + 10px) !important; }
+/* Where the pages pass under the strip they fade into the ground, as content does at a scroll
+   edge under the system's toolbars: the buttons and the document's name stay readable over them. */
+#document-content > .flex-1 { position: relative; }
+#document-content > .flex-1::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  height: calc(var(--under-toolbar, -16px) + 16px);
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--color-bg-app) 0%, color-mix(in srgb, var(--color-bg-app) 82%, transparent) 55%, transparent 100%);
+}
 /* The viewer's own side bars (the pages) stand beside the document, not under
    it: they start below the strip, clear of the window's buttons and title. */
 #document-content > :not(.flex-1) { padding-top: var(--under-toolbar, 0px); box-sizing: border-box; }
@@ -182,7 +194,10 @@ export function installThemeStyles(root: ShadowRoot | null | undefined): void {
 }
 
 interface Ui {
-  getSchema(): { toolbars?: Record<string, { items?: ToolbarItem[] } & Record<string, unknown>>; overlays?: Record<string, unknown> };
+  getSchema(): {
+    toolbars?: Record<string, { items?: ToolbarItem[] } & Record<string, unknown>>;
+    overlays?: Record<string, unknown>;
+  };
   mergeSchema(partial: Record<string, unknown>): void;
   forDocument(id: string): {
     setActiveToolbar(placement: string, slot: string, toolbarId: string): void;
