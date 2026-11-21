@@ -23,3 +23,20 @@ html[data-native-glass="on"] .pane-start {
   background: transparent;
   backdrop-filter: none;
 }
+
+/* Home: its side bar and its top bar are the glass; the page of cards under them stays solid. */
+html[data-native-glass="on"] .shell[data-view="home"] .shell-main,
+html[data-native-glass="on"] .home {
+  background: transparent;
+}
+
+html[data-native-glass="on"] .home-sidebar,
+html[data-native-glass="on"] .home-topbar {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+html[data-native-glass="on"] .home-body {
+  background: var(--home-gradient), var(--window-background);
+  border-start-start-radius: 14px;
+}
