@@ -108,9 +108,11 @@ mod system {
             }
         }
 
-        // The glass takes its light or dark side from the window.
-        let appearance: Option<Retained<AnyObject>> = match (on, dark) {
-            (true, Some(dark)) => {
+        // The look's light or dark side is the window's too, whatever the Mac
+        // itself is set to: the system draws its glass, the title and the
+        // toolbar's buttons by the window's appearance.
+        let appearance: Option<Retained<AnyObject>> = match dark {
+            Some(dark) => {
                 let name = NSString::from_str(if dark {
                     "NSAppearanceNameDarkAqua"
                 } else {
@@ -118,7 +120,7 @@ mod system {
                 });
                 msg_send![class!(NSAppearance), appearanceNamed: &*name]
             }
-            _ => None,
+            None => None,
         };
         let _: () = msg_send![window, setAppearance: appearance.as_deref()];
 

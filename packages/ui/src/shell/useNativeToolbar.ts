@@ -11,6 +11,7 @@ import { formatZoom, ZOOM_STEPS } from '../state/zoom';
 import { findTool } from '../tools/tools';
 import { useInspectorHidden, useMenuModel } from './menuModel';
 import { toolbarModel } from './nativeToolbarModel';
+import { setNativeToolbarOn } from './nativeToolbarStore';
 import type { ToolbarChoice, ToolbarCommand } from './nativeToolbarModel';
 import { useShareWays } from './ShareButton';
 
@@ -135,6 +136,7 @@ export function useNativeToolbar(): void {
       .then((has) => {
         if (has === true) root.dataset.nativeToolbar = 'on';
         else delete root.dataset.nativeToolbar;
+        setNativeToolbarOn(has === true);
       })
       .catch((error: unknown) => {
         // Sent again with the next change.

@@ -24,6 +24,7 @@ import { documentStem } from '../state/saveFile';
 import { AboutDialog, CloseUnsavedDialog, GoToPageDialog, PasswordDialog, ShortcutsDialog } from './Dialogs';
 import { SettingsWindow } from '../settings/SettingsWindow';
 import { useNativeGlass } from '../styles/nativeGlass';
+import { useNativeToolbarOn } from './nativeToolbarStore';
 import { useNativeToolbar } from './useNativeToolbar';
 import { SettingsEffects } from '../settings/SettingsEffects';
 import { UpdateBanner } from '../updates/UpdateBanner';
@@ -128,7 +129,8 @@ export function Shell() {
   const workbench = useWorkbench();
   // Settings › Viewing › Tabs: above the toolbar, under it, or down the side (Auto chooses by how many).
   const wide = useMediaQuery(`(min-width: ${AUTO_SIDE_MIN_WIDTH}px)`);
-  const place = tabPlace(settings.tabPosition, services.tabs.length, wide ? AUTO_SIDE_MIN_WIDTH : 0);
+  const systemToolbar = useNativeToolbarOn();
+  const place = tabPlace(settings.tabPosition, services.tabs.length, wide ? AUTO_SIDE_MIN_WIDTH : 0, systemToolbar);
   // The Workbench look's Home tab: the home screen over the open documents.
   const homeOver = state.view === 'viewer' && state.homeShown;
   const isViewer = state.view === 'viewer' && !homeOver;
@@ -208,7 +210,8 @@ export function Shell() {
         )}
         <div className="shell-body" data-tool={state.rightPane.activeTool ?? undefined}>
           {/* Down the side, as a browser's vertical tabs: the leading edge, before every pane. */}
-          {place === 'side' && (isViewer || workbench) && <TabBar vertical />}
+          {/* Under the system's toolbar one document needs no list of tabs beside it. */}
+          {place === 'side' && (isViewer || workbench) && !(systemToolbar && services.tabs.length < 2) && <TabBar vertical />}
           {/* Workbench: the tools down the leading side, the document's panes on the trailing one. */}
           {workbench && inspector && (
             <>
