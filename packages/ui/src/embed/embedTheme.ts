@@ -104,6 +104,24 @@ export const EMBED_THEME_CSS = `
   border-radius: 16px;
   box-shadow: none;
 }
+/* Its pages / outline switch, on glass: a quiet capsule the way the system's own segmented
+   control sits in a side bar, not a block of the accent colour. */
+#document-content > [data-glass] [role="tablist"] {
+  padding: 2px;
+  background: color-mix(in srgb, var(--ep-foreground-primary) 8%, transparent);
+  border-radius: 999px;
+}
+#document-content > [data-glass] [role="tab"] {
+  color: var(--ep-foreground-secondary);
+  background: transparent;
+  border-color: transparent;
+  border-radius: 999px;
+}
+#document-content > [data-glass] [role="tab"][aria-selected="true"] {
+  color: var(--ep-foreground-primary);
+  background: color-mix(in srgb, var(--content-background) 78%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
 #document-content > [data-glass="tall"] {
   margin-top: 8px;
   padding-top: calc(var(--under-toolbar, 0px) - 8px);
