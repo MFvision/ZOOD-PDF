@@ -31,6 +31,10 @@ pub fn glass_native_set<R: Runtime>(
     dark: Option<bool>,
 ) -> Result<bool, String> {
     let label = window.label().to_string();
+    // A trial's own switch: with WARRAQ_GLASS_FORCE set the glass is laid
+    // whatever the interface asked, so it can be checked on a Mac without
+    // touching the person's settings. Never set in an ordinary run.
+    let on = on || std::env::var_os("WARRAQ_GLASS_FORCE").is_some();
     if !system::supported() {
         crate::core_bridge::debug_log(format!("glass: {label}: this system has no glass"));
         return Ok(false);
