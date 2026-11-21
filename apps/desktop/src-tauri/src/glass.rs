@@ -102,8 +102,6 @@ mod system {
     /// NSVisualEffectMaterialSidebar, NSVisualEffectBlendingModeBehindWindow.
     const SIDEBAR: isize = 7;
     const BEHIND_WINDOW: isize = 0;
-    /// The room a panel keeps from the window's edges, as the page lays it.
-    const GAP: f64 = 8.0;
     /// What marks a ground of ours among the window's views.
     const BACKDROP: &str = "zood.glass.backdrop";
 
@@ -236,25 +234,22 @@ mod system {
                 TALL
             };
 
-            // Under the panel, down the whole side of the window: the ground
-            // a Finder side bar stands on, which takes its colour from what
-            // is behind the window. The glass bends and tints that; over a
-            // flat colour it would only be a pale card.
-            let (left, width) = if panel.right {
-                let left = (panel.x - GAP).max(0.0);
-                (left, (bounds.size.width - left).max(0.0))
-            } else {
-                (0.0, panel.x + panel.width + GAP)
-            };
-            let column = NSRect::new(
-                NSPoint::new(left, 0.0),
-                NSSize::new(width, bounds.size.height),
+            let frame = NSRect::new(
+                NSPoint::new(panel.x, upright(panel.y, panel.height)),
+                NSSize::new(panel.width, panel.height),
             );
+
+            // Under the panel, in its own shape: the ground a Finder side bar
+            // stands on, which takes its colour from what is behind the
+            // window. The glass bends and tints that; over a flat colour it
+            // would only be a pale card. (Down the window's whole side, as
+            // first tried, it left a hard line beside the document.)
             let backdrop: Retained<AnyObject> = match grounds.get(index) {
                 Some(view) => view.clone(),
                 None => {
                     let view: Retained<AnyObject> = msg_send![class!(NSVisualEffectView), new];
                     let _: () = msg_send![&*view, setIdentifier: &*mark];
+                    let _: () = msg_send![&*view, setWantsLayer: true];
                     let _: () = msg_send![&*view, setMaterial: SIDEBAR];
                     let _: () = msg_send![&*view, setBlendingMode: BEHIND_WINDOW];
                     let _: () = msg_send![
@@ -266,13 +261,13 @@ mod system {
                     view
                 }
             };
-            let _: () = msg_send![&*backdrop, setFrame: column];
+            let _: () = msg_send![&*backdrop, setFrame: frame];
             let _: () = msg_send![&*backdrop, setAutoresizingMask: mask];
-
-            let frame = NSRect::new(
-                NSPoint::new(panel.x, upright(panel.y, panel.height)),
-                NSSize::new(panel.width, panel.height),
-            );
+            let layer: Option<Retained<AnyObject>> = msg_send![&*backdrop, layer];
+            if let Some(layer) = layer {
+                let _: () = msg_send![&*layer, setCornerRadius: panel.radius];
+                let _: () = msg_send![&*layer, setMasksToBounds: true];
+            }
             let view: Retained<AnyObject> = match has.get(index) {
                 Some(view) => view.clone(),
                 None => {

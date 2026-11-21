@@ -95,7 +95,7 @@ export const EMBED_THEME_CSS = `
    it, so it and what stands behind it paint no ground, and it floats clear of the edges. */
 :host { background-color: var(--glass-under, var(--ep-background-surface)); }
 #document-content { background-color: var(--glass-under, var(--color-bg-surface)); }
-#document-content > [data-glass="on"] {
+#document-content > [data-glass] {
   margin: max(var(--under-toolbar, 0px), 8px) 8px 8px;
   padding-top: 0;
   overflow: hidden;
@@ -103,6 +103,10 @@ export const EMBED_THEME_CSS = `
   border: 0;
   border-radius: 16px;
   box-shadow: none;
+}
+#document-content > [data-glass="tall"] {
+  margin-top: 8px;
+  padding-top: calc(var(--under-toolbar, 0px) - 8px);
 }
 /* Pages: paper on the grey, lifted a little. (A page is the element that
    is scaled into place and painted white.) */

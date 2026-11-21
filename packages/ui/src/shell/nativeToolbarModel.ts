@@ -14,7 +14,9 @@ export interface ToolbarChoice {
 
 export interface ToolbarItem {
   id: string;
-  kind: 'button' | 'menu' | 'flex' | 'space';
+  kind: 'button' | 'menu' | 'flex' | 'space' | 'gap' | 'label';
+  /** A gap's width in points. */
+  width?: number;
   /** A system symbol's name; empty for none. */
   symbol: string;
   label: string;
@@ -29,6 +31,8 @@ export interface ToolbarModel {
   items: ToolbarItem[];
   title: string;
   subtitle: string;
+  /** The system's own title steps aside: a `label` item carries the name. */
+  hideTitle: boolean;
 }
 
 /** A command the toolbar can show: what the menu bar's model says of it. */
@@ -42,6 +46,8 @@ export interface ToolbarInput {
   rtl: boolean;
   title: string;
   subtitle: string;
+  /** Where a full-height glass panel on the window's left ends, in points; null with none. */
+  leadingPanel: number | null;
   hasDocument: boolean;
   /** The page grid: no pages strip, zoom or find there. */
   organizing: boolean;
@@ -72,6 +78,11 @@ const SYMBOLS: Readonly<Record<string, string>> = {
   'phone-remote': 'iphone',
 };
 
+/** Where the toolbar's first item stands with no title, in points from the window's left (past the window's buttons). */
+export const TOOLBAR_LEAD = 84;
+/** The room kept between a glass panel and the toolbar's first item. */
+const PANEL_CLEAR = 12;
+
 let spaces = 0;
 const flex = (): ToolbarItem => ({ id: `flex-${(spaces += 1)}`, kind: 'flex', symbol: '', label: '', title: '', enabled: true, on: false, choices: [] });
 const space = (): ToolbarItem => ({ id: `space-${(spaces += 1)}`, kind: 'space', symbol: '', label: '', title: '', enabled: true, on: false, choices: [] });
@@ -98,6 +109,15 @@ export function toolbarModel(input: ToolbarInput): ToolbarModel {
   const onward = rtl ? 'chevron.left' : 'chevron.right';
 
   const items: ToolbarItem[] = [];
+  // A glass panel runs up the window's left side with the window's buttons in it: the toolbar
+  // starts past it, and the document's name with it (the system would write it over the panel).
+  const pastPanel = !rtl && input.hasDocument && input.leadingPanel !== null;
+  if (pastPanel) {
+    items.push(
+      { id: 'panel-gap', kind: 'gap', width: Math.max(0, (input.leadingPanel ?? 0) + PANEL_CLEAR - TOOLBAR_LEAD), symbol: '', label: '', title: '', enabled: true, on: false, choices: [] },
+      { id: 'window-title', kind: 'label', symbol: '', label: input.title, title: input.title, enabled: true, on: false, choices: [] },
+    );
+  }
   if (input.hasDocument) {
     items.push(...command('left-pane', startSide), flex());
     if (!input.organizing) {
@@ -128,5 +148,5 @@ export function toolbarModel(input: ToolbarInput): ToolbarModel {
   }
   if (input.remoteOffered) items.push(...command('phone-remote'));
   if (input.inspectorOffered) items.push(space(), ...command('right-pane', endSide));
-  return { items: rtl ? [...items].reverse() : items, title: input.title, subtitle: input.subtitle };
+  return { items: rtl ? [...items].reverse() : items, title: input.title, subtitle: input.subtitle, hideTitle: pastPanel };
 }

@@ -24,7 +24,9 @@ pub struct Choice {
     pub separator_before: bool,
 }
 
-/// One item of the toolbar: `button`, `menu`, `flex` or `space`.
+/// One item of the toolbar: `button`, `menu`, `flex`, `space`, `gap` (an
+/// empty stretch `width` points wide) or `label` (words alone, the window's
+/// name when it cannot stand where the system puts it).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Item {
@@ -40,6 +42,8 @@ pub struct Item {
     /// A toggle that is on.
     pub on: bool,
     pub choices: Vec<Choice>,
+    /// A `gap`'s width in points.
+    pub width: f64,
 }
 
 /// The whole top bar, as the page sees it now.
@@ -49,6 +53,9 @@ pub struct Model {
     pub items: Vec<Item>,
     pub title: String,
     pub subtitle: String,
+    /// The system's own title is not shown: a side panel stands where it
+    /// would be, and a `label` item carries the name instead.
+    pub hide_title: bool,
 }
 
 /// Whether this run and this system give editor windows the system's toolbar.
@@ -98,6 +105,9 @@ mod system {
     const UNIFIED: isize = 3;
     /// NSWindowTitleVisible.
     const TITLE_VISIBLE: isize = 0;
+    const TITLE_HIDDEN: isize = 1;
+    /// NSLayoutAttributeWidth.
+    const WIDTH: isize = 7;
     /// NSToolbarItemStylePlain and NSToolbarItemStyleProminent.
     const PLAIN: isize = 0;
     const PROMINENT: isize = 1;
@@ -230,14 +240,54 @@ mod system {
         unsafe {
             let item: Retained<AnyObject> =
                 msg_send![msg_send![class, alloc], initWithItemIdentifier: identifier];
-            let _: () = msg_send![&*item, setBordered: true];
+            let plain = spec.kind == "gap" || spec.kind == "label";
+            let _: () = msg_send![&*item, setBordered: !plain];
             let _: () = msg_send![&*item, setAutovalidates: false];
-            if spec.kind != "menu" {
+            if spec.kind == "gap" {
+                // An empty view held to the width asked for.
+                let view: Retained<AnyObject> = msg_send![class!(NSView), new];
+                let _: () = msg_send![&*view, setTranslatesAutoresizingMaskIntoConstraints: false];
+                let wide: Retained<AnyObject> = msg_send![&*view, widthAnchor];
+                let wide: Retained<AnyObject> =
+                    msg_send![&*wide, constraintEqualToConstant: gap_width(spec)];
+                let _: () = msg_send![&*wide, setActive: true];
+                let tall: Retained<AnyObject> = msg_send![&*view, heightAnchor];
+                let tall: Retained<AnyObject> =
+                    msg_send![&*tall, constraintEqualToConstant: 1.0f64];
+                let _: () = msg_send![&*tall, setActive: true];
+                let _: () = msg_send![&*item, setView: &*view];
+                return Some(item);
+            }
+            if spec.kind == "button" {
                 let _: () = msg_send![&*item, setTarget: owner];
                 let _: () = msg_send![&*item, setAction: sel!(pressed:)];
             }
             configure(&item, spec, owner);
             Some(item)
+        }
+    }
+
+    /// A gap's width, kept within what a window can be.
+    fn gap_width(spec: &Item) -> f64 {
+        if spec.width.is_finite() {
+            spec.width.clamp(0.0, 2000.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// SAFETY: `item` is a `gap` item made by `make_item`; main thread.
+    unsafe fn resize_gap(item: &AnyObject, spec: &Item) {
+        let view: Option<Retained<AnyObject>> = msg_send![item, view];
+        let Some(view) = view else { return };
+        let constraints: Retained<AnyObject> = msg_send![&*view, constraints];
+        let count: usize = msg_send![&*constraints, count];
+        for index in 0..count {
+            let constraint: Retained<AnyObject> = msg_send![&*constraints, objectAtIndex: index];
+            let attribute: isize = msg_send![&*constraint, firstAttribute];
+            if attribute == WIDTH {
+                let _: () = msg_send![&*constraint, setConstant: gap_width(spec)];
+            }
         }
     }
 
@@ -319,7 +369,12 @@ mod system {
             let _: () = msg_send![window, setTitle: &*title];
             let subtitle = NSString::from_str(&model.subtitle);
             let _: () = msg_send![window, setSubtitle: &*subtitle];
-            let _: () = msg_send![window, setTitleVisibility: TITLE_VISIBLE];
+            let visibility = if model.hide_title {
+                TITLE_HIDDEN
+            } else {
+                TITLE_VISIBLE
+            };
+            let _: () = msg_send![window, setTitleVisibility: visibility];
 
             let has: Option<Retained<AnyObject>> = msg_send![window, toolbar];
             let Some(toolbar) = has else {
@@ -357,8 +412,10 @@ mod system {
             }
             if same {
                 for (item, spec) in shown.iter().zip(&model.items) {
-                    if spec.kind == "button" || spec.kind == "menu" {
-                        configure(item, spec, &owner);
+                    match spec.kind.as_str() {
+                        "button" | "menu" | "label" => configure(item, spec, &owner),
+                        "gap" => resize_gap(item, spec),
+                        _ => {}
                     }
                 }
                 return;

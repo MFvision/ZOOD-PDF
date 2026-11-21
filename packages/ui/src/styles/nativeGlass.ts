@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { invokeHost, isTauriHost, uiLog } from '../core/host-tauri';
+import { setTallPanelEdge } from '../shell/nativeToolbarStore';
 import type { ThemeMode } from '../state/preferences';
 
 /** The side the window is held to: the person's choice, or null to follow the system. */
@@ -93,7 +94,7 @@ function ground(): [number, number, number] | null {
  * The side panels as Apple's own glass (macOS 26 and later, with the system toolbar on): each
  * frame the page looks where its side panels stand and, when that changed, tells the host, which
  * lays a rounded panel of the system's glass under each (`glass_panels`, src/glass.rs). A panel
- * is marked `data-glass="on"` and <html data-glass-panels="…"> names the kinds present, so
+ * is marked `data-glass` (`tall` when it runs the window's whole height, else `on`) and <html data-glass-panels="…"> names the kinds present, so
  * nativeGlass.css stops painting a ground exactly where the glass is. If the host says no, or
  * fails, every mark is taken away and the panels are as solid as before.
  */
@@ -110,6 +111,7 @@ export function useGlassPanels(active: boolean): void {
       for (const element of marked) element.removeAttribute('data-glass');
       marked = [];
       delete root.dataset.glassPanels;
+      setTallPanelEdge(null);
     };
 
     const look = () => {
@@ -117,16 +119,26 @@ export function useGlassPanels(active: boolean): void {
       frame = requestAnimationFrame(look);
       const width = globalThis.innerWidth;
       const height = globalThis.innerHeight;
-      const found: { kind: PanelKind; element: Element; panel: GlassPanel }[] = [];
+      const found: { kind: PanelKind; element: Element; panel: GlassPanel; tall: boolean }[] = [];
       for (const { kind, find } of KINDS) {
         const element = find();
         if (!element) continue;
         const rect = element.getBoundingClientRect();
-        if (standsAsPanel(rect, width, height)) found.push({ kind, element, panel: panelFor(rect, width) });
+        if (!standsAsPanel(rect, width, height)) continue;
+        const panel = panelFor(rect, width);
+        // On the window's left, with the document running up under the toolbar, the panel runs
+        // the whole height with the window's buttons in it, as a Finder side bar does.
+        const tall = kind !== 'pane-end' && !panel.right && getComputedStyle(element).getPropertyValue('--under-toolbar').trim() !== '';
+        found.push({ kind, element, panel, tall });
       }
       for (const element of marked) if (!found.some((f) => f.element === element)) element.removeAttribute('data-glass');
       marked = found.map((f) => f.element);
-      for (const element of marked) if (element.getAttribute('data-glass') !== 'on') element.setAttribute('data-glass', 'on');
+      for (const { element, tall } of found) {
+        const mark = tall ? 'tall' : 'on';
+        if (element.getAttribute('data-glass') !== mark) element.setAttribute('data-glass', mark);
+      }
+      const leading = found.find((f) => f.tall);
+      setTallPanelEdge(leading ? Math.round(leading.panel.x + leading.panel.width) : null);
       const kinds = found.map((f) => f.kind).join(' ');
       if (kinds) root.dataset.glassPanels = kinds;
       else delete root.dataset.glassPanels;

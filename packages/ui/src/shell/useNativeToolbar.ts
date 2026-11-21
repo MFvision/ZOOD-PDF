@@ -11,7 +11,7 @@ import { formatZoom, ZOOM_STEPS } from '../state/zoom';
 import { findTool } from '../tools/tools';
 import { useInspectorHidden, useMenuModel } from './menuModel';
 import { toolbarModel } from './nativeToolbarModel';
-import { setNativeToolbarOn } from './nativeToolbarStore';
+import { setNativeToolbarOn, useTallPanelEdge } from './nativeToolbarStore';
 import type { ToolbarChoice, ToolbarCommand } from './nativeToolbarModel';
 import { useShareWays } from './ShareButton';
 
@@ -34,6 +34,7 @@ export function useNativeToolbar(): void {
   const menus = useMenuModel();
   const shareWays = useShareWays();
   const noInspector = useInspectorHidden();
+  const leadingPanel = useTallPanelEdge();
   const [available, setAvailable] = useState(false);
   const [embedZoom, setEmbedZoom] = useState<EmbedZoom | null>(null);
   const actions = useRef(new Map<string, () => void>());
@@ -109,6 +110,7 @@ export function useNativeToolbar(): void {
   const page = state.document ? t('status.page', { current: currentPage, total }) : '';
   const model = toolbarModel({
     rtl: dir === 'rtl',
+    leadingPanel,
     title: state.document ? documentStem(state.document.name) : t('app.name'),
     subtitle: edited ? `${page} — ${t('shell.edited')}` : page,
     hasDocument,

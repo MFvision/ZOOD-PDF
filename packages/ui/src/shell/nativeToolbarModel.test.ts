@@ -10,6 +10,7 @@ function input(change: Partial<ToolbarInput> = {}): ToolbarInput {
     rtl: false,
     title: 'Invoice',
     subtitle: 'Page 2 of 9',
+    leadingPanel: null,
     hasDocument: true,
     organizing: false,
     markupOffered: true,
@@ -83,6 +84,21 @@ describe('the system toolbar model', () => {
     expect(shown[shown.length - 1]).toBe('left-pane');
     expect(model.items.find((item) => item.id === 'left-pane')?.symbol).toBe('sidebar.right');
     expect(model.items.find((item) => item.id === 'page-previous')?.symbol).toBe('chevron.right');
+  });
+
+  it('starts past a glass panel on the left, the document\'s name with it', () => {
+    const plain = toolbarModel(input());
+    expect(plain.hideTitle).toBe(false);
+    expect(plain.items.some((item) => item.kind === 'gap' || item.kind === 'label')).toBe(false);
+
+    const model = toolbarModel(input({ leadingPanel: 258 }));
+    expect(model.hideTitle).toBe(true);
+    expect(model.items[0]).toMatchObject({ kind: 'gap', width: 258 + 12 - 84 });
+    expect(model.items[1]).toMatchObject({ kind: 'label', title: 'Invoice' });
+    expect(model.items[2]?.id).toBe('left-pane');
+    // Arabic keeps the system's title: its side bar is on the right.
+    expect(toolbarModel(input({ leadingPanel: 258, rtl: true })).hideTitle).toBe(false);
+    expect(toolbarModel(input({ leadingPanel: 258, hasDocument: false })).hideTitle).toBe(false);
   });
 
   it('gives every item its own id', () => {

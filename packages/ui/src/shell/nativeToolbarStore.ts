@@ -22,3 +22,23 @@ export function useNativeToolbarOn(): boolean {
     () => false,
   );
 }
+
+/**
+ * Where a full-height glass side panel ends on the window's left, in points from the left edge
+ * (styles/nativeGlass.ts sets it), or null with none: the toolbar starts clear of it.
+ */
+let panelEdge: number | null = null;
+
+export function setTallPanelEdge(next: number | null): void {
+  if (next === panelEdge) return;
+  panelEdge = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function useTallPanelEdge(): number | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => panelEdge,
+    () => null,
+  );
+}

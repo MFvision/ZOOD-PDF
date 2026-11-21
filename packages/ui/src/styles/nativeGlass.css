@@ -4,7 +4,7 @@
  * Two parts, both drawn by macOS and neither by this page: the window's toolbar (below) and the
  * side panels. For a side panel the desktop host lays a rounded panel of Apple's glass under the
  * web view exactly where the panel stands (src/glass.rs in the desktop app); nativeGlass.ts marks
- * the panel `data-glass="on"` and names the kinds present on <html data-glass-panels>. Here the
+ * the panel `data-glass` and names the kinds present on <html data-glass-panels>. Here the
  * page only stops painting a ground where that glass is, and stands the panel clear of the
  * window's edges the way a Finder side bar floats. The document, the pages and the lists stay
  * solid: glass is for the layer of controls beside the content, never the content.
@@ -25,7 +25,7 @@ html[data-glass-panels] {
 }
 
 /* The page's own panes: the document panes at the start, the tools at the end. */
-html[data-glass-panels] .shell-body > .pane[data-glass="on"] {
+html[data-glass-panels] .shell-body > .pane[data-glass] {
   margin-block: max(var(--under-toolbar, 0px), var(--glass-gap)) var(--glass-gap);
   margin-inline: var(--glass-gap);
   padding-block-start: 0;
@@ -34,6 +34,12 @@ html[data-glass-panels] .shell-body > .pane[data-glass="on"] {
   backdrop-filter: none;
   border: 0;
   border-radius: var(--glass-radius);
+}
+
+/* On the window's left the panel runs the whole height, the window's buttons inside it. */
+html[data-glass-panels] .shell-body > .pane[data-glass="tall"] {
+  margin-block-start: var(--glass-gap);
+  padding-block-start: calc(var(--under-toolbar, 0px) - var(--glass-gap));
 }
 
 /* What stood behind the panes painted the window's colour for them: it is the window's own now,
@@ -56,7 +62,7 @@ html[data-glass-panels~="home"] .home {
   background: transparent;
 }
 
-html[data-glass-panels~="home"] .home-sidebar[data-glass="on"] {
+html[data-glass-panels~="home"] .home-sidebar[data-glass] {
   margin: var(--glass-gap);
   background: transparent;
   backdrop-filter: none;
