@@ -1,0 +1,138 @@
+/*
+ * The system's own Liquid Glass (macOS 26 and later).
+ *
+ * Two parts, both drawn by macOS and neither by this page: the window's toolbar (below) and the
+ * side panels. For a side panel the desktop host lays a rounded panel of Apple's glass under the
+ * web view exactly where the panel stands (src/glass.rs in the desktop app); nativeGlass.ts marks
+ * the panel `data-glass` and names the kinds present on <html data-glass-panels>. Here the
+ * page only stops painting a ground where that glass is, and stands the panel clear of the
+ * window's edges the way a Finder side bar floats. The document, the pages and the lists stay
+ * solid: glass is for the layer of controls beside the content, never the content.
+ *
+ * Imported last: it only takes grounds away where the glass is really behind them.
+ */
+
+html[data-glass-panels],
+html[data-glass-panels] body,
+html[data-glass-panels] .shell {
+  background: transparent;
+}
+
+/* The gap a floating panel keeps from the window's edges and from the document. */
+html[data-glass-panels] {
+  --glass-gap: 8px;
+  --glass-radius: 16px;
+}
+
+/* The page's own panes: the document panes at the start, the tools at the end. */
+html[data-glass-panels] .shell-body > .pane[data-glass] {
+  margin-block: max(var(--under-toolbar, 0px), var(--glass-gap)) var(--glass-gap);
+  margin-inline: var(--glass-gap);
+  padding-block-start: 0;
+  overflow: hidden;
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: var(--glass-radius);
+}
+
+/* On the window's left the panel runs the whole height, the window's buttons inside it. */
+html[data-glass-panels] .shell-body > .pane[data-glass="tall"] {
+  margin-block-start: var(--glass-gap);
+  padding-block-start: calc(var(--under-toolbar, 0px) - var(--glass-gap));
+}
+
+/* What stood behind the panes painted the window's colour for them: it is the window's own now,
+   and the document keeps its ground. */
+html[data-glass-panels] .shell .shell-body > .shell-main {
+  background: transparent;
+}
+
+html[data-glass-panels] .shell:not([data-view="home"]) .shell-main > :not(.embed-host) {
+  background-color: var(--under-page-background);
+}
+
+/* The viewer's own side bar is in its shadow root (embed/embedTheme.ts reads these). */
+html[data-glass-panels~="embed"] .shell-main {
+  --glass-under: transparent;
+}
+
+/* Home: its side bar is the glass; the page of cards beside it stays solid. */
+html[data-glass-panels~="home"] {
+  --glass-ground: var(--window-background);
+}
+
+html[data-glass-panels~="home"] .home {
+  background: transparent;
+}
+
+html[data-glass-panels~="home"] .home-sidebar[data-glass] {
+  margin: var(--glass-gap);
+  margin-block-start: max(var(--under-toolbar, 0px), var(--glass-gap));
+  padding-block-start: var(--space-4);
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: var(--glass-radius);
+}
+
+html[data-glass-panels~="home"] .home-body {
+  background: var(--home-gradient), var(--window-background);
+}
+
+html[data-glass-panels~="home"] .home-topbar {
+  background: var(--window-background);
+  backdrop-filter: none;
+}
+
+/* ---- The system's toolbar (trial) ------------------------------------------------------
+   Apple's glass buttons sit in the window's top strip (nativeToolbar, glass_toolbar.rs). The
+   page's own strip steps aside and everything starts under the strip, except the document:
+   with no bar of the page's own on top, it runs up under the glass and scrolls beneath it. */
+html[data-native-toolbar="on"] {
+  --native-toolbar-h: 52px;
+}
+
+html[data-native-toolbar="on"] .toolbar {
+  display: none;
+}
+
+html[data-native-toolbar="on"] .shell {
+  padding-block-start: var(--native-toolbar-h);
+}
+
+html[data-native-toolbar="on"] .shell:not([data-view="home"], [data-markup], :has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
+  margin-block-start: calc(-1 * var(--native-toolbar-h));
+
+  --under-toolbar: var(--native-toolbar-h);
+}
+
+/* Home runs up under the strip too, so its side bar can run the window's height. */
+html[data-native-toolbar="on"] .shell[data-view="home"]:not(:has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
+  margin-block-start: calc(-1 * var(--native-toolbar-h));
+
+  --under-toolbar: var(--native-toolbar-h);
+}
+
+html[data-native-toolbar="on"] .home-main {
+  padding-block-start: var(--under-toolbar, 0);
+}
+
+html[data-native-toolbar="on"] .home-sidebar {
+  padding-block-start: calc(var(--under-toolbar, 0px) + var(--space-6));
+}
+
+html[data-native-toolbar="on"] .shell-body > .pane,
+html[data-native-toolbar="on"] .shell-body > .tab-bar {
+  padding-block-start: var(--under-toolbar, 0);
+}
+
+html[data-native-toolbar="on"] .viewer {
+  padding-block-start: var(--under-toolbar, 0);
+  scroll-padding-block-start: var(--under-toolbar, 0);
+}
+
+html[data-glass-panels~="home"] .home-sidebar[data-glass="tall"] {
+  margin-block-start: var(--glass-gap);
+  padding-block-start: calc(var(--under-toolbar, 0px) - var(--glass-gap) + var(--space-2));
+}

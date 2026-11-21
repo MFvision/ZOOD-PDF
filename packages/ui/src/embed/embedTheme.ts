@@ -84,6 +84,60 @@ export const EMBED_THEME_CSS = `
   -webkit-font-smoothing: antialiased;
 }
 :host * { scrollbar-width: thin; }
+/* Under the macOS app's own toolbar (styles/nativeGlass.css) the pages start below the glass
+   buttons and scroll up beneath them. Nothing anywhere else: the variable is unset. */
+/* (The viewer writes its own 10px around the pages on the element itself, so this must outrank it.) */
+.bg-bg-app { padding-top: calc(var(--under-toolbar, 0px) + 10px) !important; }
+/* Where the pages pass under the strip they fade into the ground, as content does at a scroll
+   edge under the system's toolbars: the buttons and the document's name stay readable over them. */
+#document-content > .flex-1 { position: relative; }
+#document-content > .flex-1::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  height: calc(var(--under-toolbar, -4px) + 4px);
+  pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--color-bg-app) 60%, transparent) 0%, color-mix(in srgb, var(--color-bg-app) 28%, transparent) 55%, transparent 100%);
+}
+/* The viewer's own side bars (the pages) stand beside the document, not under
+   it: they start below the strip, clear of the window's buttons and title. */
+#document-content > :not(.flex-1) { padding-top: var(--under-toolbar, 0px); box-sizing: border-box; }
+/* That side bar as the system's glass (styles/nativeGlass.css): the host lays Apple's glass under
+   it, so it and what stands behind it paint no ground, and it floats clear of the edges. */
+:host { background-color: var(--glass-under, var(--ep-background-surface)); }
+#document-content { background-color: var(--glass-under, var(--color-bg-surface)); }
+#document-content > [data-glass] {
+  margin: max(var(--under-toolbar, 0px), 8px) 8px 8px;
+  padding-top: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: none;
+}
+/* Its pages / outline switch, on glass: a quiet capsule the way the system's own segmented
+   control sits in a side bar, not a block of the accent colour. */
+#document-content > [data-glass] [role="tablist"] {
+  padding: 2px;
+  background: color-mix(in srgb, var(--ep-foreground-primary) 8%, transparent);
+  border-radius: 999px;
+}
+#document-content > [data-glass] [role="tab"] {
+  color: var(--ep-foreground-secondary);
+  background: transparent;
+  border-color: transparent;
+  border-radius: 999px;
+}
+#document-content > [data-glass] [role="tab"][aria-selected="true"] {
+  color: var(--ep-foreground-primary);
+  background: color-mix(in srgb, var(--content-background) 78%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+#document-content > [data-glass="tall"] {
+  margin-top: 8px;
+  padding-top: calc(var(--under-toolbar, 0px) - 8px);
+}
 /* Pages: paper on the grey, lifted a little. (A page is the element that
    is scaled into place and painted white.) */
 div[style*="transform-origin"][style*="background-color"] {
@@ -140,7 +194,10 @@ export function installThemeStyles(root: ShadowRoot | null | undefined): void {
 }
 
 interface Ui {
-  getSchema(): { toolbars?: Record<string, { items?: ToolbarItem[] } & Record<string, unknown>>; overlays?: Record<string, unknown> };
+  getSchema(): {
+    toolbars?: Record<string, { items?: ToolbarItem[] } & Record<string, unknown>>;
+    overlays?: Record<string, unknown>;
+  };
   mergeSchema(partial: Record<string, unknown>): void;
   forDocument(id: string): {
     setActiveToolbar(placement: string, slot: string, toolbarId: string): void;

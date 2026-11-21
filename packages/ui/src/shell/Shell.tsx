@@ -21,8 +21,18 @@ import { ReadAloudBar } from '../speech/ReadAloudBar';
 import { useReadAloud } from '../speech/readAloud';
 import { Viewer } from '../viewer/Viewer';
 import { documentStem } from '../state/saveFile';
-import { AboutDialog, CloseUnsavedDialog, GoToPageDialog, PasswordDialog, ShortcutsDialog } from './Dialogs';
+import {
+  AboutDialog,
+  CloseUnsavedDialog,
+  GoToPageDialog,
+  PasswordDialog,
+  ShortcutsDialog,
+} from './Dialogs';
 import { SettingsWindow } from '../settings/SettingsWindow';
+import { useGlassLook, useGlassPanels, useNativeGlass } from '../styles/nativeGlass';
+import { useNativeToolbarOn } from './nativeToolbarStore';
+import { useGlassTour } from './useGlassTour';
+import { NativeToolbar } from './useNativeToolbar';
 import { SettingsEffects } from '../settings/SettingsEffects';
 import { UpdateBanner } from '../updates/UpdateBanner';
 import { useSettings } from '../state/settings';
@@ -69,9 +79,12 @@ startLog();
  */
 export function Shell() {
   const state = useAppState();
+  useNativeGlass(state.theme);
+  useGlassTour();
   const dispatch = useAppDispatch();
   const services = useServices();
   const settings = useSettings();
+  useGlassLook(state.look, settings.reduceTransparency === 'on');
   const loadFailed = useLoadFailed();
   const { t, lang } = useI18n();
   const nativeMenu = hasNativeMenuBar();
@@ -124,7 +137,14 @@ export function Shell() {
   const workbench = useWorkbench();
   // Settings › Viewing › Tabs: above the toolbar, under it, or down the side (Auto chooses by how many).
   const wide = useMediaQuery(`(min-width: ${AUTO_SIDE_MIN_WIDTH}px)`);
-  const place = tabPlace(settings.tabPosition, services.tabs.length, wide ? AUTO_SIDE_MIN_WIDTH : 0);
+  const systemToolbar = useNativeToolbarOn();
+  useGlassPanels(systemToolbar);
+  const place = tabPlace(
+    settings.tabPosition,
+    services.tabs.length,
+    wide ? AUTO_SIDE_MIN_WIDTH : 0,
+    systemToolbar,
+  );
   // The Workbench look's Home tab: the home screen over the open documents.
   const homeOver = state.view === 'viewer' && state.homeShown;
   const isViewer = state.view === 'viewer' && !homeOver;
@@ -135,7 +155,8 @@ export function Shell() {
   const organizing = isViewer && state.rightPane.activeTool === 'organize';
   // On the home screen the gallery already lists every tool, so the inspector
   // only appears once a tool is chosen.
-  const inspector = state.rightPane.open && (isViewer || (!homeOver && state.rightPane.activeTool !== null));
+  const inspector =
+    state.rightPane.open && (isViewer || (!homeOver && state.rightPane.activeTool !== null));
   // The navigation pane: in Warraq's view with the pages; beside EmbedPDF's
   // (whose own sidebar has the pages) while a document pane — bookmarks,
   // attachments, layers — is chosen.
@@ -149,9 +170,16 @@ export function Shell() {
   return (
     <MarkupBarContext.Provider value={markupBar}>
       <NativeMenu enabled={nativeMenu} />
+      <NativeToolbar />
       <AskBridge nativeMenu={nativeMenu} />
       <PendingPage />
-      <div className="shell" data-tabs={place} data-native-menu={nativeMenu || undefined} data-view={homeOver ? 'home' : state.view}>
+      <div
+        className="shell"
+        data-tabs={place}
+        data-native-menu={nativeMenu || undefined}
+        data-view={homeOver ? 'home' : state.view}
+        data-markup={(markupOn && isViewer && !warraqView) || undefined}
+      >
         {!nativeMenu && <MenuBar />}
         {workbench ? (
           // Workbench: the tabs, with Home first, at the very top; the mode bar in the toolbar's place.
@@ -172,15 +200,28 @@ export function Shell() {
         {state.error && (
           <div className="banner banner-error" role="alert">
             <Icon of={CircleAlert} />
-            <span>{t(state.error, state.errorName !== null ? { name: documentStem(state.errorName) } : undefined)}</span>
-            <IconButton label={t('error.dismiss')} icon={<Icon of={X} />} onClick={() => dispatch({ type: 'ERROR_DISMISSED' })} />
+            <span>
+              {t(
+                state.error,
+                state.errorName !== null ? { name: documentStem(state.errorName) } : undefined,
+              )}
+            </span>
+            <IconButton
+              label={t('error.dismiss')}
+              icon={<Icon of={X} />}
+              onClick={() => dispatch({ type: 'ERROR_DISMISSED' })}
+            />
           </div>
         )}
         {loadFailed && (
           <div className="banner banner-error" role="alert">
             <Icon of={CircleAlert} />
             <span>{t('loadFailed.body')}</span>
-            <button type="button" className="prefs-button" onClick={() => globalThis.location.reload()}>
+            <button
+              type="button"
+              className="prefs-button"
+              onClick={() => globalThis.location.reload()}
+            >
               {t('loadFailed.reload')}
             </button>
           </div>
@@ -198,24 +239,44 @@ export function Shell() {
         {services.printing && (
           <div className="banner" role="status">
             <Icon of={Loader} className="spin" />
-            <span>{t('print.preparing', { done: services.printing.done, total: services.printing.total })}</span>
-            <IconButton label={t('print.stop')} icon={<Icon of={X} />} onClick={services.cancelPrint} />
+            <span>
+              {t('print.preparing', {
+                done: services.printing.done,
+                total: services.printing.total,
+              })}
+            </span>
+            <IconButton
+              label={t('print.stop')}
+              icon={<Icon of={X} />}
+              onClick={services.cancelPrint}
+            />
           </div>
         )}
         <div className="shell-body" data-tool={state.rightPane.activeTool ?? undefined}>
           {/* Down the side, as a browser's vertical tabs: the leading edge, before every pane. */}
-          {place === 'side' && (isViewer || workbench) && <TabBar vertical />}
+          {/* Under the system's toolbar one document needs no list of tabs beside it. */}
+          {place === 'side' &&
+            (isViewer || workbench) &&
+            !(systemToolbar && services.tabs.length < 2) && <TabBar vertical />}
           {/* Workbench: the tools down the leading side, the document's panes on the trailing one. */}
           {workbench && inspector && (
             <>
               <RightPane />
-              <PaneResizer side="start" width={state.rightPane.width} onResize={(width) => dispatch({ type: 'SET_RIGHT_WIDTH', width })} />
+              <PaneResizer
+                side="start"
+                width={state.rightPane.width}
+                onResize={(width) => dispatch({ type: 'SET_RIGHT_WIDTH', width })}
+              />
             </>
           )}
           {!workbench && navigation && (
             <>
               <LeftPane reading={!warraqView} />
-              <PaneResizer side="start" width={state.leftPane.width} onResize={(width) => dispatch({ type: 'SET_LEFT_WIDTH', width })} />
+              <PaneResizer
+                side="start"
+                width={state.leftPane.width}
+                onResize={(width) => dispatch({ type: 'SET_LEFT_WIDTH', width })}
+              />
             </>
           )}
           <main className="shell-main">
@@ -259,13 +320,21 @@ export function Shell() {
           </main>
           {!workbench && inspector && (
             <>
-              <PaneResizer side="end" width={state.rightPane.width} onResize={(width) => dispatch({ type: 'SET_RIGHT_WIDTH', width })} />
+              <PaneResizer
+                side="end"
+                width={state.rightPane.width}
+                onResize={(width) => dispatch({ type: 'SET_RIGHT_WIDTH', width })}
+              />
               <RightPane />
             </>
           )}
           {workbench && navigation && (
             <>
-              <PaneResizer side="end" width={state.leftPane.width} onResize={(width) => dispatch({ type: 'SET_LEFT_WIDTH', width })} />
+              <PaneResizer
+                side="end"
+                width={state.leftPane.width}
+                onResize={(width) => dispatch({ type: 'SET_LEFT_WIDTH', width })}
+              />
               <LeftPane reading={!warraqView} />
             </>
           )}
@@ -309,7 +378,10 @@ export function Shell() {
               <p>{t('drop.combineWith', { name: isolate(state.document?.name ?? '') })}</p>
               <span>{t('drop.combineHint')}</span>
             </div>
-            <div ref={trackOpenZone} className={`drop-zone drop-zone-open${intent === 'open' ? ' is-active' : ''}`}>
+            <div
+              ref={trackOpenZone}
+              className={`drop-zone drop-zone-open${intent === 'open' ? ' is-active' : ''}`}
+            >
               <span className="drop-zone-icon">
                 <Icon of={FileText} size={26} />
               </span>

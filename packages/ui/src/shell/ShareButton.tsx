@@ -17,67 +17,75 @@ export function canShareFiles(): boolean {
   }
 }
 
+/** One way of sharing the open document that works here. */
+export interface ShareWay {
+  id: 'sheet' | 'email';
+  label: string;
+  onSelect: () => void;
+}
+
 /**
- * Share, at the top right of a document: the system's share sheet where
- * the browser or webview offers one (Mail, Messages, AirDrop, Teams…), and
- * on the desktop "Email as an attachment", which opens a new message in the
- * person's mail program with the file as it stands attached. A way that does
- * not work here is not offered; with none, there is no button.
+ * The ways the open document can be shared here: the system's share sheet
+ * where the browser or webview offers one (Mail, Messages, AirDrop, Teams…),
+ * and on the desktop "Email as an attachment", which opens a new message in
+ * the person's mail program with the file as it stands attached. A way that
+ * does not work here is not offered; with no document there is none.
  */
-export function ShareButton() {
-  const { t, dir } = useI18n();
+export function useShareWays(): ShareWay[] {
+  const { t } = useI18n();
   const state = useAppState();
   const dispatch = useAppDispatch();
   const services = useServices();
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; from: HTMLElement } | null>(null);
   const [sheet] = useState(canShareFiles);
   const desktop = isTauriHost();
   const name = state.document?.name ?? 'document.pdf';
-  if (!state.document || (!sheet && !desktop)) return null;
+  if (!state.document) return [];
 
   const file = async (): Promise<Uint8Array<ArrayBuffer> | null> => {
     const bytes = await services.currentFileBytes();
     return bytes ? new Uint8Array(bytes) : null;
   };
   const failed = () => dispatch({ type: 'TOAST', key: 'share.failed' });
+  const ways: ShareWay[] = [];
+  if (sheet) {
+    ways.push({
+      id: 'sheet',
+      label: t('share.sheet'),
+      onSelect: () =>
+        void (async () => {
+          const bytes = await file();
+          if (!bytes) return failed();
+          try {
+            await navigator.share({ files: [new File([bytes], name, { type: 'application/pdf' })], title: name });
+          } catch (error) {
+            // Closing the sheet is not a failure.
+            if ((error as DOMException)?.name !== 'AbortError') failed();
+          }
+        })(),
+    });
+  }
+  if (desktop) {
+    ways.push({
+      id: 'email',
+      label: t('share.email'),
+      onSelect: () =>
+        void (async () => {
+          const bytes = await file();
+          if (!bytes) return failed();
+          await emailAttachment(bytes, name).catch(failed);
+        })(),
+    });
+  }
+  return ways;
+}
 
-  const items = [
-    ...(sheet
-      ? [
-          {
-            id: 'sheet',
-            label: t('share.sheet'),
-            icon: <Icon of={Share} size={14} />,
-            onSelect: () =>
-              void (async () => {
-                const bytes = await file();
-                if (!bytes) return failed();
-                try {
-                  await navigator.share({ files: [new File([bytes], name, { type: 'application/pdf' })], title: name });
-                } catch (error) {
-                  // Closing the sheet is not a failure.
-                  if ((error as DOMException)?.name !== 'AbortError') failed();
-                }
-              })(),
-          },
-        ]
-      : []),
-    ...(desktop
-      ? [
-          {
-            id: 'email',
-            label: t('share.email'),
-            icon: <Icon of={Mail} size={14} />,
-            onSelect: () =>
-              void (async () => {
-                const bytes = await file();
-                if (!bytes) return failed();
-                await emailAttachment(bytes, name).catch(failed);
-              })(),
-          },
-        ]
-      : []),
-  ];
+/** Share, at the top right of a document; with no way that works here, there is no button. */
+export function ShareButton() {
+  const { t, dir } = useI18n();
+  const ways = useShareWays();
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; from: HTMLElement } | null>(null);
+  if (ways.length === 0) return null;
+  const items = ways.map((way) => ({ ...way, icon: <Icon of={way.id === 'sheet' ? Share : Mail} size={14} /> }));
 
   return (
     <>

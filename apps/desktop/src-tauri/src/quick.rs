@@ -518,13 +518,14 @@ pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     let window = match app.get_webview_window("main") {
         Some(window) => window,
         None => {
-            let config = app
+            let mut config = app
                 .config()
                 .app
                 .windows
                 .iter()
                 .find(|w| w.label == "main")?
                 .clone();
+            crate::glass_toolbar::place_window_buttons(app, &mut config);
             WebviewWindowBuilder::from_config(app, &config)
                 .and_then(|builder| builder.build())
                 .map_err(|e| eprintln!("warraq: cannot open the editor window: {e}"))

@@ -1,5 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlignLeft, Check, CircleHelp, Clock, Cloud, Languages, Lightbulb, ListChecks, Mail, RotateCcw, Sparkles, Star, Wrench, Zap } from 'lucide-react';
+import {
+  AlignLeft,
+  Check,
+  CircleHelp,
+  Clock,
+  Cloud,
+  Languages,
+  Lightbulb,
+  ListChecks,
+  Mail,
+  RotateCcw,
+  Sparkles,
+  Star,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import { useConfirm } from '../components/ConfirmDialog';
@@ -35,7 +50,13 @@ import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
 import { QUICK_GROUPS, QUICK_TOOLS, RING_DEFAULT, findQuickGroup } from '../quick/plan';
 import { readQuickPreferences, writeQuickPreferences } from '../quick/QuickSettings';
-import { formatShortcut, hasNativeMenuBar, isApplePlatform, toAccelerator, useMenuModel } from '../shell/menuModel';
+import {
+  formatShortcut,
+  hasNativeMenuBar,
+  isApplePlatform,
+  toAccelerator,
+  useMenuModel,
+} from '../shell/menuModel';
 import type { MenuItemModel } from '../shell/menuModel';
 import { VoiceSettings } from '../speech/VoiceSettings';
 import { TabPlacePicture } from './TabPlacePicture';
@@ -43,7 +64,14 @@ import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { BASE_LOOK_IDS, PREMIUM_LOOK_IDS } from '../state/preferences';
 import { PREMIUM_THEMES } from '../styles/premiumThemes';
 import type { ThemeMode, UiLook } from '../state/preferences';
-import { ACCENTS, HOME_SECTIONS, resetSettings, updateSettings, useSettings } from '../state/settings';
+import { useGlassLookPending } from '../shell/nativeToolbarStore';
+import {
+  ACCENTS,
+  HOME_SECTIONS,
+  resetSettings,
+  updateSettings,
+  useSettings,
+} from '../state/settings';
 import type { Accent, AiPrompt, AppSettings, HomeSection } from '../state/settings';
 import { openTourAt } from '../tour/Tour';
 import { openSupportAt } from '../support/open';
@@ -63,7 +91,9 @@ const set = (patch: Partial<AppSettings>) => updateSettings(patch);
 
 /** Whether the page shows dark: the appearance chosen, or the system's. */
 function useDark(theme: ThemeMode): boolean {
-  const [systemDark, setSystemDark] = useState(() => globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+  const [systemDark, setSystemDark] = useState(
+    () => globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false,
+  );
   useEffect(() => {
     const query = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     if (!query) return;
@@ -112,7 +142,12 @@ export function GeneralPage() {
       {desktop && (
         <Group title={t('prefs.defaultApp')}>
           {windows ? (
-            <ActionRow label={t('prefs.defaultApp')} hint={t('prefs.defaultAppHintWindows')} action={t('prefs.defaultAppOpen')} onClick={() => void openDefaultApps()} />
+            <ActionRow
+              label={t('prefs.defaultApp')}
+              hint={t('prefs.defaultAppHintWindows')}
+              action={t('prefs.defaultAppOpen')}
+              onClick={() => void openDefaultApps()}
+            />
           ) : (
             <Row label={t('prefs.defaultApp')} hint={t('prefs.defaultAppHintMac')}>
               <span />
@@ -121,19 +156,31 @@ export function GeneralPage() {
         </Group>
       )}
       <Group>
-        <ActionRow label={t('help.tour')} hint={t('prefs.tourHint')} action={t('prefs.tourShow')} onClick={() => openTourAt('welcome', () => dispatch({ type: 'DIALOG', dialog: 'tour' }))} />
+        <ActionRow
+          label={t('help.tour')}
+          hint={t('prefs.tourHint')}
+          action={t('prefs.tourShow')}
+          onClick={() => openTourAt('welcome', () => dispatch({ type: 'DIALOG', dialog: 'tour' }))}
+        />
         <ActionRow
           label={t('prefs.resetAll')}
           hint={t('prefs.resetAllHint')}
           action={t('prefs.reset')}
           onClick={() => {
-            void confirm.ask({ title: t('prefs.resetAll'), body: t('prefs.resetAllConfirm'), action: t('prefs.reset'), icon: RotateCcw }).then((yes) => {
-              if (!yes) return;
-              resetSettings();
-              // The ring's own settings live with the desktop host; keeping the app ready
-              // (and starting it at sign-in) stays as the person set it.
-              if (desktop) void resetRing().catch(() => undefined);
-            });
+            void confirm
+              .ask({
+                title: t('prefs.resetAll'),
+                body: t('prefs.resetAllConfirm'),
+                action: t('prefs.reset'),
+                icon: RotateCcw,
+              })
+              .then((yes) => {
+                if (!yes) return;
+                resetSettings();
+                // The ring's own settings live with the desktop host; keeping the app ready
+                // (and starting it at sign-in) stays as the person set it.
+                if (desktop) void resetRing().catch(() => undefined);
+              });
           }}
         />
       </Group>
@@ -194,6 +241,7 @@ export function AppearancePage() {
   const mono = look === 'mono';
   const plain = mono || settings.icons === 'plain';
   const premium = (PREMIUM_LOOK_IDS as readonly UiLook[]).includes(look);
+  const glassPending = useGlassLookPending();
   const lookCard = (one: UiLook) => {
     const swatch = PREMIUM_SWATCH.get(one);
     return (
@@ -206,7 +254,12 @@ export function AppearancePage() {
         onClick={() => dispatch({ type: 'SET_LOOK', look: one })}
       >
         <span className="look-card-picture">
-          <LookPreview look={one} dark={dark} rtl={dir === 'rtl'} plainIcons={one === 'mono' || settings.icons === 'plain'} />
+          <LookPreview
+            look={one}
+            dark={dark}
+            rtl={dir === 'rtl'}
+            plainIcons={one === 'mono' || settings.icons === 'plain'}
+          />
           {look === one && (
             <span className="look-card-check" aria-hidden="true">
               <Icon of={Check} size={12} />
@@ -238,7 +291,10 @@ export function AppearancePage() {
           onChange={(next) => dispatch({ type: 'SET_THEME', theme: next })}
         />
       </Group>
-      <Group title={t('look.label')} note={premium ? undefined : t(lookNote(look))}>
+      <Group
+        title={t('look.label')}
+        note={glassPending ? t('look.glass.pending') : premium ? undefined : t(lookNote(look))}
+      >
         <div className="look-grid" role="radiogroup" aria-label={t('look.label')}>
           {BASE_LOOK_IDS.map(lookCard)}
         </div>
@@ -282,7 +338,9 @@ export function AppearancePage() {
                 aria-label={t(`prefs.accent.${accent}` as TKey)}
                 title={t(`prefs.accent.${accent}` as TKey)}
                 disabled={mono}
-                className={settings.accent === accent ? 'accent-swatch is-current' : 'accent-swatch'}
+                className={
+                  settings.accent === accent ? 'accent-swatch is-current' : 'accent-swatch'
+                }
                 data-accent-swatch={accent}
                 style={accent === 'look' ? undefined : { background: ACCENT_COLOR[accent] }}
                 onClick={() => set({ accent })}
@@ -292,8 +350,18 @@ export function AppearancePage() {
         </Row>
       </Group>
       <Group title={t('prefs.accessibility')}>
-        <Toggle label={t('prefs.reduceTransparency')} hint={t('prefs.reduceTransparencyHint')} checked={settings.reduceTransparency === 'on'} onChange={(on) => set({ reduceTransparency: on ? 'on' : 'system' })} />
-        <Toggle label={t('prefs.reduceMotion')} hint={t('prefs.reduceMotionHint')} checked={settings.reduceMotion === 'on'} onChange={(on) => set({ reduceMotion: on ? 'on' : 'system' })} />
+        <Toggle
+          label={t('prefs.reduceTransparency')}
+          hint={t('prefs.reduceTransparencyHint')}
+          checked={settings.reduceTransparency === 'on'}
+          onChange={(on) => set({ reduceTransparency: on ? 'on' : 'system' })}
+        />
+        <Toggle
+          label={t('prefs.reduceMotion')}
+          hint={t('prefs.reduceMotionHint')}
+          checked={settings.reduceMotion === 'on'}
+          onChange={(on) => set({ reduceMotion: on ? 'on' : 'system' })}
+        />
       </Group>
     </>
   );
@@ -305,7 +373,8 @@ function MenuBarSettings() {
   const settings = useSettings();
   const menus = useMenuModel();
   const chosen = settings.menuBarItems;
-  const tick = (id: string, on: boolean) => set({ menuBarItems: on ? [...chosen, id] : chosen.filter((one) => one !== id) });
+  const tick = (id: string, on: boolean) =>
+    set({ menuBarItems: on ? [...chosen, id] : chosen.filter((one) => one !== id) });
   return (
     <Group title={t('prefs.menu')}>
       <Choice
@@ -327,7 +396,11 @@ function MenuBarSettings() {
                 <legend>{menu.id === 'app' ? <bdi>{menu.label}</bdi> : menu.label}</legend>
                 {menu.items.map((item) => (
                   <label key={item.id} className="prefs-check">
-                    <input type="checkbox" checked={chosen.includes(item.id)} onChange={(event) => tick(item.id, event.target.checked)} />
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(item.id)}
+                      onChange={(event) => tick(item.id, event.target.checked)}
+                    />
                     <span>{item.label}</span>
                   </label>
                 ))}
@@ -417,10 +490,23 @@ export function ViewingPage() {
           onChange={(tabBar) => set({ tabBar })}
         />
         <Row label={t('prefs.tabPosition')} hint={t('prefs.tabPlace.hint')} stacked>
-          <TabPlacePicture value={settings.tabPosition} onChange={(tabPosition) => set({ tabPosition })} />
+          <TabPlacePicture
+            value={settings.tabPosition}
+            onChange={(tabPosition) => set({ tabPosition })}
+          />
         </Row>
-        <Toggle label={t('prefs.pagePanel')} hint={t('prefs.pagePanelHint')} checked={settings.pagePanel} onChange={(pagePanel) => set({ pagePanel })} />
-        <Toggle label={t('prefs.toolsPanel')} hint={t('prefs.toolsPanelHint')} checked={settings.toolsPanel} onChange={(toolsPanel) => set({ toolsPanel })} />
+        <Toggle
+          label={t('prefs.pagePanel')}
+          hint={t('prefs.pagePanelHint')}
+          checked={settings.pagePanel}
+          onChange={(pagePanel) => set({ pagePanel })}
+        />
+        <Toggle
+          label={t('prefs.toolsPanel')}
+          hint={t('prefs.toolsPanelHint')}
+          checked={settings.toolsPanel}
+          onChange={(toolsPanel) => set({ toolsPanel })}
+        />
       </Group>
     </>
   );
@@ -428,7 +514,14 @@ export function ViewingPage() {
 
 /* --------------------------------------------------------------------- Home */
 
-const SECTION_ICON: Record<HomeSection, LucideIcon> = { actions: Zap, recent: Clock, starred: Star, tools: Wrench, assistant: Sparkles, clouds: Cloud };
+const SECTION_ICON: Record<HomeSection, LucideIcon> = {
+  actions: Zap,
+  recent: Clock,
+  starred: Star,
+  tools: Wrench,
+  assistant: Sparkles,
+  clouds: Cloud,
+};
 
 const SECTION_NAME: Record<HomeSection, TKey> = {
   actions: 'prefs.section.actions',
@@ -453,14 +546,26 @@ export function HomePage() {
       live = false;
     };
   }, []);
-  const sections = useMemo(() => settings.homeSections.filter((one) => one !== 'clouds'), [settings.homeSections]);
+  const sections = useMemo(
+    () => settings.homeSections.filter((one) => one !== 'clouds'),
+    [settings.homeSections],
+  );
   return (
     <>
       <Group title={t('prefs.greeting')}>
-        <Toggle label={t('prefs.greeting')} hint={t('prefs.greetingHint')} checked={settings.greeting} onChange={(greeting) => set({ greeting })} />
+        <Toggle
+          label={t('prefs.greeting')}
+          hint={t('prefs.greetingHint')}
+          checked={settings.greeting}
+          onChange={(greeting) => set({ greeting })}
+        />
         <TextSetting
           label={t('prefs.userName')}
-          hint={systemName ? t('prefs.userNameHintSystem', { name: systemName }) : t('prefs.userNameHint')}
+          hint={
+            systemName
+              ? t('prefs.userNameHintSystem', { name: systemName })
+              : t('prefs.userNameHint')
+          }
           value={settings.userName}
           placeholder={systemName || t('prefs.userNamePlaceholder')}
           dir="auto"
@@ -479,14 +584,24 @@ export function HomePage() {
           onChange={(next, hidden) => {
             const shown = next.home ?? [];
             // Clouds is set on its own page: kept as it was.
-            set({ homeSections: [...shown, ...HOME_SECTIONS.filter((one) => !shown.includes(one))], hiddenHomeSections: [...hidden, ...settings.hiddenHomeSections.filter((one) => one === 'clouds')] });
+            set({
+              homeSections: [...shown, ...HOME_SECTIONS.filter((one) => !shown.includes(one))],
+              hiddenHomeSections: [
+                ...hidden,
+                ...settings.hiddenHomeSections.filter((one) => one === 'clouds'),
+              ],
+            });
           }}
         />
       </Group>
       <Group title={t('prefs.sidebarTools')}>
         <Choice
           label={t('prefs.sidebarTools')}
-          hint={t(settings.sidebarTools === 'all' ? 'prefs.sidebarTools.allHint' : 'prefs.sidebarTools.groupedHint')}
+          hint={t(
+            settings.sidebarTools === 'all'
+              ? 'prefs.sidebarTools.allHint'
+              : 'prefs.sidebarTools.groupedHint',
+          )}
           value={settings.sidebarTools}
           options={[
             { value: 'all', label: t('prefs.sidebarTools.all') },
@@ -524,9 +639,18 @@ export function HomePage() {
 
 /** The ring's places (it shows at most eight of them that fit the file). */
 const RING_MAX = 9;
-const PROMPT_ICON: Record<AiPrompt, LucideIcon> = { summarize: AlignLeft, keyPoints: ListChecks, explain: Lightbulb, translate: Languages, email: Mail, quiz: CircleHelp };
+const PROMPT_ICON: Record<AiPrompt, LucideIcon> = {
+  summarize: AlignLeft,
+  keyPoints: ListChecks,
+  explain: Lightbulb,
+  translate: Languages,
+  email: Mail,
+  quiz: CircleHelp,
+};
 
-const MENU_TOOLS = QUICK_TOOLS.filter((tool) => tool.takes === 'pdf').map((tool) => tool.id as string);
+const MENU_TOOLS = QUICK_TOOLS.filter((tool) => tool.takes === 'pdf').map(
+  (tool) => tool.id as string,
+);
 
 /** The key's name as this computer's keyboard has it. */
 function dragKeyLabel(key: RingDragKey): TKey {
@@ -558,19 +682,26 @@ export function QuickPage() {
   useEffect(() => {
     if (!desktop) return;
     let live = true;
-    void shellMenuState().then((state) => live && setMenu(state)).catch(() => undefined);
-    void ringSettings().then((state) => live && setRing(state)).catch(() => undefined);
+    void shellMenuState()
+      .then((state) => live && setMenu(state))
+      .catch(() => undefined);
+    void ringSettings()
+      .then((state) => live && setRing(state))
+      .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [desktop]);
 
-  const toolLook = useCallback((id: string): BoardLook => {
-    const tool = QUICK_TOOLS.find((one) => one.id === id);
-    const group = findQuickGroup(id);
-    if (tool) return { icon: tool.icon, word: t(tool.labelKey), note: t(tool.noteKey) };
-    return group ? { icon: group.icon, word: t(group.labelKey) } : { icon: Wrench, word: id };
-  }, [t]);
+  const toolLook = useCallback(
+    (id: string): BoardLook => {
+      const tool = QUICK_TOOLS.find((one) => one.id === id);
+      const group = findQuickGroup(id);
+      if (tool) return { icon: tool.icon, word: t(tool.labelKey), note: t(tool.noteKey) };
+      return group ? { icon: group.icon, word: t(group.labelKey) } : { icon: Wrench, word: id };
+    },
+    [t],
+  );
 
   if (!desktop) {
     return (
@@ -582,11 +713,21 @@ export function QuickPage() {
     );
   }
 
-  const menuOrder = settings.shellMenuTools.length ? [...settings.shellMenuTools, ...MENU_TOOLS.filter((id) => !settings.shellMenuTools.includes(id))] : MENU_TOOLS;
-  const menuHidden = settings.shellMenuTools.length ? MENU_TOOLS.filter((id) => !settings.shellMenuTools.includes(id)) : [];
+  const menuOrder = settings.shellMenuTools.length
+    ? [
+        ...settings.shellMenuTools,
+        ...MENU_TOOLS.filter((id) => !settings.shellMenuTools.includes(id)),
+      ]
+    : MENU_TOOLS;
+  const menuHidden = settings.shellMenuTools.length
+    ? MENU_TOOLS.filter((id) => !settings.shellMenuTools.includes(id))
+    : [];
   // Convert is one slot whose half circle holds every format; the formats can also go on the ring alone.
   const ringDefault = [...RING_DEFAULT];
-  const ringAll = [...QUICK_GROUPS.map((group) => group.id as string), ...QUICK_TOOLS.map((tool) => tool.id as string)];
+  const ringAll = [
+    ...QUICK_GROUPS.map((group) => group.id as string),
+    ...QUICK_TOOLS.map((tool) => tool.id as string),
+  ];
   const ringChosen = settings.ringTools.length ? settings.ringTools : ringDefault;
   const ringOrder = [...ringChosen, ...ringAll.filter((id) => !ringChosen.includes(id))];
   const ringHidden = ringAll.filter((id) => !ringChosen.includes(id));
@@ -604,10 +745,16 @@ export function QuickPage() {
     setFailed(null);
     configureRing(next)
       .then(setRing)
-      .catch((error: unknown) => setFailed(String(error).includes('E_SHORTCUT') ? 'prefs.shortcutRefused' : 'quick.settings.failed'));
+      .catch((error: unknown) =>
+        setFailed(
+          String(error).includes('E_SHORTCUT') ? 'prefs.shortcutRefused' : 'quick.settings.failed',
+        ),
+      );
   };
 
-  const example = settings.outputPattern.replace('{name}', t('prefs.patternExampleName')).replace('{tool}', t('quick.tool.compress'));
+  const example = settings.outputPattern
+    .replace('{name}', t('prefs.patternExampleName'))
+    .replace('{tool}', t('quick.tool.compress'));
 
   return (
     <>
@@ -633,7 +780,11 @@ export function QuickPage() {
               look={toolLook}
               onChange={(next) => {
                 const chosen = next.menu ?? [];
-                const tools = chosen.length === MENU_TOOLS.length && chosen.every((id, i) => id === MENU_TOOLS[i]) ? [] : chosen;
+                const tools =
+                  chosen.length === MENU_TOOLS.length &&
+                  chosen.every((id, i) => id === MENU_TOOLS[i])
+                    ? []
+                    : chosen;
                 set({ shellMenuTools: tools });
                 writeMenu(true, tools);
               }}
@@ -650,7 +801,12 @@ export function QuickPage() {
       )}
       {ring && (
         <Group title={t('prefs.ringGroup')}>
-          <Toggle label={t('quick.settings.ring')} hint={t('quick.settings.ringNote', { key: t(dragKeyLabel(ring.dragKey ?? 'any')) })} checked={ring.ring} onChange={(on) => changeRing({ ring: on })} />
+          <Toggle
+            label={t('quick.settings.ring')}
+            hint={t('quick.settings.ringNote', { key: t(dragKeyLabel(ring.dragKey ?? 'any')) })}
+            checked={ring.ring}
+            onChange={(on) => changeRing({ ring: on })}
+          />
           <LayoutBoard<string>
             label={t('prefs.ringTools')}
             hint={t('prefs.ringToolsHint')}
@@ -668,7 +824,10 @@ export function QuickPage() {
             label={t('prefs.ringDragKey')}
             hint={t('prefs.ringDragKeyHint')}
             value={ring.dragKey ?? 'any'}
-            options={(['any', 'ctrl', 'shift', 'alt', 'meta'] as const).map((key) => ({ value: key, label: t(dragKeyLabel(key)) }))}
+            options={(['any', 'ctrl', 'shift', 'alt', 'meta'] as const).map((key) => ({
+              value: key,
+              label: t(dragKeyLabel(key)),
+            }))}
             onChange={(dragKey) => changeRing({ dragKey })}
           />
           <Row label={t('prefs.ringShortcut')} hint={t('prefs.ringShortcutHint')}>
@@ -700,8 +859,18 @@ export function QuickPage() {
               changeRing({ scale: size === 'small' ? 0.85 : size === 'large' ? 1.2 : 1 });
             }}
           />
-          <Toggle label={t('quick.settings.background')} hint={t('quick.settings.backgroundNote')} checked={ring.background} onChange={(on) => changeRing({ background: on })} />
-          <Toggle label={t('quick.settings.dropZone')} hint={t('quick.settings.dropZoneNote')} checked={ring.dropZone !== false} onChange={(on) => changeRing({ dropZone: on })} />
+          <Toggle
+            label={t('quick.settings.background')}
+            hint={t('quick.settings.backgroundNote')}
+            checked={ring.background}
+            onChange={(on) => changeRing({ background: on })}
+          />
+          <Toggle
+            label={t('quick.settings.dropZone')}
+            hint={t('quick.settings.dropZoneNote')}
+            checked={ring.dropZone !== false}
+            onChange={(on) => changeRing({ dropZone: on })}
+          />
         </Group>
       )}
       {ring && ring.dropZone !== false && <DropPanelSettings />}
@@ -717,7 +886,9 @@ export function QuickPage() {
           ]}
           onChange={(output) => {
             if (output === 'folder' && !settings.outputFolder) {
-              void pickFolder(false).then((folder) => set(folder ? { output, outputFolder: folder } : {}));
+              void pickFolder(false).then((folder) =>
+                set(folder ? { output, outputFolder: folder } : {}),
+              );
               return;
             }
             set({ output });
@@ -728,7 +899,9 @@ export function QuickPage() {
             label={t('prefs.outputFolder')}
             hint={<bdi dir="ltr">{settings.outputFolder}</bdi>}
             action={t('prefs.choose')}
-            onClick={() => void pickFolder(false).then((folder) => folder && set({ outputFolder: folder }))}
+            onClick={() =>
+              void pickFolder(false).then((folder) => folder && set({ outputFolder: folder }))
+            }
           />
         )}
         <TextSetting
@@ -740,7 +913,11 @@ export function QuickPage() {
         />
       </Group>
       <Group>
-        <ActionRow label={t('quick.settings.howTo')} action={t('prefs.tourShow')} onClick={() => openTourAt('quick', () => dispatch({ type: 'DIALOG', dialog: 'tour' }))} />
+        <ActionRow
+          label={t('quick.settings.howTo')}
+          action={t('prefs.tourShow')}
+          onClick={() => openTourAt('quick', () => dispatch({ type: 'DIALOG', dialog: 'tour' }))}
+        />
       </Group>
       {failed && (
         <p className="prefs-alert" role="alert">
@@ -792,16 +969,27 @@ export function AiPage() {
         />
       </Group>
       <Group title={t('prefs.chats')}>
-        <Toggle label={t('prefs.keepChats')} hint={t('prefs.keepChatsHint')} checked={settings.keepChats} onChange={(keepChats) => set({ keepChats })} />
+        <Toggle
+          label={t('prefs.keepChats')}
+          hint={t('prefs.keepChatsHint')}
+          checked={settings.keepChats}
+          onChange={(keepChats) => set({ keepChats })}
+        />
         <ActionRow
           label={t('prefs.forgetChats')}
           hint={cleared ? t('prefs.forgetChatsDone') : t('prefs.forgetChatsHint')}
           action={t('prefs.delete')}
           danger
           onClick={() => {
-            void confirm.ask({ title: t('prefs.forgetChats'), body: t('prefs.forgetChatsConfirm'), action: t('prefs.delete') }).then((yes) => {
-              if (yes) void forgetAllChats().then(() => setCleared(true));
-            });
+            void confirm
+              .ask({
+                title: t('prefs.forgetChats'),
+                body: t('prefs.forgetChatsConfirm'),
+                action: t('prefs.delete'),
+              })
+              .then((yes) => {
+                if (yes) void forgetAllChats().then(() => setCleared(true));
+              });
           }}
         />
       </Group>
@@ -811,10 +999,17 @@ export function AiPage() {
           hint={t('prefs.aiPromptsHint')}
           frame="chat"
           zones={[{ id: 'chips', label: t('prefs.aiPrompts'), size: 'chip' }]}
-          layout={{ chips: settings.aiPrompts.filter((id) => !settings.hiddenAiPrompts.includes(id)) }}
+          layout={{
+            chips: settings.aiPrompts.filter((id) => !settings.hiddenAiPrompts.includes(id)),
+          }}
           hidden={settings.hiddenAiPrompts}
-          look={(id) => ({ icon: PROMPT_ICON[id], word: t(CHIPS.find((chip) => chip.id === id)!.label) })}
-          onChange={(next, hiddenAiPrompts) => set({ aiPrompts: [...(next.chips ?? []), ...hiddenAiPrompts], hiddenAiPrompts })}
+          look={(id) => ({
+            icon: PROMPT_ICON[id],
+            word: t(CHIPS.find((chip) => chip.id === id)!.label),
+          })}
+          onChange={(next, hiddenAiPrompts) =>
+            set({ aiPrompts: [...(next.chips ?? []), ...hiddenAiPrompts], hiddenAiPrompts })
+          }
         />
       </Group>
       <Group title={t('settings.speech')}>
@@ -833,7 +1028,14 @@ export function HistoryPage() {
   const [done, setDone] = useState(false);
   const confirm = useConfirm();
   const clearAll = async () => {
-    if (!(await confirm.ask({ title: t('prefs.clearAll'), body: t('prefs.clearAllConfirm'), action: t('prefs.clearAll') }))) return;
+    if (
+      !(await confirm.ask({
+        title: t('prefs.clearAll'),
+        body: t('prefs.clearAllConfirm'),
+        action: t('prefs.clearAll'),
+      }))
+    )
+      return;
     services.clearRecent();
     forgetRecentPath();
     await Promise.all([forgetAllChats(), clearVersions(), clearRecovery()]);
@@ -843,7 +1045,12 @@ export function HistoryPage() {
     <>
       {confirm.dialog}
       <Group title={t('prefs.recent')}>
-        <Toggle label={t('prefs.keepRecent')} hint={t('prefs.keepRecentHint')} checked={settings.keepRecent} onChange={(keepRecent) => set({ keepRecent })} />
+        <Toggle
+          label={t('prefs.keepRecent')}
+          hint={t('prefs.keepRecentHint')}
+          checked={settings.keepRecent}
+          onChange={(keepRecent) => set({ keepRecent })}
+        />
       </Group>
       <Group title={t('prefs.editing')}>
         <Choice
@@ -867,7 +1074,12 @@ export function HistoryPage() {
           ]}
           onChange={(versions) => set({ versions })}
         />
-        <Toggle label={t('prefs.autosave')} hint={t('prefs.autosaveHint')} checked={settings.autosave} onChange={(autosave) => set({ autosave })} />
+        <Toggle
+          label={t('prefs.autosave')}
+          hint={t('prefs.autosaveHint')}
+          checked={settings.autosave}
+          onChange={(autosave) => set({ autosave })}
+        />
         {settings.autosave && (
           <Choice
             label={t('prefs.autosaveEvery')}
@@ -881,7 +1093,11 @@ export function HistoryPage() {
         )}
       </Group>
       <Group title={t('prefs.privacy')} note={t('prefs.privacyNote')}>
-        <Row label={t('prefs.clearAll')} hint={done ? t('prefs.clearAllDone') : t('prefs.clearAllHint')} stacked>
+        <Row
+          label={t('prefs.clearAll')}
+          hint={done ? t('prefs.clearAllDone') : t('prefs.clearAllHint')}
+          stacked
+        >
           <ul className="prefs-bullets">
             <li>{t('prefs.clearAll.recent')}</li>
             <li>{t('prefs.clearAll.chats')}</li>
@@ -951,7 +1167,15 @@ export function CloudPage() {
             onClick={() => void cloud.signOut(provider)}
           />
         ) : (
-          <Row key={provider} label={drive} hint={t('prefs.cloudSignInHint', { open: t(provider === 'onedrive' ? 'cloud.menu.open.onedrive' : 'cloud.menu.open.gdrive') })}>
+          <Row
+            key={provider}
+            label={drive}
+            hint={t('prefs.cloudSignInHint', {
+              open: t(
+                provider === 'onedrive' ? 'cloud.menu.open.onedrive' : 'cloud.menu.open.gdrive',
+              ),
+            })}
+          >
             <span />
           </Row>
         );
@@ -970,7 +1194,8 @@ export function ShortcutsPage() {
     const out: { menu: string; item: MenuItemModel }[] = [];
     for (const menu of menus) {
       if (menu.id === 'app') continue;
-      for (const item of menu.items) if (item.defaultKeys ?? item.keys) out.push({ menu: menu.label, item });
+      for (const item of menu.items)
+        if (item.defaultKeys ?? item.keys) out.push({ menu: menu.label, item });
     }
     return out;
   }, [menus]);
@@ -1003,7 +1228,11 @@ export function ShortcutsPage() {
       </Group>
       {Object.keys(settings.shortcuts).length > 0 && (
         <Group>
-          <ActionRow label={t('prefs.shortcutsReset')} action={t('prefs.reset')} onClick={() => set({ shortcuts: {} })} />
+          <ActionRow
+            label={t('prefs.shortcutsReset')}
+            action={t('prefs.reset')}
+            onClick={() => set({ shortcuts: {} })}
+          />
         </Group>
       )}
     </>
@@ -1075,10 +1304,30 @@ export function AboutPage() {
       </Group>
       {canUpdate() && <UpdatesGroup />}
       <Group title={t('prefs.aboutHelp')}>
-        <ActionRow label={t('help.support')} hint={t('prefs.supportHint')} action={t('prefs.open')} onClick={() => openSupportAt('ask', () => dispatch({ type: 'DIALOG', dialog: 'support' }))} />
-        <ActionRow label={t('prefs.aboutSupport')} hint={t('prefs.aboutSupportHint')} action={t('prefs.aboutWrite')} onClick={() => openMail(supportMail(t('app.name')))} />
-        <ActionRow label={t('help.tour')} action={t('prefs.tourShow')} onClick={() => openTourAt('welcome', () => dispatch({ type: 'DIALOG', dialog: 'tour' }))} />
-        <ActionRow label={t('prefs.shortcuts')} action={t('prefs.open')} onClick={() => dispatch({ type: 'DIALOG', dialog: 'shortcuts' })} />
+        <ActionRow
+          label={t('help.support')}
+          hint={t('prefs.supportHint')}
+          action={t('prefs.open')}
+          onClick={() =>
+            openSupportAt('ask', () => dispatch({ type: 'DIALOG', dialog: 'support' }))
+          }
+        />
+        <ActionRow
+          label={t('prefs.aboutSupport')}
+          hint={t('prefs.aboutSupportHint')}
+          action={t('prefs.aboutWrite')}
+          onClick={() => openMail(supportMail(t('app.name')))}
+        />
+        <ActionRow
+          label={t('help.tour')}
+          action={t('prefs.tourShow')}
+          onClick={() => openTourAt('welcome', () => dispatch({ type: 'DIALOG', dialog: 'tour' }))}
+        />
+        <ActionRow
+          label={t('prefs.shortcuts')}
+          action={t('prefs.open')}
+          onClick={() => dispatch({ type: 'DIALOG', dialog: 'shortcuts' })}
+        />
       </Group>
       <Group title={t('prefs.aboutLegal')} note={t('prefs.privacyNote')}>
         <Row label={t('prefs.aboutLicence')} hint={t('prefs.aboutLicenceHint')}>
@@ -1086,7 +1335,11 @@ export function AboutPage() {
             Apache License 2.0
           </span>
         </Row>
-        <Row label={t('prefs.aboutNotices')} hint={t('prefs.aboutNoticesHint', { n: notices.length })} stacked>
+        <Row
+          label={t('prefs.aboutNotices')}
+          hint={t('prefs.aboutNoticesHint', { n: notices.length })}
+          stacked
+        >
           <details className="prefs-notices">
             <summary>{t('prefs.aboutNoticesShow')}</summary>
             <ul dir="ltr">
@@ -1114,15 +1367,38 @@ export function AboutPage() {
 export function SupportPage() {
   const { t } = useI18n();
   const dispatch = useAppDispatch();
-  const go = (tab: SupportTab) => openSupportAt(tab, () => dispatch({ type: 'DIALOG', dialog: 'support' }));
+  const go = (tab: SupportTab) =>
+    openSupportAt(tab, () => dispatch({ type: 'DIALOG', dialog: 'support' }));
   const reports = readTickets().length;
   return (
     <>
       <Group title={t('help.support')} note={t('prefs.supportNote')}>
-        <ActionRow label={t('support.tab.ask')} hint={t('prefs.supportAskHint')} action={t('prefs.open')} onClick={() => go('ask')} />
-        <ActionRow label={t('support.tab.learn')} hint={t('prefs.supportLearnHint')} action={t('prefs.open')} onClick={() => go('learn')} />
-        <ActionRow label={t('help.report')} hint={reports > 0 ? t('prefs.supportReports', { n: reports }) : t('prefs.supportReportHint')} action={t('prefs.open')} onClick={() => go('report')} />
-        <ActionRow label={t('help.ideas')} hint={t('prefs.supportIdeasHint')} action={t('prefs.open')} onClick={() => go('ideas')} />
+        <ActionRow
+          label={t('support.tab.ask')}
+          hint={t('prefs.supportAskHint')}
+          action={t('prefs.open')}
+          onClick={() => go('ask')}
+        />
+        <ActionRow
+          label={t('support.tab.learn')}
+          hint={t('prefs.supportLearnHint')}
+          action={t('prefs.open')}
+          onClick={() => go('learn')}
+        />
+        <ActionRow
+          label={t('help.report')}
+          hint={
+            reports > 0 ? t('prefs.supportReports', { n: reports }) : t('prefs.supportReportHint')
+          }
+          action={t('prefs.open')}
+          onClick={() => go('report')}
+        />
+        <ActionRow
+          label={t('help.ideas')}
+          hint={t('prefs.supportIdeasHint')}
+          action={t('prefs.open')}
+          onClick={() => go('ideas')}
+        />
       </Group>
     </>
   );
@@ -1149,9 +1425,19 @@ function UpdatesGroup() {
   return (
     <Group title={t('updates.title')} note={t('updates.note')}>
       {dialog}
-      <Toggle label={t('updates.auto')} hint={t('updates.autoHint')} checked={settings.checkUpdates} onChange={(checkUpdates) => set({ checkUpdates })} />
+      <Toggle
+        label={t('updates.auto')}
+        hint={t('updates.autoHint')}
+        checked={settings.checkUpdates}
+        onChange={(checkUpdates) => set({ checkUpdates })}
+      />
       {update.phase === 'available' ? (
-        <ActionRow label={t('updates.check')} hint={status} action={t('updates.install')} onClick={install} />
+        <ActionRow
+          label={t('updates.check')}
+          hint={status}
+          action={t('updates.install')}
+          onClick={install}
+        />
       ) : (
         <ActionRow
           label={t('updates.check')}
