@@ -18,6 +18,7 @@ import './cloud/cloud.css';
 import './print/print.css';
 import './styles/motion.css';
 import './styles/liquidGlass.css';
+import './styles/nativeGlass.css';
 import { CloudProvider } from './cloud/CloudContext';
 import { I18nProvider } from './i18n/I18nProvider';
 import type { Lang } from './i18n/messages';

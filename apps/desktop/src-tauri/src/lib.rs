@@ -22,6 +22,7 @@ pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
 pub mod fonts;
+pub mod glass;
 pub mod library;
 pub mod lnk;
 pub mod menu;
@@ -678,6 +679,8 @@ pub fn run() {
             neural::speech_synthesize,
             system::system_user_name,
             system::open_default_apps,
+            glass::glass_native_supported,
+            glass::glass_native_set,
         ]))
         .on_window_event(|window, event| {
             // The last window of a run that is not kept in the background

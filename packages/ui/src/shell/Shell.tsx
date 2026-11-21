@@ -23,6 +23,7 @@ import { Viewer } from '../viewer/Viewer';
 import { documentStem } from '../state/saveFile';
 import { AboutDialog, CloseUnsavedDialog, GoToPageDialog, PasswordDialog, ShortcutsDialog } from './Dialogs';
 import { SettingsWindow } from '../settings/SettingsWindow';
+import { useNativeGlass } from '../styles/nativeGlass';
 import { SettingsEffects } from '../settings/SettingsEffects';
 import { UpdateBanner } from '../updates/UpdateBanner';
 import { useSettings } from '../state/settings';
@@ -69,6 +70,7 @@ startLog();
  */
 export function Shell() {
   const state = useAppState();
+  useNativeGlass(state.look, state.theme);
   const dispatch = useAppDispatch();
   const services = useServices();
   const settings = useSettings();

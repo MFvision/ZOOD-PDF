@@ -1,0 +1,25 @@
+/*
+ * The system's own Liquid Glass (macOS 26 and later), in the Liquid Glass look.
+ *
+ * The desktop host lays Apple's glass under the whole window (src/glass.rs in the desktop app)
+ * and nativeGlass.ts marks <html data-native-glass="on"> once it is there. Then the bars and
+ * the side bar stop painting a ground of their own, so the material seen through them is the
+ * system's. The document, the pages, the lists and the right pane stay solid: glass is for the
+ * layer of controls over the content, never the content.
+ *
+ * Imported last: it only takes grounds away where the glass is really behind them.
+ */
+
+html[data-native-glass="on"],
+html[data-native-glass="on"] body,
+html[data-native-glass="on"] .shell {
+  background: transparent;
+}
+
+html[data-native-glass="on"] .toolbar,
+html[data-native-glass="on"] .tab-bar,
+html[data-native-glass="on"] .findbar,
+html[data-native-glass="on"] .pane-start {
+  background: transparent;
+  backdrop-filter: none;
+}
