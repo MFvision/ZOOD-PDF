@@ -30,10 +30,13 @@ pub fn glass_native_set<R: Runtime>(
     on: bool,
     dark: Option<bool>,
 ) -> Result<bool, String> {
+    let label = window.label().to_string();
     if !system::supported() {
+        crate::core_bridge::debug_log(format!("glass: {label}: this system has no glass"));
         return Ok(false);
     }
     system::set(&window, on, dark)?;
+    crate::core_bridge::debug_log(format!("glass: {label}: on={on} dark={dark:?}"));
     Ok(on)
 }
 
@@ -128,6 +131,10 @@ mod system {
         let _: () = msg_send![window, setOpaque: !on];
         let _: () = msg_send![window, setBackgroundColor: &*ground];
 
+        crate::core_bridge::debug_log(format!(
+            "glass: applying on={on}, the window had glass already: {}",
+            has.is_some()
+        ));
         match (on, has) {
             (true, None) => {
                 let bounds: NSRect = msg_send![&*content, bounds];

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { invokeHost, isTauriHost } from '../core/host-tauri';
+import { invokeHost, isTauriHost, uiLog } from '../core/host-tauri';
 import type { ThemeMode, UiLook } from '../state/preferences';
 import { useSettings } from '../state/settings';
 
@@ -34,11 +34,13 @@ export function useNativeGlass(look: UiLook, theme: ThemeMode): void {
     let stale = false;
     invokeHost('glass_native_set', { on, dark: glassSide(theme) })
       .then((has) => {
+        uiLog(`glass: look=${look} asked=${String(on)} host=${String(has)}`);
         if (stale) return;
         if (has === true) root.dataset.nativeGlass = 'on';
         else delete root.dataset.nativeGlass;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        uiLog(`glass: look=${look} asked=${String(on)} failed=${String(error)}`);
         if (!stale) delete root.dataset.nativeGlass;
       });
     return () => {
