@@ -29,7 +29,7 @@ import {
   ShortcutsDialog,
 } from './Dialogs';
 import { SettingsWindow } from '../settings/SettingsWindow';
-import { useGlassPanels, useNativeGlass } from '../styles/nativeGlass';
+import { useGlassLook, useGlassPanels, useNativeGlass } from '../styles/nativeGlass';
 import { useNativeToolbarOn } from './nativeToolbarStore';
 import { useGlassTour } from './useGlassTour';
 import { NativeToolbar } from './useNativeToolbar';
@@ -84,6 +84,7 @@ export function Shell() {
   const dispatch = useAppDispatch();
   const services = useServices();
   const settings = useSettings();
+  useGlassLook(state.look, settings.reduceTransparency === 'on');
   const loadFailed = useLoadFailed();
   const { t, lang } = useI18n();
   const nativeMenu = hasNativeMenuBar();

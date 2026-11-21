@@ -71,7 +71,7 @@ pub async fn open_document_window<R: Runtime>(
         .ok_or("E_WINDOW: no editor configuration")?;
     let label = format!("{PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
     config.label = label.clone();
-    crate::glass_toolbar::place_window_buttons(&mut config);
+    crate::glass_toolbar::place_window_buttons(&app, &mut config);
     files
         .0
         .lock()

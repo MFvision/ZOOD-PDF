@@ -156,7 +156,8 @@ export function useNativeToolbar(): void {
     organizing,
     markupOffered: services.embedShowing,
     editing: state.edit.active,
-    inspectorOffered: (hasDocument || state.rightPane.activeTool !== null) && !noInspector,
+    inspectorOffered:
+      !state.homeShown && (hasDocument || state.rightPane.activeTool !== null) && !noInspector,
     remoteOffered: remoteAvailable(),
     page: {
       current: currentPage,

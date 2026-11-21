@@ -42,3 +42,23 @@ export function useTallPanelEdge(): number | null {
     () => null,
   );
 }
+
+/**
+ * Whether an open window still stands the other way from the look just chosen (the system's
+ * toolbar comes and goes with the windows made after the choice): Settings says so.
+ */
+let lookPending = false;
+
+export function setGlassLookPending(next: boolean): void {
+  if (next === lookPending) return;
+  lookPending = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function useGlassLookPending(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => lookPending,
+    () => false,
+  );
+}

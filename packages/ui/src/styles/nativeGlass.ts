@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { invokeHost, isTauriHost, uiLog } from '../core/host-tauri';
-import { setTallPanelEdge } from '../shell/nativeToolbarStore';
-import type { ThemeMode } from '../state/preferences';
+import { setGlassLookPending, setTallPanelEdge } from '../shell/nativeToolbarStore';
+import type { ThemeMode, UiLook } from '../state/preferences';
 
 /** The side the window is held to: the person's choice, or null to follow the system. */
 export function glassSide(theme: ThemeMode): boolean | null {
@@ -21,6 +21,23 @@ export function useNativeGlass(theme: ThemeMode): void {
       uiLog(`glass: side failed=${String(error)}`);
     });
   }, [theme]);
+}
+
+/**
+ * Tells the macOS host whether Liquid Glass is the look, so the windows it makes from now on get
+ * the system's toolbar and glass panels (or lose them). Asking for less transparency is asking
+ * for no glass. A window keeps what it was made with; whether one is still the other way goes
+ * to Settings.
+ */
+export function useGlassLook(look: UiLook, lessTransparency: boolean): void {
+  useEffect(() => {
+    if (!isTauriHost()) return;
+    invokeHost('glass_look', { on: look === 'glass' && !lessTransparency })
+      .then((pending) => setGlassLookPending(pending === true))
+      .catch((error: unknown) => {
+        uiLog(`glass: look failed=${String(error)}`);
+      });
+  }, [look, lessTransparency]);
 }
 
 /** One panel of the system's glass, in the page's points from the window's top left. */

@@ -1,14 +1,20 @@
 //! The system's own toolbar on an editor window (macOS 26 and later), whose
 //! buttons are Apple's Liquid Glass floating over the document.
 //!
-//! A trial: made only when `WARRAQ_GLASS_TOOLBAR` is set, which no ordinary
-//! run does. The page hands over a model of its top bar on every change, as
+//! It belongs to the Liquid Glass look: the page says when that look is the
+//! person's choice ([`glass_look`]), the host remembers it, and each editor
+//! window made after that gets the toolbar. A window keeps what it was made
+//! with, since the place of its own buttons is settled when it is made. The
+//! page hands over a model of its top bar on every change, as
 //! it does for the menu bar (`menu.rs`): the buttons, their state, the menus
 //! under them, and the window's title. The toolbar is rebuilt only when the
 //! set of buttons changes and is otherwise updated in place. A button pressed
 //! here goes back to the page as [`TOOLBAR_EVENT`] with its id.
 use serde::Deserialize;
-use tauri::{Runtime, WebviewWindow};
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 /// Emitted to the window when one of its toolbar's items is chosen.
 pub const TOOLBAR_EVENT: &str = "warraq://toolbar";
@@ -58,10 +64,62 @@ pub struct Model {
     pub hide_title: bool,
 }
 
-/// Whether this run and this system give editor windows the system's toolbar.
+/// The editor windows made with the system's toolbar, by label.
+static WITH_TOOLBAR: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Where the choice of the look is kept between runs: a file that is there
+/// while Liquid Glass is the look.
+const LOOK_FILE: &str = "glass-look";
+
+fn look_file<R: Runtime>(app: &AppHandle<R>) -> Option<std::path::PathBuf> {
+    Some(app.path().app_data_dir().ok()?.join(LOOK_FILE))
+}
+
+/// Is Liquid Glass the look now, on a system that has Apple's glass?
+/// (`WARRAQ_GLASS_TOOLBAR` says yes for a test run, whatever the look.)
+fn wanted<R: Runtime>(app: &AppHandle<R>) -> bool {
+    system::supported()
+        && (std::env::var_os("WARRAQ_GLASS_TOOLBAR").is_some()
+            || look_file(app).is_some_and(|file| file.is_file()))
+}
+
+fn has_toolbar(label: &str) -> bool {
+    WITH_TOOLBAR
+        .lock()
+        .ok()
+        .and_then(|set| set.as_ref().map(|set| set.contains(label)))
+        .unwrap_or(false)
+}
+
+/// Whether this window was made with the system's toolbar.
 #[tauri::command]
-pub fn glass_toolbar_available() -> bool {
-    std::env::var_os("WARRAQ_GLASS_TOOLBAR").is_some() && system::supported()
+pub fn glass_toolbar_available<R: Runtime>(window: WebviewWindow<R>) -> bool {
+    has_toolbar(window.label())
+}
+
+/// The page's word on the look: `on` while Liquid Glass is the person's
+/// choice (and they have not asked for less transparency). Remembered for the
+/// windows made from now on. Answers whether an editor window that is open
+/// still stands the other way, so the page can say so.
+#[tauri::command]
+pub fn glass_look<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<bool, String> {
+    if !system::supported() {
+        return Ok(false);
+    }
+    let file = look_file(&app).ok_or("E_GLASS: no place for the look")?;
+    if on {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("E_GLASS: {e}"))?;
+        }
+        std::fs::write(&file, b"on").map_err(|e| format!("E_GLASS: {e}"))?;
+    } else if file.is_file() {
+        std::fs::remove_file(&file).map_err(|e| format!("E_GLASS: {e}"))?;
+    }
+    let wanted = wanted(&app);
+    Ok(app
+        .webview_windows()
+        .keys()
+        .any(|label| crate::doc_window::is_editor(label) && has_toolbar(label) != wanted))
 }
 
 /// An editor window about to be made: with the system's toolbar its strip is
@@ -69,12 +127,22 @@ pub fn glass_toolbar_available() -> bool {
 /// system itself puts them. (The configured place is for the page's own, lower
 /// strip; held to it under the system's toolbar the buttons rode on the
 /// window's top edge.)
-pub fn place_window_buttons(config: &mut tauri::utils::config::WindowConfig) {
-    if glass_toolbar_available() {
+pub fn place_window_buttons<R: Runtime>(
+    app: &AppHandle<R>,
+    config: &mut tauri::utils::config::WindowConfig,
+) {
+    let Ok(mut with) = WITH_TOOLBAR.lock() else {
+        return;
+    };
+    let with = with.get_or_insert_with(HashSet::new);
+    if wanted(app) {
         config.traffic_light_position = Some(tauri::utils::config::LogicalPosition {
             x: BUTTONS_X,
             y: BUTTONS_Y,
         });
+        with.insert(config.label.clone());
+    } else {
+        with.remove(&config.label);
     }
 }
 
@@ -91,7 +159,7 @@ pub fn glass_toolbar_model<R: Runtime>(
     window: WebviewWindow<R>,
     model: Model,
 ) -> Result<bool, String> {
-    if !glass_toolbar_available() {
+    if !has_toolbar(window.label()) {
         return Ok(false);
     }
     system::set(&window, model)?;

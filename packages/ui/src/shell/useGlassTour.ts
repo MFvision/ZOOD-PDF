@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import { invokeHost, isTauriHost, uiLog } from '../core/host-tauri';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch } from '../state/AppContext';
+import { LOOK_IDS } from '../state/preferences';
+import type { UiLook } from '../state/preferences';
+import { updateSettings } from '../state/settings';
 
 /** One step of a trial's tour: its word and what follows the colon. */
 export interface TourStep {
@@ -61,6 +64,10 @@ export function useGlassTour(): void {
         )
           now.current.dispatch({ type: 'SET_THEME', theme: value });
         else if (what === 'lang' && (value === 'ar' || value === 'en')) now.current.setLang(value);
+        else if (what === 'look' && (LOOK_IDS as readonly string[]).includes(value))
+          now.current.dispatch({ type: 'SET_LOOK', look: value as UiLook });
+        else if (what === 'transparency')
+          updateSettings({ reduceTransparency: value === 'less' ? 'on' : 'system' });
         else if (what === 'home')
           now.current.dispatch({ type: 'SHOW_HOME', shown: value !== 'off' });
         else if (what === 'scroll') {
