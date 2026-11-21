@@ -32,7 +32,7 @@ import { SettingsWindow } from '../settings/SettingsWindow';
 import { useGlassPanels, useNativeGlass } from '../styles/nativeGlass';
 import { useNativeToolbarOn } from './nativeToolbarStore';
 import { useGlassTour } from './useGlassTour';
-import { useNativeToolbar } from './useNativeToolbar';
+import { NativeToolbar } from './useNativeToolbar';
 import { SettingsEffects } from '../settings/SettingsEffects';
 import { UpdateBanner } from '../updates/UpdateBanner';
 import { useSettings } from '../state/settings';
@@ -80,7 +80,6 @@ startLog();
 export function Shell() {
   const state = useAppState();
   useNativeGlass(state.theme);
-  useNativeToolbar();
   useGlassTour();
   const dispatch = useAppDispatch();
   const services = useServices();
@@ -170,6 +169,7 @@ export function Shell() {
   return (
     <MarkupBarContext.Provider value={markupBar}>
       <NativeMenu enabled={nativeMenu} />
+      <NativeToolbar />
       <AskBridge nativeMenu={nativeMenu} />
       <PendingPage />
       <div

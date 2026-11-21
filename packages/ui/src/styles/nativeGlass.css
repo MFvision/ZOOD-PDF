@@ -68,6 +68,8 @@ html[data-glass-panels~="home"] .home {
 
 html[data-glass-panels~="home"] .home-sidebar[data-glass] {
   margin: var(--glass-gap);
+  margin-block-start: max(var(--under-toolbar, 0px), var(--glass-gap));
+  padding-block-start: var(--space-4);
   background: transparent;
   backdrop-filter: none;
   border: 0;
@@ -105,6 +107,21 @@ html[data-native-toolbar="on"] .shell:not([data-view="home"], [data-markup], :ha
   --under-toolbar: var(--native-toolbar-h);
 }
 
+/* Home runs up under the strip too, so its side bar can run the window's height. */
+html[data-native-toolbar="on"] .shell[data-view="home"]:not(:has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
+  margin-block-start: calc(-1 * var(--native-toolbar-h));
+
+  --under-toolbar: var(--native-toolbar-h);
+}
+
+html[data-native-toolbar="on"] .home-main {
+  padding-block-start: var(--under-toolbar, 0);
+}
+
+html[data-native-toolbar="on"] .home-sidebar {
+  padding-block-start: calc(var(--under-toolbar, 0px) + var(--space-6));
+}
+
 html[data-native-toolbar="on"] .shell-body > .pane,
 html[data-native-toolbar="on"] .shell-body > .tab-bar {
   padding-block-start: var(--under-toolbar, 0);
@@ -113,4 +130,9 @@ html[data-native-toolbar="on"] .shell-body > .tab-bar {
 html[data-native-toolbar="on"] .viewer {
   padding-block-start: var(--under-toolbar, 0);
   scroll-padding-block-start: var(--under-toolbar, 0);
+}
+
+html[data-glass-panels~="home"] .home-sidebar[data-glass="tall"] {
+  margin-block-start: var(--glass-gap);
+  padding-block-start: calc(var(--under-toolbar, 0px) - var(--glass-gap) + var(--space-2));
 }

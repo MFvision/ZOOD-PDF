@@ -98,7 +98,10 @@ describe('the system toolbar model', () => {
     expect(model.items[2]?.id).toBe('left-pane');
     // Arabic keeps the system's title: its side bar is on the right.
     expect(toolbarModel(input({ leadingPanel: 258, rtl: true })).hideTitle).toBe(false);
-    expect(toolbarModel(input({ leadingPanel: 258, hasDocument: false })).hideTitle).toBe(false);
+    // Home's side bar runs the height too: no system title over it, and no document's name.
+    const home = toolbarModel(input({ leadingPanel: 258, hasDocument: false }));
+    expect(home.hideTitle).toBe(true);
+    expect(home.items.some((item) => item.kind === 'gap' || item.kind === 'label')).toBe(false);
   });
 
   it('gives every item its own id', () => {

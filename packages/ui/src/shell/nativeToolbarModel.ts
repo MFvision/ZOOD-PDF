@@ -157,8 +157,8 @@ export function toolbarModel(input: ToolbarInput): ToolbarModel {
   const items: ToolbarItem[] = [];
   // A glass panel runs up the window's left side with the window's buttons in it: the toolbar
   // starts past it, and the document's name with it (the system would write it over the panel).
-  const pastPanel = !rtl && input.hasDocument && input.leadingPanel !== null;
-  if (pastPanel) {
+  const pastPanel = !rtl && input.leadingPanel !== null;
+  if (pastPanel && input.hasDocument) {
     items.push(
       {
         id: 'panel-gap',

@@ -204,3 +204,12 @@ export function useNativeToolbar(): void {
     });
   }, [available]);
 }
+
+/**
+ * The hook, as something to render: it reads the menus, and they read what the shell provides
+ * around its page (the markup bar's switch), so it must stand inside the shell, not in its body.
+ */
+export function NativeToolbar(): null {
+  useNativeToolbar();
+  return null;
+}

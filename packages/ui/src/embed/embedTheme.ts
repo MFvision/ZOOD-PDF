@@ -96,9 +96,9 @@ export const EMBED_THEME_CSS = `
   position: absolute;
   inset: 0 0 auto;
   z-index: 5;
-  height: calc(var(--under-toolbar, -16px) + 16px);
+  height: calc(var(--under-toolbar, -4px) + 4px);
   pointer-events: none;
-  background: linear-gradient(to bottom, var(--color-bg-app) 0%, color-mix(in srgb, var(--color-bg-app) 82%, transparent) 55%, transparent 100%);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--color-bg-app) 78%, transparent) 0%, color-mix(in srgb, var(--color-bg-app) 46%, transparent) 50%, transparent 100%);
 }
 /* The viewer's own side bars (the pages) stand beside the document, not under
    it: they start below the strip, clear of the window's buttons and title. */
