@@ -58,6 +58,10 @@ html[data-glass-panels~="embed"] .shell-main {
 }
 
 /* Home: its side bar is the glass; the page of cards beside it stays solid. */
+html[data-glass-panels~="home"] {
+  --glass-ground: var(--window-background);
+}
+
 html[data-glass-panels~="home"] .home {
   background: transparent;
 }

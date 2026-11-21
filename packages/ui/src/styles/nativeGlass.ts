@@ -80,10 +80,14 @@ const KINDS: { kind: PanelKind; find: () => Element | null }[] = [
   { kind: 'home', find: () => globalThis.document.querySelector('.shell[data-view="home"] .home-sidebar') },
 ];
 
-/** The window's own colour as the page paints it, for the host to paint around the panels. */
+/**
+ * The colour the host paints around the panels and along the toolbar's strip where the page paints
+ * nothing: the ground the document lies on, so the strip and both sides of the document are one
+ * colour (the window's own colour made a lighter column beside the tools pane); Home's own on Home.
+ */
 function ground(): [number, number, number] | null {
   const probe = globalThis.document.createElement('div');
-  probe.style.cssText = 'position:fixed;inline-size:0;block-size:0;background:var(--window-background)';
+  probe.style.cssText = 'position:fixed;inline-size:0;block-size:0;background:var(--glass-ground, var(--under-page-background))';
   globalThis.document.body.append(probe);
   const colour = srgb(getComputedStyle(probe).backgroundColor);
   probe.remove();
@@ -104,6 +108,8 @@ export function useGlassPanels(active: boolean): void {
     const root = globalThis.document.documentElement;
     let marked: Element[] = [];
     let sent = '';
+    let colour: [number, number, number] | null = null;
+    let frames = 0;
     let frame = 0;
     let stopped = false;
 
@@ -144,10 +150,13 @@ export function useGlassPanels(active: boolean): void {
       else delete root.dataset.glassPanels;
 
       const panels = found.map((f) => f.panel);
-      const next = JSON.stringify(panels);
+      // The colour is looked up now and then, not every frame: a theme or a view may have changed it.
+      if (frames % 30 === 0 || colour === null) colour = ground();
+      frames += 1;
+      const next = JSON.stringify([panels, colour]);
       if (next === sent) return;
       sent = next;
-      invokeHost('glass_panels', { panels, ground: ground() })
+      invokeHost('glass_panels', { panels, ground: colour })
         .then((has) => {
           if (has === true) return;
           stopped = true;
