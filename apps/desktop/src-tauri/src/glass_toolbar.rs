@@ -98,6 +98,58 @@ pub fn glass_toolbar_model<R: Runtime>(
     Ok(true)
 }
 
+/// A trial's own tour (WARRAQ_DEBUG and WARRAQ_GLASS_TOUR both set, never in an
+/// ordinary run): the steps the page walks by itself, so the toolbar, the
+/// panels, dark, Arabic and Home can be checked by picture on a Mac where
+/// nobody may press anything.
+#[tauri::command]
+pub fn glass_tour() -> Option<String> {
+    std::env::var_os("WARRAQ_DEBUG")?;
+    std::env::var("WARRAQ_GLASS_TOUR").ok()
+}
+
+/// A tour's step: presses the toolbar item, or chooses the menu entry, of this
+/// id, by the same message a click sends. Answers whether it was found.
+#[tauri::command(async)]
+pub fn glass_tour_press<R: Runtime>(window: WebviewWindow<R>, id: String) -> Result<bool, String> {
+    if glass_tour().is_none() {
+        return Ok(false);
+    }
+    system::press(&window, id)
+}
+
+/// A tour's step: a line in the log that says a picture is due now.
+#[tauri::command]
+pub fn glass_tour_mark(name: String) {
+    if glass_tour().is_none() {
+        return;
+    }
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(40)
+        .collect();
+    crate::core_bridge::debug_log(format!("tour: {name}"));
+}
+
+/// A tour's step: the window at this size, in points.
+#[tauri::command]
+pub fn glass_tour_size<R: Runtime>(
+    window: WebviewWindow<R>,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if glass_tour().is_none() || !width.is_finite() || !height.is_finite() {
+        return Ok(());
+    }
+    window
+        .set_size(tauri::LogicalSize::new(
+            width.clamp(480.0, 4000.0),
+            height.clamp(360.0, 3000.0),
+        ))
+        .map_err(|e| format!("E_GLASS: {e}"))
+}
+
 #[cfg(target_os = "macos")]
 mod system {
     use std::collections::HashMap;
@@ -172,6 +224,70 @@ mod system {
         window
             .with_webview(move |webview| apply(webview.ns_window().cast(), &label))
             .map_err(|e| format!("E_GLASS: {e}"))
+    }
+
+    pub fn press<R: Runtime>(window: &WebviewWindow<R>, id: String) -> Result<bool, String> {
+        let (tell, heard) = std::sync::mpsc::channel();
+        window
+            .with_webview(move |webview| {
+                let found = press_in(webview.ns_window().cast(), &id);
+                let _ = tell.send(found);
+            })
+            .map_err(|e| format!("E_GLASS: {e}"))?;
+        Ok(heard
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap_or(false))
+    }
+
+    /// Called on the main thread with the window's NSWindow.
+    fn press_in(window: *mut AnyObject, id: &str) -> bool {
+        // SAFETY: a live NSWindow on the main thread, nil-checked; NSToolbar's,
+        // NSMenu's and NSApplication's documented messages.
+        unsafe {
+            let Some(window) = window.as_ref() else {
+                return false;
+            };
+            let toolbar: Option<Retained<AnyObject>> = msg_send![window, toolbar];
+            let Some(toolbar) = toolbar else { return false };
+            let items: Retained<AnyObject> = msg_send![&*toolbar, items];
+            let count: usize = msg_send![&*items, count];
+            for index in 0..count {
+                let item: Retained<AnyObject> = msg_send![&*items, objectAtIndex: index];
+                let name: Retained<NSString> = msg_send![&*item, itemIdentifier];
+                if name.to_string() == id {
+                    let action: Option<Sel> = msg_send![&*item, action];
+                    let target: Option<Retained<AnyObject>> = msg_send![&*item, target];
+                    let (Some(action), Some(target)) = (action, target) else {
+                        return false;
+                    };
+                    let app: Retained<AnyObject> =
+                        msg_send![class!(NSApplication), sharedApplication];
+                    return msg_send![&*app, sendAction: action, to: &*target, from: &*item];
+                }
+                if !answers(&item, sel!(menu)) {
+                    continue;
+                }
+                let menu: Option<Retained<AnyObject>> = msg_send![&*item, menu];
+                let Some(menu) = menu else { continue };
+                let entries: isize = msg_send![&*menu, numberOfItems];
+                for at in 0..entries {
+                    let entry: Option<Retained<AnyObject>> = msg_send![&*menu, itemAtIndex: at];
+                    let Some(entry) = entry else { continue };
+                    let held: Option<Retained<AnyObject>> = msg_send![&*entry, representedObject];
+                    let Some(held) = held else { continue };
+                    let is_string: bool = msg_send![&*held, isKindOfClass: class!(NSString)];
+                    if !is_string {
+                        continue;
+                    }
+                    let held: Retained<NSString> = Retained::cast_unchecked(held);
+                    if held.to_string() == id {
+                        let _: () = msg_send![&*menu, performActionForItemAtIndex: at];
+                        return true;
+                    }
+                }
+            }
+            false
+        }
     }
 
     fn identifier(item: &Item) -> &str {
@@ -468,5 +584,9 @@ mod system {
 
     pub fn set<R: Runtime>(_window: &WebviewWindow<R>, _model: Model) -> Result<(), String> {
         Ok(())
+    }
+
+    pub fn press<R: Runtime>(_window: &WebviewWindow<R>, _id: String) -> Result<bool, String> {
+        Ok(false)
     }
 }

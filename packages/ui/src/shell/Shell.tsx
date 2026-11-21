@@ -25,6 +25,7 @@ import { AboutDialog, CloseUnsavedDialog, GoToPageDialog, PasswordDialog, Shortc
 import { SettingsWindow } from '../settings/SettingsWindow';
 import { useGlassPanels, useNativeGlass } from '../styles/nativeGlass';
 import { useNativeToolbarOn } from './nativeToolbarStore';
+import { useGlassTour } from './useGlassTour';
 import { useNativeToolbar } from './useNativeToolbar';
 import { SettingsEffects } from '../settings/SettingsEffects';
 import { UpdateBanner } from '../updates/UpdateBanner';
@@ -74,6 +75,7 @@ export function Shell() {
   const state = useAppState();
   useNativeGlass(state.theme);
   useNativeToolbar();
+  useGlassTour();
   const dispatch = useAppDispatch();
   const services = useServices();
   const settings = useSettings();

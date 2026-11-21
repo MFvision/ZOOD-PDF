@@ -685,6 +685,10 @@ pub fn run() {
             glass::glass_panels,
             glass_toolbar::glass_toolbar_available,
             glass_toolbar::glass_toolbar_model,
+            glass_toolbar::glass_tour,
+            glass_toolbar::glass_tour_press,
+            glass_toolbar::glass_tour_mark,
+            glass_toolbar::glass_tour_size,
         ]))
         .on_window_event(|window, event| {
             // The last window of a run that is not kept in the background
