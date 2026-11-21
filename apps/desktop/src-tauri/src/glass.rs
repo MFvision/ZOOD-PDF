@@ -113,28 +113,6 @@ mod system {
     /// NSViewWidthSizable | NSViewHeightSizable.
     const FILLS: usize = 2 | 16;
 
-    /// NSVisualEffectStateActive.
-    const ACTIVE: isize = 1;
-
-    /// The see-through ground's material and strength. Trial only: read from
-    /// `WARRAQ_GLASS_GROUND` as `material:strength` (`7:0.5`), so that grounds
-    /// can be compared on a real Mac without a build for each.
-    fn through_ground() -> (isize, f64) {
-        let asked = std::env::var("WARRAQ_GLASS_GROUND").unwrap_or_default();
-        let mut parts = asked.split(':');
-        let material = parts
-            .next()
-            .and_then(|m| m.trim().parse::<isize>().ok())
-            .filter(|m| (0..=30).contains(m))
-            .unwrap_or(SIDEBAR);
-        let strength = parts
-            .next()
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .filter(|s| s.is_finite())
-            .map_or(1.0, |s| s.clamp(0.0, 1.0));
-        (material, strength)
-    }
-
     fn glass_class() -> Option<&'static AnyClass> {
         AnyClass::get(c"NSGlassEffectView")
     }
@@ -261,16 +239,6 @@ mod system {
             ],
             _ => msg_send![class!(NSColor), windowBackgroundColor],
         };
-        // The see-through ground thinner than the system's own (trial): the
-        // window itself must then let what is behind it through.
-        let (material, strength) = through_ground();
-        let thin = through && strength < 1.0;
-        let colour: Retained<AnyObject> = if thin {
-            msg_send![class!(NSColor), clearColor]
-        } else {
-            colour
-        };
-        let _: () = msg_send![window, setOpaque: !thin];
         let _: () = msg_send![window, setBackgroundColor: &*colour];
 
         let bounds: NSRect = msg_send![&*content, bounds];
@@ -372,16 +340,12 @@ mod system {
             None => {
                 let view: Retained<AnyObject> = msg_send![class!(NSVisualEffectView), new];
                 let _: () = msg_send![&*view, setIdentifier: &*colours];
+                let _: () = msg_send![&*view, setMaterial: SIDEBAR];
                 let _: () = msg_send![&*view, setBlendingMode: BEHIND_WINDOW];
-                // Kept alive when the window is not the front one: left to
-                // follow the window it turns flat grey there.
-                let _: () = msg_send![&*view, setState: ACTIVE];
                 let _: () = msg_send![&*view, setAutoresizingMask: FILLS];
                 view
             }
         };
-        let _: () = msg_send![&*view, setMaterial: material];
-        let _: () = msg_send![&*view, setAlphaValue: strength];
         let _: () = msg_send![&*view, setFrame: bounds];
         // Added again each time: that puts it back under the glass.
         let _: () = msg_send![
