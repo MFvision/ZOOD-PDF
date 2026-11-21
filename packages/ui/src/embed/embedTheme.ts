@@ -88,6 +88,8 @@ export const EMBED_THEME_CSS = `
    buttons and scroll up beneath them. Nothing anywhere else: the variable is unset. */
 /* (The viewer writes its own 10px around the pages on the element itself, so this must outrank it.) */
 .bg-bg-app { padding-top: calc(var(--under-toolbar, 0px) + 10px) !important; }
+/* On the window's see-through ground (styles/nativeGlass.css) the pages lie on it: no ground here. */
+.bg-bg-app { background-color: var(--glass-doc, var(--color-bg-app)); }
 /* Where the pages pass under the strip they fade into the ground, as content does at a scroll
    edge under the system's toolbars: the buttons and the document's name stay readable over them. */
 #document-content > .flex-1 { position: relative; }
@@ -98,7 +100,7 @@ export const EMBED_THEME_CSS = `
   z-index: 5;
   height: calc(var(--under-toolbar, -4px) + 4px);
   pointer-events: none;
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--color-bg-app) 78%, transparent) 0%, color-mix(in srgb, var(--color-bg-app) 46%, transparent) 50%, transparent 100%);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--glass-fade, var(--color-bg-app)) 78%, transparent) 0%, color-mix(in srgb, var(--glass-fade, var(--color-bg-app)) 46%, transparent) 50%, transparent 100%);
 }
 /* The viewer's own side bars (the pages) stand beside the document, not under
    it: they start below the strip, clear of the window's buttons and title. */

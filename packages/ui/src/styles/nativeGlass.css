@@ -37,7 +37,7 @@ html[data-glass-panels] .shell-body > .pane[data-glass] {
 }
 
 /* On the window's left the panel runs the whole height, the window's buttons inside it. */
-html[data-glass-panels] .shell-body > .pane[data-glass="tall"] {
+html[data-glass-panels] .shell-body > .pane[data-glass='tall'] {
   margin-block-start: var(--glass-gap);
   padding-block-start: calc(var(--under-toolbar, 0px) - var(--glass-gap));
 }
@@ -48,25 +48,25 @@ html[data-glass-panels] .shell .shell-body > .shell-main {
   background: transparent;
 }
 
-html[data-glass-panels] .shell:not([data-view="home"]) .shell-main > :not(.embed-host) {
+html[data-glass-panels] .shell:not([data-view='home']) .shell-main > :not(.embed-host) {
   background-color: var(--under-page-background);
 }
 
 /* The viewer's own side bar is in its shadow root (embed/embedTheme.ts reads these). */
-html[data-glass-panels~="embed"] .shell-main {
+html[data-glass-panels~='embed'] .shell-main {
   --glass-under: transparent;
 }
 
 /* Home: its side bar is the glass; the page of cards beside it stays solid. */
-html[data-glass-panels~="home"] {
+html[data-glass-panels~='home'] {
   --glass-ground: var(--window-background);
 }
 
-html[data-glass-panels~="home"] .home {
+html[data-glass-panels~='home'] .home {
   background: transparent;
 }
 
-html[data-glass-panels~="home"] .home-sidebar[data-glass] {
+html[data-glass-panels~='home'] .home-sidebar[data-glass] {
   margin: var(--glass-gap);
   margin-block-start: max(var(--under-toolbar, 0px), var(--glass-gap));
   padding-block-start: var(--space-4);
@@ -76,11 +76,11 @@ html[data-glass-panels~="home"] .home-sidebar[data-glass] {
   border-radius: var(--glass-radius);
 }
 
-html[data-glass-panels~="home"] .home-body {
+html[data-glass-panels~='home'] .home-body {
   background: var(--home-gradient), var(--window-background);
 }
 
-html[data-glass-panels~="home"] .home-topbar {
+html[data-glass-panels~='home'] .home-topbar {
   background: var(--window-background);
   backdrop-filter: none;
 }
@@ -89,50 +89,77 @@ html[data-glass-panels~="home"] .home-topbar {
    Apple's glass buttons sit in the window's top strip (nativeToolbar, glass_toolbar.rs). The
    page's own strip steps aside and everything starts under the strip, except the document:
    with no bar of the page's own on top, it runs up under the glass and scrolls beneath it. */
-html[data-native-toolbar="on"] {
+html[data-native-toolbar='on'] {
   --native-toolbar-h: 52px;
 }
 
-html[data-native-toolbar="on"] .toolbar {
+html[data-native-toolbar='on'] .toolbar {
   display: none;
 }
 
-html[data-native-toolbar="on"] .shell {
+html[data-native-toolbar='on'] .shell {
   padding-block-start: var(--native-toolbar-h);
 }
 
-html[data-native-toolbar="on"] .shell:not([data-view="home"], [data-markup], :has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
+html[data-native-toolbar='on']
+  .shell:not(
+    [data-view='home'],
+    [data-markup],
+    :has(> .tab-bar, > .findbar, > .readaloud, > .banner)
+  )
+  .shell-body {
   margin-block-start: calc(-1 * var(--native-toolbar-h));
 
   --under-toolbar: var(--native-toolbar-h);
 }
 
 /* Home runs up under the strip too, so its side bar can run the window's height. */
-html[data-native-toolbar="on"] .shell[data-view="home"]:not(:has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
+html[data-native-toolbar='on']
+  .shell[data-view='home']:not(:has(> .tab-bar, > .findbar, > .readaloud, > .banner))
+  .shell-body {
   margin-block-start: calc(-1 * var(--native-toolbar-h));
 
   --under-toolbar: var(--native-toolbar-h);
 }
 
-html[data-native-toolbar="on"] .home-main {
+html[data-native-toolbar='on'] .home-main {
   padding-block-start: var(--under-toolbar, 0);
 }
 
-html[data-native-toolbar="on"] .home-sidebar {
+html[data-native-toolbar='on'] .home-sidebar {
   padding-block-start: calc(var(--under-toolbar, 0px) + var(--space-6));
 }
 
-html[data-native-toolbar="on"] .shell-body > .pane,
-html[data-native-toolbar="on"] .shell-body > .tab-bar {
+html[data-native-toolbar='on'] .shell-body > .pane,
+html[data-native-toolbar='on'] .shell-body > .tab-bar {
   padding-block-start: var(--under-toolbar, 0);
 }
 
-html[data-native-toolbar="on"] .viewer {
+html[data-native-toolbar='on'] .viewer {
   padding-block-start: var(--under-toolbar, 0);
   scroll-padding-block-start: var(--under-toolbar, 0);
 }
 
-html[data-glass-panels~="home"] .home-sidebar[data-glass="tall"] {
+html[data-glass-panels~='home'] .home-sidebar[data-glass='tall'] {
   margin-block-start: var(--glass-gap);
   padding-block-start: calc(var(--under-toolbar, 0px) - var(--glass-gap) + var(--space-2));
+}
+
+/* ---- The see-through middle ---------------------------------------------------------------
+   The owner's idea (2026-11-21): no grey behind the document, and no colour added either. The
+   host makes the window's whole ground the see-through one a Finder side bar stands on
+   (`glass_panels`, through), which takes its colour from what is behind the window; the page
+   paints nothing behind the document, so the pages lie on that colour and the system's glass,
+   the toolbar's buttons and the side panels, has something to bend. */
+html[data-glass-through] .shell .shell-body > .shell-main {
+  --glass-under: transparent;
+  --glass-doc: transparent;
+  --glass-fade: var(--window-background);
+}
+
+html[data-glass-through] .shell:not([data-view='home']) .shell-main > :not(.embed-host),
+html[data-glass-through] .shell .home-body,
+html[data-glass-through] .shell .home-topbar {
+  background: transparent;
+  backdrop-filter: none;
 }
