@@ -96,8 +96,16 @@ mod system {
     const TALL: usize = 16;
     /// NSViewMinXMargin: the room on the left gives, so the view keeps to the right.
     const KEEPS_RIGHT: usize = 1;
-    /// NSWindowBelow.
+    /// NSWindowBelow, NSWindowAbove.
     const BELOW: isize = -1;
+    const ABOVE: isize = 1;
+    /// NSVisualEffectMaterialSidebar, NSVisualEffectBlendingModeBehindWindow.
+    const SIDEBAR: isize = 7;
+    const BEHIND_WINDOW: isize = 0;
+    /// The room a panel keeps from the window's edges, as the page lays it.
+    const GAP: f64 = 8.0;
+    /// What marks a ground of ours among the window's views.
+    const BACKDROP: &str = "zood.glass.backdrop";
 
     fn glass_class() -> Option<&'static AnyClass> {
         AnyClass::get(c"NSGlassEffectView")
@@ -173,8 +181,10 @@ mod system {
         let content: Option<Retained<AnyObject>> = msg_send![window, contentView];
         let Some(content) = content else { return };
 
-        // The glass this window already has.
+        // The glass this window already has, and the grounds laid for it.
         let mut has: Vec<Retained<AnyObject>> = Vec::new();
+        let mut grounds: Vec<Retained<AnyObject>> = Vec::new();
+        let mark = NSString::from_str(BACKDROP);
         let subviews: Option<Retained<AnyObject>> = msg_send![&*content, subviews];
         if let Some(subviews) = subviews {
             let count: usize = msg_send![&*subviews, count];
@@ -183,6 +193,11 @@ mod system {
                 let is_glass: bool = msg_send![&*view, isKindOfClass: glass];
                 if is_glass {
                     has.push(view);
+                    continue;
+                }
+                let name: Option<Retained<NSString>> = msg_send![&*view, identifier];
+                if name.is_some_and(|name| name.isEqualToString(&mark)) {
+                    grounds.push(view);
                 }
             }
         }
@@ -208,19 +223,40 @@ mod system {
         let bounds: NSRect = msg_send![&*content, bounds];
         let flipped: bool = msg_send![&*content, isFlipped];
         for (index, panel) in panels.iter().enumerate() {
-            let y = if flipped {
-                panel.y
-            } else {
-                bounds.size.height - panel.y - panel.height
+            let upright = |y: f64, height: f64| {
+                if flipped {
+                    y
+                } else {
+                    bounds.size.height - y - height
+                }
             };
-            let frame = NSRect::new(
-                NSPoint::new(panel.x, y),
-                NSSize::new(panel.width, panel.height),
+            let mask = if panel.right {
+                TALL | KEEPS_RIGHT
+            } else {
+                TALL
+            };
+
+            // Under the panel, down the whole side of the window: the ground
+            // a Finder side bar stands on, which takes its colour from what
+            // is behind the window. The glass bends and tints that; over a
+            // flat colour it would only be a pale card.
+            let (left, width) = if panel.right {
+                let left = (panel.x - GAP).max(0.0);
+                (left, (bounds.size.width - left).max(0.0))
+            } else {
+                (0.0, panel.x + panel.width + GAP)
+            };
+            let column = NSRect::new(
+                NSPoint::new(left, 0.0),
+                NSSize::new(width, bounds.size.height),
             );
-            let view: Retained<AnyObject> = match has.get(index) {
+            let backdrop: Retained<AnyObject> = match grounds.get(index) {
                 Some(view) => view.clone(),
                 None => {
-                    let view: Retained<AnyObject> = msg_send![glass, new];
+                    let view: Retained<AnyObject> = msg_send![class!(NSVisualEffectView), new];
+                    let _: () = msg_send![&*view, setIdentifier: &*mark];
+                    let _: () = msg_send![&*view, setMaterial: SIDEBAR];
+                    let _: () = msg_send![&*view, setBlendingMode: BEHIND_WINDOW];
                     let _: () = msg_send![
                         &*content,
                         addSubview: &*view,
@@ -230,16 +266,35 @@ mod system {
                     view
                 }
             };
+            let _: () = msg_send![&*backdrop, setFrame: column];
+            let _: () = msg_send![&*backdrop, setAutoresizingMask: mask];
+
+            let frame = NSRect::new(
+                NSPoint::new(panel.x, upright(panel.y, panel.height)),
+                NSSize::new(panel.width, panel.height),
+            );
+            let view: Retained<AnyObject> = match has.get(index) {
+                Some(view) => view.clone(),
+                None => {
+                    // Over its ground, under the web view.
+                    let view: Retained<AnyObject> = msg_send![glass, new];
+                    let _: () = msg_send![
+                        &*content,
+                        addSubview: &*view,
+                        positioned: ABOVE,
+                        relativeTo: &*backdrop
+                    ];
+                    view
+                }
+            };
             let _: () = msg_send![&*view, setFrame: frame];
             let _: () = msg_send![&*view, setCornerRadius: panel.radius];
-            let mask = if panel.right {
-                TALL | KEEPS_RIGHT
-            } else {
-                TALL
-            };
             let _: () = msg_send![&*view, setAutoresizingMask: mask];
         }
         for view in has.iter().skip(panels.len()) {
+            let _: () = msg_send![&**view, removeFromSuperview];
+        }
+        for view in grounds.iter().skip(panels.len()) {
             let _: () = msg_send![&**view, removeFromSuperview];
         }
     }
