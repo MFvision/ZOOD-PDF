@@ -55,17 +55,13 @@ pub struct Panel {
 const MOST_PANELS: usize = 8;
 
 /// Lays the system's glass where the page's side panels stand, and takes away
-/// what is no longer asked for. With `through` the window's whole ground is
-/// the see-through one a Finder side bar stands on, which takes its colour
-/// from what is behind the window, in place of a flat colour: the document
-/// lies on that colour and the glass, the toolbar's and the panels', has
-/// something to bend (the owner's idea, 2026-11-21: "it's already a gradient").
+/// what is no longer asked for. `ground` is the window's own colour (sRGB,
+/// 0 to 1), seen around the panels. Answers whether the glass is there.
 #[tauri::command]
 pub fn glass_panels<R: Runtime>(
     window: WebviewWindow<R>,
     panels: Vec<Panel>,
     ground: Option<[f64; 3]>,
-    through: Option<bool>,
 ) -> Result<bool, String> {
     if !system::supported() {
         return Ok(false);
@@ -80,11 +76,10 @@ pub fn glass_panels<R: Runtime>(
     };
     let panels: Vec<Panel> = panels.into_iter().filter(sound).take(MOST_PANELS).collect();
     let ground = ground.filter(|g| g.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)));
-    let through = through == Some(true);
     let label = window.label().to_string();
     let count = panels.len();
-    system::set_panels(&window, panels, ground, through)?;
-    crate::core_bridge::debug_log(format!("glass: {label}: {count} panels, through={through}"));
+    system::set_panels(&window, panels, ground)?;
+    crate::core_bridge::debug_log(format!("glass: {label}: {count} panels"));
     Ok(true)
 }
 
@@ -109,9 +104,6 @@ mod system {
     const BEHIND_WINDOW: isize = 0;
     /// What marks a ground of ours among the window's views.
     const BACKDROP: &str = "zood.glass.backdrop";
-    const THROUGH: &str = "zood.glass.through";
-    /// NSViewWidthSizable | NSViewHeightSizable.
-    const FILLS: usize = 2 | 16;
 
     fn glass_class() -> Option<&'static AnyClass> {
         AnyClass::get(c"NSGlassEffectView")
@@ -144,7 +136,6 @@ mod system {
         window: &WebviewWindow<R>,
         panels: Vec<Panel>,
         ground: Option<[f64; 3]>,
-        through: bool,
     ) -> Result<(), String> {
         window
             .with_webview(move |webview| {
@@ -154,7 +145,7 @@ mod system {
                 // this call on the main thread; both are nil-checked.
                 unsafe {
                     if let (Some(web), Some(ns_window)) = (web.as_ref(), ns_window.as_ref()) {
-                        lay(ns_window, web, &panels, ground, through);
+                        lay(ns_window, web, &panels, ground);
                     }
                 }
             })
@@ -183,13 +174,7 @@ mod system {
 
     /// SAFETY: `window` is a live NSWindow and `web` its WKWebView; called on
     /// the main thread.
-    unsafe fn lay(
-        window: &AnyObject,
-        web: &AnyObject,
-        panels: &[Panel],
-        ground: Option<[f64; 3]>,
-        through: bool,
-    ) {
+    unsafe fn lay(window: &AnyObject, web: &AnyObject, panels: &[Panel], ground: Option<[f64; 3]>) {
         let Some(glass) = glass_class() else { return };
         let content: Option<Retained<AnyObject>> = msg_send![window, contentView];
         let Some(content) = content else { return };
@@ -197,9 +182,7 @@ mod system {
         // The glass this window already has, and the grounds laid for it.
         let mut has: Vec<Retained<AnyObject>> = Vec::new();
         let mut grounds: Vec<Retained<AnyObject>> = Vec::new();
-        let mut coloured: Option<Retained<AnyObject>> = None;
         let mark = NSString::from_str(BACKDROP);
-        let colours = NSString::from_str(THROUGH);
         let subviews: Option<Retained<AnyObject>> = msg_send![&*content, subviews];
         if let Some(subviews) = subviews {
             let count: usize = msg_send![&*subviews, count];
@@ -211,21 +194,15 @@ mod system {
                     continue;
                 }
                 let name: Option<Retained<NSString>> = msg_send![&*view, identifier];
-                let Some(name) = name else { continue };
-                if name.isEqualToString(&mark) {
+                if name.is_some_and(|name| name.isEqualToString(&mark)) {
                     grounds.push(view);
-                } else if name.isEqualToString(&colours) {
-                    coloured = Some(view);
                 }
             }
         }
 
-        // With panels or the see-through ground under it the web view must
-        // not paint its own ground; the window itself stays solid.
-        let on = !panels.is_empty() || through;
-        // With the whole window see-through the panels need no ground of
-        // their own.
-        let backed = !through;
+        // With panels under it the web view must not paint its own ground;
+        // the window stays solid, in the page's own colour.
+        let on = !panels.is_empty();
         let draws: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithBool: !on];
         let key = NSString::from_str("drawsBackground");
         let _: () = msg_send![web, setValue: &*draws, forKey: &*key];
@@ -267,52 +244,41 @@ mod system {
             // window. The glass bends and tints that; over a flat colour it
             // would only be a pale card. (Down the window's whole side, as
             // first tried, it left a hard line beside the document.)
-            let backdrop: Option<Retained<AnyObject>> = if !backed {
-                None
-            } else if let Some(view) = grounds.get(index) {
-                Some(view.clone())
-            } else {
-                let view: Retained<AnyObject> = msg_send![class!(NSVisualEffectView), new];
-                let _: () = msg_send![&*view, setIdentifier: &*mark];
-                let _: () = msg_send![&*view, setWantsLayer: true];
-                let _: () = msg_send![&*view, setMaterial: SIDEBAR];
-                let _: () = msg_send![&*view, setBlendingMode: BEHIND_WINDOW];
-                let _: () = msg_send![
-                    &*content,
-                    addSubview: &*view,
-                    positioned: BELOW,
-                    relativeTo: None::<&AnyObject>
-                ];
-                Some(view)
-            };
-            if let Some(backdrop) = &backdrop {
-                let _: () = msg_send![&**backdrop, setFrame: frame];
-                let _: () = msg_send![&**backdrop, setAutoresizingMask: mask];
-                let layer: Option<Retained<AnyObject>> = msg_send![&**backdrop, layer];
-                if let Some(layer) = layer {
-                    let _: () = msg_send![&*layer, setCornerRadius: panel.radius];
-                    let _: () = msg_send![&*layer, setMasksToBounds: true];
+            let backdrop: Retained<AnyObject> = match grounds.get(index) {
+                Some(view) => view.clone(),
+                None => {
+                    let view: Retained<AnyObject> = msg_send![class!(NSVisualEffectView), new];
+                    let _: () = msg_send![&*view, setIdentifier: &*mark];
+                    let _: () = msg_send![&*view, setWantsLayer: true];
+                    let _: () = msg_send![&*view, setMaterial: SIDEBAR];
+                    let _: () = msg_send![&*view, setBlendingMode: BEHIND_WINDOW];
+                    let _: () = msg_send![
+                        &*content,
+                        addSubview: &*view,
+                        positioned: BELOW,
+                        relativeTo: None::<&AnyObject>
+                    ];
+                    view
                 }
+            };
+            let _: () = msg_send![&*backdrop, setFrame: frame];
+            let _: () = msg_send![&*backdrop, setAutoresizingMask: mask];
+            let layer: Option<Retained<AnyObject>> = msg_send![&*backdrop, layer];
+            if let Some(layer) = layer {
+                let _: () = msg_send![&*layer, setCornerRadius: panel.radius];
+                let _: () = msg_send![&*layer, setMasksToBounds: true];
             }
             let view: Retained<AnyObject> = match has.get(index) {
                 Some(view) => view.clone(),
                 None => {
                     // Over its ground, under the web view.
                     let view: Retained<AnyObject> = msg_send![glass, new];
-                    let _: () = match &backdrop {
-                        Some(backdrop) => msg_send![
-                            &*content,
-                            addSubview: &*view,
-                            positioned: ABOVE,
-                            relativeTo: &**backdrop
-                        ],
-                        None => msg_send![
-                            &*content,
-                            addSubview: &*view,
-                            positioned: BELOW,
-                            relativeTo: None::<&AnyObject>
-                        ],
-                    };
+                    let _: () = msg_send![
+                        &*content,
+                        addSubview: &*view,
+                        positioned: ABOVE,
+                        relativeTo: &*backdrop
+                    ];
                     view
                 }
             };
@@ -323,37 +289,9 @@ mod system {
         for view in has.iter().skip(panels.len()) {
             let _: () = msg_send![&**view, removeFromSuperview];
         }
-        let kept = if backed { panels.len() } else { 0 };
-        for view in grounds.iter().skip(kept) {
+        for view in grounds.iter().skip(panels.len()) {
             let _: () = msg_send![&**view, removeFromSuperview];
         }
-
-        // The whole window's ground, see-through, under everything.
-        if !through {
-            if let Some(view) = coloured {
-                let _: () = msg_send![&*view, removeFromSuperview];
-            }
-            return;
-        }
-        let view: Retained<AnyObject> = match coloured {
-            Some(view) => view,
-            None => {
-                let view: Retained<AnyObject> = msg_send![class!(NSVisualEffectView), new];
-                let _: () = msg_send![&*view, setIdentifier: &*colours];
-                let _: () = msg_send![&*view, setMaterial: SIDEBAR];
-                let _: () = msg_send![&*view, setBlendingMode: BEHIND_WINDOW];
-                let _: () = msg_send![&*view, setAutoresizingMask: FILLS];
-                view
-            }
-        };
-        let _: () = msg_send![&*view, setFrame: bounds];
-        // Added again each time: that puts it back under the glass.
-        let _: () = msg_send![
-            &*content,
-            addSubview: &*view,
-            positioned: BELOW,
-            relativeTo: None::<&AnyObject>
-        ];
     }
 }
 
@@ -377,7 +315,6 @@ mod system {
         _window: &WebviewWindow<R>,
         _panels: Vec<Panel>,
         _ground: Option<[f64; 3]>,
-        _through: bool,
     ) -> Result<(), String> {
         Ok(())
     }

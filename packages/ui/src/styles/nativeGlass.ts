@@ -140,7 +140,6 @@ export function useGlassPanels(active: boolean): void {
       for (const element of marked) element.removeAttribute('data-glass');
       marked = [];
       delete root.dataset.glassPanels;
-      delete root.dataset.glassThrough;
       setTallPanelEdge(null);
     };
 
@@ -173,19 +172,18 @@ export function useGlassPanels(active: boolean): void {
       }
       const leading = found.find((f) => f.tall);
       setTallPanelEdge(leading ? Math.round(leading.panel.x + leading.panel.width) : null);
+      const kinds = [...new Set(found.map((f) => f.kind))].join(' ');
+      if (kinds) root.dataset.glassPanels = kinds;
+      else delete root.dataset.glassPanels;
+
+      const panels = found.map((f) => f.panel);
       // The colour is looked up now and then, not every frame: a theme or a view may have changed it.
       if (frames % 30 === 0 || colour === null) colour = ground();
       frames += 1;
-      // The window's whole ground is see-through (the host lays it): the page paints no ground at
-      // all behind the document, panels or none, so the pages lie on what is behind the window.
-      root.dataset.glassPanels = [...new Set(found.map((f) => f.kind))].join(' ');
-      root.dataset.glassThrough = 'on';
-
-      const panels = found.map((f) => f.panel);
       const next = JSON.stringify([panels, colour]);
       if (next === sent) return;
       sent = next;
-      invokeHost('glass_panels', { panels, ground: colour, through: true })
+      invokeHost('glass_panels', { panels, ground: colour })
         .then((has) => {
           if (has === true) return;
           stopped = true;
@@ -203,9 +201,7 @@ export function useGlassPanels(active: boolean): void {
       stopped = true;
       cancelAnimationFrame(frame);
       clear();
-      invokeHost('glass_panels', { panels: [], ground: null, through: false }).catch(
-        () => undefined,
-      );
+      invokeHost('glass_panels', { panels: [], ground: null }).catch(() => undefined);
     };
   }, [active]);
 }
