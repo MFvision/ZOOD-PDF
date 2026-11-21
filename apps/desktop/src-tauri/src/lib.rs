@@ -682,7 +682,8 @@ pub fn run() {
             system::open_default_apps,
             glass::glass_native_supported,
             glass::glass_native_set,
-            glass_toolbar::glass_toolbar_set,
+            glass_toolbar::glass_toolbar_available,
+            glass_toolbar::glass_toolbar_model,
         ]))
         .on_window_event(|window, event| {
             // The last window of a run that is not kept in the background

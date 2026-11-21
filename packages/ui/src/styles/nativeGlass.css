@@ -41,9 +41,34 @@ html[data-native-glass="on"] .home-body {
   border-start-start-radius: 14px;
 }
 
-/* The system's toolbar (trial): with a document open the page's own strip and tab bar step
-   aside, and the document runs from the top of the window under Apple's glass buttons. */
-html[data-native-toolbar="on"] .shell:not([data-view="home"]) .toolbar,
-html[data-native-toolbar="on"] .shell:not([data-view="home"]) .tab-bar {
+/* ---- The system's toolbar (trial) ------------------------------------------------------
+   Apple's glass buttons sit in the window's top strip (nativeToolbar, glass_toolbar.rs). The
+   page's own strip steps aside and everything starts under the strip, except the document:
+   with no bar of the page's own on top, it runs up under the glass and scrolls beneath it. */
+html[data-native-toolbar="on"] {
+  --native-toolbar-h: 52px;
+}
+
+html[data-native-toolbar="on"] .toolbar {
   display: none;
+}
+
+html[data-native-toolbar="on"] .shell {
+  padding-block-start: var(--native-toolbar-h);
+}
+
+html[data-native-toolbar="on"] .shell:not([data-view="home"], :has(> .tab-bar, > .findbar, > .readaloud, > .banner)) .shell-body {
+  margin-block-start: calc(-1 * var(--native-toolbar-h));
+
+  --under-toolbar: var(--native-toolbar-h);
+}
+
+html[data-native-toolbar="on"] .shell-body > .pane,
+html[data-native-toolbar="on"] .shell-body > .tab-bar {
+  padding-block-start: var(--under-toolbar, 0);
+}
+
+html[data-native-toolbar="on"] .viewer {
+  padding-block-start: var(--under-toolbar, 0);
+  scroll-padding-block-start: var(--under-toolbar, 0);
 }

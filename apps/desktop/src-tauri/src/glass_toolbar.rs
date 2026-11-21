@@ -1,96 +1,182 @@
-//! A proof, for a trial only: the system's own toolbar on an editor window
-//! (macOS 26 and later), whose buttons are Apple's Liquid Glass floating over
-//! the document.
+//! The system's own toolbar on an editor window (macOS 26 and later), whose
+//! buttons are Apple's Liquid Glass floating over the document.
 //!
-//! Made only when `WARRAQ_GLASS_TOOLBAR` is set, which no ordinary run does.
-//! Each button sends the id of an item the menu bar already has
-//! (`menu.rs`), so the page runs the same command as the menu would.
+//! A trial: made only when `WARRAQ_GLASS_TOOLBAR` is set, which no ordinary
+//! run does. The page hands over a model of its top bar on every change, as
+//! it does for the menu bar (`menu.rs`): the buttons, their state, the menus
+//! under them, and the window's title. The toolbar is rebuilt only when the
+//! set of buttons changes and is otherwise updated in place. A button pressed
+//! here goes back to the page as [`TOOLBAR_EVENT`] with its id.
+use serde::Deserialize;
 use tauri::{Runtime, WebviewWindow};
 
-/// Puts the system's toolbar on this window, when the trial asks for it and
-/// the system has Liquid Glass. Answers whether the window has it.
+/// Emitted to the window when one of its toolbar's items is chosen.
+pub const TOOLBAR_EVENT: &str = "warraq://toolbar";
+
+/// One line of a menu under a toolbar button.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub checked: bool,
+    pub separator_before: bool,
+}
+
+/// One item of the toolbar: `button`, `menu`, `flex` or `space`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Item {
+    pub id: String,
+    pub kind: String,
+    /// The system symbol drawn on it; empty for none.
+    pub symbol: String,
+    /// What it does, for the tooltip and for VoiceOver.
+    pub label: String,
+    /// Words shown on the button itself ("3 / 12", "125%"); empty for none.
+    pub title: String,
+    pub enabled: bool,
+    /// A toggle that is on.
+    pub on: bool,
+    pub choices: Vec<Choice>,
+}
+
+/// The whole top bar, as the page sees it now.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Model {
+    pub items: Vec<Item>,
+    pub title: String,
+    pub subtitle: String,
+}
+
+/// Whether this run and this system give editor windows the system's toolbar.
 #[tauri::command]
-pub fn glass_toolbar_set<R: Runtime>(window: WebviewWindow<R>) -> Result<bool, String> {
-    if std::env::var_os("WARRAQ_GLASS_TOOLBAR").is_none() {
+pub fn glass_toolbar_available() -> bool {
+    std::env::var_os("WARRAQ_GLASS_TOOLBAR").is_some() && system::supported()
+}
+
+/// Shows this model in the window's toolbar. Answers whether the window has
+/// the system's toolbar.
+#[tauri::command]
+pub fn glass_toolbar_model<R: Runtime>(
+    window: WebviewWindow<R>,
+    model: Model,
+) -> Result<bool, String> {
+    if !glass_toolbar_available() {
         return Ok(false);
     }
-    system::set(&window)
+    system::set(&window, model)?;
+    Ok(true)
 }
 
 #[cfg(target_os = "macos")]
 mod system {
-    use std::sync::OnceLock;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
 
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, NSObject};
-    use objc2::{class, define_class, msg_send, sel, AllocAnyThread};
+    use objc2::runtime::{AnyClass, AnyObject, NSObject, Sel};
+    use objc2::{class, define_class, msg_send, sel, AllocAnyThread, DefinedClass};
     use objc2_foundation::{NSArray, NSString};
     use tauri::{Emitter, Runtime, WebviewWindow};
 
-    type Handler = Box<dyn Fn(&str) + Send + Sync>;
-    static HANDLER: OnceLock<Handler> = OnceLock::new();
+    use super::{Item, Model, TOOLBAR_EVENT};
 
-    /// The buttons: a menu item's id and the system symbol drawn for it.
-    const BUTTONS: [(&str, &str); 5] = [
-        ("left-pane", "sidebar.leading"),
-        ("zoom-out", "minus.magnifyingglass"),
-        ("zoom-in", "plus.magnifyingglass"),
-        ("find", "magnifyingglass"),
-        ("right-pane", "sidebar.trailing"),
-    ];
+    type Handler = Box<dyn Fn(&str) + Send + Sync>;
+
+    /// Each editor window's model and the way back to its page, by label.
+    static MODELS: Mutex<Option<HashMap<String, Model>>> = Mutex::new(None);
+    static HANDLERS: Mutex<Option<HashMap<String, Handler>>> = Mutex::new(None);
+
     const FLEXIBLE_SPACE: &str = "NSToolbarFlexibleSpaceItem";
+    const SPACE: &str = "NSToolbarSpaceItem";
     /// NSToolbarDisplayModeIconOnly.
     const ICONS_ONLY: usize = 2;
     /// NSWindowToolbarStyleUnified.
     const UNIFIED: isize = 3;
+    /// NSWindowTitleVisible.
+    const TITLE_VISIBLE: isize = 0;
+    /// NSToolbarItemStylePlain and NSToolbarItemStyleProminent.
+    const PLAIN: isize = 0;
+    const PROMINENT: isize = 1;
+    /// NSControlStateValueOff and On.
+    const OFF: isize = 0;
+    const ON: isize = 1;
 
-    /// Answers whether the window has the system's toolbar now.
-    pub fn set<R: Runtime>(window: &WebviewWindow<R>) -> Result<bool, String> {
-        if AnyClass::get(c"NSGlassEffectView").is_none() {
-            return Ok(false);
-        }
-        let target = window.clone();
-        let _ = HANDLER.set(Box::new(move |id| {
-            let _ = target.emit_to(target.label(), crate::menu::MENU_EVENT, id);
-        }));
-        window
-            .with_webview(|webview| install(webview.ns_window().cast()))
-            .map_err(|e| format!("E_GLASS: {e}"))?;
-        crate::core_bridge::debug_log(format!(
-            "glass: {}: the system toolbar is on",
-            window.label()
-        ));
-        Ok(true)
+    pub fn supported() -> bool {
+        AnyClass::get(c"NSGlassEffectView").is_some()
     }
 
-    fn identifiers() -> Retained<NSArray<NSString>> {
-        let mut all: Vec<Retained<NSString>> = Vec::new();
-        for (index, (id, _)) in BUTTONS.iter().enumerate() {
-            if index == 1 {
-                all.push(NSString::from_str(FLEXIBLE_SPACE));
+    fn model_of(label: &str) -> Option<Model> {
+        MODELS.lock().ok()?.as_ref()?.get(label).cloned()
+    }
+
+    fn send(label: &str, id: &str) {
+        if let Ok(handlers) = HANDLERS.lock() {
+            if let Some(handler) = handlers.as_ref().and_then(|all| all.get(label)) {
+                handler(id);
             }
-            if index == BUTTONS.len() - 1 {
-                all.push(NSString::from_str(FLEXIBLE_SPACE));
-            }
-            all.push(NSString::from_str(id));
         }
+    }
+
+    pub fn set<R: Runtime>(window: &WebviewWindow<R>, model: Model) -> Result<(), String> {
+        let label = window.label().to_string();
+        if let Ok(mut handlers) = HANDLERS.lock() {
+            let target = window.clone();
+            handlers
+                .get_or_insert_with(HashMap::new)
+                .entry(label.clone())
+                .or_insert_with(|| {
+                    Box::new(move |id| {
+                        let _ = target.emit_to(target.label(), TOOLBAR_EVENT, id);
+                    })
+                });
+        }
+        if let Ok(mut models) = MODELS.lock() {
+            models
+                .get_or_insert_with(HashMap::new)
+                .insert(label.clone(), model);
+        }
+        window
+            .with_webview(move |webview| apply(webview.ns_window().cast(), &label))
+            .map_err(|e| format!("E_GLASS: {e}"))
+    }
+
+    fn identifier(item: &Item) -> &str {
+        match item.kind.as_str() {
+            "flex" => FLEXIBLE_SPACE,
+            "space" => SPACE,
+            _ => item.id.as_str(),
+        }
+    }
+
+    fn identifiers(label: &str) -> Retained<NSArray<NSString>> {
+        let model = model_of(label).unwrap_or_default();
+        let all: Vec<Retained<NSString>> = model
+            .items
+            .iter()
+            .map(|item| NSString::from_str(identifier(item)))
+            .collect();
         NSArray::from_retained_slice(&all)
     }
 
     define_class!(
         #[unsafe(super(NSObject))]
         #[name = "WarraqGlassToolbar"]
+        #[ivars = String]
         struct ToolbarOwner;
 
         impl ToolbarOwner {
             #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
             fn default_items(&self, _toolbar: &AnyObject) -> Retained<NSArray<NSString>> {
-                identifiers()
+                identifiers(self.ivars())
             }
 
             #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
             fn allowed_items(&self, _toolbar: &AnyObject) -> Retained<NSArray<NSString>> {
-                identifiers()
+                identifiers(self.ivars())
             }
 
             #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
@@ -108,9 +194,23 @@ mod system {
                 // Nothing may unwind into Objective-C: a failure just does nothing.
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     // SAFETY: the sender is the NSToolbarItem that was pressed.
-                    let id: Option<Retained<NSString>> = unsafe { msg_send![sender, itemIdentifier] };
-                    if let (Some(id), Some(handler)) = (id, HANDLER.get()) {
-                        handler(&id.to_string());
+                    let id: Option<Retained<NSString>> =
+                        unsafe { msg_send![sender, itemIdentifier] };
+                    if let Some(id) = id {
+                        send(self.ivars(), &id.to_string());
+                    }
+                }));
+            }
+
+            #[unsafe(method(chosen:))]
+            fn chosen(&self, sender: &AnyObject) {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    // SAFETY: the sender is an NSMenuItem made in `menu_for`,
+                    // whose represented object is the choice's id as a string.
+                    let id: Option<Retained<NSString>> =
+                        unsafe { msg_send![sender, representedObject] };
+                    if let Some(id) = id {
+                        send(self.ivars(), &id.to_string());
                     }
                 }));
             }
@@ -119,51 +219,162 @@ mod system {
 
     fn make_item(owner: &ToolbarOwner, identifier: &NSString) -> Option<Retained<AnyObject>> {
         let name = identifier.to_string();
-        let (_, symbol) = BUTTONS.iter().find(|(id, _)| *id == name)?;
-        // SAFETY: NSToolbarItem's and NSImage's documented messages; an item
-        // may have no image, so a missing symbol leaves it without one.
+        let model = model_of(owner.ivars())?;
+        let spec = model.items.iter().find(|item| item.id == name)?;
+        let class = if spec.kind == "menu" {
+            class!(NSMenuToolbarItem)
+        } else {
+            class!(NSToolbarItem)
+        };
+        // SAFETY: NSToolbarItem's documented messages on an item just made.
         unsafe {
-            let item: Retained<AnyObject> = msg_send![
-                msg_send![class!(NSToolbarItem), alloc],
-                initWithItemIdentifier: identifier
-            ];
-            let symbol = NSString::from_str(symbol);
-            let image: Option<Retained<AnyObject>> = msg_send![
-                class!(NSImage),
-                imageWithSystemSymbolName: &*symbol,
-                accessibilityDescription: identifier
-            ];
-            let _: () = msg_send![&*item, setImage: image.as_deref()];
-            let _: () = msg_send![&*item, setLabel: identifier];
+            let item: Retained<AnyObject> =
+                msg_send![msg_send![class, alloc], initWithItemIdentifier: identifier];
             let _: () = msg_send![&*item, setBordered: true];
-            let _: () = msg_send![&*item, setTarget: owner];
-            let _: () = msg_send![&*item, setAction: sel!(pressed:)];
+            let _: () = msg_send![&*item, setAutovalidates: false];
+            if spec.kind != "menu" {
+                let _: () = msg_send![&*item, setTarget: owner];
+                let _: () = msg_send![&*item, setAction: sel!(pressed:)];
+            }
+            configure(&item, spec, owner);
             Some(item)
         }
     }
 
+    fn answers(object: &AnyObject, selector: Sel) -> bool {
+        // SAFETY: every NSObject answers respondsToSelector:.
+        unsafe { msg_send![object, respondsToSelector: selector] }
+    }
+
+    /// SAFETY: `item` is an NSToolbarItem (an NSMenuToolbarItem when the
+    /// model's kind is `menu`); called on the main thread.
+    unsafe fn configure(item: &AnyObject, spec: &Item, owner: &AnyObject) {
+        let label = NSString::from_str(&spec.label);
+        let _: () = msg_send![item, setLabel: &*label];
+        let _: () = msg_send![item, setToolTip: &*label];
+        let _: () = msg_send![item, setEnabled: spec.enabled];
+        let image: Option<Retained<AnyObject>> = if spec.symbol.is_empty() {
+            None
+        } else {
+            let symbol = NSString::from_str(&spec.symbol);
+            msg_send![
+                class!(NSImage),
+                imageWithSystemSymbolName: &*symbol,
+                accessibilityDescription: &*label
+            ]
+        };
+        let _: () = msg_send![item, setImage: image.as_deref()];
+        let title = NSString::from_str(&spec.title);
+        let _: () = msg_send![item, setTitle: &*title];
+        // A toggle that is on is the accent's, as the system's own are (macOS 26).
+        if answers(item, sel!(setStyle:)) {
+            let style = if spec.on { PROMINENT } else { PLAIN };
+            let _: () = msg_send![item, setStyle: style];
+        }
+        if spec.kind == "menu" && answers(item, sel!(setMenu:)) {
+            let menu = menu_for(spec, owner);
+            let _: () = msg_send![item, setMenu: &*menu];
+            let _: () = msg_send![item, setShowsIndicator: true];
+        }
+    }
+
+    /// SAFETY: called on the main thread; `owner` is the toolbar's owner.
+    unsafe fn menu_for(spec: &Item, owner: &AnyObject) -> Retained<AnyObject> {
+        let menu: Retained<AnyObject> = msg_send![class!(NSMenu), new];
+        let _: () = msg_send![&*menu, setAutoenablesItems: false];
+        let no_key = NSString::from_str("");
+        for choice in &spec.choices {
+            if choice.separator_before {
+                let line: Retained<AnyObject> = msg_send![class!(NSMenuItem), separatorItem];
+                let _: () = msg_send![&*menu, addItem: &*line];
+            }
+            let title = NSString::from_str(&choice.label);
+            let entry: Retained<AnyObject> = msg_send![
+                msg_send![class!(NSMenuItem), alloc],
+                initWithTitle: &*title,
+                action: sel!(chosen:),
+                keyEquivalent: &*no_key
+            ];
+            let id = NSString::from_str(&choice.id);
+            let _: () = msg_send![&*entry, setTarget: owner];
+            let _: () = msg_send![&*entry, setRepresentedObject: &*id];
+            let _: () = msg_send![&*entry, setEnabled: choice.enabled];
+            let _: () = msg_send![&*entry, setState: if choice.checked { ON } else { OFF }];
+            let _: () = msg_send![&*menu, addItem: &*entry];
+        }
+        menu
+    }
+
     /// Called on the main thread with the window's NSWindow.
-    fn install(window: *mut AnyObject) {
+    fn apply(window: *mut AnyObject, label: &str) {
+        let Some(model) = model_of(label) else { return };
         // SAFETY: a live NSWindow on the main thread, nil-checked; NSToolbar's
-        // documented messages. The owner is kept for the app's life, as the
-        // toolbar only holds it weakly.
+        // and NSWindow's documented messages. The owner is kept for the app's
+        // life, as a toolbar holds its delegate weakly.
         unsafe {
             let Some(window) = window.as_ref() else {
                 return;
             };
+            let title = NSString::from_str(&model.title);
+            let _: () = msg_send![window, setTitle: &*title];
+            let subtitle = NSString::from_str(&model.subtitle);
+            let _: () = msg_send![window, setSubtitle: &*subtitle];
+            let _: () = msg_send![window, setTitleVisibility: TITLE_VISIBLE];
+
             let has: Option<Retained<AnyObject>> = msg_send![window, toolbar];
-            if has.is_some() {
+            let Some(toolbar) = has else {
+                let owner = ToolbarOwner::alloc().set_ivars(label.to_string());
+                let owner: Retained<ToolbarOwner> = msg_send![super(owner), init];
+                let name = NSString::from_str(&format!("zood.editor.{label}"));
+                let toolbar: Retained<AnyObject> =
+                    msg_send![msg_send![class!(NSToolbar), alloc], initWithIdentifier: &*name];
+                let _: () = msg_send![&*toolbar, setDelegate: &*owner];
+                let _: () = msg_send![&*toolbar, setDisplayMode: ICONS_ONLY];
+                let _: () = msg_send![&*toolbar, setAllowsUserCustomization: false];
+                let _: () = msg_send![window, setToolbar: &*toolbar];
+                let _: () = msg_send![window, setToolbarStyle: UNIFIED];
+                std::mem::forget(owner);
+                crate::core_bridge::debug_log(format!(
+                    "glass: {label}: the system toolbar is on, {} items",
+                    model.items.len()
+                ));
+                return;
+            };
+
+            let owner: Option<Retained<AnyObject>> = msg_send![&*toolbar, delegate];
+            let Some(owner) = owner else { return };
+            let items: Retained<AnyObject> = msg_send![&*toolbar, items];
+            let count: usize = msg_send![&*items, count];
+            let mut same = count == model.items.len();
+            let mut shown: Vec<Retained<AnyObject>> = Vec::with_capacity(count);
+            for index in 0..count {
+                let item: Retained<AnyObject> = msg_send![&*items, objectAtIndex: index];
+                let id: Retained<NSString> = msg_send![&*item, itemIdentifier];
+                if same && id.to_string() != identifier(&model.items[index]) {
+                    same = false;
+                }
+                shown.push(item);
+            }
+            if same {
+                for (item, spec) in shown.iter().zip(&model.items) {
+                    if spec.kind == "button" || spec.kind == "menu" {
+                        configure(item, spec, &owner);
+                    }
+                }
                 return;
             }
-            let owner: Retained<ToolbarOwner> = msg_send![ToolbarOwner::alloc(), init];
-            let name = NSString::from_str("zood.glass.trial");
-            let toolbar: Retained<AnyObject> =
-                msg_send![msg_send![class!(NSToolbar), alloc], initWithIdentifier: &*name];
-            let _: () = msg_send![&*toolbar, setDelegate: &*owner];
-            let _: () = msg_send![&*toolbar, setDisplayMode: ICONS_ONLY];
-            let _: () = msg_send![window, setToolbar: &*toolbar];
-            let _: () = msg_send![window, setToolbarStyle: UNIFIED];
-            std::mem::forget(owner);
+            // Another set of buttons (a document opened, Edit mode began): made again.
+            for _ in 0..count {
+                let _: () = msg_send![&*toolbar, removeItemAtIndex: 0isize];
+            }
+            for (index, spec) in model.items.iter().enumerate() {
+                let id = NSString::from_str(identifier(spec));
+                let _: () = msg_send![
+                    &*toolbar,
+                    insertItemWithItemIdentifier: &*id,
+                    atIndex: index as isize
+                ];
+            }
         }
     }
 }
@@ -172,7 +383,13 @@ mod system {
 mod system {
     use tauri::{Runtime, WebviewWindow};
 
-    pub fn set<R: Runtime>(_window: &WebviewWindow<R>) -> Result<bool, String> {
-        Ok(false)
+    use super::Model;
+
+    pub fn supported() -> bool {
+        false
+    }
+
+    pub fn set<R: Runtime>(_window: &WebviewWindow<R>, _model: Model) -> Result<(), String> {
+        Ok(())
     }
 }

@@ -84,6 +84,9 @@ export const EMBED_THEME_CSS = `
   -webkit-font-smoothing: antialiased;
 }
 :host * { scrollbar-width: thin; }
+/* Under the macOS app's own toolbar (styles/nativeGlass.css) the pages start below the glass
+   buttons and scroll up beneath them. Nothing anywhere else: the variable is unset. */
+.bg-bg-app { padding-top: var(--under-toolbar, 0px); }
 /* Pages: paper on the grey, lifted a little. (A page is the element that
    is scaled into place and painted white.) */
 div[style*="transform-origin"][style*="background-color"] {
