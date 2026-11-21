@@ -64,6 +64,26 @@ pub fn glass_toolbar_available() -> bool {
     std::env::var_os("WARRAQ_GLASS_TOOLBAR").is_some() && system::supported()
 }
 
+/// An editor window about to be made: with the system's toolbar its strip is
+/// taller, and the window's buttons stand at that strip's middle, where the
+/// system itself puts them. (The configured place is for the page's own, lower
+/// strip; held to it under the system's toolbar the buttons rode on the
+/// window's top edge.)
+pub fn place_window_buttons(config: &mut tauri::utils::config::WindowConfig) {
+    if glass_toolbar_available() {
+        config.traffic_light_position = Some(tauri::utils::config::LogicalPosition {
+            x: BUTTONS_X,
+            y: BUTTONS_Y,
+        });
+    }
+}
+
+/// Where the window's buttons stand under the system's toolbar: the strip is
+/// 52 points tall and the buttons 14, and the inset is measured so that the
+/// two together make the strip's height.
+const BUTTONS_X: f64 = 20.0;
+const BUTTONS_Y: f64 = 38.0;
+
 /// Shows this model in the window's toolbar. Answers whether the window has
 /// the system's toolbar.
 #[tauri::command]
