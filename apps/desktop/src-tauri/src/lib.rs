@@ -682,6 +682,7 @@ pub fn run() {
             system::open_default_apps,
             glass::glass_native_supported,
             glass::glass_native_set,
+            glass::glass_panels,
             glass_toolbar::glass_toolbar_available,
             glass_toolbar::glass_toolbar_model,
         ]))

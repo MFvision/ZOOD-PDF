@@ -1,44 +1,76 @@
 /*
- * The system's own Liquid Glass (macOS 26 and later), in the Liquid Glass look.
+ * The system's own Liquid Glass (macOS 26 and later).
  *
- * The desktop host lays Apple's glass under the whole window (src/glass.rs in the desktop app)
- * and nativeGlass.ts marks <html data-native-glass="on"> once it is there. Then the bars and
- * the side bar stop painting a ground of their own, so the material seen through them is the
- * system's. The document, the pages, the lists and the right pane stay solid: glass is for the
- * layer of controls over the content, never the content.
+ * Two parts, both drawn by macOS and neither by this page: the window's toolbar (below) and the
+ * side panels. For a side panel the desktop host lays a rounded panel of Apple's glass under the
+ * web view exactly where the panel stands (src/glass.rs in the desktop app); nativeGlass.ts marks
+ * the panel `data-glass="on"` and names the kinds present on <html data-glass-panels>. Here the
+ * page only stops painting a ground where that glass is, and stands the panel clear of the
+ * window's edges the way a Finder side bar floats. The document, the pages and the lists stay
+ * solid: glass is for the layer of controls beside the content, never the content.
  *
  * Imported last: it only takes grounds away where the glass is really behind them.
  */
 
-html[data-native-glass="on"],
-html[data-native-glass="on"] body,
-html[data-native-glass="on"] .shell {
+html[data-glass-panels],
+html[data-glass-panels] body,
+html[data-glass-panels] .shell {
   background: transparent;
 }
 
-html[data-native-glass="on"] .toolbar,
-html[data-native-glass="on"] .tab-bar,
-html[data-native-glass="on"] .findbar,
-html[data-native-glass="on"] .pane-start {
-  background: transparent;
-  backdrop-filter: none;
+/* The gap a floating panel keeps from the window's edges and from the document. */
+html[data-glass-panels] {
+  --glass-gap: 8px;
+  --glass-radius: 16px;
 }
 
-/* Home: its side bar and its top bar are the glass; the page of cards under them stays solid. */
-html[data-native-glass="on"] .shell[data-view="home"] .shell-main,
-html[data-native-glass="on"] .home {
-  background: transparent;
-}
-
-html[data-native-glass="on"] .home-sidebar,
-html[data-native-glass="on"] .home-topbar {
+/* The page's own panes: the document panes at the start, the tools at the end. */
+html[data-glass-panels] .shell-body > .pane[data-glass="on"] {
+  margin-block: max(var(--under-toolbar, 0px), var(--glass-gap)) var(--glass-gap);
+  margin-inline: var(--glass-gap);
+  padding-block-start: 0;
+  overflow: hidden;
   background: transparent;
   backdrop-filter: none;
+  border: 0;
+  border-radius: var(--glass-radius);
 }
 
-html[data-native-glass="on"] .home-body {
+/* What stood behind the panes painted the window's colour for them: it is the window's own now,
+   and the document keeps its ground. */
+html[data-glass-panels] .shell .shell-body > .shell-main {
+  background: transparent;
+}
+
+html[data-glass-panels] .shell:not([data-view="home"]) .shell-main > :not(.embed-host) {
+  background-color: var(--under-page-background);
+}
+
+/* The viewer's own side bar is in its shadow root (embed/embedTheme.ts reads these). */
+html[data-glass-panels~="embed"] .shell-main {
+  --glass-under: transparent;
+}
+
+/* Home: its side bar is the glass; the page of cards beside it stays solid. */
+html[data-glass-panels~="home"] .home {
+  background: transparent;
+}
+
+html[data-glass-panels~="home"] .home-sidebar[data-glass="on"] {
+  margin: var(--glass-gap);
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: var(--glass-radius);
+}
+
+html[data-glass-panels~="home"] .home-body {
   background: var(--home-gradient), var(--window-background);
-  border-start-start-radius: 14px;
+}
+
+html[data-glass-panels~="home"] .home-topbar {
+  background: var(--window-background);
+  backdrop-filter: none;
 }
 
 /* ---- The system's toolbar (trial) ------------------------------------------------------

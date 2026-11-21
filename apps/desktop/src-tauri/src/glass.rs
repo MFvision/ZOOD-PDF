@@ -1,16 +1,21 @@
-//! The system's own Liquid Glass behind an editor window (macOS 26 and later).
+//! The system's own Liquid Glass in an editor window (macOS 26 and later).
 //!
-//! The Liquid Glass look asks for it; the answer says whether the window now
-//! has it, and the interface clears its bars and its side bar only then. It
-//! is AppKit's `NSGlassEffectView`, laid under the web view over the whole
-//! window, so what shows through the bars is the system's material itself and
-//! not a drawing of it. On an older macOS, on Windows and on Linux there is no
-//! such material: the answer is no and the look stays as it was.
+//! Two things are asked of the system here. The window's light or dark side
+//! follows the look, so the system draws its toolbar, title and glass to
+//! match. And the side panels are Apple's glass: an `NSGlassEffectView` with
+//! rounded corners is laid under the web view exactly where the page says a
+//! panel stands, and the page stops painting a ground there, so the panel seen
+//! is the system's material itself and not a drawing of it.
 //!
-//! Only AppKit's documented messages are sent to the glass view and the
+//! (A first trial laid one sheet of glass under the whole window. On screen
+//! that is a frosted window, not Liquid Glass, and the owner refused it,
+//! 2026-11-21: it is gone.)
+//!
+//! Only AppKit's documented messages are sent to the glass views and the
 //! window. The one thing asked of the web view is that it stops painting its
 //! own ground (`drawsBackground`), which is what Tauri does for its
 //! transparent windows (the ring, Ask ZOOD's island).
+use serde::Deserialize;
 use tauri::{Runtime, WebviewWindow};
 
 /// Does this system have Liquid Glass at all?
@@ -19,41 +24,78 @@ pub fn glass_native_supported() -> bool {
     system::supported()
 }
 
-/// Puts the system's glass behind this window, or takes it away.
-///
-/// `dark` holds the glass to the look's dark or light side when the person
-/// chose one; `None` follows the system. Answers whether the window has the
-/// glass now.
+/// Holds the window to the look's dark or light side (`None` follows the
+/// system). Answers whether this system has the glass.
 #[tauri::command]
 pub fn glass_native_set<R: Runtime>(
     window: WebviewWindow<R>,
-    on: bool,
     dark: Option<bool>,
 ) -> Result<bool, String> {
-    let label = window.label().to_string();
-    // A trial's own switch: with WARRAQ_GLASS_FORCE set the glass is laid
-    // whatever the interface asked, so it can be checked on a Mac without
-    // touching the person's settings. Never set in an ordinary run.
-    let on = on || std::env::var_os("WARRAQ_GLASS_FORCE").is_some();
     if !system::supported() {
-        crate::core_bridge::debug_log(format!("glass: {label}: this system has no glass"));
         return Ok(false);
     }
-    system::set(&window, on, dark)?;
-    crate::core_bridge::debug_log(format!("glass: {label}: on={on} dark={dark:?}"));
-    Ok(on)
+    system::set_side(&window, dark)?;
+    Ok(true)
+}
+
+/// One panel of glass, in the page's own points from the window's top left.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+pub struct Panel {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub radius: f64,
+    /// Held to the window's right edge while the window is resized.
+    #[serde(default)]
+    pub right: bool,
+}
+
+/// The most panels a window is given: the page has three at most.
+const MOST_PANELS: usize = 8;
+
+/// Lays the system's glass where the page's side panels stand, and takes away
+/// what is no longer asked for. `ground` is the window's own colour (sRGB,
+/// 0 to 1), seen around the panels. Answers whether the glass is there.
+#[tauri::command]
+pub fn glass_panels<R: Runtime>(
+    window: WebviewWindow<R>,
+    panels: Vec<Panel>,
+    ground: Option<[f64; 3]>,
+) -> Result<bool, String> {
+    if !system::supported() {
+        return Ok(false);
+    }
+    let sound = |p: &Panel| {
+        [p.x, p.y, p.width, p.height, p.radius]
+            .iter()
+            .all(|v| v.is_finite())
+            && p.width > 0.0
+            && p.height > 0.0
+            && p.radius >= 0.0
+    };
+    let panels: Vec<Panel> = panels.into_iter().filter(sound).take(MOST_PANELS).collect();
+    let ground = ground.filter(|g| g.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)));
+    let label = window.label().to_string();
+    let count = panels.len();
+    system::set_panels(&window, panels, ground)?;
+    crate::core_bridge::debug_log(format!("glass: {label}: {count} panels"));
+    Ok(true)
 }
 
 #[cfg(target_os = "macos")]
 mod system {
+    use super::Panel;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{class, msg_send};
-    use objc2_foundation::{NSRect, NSString};
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use tauri::{Runtime, WebviewWindow};
 
-    /// NSViewWidthSizable | NSViewHeightSizable.
-    const FILLS: usize = 2 | 16;
+    /// NSViewHeightSizable.
+    const TALL: usize = 16;
+    /// NSViewMinXMargin: the room on the left gives, so the view keeps to the right.
+    const KEEPS_RIGHT: usize = 1;
     /// NSWindowBelow.
     const BELOW: isize = -1;
 
@@ -65,12 +107,30 @@ mod system {
         glass_class().is_some()
     }
 
-    pub fn set<R: Runtime>(
+    pub fn set_side<R: Runtime>(
         window: &WebviewWindow<R>,
-        on: bool,
         dark: Option<bool>,
     ) -> Result<(), String> {
         // `with_webview` runs on the main thread, where AppKit must be used.
+        window
+            .with_webview(move |webview| {
+                let ns_window: *mut AnyObject = webview.ns_window().cast();
+                // SAFETY: the window's own NSWindow, alive for this call on
+                // the main thread, nil-checked.
+                unsafe {
+                    if let Some(ns_window) = ns_window.as_ref() {
+                        side(ns_window, dark);
+                    }
+                }
+            })
+            .map_err(|e| format!("E_GLASS: {e}"))
+    }
+
+    pub fn set_panels<R: Runtime>(
+        window: &WebviewWindow<R>,
+        panels: Vec<Panel>,
+        ground: Option<[f64; 3]>,
+    ) -> Result<(), String> {
         window
             .with_webview(move |webview| {
                 let web: *mut AnyObject = webview.inner().cast();
@@ -79,38 +139,19 @@ mod system {
                 // this call on the main thread; both are nil-checked.
                 unsafe {
                     if let (Some(web), Some(ns_window)) = (web.as_ref(), ns_window.as_ref()) {
-                        apply(ns_window, web, on, dark);
+                        lay(ns_window, web, &panels, ground);
                     }
                 }
             })
             .map_err(|e| format!("E_GLASS: {e}"))
     }
 
-    /// SAFETY: `window` is a live NSWindow and `web` its WKWebView; called on
-    /// the main thread.
-    unsafe fn apply(window: &AnyObject, web: &AnyObject, on: bool, dark: Option<bool>) {
-        let Some(glass) = glass_class() else { return };
-        let content: Option<Retained<AnyObject>> = msg_send![window, contentView];
-        let Some(content) = content else { return };
-
-        // The glass this window already has, if any.
-        let mut has: Option<Retained<AnyObject>> = None;
-        let subviews: Option<Retained<AnyObject>> = msg_send![&*content, subviews];
-        if let Some(subviews) = subviews {
-            let count: usize = msg_send![&*subviews, count];
-            for index in 0..count {
-                let view: Retained<AnyObject> = msg_send![&*subviews, objectAtIndex: index];
-                let is_glass: bool = msg_send![&*view, isKindOfClass: glass];
-                if is_glass {
-                    has = Some(view);
-                    break;
-                }
-            }
-        }
-
-        // The look's light or dark side is the window's too, whatever the Mac
-        // itself is set to: the system draws its glass, the title and the
-        // toolbar's buttons by the window's appearance.
+    /// The look's light or dark side is the window's too, whatever the Mac
+    /// itself is set to: the system draws its glass, the title and the
+    /// toolbar's buttons by the window's appearance.
+    ///
+    /// SAFETY: `window` is a live NSWindow; called on the main thread.
+    unsafe fn side(window: &AnyObject, dark: Option<bool>) {
         let appearance: Option<Retained<AnyObject>> = match dark {
             Some(dark) => {
                 let name = NSString::from_str(if dark {
@@ -123,57 +164,107 @@ mod system {
             None => None,
         };
         let _: () = msg_send![window, setAppearance: appearance.as_deref()];
+    }
 
-        // The web view paints its own ground unless told not to.
+    /// SAFETY: `window` is a live NSWindow and `web` its WKWebView; called on
+    /// the main thread.
+    unsafe fn lay(window: &AnyObject, web: &AnyObject, panels: &[Panel], ground: Option<[f64; 3]>) {
+        let Some(glass) = glass_class() else { return };
+        let content: Option<Retained<AnyObject>> = msg_send![window, contentView];
+        let Some(content) = content else { return };
+
+        // The glass this window already has.
+        let mut has: Vec<Retained<AnyObject>> = Vec::new();
+        let subviews: Option<Retained<AnyObject>> = msg_send![&*content, subviews];
+        if let Some(subviews) = subviews {
+            let count: usize = msg_send![&*subviews, count];
+            for index in 0..count {
+                let view: Retained<AnyObject> = msg_send![&*subviews, objectAtIndex: index];
+                let is_glass: bool = msg_send![&*view, isKindOfClass: glass];
+                if is_glass {
+                    has.push(view);
+                }
+            }
+        }
+
+        // With panels under it the web view must not paint its own ground;
+        // the window stays solid, in the page's own colour.
+        let on = !panels.is_empty();
         let draws: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithBool: !on];
         let key = NSString::from_str("drawsBackground");
         let _: () = msg_send![web, setValue: &*draws, forKey: &*key];
-
-        let ground: Retained<AnyObject> = if on {
-            msg_send![class!(NSColor), clearColor]
-        } else {
-            msg_send![class!(NSColor), windowBackgroundColor]
+        let colour: Retained<AnyObject> = match ground {
+            Some([r, g, b]) if on => msg_send![
+                class!(NSColor),
+                colorWithSRGBRed: r,
+                green: g,
+                blue: b,
+                alpha: 1.0f64
+            ],
+            _ => msg_send![class!(NSColor), windowBackgroundColor],
         };
-        let _: () = msg_send![window, setOpaque: !on];
-        let _: () = msg_send![window, setBackgroundColor: &*ground];
+        let _: () = msg_send![window, setBackgroundColor: &*colour];
 
-        crate::core_bridge::debug_log(format!(
-            "glass: applying on={on}, the window had glass already: {}",
-            has.is_some()
-        ));
-        match (on, has) {
-            (true, None) => {
-                let bounds: NSRect = msg_send![&*content, bounds];
-                let view: Retained<AnyObject> = msg_send![glass, new];
-                let _: () = msg_send![&*view, setFrame: bounds];
-                let _: () = msg_send![&*view, setAutoresizingMask: FILLS];
-                let _: () = msg_send![
-                    &*content,
-                    addSubview: &*view,
-                    positioned: BELOW,
-                    relativeTo: None::<&AnyObject>
-                ];
-            }
-            (false, Some(view)) => {
-                let _: () = msg_send![&*view, removeFromSuperview];
-            }
-            _ => {}
+        let bounds: NSRect = msg_send![&*content, bounds];
+        let flipped: bool = msg_send![&*content, isFlipped];
+        for (index, panel) in panels.iter().enumerate() {
+            let y = if flipped {
+                panel.y
+            } else {
+                bounds.size.height - panel.y - panel.height
+            };
+            let frame = NSRect::new(
+                NSPoint::new(panel.x, y),
+                NSSize::new(panel.width, panel.height),
+            );
+            let view: Retained<AnyObject> = match has.get(index) {
+                Some(view) => view.clone(),
+                None => {
+                    let view: Retained<AnyObject> = msg_send![glass, new];
+                    let _: () = msg_send![
+                        &*content,
+                        addSubview: &*view,
+                        positioned: BELOW,
+                        relativeTo: None::<&AnyObject>
+                    ];
+                    view
+                }
+            };
+            let _: () = msg_send![&*view, setFrame: frame];
+            let _: () = msg_send![&*view, setCornerRadius: panel.radius];
+            let mask = if panel.right {
+                TALL | KEEPS_RIGHT
+            } else {
+                TALL
+            };
+            let _: () = msg_send![&*view, setAutoresizingMask: mask];
+        }
+        for view in has.iter().skip(panels.len()) {
+            let _: () = msg_send![&**view, removeFromSuperview];
         }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 mod system {
+    use super::Panel;
     use tauri::{Runtime, WebviewWindow};
 
     pub fn supported() -> bool {
         false
     }
 
-    pub fn set<R: Runtime>(
+    pub fn set_side<R: Runtime>(
         _window: &WebviewWindow<R>,
-        _on: bool,
         _dark: Option<bool>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn set_panels<R: Runtime>(
+        _window: &WebviewWindow<R>,
+        _panels: Vec<Panel>,
+        _ground: Option<[f64; 3]>,
     ) -> Result<(), String> {
         Ok(())
     }

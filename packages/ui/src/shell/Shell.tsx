@@ -23,7 +23,7 @@ import { Viewer } from '../viewer/Viewer';
 import { documentStem } from '../state/saveFile';
 import { AboutDialog, CloseUnsavedDialog, GoToPageDialog, PasswordDialog, ShortcutsDialog } from './Dialogs';
 import { SettingsWindow } from '../settings/SettingsWindow';
-import { useNativeGlass } from '../styles/nativeGlass';
+import { useGlassPanels, useNativeGlass } from '../styles/nativeGlass';
 import { useNativeToolbarOn } from './nativeToolbarStore';
 import { useNativeToolbar } from './useNativeToolbar';
 import { SettingsEffects } from '../settings/SettingsEffects';
@@ -72,7 +72,7 @@ startLog();
  */
 export function Shell() {
   const state = useAppState();
-  useNativeGlass(state.look, state.theme);
+  useNativeGlass(state.theme);
   useNativeToolbar();
   const dispatch = useAppDispatch();
   const services = useServices();
@@ -130,6 +130,7 @@ export function Shell() {
   // Settings › Viewing › Tabs: above the toolbar, under it, or down the side (Auto chooses by how many).
   const wide = useMediaQuery(`(min-width: ${AUTO_SIDE_MIN_WIDTH}px)`);
   const systemToolbar = useNativeToolbarOn();
+  useGlassPanels(systemToolbar);
   const place = tabPlace(settings.tabPosition, services.tabs.length, wide ? AUTO_SIDE_MIN_WIDTH : 0, systemToolbar);
   // The Workbench look's Home tab: the home screen over the open documents.
   const homeOver = state.view === 'viewer' && state.homeShown;

@@ -91,6 +91,19 @@ export const EMBED_THEME_CSS = `
 /* The viewer's own side bars (the pages) stand beside the document, not under
    it: they start below the strip, clear of the window's buttons and title. */
 #document-content > :not(.flex-1) { padding-top: var(--under-toolbar, 0px); box-sizing: border-box; }
+/* That side bar as the system's glass (styles/nativeGlass.css): the host lays Apple's glass under
+   it, so it and what stands behind it paint no ground, and it floats clear of the edges. */
+:host { background-color: var(--glass-under, var(--ep-background-surface)); }
+#document-content { background-color: var(--glass-under, var(--color-bg-surface)); }
+#document-content > [data-glass="on"] {
+  margin: max(var(--under-toolbar, 0px), 8px) 8px 8px;
+  padding-top: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: none;
+}
 /* Pages: paper on the grey, lifted a little. (A page is the element that
    is scaled into place and painted white.) */
 div[style*="transform-origin"][style*="background-color"] {
