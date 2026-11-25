@@ -17,7 +17,7 @@ js/desk.js                           the desk scene (pages, actions, device fram
 js/desk-arabic.js                    generated: the Arabic sample lines as outlines
 assets/<lang>/<device>/NN-name-<theme>.webp   app screens
 assets/fonts/                        Vazirmatn and Inter (SIL OFL 1.1)
-assets/fonts/licensed/               ITF Huwiya Arabic (NOT in git, see Fonts)
+assets/fonts/licensed/               ITF Huwiya Arabic for local tools only (git-ignored, see Fonts)
 assets/brand/                        ZOOD logo (logo-ar/en.svg), mark, pattern, app icons
 assets/og/                           social preview pictures
 Caddyfile, Dockerfile                hosting
@@ -115,13 +115,16 @@ name and size (phone 640 × 1386, tablet 1600 × 1200, desktop and browser
 
 ## Fonts
 
-Body text is Vazirmatn (Arabic) and Inter (English), self-hosted. Arabic
-headlines use **ITF Huwiya Arabic**, ZOOD's licensed font. The repository is
-public, so its files are git-ignored: before deploying, put
-`huwiya-medium.woff2` in `assets/fonts/licensed/` (make it from the .ttf with
-`pyftsubset ItfHuwiyaArabic-Medium.ttf --unicodes="U+0020-0040,U+005B-0060,U+007B-007E,U+00A0,U+00AB,U+00BB,U+0600-06FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF" --layout-features='*' --flavor=woff2 --output-file=huwiya-medium.woff2`).
-Without it, set `licensedHeadlineFont: false` in `js/story.js` and the
-headlines use Vazirmatn.
+All text, Arabic and English, is in **ITF Huwiya Arabic**, ZOOD's brand face,
+with **Cairo** (SIL OFL) behind it (Mohammed, 25 Nov 2026: the brand font on
+every ZOOD website, served from our own servers). Huwiya is licensed, so its
+files are never in this repository, not even on the `hostinger` branch: the
+pages load `huwiya-400.woff2` to `huwiya-700.woff2` from the ZOOD Hub
+(`https://hub.zoodrealty.com/assets/fonts/`), whose `.htaccess` lends them to
+`https://pdf.zoodrealty.com` only, and the `font-src` rule in `.htaccess`
+allows that one address. If the Hub cannot be reached, the pages use Cairo.
+`assets/fonts/licensed/` (git-ignored) is only for the local tools that draw
+pictures with the font (`tools/make-og.mjs`).
 
 ## Run it locally
 
@@ -134,12 +137,12 @@ node website/tools/serve.mjs 8080      # http://127.0.0.1:8080, same headers as 
 Any static host with HTTPS works; serve the folder at the domain's root.
 
 **Hostinger** (or any Apache or LiteSpeed host): run `sh website/tools/pack.sh`
-on the Mac that has the licensed font in `assets/fonts/licensed/`. It makes
+on the Mac. It makes
 `website/zood-pdf-site.zip` with only what the site serves, `.htaccess`
 included (HTTPS redirect, the same security headers and caching as the
 Caddyfile). In hPanel, point `pdf.zoodrealty.com` at a folder, turn on its free SSL,
 open File Manager there, upload the zip and extract it so `index.html` sits at
-the top. The zip carries the licensed font: keep it private.
+the top.
 The zip also carries the help pages (`help/`, made by
 `scripts/support/make-guides.mjs`) and the support relay (`api/support/`);
 the relay needs its one-time setup (`api/support/README.md`: database,

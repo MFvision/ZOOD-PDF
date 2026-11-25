@@ -20,12 +20,15 @@ function settings(): array
         if (!is_file($file)) throw new Fail(503, 'not set up');
         $config = require $file;
         $config += [
-            'allowed_origins' => ['*'],
+            'allowed_origins' => [],
             'ideas_need_approval' => true,
             'github_api' => 'https://api.github.com',
             'github_token' => '',
             'github_repo' => '',
         ];
+        // The salt hides install numbers and addresses; the sample text or a short one would not (PDF-15).
+        $salt = $config['salt'] ?? '';
+        if (!is_string($salt) || strlen($salt) < 24 || $salt === 'change me to a long random text') throw new Fail(503, 'not set up');
     }
     return $config;
 }
@@ -240,8 +243,10 @@ function file_idea(array $idea): int
  */
 function sync(int $budgetSeconds = 25): array
 {
-    if (!github_ready()) return ['skipped' => 'no github'];
     $pdo = db();
+    // Old limit records go on every run, also when GitHub is not set up (pre-launch audit PDF-14).
+    $pdo->prepare('DELETE FROM zs_hits WHERE until_at < ?')->execute([time()]);
+    if (!github_ready()) return ['skipped' => 'no github'];
     $started = time();
     $done = ['tickets' => 0, 'ideas' => 0, 'votes' => 0];
     $pending = $pdo->query('SELECT * FROM zs_tickets WHERE issue_number IS NULL AND payload IS NOT NULL ORDER BY created LIMIT 20')->fetchAll();
@@ -296,6 +301,5 @@ function sync(int $budgetSeconds = 25): array
         }
         if (count($issues) < 100) break;
     }
-    $pdo->prepare('DELETE FROM zs_hits WHERE until_at < ?')->execute([time()]);
     return $done;
 }

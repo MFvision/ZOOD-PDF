@@ -4,7 +4,10 @@
 
 Options -Indexes
 DirectoryIndex index.html
-ErrorDocument 404 /index.html
+# A wrong address gets a short page in both languages with a way home (pre-launch audit PDF-24).
+ErrorDocument 404 /404.html
+# Nothing whose name starts with a dot is served, except the certificate checks (pre-launch audit PDF-16).
+RedirectMatch 404 /\.(?!well-known/)
 
 # HTTPS only.
 <IfModule mod_rewrite.c>
@@ -21,9 +24,10 @@ ErrorDocument 404 /index.html
   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
   Header always set Cross-Origin-Opener-Policy "same-origin"
-  # Nothing outside this site is ever loaded. Inline style attributes carry the
+  # Nothing outside this site is loaded, except ZOOD's brand font from the ZOOD
+  # Hub (README.md, Fonts). Inline style attributes carry the
   # per-element motion numbers; no inline script is allowed.
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self' https://hub.zoodrealty.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   Header unset X-Powered-By
 
   # Pictures, fonts and films are cached for a week; pages, scripts and styles

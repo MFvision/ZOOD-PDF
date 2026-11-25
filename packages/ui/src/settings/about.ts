@@ -38,10 +38,14 @@ export function openSourceNotices(text: string = notices): Notice[] {
     .map(([component, licence]) => ({ component: plain(component!), licence: plain(licence!) }));
 }
 
-/** A support e-mail, with what support needs to know already in it. */
-export function supportMail(appName: string, platform: string = navigator.userAgent): string {
-  const subject = `${appName} ${ABOUT.version}`;
-  const body = `\n\n—\n${appName} ${ABOUT.version}\n${platform}`;
+/**
+ * A support e-mail, with what support needs to know already in it. `version` is the
+ * installed app's (updates.appVersion); ui.version is the inner package's, 0.1.0 in a
+ * release (pre-launch audit PDF-21).
+ */
+export function supportMail(appName: string, platform: string = navigator.userAgent, version: string = ABOUT.version): string {
+  const subject = `${appName} ${version}`;
+  const body = `\n\n—\n${appName} ${version}\n${platform}`;
   return `mailto:${ABOUT.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 

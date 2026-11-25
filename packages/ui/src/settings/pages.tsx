@@ -1076,7 +1076,7 @@ export function AboutPage() {
       {canUpdate() && <UpdatesGroup />}
       <Group title={t('prefs.aboutHelp')}>
         <ActionRow label={t('help.support')} hint={t('prefs.supportHint')} action={t('prefs.open')} onClick={() => openSupportAt('ask', () => dispatch({ type: 'DIALOG', dialog: 'support' }))} />
-        <ActionRow label={t('prefs.aboutSupport')} hint={t('prefs.aboutSupportHint')} action={t('prefs.aboutWrite')} onClick={() => openMail(supportMail(t('app.name')))} />
+        <ActionRow label={t('prefs.aboutSupport')} hint={t('prefs.aboutSupportHint')} action={t('prefs.aboutWrite')} onClick={() => openMail(supportMail(t('app.name'), undefined, installed ?? undefined))} />
         <ActionRow label={t('help.tour')} action={t('prefs.tourShow')} onClick={() => openTourAt('welcome', () => dispatch({ type: 'DIALOG', dialog: 'tour' }))} />
         <ActionRow label={t('prefs.shortcuts')} action={t('prefs.open')} onClick={() => dispatch({ type: 'DIALOG', dialog: 'shortcuts' })} />
       </Group>

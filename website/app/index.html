@@ -11,6 +11,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
 <link rel="stylesheet" href="/css/phone-app.css">
+<script src="/js/boot.js"></script>
 <!-- The code in the desktop app's welcome tour leads here. The store link is in /js/phone-app.js. -->
 <script src="/js/phone-app.js"></script>
 </head>
@@ -21,8 +22,14 @@
 
   <section class="pa-card">
     <h2 data-en="iPhone and iPad">آيفون وآيباد</h2>
-    <a class="pa-button" id="pa-store" hidden data-en="Get the app">حمّل التطبيق</a>
-    <p class="pa-soon" id="pa-soon" data-en="The app is in testing now and comes to the App Store soon. Until then, connect with your camera as below.">التطبيق قيد الاختبار الآن، ويصل إلى App Store قريبًا. إلى ذلك الحين، اربط جوالك بالكاميرا كما في الأسفل.</p>
+    <a class="pa-button" id="pa-store" href="https://apps.apple.com/app/id6816571917" data-en="Get the app">حمّل التطبيق</a>
+    <p class="pa-soon" id="pa-soon" hidden data-en="The app is in testing now and comes to the App Store soon. Until then, connect with your camera as below.">التطبيق قيد الاختبار الآن، ويصل إلى App Store قريبًا. إلى ذلك الحين، اربط جوالك بالكاميرا كما في الأسفل.</p>
+  </section>
+
+  <!-- Android too, on a computer and with scripts off (pre-launch audit PDF-20). -->
+  <section class="pa-card">
+    <h2 data-en="Android">أندرويد</h2>
+    <a class="pa-button" id="pa-play" href="https://play.google.com/store/apps/details?id=sa.zood.pdf" data-en="Get it on Google Play">حمّله من Google Play</a>
   </section>
 
   <section class="pa-card">

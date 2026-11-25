@@ -14,7 +14,7 @@
 		Cross-Origin-Opener-Policy "same-origin"
 		# Nothing outside this site is ever loaded. Inline style attributes carry the
 		# per-element motion numbers (--i, --wi); no inline script is allowed.
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self' https://hub.zoodrealty.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
 
@@ -26,7 +26,7 @@
 	header @code Cache-Control "no-cache"
 
 	handle_errors {
-		rewrite * /index.html
+		rewrite * /404.html
 		file_server
 	}
 }

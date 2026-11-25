@@ -11,10 +11,6 @@ export const SITE = {
   url: 'https://pdf.zoodrealty.com',
   // The repository link and "open source" line stay hidden until the owner says yes.
   showSource: false,
-  // ITF Huwiya Arabic for Arabic headlines. Its files are licensed, so they are
-  // git-ignored: copy them into assets/fonts/licensed/ before deploying, or set
-  // this to false to use Vazirmatn everywhere.
-  licensedHeadlineFont: true,
   sourceUrl: 'https://github.com/MFvision/ZOOD-PDF',
 };
 
@@ -39,18 +35,22 @@ export const UI = {
   dlFree: { ar: 'مجاني', en: 'Free' },
   dlVersion: { ar: 'الإصدار', en: 'Version' },
   firstRun: { ar: 'أول تشغيل', en: 'The first time you open it' },
+  needs: { ar: 'يعمل على', en: 'Runs on' },
   where: { ar: 'متوفر في: ', en: 'Available on: ' },
   noscript: {
-    ar: 'هذه الصفحة تروي قصتها بجافاسكربت. قائمة الأدوات والصفحات القانونية تعمل من دونها.',
-    en: 'This page tells its story with JavaScript. The legal pages work without it.',
+    ar: 'هذه الصفحة تروي قصتها بجافاسكربت. الصفحات القانونية تعمل من دونها:',
+    en: 'This page tells its story with JavaScript. The legal pages work without it:',
   },
 };
 
-// Where a feature works, written once and reused in the notes.
+// Where a feature works, written once and reused in the notes. Only what the
+// site offers to download: no web app or browser extension until it offers them
+// (pre-launch audit PDF-07). Export, Create PDF and Protect are in the desktop
+// app (its help shows them there); Protect is in the iPhone and iPad app too.
 const ON = {
-  allButMobile: { ar: 'ويندوز وماك والويب والإضافة', en: 'Windows, Mac, web and the extension' },
-  desktopWeb: { ar: 'ويندوز وماك والويب', en: 'Windows, Mac and web' },
-  web: { ar: 'تطبيق الويب', en: 'The web app' },
+  allButMobile: { ar: 'ويندوز وماك', en: 'Windows and Mac' },
+  desktopWeb: { ar: 'ويندوز وماك', en: 'Windows and Mac' },
+  desktopMobile: { ar: 'ويندوز وماك وآيفون وآيباد', en: 'Windows, Mac, iPhone and iPad' },
   mobile: { ar: 'آيفون وآيباد', en: 'iPhone and iPad' },
   desktop: { ar: 'ويندوز وماك', en: 'Windows and Mac' },
 };
@@ -424,6 +424,8 @@ export const DOWNLOADS = [
     label: { ar: 'ويندوز', en: 'Windows' },
     href: 'https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v0.4.42/ZOOD-PDF-Setup-0.4.42.exe',
     sha256: 'e0ac3b9be078d949758a93cdf2ab92e04544ac7f5ec523d46841bc178c3f117e',
+    // The installer is 64-bit; Tauri 2 needs Windows 10 or later (pre-launch audit PDF-02).
+    needs: { ar: 'ويندوز 10 أو 11، نسخة 64 بت.', en: 'Windows 10 or 11, 64-bit.' },
     steps: {
       ar: 'افتح الملف الذي نزّلته واتبع خطوات التثبيت.',
       en: 'Open the file you downloaded and follow the installer.',
@@ -434,6 +436,11 @@ export const DOWNLOADS = [
     label: { ar: 'ماك', en: 'Mac' },
     href: 'https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v0.4.42/ZOOD-PDF-0.4.42-mac.dmg',
     sha256: 'e28ecd63b159967a774bb096de2ab09bd69a7e26767f0145ade7215875933cff',
+    // Apple silicon only (the bundled PDFium is arm64), macOS 11 or later (tauri.conf.json).
+    needs: {
+      ar: 'ماك بمعالج Apple (M1 أو أحدث)، بنظام macOS 11 أو أحدث. لا يعمل على أجهزة ماك بمعالج Intel.',
+      en: 'A Mac with Apple silicon (M1 or newer), macOS 11 or later. It does not run on Intel Macs.',
+    },
     steps: {
       ar: 'اسحب زود PDF إلى التطبيقات وافتحه.',
       en: 'Drag ZOOD PDF to Applications and open it.',
@@ -670,7 +677,7 @@ export const TOOLS = [
       ar: 'كلمة مرور لفتح الملف بتشفير AES-256.',
       en: 'A password to open the file, with AES-256 encryption.',
     },
-    on: ON.mobile,
+    on: ON.desktopMobile,
   },
   {
     name: { ar: 'إنشاء PDF', en: 'Create PDF' },
@@ -678,7 +685,7 @@ export const TOOLS = [
       ar: 'من ملفات docx وxlsx وpptx والصور وصفحات الويب والنصوص.',
       en: 'From docx, xlsx and pptx files, pictures, web pages and text.',
     },
-    on: ON.web,
+    on: ON.desktop,
   },
   {
     name: { ar: 'تصدير', en: 'Export' },
@@ -686,7 +693,7 @@ export const TOOLS = [
       ar: 'إلى ملفات docx وxlsx وpptx والصور (PNG وJPG وWebP) وHTML وMarkdown والنص. تبقى الجداول جداول قابلة للتعديل، وتبقى الروابط قابلة للنقر.',
       en: 'To docx, xlsx and pptx files, pictures (PNG, JPG or WebP), HTML, Markdown and text. Tables stay editable tables and links stay clickable.',
     },
-    on: ON.web,
+    on: ON.desktop,
   },
 ];
 

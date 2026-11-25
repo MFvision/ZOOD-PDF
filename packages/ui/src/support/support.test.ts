@@ -221,8 +221,10 @@ describe('problem reports', () => {
     keepMailed(draft());
     const status = fakeRelay(() => ({ json: { ok: true, tickets: [{ id: '1111111111111111', status: 'resolved', fixedIn: '0.5.1', reply: 'Fixed, please update.' }] } }));
     const list = await refreshTickets({ fetcher: status.fetcher });
-    expect(status.calls[0]!.url.searchParams.get('tickets')).toBe(`1111111111111111:${'a'.repeat(32)}`);
-    expect(status.calls[0]!.url.searchParams.get('install')).toBe(installId());
+    // By POST: nothing secret in the address (pre-launch audit PDF-15).
+    expect(status.calls[0]!.url.searchParams.get('tickets')).toBeNull();
+    expect(status.calls[0]!.url.searchParams.get('install')).toBeNull();
+    expect(status.calls[0]!.body).toMatchObject({ tickets: [`1111111111111111:${'a'.repeat(32)}`], install: installId() });
     const fixed = list.find((one) => one.id === '1111111111111111')!;
     expect(fixed).toMatchObject({ status: 'resolved', fixedIn: '0.5.1', reply: 'Fixed, please update.' });
     expect(list.find((one) => one.via === 'email')!.status).toBe('sent');

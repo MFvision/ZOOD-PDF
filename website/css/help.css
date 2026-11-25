@@ -1,17 +1,14 @@
 /* The help pages (help/, en/help/), made by scripts/support/make-guides.mjs. */
-@font-face {
-  font-family: Vazirmatn;
-  src: url('/assets/fonts/vazirmatn.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: Inter;
-  src: url('/assets/fonts/inter.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: swap;
-}
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 400; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-400.woff2') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 500; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-500.woff2') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 600; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-600.woff2') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 700; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-700.woff2') format('woff2'); }
+@font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-arabic.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root {
   --ink: #09203f;
@@ -25,19 +22,39 @@
   color-scheme: light dark;
 }
 
+/* Dark follows the system, or the choice made on the home page (js/boot.js; pre-launch audit PDF-19). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --ink: #eef2f8;
     --muted: #a9b6c9;
     --paper: #041e42;
     --card: #0b2a55;
     --line: #1d3d6b;
     --bronze: #d2b08a;
+    color-scheme: dark;
   }
 
-  .help-logo img {
+  :root:not([data-theme='light']) .help-logo img {
     filter: invert(1) hue-rotate(180deg) brightness(1.4);
   }
+}
+
+:root[data-theme='dark'] {
+  --ink: #eef2f8;
+  --muted: #a9b6c9;
+  --paper: #041e42;
+  --card: #0b2a55;
+  --line: #1d3d6b;
+  --bronze: #d2b08a;
+  color-scheme: dark;
+}
+
+:root[data-theme='dark'] .help-logo img {
+  filter: invert(1) hue-rotate(180deg) brightness(1.4);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
 }
 
 * {
@@ -46,7 +63,7 @@
 
 body {
   margin: 0;
-  font-family: Vazirmatn, Inter, system-ui, sans-serif;
+  font-family: Huwiya, Cairo, system-ui, sans-serif;
   line-height: 1.7;
   color: var(--ink);
   background: var(--paper);
@@ -54,7 +71,7 @@ body {
 
 :lang(en) body,
 html:lang(en) body {
-  font-family: Inter, Vazirmatn, system-ui, sans-serif;
+  font-family: Huwiya, Cairo, system-ui, sans-serif;
 }
 
 a {

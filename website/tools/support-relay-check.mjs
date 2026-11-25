@@ -57,8 +57,11 @@ const githubUrl = `http://127.0.0.1:${github.address().port}`;
 const config = join(work, 'config.php');
 writeFileSync(
   config,
-  `<?php return ['db_dsn' => 'sqlite:${join(work, 'db.sqlite')}', 'github_repo' => 'o/r', 'github_token' => 'test-token', 'github_api' => '${githubUrl}', 'salt' => 'pepper', 'allowed_origins' => ['*'], 'ideas_need_approval' => false];`,
+  `<?php return ['db_dsn' => 'sqlite:${join(work, 'db.sqlite')}', 'github_repo' => 'o/r', 'github_token' => 'test-token', 'github_api' => '${githubUrl}', 'salt' => 'a long test salt, not the real one', 'allowed_origins' => ['*'], 'ideas_need_approval' => false];`,
 );
+// The same relay with the sample salt: it must refuse to start (pre-launch audit PDF-15).
+const weak = join(work, 'weak.php');
+writeFileSync(weak, `<?php return ['db_dsn' => 'sqlite:${join(work, 'weak.sqlite')}', 'salt' => 'change me to a long random text'];`);
 const port = 18000 + Math.floor(Math.random() * 1000);
 const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', relayDir], { env: { ...process.env, ZOOD_RELAY_CONFIG: config }, stdio: 'ignore' });
 const base = `http://127.0.0.1:${port}/index.php`;
@@ -73,13 +76,13 @@ for (let i = 0; i < 50; i++) {
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
-const call = async (action, body, query = '') => {
+const call = async (action, body, query = '', origin = '') => {
   const response = await fetch(`${base}?a=${action}${query}`, {
     method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'X-Zood-App': '0.5.0' },
+    headers: { 'Content-Type': 'application/json', 'X-Zood-App': '0.5.0', ...(origin ? { Origin: origin } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  return { status: response.status, data: await response.json() };
+  return { status: response.status, data: await response.json(), allow: response.headers.get('access-control-allow-origin') };
 };
 
 try {
@@ -90,6 +93,21 @@ try {
   // Without the app's header: refused.
   r = { status: (await fetch(`${base}?a=ideas&install=${A}`)).status };
   assert.equal(r.status, 403);
+
+  // Another site's page is refused even with the header, and '*' in the settings does not let it in; the
+  // desktop app (Mac and Windows) and the website are let in (pre-launch audit PDF-03).
+  r = await call('ideas', null, `&install=${A}`, 'https://elsewhere.example');
+  assert.equal(r.status, 403);
+  assert.equal(r.allow, null);
+  r = await call('idea', { install: A, title: 'from another site', body: '' }, '', 'https://elsewhere.example');
+  assert.equal(r.status, 403);
+  for (const origin of ['tauri://localhost', 'http://tauri.localhost', 'https://pdf.zoodrealty.com']) {
+    r = await call('ideas', null, `&install=${A}`, origin);
+    assert.equal(r.status, 200, origin);
+    assert.equal(r.allow, origin);
+  }
+  const pre = await fetch(`${base}?a=ticket`, { method: 'OPTIONS', headers: { Origin: 'https://elsewhere.example', 'Access-Control-Request-Method': 'POST' } });
+  assert.equal(pre.headers.get('access-control-allow-origin'), null, 'a preflight from another site gets no permission');
 
   // A ticket with a picture and a log lands on GitHub as a private issue.
   const picture = 'data:image/jpeg;base64,' + Buffer.from('fake jpeg').toString('base64');
@@ -105,7 +123,11 @@ try {
   assert.ok(issue.labels.some((l) => l.name === 'kind: bug'));
   assert.equal(files.length, 1);
 
-  // Status: only with the right token and the same install.
+  // Status: only with the right token and the same install. POST (0.4.43 on) and GET (older apps).
+  r = await call('status', { install: A, tickets: [`${ticket.id}:${ticket.token}`] });
+  assert.equal(r.data.tickets[0].status, 'open');
+  r = await call('status', { install: B, tickets: [`${ticket.id}:${ticket.token}`] });
+  assert.equal(r.data.tickets.length, 0, 'another install cannot read it by POST either');
   r = await call('status', null, `&install=${A}&tickets=${ticket.id}:${ticket.token}`);
   assert.equal(r.data.tickets[0].status, 'open');
   r = await call('status', null, `&install=${B}&tickets=${ticket.id}:${ticket.token}`);
@@ -162,6 +184,41 @@ try {
   for (let i = 0; i < 3; i++) await call('ticket', { install: A, kind: 'other', text: `report number ${i}` });
   r = await call('ticket', { install: A, kind: 'other', text: 'one too many' });
   assert.equal(r.status, 429);
+
+  // Pictures: five an hour from one address, whatever the install (pre-launch audit PDF-04). One was sent above.
+  const installs = Array.from({ length: 5 }, (_, i) => `33333333-3333-4333-8333-33333333333${i}`);
+  for (const one of installs.slice(0, 4)) {
+    r = await call('ticket', { install: one, kind: 'bug', text: 'a report with a picture', picture });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+  }
+  r = await call('ticket', { install: installs[4], kind: 'bug', text: 'a report with a picture', picture });
+  assert.equal(r.status, 429, 'the sixth picture in an hour from one address');
+  r = await call('ticket', { install: installs[4], kind: 'bug', text: 'the same report without the picture' });
+  assert.equal(r.status, 200, 'a report without a picture still goes');
+
+  // One office, one address: more than five colleagues can vote for the same idea (pre-launch audit PDF-13).
+  for (let i = 0; i < 12; i++) {
+    r = await call('vote', { install: `44444444-4444-4444-8444-4444444444${String(i).padStart(2, '0')}`, idea: idea.id, on: true });
+    assert.equal(r.status, 200, `colleague ${i + 1}`);
+  }
+
+  // The sample salt: the relay refuses to start.
+  const weakPort = port + 1;
+  const weakPhp = spawn('php', ['-S', `127.0.0.1:${weakPort}`, '-t', relayDir], { env: { ...process.env, ZOOD_RELAY_CONFIG: weak }, stdio: 'ignore' });
+  try {
+    let answer = null;
+    for (let i = 0; i < 50 && !answer; i++) {
+      try {
+        answer = await fetch(`http://127.0.0.1:${weakPort}/index.php?a=ping`);
+      } catch {
+        await new Promise((r2) => setTimeout(r2, 100));
+      }
+    }
+    assert.equal(answer.status, 503);
+    assert.equal((await answer.json()).error, 'not set up');
+  } finally {
+    weakPhp.kill();
+  }
 
   console.log('support relay: all checks passed');
 } finally {

@@ -14,13 +14,16 @@ return [
     'github_repo' => 'MFvision/zood-support',
     'github_token' => 'github_pat_…',
 
-    // Any long random text. It turns install numbers and addresses into
+    // Any long random text (at least 24 characters; the relay will not start
+    // with this sample text). It turns install numbers and addresses into
     // hashes before they are stored, so the database holds neither.
     'salt' => 'change me to a long random text',
 
-    // Which sites may call the relay. '*' lets the desktop app and the web
-    // app in; the relay takes no cookies, so nothing is exposed by it.
-    'allowed_origins' => ['*'],
+    // Web pages, besides the app's own, that may call the relay. The desktop
+    // app (tauri://localhost, tauri.localhost) and pdf.zoodrealty.com are
+    // always allowed; '*' is ignored. Add, for example, a test page:
+    // 'allowed_origins' => ['http://localhost:5173'],
+    'allowed_origins' => [],
 
     // New ideas show only to the person who sent them until you label them
     // "approved" on GitHub, so nobody can put words on everyone's screen.

@@ -1,4 +1,5 @@
 import { ABOUT } from '../settings/about';
+import { appVersion } from '../updates/updates';
 import { readJson, writeJson } from '../state/preferences';
 import { SUPPORT } from './config';
 
@@ -30,6 +31,13 @@ function fallbackUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// The installed app's version, not the inner package's 0.1.0 in a release (pre-launch audit PDF-21).
+// Asked once when Help & Support is first loaded; until the answer comes, the package's.
+let installedVersion: string = ABOUT.version;
+void appVersion().then((version) => {
+  if (version) installedVersion = version;
+});
+
 export class RelayError extends Error {
   constructor(
     /** `offline`: no answer at all (not uploaded yet, no network); `refused`: it answered no. */
@@ -56,7 +64,7 @@ export async function relay<T>(action: string, body: Record<string, unknown> | n
   try {
     response = await fetcher(url, {
       method: body ? 'POST' : 'GET',
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'X-Zood-App': ABOUT.version },
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'X-Zood-App': installedVersion },
       body: body ? JSON.stringify({ ...body, install: installId() }) : undefined,
       signal: controller.signal,
       credentials: 'omit',

@@ -2,20 +2,22 @@
    motion is driven by js/main.js, which writes custom properties that this
    file turns into transform and opacity. No scroll-driven CSS animations. */
 
-/* ---- Fonts (self-hosted, SIL OFL 1.1) ----------------------------------- */
-@font-face {
-  font-family: Vazirmatn;
-  src: url('/assets/fonts/vazirmatn.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: optional;
-}
-@font-face {
-  font-family: Inter;
-  src: url('/assets/fonts/inter.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: optional;
-  unicode-range: U+0000-00FF, U+2010-2027, U+2122, U+2190-2193, U+2212;
-}
+/* ---- Fonts (from ZOOD's own servers, nothing from another company's) ------
+   ZOOD's brand face, ITF Huwiya Arabic, licensed to ZOOD and never in this
+   repository: the site uses the copy the ZOOD Hub serves (hub.zoodrealty.com,
+   which lends it to this site only). Cairo (SIL OFL 1.1, assets/fonts/) is
+   behind it, so the pages read well if the Hub cannot be reached (Mohammed,
+   25 Nov 2026: the brand font on every ZOOD website). */
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 400; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-400.woff2') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 500; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-500.woff2') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 600; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-600.woff2') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 700; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-700.woff2') format('woff2'); }
+@font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-arabic.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 /* ---- Tokens ------------------------------------------------------------- */
 :root {
@@ -62,15 +64,8 @@
   --gutter: 16px;
   --words-w: min(40vw, 520px);
   --words-start: max(16px, 5vw);
-  --font-body: Vazirmatn, Inter, system-ui, sans-serif;
-  --font-head: Vazirmatn, Inter, system-ui, sans-serif;
-}
-:root[lang='en'] {
-  --font-body: Inter, Vazirmatn, system-ui, sans-serif;
-  --font-head: Inter, Vazirmatn, system-ui, sans-serif;
-}
-:root[lang='ar'].licensed-font {
-  --font-head: Huwiya, Vazirmatn, Inter, system-ui, sans-serif;
+  --font-body: Huwiya, Cairo, system-ui, sans-serif;
+  --font-head: Huwiya, Cairo, system-ui, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -232,9 +227,7 @@ img {
   padding-inline-start: 0.6em;
   border-inline-start: 1.5px solid currentColor;
   font:
-    700 1em/1.15 Inter,
-    system-ui,
-    sans-serif;
+    700 1em/1.15 var(--font-body);
   letter-spacing: 0.04em;
 }
 .brand .logo-pdf {
@@ -285,7 +278,7 @@ img {
   }
 }
 .switch a:lang(ar) {
-  font-family: Vazirmatn, system-ui, sans-serif;
+  font-family: var(--font-body);
 }
 /* Each theme has its own icon; wide screens add the word beside it. */
 .theme-icon {
@@ -485,9 +478,7 @@ img {
   background: var(--navy);
   color: #fdfcfa;
   font:
-    700 clamp(20px, 1.9vw, 30px) / 1 Inter,
-    system-ui,
-    sans-serif;
+    700 clamp(20px, 1.9vw, 30px) / 1 var(--font-body);
   letter-spacing: 0.04em;
   box-shadow: 0 18px 40px -12px rgb(4 30 66 / 0.45);
   opacity: 0;
@@ -671,7 +662,7 @@ img {
   translate: 50% 0;
   opacity: var(--find-on, 0);
   transform: translateY(calc((1 - clamp(0, var(--find, 0) * 4, 1)) * 12px));
-  font-family: Vazirmatn, system-ui, sans-serif;
+  font-family: var(--font-body);
 }
 [dir='ltr'] .prop-search {
   translate: -50% 0;
@@ -1429,9 +1420,7 @@ main {
 .rs-pdf text {
   fill: #fdfcfa;
   font:
-    700 9px/1 Inter,
-    system-ui,
-    sans-serif;
+    700 9px/1 var(--font-body);
 }
 .rs-a,
 .rs-b {
@@ -1486,9 +1475,7 @@ main {
   background: #977756;
   color: #fdfcfa;
   font:
-    700 12px/1.3 Inter,
-    system-ui,
-    sans-serif;
+    700 12px/1.3 var(--font-body);
   text-align: center;
 }
 .rs-key {
@@ -1503,9 +1490,7 @@ main {
     0 3px 0 #b8bec8,
     0 8px 18px -6px rgb(0 0 0 / 0.5);
   font:
-    700 clamp(11px, 1vw, 14px) / 1.2 Inter,
-    system-ui,
-    sans-serif;
+    700 clamp(11px, 1vw, 14px) / 1.2 var(--font-body);
   opacity: var(--key);
   transition: opacity var(--quick) var(--ease);
   z-index: 4;
@@ -6741,4 +6726,8 @@ main {
 .at-end .index {
   opacity: 0;
   pointer-events: none;
+}
+/* Over Everything inside only the dots show; a label shows while pointed at (pre-launch audit PDF-08). */
+.index.over-cards a[aria-current='true']:not(:hover, :focus-visible) span {
+  opacity: 0;
 }

@@ -2,7 +2,7 @@ import { ABOUT } from '../settings/about';
 import { readJson, writeJson } from '../state/preferences';
 import { LIMITS, SUPPORT } from './config';
 import { logText, recentLog } from './log';
-import { relay, relayGet } from './relay';
+import { relay } from './relay';
 import type { RelayOptions } from './relay';
 
 /**
@@ -175,7 +175,8 @@ export async function refreshTickets(options: RelayOptions = {}): Promise<Ticket
   const list = readTickets();
   const asked = list.filter((one) => one.via === 'relay' && one.token).slice(0, 20);
   if (asked.length === 0) return list;
-  const answer = await relayGet<Statuses>('status', { tickets: asked.map((one) => `${one.id}:${one.token}`).join(',') }, options);
+  // Sent in the body, so the report tokens and the install number stay out of the host's logs (pre-launch audit PDF-15).
+  const answer = await relay<Statuses>('status', { tickets: asked.map((one) => `${one.id}:${one.token}`) }, options);
   const now = Date.now();
   const byId = new Map(answer.tickets.map((one) => [one.id, one]));
   const updated = list.map((one) => {

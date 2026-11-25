@@ -166,28 +166,6 @@ export function footer() {
   return el;
 }
 
-// The licensed headline face is loaded only when the deploy carries it
-// (assets/fonts/licensed/, git-ignored), so a clean checkout makes no failed request.
-export function headlineFont() {
-  if (!SITE.licensedHeadlineFont || lang !== 'ar') return;
-  const face = new FontFace(
-    'Huwiya',
-    'url(/assets/fonts/licensed/huwiya-medium.woff2) format("woff2")',
-    {
-      weight: '400 700',
-      display: 'swap',
-      unicodeRange: 'U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF',
-    },
-  );
-  face
-    .load()
-    .then((loaded) => {
-      document.fonts.add(loaded);
-      root.classList.add('licensed-font');
-    })
-    .catch(() => {});
-}
-
 // ---- The story --------------------------------------------------------------
 // The visitor's computer, read in the browser only (nothing is sent), so its
 // download comes first. Phones and unknown systems keep the list's own order.
@@ -254,6 +232,7 @@ function chapterBody(c, index) {
       .map(
         (d, k) => `<li style="--li:${k}"${d.id === mine ? ' class="mine"' : ''}>
         <a href="${escape(d.href)}" rel="noopener"${d.store ? '' : ' download'}>${DL_ICONS[d.id] ?? ''}<span class="dl-words"><span class="dl-name">${escape(t(d.label))}</span><span class="dl-sub">${escape(downloadSub(d))}</span></span>${d.id === mine ? `<span class="tag">${escape(t(d.store ? UI.yoursPhone : UI.yours))}</span>` : ''}${d.store ? DL_ICONS.away : DL_ICONS.save}</a>
+        ${d.needs ? `<p class="first-run needs"><strong>${escape(t(UI.needs))}:</strong> ${escape(t(d.needs))}</p>` : ''}
         <p class="first-run"><strong>${escape(t(d.store ? UI.firstOpen : UI.firstRun))}:</strong> ${escape(t(d.steps))}</p>
         ${d.sha256 ? `<details class="sum"><summary>${escape(t(UI.checksum))}</summary><code class="ltr">${escape(d.sha256)}</code></details>` : ''}
       </li>`,
@@ -628,6 +607,8 @@ function startStory() {
       const id = CHAPTERS[current].id;
       indexLinks.forEach((l) => l.setAttribute('aria-current', String(l.dataset.target === id)));
       index.classList.toggle('dark', ['wall', 'ring'].includes(story[active]?.kind) && !pastStory);
+      // Everything inside reaches the page edge, so its label would sit on the first cards (audit PDF-08).
+      index.classList.toggle('over-cards', pastStory);
       if (id !== lastHash) {
         lastHash = id;
         // The language switch keeps your place.
@@ -729,7 +710,6 @@ function startStory() {
   if (wallNear) wallImages();
 }
 
-headlineFont();
 startInteractions(() => reduced);
 // A hidden tab plays nothing: its videos pause and pick up where they were on return.
 document.addEventListener('visibilitychange', () => {

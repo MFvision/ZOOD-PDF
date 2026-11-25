@@ -22,7 +22,7 @@ const HEADERS = {
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self' https://hub.zoodrealty.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
 createServer(async (req, res) => {
@@ -41,7 +41,8 @@ createServer(async (req, res) => {
     });
     res.end(body);
   } catch {
-    res.writeHead(404, { ...HEADERS, 'Content-Type': 'text/plain' });
-    res.end('Not found');
+    // The same page-not-found page as production (.htaccess ErrorDocument).
+    res.writeHead(404, { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(await readFile(join(ROOT, '404.html')).catch(() => 'Not found'));
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}/`));
