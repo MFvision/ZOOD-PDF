@@ -5,13 +5,14 @@
 /* ---- Fonts (from ZOOD's own servers, nothing from another company's) ------
    ZOOD's brand face, ITF Huwiya Arabic, licensed to ZOOD and never in this
    repository: the site uses the copy the ZOOD Hub serves (hub.zoodrealty.com,
-   which lends it to this site only). Cairo (SIL OFL 1.1, assets/fonts/) is
+   which lends it to this site only; "?for=pdf" keeps it apart from the copy a
+   browser kept from the Hub itself, which has no lending header). Cairo (SIL OFL 1.1, assets/fonts/) is
    behind it, so the pages read well if the Hub cannot be reached (Mohammed,
    25 Nov 2026: the brand font on every ZOOD website). */
-@font-face { font-family: Huwiya; font-style: normal; font-weight: 400; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-400.woff2') format('woff2'); }
-@font-face { font-family: Huwiya; font-style: normal; font-weight: 500; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-500.woff2') format('woff2'); }
-@font-face { font-family: Huwiya; font-style: normal; font-weight: 600; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-600.woff2') format('woff2'); }
-@font-face { font-family: Huwiya; font-style: normal; font-weight: 700; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-700.woff2') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 400; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-400.woff2?for=pdf') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 500; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-500.woff2?for=pdf') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 600; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-600.woff2?for=pdf') format('woff2'); }
+@font-face { font-family: Huwiya; font-style: normal; font-weight: 700; font-display: swap; src: url('https://hub.zoodrealty.com/assets/fonts/huwiya-700.woff2?for=pdf') format('woff2'); }
 @font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-arabic.woff2') format('woff2');
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 @font-face { font-family: Cairo; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('/assets/fonts/cairo-latin-ext.woff2') format('woff2');

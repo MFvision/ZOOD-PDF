@@ -85,7 +85,7 @@ function shell(lang, slug) {
 <meta name="theme-color" content="#041e42" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
-<link rel="preload" href="https://hub.zoodrealty.com/assets/fonts/huwiya-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="https://hub.zoodrealty.com/assets/fonts/huwiya-400.woff2?for=pdf" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/site.css">${slug && slug !== 'iphone-duo' ? '' : '\n<link rel="stylesheet" href="/css/foldable.css">'}
 <script src="/js/boot.js"></script>
 <script type="module" src="/js/main.js" blocking="render"></script>
