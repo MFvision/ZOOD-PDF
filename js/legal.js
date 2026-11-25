@@ -9,7 +9,7 @@ export const CONTACT = {
   phone: '920000077',
 };
 
-export const UPDATED = { ar: 'آخر تحديث: ٢١ أكتوبر ٢٠٢٦', en: 'Last updated: 21 October 2026' };
+export const UPDATED = { ar: 'آخر تحديث: ٢٥ نوفمبر ٢٠٢٦', en: 'Last updated: 25 November 2026' };
 
 export const PAGES = {
   privacy: {
@@ -74,8 +74,16 @@ export const PAGES = {
             en: "The open font library: the app asks you once before fetching a missing font from Fontsource, sends only the font's name, and fetches nothing if you say no.",
           },
           {
-            ar: 'الدعم والأفكار: حين تضغط «إرسال» في «الإبلاغ عن مشكلة»، يذهب إلى خدمة الدعم الخاصة بنا ما تراه أمامك قبل الإرسال فقط: ما كتبته، ونسخة التطبيق والنظام، وسجل التطبيق والصورة إن اخترت إرفاقهما. يُحفظ بشكل خاص ولا يراه غير فريق ZOOD. الأفكار والأصوات تظهر للجميع دون أسماء. يُعرَّف التثبيت برقم عشوائي لا يدل على أي شخص.',
-            en: 'Support and ideas: when you press Send in Report a problem, our own support service receives only what you saw before sending: what you wrote, the app and system version, and the app log and picture if you chose to attach them. It is kept private, seen only by the ZOOD team. Ideas and votes are public, without names. Your install is known by a random number that names no one.',
+            ar: 'الدعم والأفكار: حين تضغط «إرسال» في «الإبلاغ عن مشكلة»، يذهب إلى خدمة الدعم الخاصة بنا ما تراه أمامك قبل الإرسال فقط: ما كتبته، ونسخة التطبيق والنظام، وسجل التطبيق والصورة إن اخترت إرفاقهما. تحفظه الخدمة في مستودع خاص لزود على GitHub، ولا يراه غير فريق ZOOD. الأفكار والأصوات تظهر للجميع دون أسماء. يُعرَّف التثبيت برقم عشوائي لا يدل على أي شخص.',
+            en: "Support and ideas: when you press Send in Report a problem, our own support service receives only what you saw before sending: what you wrote, the app and system version, and the app log and picture if you chose to attach them. The service keeps it in ZOOD's private store on GitHub, seen only by the ZOOD team. Ideas and votes are public, without names. Your install is known by a random number that names no one.",
+          },
+          {
+            ar: 'التحقق من التحديثات: ما لم توقفه من الإعدادات، يسأل تطبيق سطح المكتب مرة عند كل تشغيل متجر تنزيلات زود PDF على GitHub إن كانت هناك نسخة أحدث. لا يُرسل إلا هذا السؤال، لا شيء عنك ولا عن ملفاتك.',
+            en: "Update checks: unless you turn them off in Settings, the desktop app asks ZOOD PDF's download store on GitHub once each time it starts whether a newer version exists. Only that question is sent, nothing about you or your files.",
+          },
+          {
+            ar: 'البحث في الإنترنت مع «اسأل زود»: حين تطلب منه البحث في الإنترنت فقط، تذهب كلمات البحث إلى DuckDuckGo، وتُجلب الصفحات التي يفتحها من مواقعها. قراءة الصفحات وكتابة الجواب تبقيان على جهازك.',
+            en: 'Searching the internet with Ask ZOOD: only when you ask it to search the web, the search words go to DuckDuckGo and the pages it opens are fetched from their own sites. Reading those pages and writing the answer stay on your device.',
           },
           {
             ar: 'Google Drive وOneDrive: بعد أن تسجّل الدخول بنفسك، يُفتح الملف ويُحفظ في حسابك أنت مباشرة، ولا يمر بنا.',

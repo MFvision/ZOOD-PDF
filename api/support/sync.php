@@ -5,6 +5,9 @@
 // counts onto the idea issues, and brings your GitHub labels back.
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
+    // Run from the web, not by the cron job: say so in the host's error log, so a cron set up the wrong way is
+    // noticed (pre-launch audit PDF-14). Run it as "php …/sync.php", not with wget or curl.
+    error_log('ZOOD PDF support relay: sync.php runs only as "php sync.php" from cron, not from the web');
     http_response_code(404);
     exit;
 }

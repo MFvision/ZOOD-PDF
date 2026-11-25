@@ -38,11 +38,13 @@ var ANDROID_LINK = 'https://play.google.com/store/apps/details?id=sa.zood.pdf';
         if (el.dataset.enHref) el.setAttribute('href', el.dataset.enHref);
       });
     }
-    if (IPHONE_LINK) {
-      var store = document.getElementById('pa-store');
-      store.href = IPHONE_LINK;
-      store.hidden = false;
-      document.getElementById('pa-soon').hidden = true;
-    }
+    // The page itself carries both store links, so it works with scripts off; these keep it in step.
+    var store = document.getElementById('pa-store');
+    if (IPHONE_LINK) store.href = IPHONE_LINK;
+    store.hidden = !IPHONE_LINK;
+    document.getElementById('pa-soon').hidden = !!IPHONE_LINK;
+    var play = document.getElementById('pa-play');
+    if (ANDROID_LINK) play.href = ANDROID_LINK;
+    play.closest('section').hidden = !ANDROID_LINK;
   });
 })();
