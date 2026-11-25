@@ -9,8 +9,8 @@ import { isTauriHost, openExternalUrl } from '../core/host-tauri';
  */
 export const ABOUT = {
   version: ui.version,
-  builder: { en: 'Muhammad Alghammas', ar: 'محمد الغماس' },
-  company: { en: 'AVA AI', ar: 'AVA AI' },
+  builder: { en: 'Muhammad Al-Ghammas', ar: 'محمد الغماس' },
+  company: { en: 'AVA (AVAai.sa)', ar: 'AVA (AVAai.sa)' },
   email: 'app@zood.sa',
   phone: '920000077',
   copyright: 'ZOOD',

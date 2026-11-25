@@ -432,7 +432,7 @@ export const ARTICLES: readonly Article[] = [
     title: { ar: 'التحكم من الجوال', en: 'Control it from your phone' },
     summary: { ar: 'اعرض الشرائح وحرّك المؤشر واكتب وأرسل الملفات من جوالك، على شبكة الواي فاي نفسها.', en: 'Present, move the pointer, type and send files from your phone, over your own Wi-Fi.' },
     steps: [
-      { ar: 'أول مرة: ثبّت تطبيق ZOOD PDF على جوالك. في الجولة التعريفية (مساعدة › جولة تعريفية) افتح فصل «التحكم بالجوال» وامسح الرمز بكاميرا الجوال، أو افتح pdf.zoodrealty.com/app.', en: 'The first time, get the ZOOD PDF app on your phone. In the welcome tour (Help › Welcome tour), open the Phone remote chapter and scan the code with the phone camera, or go to pdf.zoodrealty.com/app.', pic: 'remote-get-app' },
+      { ar: 'أول مرة: ثبّت تطبيق ZOOD PDF على جوالك. في الجولة التعريفية (مساعدة › جولة تعريفية) افتح فصل «التحكم بالجوال» وامسح الرمز بكاميرا الجوال، أو افتح pdf.zoodrealty.com/app. وبلا تطبيق يعمل أيضًا: امسح رمز الحاسوب في الخطوة 3 بكاميرا الجوال فيفتح التحكم في متصفح الجوال.', en: 'The first time, get the ZOOD PDF app on your phone. In the welcome tour (Help › Welcome tour), open the Phone remote chapter and scan the code with the phone camera, or go to pdf.zoodrealty.com/app. It works without the app too: scan the computer’s code in step 3 with the phone camera and the remote opens in the phone’s browser.', pic: 'remote-get-app' },
       { ar: 'من قائمة أدوات اختر «التحكم من الجوال…»، أو اضغط زره أعلى الشاشة الرئيسية.', en: 'In the Tools menu, choose Phone remote…, or press its button at the top of Home.', pic: 'remote-menu' },
       { ar: 'في تطبيق الجوال اضغط «التحكم من الجوال» وامسح الرمز. الجهازان على شبكة الواي فاي نفسها.', en: 'In the phone app, tap Phone remote and scan the code. Both must be on the same Wi-Fi.', pic: 'remote-code' },
       { ar: 'أول مرة يسألك الجهاز «هل تسمح لهذا الجوال؟». اضغط «اسمح» إن كان جوالك. بعدها يتصل الجوال مباشرة.', en: 'The first time, the computer asks “Allow this phone?”. Press Allow if it’s your phone. After that it connects straight away.' },
@@ -588,7 +588,7 @@ export const ARTICLES: readonly Article[] = [
 export const FAQ: readonly { q: Bilingual; a: Bilingual; keywords: string[] }[] = [
   {
     q: { ar: 'هل تُرفع ملفاتي إلى الإنترنت؟', en: 'Are my files uploaded anywhere?' },
-    a: { ar: 'لا. كل شيء يعمل على جهازك. لا يخرج شيء إلا إذا اخترت أنت إرسال بلاغ أو فكرة.', en: 'No. Everything runs on your device. Nothing leaves it unless you choose to send a report or an idea.' },
+    a: { ar: 'لا. كل شيء يعمل على جهازك. لا يخرج شيء إلا إذا اخترت أنت إجراءً سحابيًا (Google Drive أو OneDrive)، أو مزوّد ذكاء اصطناعي عبر الإنترنت، أو إرسال بلاغ أو فكرة.', en: 'No. Everything runs on your device. Nothing leaves it unless you choose a cloud action (Google Drive or OneDrive), an online AI provider, or to send a report or an idea.' },
     keywords: ['upload', 'privacy', 'cloud', 'رفع', 'خصوصيه', 'انترنت'],
   },
   {

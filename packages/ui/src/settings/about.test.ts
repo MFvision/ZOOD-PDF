@@ -3,7 +3,7 @@ import { ABOUT, openSourceNotices, supportMail } from './about';
 
 describe('Settings › About', () => {
   it('names the original builder and the copyright holder', () => {
-    expect(ABOUT.builder.en).toBe('Muhammad Alghammas');
+    expect(ABOUT.builder.en).toBe('Muhammad Al-Ghammas');
     expect(ABOUT.copyright).toBe('ZOOD');
     expect(ABOUT.version).toMatch(/^\d+\.\d+\.\d+/);
   });
