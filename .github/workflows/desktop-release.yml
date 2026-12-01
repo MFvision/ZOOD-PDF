@@ -38,6 +38,9 @@ permissions:
 # From the Run workflow form, or from the tag's name (each step drops the
 # tag's desktop-v).
 env:
+  # One Rust version for every build (docs/ci.md, Rust version): a new release of
+  # Rust must not turn the checks red on a day nothing changed here.
+  RUSTUP_TOOLCHAIN: '1.100.1'
   VERSION: ${{ inputs.version || github.ref_name }}
   NOTES: ${{ inputs.notes }}
   # The public, downloads-only repository: installers and the update channel live there, because this
@@ -86,7 +89,9 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
 
       - uses: Swatinem/rust-cache@v2
         with:

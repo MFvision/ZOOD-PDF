@@ -84,12 +84,6 @@ export function endPresenting(): void {
   updateRemote({ presenting: false, page: null, black: false, ink: [], laser: null, zoom: INITIAL.zoom });
 }
 
-/** For tests. */
-export function resetRemoteView(): void {
-  view = INITIAL;
-  listeners.forEach((listener) => listener());
-}
-
 /** The phone remote's panel, as a window: from the home screen or the menu. */
 export function openRemoteSheet(): void {
   updateRemote({ sheetOpen: true, panelOpen: false });

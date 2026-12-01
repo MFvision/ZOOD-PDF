@@ -13,7 +13,6 @@ description = "Warraq core: PDF digital signatures (PAdES), pure Rust"
 # sha2 0.11), so both sit side by side in the graph.
 [dependencies]
 thiserror.workspace = true
-log.workspace = true
 serde.workspace = true
 lopdf.workspace = true
 warraq-pdf = { path = "../warraq-pdf" }

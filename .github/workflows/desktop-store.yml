@@ -20,6 +20,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # One Rust version for every build (docs/ci.md, Rust version): a new release of
+  # Rust must not turn the checks red on a day nothing changed here.
+  RUSTUP_TOOLCHAIN: '1.100.1'
+
 jobs:
   store:
     name: Store package (windows-latest)
@@ -33,8 +38,9 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
@@ -77,8 +83,11 @@ jobs:
           -Sample tests/fixtures/layers/layers.pdf -Out store-check
 
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not turn a passing build red.
+        continue-on-error: true
         if: always()
         with:
+          retention-days: 7
           name: zood-store-package-test
           path: |
             out/*

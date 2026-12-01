@@ -26,11 +26,6 @@ export function isAndroidHost(): boolean {
   return !!mark && mark.editor === true;
 }
 
-/** The Android app's version ("0.1.0"), or null outside it. */
-export function androidVersion(): string | null {
-  return isAndroidHost() ? (androidWindow()?.__ZOOD_ANDROID__?.version ?? null) : null;
-}
-
 /**
  * Files opened with or shared to ZOOD PDF from another app (Files, Gmail,
  * WhatsApp…), as they arrive, including the one the app was started with.

@@ -300,7 +300,7 @@ signs. When it is time:
 2. In the CI job decode it, import it (`certutil -f -p … -importPFX`), and set `bundle.windows.certificateThumbprint`
    (and `timestampUrl`, e.g. `http://timestamp.digicert.com`) — or switch to `signCommand` with Azure Trusted Signing.
 
-**CI wiring**: the `desktop` job and `release.yml` expect exactly these repository secrets:
+**CI wiring**: the `desktop` job expects exactly these repository secrets:
 `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`,
 `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`. They are not referenced yet; see `docs/ci.md`.
 

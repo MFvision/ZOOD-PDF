@@ -1,9 +1,95 @@
-# Hand-over — where things stand (2026-10-19)
+# Hand-over — where things stand (2026-12-01)
 
-Written at the end of a very long first conversation so the next one can start fresh. Keep
-this file current at the end of every job.
+Keep this file current at the end of every job. Read `CLAUDE.md` first; the workflows are described
+in `docs/ci.md` and releasing the desktop app in `docs/updates.md`.
 
-## What the owner has in hand
+**How to read this file.** The sections above "History" were written on 2026-12-01 from the tree,
+the GitHub releases and branches, and the project's notes; each line says which. Everything under
+"History" was written at the end of the job it describes, between 2026-10-18 and 2026-11-15. It is
+kept as written and was not checked again: the builds, pull requests and "waiting" items it names
+are of those days.
+
+## What the owner has in hand (2026-12-01)
+
+| Platform | Latest | Where this comes from |
+|---|---|---|
+| Windows and Mac (the website's downloads, the full edition) | **ZOOD PDF 0.4.42**. Windows 10 or 11, 64-bit; Mac with Apple silicon only. Installed apps update themselves from the stable channel | `DOWNLOADS` in `website/js/story.js` (merged 2026-11-16, pull request #139). The files and the update channel are in the public repository `MFvision/ZOOD-PDF-downloads` (`docs/updates.md`) |
+| Mac App Store edition (the lighter one, for people who search the store) | Built on the owner's MacBook and sent to Apple with his written yes on 2026-11-18; a rebuilt copy with the cloud drives followed on 2026-11-21 | The project's notes. Not in this repository's workflows, and its state at Apple was not rechecked today |
+| iPhone and iPad | **0.3.0** on the App Store (https://apps.apple.com/app/id6816571917), live since 2026-11-18 | The project's notes; `apps/ios/project.yml` says 0.3.0 |
+| Android | On Google Play since 2026-11-06, package `sa.zood.pdf` | The project's notes; `apps/android/README.md` |
+| Website | https://pdf.zoodrealty.com, published from `website/` on `app`. Last published 2026-11-25 from commit `8bf9edf` | The `hostinger` branch's last commit |
+| Web app and Chrome extension | No hosted copy and no store listing. CI builds both on every pull request | `.github/workflows/ci.yml` |
+| Microsoft Store | Not published. The package route is written (`docs/store.md`) and waits on the owner's Store account | The project's notes |
+
+**The owner's rule on the two Mac editions (2026-11-18):** the website's Windows and Mac downloads
+stay the full edition at the same links. They are never pointed at the App Store.
+
+## What blocks work today
+
+1. **GitHub Actions stopped from 2026-11-16 to 2026-11-25, and works again since 2026-12-01.** The
+   repository went private on 2026-11-16, and a private repository pays for its build minutes; in
+   those days every run ended within seconds. If that returns, pull requests show no checks: say
+   so in the report, and run what a Linux session can run. `docs/updates.md` describes building a
+   release with the repository made public for the build.
+2. **Mac notarization.** Apple answers "Team is not yet configured for notarization" (refused again
+   on 2026-11-16). Only Apple's Developer Program Support can switch it on; the owner has a case
+   open. Until then the website's Mac download shows Apple's warning on first open.
+3. **GitHub's default branch is still `claude/zood-pdf-foundation-nh5t9y`**, an older rebuild with
+   no shared history. A cloud session clones it and must move to `app` (`CLAUDE.md`, "Start here").
+   Waiting on the owner: GitHub › Settings › General › Default branch › `app`.
+
+## The desktop releases so far
+
+Read from the GitHub tags and the `release/*` branches on 2026-12-01.
+
+- 47 versions were built (tags `desktop-v*`), 0.1.1 to 0.4.42. Each has a branch
+  `release/desktop-v<version>` at the commit it was built from, and each one released to everyone
+  has a branch `release/stable-v<version>` too.
+- The last ones on the stable channel: 0.4.37 (2026-11-10), 0.4.39 and 0.4.41 (2026-11-15), 0.4.42
+  (2026-11-16). 0.4.38 and 0.4.40 were testing builds only.
+- Since 2026-11-16 the installers are published in `MFvision/ZOOD-PDF-downloads`, not here.
+
+What each version changed is not written in this file: each release names the commit it was built
+from, and `docs/STATUS.md` stops at 2026-10-31.
+
+## The clean-up of 2026-12-01 (the owner's audit request)
+
+The owner asked for an audit of what could be removed or simplified, then chose its first three
+steps. Done in one pull request:
+- **Removed, with no change in behaviour:** `release.yml` (a `v*` tag was never pushed),
+  `prototypes/`, the website's Docker files and `pack.sh`, the unused engine libraries `pdf-writer`
+  and `log` (four crates), the desktop command `ask_run_tool`, nine functions with no caller.
+- **Builds:** one Rust version in every workflow (`docs/ci.md`, "Rust version"); `ci.yml` runs on
+  `app` after each merge; Android builds from `app` and by hand only; the voice lab by hand only.
+- **Guides:** the website's Ask ZOOD guide was October's while the app had November's. The site now
+  has the app's copy, and `packages/ui/src/support/guideCopies.test.ts` fails when a guide, step
+  picture or film differs between the app and the site.
+- **Documents:** this file, `CLAUDE.md` and `docs/ci.md` brought to today.
+
+**Checked** on Linux: typecheck, eslint, the interface's unit tests, the engine's clippy and its
+wasm32 check; then the pull request's own checks on GitHub.
+
+**Found and left alone, each a job of its own:**
+- PDF to Word, Excel and PowerPoint is written twice: `packages/ui/src/export/` for web, desktop
+  and Android, and `apps/ios/PDFEditor/Export/` for the iPhone. A conversion fix is not finished
+  until it is in both.
+- The cloud drives are written three times: `packages/ui/src/cloud/`, the desktop host's
+  `cloud.rs`, and `apps/ios/PDFEditor/Cloud/`.
+- The help guides, their pictures and the film are stored twice (the test above only catches a
+  difference).
+- 31 texts looked unused to a plain search, but three of them are built from a number
+  (`tour.quickask.said2` to `said4`), so none was removed. `hostAskSettings` in `ask/settings.ts`
+  has no caller, and the host's `ask_settings` command is only called from it.
+- The two iPhone picture workflows share 71 lines. Not merged: it could not be run to prove it.
+- 53 of the 68 `claude/**` branches are merged, and there are 86 `release/*` branches. Deleting
+  them, and the old `windows-*` and `android-*` test builds, waits on the owner's yes.
+
+## History (written 2026-10-18 to 2026-11-15; not checked again)
+
+The first line of this file used to read: "Written at the end of a very long first conversation so
+the next one can start fresh."
+
+### What the owner had in hand on 2026-10-19
 
 | Platform | Latest build | What is in it |
 |---|---|---|
@@ -24,7 +110,7 @@ paragraph keeps its colour; Automatic font (A own font → B installed → C ope
 one-time question → D closest bundled; B and C on desktop/web only); the AI assistant as a
 chat with whole-document Analyze (desktop/web).
 
-## Waiting on the owner
+### Waiting on the owner (as it stood on 2026-10-21)
 - **Mac signing (agreed for 2026-10-21)**: the desktop-v0.2.0 dmg is ad-hoc signed and its
   signature is incomplete ("code has no resources"), so other Macs will call it damaged. He
   creates a *Developer ID Application* certificate in Xcode (Settings → Apple Accounts → team
@@ -41,7 +127,7 @@ chat with whole-document Analyze (desktop/web).
    an app.
 4. For Google Drive / OneDrive: his developer client IDs, when he wants that job.
 
-## The Windows pilot (done 2026-10-18, PR #2, draft until the owner approves)
+### The Windows pilot (done 2026-10-18, PR #2, draft until the owner approves)
 PDFs get a document icon (`ZoodPDF.Document`, set by `src-tauri/windows/hooks.nsh`; shown once
 the app is Windows' default for PDFs), recent and starred files reopen by path
 (`src-tauri/src/recent.rs`), and a second launch hands its PDF to the open window
@@ -52,7 +138,7 @@ focus and the read-aloud highlight (EmbedPDF 2.x counts pages from zero).
 Weekly usage: 23% before; the after figure could not be read from a cloud session (no
 `get_usage` there) — read it in the Claude app.
 
-## Added to PR #2 on 2026-10-19 (the owner asked for it all in one PR)
+### Added to PR #2 on 2026-10-19 (the owner asked for it all in one PR)
 - **Quick tools without opening the app** (idea from Filee, no code taken): right-click files
   in Explorer (`src-tauri/src/shell_menu.rs`, HKCU keys, written at every start in the UI's
   language) or Finder (a Services entry, `Info.plist` + `shell_menu.rs`) → a small window
@@ -78,7 +164,7 @@ Weekly usage: 23% before; the after figure could not be read from a cloud sessio
 - **Not tested on real Windows or a Mac**: the right-click menu, the ring, background mode and
   the tray. They compile for both and their logic has unit tests.
 
-## The owner's test of that build (2026-10-19) and what changed
+### The owner's test of that build (2026-10-19) and what changed
 - **The ring did not open** for him (he tried Ctrl, Command and Shift). It now accepts Ctrl
   or Shift on Windows and Option or Command on a Mac, and the window is made a few seconds
   after start so the first drag finds it ready. On a Mac it no longer uses an NSEvent monitor
@@ -101,7 +187,7 @@ Weekly usage: 23% before; the after figure could not be read from a cloud sessio
   `export.lines`). "Text only, flowing" keeps the old export. Checked in LibreOffice, **not in
   Microsoft Word**.
 
-## Quick tools, second round (2026-10-19 evening, the owner's rules)
+### Quick tools, second round (2026-10-19 evening, the owner's rules)
 The owner's rules (team memory `quick-tools-ux`): **no confirm pop-ups**. A tool that needs
 nothing more runs the moment it is picked, and a window opens only for a password, pages, a paper
 size or a mark's text, **with a live preview of the pages**.
@@ -128,7 +214,7 @@ size or a mark's text, **with a live preview of the pages**.
   owner chose "website for now". The website videos and the explainer video belong to the
   website thread.
 
-## iPhone Duo (folding iPhone), 2026-10-21
+### iPhone Duo (folding iPhone), 2026-10-21
 Apple's folding iPhone (announced 2026-09-09, in shops 2026-10-23): a 5.4" outer screen that
 behaves like any iPhone (compact) and a 7.6" inner screen (about 626 x 890 points) that reports a
 regular size class both ways. The app adapts by size and width, not by device:
@@ -146,7 +232,7 @@ regular size class both ways. The app adapts by size and width, not by device:
   `ArrangementView`); they need Xcode 27.1, and the layouts above work without them.
 - Not tried on a real Duo or its simulator.
 
-## Welcome tour and app motion (2026-10-21)
+### Welcome tour and app motion (2026-10-21)
 The owner found the old tour boring and two-coloured and wanted it to train people. Desktop
 and web: `tour/` is now a large sheet with chapters down the side (`chapters.ts`; scenes in
 `scenes.tsx`): language, look and light/dark chosen in it, the website's film
@@ -160,13 +246,13 @@ is the brand mark with a loop. Everything stops under Reduce Motion (system or S
 iOS: six tour screens (a Make it yours screen and a phone-remote screen) with motion,
 **written without an iOS compiler** — run `scripts/ios/build.sh` before TestFlight.
 
-## After that
+### After that (as it stood on 2026-10-21)
 As he chooses, from the study's top ten (sizes there are PdfCraft's formula and run
 high; our desktop jobs took 1–1.5 h of real time each): large-format printing (A0/A1 at true
 scale, tiling), autosave and crash recovery, command search (Ctrl/⌘+K), and measuring. (The Workbench theme and the theme choice on
 desktop and web are done.)
 
-## Ask ZOOD taps (2026-10-21, stacked on PR #8; idea from Sentient OS, AGPL, no code taken)
+### Ask ZOOD taps (2026-10-21, stacked on PR #8; idea from Sentient OS, AGPL, no code taken)
 - **Double tap** the tap key (right Ctrl; right Command on a Mac; Settings can pick right Alt/Option
   or right Shift) in any app: `src/ask/tap.rs` reads key states every 12 ms (a modifier alone can't
   be a global shortcut; a key held with anything else is never a tap). The focused window is
@@ -182,7 +268,7 @@ desktop and web are done.)
 - Tests: `apps/web/e2e/ask-tap.mjs` (real OCR in Chromium). **Not tried on real Windows or a Mac**:
   the key watcher, window capture, paste and focus hand-back compile for both (checked standalone).
 
-## Teaching the Ask ZOOD keys (2026-10-21)
+### Teaching the Ask ZOOD keys (2026-10-21)
 The owner: the keys are important and no one knows them. Desktop on Windows/Mac only (where
 Ask ZOOD is): a tour chapter **Ask ZOOD** (`tour/askScene.tsx`) shows the keyboard's bottom row
 with the person's key lit, then three practice tabs that react to the real keys: double tap
@@ -196,7 +282,7 @@ practice button; `ask/ReadyHint.tsx` shows a one-time card the first time Ask ZO
 iOS: nothing (Ask ZOOD is not on iPhone/iPad). **Not tried on real Windows or a Mac** (the pause
 and the page's view of right Ctrl/Command).
 
-## One tap to talk, with the screen glowing (2026-10-21, stacked on PR #18)
+### One tap to talk, with the screen glowing (2026-10-21, stacked on PR #18)
 The owner: voice took too many steps (permissions, a download, holding three keys). Like
 Claude's Mac app (Caps Lock once to start, again to stop), **one tap of the Ask key** (right
 Ctrl / right ⌘) now listens until the next tap, or until the person goes quiet
@@ -214,7 +300,7 @@ registry) and tells the host to listen. Input Monitoring matters on a Mac: witho
 with the right ⌘ reads as a tap. Tour version 4 re-shows the Ask chapter, whose first tab is
 now "Tap once: talk" with a pretend glowing screen. **Not tried on real Windows or a Mac.**
 
-## Ask ZOOD talks back, shows, explains and does (2026-10-21)
+### Ask ZOOD talks back, shows, explains and does (2026-10-21)
 The owner's go on the notch/Sentient OS doc (all four now). **Talk back**: answers are said in
 the Read aloud engines (`speech/engines.ts`: Mac AVSpeech through the host incl. Premium
 voices, Windows' own natural voices e.g. Kareem, Web Speech elsewhere), the voice and speed
@@ -235,7 +321,7 @@ window; Help › "Ask ZOOD: Show Me, Explain and Do It" opens it. The quick-acti
 an `organize` act and a quick decider at the top of `respond` (separate files). **Not tried on
 real Windows or a Mac; coordinates depend on the vision model's accuracy.**
 
-## Help & Support (2026-10-21)
+### Help & Support (2026-10-21)
 The owner wants support with no staff, no accounts and no paid servers. F1, Help › Help &
 Support, Settings › Support and a tour chapter (tour version 7) open `support/SupportCenter.tsx`.
 **Ask** searches 24 bilingual guides (`support/articles.ts`) and FAQ. **Show me** and **Do it
@@ -253,7 +339,7 @@ English (63 pictures each), and three steps move (editing a paragraph, organizin
 ring). They are taken by `scripts/support/make-shots.mjs`; how to retake them is in
 `docs/support/README.md`. Retake the affected pictures whenever a screen in a guide changes.
 
-## Known open problems
+### Known open problems (as they stood in October 2026)
 - **iPhone UI tests**: 6 of 55 failing at the last full run, each a test reaching for a
   control below the fold or a duplicate identifier (theme picker ×2, Protect's Remove, form
   fields bar, AI autofill's Fill, batch save) — recordings showed the app working for three
@@ -268,13 +354,13 @@ ring). They are taken by `scripts/support/make-shots.mjs`; how to retake them is
   Options offered to the owner: a larger on-device model, or his own Claude key.
 - Convert failed for the owner once on Windows — not reproduced (ask which file and format).
 
-## Housekeeping
+### Housekeeping (as it stood in October 2026)
 - The GitHub repository is **public** since 2026-10-11 (the owner's choice).
 - Xcode's Apple account signs out from time to time; the owner signs back in.
 - Old agent worktrees under `.claude/worktrees/` can be removed once merged; two named
   ones (`frosty-bartik-…`, `wonderful-thompson-…`) belong to the owner's other sessions.
 
-## Quick asks and tidying (2026-10-21; idea from the Pragmatic Coder video on Jev, no code taken)
+### Quick asks and tidying (2026-10-21; idea from the Pragmatic Coder video on Jev, no code taken)
 The owner: a quick action ("make these smaller", "organize my Downloads") should not need a 3 GB
 model thinking. Ask ZOOD now has a **quick lane**: a small decision model, Jev-Style 0.8B
 Decision v3 (Apache-2.0, a Qwen3.5-0.8B fine-tune, 529 MB Q4_K_M, pinned in `models.json` with
@@ -298,7 +384,7 @@ and Help › Quick asks and tidying. Tests: `quick.test.ts`, `decide.rs` and `ti
 (apply and undo on a real folder), and an ignored real-model test (`real_model_picks_the_quick_actions`,
 see `docs/local-ai.md`). **Not tried on real Windows or a Mac** (the cloud CPU only).
 
-## Sort with ZOOD: files thrown on ZOOD (2026-10-24; the owner's idea)
+### Sort with ZOOD: files thrown on ZOOD (2026-10-24; the owner's idea)
 The owner wanted a reason for ZOOD to keep running in the background: gather messy files and
 let ZOOD organise them. While the app runs, a drag of files **with no key held** (from File
 Explorer or the desktop on Windows, any file drag on a Mac) brings **ZOOD's drop zone** down from
@@ -428,3 +514,20 @@ outside the repository, in the project's shared files (`ask-zood-next/`, with a 
 8. Ten more Arabic "this file" requests for the planner exam: written, never run.
 9. Later, asked for by the owner: made files in the Library by themselves, books and guides into
    the Library, hands-free conversation.
+
+## CLAUDE.md rewritten as the full working guide (2026-11-13)
+`CLAUDE.md` now covers what the product is and how it is built, a map of the folders, the
+commands, the coding and design rules, the mistakes to avoid and a checklist before calling a
+job done. Its commands were run in a Linux cloud session on `app` at desktop 0.4.37: lint,
+1,317 unit tests, the typecheck, 642 engine tests, the wasm32 check, the engine built to
+WebAssembly without the optimizer, and one browser spec (Compress, 3 tests). **Not run:** the
+desktop host, the iPhone app and Android (they cannot be built on Linux), and the other 55
+browser specs (nothing in the app changed). Found on the way:
+- **GitHub's default branch is still `claude/zood-pdf-foundation-nh5t9y`**, an older rebuild
+  with no shared history, so a new cloud session starts on the wrong tree and never sees
+  `CLAUDE.md`. **Waiting on the owner:** GitHub › Settings › General › Default branch › `app`
+  (`docs/updates.md` asks for the same, for the Run workflow buttons).
+- **Rust 1.100's clippy fails one line of the engine** (`warraq-pdf/src/create.rs:749`,
+  `needless_range_loop`), so the `rust` check is red on every pull request until that line
+  iterates with `.iter().enumerate()`; with that change the engine's clippy passes. The
+  desktop crate was not checked under 1.100.

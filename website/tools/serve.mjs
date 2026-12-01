@@ -1,4 +1,4 @@
-// A local preview server with the same headers as the Caddyfile, so the
+// A local preview server with the same headers as production (.htaccess), so the
 // content security policy is tested too.  node website/tools/serve.mjs [port]
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';

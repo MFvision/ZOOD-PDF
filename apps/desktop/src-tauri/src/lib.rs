@@ -631,7 +631,6 @@ pub fn run() {
             ask::ask_microphones,
             ask::ask_think,
             ask::ask_moment,
-            ask::ask_run_tool,
             ask::ask_step_tool,
             ask::made::ask_made_check,
             ask::made::ask_made_open,

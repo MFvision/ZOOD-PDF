@@ -33,11 +33,6 @@ export function stateOf(file: SortFile, look: FileLook): string {
   return `File name: ${stemOf(file.name)}\nFirst page: ${text}`;
 }
 
-/** Whether the model is there to ask. */
-export async function sorterReady(): Promise<boolean> {
-  return (await quickReady().catch(() => null)) !== null;
-}
-
 /**
  * The model's guess for each file it can read that the rules left without a
  * topic; `onGuess` hears each one as it comes (a few seconds each on a slow

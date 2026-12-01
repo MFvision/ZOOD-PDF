@@ -2,8 +2,8 @@
 # SDK, its linker and WebView2 exist only on Windows — so this runs on a
 # Windows machine in CI and leaves the installer as an artifact.
 #
-# Run it: Actions → "desktop (Windows)" → Run workflow. On a v* tag it runs
-# on its own. The installer is NSIS (.exe): WiX's MSI cannot write the app's
+# Run it: Actions → "desktop (Windows)" → Run workflow, or push to the
+# windows-build branch. The installer is NSIS (.exe): WiX's MSI cannot write the app's
 # Arabic name, ZOOD PDF (see apps/desktop/src-tauri/tauri.windows.conf.json).
 #
 # The app renders with its own Rust renderer here: PDFium's Windows library is
@@ -18,10 +18,8 @@ on:
         type: boolean
         default: false
   push:
-    tags: ['v*']
     # Pushing to this branch builds the installer and nothing else: the
-    # "Run workflow" button only exists for workflows on the default branch,
-    # and the general CI (which also builds on macOS) runs on main.
+    # "Run workflow" button only exists for workflows on the default branch.
     branches: ['windows-build']
 
 # contents: write — the installer is published as a release, and the run's
@@ -29,6 +27,11 @@ on:
 # be followed with nothing but git.
 permissions:
   contents: write
+
+env:
+  # One Rust version for every build (docs/ci.md, Rust version): a new release of
+  # Rust must not turn the checks red on a day nothing changed here.
+  RUSTUP_TOOLCHAIN: '1.100.1'
 
 jobs:
   windows:
@@ -43,7 +46,9 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
 
       - uses: Swatinem/rust-cache@v2
         with:

@@ -8,7 +8,6 @@ description = "Warraq core: warraq-core"
 
 [dependencies]
 thiserror.workspace = true
-log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 warraq-text = { path = "../warraq-text" }

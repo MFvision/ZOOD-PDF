@@ -21,7 +21,7 @@ flowchart LR
   Shell --> Worker --> Core
   Core --> Text; Core --> Pdf; Core --> Render
   Render -. native dylib / WASM module .-> PDFium[(PDFium)]
-  Pdf --> lopdf & pdf-writer & subsetter
+  Pdf --> lopdf & subsetter
   Text --> harfrust & unicode-bidi & skrifa
 ```
 
@@ -57,4 +57,4 @@ The `Renderer` trait keeps both backends behind one API so the swap is a build f
 5. Save = incremental update appended to the original bytes (`PdfDocument::save_incremental`, verified against PDFium, qpdf and PDF.js), falling back to a full rewrite for encrypted files or files without a usable xref; the result is re-opened through the reader to verify the round trip.
 
 ## Repository layout
-See the README; `prototypes/` (Phase 0) is a separate cargo workspace and is not part of the product build.
+See the README.

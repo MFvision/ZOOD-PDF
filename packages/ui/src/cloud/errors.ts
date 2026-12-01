@@ -52,10 +52,6 @@ export function needsAdminConsent(text: string): boolean {
   return /AADSTS(90094|90095|65001)\b/.test(text);
 }
 
-export function isCloudError(error: unknown, kind?: CloudErrorKind): error is CloudError {
-  return error instanceof CloudError && (kind === undefined || error.kind === kind);
-}
-
 /** The kind of an error from anywhere in the cloud code: a host's `E_…` message, a fetch failure. */
 export function kindOf(error: unknown): CloudErrorKind {
   if (error instanceof CloudError) return error.kind;

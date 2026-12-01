@@ -1,6 +1,6 @@
 # Publishes website/ to the `hostinger` branch. Hostinger (pdf.zoodrealty.com,
 # hPanel > Advanced > GIT) deploys that branch into public_html on every push.
-# The branch holds only what the site serves, the same set as website/tools/pack.sh.
+# The branch holds only what the site serves, the files below.
 # ZOOD's licensed brand font is never in this repository, on any branch: the pages
 # load it from the ZOOD Hub (website/README.md, Fonts).
 # Also left out: the support relay's notes and sample settings (pre-launch audit PDF-16).
@@ -34,8 +34,7 @@ jobs:
           set -eu
           mkdir -p "$RUNNER_TEMP/site"
           cd website
-          git ls-files -z -- . ':!tools' ':!README.md' ':!Dockerfile' ':!Caddyfile' \
-            ':!.dockerignore' ':!.gitignore' ':!package.json' \
+          git ls-files -z -- . ':!tools' ':!README.md' ':!.gitignore' ':!package.json' \
             ':!api/support/README.md' ':!api/support/config.sample.php' \
             | xargs -0 cp --parents -t "$RUNNER_TEMP/site"
           test -f "$RUNNER_TEMP/site/index.html"
