@@ -189,7 +189,7 @@ jobs:
         with:
           toolchain: 1.100.1
           targets: wasm32-unknown-unknown
-          components: rustfmt
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
