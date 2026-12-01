@@ -109,13 +109,25 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - name: Validate the extension (manifest keys + Chrome --pack-extension)
         run: pnpm --filter @warraq/extension check
+      # The uploads below may not fail the job, so what they used to check
+      # (the files exist) is checked here.
+      - name: The built files are there
+        run: |
+          test -s apps/extension/dist/warraq-extension.zip
+          test -s apps/web/dist/index.html
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not turn a passing build red.
+        continue-on-error: true
         with:
+          retention-days: 7
           name: warraq-extension
           path: apps/extension/dist/warraq-extension.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not turn a passing build red.
+        continue-on-error: true
         with:
+          retention-days: 7
           name: warraq-web
           path: apps/web/dist
           if-no-files-found: error
@@ -160,8 +172,11 @@ jobs:
       - name: Gate — fail if Arabic extraction regressed
         run: python3 tests/acid/gate_warraq.py .
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not turn a passing build red.
+        continue-on-error: true
         if: always()
         with:
+          retention-days: 7
           name: acid-results
           path: |
             tests/acid/results.json
@@ -235,8 +250,22 @@ jobs:
         run: pnpm --filter @warraq/desktop build
         env:
           CI: 'true'
+      # The upload below may not fail the job, so what it used to check (an
+      # installer was built) is checked here.
+      - name: The installer is there
+        shell: bash
+        run: |
+          shopt -s nullglob
+          built=(apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+                 apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+                 apps/desktop/src-tauri/target/release/bundle/nsis/*.exe)
+          if [ ${#built[@]} -eq 0 ]; then echo "no installer was built"; exit 1; fi
+          ls -l "${built[@]}"
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not turn a passing build red.
+        continue-on-error: true
         with:
+          retention-days: 7
           name: warraq-desktop-${{ matrix.os }}
           path: |
             apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
