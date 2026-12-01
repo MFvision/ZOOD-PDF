@@ -250,11 +250,6 @@ export function setStruck(ids: readonly string[]): void {
   struck = new Set(ids);
 }
 
-/** Whether a model is out on this computer. */
-export function isStruck(id: string): boolean {
-  return struck.has(id);
-}
-
 /** The models that think and are out on this computer, the largest first: the one Settings names beside its list. */
 export function struckBrains(): DeviceModel[] {
   return DEVICE_MODELS.filter((model) => struck.has(model.id) && !model.hears).sort((a, b) => b.bytes - a.bytes);

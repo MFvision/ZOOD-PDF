@@ -22,11 +22,6 @@ export type AiTask =
   | { kind: 'pii' }
   | { kind: 'tables' };
 
-/** The tasks whose answer is data for review, not words to read. */
-export function answersWithData(task: AiTask): boolean {
-  return task.kind === 'fixOcr' || task.kind === 'fill' || task.kind === 'pii' || task.kind === 'tables';
-}
-
 const LANGUAGE: Record<Lang, string> = { ar: 'Modern Standard Arabic', en: 'English' };
 
 /**

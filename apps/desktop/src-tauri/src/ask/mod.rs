@@ -1455,39 +1455,6 @@ pub async fn ask_shortcut<R: Runtime>(
     .map_err(|e| format!("E_ASK: {e}"))?
 }
 
-/// Runs a quick tool on the files selected when the keys went down: the
-/// same as letting them go on that tool of the ring.
-#[tauri::command]
-pub fn ask_run_tool<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, AskState>,
-    tool: String,
-) -> Result<usize, String> {
-    let tool = crate::quick::TOOLS
-        .iter()
-        .find(|t| **t == tool)
-        .ok_or_else(|| format!("E_ARGS: there is no tool called {tool:?}"))?;
-    let files = state
-        .moment
-        .lock()
-        .ok()
-        .and_then(|m| m.files.clone())
-        .unwrap_or_default();
-    if files.is_empty() {
-        return Err("E_ASK: no files were selected".to_string());
-    }
-    let count = files.len();
-    ask_hide(app.clone(), state);
-    crate::quick::request(
-        &app,
-        crate::quick::QuickRequest {
-            tool: Some(tool.to_string()),
-            files,
-        },
-    );
-    Ok(count)
-}
-
 /// What a quick tool started as a step of a list was given.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -1497,7 +1464,7 @@ pub struct StepTool {
     pub count: usize,
 }
 
-/// A quick tool run as one step of a list. Unlike `ask_run_tool`, the island
+/// A quick tool run as one step of a list. The island
 /// stays and the moment is kept, so the steps after it still have the
 /// selected files and can be seen; and the island is told how the tool
 /// ended, which is the check behind this step's tick.

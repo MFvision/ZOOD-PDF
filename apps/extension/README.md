@@ -60,4 +60,4 @@ script checks (Chrome itself exits 0 either way).
 `__MSG_…__` present in `_locales/ar/messages.json`, exactly the permissions `contextMenus`, `storage`,
 `offscreen`, no `host_permissions` / `content_scripts` / `web_accessible_resources`, the CSP above verbatim, all
 icons and the service worker present, and `viewer.html` without inline scripts or handlers (the CSP would block
-them). Bump `version` in `manifest.json` for every store upload; `release.yml` checks it against the tag.
+them). Bump `version` in `manifest.json` for every store upload.

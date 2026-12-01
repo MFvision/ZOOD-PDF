@@ -61,7 +61,6 @@ export function chatModels(inBrowser: boolean): DeviceModel[] {
   );
 }
 export const MODEL_LICENCE = catalogue.licence;
-export const MODEL_LICENCE_URL = catalogue.licenceUrl;
 /** What the web page's `connect-src` allows for that one download: Hugging Face and its CDN. */
 export const MODEL_HOSTS: readonly string[] = catalogue.hosts;
 

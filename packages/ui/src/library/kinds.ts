@@ -24,11 +24,6 @@ export type SourceKind = CreateKind | 'pdf';
 /** What the Library's file and folder pickers offer: what Create PDF reads, and PDFs. */
 export const LIBRARY_ACCEPT = ['.pdf', 'application/pdf', ...CREATE_ACCEPT.split(',')].join(',');
 
-/** The extensions the desktop's folder walk keeps. */
-export const LIBRARY_EXTENSIONS = LIBRARY_ACCEPT.split(',')
-  .filter((entry) => entry.startsWith('.'))
-  .map((entry) => entry.slice(1));
-
 /** The kind `library.add` is told, for a source of this kind. */
 const KIND_OF: Record<SourceKind, LibraryKind> = {
   pdf: 'pdf',

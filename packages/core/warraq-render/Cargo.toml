@@ -8,7 +8,6 @@ description = "Warraq core: warraq-render"
 
 [dependencies]
 thiserror.workspace = true
-log.workspace = true
 hayro.workspace = true
 hayro-interpret.workspace = true
 skrifa.workspace = true

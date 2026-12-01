@@ -4422,18 +4422,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pdf-writer"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753"
-dependencies = [
- "bitflags 2.13.2",
- "itoa",
- "memchr",
- "ryu",
-]
-
-[[package]]
 name = "pdfium-render"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5301,12 +5289,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "ryu"
-version = "1.0.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "salsa20"
@@ -7278,7 +7260,6 @@ dependencies = [
  "getrandom 0.4.3",
  "image",
  "js-sys",
- "log",
  "regex",
  "serde",
  "serde_json",
@@ -7358,7 +7339,6 @@ dependencies = [
  "log",
  "lopdf",
  "md-5",
- "pdf-writer",
  "sha2 0.11.0",
  "skrifa 0.47.0",
  "subsetter",
@@ -7373,7 +7353,6 @@ version = "0.1.0"
 dependencies = [
  "hayro",
  "hayro-interpret",
- "log",
  "pdfium-render",
  "skrifa 0.47.0",
  "thiserror 2.0.20",
@@ -7395,7 +7374,6 @@ dependencies = [
  "ecdsa",
  "getrandom 0.2.17",
  "hmac",
- "log",
  "lopdf",
  "p256",
  "p384",
@@ -7422,7 +7400,6 @@ name = "warraq-text"
 version = "0.1.0"
 dependencies = [
  "harfrust",
- "log",
  "skrifa 0.47.0",
  "thiserror 2.0.20",
  "unicode-bidi",

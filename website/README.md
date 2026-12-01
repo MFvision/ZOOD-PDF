@@ -20,7 +20,6 @@ assets/fonts/                        Vazirmatn and Inter (SIL OFL 1.1)
 assets/fonts/licensed/               ITF Huwiya Arabic for local tools only (git-ignored, see Fonts)
 assets/brand/                        ZOOD logo (logo-ar/en.svg), mark, pattern, app icons
 assets/og/                           social preview pictures
-Caddyfile, Dockerfile                hosting
 tools/                               scripts that regenerate assets and run QA
 ```
 
@@ -136,33 +135,15 @@ node website/tools/serve.mjs 8080      # http://127.0.0.1:8080, same headers as 
 
 Any static host with HTTPS works; serve the folder at the domain's root.
 
-**Hostinger** (or any Apache or LiteSpeed host): run `sh website/tools/pack.sh`
-on the Mac. It makes
-`website/zood-pdf-site.zip` with only what the site serves, `.htaccess`
-included (HTTPS redirect, the same security headers and caching as the
-Caddyfile). In hPanel, point `pdf.zoodrealty.com` at a folder, turn on its free SSL,
-open File Manager there, upload the zip and extract it so `index.html` sits at
-the top.
-The zip also carries the help pages (`help/`, made by
-`scripts/support/make-guides.mjs`) and the support relay (`api/support/`);
-the relay needs its one-time setup (`api/support/README.md`: database,
-`config.php`, cron) before reports and ideas reach GitHub. Until then the
-app sends reports by e-mail.
-
-**Caddy in Docker** (certificates are automatic):
-
-```sh
-docker build -t zood-pdf-site website/
-docker run -d -p 80:80 -p 443:443 -v caddy_data:/data zood-pdf-site
-```
-
-The `Caddyfile` sets the domain (`pdf.zoodrealty.com`, override with
-`SITE_ADDRESS`), compression, a week's caching for pictures and fonts,
-revalidation of HTML, JS and CSS on every visit, and the security headers
-(nosniff, no referrer to other sites, no framing, HSTS, a content security policy that allows
-nothing outside the site). For auto-deploy on push, have the server pull the
-`app` branch and rebuild the image, or push the image from a GitHub Actions
-workflow to the server; the licensed font has to be added on the server side.
+**Hostinger** (the live site): nothing to do by hand. Every merge to `app` that
+touches `website/` runs `.github/workflows/website-hostinger.yml`, which copies
+what the site serves to the `hostinger` branch, and Hostinger publishes that
+branch to `public_html`. `.htaccess` carries the HTTPS redirect, the security
+headers (nosniff, no referrer to other sites, no framing, HSTS, a content
+security policy that allows nothing outside the site) and the caching.
+The site also carries the help pages (`help/`, made by
+`scripts/support/make-guides.mjs`) and the support relay (`api/support/`,
+set up once as `api/support/README.md` says).
 
 ## The opening, the pattern and the ring
 

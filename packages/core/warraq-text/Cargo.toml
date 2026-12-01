@@ -8,7 +8,6 @@ description = "Warraq core: warraq-text"
 
 [dependencies]
 thiserror.workspace = true
-log.workspace = true
 harfrust.workspace = true
 skrifa.workspace = true
 unicode-bidi.workspace = true

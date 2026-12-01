@@ -344,7 +344,3 @@ export function startPresenting(currentPage: number): void {
   void setFullscreen(true);
 }
 
-export function stopPresenting(): void {
-  endPresenting();
-  void setFullscreen(false);
-}
