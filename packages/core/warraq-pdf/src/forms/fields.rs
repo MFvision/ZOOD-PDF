@@ -127,6 +127,9 @@ pub struct FormReport {
     pub order: Vec<String>,
     pub xfa: Xfa,
     pub not_run: Vec<ScriptNote>,
+    /// The document-level scripts the form's own field scripts call: read
+    /// here, run by `forms::run` with the fields' scripts, never on opening.
+    pub document_scripts: Vec<String>,
 }
 
 /// A field to create where a person accepted it.
@@ -267,6 +270,7 @@ impl PdfDocument {
             order: Vec::new(),
             xfa: Xfa::None,
             not_run: Vec::new(),
+            document_scripts: Vec::new(),
         };
         let pages: BTreeMap<ObjectId, usize> = self
             .pages
@@ -363,8 +367,10 @@ impl PdfDocument {
                 };
             }
         }
-        self.document_scripts(&mut report.not_run);
-        // Field scripts outside the subset.
+        let mut library = Vec::new();
+        self.document_scripts(&mut report.not_run, &mut library);
+        report.document_scripts = library;
+        // Field scripts Warraq does not run.
         for field in &report.fields {
             for (event, script) in [
                 ("K", &field.keystroke),
@@ -373,7 +379,14 @@ impl PdfDocument {
                 ("C", &field.calculate),
             ] {
                 if let Some(js) = script {
-                    if parse(js).is_err() {
+                    // A keystroke script of the form's own is not run: only
+                    // the built-in ones check what is typed.
+                    let run = if event == "K" {
+                        parse(js).is_ok()
+                    } else {
+                        super::run::runs(js, &report.document_scripts)
+                    };
+                    if !run {
                         note(
                             &mut report.not_run,
                             Place::Field(field.name.clone()),
@@ -388,8 +401,10 @@ impl PdfDocument {
     }
 
     /// Document-level JavaScript: the name tree, the open action and the
-    /// document's own additional actions. Warraq runs none of them.
-    fn document_scripts(&self, notes: &mut Vec<ScriptNote>) {
+    /// document's own additional actions. The name tree's scripts that the
+    /// interpreter reads go to `library` — they define what field scripts
+    /// call; the rest, and every action, are noted as not run.
+    fn document_scripts(&self, notes: &mut Vec<ScriptNote>, library: &mut Vec<String>) {
         let Ok(catalog) = self.doc.catalog() else {
             return;
         };
@@ -433,7 +448,11 @@ impl PdfDocument {
                                 let key = self.form_value(key);
                                 let name = key.as_str().map(decode_text_string).unwrap_or_default();
                                 if let Some(js) = self.javascript(action) {
-                                    note(notes, Place::Document, name.as_bytes(), &js);
+                                    if library.len() < 64 && super::interp::compile(&js).is_ok() {
+                                        library.push(js);
+                                    } else {
+                                        note(notes, Place::Document, name.as_bytes(), &js);
+                                    }
                                 }
                             }
                         }
@@ -1928,10 +1947,7 @@ mod tests {
         doc.doc.get_dictionary_mut(id).unwrap().set(
             "AA",
             Dictionary::from_iter([
-                (
-                    "C",
-                    js_action("event.value = this.getField('x').value.length"),
-                ),
+                ("C", js_action("event.value = util.printd('yyyy', today)")),
                 ("F", js_action("AFNumber_Format(2, 0, 0, 0, \"\", true);")),
             ]),
         );

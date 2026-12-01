@@ -870,6 +870,30 @@ impl PdfDocument {
         out
     }
 
+    /// A copy of this document with its form made part of the pages: every
+    /// field is drawn where it stands — Arabic values first redrawn joined,
+    /// in `font`, embedded — and the fields, their scripts and the form go.
+    /// What was filled in can no longer be changed, and looks the same in
+    /// every reader, with or without the fonts. A protected file is refused,
+    /// as the copy would be written without its password.
+    pub fn with_form_flattened(&self, font: &[u8]) -> Result<Vec<u8>> {
+        if self.was_encrypted {
+            return Err(Error::Edit(
+                "a protected file cannot be written whole without losing its password".into(),
+            ));
+        }
+        let mut copy = self.detached_copy();
+        copy.fix_arabic_appearances(font)?;
+        let gone = copy.flatten_forms();
+        copy.unreach(&gone);
+        copy.remove_scripts();
+        for key in [b"Prev".as_slice(), b"XRefStm"] {
+            copy.doc.trailer.remove(key);
+        }
+        copy.prune_unreachable();
+        copy.save_to_vec()
+    }
+
     /// A copy of this document without what `remove` names, written whole:
     /// see the module documentation. A protected file is refused, as the
     /// copy would be written without its password.

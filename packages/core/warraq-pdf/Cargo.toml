@@ -39,3 +39,6 @@ pdf-writer.workspace = true
 skrifa.workspace = true
 subsetter.workspace = true
 warraq-text = { path = "../warraq-text" }
+# Patterns in a form's own scripts (src/forms/interp.rs): linear time, no
+# backtracking. Already in the graph through warraq-core, MIT or Apache-2.0.
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf-cache", "perf-dfa"] }

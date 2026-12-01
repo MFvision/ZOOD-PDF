@@ -301,6 +301,7 @@ fn drive(bytes: Vec<u8>) {
     ] {
         let _ = call_static(op, args, one());
     }
+    let _ = call_static("forms.flatten", "{}", vec![bytes.clone(), bytes.clone()]);
     let _ = call_static("pages.combine", "{}", vec![bytes.clone(), bytes.clone()]);
     let _ = call_static("compare.text", "{}", vec![bytes.clone(), bytes.clone()]);
     let _ = call_static("layers.restore", "{}", vec![bytes.clone(), bytes]);
@@ -1567,4 +1568,47 @@ fn mutation_fuzzer_never_panics_hangs_or_balloons() {
         "mutated files broke the engine:\n{}",
         failures.join("\n")
     );
+}
+
+/// A form's own scripts are the file's author's code. What Warraq runs of
+/// them cannot go on without end, grow without bound, or reach anything but
+/// the form's values — and a recalculation always answers.
+#[test]
+fn a_forms_own_scripts_cannot_run_away() {
+    let field =
+        |name: &str, calculate: &str| json!({ "name": name, "value": "1", "calculate": calculate });
+    for (document, calculate) in [
+        ("while (true) {}", "event.value = 1"),
+        ("function f() { return f(); }", "event.value = f()"),
+        ("var a = []; function g() { for (;;) a.push(a); }", "g()"),
+        ("var s = 'x'; function h() { for (;;) s += s; }", "h()"),
+        (
+            "function r(n) { return new RegExp('(a*)*b').test(n); }",
+            "event.value = r('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')",
+        ),
+        ("var o = {}; o.o = o;", "event.value = o"),
+        (
+            "",
+            "this.getField('b').value = this.getField('a').value + 1",
+        ),
+        ("", "eval('1'); event.value = 2"),
+        ("", &"(".repeat(100_000)),
+        ("", &format!("event.value = {}1", "-".repeat(100_000))),
+        ("", &format!("var a = [{}]", "0,".repeat(200_000))),
+    ] {
+        let started = std::time::Instant::now();
+        let args = json!({
+            "fields": [field("a", calculate), field("b", calculate)],
+            "order": ["a", "b", "a", "b"],
+            "changed": "a",
+            "document": [document],
+        });
+        let reply = call_static("forms.recalculate", &args.to_string(), vec![]).unwrap();
+        assert!(serde_json::from_str::<serde_json::Value>(&reply.json).is_ok());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{document} / {}",
+            &calculate[..calculate.len().min(60)]
+        );
+    }
 }

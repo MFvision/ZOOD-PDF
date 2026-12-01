@@ -12,6 +12,7 @@ use super::format::{
     arabic_digits, format_date, format_hijri, format_number, format_percent, format_special,
     latin_digits, parse_date, parse_hijri, parse_number, special_accepts, Shown,
 };
+use super::interp::{self, Form, Program};
 use super::script::{parse, Action, SimpleOp, Stage};
 
 /// A field as the form holds it now: its value and its scripts.
@@ -38,6 +39,8 @@ pub enum Rejection {
     Special,
     /// Outside the field's range.
     Range { min: Option<f64>, max: Option<f64> },
+    /// Refused by the form's own validation script.
+    Script,
 }
 
 /// What a run changed and how each formatted field is shown.
@@ -79,7 +82,7 @@ fn number_of(values: &BTreeMap<String, String>, wanted: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn simple(op: SimpleOp, names: &[String], values: &BTreeMap<String, String>) -> f64 {
+pub(super) fn simple(op: SimpleOp, names: &[String], values: &BTreeMap<String, String>) -> f64 {
     let mut numbers = Vec::new();
     for wanted in names {
         let mut found = false;
@@ -193,16 +196,73 @@ pub fn show(format: &str, value: &str) -> Option<Shown> {
     shown
 }
 
-/// Commits `changed` (when given) and recalculates the form.
+/// Commits `changed` (when given) and recalculates the form, running only
+/// the built-in form functions.
 pub fn recalculate(fields: &[FieldState], order: &[String], changed: Option<&str>) -> Outcome {
+    recalculate_with(fields, order, changed, &[])
+}
+
+/// A script outside the built-in functions, read for the interpreter.
+fn own(script: Option<&str>, library: &[Program]) -> Option<Program> {
+    let script = script?;
+    if parse(script).is_ok() {
+        return None;
+    }
+    interp::compile(script)
+        .ok()
+        .filter(|program| program.knows_its_names(library))
+}
+
+/// The document's own scripts the interpreter reads: what field scripts call.
+fn library_of(document: &[String]) -> Vec<Program> {
+    document
+        .iter()
+        .take(64)
+        .filter_map(|js| interp::compile(js).ok())
+        .collect()
+}
+
+/// Whether the form runs `script`: as built-in functions, or as a script
+/// of the form's own that the interpreter reads and that calls on nothing
+/// but itself, the `document` scripts and what Warraq provides.
+pub fn runs(script: &str, document: &[String]) -> bool {
+    parse(script).is_ok() || own(Some(script), &library_of(document)).is_some()
+}
+
+/// `recalculate`, with the form's own scripts run too: `document` holds the
+/// document-level scripts, which define what the fields' scripts call.
+pub fn recalculate_with(
+    fields: &[FieldState],
+    order: &[String],
+    changed: Option<&str>,
+    document: &[String],
+) -> Outcome {
     let mut outcome = Outcome::default();
     let mut values: BTreeMap<String, String> = fields
         .iter()
         .map(|f| (f.name.clone(), f.value.clone()))
         .collect();
+    let initial = values.clone();
+    let library = library_of(document);
+    // Steps left for every script of the form's own, together.
+    let mut steps = interp::MAX_STEPS;
+    let mut written: Vec<String> = Vec::new();
     if let Some(name) = changed {
         if let Some(field) = fields.iter().find(|f| f.name == name) {
-            let (normalized, rejected) = check(field, &field.value);
+            let (normalized, mut rejected) = check(field, &field.value);
+            if rejected.is_none() {
+                if let Some(script) = own(field.validate.as_deref(), &library) {
+                    let value = normalized.as_deref().unwrap_or(&field.value);
+                    let mut form = Form::new(&mut values);
+                    form.steps = steps;
+                    let ran = interp::run(&library, &script, name, value, &mut form);
+                    steps = form.steps;
+                    written.append(&mut form.written);
+                    if matches!(ran, Ok(ref ran) if !ran.rc) {
+                        rejected = Some(Rejection::Script);
+                    }
+                }
+            }
             if let Some(value) = &normalized {
                 values.insert(name.to_string(), value.clone());
             }
@@ -231,34 +291,73 @@ pub fn recalculate(fields: &[FieldState], order: &[String], changed: Option<&str
         }
     }
     for field in sequence {
-        let Some(Ok(script)) = field.calculate.as_deref().map(parse) else {
-            continue;
-        };
-        let mut result = None;
-        for action in &script.actions {
-            match action {
-                Action::Simple(op, names) => result = Some(simple(*op, names, &values)),
-                Action::Assign(expr) => result = Some(expr.eval(&|n| number_of(&values, n))),
-                _ => {}
+        let text = match field.calculate.as_deref().map(parse) {
+            Some(Ok(script)) => {
+                let mut result = None;
+                for action in &script.actions {
+                    match action {
+                        Action::Simple(op, names) => result = Some(simple(*op, names, &values)),
+                        Action::Assign(expr) => {
+                            result = Some(expr.eval(&|n| number_of(&values, n)))
+                        }
+                        _ => {}
+                    }
+                }
+                let Some(result) = result else { continue };
+                number_text(result)
             }
-        }
-        let Some(result) = result else { continue };
-        let text = number_text(result);
-        if values.get(&field.name) != Some(&text) {
-            outcome.values.insert(field.name.clone(), text.clone());
-        }
+            _ => {
+                // The form's own script: its result is what it leaves in
+                // `event.value`. One that fails changes nothing.
+                let Some(script) = own(field.calculate.as_deref(), &library) else {
+                    continue;
+                };
+                let current = values.get(&field.name).cloned().unwrap_or_default();
+                let mut form = Form::new(&mut values);
+                form.steps = steps;
+                let ran = interp::run(&library, &script, &field.name, &current, &mut form);
+                steps = form.steps;
+                written.append(&mut form.written);
+                match ran {
+                    Ok(ran) if ran.rc => ran.value,
+                    _ => continue,
+                }
+            }
+        };
         values.insert(field.name.clone(), text);
     }
+    // What the scripts changed, bar the value just committed (its own
+    // change is `normalized`).
+    for (name, value) in &values {
+        if Some(name.as_str()) != changed && initial.get(name) != Some(value) {
+            outcome.values.insert(name.clone(), value.clone());
+        }
+    }
     for field in fields {
-        if let Some(format) = &field.format {
-            if let Some(shown) = show(
-                format,
-                values.get(&field.name).map(String::as_str).unwrap_or(""),
-            ) {
-                outcome.shown.insert(field.name.clone(), shown);
+        let Some(format) = &field.format else {
+            continue;
+        };
+        let value = values.get(&field.name).cloned().unwrap_or_default();
+        if let Some(shown) = show(format, &value) {
+            outcome.shown.insert(field.name.clone(), shown);
+        } else if let Some(script) = own(Some(format), &library) {
+            let mut form = Form::new(&mut values);
+            form.steps = steps;
+            let ran = interp::run(&library, &script, &field.name, &value, &mut form);
+            steps = form.steps;
+            // A format only says how a value is shown: what it wrote is dropped.
+            if let Ok(ran) = ran {
+                outcome.shown.insert(
+                    field.name.clone(),
+                    Shown {
+                        text: ran.value,
+                        red: false,
+                    },
+                );
             }
         }
     }
+    let _ = written;
     outcome
 }
 
@@ -376,6 +475,44 @@ mod tests {
         let mut t = field("t", "7");
         t.calculate = Some("event.value = app.doSomething()".into());
         let out = recalculate(&[t], &[], None);
+        assert!(out.values.is_empty());
+    }
+
+    #[test]
+    fn a_forms_own_scripts_fill_it_in() {
+        let document = vec![
+            "var LABEL = ['', 'low', 'mid', 'high']; function rate(d, i) { var f = d.getField('rate_' + i); return f ? String(f.value).replace(/\\s/g, '') : ''; }".to_string(),
+        ];
+        let mut label = field("label", "");
+        label.calculate = Some(
+            "var v = rate(this, 1); event.value = (v == '' || isNaN(v)) ? '' : LABEL[Number(v)];"
+                .into(),
+        );
+        let mut score = field("score", "");
+        score.calculate = Some("var v = rate(this, 1); event.value = v == '' ? '' : (Number(v) * 30 / 100).toFixed(2);".into());
+        let mut total = field("total", "");
+        total.calculate = Some("AFSimple_Calculate(\"SUM\", [\"score\"])".into());
+        let mut checked = field("rate_1", "3");
+        checked.validate = Some("if (Number(event.value) > 3) event.rc = false;".into());
+        let fields = vec![checked.clone(), label.clone(), score.clone(), total.clone()];
+        let order = vec!["label".to_string(), "score".into(), "total".into()];
+        let out = recalculate_with(&fields, &order, Some("rate_1"), &document);
+        assert_eq!(out.rejected, None);
+        assert_eq!(out.values.get("label").map(String::as_str), Some("high"));
+        assert_eq!(out.values.get("score").map(String::as_str), Some("0.90"));
+        assert_eq!(out.values.get("total").map(String::as_str), Some("0.9"));
+        // Without the document's scripts the fields' own cannot run: nothing changes.
+        let out = recalculate(&fields, &order, Some("rate_1"));
+        assert!(!out.values.contains_key("label"));
+        // The form's own validation refuses a value.
+        checked.value = "4".into();
+        let out = recalculate_with(
+            &[checked, label, score, total],
+            &order,
+            Some("rate_1"),
+            &document,
+        );
+        assert_eq!(out.rejected, Some(Rejection::Script));
         assert!(out.values.is_empty());
     }
 

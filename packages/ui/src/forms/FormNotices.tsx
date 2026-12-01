@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileWarning, ShieldAlert } from 'lucide-react';
+import { FileWarning, Layers2, ShieldAlert } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { useT } from '../i18n/useT';
@@ -33,6 +33,21 @@ export function FormNotices() {
     }
   };
 
+  // The form drawn into the pages for good: what was filled in looks the
+  // same in every reader, and can no longer be changed. One step back undoes it.
+  const flatten = async () => {
+    setBusy(true);
+    try {
+      await services.transformFile('forms.flatten', {}, { font: true });
+      dispatch({ type: 'TOAST', key: 'forms.flatten.done' });
+    } catch {
+      dispatch({ type: 'DOCUMENT_FAILED', error: 'forms.failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fillable = model.xfa !== 'dynamic' && model.fields.some((field) => field.widgets.length > 0);
+
   const where = (n: (typeof model.notRun)[number]) =>
     n.place === 'field'
       ? t('forms.scripts.inField', { name: n.field ?? '' })
@@ -65,6 +80,23 @@ export function FormNotices() {
         <div className="form-notice" role="note">
           <Icon of={FileWarning} />
           <p>{t('forms.xfa.dynamic')}</p>
+        </div>
+      )}
+      {fillable && (
+        <div className="form-notice form-flatten" role="note">
+          <Icon of={Layers2} />
+          <div>
+            <p>{t('forms.flatten.note')}</p>
+            <div className="tool-actions">
+              <IconButton
+                label={t('forms.flatten')}
+                icon={<Icon of={Layers2} />}
+                showLabel
+                disabled={busy}
+                onClick={() => void flatten()}
+              />
+            </div>
+          </div>
         </div>
       )}
       {model.notRun.length > 0 && (
