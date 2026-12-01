@@ -1,47 +1,48 @@
 # CI and releases
 
-Checked against `.github/workflows/` on 2026-11-13. Eleven workflows live there. This page says what
+Checked against `.github/workflows/` on 2026-12-01. Eleven workflows live there. This page says what
 starts each one and what it publishes; how the desktop app is released and updated is in
 [updates.md](updates.md), and the Microsoft Store package is in [store.md](store.md).
 
-Two things to know first:
+Three things to know first:
 
+- **GitHub Actions runs only while the repository is public.** It has been private since 2026-11-16,
+  and every run since has ended within seconds. A release is built by making the repository public
+  for the build ([updates.md](updates.md)). A pull request opened in between shows no checks.
 - The code lives on the `app` branch. On 2026-11-13 GitHub's default branch was a different one, and
   the **Run workflow** button lists only the default branch's workflows (the comments in
   `desktop-release.yml` and `desktop-windows.yml` say so). That is why several workflows also start
   from a pushed branch or tag.
-- There is no `main` branch on GitHub (`CLAUDE.md`: `main` is local). A trigger that names `main`
-  does not fire there.
+- There is no `main` branch on GitHub (`main` is the Mac checkout's local name for `app`).
 
 ## The workflows
 
 | File | Starts on | What it publishes |
 | --- | --- | --- |
-| `ci.yml` (CI) | every pull request; a push to `main`; Run workflow; a call from `release.yml` | Nothing. It keeps artifacts: `warraq-extension`, `warraq-web`, `acid-results`, `warraq-desktop-macos-latest`, `warraq-desktop-windows-latest` |
-| `release.yml` (Release) | a pushed tag `v*` | Runs `ci.yml`, then a **draft** GitHub release named "Warraq `<tag>`" with the unsigned files CI built |
+| `ci.yml` (CI) | every pull request; a push to `app`; Run workflow | Nothing. It keeps artifacts: `warraq-extension`, `warraq-web`, `acid-results`, `warraq-desktop-macos-latest`, `warraq-desktop-windows-latest` |
 | `desktop-release.yml` (desktop release, 1. build) | a tag `desktop-v*`; a branch `release/desktop-v*`; Run workflow with a version | A **pre-release** `desktop-v<version>` with the Windows and Mac installers, the signed update files and `latest.json` |
 | `desktop-promote.yml` (desktop release, 2. release to users) | a tag `stable-v*`; a branch `release/stable-v*`; Run workflow with a version | Copies that version's `latest.json` to the `updates-stable` release, and marks `desktop-v<version>` as the latest release |
-| `desktop-windows.yml` (desktop, Windows) | a push to `windows-build`; a tag `v*`; Run workflow | A pre-release `windows-<date>-<time>` with `ZOOD-PDF-Setup.exe` (a test build), and the run's outcome on the `ci-logs` branch |
+| `desktop-windows.yml` (desktop, Windows) | a push to `windows-build`; Run workflow | A pre-release `windows-<date>-<time>` with `ZOOD-PDF-Setup.exe` (a test build), and the run's outcome on the `ci-logs` branch |
 | `desktop-store.yml` (desktop, Store package) | a pull request that touches the Store package's files; Run workflow | Nothing. It keeps the artifact `zood-store-package-test` |
 | `ios-compile.yml` (iOS compile) | a pull request that touches `apps/ios/**`, `scripts/ios/**` or the core's C header folder; Run workflow | Nothing. It keeps the artifact `ios-build-log` |
-| `android.yml` (Android) | a push to `app` or `claude/**` that touches `apps/android/**`, `apps/web/**` or `packages/**`; Run workflow | A pre-release `android-<version>-<run number>` with the `.apk` and `.aab`; to a Google Play track only when run by hand with a track chosen |
+| `android.yml` (Android) | a push to `app` that touches `apps/android/**`, `apps/web/**` or `packages/**`; Run workflow (for a branch) | A pre-release `android-<version>-<run number>` with the `.apk` and `.aab`; to a Google Play track only when run by hand with a track chosen |
 | `app-store-screenshots.yml` (App Store screenshots) | a push to `claude/**` that touches `StoreScreenshotTests.swift`; Run workflow | The artifact `store-screenshots`, and a **draft** release `store-shots` with the same pictures |
-| `voice-lab.yml` (voice lab) | a push to any branch that touches `scripts/voice-lab/**`; Run workflow | The branches `voice-lab-results` and `voice-lab-models`. Research only; nothing ships in the app |
+| `ios-library-pictures.yml` (Library pictures) | a push to `claude/**` that touches `LibraryAuditTests.swift`; Run workflow | The artifact `library-pictures`, a **draft** release `library-shots`, and smaller copies on the `library-shots` branch |
+| `voice-lab.yml` (voice lab) | Run workflow only | The branches `voice-lab-results` and `voice-lab-models`. Research only; nothing ships in the app |
 | `website-hostinger.yml` (Website to Hostinger) | a push to `app` that touches `website/**`; Run workflow | The `hostinger` branch, which holds the files the website serves |
 
 Each workflow also starts when its own YAML file changes, where the table names a path filter.
 
-Branches the workflows write, and nobody else should: `ci-logs`, `hostinger`, `voice-lab-results`,
-`voice-lab-models`. All but `hostinger` are replaced whole on every run (a forced push).
+Branches the workflows write, and nobody else should: `ci-logs`, `hostinger`, `library-shots`,
+`voice-lab-results`, `voice-lab-models`. All but `hostinger` are replaced whole on every run (a forced push).
 
 ## `ci.yml`: the checks
 
-Four jobs. On GitHub they run on pull requests, by hand, and when `release.yml` calls them.
+Four jobs. On GitHub they run on pull requests, on `app` after each merge, and by hand.
 
 ### `rust`: the core, natively and for wasm32
 
-Ubuntu, `dtolnay/rust-toolchain@stable` with the `wasm32-unknown-unknown` target (the same channel
-and target as `rust-toolchain.toml`), `Swatinem/rust-cache`. In `packages/core`:
+Ubuntu, the fixed Rust version ("Rust version", below) with the `wasm32-unknown-unknown` target, `Swatinem/rust-cache`. In `packages/core`:
 
 1. `cargo fmt --all --check`
 2. `cargo clippy --all-targets -- -D warnings`
@@ -72,7 +73,7 @@ root `package.json`), Rust and `wasm-pack`.
 ### `corpus`: the Arabic test files
 
 Ubuntu, Python 3.11 with `.github/scripts/corpus-requirements.txt` (pypdfium2 5.x, pikepdf,
-fonttools, Pillow), then Rust stable. The corpus is the PDFs in `tests/corpus/arabic/generated` and
+fonttools, Pillow), then the fixed Rust version. The corpus is the PDFs in `tests/corpus/arabic/generated` and
 `tests/corpus/arabic/realworld` (35 and 15 files on 2026-11-13).
 
 1. `python3 tests/acid/run_python.py . pdfium`: opens, renders page 1 and extracts the text of every
@@ -91,7 +92,7 @@ fonttools, Pillow), then Rust stable. The corpus is the PDFs in `tests/corpus/ar
 
 ### `desktop (macos-latest)` and `desktop (windows-latest)`
 
-pnpm, Node 22, Rust stable, `wasm-pack`, `Swatinem/rust-cache` for `packages/core` and
+pnpm, Node 22, the fixed Rust version, `wasm-pack`, `Swatinem/rust-cache` for `packages/core` and
 `apps/desktop/src-tauri`, and a cache of the ONNX Runtime files that the `ort` crate downloads while
 building.
 
@@ -107,18 +108,18 @@ building.
    `.msi` is made: `tauri.windows.conf.json` sets the Windows bundle to NSIS only, and the `msi` path
    in the upload step matches nothing
 
-## `release.yml`: a draft release from a `v*` tag
+## Rust version
 
-1. `build`: the whole of `ci.yml`.
-2. `draft release`: checks that the tag equals the `version` in
-   `apps/desktop/src-tauri/tauri.conf.json` and in `apps/extension/manifest.json` (both `0.1.0`
-   today), downloads the artifacts and creates a **draft** release with `softprops/action-gh-release`:
-   `warraq-extension-<tag>.zip`, `warraq-web-<tag>.zip`, the desktop bundles and
-   `acid-results-<tag>.json`. Someone publishes it by hand.
+Every workflow installs the same Rust, **1.100.1**: `dtolnay/rust-toolchain@master` with
+`toolchain: 1.100.1`, and `RUSTUP_TOOLCHAIN: '1.100.1'` at the top of the file, which wins over
+`rust-toolchain.toml` (that file still says `stable`, so a build on the Mac is as before).
 
-A `v*` tag also starts `desktop-windows.yml`. No `v*` tag existed on GitHub on 2026-11-13, so this
-workflow has made no release that is there now. Desktop versions are released by the two workflows
-below.
+Why: with "latest stable", a new Rust release twice added a clippy lint and turned the `rust` check
+red on code nobody had touched (1.99 in October, 1.100 on 2026-11-12).
+
+To move to a newer Rust, in one pull request: replace `1.100.1` everywhere under
+`.github/workflows/` and in this section, run `cargo clippy --all-targets -- -D warnings` in
+`packages/core` and in `apps/desktop/src-tauri` with that version, and fix what it finds.
 
 ## The desktop release, in two steps
 
@@ -255,7 +256,7 @@ it, and a desktop release has `.sig` files only when the updater key was there).
 | `ANDROID_UPLOAD_KEYSTORE`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS` | secret | `android.yml` | Signing the Android files with the upload key |
 | `PLAY_SERVICE_ACCOUNT_JSON` | secret | `android.yml` | Sending the bundle to Google Play |
 
-`ci.yml`, `release.yml`, `desktop-store.yml`, `ios-compile.yml`, `app-store-screenshots.yml`,
+`ci.yml`, `desktop-store.yml`, `ios-compile.yml`, `app-store-screenshots.yml`,
 `voice-lab.yml` and `website-hostinger.yml` use only GitHub's automatic token.
 
 ## Caches
@@ -315,7 +316,7 @@ and commit the new baseline together with the change that caused it.
 
 ## Hostile files and fuzzing
 
-Every PDF is hostile input. The `corpus` job runs two harnesses on stable Rust:
+Every PDF is hostile input. The `corpus` job runs two harnesses on the fixed Rust version:
 
 - `packages/core/warraq-core/tests/robustness.rs` mutates every corpus file (truncation, bit flips,
   corrupted digits, damaged `xref`/`trailer`/`stream` keywords, deleted spans). Opening, rendering,

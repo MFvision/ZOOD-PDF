@@ -1,60 +1,90 @@
-# Hand-over — where things stand (2026-11-13)
+# Hand-over — where things stand (2026-12-01)
 
 Keep this file current at the end of every job. Read `CLAUDE.md` first; the workflows are described
 in `docs/ci.md` and releasing the desktop app in `docs/updates.md`.
 
-**How to read this file.** The sections above "History" were written on 2026-11-13 from the GitHub
-releases, the release branches and the tree, and each line says where it comes from. Everything under
-"History" was written between 2026-10-18 and 2026-10-24, at the end of the jobs it describes. It is
+**How to read this file.** The sections above "History" were written on 2026-12-01 from the tree,
+the GitHub releases and branches, and the project's notes; each line says which. Everything under
+"History" was written at the end of the job it describes, between 2026-10-18 and 2026-11-15. It is
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
-## What the owner has in hand (2026-11-13)
+## What the owner has in hand (2026-12-01)
 
-| Platform | Latest | Where this comes from, and what could not be confirmed |
+| Platform | Latest | Where this comes from |
 |---|---|---|
-| Windows and Mac | **ZOOD PDF 0.4.37**, on the stable channel since 2026-11-10. Windows: https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.37/ZOOD-PDF-Setup-0.4.37.exe. Mac (Apple silicon only): https://github.com/MFvision/ZOOD-PDF/releases/download/desktop-v0.4.37/ZOOD-PDF-0.4.37-mac.dmg. A copy already installed offers the update by itself | The GitHub release `desktop-v0.4.37`, marked Latest. The branches `release/desktop-v0.4.37` and `release/stable-v0.4.37` are both at commit `aff89ce6`. The `latest.json` on the `updates-stable` release is the same file as 0.4.37's (same SHA-256). The head of `app` (`de3ba2a7`, PR #126) holds the same files as `aff89ce6`. **Not confirmed**: whether these installers are code-signed and the Mac app notarized (that depends on repository secrets, `docs/updates.md`), and which version is on the owner's own computers |
-| Windows test build | `windows-20261110-1036`, from the same commit: https://github.com/MFvision/ZOOD-PDF/releases/download/windows-20261110-1036/ZOOD-PDF-Setup.exe. Unsigned, version 0.1.0, never offered as an update | The pre-release of that name. `status.txt` on the `ci-logs` branch: status success, and the ring, remote, quick, ask, perf and screenshot checks all success, finished 2026-11-10 11:19 UTC |
-| Android | Ten pre-releases, `android-0.1.0-2` to `android-0.1.0-12`, from 2026-11-05 to 2026-11-10, each with an `.apk` (installs on a phone directly) and an `.aab` (for Google Play). The newest one built from `app` is `android-0.1.0-11` (build 1011, commit `de3ba2a7`): https://github.com/MFvision/ZOOD-PDF/releases/tag/android-0.1.0-11. `android-0.1.0-12` (build 1012) is a few minutes newer but was built from the website branch `claude/landing-website-4c204h` | The notes and files of those two releases: both say "Signed with the upload key", and both carry the pictures the emulator took. **Not confirmed**: whether any build has been sent to Google Play (a push never sends one; only a run by hand with a track chosen does, `docs/ci.md`), and whether the Google Play page the website links to is live |
-| iPhone and iPad | The website links to the App Store page, https://apps.apple.com/app/id6816571917, and says "On the App Store now, free" | `website/js/story.js` and `website/js/phone-app.js`; the same app id is in `scripts/ios/asc-release.py`. **Not confirmed**: that the page is live, and which version and build are on it. The tree does not record it, and the App Store could not be reached from the session that wrote this. The TestFlight build named under History (`202610191832`) is of 2026-10-19 |
-| Website | https://pdf.zoodrealty.com, published from `website/` on `app`. Last published on 2026-11-06, from commit `c36e497`. **Its Windows and Mac buttons still download 0.4.35**, not 0.4.37 | The `hostinger` branch (its last commit is "Website from c36e497") and `DOWNLOADS` in `website/js/story.js`. **Not confirmed**: what Hostinger serves; the site could not be reached from the session that wrote this |
-| Web app and Chrome extension | No hosted copy and no store listing that the tree shows. CI builds both on every pull request and keeps them as the artifacts `warraq-web` and `warraq-extension` | `.github/workflows/ci.yml` |
-| Microsoft Store | No Store package in the 0.4.37 release | The release's files have no `.msix`; `desktop-release.yml` makes one only when the `STORE_PUBLISHER` variable is set. The plan is in `docs/store.md` |
+| Windows and Mac (the website's downloads, the full edition) | **ZOOD PDF 0.4.42**. Windows 10 or 11, 64-bit; Mac with Apple silicon only. Installed apps update themselves from the stable channel | `DOWNLOADS` in `website/js/story.js` (merged 2026-11-16, pull request #139). The files and the update channel are in the public repository `MFvision/ZOOD-PDF-downloads` (`docs/updates.md`) |
+| Mac App Store edition (the lighter one, for people who search the store) | Built on the owner's MacBook and sent to Apple with his written yes on 2026-11-18; a rebuilt copy with the cloud drives followed on 2026-11-21 | The project's notes. Not in this repository's workflows, and its state at Apple was not rechecked today |
+| iPhone and iPad | **0.3.0** on the App Store (https://apps.apple.com/app/id6816571917), live since 2026-11-18 | The project's notes; `apps/ios/project.yml` says 0.3.0 |
+| Android | On Google Play since 2026-11-06, package `sa.zood.pdf` | The project's notes; `apps/android/README.md` |
+| Website | https://pdf.zoodrealty.com, published from `website/` on `app`. Last published 2026-11-25 from commit `8bf9edf` | The `hostinger` branch's last commit |
+| Web app and Chrome extension | No hosted copy and no store listing. CI builds both on every pull request | `.github/workflows/ci.yml` |
+| Microsoft Store | Not published. The package route is written (`docs/store.md`) and waits on the owner's Store account | The project's notes |
+
+**The owner's rule on the two Mac editions (2026-11-18):** the website's Windows and Mac downloads
+stay the full edition at the same links. They are never pointed at the App Store.
+
+## What blocks work today
+
+1. **GitHub Actions does not start while this repository is private.** The repository went private
+   on 2026-11-16. Every run since has ended within seconds, the last on 2026-11-25. A release is
+   built by making the repository public for the build (`docs/updates.md`). Pull requests opened
+   in between show no checks: say so in the report, and run what a Linux session can run.
+2. **Mac notarization.** Apple answers "Team is not yet configured for notarization" (refused again
+   on 2026-11-16). Only Apple's Developer Program Support can switch it on; the owner has a case
+   open. Until then the website's Mac download shows Apple's warning on first open.
+3. **GitHub's default branch is still `claude/zood-pdf-foundation-nh5t9y`**, an older rebuild with
+   no shared history. A cloud session clones it and must move to `app` (`CLAUDE.md`, "Start here").
+   Waiting on the owner: GitHub › Settings › General › Default branch › `app`.
 
 ## The desktop releases so far
 
-Read from the GitHub releases and the `release/desktop-v*` and `release/stable-v*` branches.
+Read from the GitHub tags and the `release/*` branches on 2026-12-01.
 
-- **43 versions were built**, 0.1.1 to 0.4.37. Each has a branch `release/desktop-v<version>` at the
-  commit it was built from.
-- **35 were released to the stable channel**, and each of those has a branch
-  `release/stable-v<version>` too: 0.1.3
-  and 0.2.0 (2026-10-20), 0.4.3 to 0.4.32 (2026-10-22 to 2026-10-31), 0.4.34 and 0.4.35 (2026-11-01),
-  and 0.4.37 (2026-11-10).
-- **Eight stayed testing builds** and never reached installed apps: 0.1.1, 0.1.2, 0.3.0, 0.4.0,
-  0.4.1, 0.4.2, 0.4.33 and 0.4.36.
+- 47 versions were built (tags `desktop-v*`), 0.1.1 to 0.4.42. Each has a branch
+  `release/desktop-v<version>` at the commit it was built from, and each one released to everyone
+  has a branch `release/stable-v<version>` too.
+- The last ones on the stable channel: 0.4.37 (2026-11-10), 0.4.39 and 0.4.41 (2026-11-15), 0.4.42
+  (2026-11-16). 0.4.38 and 0.4.40 were testing builds only.
+- Since 2026-11-16 the installers are published in `MFvision/ZOOD-PDF-downloads`, not here.
 
-What each version changed is not written in this file. Each release names the commit it was built
+What each version changed is not written in this file: each release names the commit it was built
 from, and `docs/STATUS.md` stops at 2026-10-31.
 
-## To check next (not confirmed on 2026-11-13)
+## The clean-up of 2026-12-01 (the owner's audit request)
 
-1. **The website's download buttons.** `DOWNLOADS` in `website/js/story.js` names 0.4.35 for Windows
-   and Mac, with that version's checksums, and its Windows note says the app is "not signed yet".
-   For 0.4.37 the files are `ZOOD-PDF-Setup-0.4.37.exe` (SHA-256
-   `8399f0f69f4135f947555ff5f243382fc900539e060b6ef19cb8106c67f1cc18`) and `ZOOD-PDF-0.4.37-mac.dmg`
-   (SHA-256 `a4e22612671dfbca4b85f7a6f79b7a5aa007d8bcaf87c0455ec7d301b9cf331b`), as GitHub reports
-   them for the release.
-2. **The store pages.** Ask the owner, or open them: is the App Store page live and with which
-   version, and is the Android app on Google Play or only in the pre-releases above?
-3. **The "Waiting on the owner" list under History** (Mac signing, the TestFlight group, the Huwiya
-   licence, the cloud drives' client IDs, the support relay). Nobody has recorded here which of them
-   were done. Two have left traces in the tree: `desktop-release.yml` now carries app IDs for
-   OneDrive and Google Drive and signs and notarizes the Mac app when its secrets are set, and the
-   desktop app's content policy allows `https://pdf.zoodrealty.com/api/support/`. Whether the
-   secrets are set and the relay is uploaded cannot be read from the tree.
+The owner asked for an audit of what could be removed or simplified, then chose its first three
+steps. Done in one pull request:
+- **Removed, with no change in behaviour:** `release.yml` (a `v*` tag was never pushed),
+  `prototypes/`, the website's Docker files and `pack.sh`, the unused engine libraries `pdf-writer`
+  and `log` (four crates), the desktop command `ask_run_tool`, nine functions with no caller.
+- **Builds:** one Rust version in every workflow (`docs/ci.md`, "Rust version"); `ci.yml` runs on
+  `app` after each merge; Android builds from `app` and by hand only; the voice lab by hand only.
+- **Guides:** the website's Ask ZOOD guide was October's while the app had November's. The site now
+  has the app's copy, and `packages/ui/src/support/guideCopies.test.ts` fails when a guide, step
+  picture or film differs between the app and the site.
+- **Documents:** this file, `CLAUDE.md` and `docs/ci.md` brought to today.
 
-## History (written 2026-10-18 to 2026-10-24; not checked again)
+**Checked** on Linux: typecheck, eslint, the interface's unit tests, the engine's clippy and its
+wasm32 check. **Not run:** the workflows (Actions is blocked, above), the browser tests and the
+iPhone app (nothing they cover changed).
+
+**Found and left alone, each a job of its own:**
+- PDF to Word, Excel and PowerPoint is written twice: `packages/ui/src/export/` for web, desktop
+  and Android, and `apps/ios/PDFEditor/Export/` for the iPhone. A conversion fix is not finished
+  until it is in both.
+- The cloud drives are written three times: `packages/ui/src/cloud/`, the desktop host's
+  `cloud.rs`, and `apps/ios/PDFEditor/Cloud/`.
+- The help guides, their pictures and the film are stored twice (the test above only catches a
+  difference).
+- 31 texts looked unused to a plain search, but three of them are built from a number
+  (`tour.quickask.said2` to `said4`), so none was removed. `hostAskSettings` in `ask/settings.ts`
+  has no caller, and the host's `ask_settings` command is only called from it.
+- The two iPhone picture workflows share 71 lines. Not merged: it could not be run to prove it.
+- 53 of the 68 `claude/**` branches are merged, and there are 86 `release/*` branches. Deleting
+  them, and the old `windows-*` and `android-*` test builds, waits on the owner's yes.
+
+## History (written 2026-10-18 to 2026-11-15; not checked again)
 
 The first line of this file used to read: "Written at the end of a very long first conversation so
 the next one can start fresh."
@@ -484,3 +514,20 @@ outside the repository, in the project's shared files (`ask-zood-next/`, with a 
 8. Ten more Arabic "this file" requests for the planner exam: written, never run.
 9. Later, asked for by the owner: made files in the Library by themselves, books and guides into
    the Library, hands-free conversation.
+
+## CLAUDE.md rewritten as the full working guide (2026-11-13)
+`CLAUDE.md` now covers what the product is and how it is built, a map of the folders, the
+commands, the coding and design rules, the mistakes to avoid and a checklist before calling a
+job done. Its commands were run in a Linux cloud session on `app` at desktop 0.4.37: lint,
+1,317 unit tests, the typecheck, 642 engine tests, the wasm32 check, the engine built to
+WebAssembly without the optimizer, and one browser spec (Compress, 3 tests). **Not run:** the
+desktop host, the iPhone app and Android (they cannot be built on Linux), and the other 55
+browser specs (nothing in the app changed). Found on the way:
+- **GitHub's default branch is still `claude/zood-pdf-foundation-nh5t9y`**, an older rebuild
+  with no shared history, so a new cloud session starts on the wrong tree and never sees
+  `CLAUDE.md`. **Waiting on the owner:** GitHub › Settings › General › Default branch › `app`
+  (`docs/updates.md` asks for the same, for the Run workflow buttons).
+- **Rust 1.100's clippy fails one line of the engine** (`warraq-pdf/src/create.rs:749`,
+  `needless_range_loop`), so the `rust` check is red on every pull request until that line
+  iterates with `.iter().enumerate()`; with that change the engine's clippy passes. The
+  desktop crate was not checked under 1.100.
