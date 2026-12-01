@@ -83,8 +83,11 @@ jobs:
           -Sample tests/fixtures/layers/layers.pdf -Out store-check
 
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not turn a passing build red.
+        continue-on-error: true
         if: always()
         with:
+          retention-days: 7
           name: zood-store-package-test
           path: |
             out/*
