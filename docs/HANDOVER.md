@@ -26,10 +26,11 @@ stay the full edition at the same links. They are never pointed at the App Store
 
 ## What blocks work today
 
-1. **GitHub Actions does not start while this repository is private.** The repository went private
-   on 2026-11-16. Every run since has ended within seconds, the last on 2026-11-25. A release is
-   built by making the repository public for the build (`docs/updates.md`). Pull requests opened
-   in between show no checks: say so in the report, and run what a Linux session can run.
+1. **GitHub Actions stopped from 2026-11-16 to 2026-11-25, and works again since 2026-12-01.** The
+   repository went private on 2026-11-16, and a private repository pays for its build minutes; in
+   those days every run ended within seconds. If that returns, pull requests show no checks: say
+   so in the report, and run what a Linux session can run. `docs/updates.md` describes building a
+   release with the repository made public for the build.
 2. **Mac notarization.** Apple answers "Team is not yet configured for notarization" (refused again
    on 2026-11-16). Only Apple's Developer Program Support can switch it on; the owner has a case
    open. Until then the website's Mac download shows Apple's warning on first open.
@@ -66,8 +67,7 @@ steps. Done in one pull request:
 - **Documents:** this file, `CLAUDE.md` and `docs/ci.md` brought to today.
 
 **Checked** on Linux: typecheck, eslint, the interface's unit tests, the engine's clippy and its
-wasm32 check. **Not run:** the workflows (Actions is blocked, above), the browser tests and the
-iPhone app (nothing they cover changed).
+wasm32 check; then the pull request's own checks on GitHub.
 
 **Found and left alone, each a job of its own:**
 - PDF to Word, Excel and PowerPoint is written twice: `packages/ui/src/export/` for web, desktop

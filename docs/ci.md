@@ -6,9 +6,10 @@ starts each one and what it publishes; how the desktop app is released and updat
 
 Three things to know first:
 
-- **GitHub Actions runs only while the repository is public.** It has been private since 2026-11-16,
-  and every run since has ended within seconds. A release is built by making the repository public
-  for the build ([updates.md](updates.md)). A pull request opened in between shows no checks.
+- **Build minutes cost money.** The repository has been private since 2026-11-16, and a private
+  repository pays for GitHub Actions. From 2026-11-16 to 2026-11-25 every run ended within seconds;
+  runs work again since 2026-12-01. [updates.md](updates.md) describes building a release with the
+  repository made public for the build.
 - The code lives on the `app` branch. On 2026-11-13 GitHub's default branch was a different one, and
   the **Run workflow** button lists only the default branch's workflows (the comments in
   `desktop-release.yml` and `desktop-windows.yml` say so). That is why several workflows also start

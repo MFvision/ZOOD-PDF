@@ -243,10 +243,13 @@ goes live. Branches named `release/desktop-v*`, `release/stable-v*` or `windows-
 `desktop-v*` or `stable-v*`, start builds and releases: push those names only when the owner
 asked for that release.
 
-**GitHub Actions runs only while the repository is public.** It has been private since
-2026-11-16, and every run since ended within seconds. A release is built by making the
-repository public for the build (`docs/updates.md`). A pull request opened in between shows no
-checks: say so, and run here what a Linux session can run.
+**Build minutes cost money now.** The repository has been private since 2026-11-16, and a
+private repository pays for GitHub Actions (Mac minutes most of all). From 2026-11-16 to
+2026-11-25 every run ended within seconds, which is what a billing stop looks like; runs work
+again since 2026-12-01. If checks end at once with no log, say so, and run here what a Linux
+session can run. Do not push to start a build you do not need, and note that changing a
+workflow file starts that workflow where its own path is in its triggers (the two iPhone
+picture workflows run for up to two hours on a Mac).
 
 Every workflow installs the same Rust version (`RUSTUP_TOOLCHAIN` at the top of each, and the
 `toolchain:` lines). Moving to a newer Rust is a job of its own: change the number in every
