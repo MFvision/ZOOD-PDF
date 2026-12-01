@@ -7,10 +7,6 @@ name: voice lab
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'scripts/voice-lab/**'
-      - '.github/workflows/voice-lab.yml'
 
 permissions:
   contents: write

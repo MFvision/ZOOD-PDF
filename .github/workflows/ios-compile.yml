@@ -21,6 +21,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # One Rust version for every build (docs/ci.md, Rust version): a new release of
+  # Rust must not turn the checks red on a day nothing changed here.
+  RUSTUP_TOOLCHAIN: '1.100.1'
+
 jobs:
   compile:
     name: iOS app compiles
@@ -35,8 +40,9 @@ jobs:
           sudo xcode-select -s "$xcode"
           echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
         with:

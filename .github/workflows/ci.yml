@@ -1,14 +1,12 @@
-# Warraq CI. See docs/ci.md for what each job gates and how to make the
-# checks required on `main` (branch protection).
+# CI. docs/ci.md says what each job gates. The checks run on every pull
+# request, and again on `app` after each merge.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [app]
   pull_request:
   workflow_dispatch:
-  # release.yml reuses this workflow so a tag ships exactly what CI verified.
-  workflow_call:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -18,6 +16,9 @@ permissions:
   contents: read
 
 env:
+  # One Rust version for every build (docs/ci.md, Rust version): a new release of
+  # Rust must not turn the checks red on a day nothing changed here.
+  RUSTUP_TOOLCHAIN: '1.100.1'
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
   RUST_BACKTRACE: '1'
@@ -33,8 +34,9 @@ jobs:
         working-directory: packages/core
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -61,8 +63,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
@@ -138,7 +141,9 @@ jobs:
       - name: Gate — fail if any corpus file did not open in PDFium
         run: python3 .github/scripts/check_corpus.py .
       # Our own engine must not regress on Arabic extraction (ADR-0002).
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/core
@@ -180,8 +185,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
           components: rustfmt
       - uses: Swatinem/rust-cache@v2

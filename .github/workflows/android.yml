@@ -15,7 +15,7 @@ name: Android
 
 on:
   push:
-    branches: ['claude/**', app]
+    branches: [app]
     paths:
       - 'apps/android/**'
       - 'apps/web/**'
@@ -42,6 +42,9 @@ permissions:
   contents: write
 
 env:
+  # One Rust version for every build (docs/ci.md, Rust version): a new release of
+  # Rust must not turn the checks red on a day nothing changed here.
+  RUSTUP_TOOLCHAIN: '1.100.1'
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
 
@@ -59,8 +62,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
