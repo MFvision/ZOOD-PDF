@@ -1,6 +1,5 @@
-# ZOOD PDF website on Hostinger (Apache or LiteSpeed): the same rules as the
-# Caddyfile. Upload the folder that tools/pack.sh makes into the domain's
-# public_html, this file included.
+# ZOOD PDF website on Hostinger (Apache or LiteSpeed). It reaches the domain's
+# public_html with the rest of the site (.github/workflows/website-hostinger.yml).
 
 Options -Indexes
 DirectoryIndex index.html
