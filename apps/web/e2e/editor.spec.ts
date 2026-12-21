@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 import { WORD_EXPORT, enterEditText, ink, openPdf, test } from './helpers';
 
 test.describe('the interface does what it shows', () => {
@@ -109,5 +110,46 @@ test.describe('the interface does what it shows', () => {
     await openPdf(page, saved as string);
     const reopened = await enterEditText(page);
     await expect(reopened.locator('.text-layer')).toContainText(replacement);
+  });
+
+  test('undo then redo of a replacement that wraps draws its last line once, on screen and in the saved file', async ({
+    page,
+    stayLocal: _stayLocal,
+  }) => {
+    // Sweep 2026-12-21, D6: redo replayed "paragraph 1" after the new text had
+    // wrapped into more pieces, and the last line was drawn a second time.
+    const marker = 'ZoodWrapEnd';
+    const count = async (layer: Locator) =>
+      ((await layer.textContent()) ?? '').split(marker).length - 1;
+    await page.goto('/');
+    await openPdf(page, WORD_EXPORT);
+    const first = await enterEditText(page);
+    await first.locator('.edit-box').first().click();
+    const area = first.locator('.paragraph-editor-area');
+    const replacement = `فقرة جديدة للاختبار رقم 123 مع نص طويل يلتف على أكثر من سطر واحد في الصفحة حتى ${marker}`;
+    await area.fill(replacement);
+    await area.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+    const layer = first.locator('.text-layer');
+    await expect(layer).toContainText(marker);
+    expect(await count(layer)).toBe(1);
+
+    const toolbar = page.getByRole('toolbar');
+    await toolbar.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(layer).not.toContainText(marker);
+    await toolbar.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(layer).toContainText(marker);
+    expect(await count(layer)).toBe(1);
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      toolbar.getByRole('button', { name: 'Save' }).click(),
+    ]);
+    const saved = await download.path();
+    expect(saved).toBeTruthy();
+    await page.goto('/');
+    await openPdf(page, saved as string);
+    const reopened = (await enterEditText(page)).locator('.text-layer');
+    await expect(reopened).toContainText(marker);
+    expect(await count(reopened)).toBe(1);
   });
 });

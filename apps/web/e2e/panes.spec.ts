@@ -256,7 +256,12 @@ test.describe('the navigation pane: bookmarks, attachments and layers, in both v
     await openPane(page, 'Attachments');
     await navigation(page).getByTestId('attach-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('note') });
     await expect(navigation(page).getByRole('list', { name: 'Attachments' }).getByRole('listitem')).toHaveCount(1);
-    // The attachment moved no text: the edit can still be undone.
+    // The attachment moved no text: the edit can still be undone. Undo puts
+    // back copies of the file, so the attachment is the last change and goes
+    // first; the text edit is next, and the attachment is never lost on the way.
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect(first.locator('.text-layer')).toContainText('فقرة عدّلها الاختبار');
     await expect(undo).toBeEnabled();
     await undo.click();
     await expect(first.locator('.text-layer')).not.toContainText('فقرة عدّلها الاختبار');
