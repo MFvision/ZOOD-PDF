@@ -36,6 +36,15 @@ tested the path from "the host says the pointer is here" to "this tile lights", 
 at a `devicePixelRatio` other than 1, and nothing stopped a new window from converting its
 own way.
 
+**What is proven and what is not.** The cause above comes from reading the code and its
+history; the fault was not reproduced on a Windows PC, because none was at hand. On one screen
+at 200% the host's arithmetic reads as right, so the scale disagreement is certain only where
+a second screen of another scale is attached; on a single screen the likelier part is the
+tile that lit while the panel was still growing under a pointer that then stayed still. The
+page's side of the fix does not depend on which it was: it puts a position right from its own
+`devicePixelRatio` whatever scale the host took, and looks again once the panel has settled.
+The check by hand below is what confirms it on the owner's PC.
+
 **The fix.** One function per side, and every caller goes through it:
 
 - Host: `apps/desktop/src-tauri/src/geometry.rs`. Drag positions (`page_point`,
