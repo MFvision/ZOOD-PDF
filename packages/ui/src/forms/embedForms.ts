@@ -202,27 +202,39 @@ export function watchCommits(onCommit: (name: string, typed?: string) => void): 
 
 /**
  * Calls `onFocus` with a field of the page typed into when the cursor enters
- * it, and with null when it leaves, is typed into or the page moves: for
- * what is offered under an empty field. Returns the unsubscribe.
+ * it, and with null when it leaves or is typed into: for what is offered
+ * under an empty field. When the page moves with the cursor still in the
+ * field, it is called with the field again, so what is offered moves with
+ * it, or with null once the field is out of view. Returns the unsubscribe.
  */
 export function watchFocus(onFocus: (input: HTMLInputElement | HTMLTextAreaElement | null) => void): Unsubscribe {
   const root = shadowRoot();
   if (!root) return () => {};
-  const entered = (event: Event) => {
-    const target = event.target;
-    const typed = target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && TYPED.has(target.type));
-    onFocus(typed && target.name ? target : null);
-  };
+  const typedField = (target: unknown): HTMLInputElement | HTMLTextAreaElement | null =>
+    (target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && TYPED.has(target.type))) && target.name ? target : null;
+  const entered = (event: Event) => onFocus(typedField(event.target));
   const gone = () => onFocus(null);
+  // The view settles on its own after a field takes the cursor (a side panel
+  // opening, a zoom to fit): hidden on every scroll, what was typed before
+  // vanished a moment after it was shown, with the cursor still in the empty
+  // field, and came back only when the field was left and entered again.
+  const moved = () => {
+    const input = typedField(root.activeElement);
+    if (!input) return onFocus(null);
+    const box = input.getBoundingClientRect();
+    const view = mainScroller(root)?.getBoundingClientRect();
+    const inView = !view || (box.bottom > view.top && box.top < view.bottom && box.right > view.left && box.left < view.right);
+    onFocus(inView ? input : null);
+  };
   root.addEventListener('focusin', entered, true);
   root.addEventListener('focusout', gone, true);
   root.addEventListener('input', gone, true);
-  root.addEventListener('scroll', gone, true);
+  root.addEventListener('scroll', moved, true);
   return () => {
     root.removeEventListener('focusin', entered, true);
     root.removeEventListener('focusout', gone, true);
     root.removeEventListener('input', gone, true);
-    root.removeEventListener('scroll', gone, true);
+    root.removeEventListener('scroll', moved, true);
   };
 }
 
