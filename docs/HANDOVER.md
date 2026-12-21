@@ -103,9 +103,11 @@ without an entry there fails the spec's first test. The table of what is proven,
 - **Stored settings:** a damaged entry is put right one value at a time, never all at once; a
   newer version's settings are kept for it (the language and look entry too); no tile is dropped
   from a layout.
-- **Not tried, on any system:** the installed Windows and Mac apps. Twelve settings are
-  desktop-only and are proven only as far as a script standing in for the host (the table marks
-  them). On a PC: change each, close the app, open it again, and see it in force.
+- **Not tried, on any system:** the installed Windows and Mac apps. Nine desktop-only settings are
+  proven only as far as a script standing in for the desktop app; three more (keep chats, answer
+  language, undo steps) only as a value that is kept; the ring's tools and the drop panel's rows on
+  their real pages, with the files in hand scripted. The table marks each. On a PC: change each,
+  close the app, open it again, and see it in force.
 - **Found and left alone:** five things, listed under "Known, not fixed" in
   `docs/testing/settings-proof.md`. The one that matters: "Fit width" shows the whole page in a
   window about 1195 to 1440 px wide, the desktop app's first window (1280) among them; the cure is
