@@ -301,6 +301,14 @@ html[data-look="mono"] .prefs-nav-icon {
   inline-size: 220px;
 }
 
+/* A list of choices is never wider than its row: with a long choice (a
+   model's name, say) in a narrow window it ran out of the card's far edge. */
+.prefs-page select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  text-overflow: ellipsis;
+}
+
 .prefs-page select:focus-visible,
 .prefs-text:focus-visible {
   outline: 0;
@@ -686,6 +694,7 @@ html[data-look="mono"] .prefs-nav-icon {
 .prefs-notice-licence {
   flex: none;
   max-inline-size: 45%;
+  overflow-wrap: anywhere;
   color: var(--secondary-label);
   text-align: end;
 }

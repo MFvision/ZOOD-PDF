@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './helpers';
+import { expect } from '@playwright/test';
+import { test } from './helpers';
 
 /**
  * Settings, looked at the way the owner's computer shows it: Windows, the
@@ -7,28 +8,35 @@ import { expect, test } from './helpers';
  * Arabic and English, in a full window and in the small one a laptop at 200%
  * display scaling leaves (about 720 by 520).
  *
- * Three breaks were found by walking every page (2026-12-21, the owner:
+ * These breaks were found by walking every page (2026-12-21, the owner:
  * "breaking down, with lines up and down, very confusing"), and none of them
  * may come back:
  *  - a tile dragged in a picture of the drop panel, the ring, the menu, Home
  *    or the chat was drawn behind the Settings window, so nothing followed
  *    the pointer while the rows jumped about;
  *  - Put away's rule cards stood in one column a thousand pixels tall;
- *  - the open-source notices ran out of their card in a narrow window.
+ *  - the open-source notices ran out of their card in a narrow window;
+ *  - a long choice in a list (the model on the AI page) ran out of its card;
+ *  - a tile held over a full row changed places with a different neighbour
+ *    at every move of the pointer, so the row flickered.
  */
 
-const SIZES = [
+/** `ZOOD_SETTINGS_SWEEP=1` walks the pages at the sizes in between and in the dark look too, and keeps a picture of each under /tmp/agent-out/settings/sweep. */
+const SWEEP = process.env.ZOOD_SETTINGS_SWEEP === '1';
+const SIZES: ReadonlyArray<{ width: number; height: number }> = [
   { width: 720, height: 520 },
   { width: 1400, height: 1000 },
-] as const;
+];
+const WALKED = SWEEP ? [...SIZES, { width: 900, height: 600 }, { width: 1100, height: 700 }] : SIZES;
+const THEMES = SWEEP ? (['light', 'dark'] as const) : (['light'] as const);
 const LANGS = ['ar', 'en'] as const;
 
 /** The desktop host, stood in for: what Settings asks of it, and nothing else. */
-async function openSettings(page: Page, lang: 'ar' | 'en', size: { width: number; height: number }) {
+async function openSettings(page: Page, lang: 'ar' | 'en', size: { width: number; height: number }, theme: 'light' | 'dark' = 'light') {
   await page.setViewportSize(size);
-  await page.addInitScript((chosen) => {
+  await page.addInitScript(([chosen, look]) => {
     Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32', configurable: true });
-    localStorage.setItem('warraq.preferences', JSON.stringify({ lang: chosen, theme: 'light' }));
+    localStorage.setItem('warraq.preferences', JSON.stringify({ lang: chosen, theme: look }));
     let next = 1;
     let ring = { ring: true, background: true, scale: 1, shortcut: 'CommandOrControl+Alt+Z', dragKey: 'any', dropZone: true };
     let putAway: unknown = { on: true, desktop: true, downloads: true, waitMinutes: 2, madeFollow: true, since: 0, rules: [] };
@@ -74,7 +82,7 @@ async function openSettings(page: Page, lang: 'ar' | 'en', size: { width: number
         }
       },
     };
-  }, lang);
+  }, [lang, theme] as const);
   await page.goto('/');
   await expect(page.locator('.shell')).toBeVisible();
   await page.keyboard.press('Control+,');
@@ -161,33 +169,36 @@ function faults(page: Page): Promise<string[]> {
 }
 
 for (const lang of LANGS) {
-  for (const size of SIZES) {
-    test(`every Settings page fits its window: ${lang}, ${size.width}x${size.height}`, async ({ page, stayLocal: _ }) => {
-      await openSettings(page, lang, size);
-      const sections = await page.locator('.prefs-nav-item .prefs-nav-icon').evaluateAll((icons) => icons.map((icon) => [...icon.classList].find((one) => one.startsWith('prefs-nav-icon-'))!.slice('prefs-nav-icon-'.length)));
-      expect(sections, 'the desktop app has the quick tools').toContain('quick');
-      for (const section of sections) {
-        await goTo(page, section);
-        const where = `${section}, ${lang}, ${size.width}x${size.height}`;
-        if (section === 'quick') {
-          await expect(page.locator('.board-island'), where).toBeVisible();
-          await expect(page.locator('.board-ring'), where).toBeVisible();
-          await expect(page.locator('.board-menu'), where).toBeVisible();
-          await expect(page.locator('.putaway-card').nth(3), where).toBeVisible();
-          // A rule's editor opens under the cards, as wide as they are.
-          await page.locator('.putaway-card').nth(2).click();
-          const editor = await page.locator('.putaway-editor').boundingBox();
-          const grid = await page.locator('.putaway-grid').boundingBox();
-          expect(Math.abs((editor?.width ?? 0) - (grid?.width ?? 1)), `the rule editor is as wide as the cards: ${where}`).toBeLessThan(2);
-          expect(editor?.y ?? 0, `the rule editor is under the cards: ${where}`).toBeGreaterThanOrEqual((grid?.y ?? 0) + (grid?.height ?? 0));
+  for (const size of WALKED) {
+    for (const theme of THEMES) {
+      test(`every Settings page fits its window: ${lang}, ${size.width}x${size.height}${theme === 'dark' ? ', dark' : ''}`, async ({ page, stayLocal: _ }) => {
+        await openSettings(page, lang, size, theme);
+        const sections = await page.locator('.prefs-nav-item .prefs-nav-icon').evaluateAll((icons) => icons.map((icon) => [...icon.classList].find((one) => one.startsWith('prefs-nav-icon-'))!.slice('prefs-nav-icon-'.length)));
+        expect(sections, 'the desktop app has the quick tools').toContain('quick');
+        for (const section of sections) {
+          await goTo(page, section);
+          const where = `${section}, ${lang}, ${size.width}x${size.height}`;
+          if (section === 'quick') {
+            await expect(page.locator('.board-island'), where).toBeVisible();
+            await expect(page.locator('.board-ring'), where).toBeVisible();
+            await expect(page.locator('.board-menu'), where).toBeVisible();
+            await expect(page.locator('.putaway-card').nth(3), where).toBeVisible();
+            // A rule's editor opens under the cards, as wide as they are.
+            await page.locator('.putaway-card').nth(2).click();
+            const editor = await page.locator('.putaway-editor').boundingBox();
+            const grid = await page.locator('.putaway-grid').boundingBox();
+            expect(Math.abs((editor?.width ?? 0) - (grid?.width ?? 1)), `the rule editor is as wide as the cards: ${where}`).toBeLessThan(2);
+            expect(editor?.y ?? 0, `the rule editor is under the cards: ${where}`).toBeGreaterThanOrEqual((grid?.y ?? 0) + (grid?.height ?? 0));
+          }
+          if (section === 'about') {
+            await page.locator('.prefs-notices summary').click();
+            await expect(page.locator('.prefs-notices li').first()).toBeVisible();
+          }
+          if (SWEEP) await page.screenshot({ path: `/tmp/agent-out/settings/sweep/${section}-${lang}-${theme}-${size.width}.png` });
+          expect(await faults(page), where).toEqual([]);
         }
-        if (section === 'about') {
-          await page.locator('.prefs-notices summary').click();
-          await expect(page.locator('.prefs-notices li').first()).toBeVisible();
-        }
-        expect(await faults(page), where).toEqual([]);
-      }
-    });
+      });
+    }
   }
 }
 
@@ -218,6 +229,8 @@ async function middle(locator: Locator) {
 async function expectAtRest(page: Page, where: string) {
   await expect(page.locator('.board-ghost'), `no tile left in the air: ${where}`).toHaveCount(0);
   await expect(page.locator('.is-dragged, .is-dragging, .board-place.is-over'), `no drag marks left: ${where}`).toHaveCount(0);
+  // The tiles have finished gliding to their places: where they are is where they stay.
+  await page.waitForFunction(() => [...document.querySelectorAll('.board [data-board-item]')].every((tile) => tile.getAnimations().length === 0));
 }
 
 for (const lang of LANGS) {
@@ -277,8 +290,8 @@ for (const lang of LANGS) {
 
       // A small chip into the big row grows into a big tile there.
       const chip = now.small[0]!;
-      await tile(chip).scrollIntoViewIfNeeded();
-      await tile(now.big[0]!).scrollIntoViewIfNeeded();
+      // (The rows in the middle of the page, away from the edges that scroll it.)
+      await row('small').evaluate((element) => element.scrollIntoView({ block: 'center' }));
       const chipAt = await middle(tile(chip));
       const bigAt = await middle(row('big'));
       await page.mouse.move(chipAt.x, chipAt.y);
@@ -297,8 +310,7 @@ for (const lang of LANGS) {
       // The big row is full: one more changes places with the one it lands on.
       const extra = now.small[0]!;
       const target = now.big[1]!;
-      await tile(extra).scrollIntoViewIfNeeded();
-      await tile(target).scrollIntoViewIfNeeded();
+      await row('small').evaluate((element) => element.scrollIntoView({ block: 'center' }));
       const extraAt = await middle(tile(extra));
       const targetAt = await middle(tile(target));
       await page.mouse.move(extraAt.x, extraAt.y);
@@ -306,6 +318,14 @@ for (const lang of LANGS) {
       await page.mouse.move(extraAt.x, extraAt.y - 10, { steps: 3 });
       await page.mouse.move(targetAt.x, targetAt.y, { steps: 8 });
       await expect.poll(async () => (await rowsOf(board)).big, where).toContain(extra);
+      // Held there, the row settles: it once changed places with a neighbour at every move of the pointer.
+      await page.waitForTimeout(400);
+      const settled = await rowsOf(board);
+      expect(settled.big.indexOf(extra), `it takes the place of the one it was put on: ${where}`).toBe(1);
+      for (const nudge of [1, -1, 2, -2, 1, 0]) {
+        await page.mouse.move(targetAt.x + nudge, targetAt.y + nudge);
+        expect(await rowsOf(board), `a full row does not flicker under a held tile: ${where}`).toEqual(settled);
+      }
       await page.mouse.up();
       await expectAtRest(page, where);
       now = await rowsOf(board);
@@ -346,6 +366,7 @@ for (const lang of LANGS) {
       }
       await expect.poll(async () => (await rowsOf(board)).big, where).toEqual([]);
       expect((await row('big').boundingBox())?.height ?? 0, `an empty row does not collapse: ${where}`).toBeGreaterThan(60);
+      await expectAtRest(page, where);
       expect(await faults(page), `after the moves: ${where}`).toEqual([]);
 
       // What was arranged is what the app keeps.
@@ -365,7 +386,7 @@ for (const lang of LANGS) {
 
 for (const lang of LANGS) {
   test(`a shortcut is recorded, a taken one is refused in words that fit the row, and Reset brings the first one back: ${lang}`, async ({ page, stayLocal: _ }) => {
-    const size = SIZES[0];
+    const size = SIZES[0]!;
     const where = `${lang}, ${size.width}x${size.height}`;
     await openSettings(page, lang, size);
     await goTo(page, 'shortcuts');

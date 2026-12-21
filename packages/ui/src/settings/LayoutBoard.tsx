@@ -132,6 +132,17 @@ function scrollerOf(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/** Where an element is laid out in the page, whatever glide it is in the middle of. */
+function placeIn(element: HTMLElement): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (let one: HTMLElement | null = element; one; one = one.offsetParent as HTMLElement | null) {
+    x += one.offsetLeft;
+    y += one.offsetTop;
+  }
+  return { x, y };
+}
+
 export function LayoutBoard<T extends string>({
   label,
   hint,
@@ -217,6 +228,24 @@ export function LayoutBoard<T extends string>({
   const spotAt = (x: number, y: number, item: T): Spot<T> | null => {
     const root = board.current;
     if (!root || typeof document.elementsFromPoint !== 'function') return null;
+    // Every tile is taken where it rests, not where it is on its glide there:
+    // a pointer that stopped while the row was still moving read the wrong neighbour.
+    const origin = root.getBoundingClientRect();
+    const rootAt = placeIn(root);
+    const rest = (element: HTMLElement) => {
+      const at = placeIn(element);
+      return { left: origin.left + at.x - rootAt.x, top: origin.top + at.y - rootAt.y, width: element.offsetWidth, height: element.offsetHeight };
+    };
+    // Over the gap it has already opened for itself, it stays there. Without
+    // this a full row never settled: the tile it changed places with had left
+    // the row, so the nearest one was a neighbour, the next move of the pointer
+    // changed places with that one instead, and the row flickered between the
+    // two for as long as the pointer moved.
+    for (const own of root.querySelectorAll<HTMLElement>('[data-board-item]')) {
+      if (own.dataset.boardItem !== item) continue;
+      const box = rest(own);
+      if (x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height) return null;
+    }
     const zoneElement = document
       .elementsFromPoint(x, y)
       .map((element) => element.closest<HTMLElement>('[data-board-zone]'))
@@ -226,7 +255,7 @@ export function LayoutBoard<T extends string>({
     const items = [...zoneElement.querySelectorAll<HTMLElement>('[data-board-item]')].filter((element) => element.dataset.boardItem !== item);
     if (items.length === 0) return { zone, index: 0, over: null };
     const centre = (element: HTMLElement) => {
-      const box = element.getBoundingClientRect();
+      const box = rest(element);
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     };
     let nearest = items[0]!;
