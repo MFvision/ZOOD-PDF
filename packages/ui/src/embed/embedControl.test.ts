@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, disabledCategories, unionBox, watchToggles } from './embedControl';
+import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, disabledCategories, selectPageText, unionBox, watchToggles } from './embedControl';
 import type { ViewToggles } from './embedControl';
 
 describe('search-and-redact marks in the EmbedPDF view', () => {
@@ -103,5 +103,37 @@ describe('the toggles the toolbar and the menus show', () => {
     expect(seen).toHaveLength(2);
     stop();
     expect(changed).toBeNull();
+  });
+});
+
+describe('Ctrl+A in the page view', () => {
+  const registryWith = (plugins: Record<string, unknown>) =>
+    ({ getPlugin: (id: string) => (id in plugins ? { provides: () => plugins[id] } : null) }) as unknown as PluginRegistry;
+
+  it('selects the whole page on screen (zero-based for EmbedPDF), for Ctrl+C to copy', () => {
+    const ranges: unknown[] = [];
+    const registry = registryWith({
+      scroll: { getMetrics: () => ({ currentPage: 3, visiblePages: [2, 3] }), getCurrentPage: () => 3 },
+      selection: {
+        setSelection: (range: unknown) => {
+          ranges.push(range);
+          return { wait: () => undefined };
+        },
+      },
+    });
+    expect(selectPageText(registry)).toBe(true);
+    expect(ranges).toEqual([{ start: { page: 2, index: 0 }, end: { page: 2, index: Number.MAX_SAFE_INTEGER } }]);
+  });
+
+  it('does nothing, and says so, without a selection plugin or a page', () => {
+    expect(selectPageText(registryWith({ scroll: { getMetrics: () => ({ currentPage: 1, visiblePages: [1] }) } }))).toBe(false);
+    expect(
+      selectPageText(
+        registryWith({
+          scroll: { getMetrics: () => { throw new Error('no document'); }, getCurrentPage: () => 0 },
+          selection: { setSelection: () => ({ wait: () => undefined }) },
+        }),
+      ),
+    ).toBe(false);
   });
 });

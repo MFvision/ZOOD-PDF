@@ -7,7 +7,7 @@ import type { MenuItemModel } from './menuModel';
 import { isEditable } from './typing';
 import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
-import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
+import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep, selectPageText } from '../embed/embedControl';
 
 const isZoomInKey = (event: KeyboardEvent) =>
   event.key === '=' || event.key === '+' || event.code === 'Equal' || event.code === 'NumpadAdd';
@@ -206,6 +206,17 @@ export function useKeyboardShortcuts(): void {
       }
       if (!mod || event.altKey) return;
       const key = shortcutLetter(event);
+      // Ctrl+A: the text of the page on screen, ready for Ctrl+C (sweep
+      // 2026-12-21, D7) — the browser's own select-all only lit up the app's
+      // buttons. A text field keeps its own, and so do a dialog, Organize's
+      // page grid and Warraq's editor.
+      if (key === 'a' && !event.shiftKey) {
+        const target = event.composedPath()[0] as Element | undefined;
+        if (isEditable(target) || target?.closest?.('[role="dialog"]') || warraqOwnsDocument(current)) return;
+        take();
+        selectPageText(registry);
+        return;
+      }
       if (key === 'g') {
         // ⌘G and ⇧⌘G on a Mac: the next and previous match, as in every Mac app.
         if (isApplePlatform()) {

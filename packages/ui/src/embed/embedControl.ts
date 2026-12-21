@@ -237,6 +237,41 @@ export function scrollToStart(registry: PluginRegistry): void {
   scroll.scrollToPage({ pageNumber: 1, behavior: 'instant' });
 }
 
+/** EmbedPDF's text selection, as Ctrl+A sets it (`SelectionCapability.setSelection`). */
+interface Selection {
+  setSelection(
+    range: { start: { page: number; index: number }; end: { page: number; index: number } } | null,
+    documentId?: string,
+  ): { wait(done: () => void, failed: (error: unknown) => void): void };
+}
+
+/**
+ * Ctrl+A in the page view: every word of the page on screen selected, as a
+ * drag over it would, so Ctrl+C copies it — through Warraq's reader, in
+ * logical Arabic order (`embedText.ts`). Before, Ctrl+A did nothing there and
+ * Ctrl+C copied nothing (sweep 2026-12-21, D7). One page, not the whole file:
+ * EmbedPDF reads each selected page's glyphs before it shows the selection,
+ * and on a long file that was seconds of nothing on screen. The end index is
+ * past any page's last glyph; EmbedPDF clamps it to the page. Returns false
+ * when there is no view to select in.
+ */
+export function selectPageText(registry: PluginRegistry): boolean {
+  const selection = capability<Selection>(registry, 'selection');
+  const page = pageInView(registry)?.page ?? capability<Scroll>(registry, 'scroll')?.getCurrentPage();
+  if (!selection || typeof page !== 'number' || page < 1) return false;
+  const index = page - 1;
+  try {
+    // A page with no text (a scan without OCR) is refused: nothing to select, nothing to say.
+    selection.setSelection({ start: { page: index, index: 0 }, end: { page: index, index: Number.MAX_SAFE_INTEGER } }).wait(
+      () => undefined,
+      () => undefined,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Areas and text marked for redaction but not yet applied. Until they are
  * applied they are only marks: the text under them is still in the file.
