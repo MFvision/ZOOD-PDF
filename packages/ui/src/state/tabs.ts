@@ -36,6 +36,13 @@ export interface DocTab<Save = unknown> {
 /** Most tabs open at once: each parked one keeps its file in memory. */
 export const MAX_TABS = 12;
 
+/**
+ * Most tabs when a file is opened from outside the window (double-clicked in
+ * Explorer): the person asked for that file by name, so it is not turned
+ * away at twelve, but a selection of hundreds sent to "Open" still ends here.
+ */
+export const MAX_TABS_OUTSIDE = MAX_TABS * 2;
+
 /** The tab already holding this file: the same path, or, without one, the same name and size. */
 export function tabOf<T extends DocTab>(tabs: readonly T[], file: { name: string; size: number; path?: string }): T | undefined {
   return tabs.find((tab) =>

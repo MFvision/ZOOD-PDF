@@ -12,7 +12,7 @@ import { ChatView } from './chat/ChatView';
 import { keptOnDevice } from './chat/kept';
 import { deviceRunner, remoteRunner } from './chat/runner';
 import type { Runner } from './chat/runner';
-import { forgetKnown, inspect, newChat, readBytes, useConversation } from './chat/store';
+import { chatIdOf, forgetKnown, inspect, keepTabChats, newChat, readBytes, useConversation } from './chat/store';
 import { GENERAL_CHAT, LIBRARY_CHAT } from './chat/across';
 import type { FileBasis, Scope, SourceDoc } from './chat/across';
 import { hasLibrary, searchLibrary } from './chat/library';
@@ -117,8 +117,15 @@ export function AiPanel() {
   const documentId = state.document?.id ?? null;
   const documentOpen = state.view === 'viewer' && documentId !== null;
   const hasDocument = documentOpen && state.switching === null;
-  const conversationId = scope === 'library' ? LIBRARY_CHAT : scope === 'chat' ? GENERAL_CHAT : documentId;
+  // The document's chat is its tab's: the engine's handle on the file (`documentId`) is new every time the tab is shown again.
+  const chatId = chatIdOf(documentId, services.activeTab);
+  const conversationId = scope === 'library' ? LIBRARY_CHAT : scope === 'chat' ? GENERAL_CHAT : chatId;
   const conversation = useConversation(conversationId);
+  // Work for a tab that has been closed is stopped: nobody could see it, or stop it.
+  const openTabs = services.tabs.map((tab) => tab.key).join(',');
+  useEffect(() => {
+    keepTabChats(openTabs.length > 0 ? openTabs.split(',').map(Number) : []);
+  }, [openTabs]);
 
   // The document closed: the chat goes on about anything. A document opened from the general chat: the chat turns to it.
   const openedId = documentOpen ? documentId : null;
@@ -244,19 +251,20 @@ export function AiPanel() {
   const inspected = useRef<string | null>(null);
   const runnerKey = `${provider}|${modelId}|${base}|${contextTokens}`;
   useEffect(() => {
-    if (view !== 'chat' || scope !== 'document' || !hasDocument || documentId === null || missing !== null || conversation.busy) return;
-    const mark = `${documentId}|${runnerKey}`;
+    if (view !== 'chat' || scope !== 'document' || !hasDocument || chatId === null || missing !== null || conversation.busy) return;
+    // The handle too: the same tab's file read again (after Scan & OCR, an edit) is looked at afresh.
+    const mark = `${chatId}|${documentId}|${runnerKey}`;
     if (inspected.current === mark) return;
-    if (inspected.current !== null) forgetKnown(documentId);
+    if (inspected.current !== null) forgetKnown(chatId);
     inspected.current = mark;
-    void inspect(documentId, env);
-  }, [view, scope, hasDocument, documentId, missing, runnerKey, env, conversation.busy]);
+    void inspect(chatId, env);
+  }, [view, scope, hasDocument, chatId, documentId, missing, runnerKey, env, conversation.busy]);
 
   const taken = useCallback(() => setIncoming(null), []);
   // With the kept analyses gone, the document is looked at afresh on coming back to the chat.
   const keptCleared = () => {
     inspected.current = null;
-    if (documentId !== null) forgetKnown(documentId);
+    if (chatId !== null) forgetKnown(chatId);
   };
   const where =
     provider === 'device'
@@ -332,7 +340,7 @@ export function AiPanel() {
       </header>
       {view === 'chat' && (
         <ChatView
-          documentId={documentId}
+          documentId={chatId}
           hasDocument={hasDocument}
           currentPage={state.currentPage}
           missing={missing}

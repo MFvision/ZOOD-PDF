@@ -164,10 +164,35 @@ pub fn call(
                 doc.edit_view(a.page)?.0
             };
             let links = web_links(doc, a.page);
+            // What each line is set in, as the file names it: a paragraph of
+            // the editor may hold a heading and the body under it, so the
+            // face and the size are asked of the line's own runs.
+            let (_, page_height) = doc.page_size(a.page)?;
+            let mut fonts = warraq_pdf::ownfont::PageFonts::read(&doc.pdf, a.page).ok();
             let lines: Vec<Value> = lines
                 .iter()
                 .map(|l| {
                     let mut line = json!({ "text": l.text, "x": l.x, "y": l.y, "width": l.width, "height": l.height, "direction": dir(l.direction) });
+                    if let (Some(fonts), None) = (fonts.as_mut(), l.turned.as_ref()) {
+                        // The lower half of the line's box, where its
+                        // baseline is: the whole box reaches (with the
+                        // slack runs are found by) the baseline of the
+                        // line above when rows are set tight, and a
+                        // table's first row was then said to be in its
+                        // header's bold.
+                        let rect = (
+                            l.x,
+                            page_height - (l.y + l.height),
+                            l.width,
+                            l.height * 0.5,
+                        );
+                        if let Some(face) = fonts.line_face_in(rect) {
+                            line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
+                        }
+                        if let Some(size) = fonts.line_size_in(rect) {
+                            line["size"] = json!(size);
+                        }
+                    }
                     let on = links_on(l, &links);
                     if !on.is_empty() {
                         line["links"] = on

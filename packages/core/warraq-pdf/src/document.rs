@@ -363,9 +363,19 @@ impl PdfDocument {
     /// Full rewrite of the document (incremental updates come with the edit log in Phase 2).
     pub fn save_to_vec(&mut self) -> Result<Vec<u8>> {
         let mut out = Vec::with_capacity(self.original.len() + 4096);
-        self.doc
-            .save_to(&mut out)
-            .map_err(|e| Error::Io(e.to_string()))?;
+        // The file is written whole, with one cross-reference section: a
+        // `/Prev` kept from the file as it was opened would point readers
+        // at an offset that holds something else now.
+        let stale: Vec<(&[u8], Object)> = [b"Prev".as_slice(), b"XRefStm"]
+            .into_iter()
+            .filter_map(|key| Some((key, self.doc.trailer.remove(key)?)))
+            .collect();
+        let written = self.doc.save_to(&mut out);
+        // An update appended later still chains onto the original.
+        for (key, value) in stale {
+            self.doc.trailer.set(key, value);
+        }
+        written.map_err(|e| Error::Io(e.to_string()))?;
         Ok(out)
     }
 }

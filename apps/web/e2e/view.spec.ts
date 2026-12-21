@@ -159,3 +159,40 @@ test.describe('the menus act on the page on screen', () => {
     await expect.poll(look).toBe('workbench');
   });
 });
+
+// Feature sweep 2026-12-21, D5 and D8.
+test.describe('turning and finding pages', () => {
+  test('One page at a time: the wheel and Page Down turn the page, Page Up turns back', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE_PAGES);
+    await menu(page, 'View').click();
+    await page.getByRole('menuitemradio', { name: 'Page layout: One page at a time' }).click();
+    // The layout is on once the pages stand side by side: the page scroller is wider than the view.
+    const sideways = () =>
+      page.evaluate(() => {
+        const pages = document.querySelector('embedpdf-container')?.shadowRoot?.querySelector<HTMLElement>('.bg-bg-app');
+        return !!pages && pages.scrollWidth > pages.clientWidth * 1.5;
+      });
+    await expect.poll(sideways).toBe(true);
+    await expect.poll(() => embedPage(page)).toBe(1);
+
+    const box = await pageBox(page);
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 200));
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => embedPage(page)).toBe(2);
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => embedPage(page)).toBe(3);
+    await page.keyboard.press('PageUp');
+    await expect.poll(() => embedPage(page)).toBe(2);
+  });
+
+  test('a page number that is not in the file shows the pages there are', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE_PAGES);
+    const box = page.getByRole('textbox', { name: 'Current page' });
+    await box.fill('999');
+    await box.press('Enter');
+    await expect(page.getByRole('status').filter({ hasText: 'Type a page from 1 to 3' })).toBeVisible();
+    await expect(box).toHaveValue('1');
+  });
+});

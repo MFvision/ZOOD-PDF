@@ -6,7 +6,6 @@
 //! drag-and-drop, and commands into the natively linked `warraq-core`.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, Runtime, State, WindowEvent};
@@ -22,10 +21,12 @@ pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
 pub mod fonts;
+pub mod geometry;
 pub mod library;
 pub mod lnk;
 pub mod menu;
 pub mod neural;
+pub mod open_queue;
 pub mod packaged;
 pub mod parked;
 pub mod places;
@@ -39,6 +40,7 @@ pub mod recent;
 pub mod remote;
 pub mod ring;
 pub mod save;
+pub mod saved_signatures;
 pub mod session;
 pub mod share;
 pub mod shelf;
@@ -63,16 +65,18 @@ pub const FILE_DRAG_EVENT: &str = "warraq://file-drag";
 /// Event sent when a PDF was opened from outside while the app is already
 /// running — double-clicked in Explorer, or "Open with" — so the window that
 /// is open takes it instead of a second window starting. No payload: the
-/// interface claims the file with `startup_file`, the same as at boot, so a
-/// file that arrives before the interface listens is not lost.
+/// interface claims every waiting file with `open_requests`, the same as at
+/// boot, so a file that arrives before the interface listens is not lost.
 pub const OPEN_FILE_EVENT: &str = "warraq://open-file";
 
 #[derive(Clone, Serialize)]
 pub struct FileDropPayload {
     pub paths: Vec<String>,
-    /// Where the files were let go, in CSS pixels from the webview's corner.
+    /// Where the files were let go, in CSS pixels from the webview's corner,
+    /// and the scale they were made with (`geometry.rs`, `PagePoint`).
     pub x: f64,
     pub y: f64,
+    pub scale: f64,
 }
 
 #[derive(Clone, Serialize)]
@@ -82,63 +86,37 @@ pub struct FileDragPayload {
     pub kind: &'static str,
     pub x: f64,
     pub y: f64,
-}
-
-/// A drag position in CSS pixels. Tauri labels it physical, but only on
-/// Windows is it (wry's WebView2 handler maps it with `ScreenToClient`); on
-/// macOS wry passes NSView points and on Linux GTK widget coordinates, both
-/// already logical — scaling those halved every position on a Retina Mac.
-fn logical<R: Runtime>(window: &tauri::Window<R>, at: &tauri::PhysicalPosition<f64>) -> (f64, f64) {
-    if cfg!(target_os = "windows") {
-        let at = at.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
-        (at.x, at.y)
-    } else {
-        (at.x, at.y)
-    }
+    /// The scale `x` and `y` were made with (`geometry.rs`, `PagePoint`).
+    pub scale: f64,
 }
 
 /// Whether the drag now over the window carries files: text, links and
 /// in-app drags carry none, and get no overlay.
 static DRAGGING_FILES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A PDF named on the command line: `warraq-desktop report.pdf`, which is how
-/// Explorer opens a double-clicked PDF. It is handed to the UI once, when it
-/// boots — or, when a second launch passed it on, when `OPEN_FILE_EVENT`
-/// says so. It is also the only way to exercise the whole desktop path —
-/// window, webview, core — without a person at the screen, which is what
-/// `WARRAQ_DEBUG=1` then reports on stdout.
-struct StartupFile(Mutex<Option<String>>);
-
-/// The tool the waiting file opens at (Fill & sign, for a quick "Sign"),
-/// claimed once like the file.
-struct StartupTool(Mutex<Option<String>>);
-
-/// The first existing file among a launch's arguments (after the program's
-/// own name), a relative one taken from where that launch started. Put in the
-/// file scope: a file named on the command line is as explicit a choice as
-/// one picked in the dialog.
-fn file_in_args<R: Runtime>(
+/// Files named on the command line: `warraq-desktop report.pdf`, which is how
+/// Explorer opens a double-clicked PDF. They wait in the open queue
+/// (`open_queue.rs`) and are handed to the UI when it boots — or, when a
+/// second launch passed them on, when `OPEN_FILE_EVENT` says so. It is also
+/// the only way to exercise the whole desktop path — window, webview, core —
+/// without a person at the screen, which is what `WARRAQ_DEBUG=1` then
+/// reports on stdout.
+///
+/// Every existing file among a launch's arguments, a relative one taken from
+/// where that launch started. Put in the file scope: a file named on the
+/// command line is as explicit a choice as one picked in the dialog.
+fn files_in_args<R: Runtime>(
     app: &AppHandle<R>,
     args: impl IntoIterator<Item = std::ffi::OsString>,
     cwd: Option<&std::path::Path>,
-) -> Option<PathBuf> {
-    let path = args
-        .into_iter()
-        .skip(1)
-        .map(PathBuf::from)
-        .map(|path| match cwd {
-            Some(cwd) if path.is_relative() => cwd.join(path),
-            _ => path,
-        })
-        .find(|path| path.is_file())?;
-    if let Err(e) = app.fs_scope().allow_file(&path) {
-        eprintln!("warraq: cannot allow {}: {e}", path.display());
-    }
-    Some(path)
+) -> Vec<PathBuf> {
+    let files = open_queue::files_in_args(args, cwd, |path| path.is_file());
+    allow_waiting(app, &files);
+    files
 }
 
 /// A second launch of the app (the person double-clicked another PDF): its
-/// file goes to the window already open, which comes to the front, and the
+/// files go to the window already open, which comes to the front, and the
 /// second process exits (tauri-plugin-single-instance).
 fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
     let cwd = PathBuf::from(cwd);
@@ -150,39 +128,109 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
         quick::request(app, request);
         return;
     }
-    let file = file_in_args(app, args.into_iter().map(Into::into), Some(&cwd));
-    core_bridge::debug_log(format!("second launch file = {file:?}"));
-    open_in_editor(app, file);
+    let files = files_in_args(app, args.into_iter().map(Into::into), Some(&cwd));
+    core_bridge::debug_log(format!("second launch files = {files:?}"));
+    ring::log(&format!(
+        "second launch: {} files for the editor",
+        files.len()
+    ));
+    // Waiting at once, in the order the launches came: three PDFs selected
+    // in Explorer are three launches a few milliseconds apart.
+    wait_for_editor(app, &files, None);
+    // The window on a thread of its own. On Windows this runs inside the
+    // message the second copy sent and waits on: building a window there
+    // (a run kept in the background has no editor window yet) can deadlock
+    // or be refused, as `quick::request` found, and the double-clicked file
+    // then opened nothing.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if quick::show_editor(&app).is_none() {
+            ring::log("second launch: the editor window could not open");
+        }
+        announce_open(&app);
+    });
+}
+
+/// Set once `setup` has run: the editor window and the file scope are ready.
+/// A PDF opened from Finder that launches the app arrives before then
+/// (macOS sends it while the app is still starting), and must only wait.
+static SET_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// PDFs opened from Finder — double-clicked, "Open With", dropped on the Dock
+/// icon. macOS hands them over as `RunEvent::Opened` (an Apple Event), never
+/// as arguments, so before this they were dropped without a word, whether
+/// ZOOD was running or the open started it. They wait in the same queue as
+/// Explorer's; while ZOOD runs, the editor comes to the front and is told.
+#[cfg(target_os = "macos")]
+fn opened_from_finder<R: Runtime>(app: &AppHandle<R>, urls: &[tauri::Url]) {
+    let files = open_queue::files_in_urls(urls, |path| path.is_file());
+    core_bridge::debug_log(format!("finder opened = {files:?}"));
+    ring::log(&format!("finder opened {} files", files.len()));
+    if files.is_empty() {
+        return;
+    }
+    wait_for_editor(app, &files, None);
+    // Still starting: `setup` lets the file be read, shows the editor, and
+    // the page takes what waits when it boots.
+    if !SET_UP.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    allow_waiting(app, &files);
+    if quick::show_editor(app).is_none() {
+        ring::log("finder opened: the editor window could not open");
+    }
+    announce_open(app);
+}
+
+/// Lets the page read files opened from outside: one double-clicked or
+/// named on the command line is as explicit a choice as one picked in the
+/// open dialog.
+fn allow_waiting<R: Runtime>(app: &AppHandle<R>, files: &[PathBuf]) {
+    for path in files {
+        if let Err(e) = app.fs_scope().allow_file(path) {
+            eprintln!("warraq: cannot allow {}: {e}", path.display());
+        }
+    }
+}
+
+/// Puts `files` in the open queue, for the editor window to take.
+fn wait_for_editor<R: Runtime>(app: &AppHandle<R>, files: &[PathBuf], tool: Option<&str>) {
+    let Some(queue) = app.try_state::<open_queue::OpenQueue>() else {
+        return;
+    };
+    for file in files {
+        if !queue.push(file, tool) {
+            ring::log("open: too many files waiting, one was left out");
+        }
+    }
+}
+
+/// Tells the main window that files wait for it. Always said, also to a
+/// window made a moment ago: its page asks by itself when it boots and again
+/// once it listens, so a word said too early is not a file lost (it was:
+/// the page had asked, found nothing, and was not listening yet).
+fn announce_open<R: Runtime>(app: &AppHandle<R>) {
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit_to("main", OPEN_FILE_EVENT, ());
+    }
 }
 
 /// Brings the editor to the front (opening it if this run started for a
-/// quick tool only) and hands it `file`, if any.
-fn open_in_editor<R: Runtime>(app: &AppHandle<R>, file: Option<PathBuf>) {
-    open_in_editor_at(app, file, None);
-}
-
-/// `open_in_editor`, with the editor's tool to open the file at.
+/// quick tool only, or in the background) and hands it `file`, if any, with
+/// the editor's tool to open the file at.
 pub(crate) fn open_in_editor_at<R: Runtime>(
     app: &AppHandle<R>,
     file: Option<PathBuf>,
     tool: Option<&str>,
 ) {
-    let fresh = app.get_webview_window("main").is_none();
+    // Waiting before the window is shown or made, so a window that boots
+    // this instant finds it.
+    if let Some(file) = &file {
+        wait_for_editor(app, std::slice::from_ref(file), tool);
+    }
     quick::show_editor(app);
-    let Some(file) = file else { return };
-    if let Some(slot) = app.try_state::<StartupTool>() {
-        if let Ok(mut slot) = slot.0.lock() {
-            *slot = tool.map(str::to_string);
-        }
-    }
-    if let Some(slot) = app.try_state::<StartupFile>() {
-        if let Ok(mut slot) = slot.0.lock() {
-            *slot = Some(file.to_string_lossy().into_owned());
-        }
-    }
-    // A window just made claims the file as it boots.
-    if !fresh {
-        let _ = app.emit_to("main", OPEN_FILE_EVENT, ());
+    if file.is_some() {
+        announce_open(app);
     }
 }
 
@@ -207,26 +255,29 @@ async fn quick_open_in_editor<R: Runtime>(
     Ok(())
 }
 
-/// The waiting file, consumed on the first call so a reload does not reopen it.
+/// The files waiting for the window asking, oldest first, each consumed by
+/// this call so a reload does not reopen it.
 #[tauri::command]
-fn startup_file<R: Runtime>(
+fn open_requests<R: Runtime>(
     app: AppHandle<R>,
     window: tauri::WebviewWindow<R>,
-    state: State<'_, StartupFile>,
-) -> Option<String> {
+    state: State<'_, open_queue::OpenQueue>,
+) -> Vec<open_queue::OpenRequest> {
     // A document window has a file of its own (doc_window.rs).
     if doc_window::is_doc_window(window.label()) {
-        return doc_window::take(&app, window.label());
+        return doc_window::take(&app, window.label())
+            .map(|path| open_queue::OpenRequest { path, tool: None })
+            .into_iter()
+            .collect();
     }
-    let path = state.0.lock().ok().and_then(|mut slot| slot.take());
-    core_bridge::debug_log(format!("startup file = {path:?}"));
-    path
-}
-
-/// The tool the waiting file opens at, consumed like the file.
-#[tauri::command]
-fn startup_tool(state: State<'_, StartupTool>) -> Option<String> {
-    state.0.lock().ok().and_then(|mut slot| slot.take())
+    // Only the editor takes them: a quick window or the ring asking by
+    // mistake must not swallow a file meant for it.
+    if window.label() != "main" {
+        return Vec::new();
+    }
+    let waiting = state.take_all();
+    core_bridge::debug_log(format!("open requests = {waiting:?}"));
+    waiting
 }
 
 /// A line from the interface into the `WARRAQ_DEBUG` log: what EmbedPDF did in
@@ -358,6 +409,11 @@ pub fn run() {
         // sends it, Tauri's default menu stands in.
         .manage(menu::MenuState::default())
         .manage(quit::OpenState::default())
+        // Files opened from outside wait here (src/open_queue.rs). Made with
+        // the app, before `setup`: macOS hands over a PDF that launched the
+        // app before `setup` runs, and a quick "Sign" this run started for
+        // needs it there too.
+        .manage(open_queue::OpenQueue::default())
         // Cloud drives: the sign-in under way and the system's credential store.
         .manage(cloud::CloudState::default())
         // The Library's walks under way, and its folder watcher.
@@ -369,6 +425,7 @@ pub fn run() {
         .manage(ask::tidy::TidyState::default())
         .manage(neural::NeuralState::default())
         .manage(profile::ProfileState::default())
+        .manage(saved_signatures::SavedSignaturesState::default())
         .manage(fonts::FontState::default())
         .manage(recent::RecentState::default())
         .manage(session::SessionState::default())
@@ -443,20 +500,33 @@ pub fn run() {
             let startup = if let Some(request) = quick {
                 core_bridge::debug_log(format!("command line quick = {request:?}"));
                 quick::request(app.handle(), request);
-                None
+                Vec::new()
             } else if hidden {
-                None
+                Vec::new()
             } else {
                 quick::show_editor(app.handle());
-                file_in_args(app.handle(), std::env::args_os(), None)
+                files_in_args(app.handle(), std::env::args_os(), None)
             };
-            core_bridge::debug_log(format!("command line file = {startup:?}"));
+            core_bridge::debug_log(format!("command line files = {startup:?}"));
 
-            app.manage(StartupTool(Mutex::new(None)));
             app.manage(doc_window::DocWindowFiles::default());
-            app.manage(StartupFile(Mutex::new(
-                startup.map(|path| path.to_string_lossy().into_owned()),
-            )));
+            if let Some(queue) = app.try_state::<open_queue::OpenQueue>() {
+                for file in &startup {
+                    queue.push(file, None);
+                }
+                // PDFs Finder handed over while the app was starting: readable
+                // now, and the editor shows for them even in a run started in
+                // the background.
+                #[cfg(target_os = "macos")]
+                {
+                    let early = queue.waiting_paths();
+                    allow_waiting(app.handle(), &early);
+                    if hidden && !early.is_empty() {
+                        quick::show_editor(app.handle());
+                    }
+                }
+            }
+            SET_UP.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         })
         .invoke_handler(stall::timed(tauri::generate_handler![
@@ -465,8 +535,7 @@ pub fn run() {
             open_url,
             read_file_bytes,
             save::save_file,
-            startup_file,
-            startup_tool,
+            open_requests,
             doc_window::open_document_window,
             ui_log,
             core_bridge::core_engine,
@@ -526,6 +595,8 @@ pub fn run() {
             profile::profile_get,
             profile::profile_set,
             profile::profile_delete,
+            saved_signatures::saved_signatures_get,
+            saved_signatures::saved_signatures_set,
             fonts::font_installed,
             recent::recent_remember,
             recent::recent_path,
@@ -709,7 +780,9 @@ pub fn run() {
                 let at = match drag {
                     DragDropEvent::Enter { position, .. }
                     | DragDropEvent::Over { position }
-                    | DragDropEvent::Drop { position, .. } => Some(logical(window, position)),
+                    | DragDropEvent::Drop { position, .. } => {
+                        Some(geometry::drag_point(window, position))
+                    }
                     _ => None,
                 };
                 ring::on_drag(window, drag, at);
@@ -720,7 +793,9 @@ pub fn run() {
                 let at = match drag {
                     DragDropEvent::Enter { position, .. }
                     | DragDropEvent::Over { position }
-                    | DragDropEvent::Drop { position, .. } => Some(logical(window, position)),
+                    | DragDropEvent::Drop { position, .. } => {
+                        Some(geometry::drag_point(window, position))
+                    }
                     _ => None,
                 };
                 sort::on_drag(window, drag, at);
@@ -738,21 +813,31 @@ pub fn run() {
                     ring::log("files dragged over the main window");
                     DRAGGING_FILES.store(files, std::sync::atomic::Ordering::Relaxed);
                     if files {
-                        let (x, y) = logical(window, position);
+                        let at = geometry::drag_point(window, position);
                         let _ = window.emit_to(
                             window.label(),
                             FILE_DRAG_EVENT,
-                            FileDragPayload { kind: "over", x, y },
+                            FileDragPayload {
+                                kind: "over",
+                                x: at.x,
+                                y: at.y,
+                                scale: at.scale,
+                            },
                         );
                     }
                 }
                 DragDropEvent::Over { position } => {
                     if DRAGGING_FILES.load(std::sync::atomic::Ordering::Relaxed) {
-                        let (x, y) = logical(window, position);
+                        let at = geometry::drag_point(window, position);
                         let _ = window.emit_to(
                             window.label(),
                             FILE_DRAG_EVENT,
-                            FileDragPayload { kind: "over", x, y },
+                            FileDragPayload {
+                                kind: "over",
+                                x: at.x,
+                                y: at.y,
+                                scale: at.scale,
+                            },
                         );
                     }
                 }
@@ -765,6 +850,7 @@ pub fn run() {
                             kind: "leave",
                             x: 0.0,
                             y: 0.0,
+                            scale: 0.0,
                         },
                     );
                 }
@@ -777,6 +863,7 @@ pub fn run() {
                             kind: "leave",
                             x: 0.0,
                             y: 0.0,
+                            scale: 0.0,
                         },
                     );
                     let scope = window.app_handle().fs_scope();
@@ -791,11 +878,16 @@ pub fn run() {
                         })
                         .collect();
                     if !files.is_empty() {
-                        let (x, y) = logical(window, position);
+                        let at = geometry::drag_point(window, position);
                         let _ = window.emit_to(
                             window.label(),
                             FILE_DROP_EVENT,
-                            FileDropPayload { paths: files, x, y },
+                            FileDropPayload {
+                                paths: files,
+                                x: at.x,
+                                y: at.y,
+                                scale: at.scale,
+                            },
                         );
                     }
                 }
@@ -814,6 +906,11 @@ pub fn run() {
                 if ring::background() {
                     api.prevent_exit();
                 }
+            }
+            // A PDF opened from Finder (double-click, Open With, the Dock icon).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                opened_from_finder(app, urls);
             }
             // The Dock icon clicked when only a quick window was open (or none):
             // the editor comes.

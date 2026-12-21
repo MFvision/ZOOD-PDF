@@ -1,8 +1,18 @@
 /* Settings › Quick tools › Put away (PutAwaySettings.tsx): the rules as folder cards, after "Stow". */
 
+/* The row's control is a wrapping line of whatever is in it, so the grid and
+   the card's editor each ask for the line's whole width. Without that the
+   grid was as wide as one card, and the rules stood in a single column a
+   thousand pixels tall with the editor squeezed beside it. */
+.putaway-grid,
+.putaway-editor {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
 .putaway-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
   gap: 10px;
   margin-block-start: 8px;
 }

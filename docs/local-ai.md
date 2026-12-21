@@ -98,6 +98,21 @@ desktop's policy is unchanged, since its host does the downloading.
   ciphertext in IndexedDB, the request carries the profile and the grammar,
   the reviewed values are typed into the fields), and the model deleted from
   Settings. `stayLocal` fails any of them if a request leaves the app.
+- `apps/web/e2e/ai-summary.spec.ts` and `packages/ui/src/ai/chat/summary.test.ts`
+  (2026-12-21, the audit of "summarize this document"): a summary stays with
+  its tab — the chat is keyed by the tab, not by the engine's handle on the
+  file, which is new every time a tab is shown again, so a summary used to be
+  gone after a look at another tab and one still being written went on
+  unseen with no Stop; work for a closed tab is stopped; a page with no words
+  (a scan, or a scan with only its page number) and a page whose text layer
+  is not words (an old font encoding: `chat/readable.ts`) are never given to
+  the model, a file of only such pages is refused with Scan & OCR offered,
+  and a summary of a partly scanned file names the pages it did not read;
+  Stop lets the chat go within 1.5 s even when the engine does not answer;
+  one request at a time reaches the on-device engine; every failure of the
+  on-device model has a line in Arabic and English that says what to do
+  (`device/failure.ts`). All with the engine faked: no model's wording is
+  tested.
 - `apps/web/e2e/read-aloud.spec.ts`: the page read in logical order with the
   Arabic voice, each sentence marked over EmbedPDF's page, pause, resume,
   stop; the whole document read on to page 2 at the chosen speed; the mark
@@ -119,6 +134,12 @@ desktop's policy is unchanged, since its host does the downloading.
   cites pages, decays in long Arabic answers and restates itself on a
   follow-up. The 0.5B — the only one a browser runs — cannot summarize a long
   document at all (measured: docs/STATUS.md, "The assistant").
+- Ask ZOOD (the key tap) summarizes what is on the screen, not the whole
+  file: it reads the window it was tapped in. Its step now says so when a
+  file was asked about; the whole file is summarized in the editor's AI tool.
+- There is no "summarize the selection", and no "Keep as PDF / Word" for a
+  summary made in the AI tool (Ask ZOOD has it; the AI tool has Copy and
+  Listen).
 - The selection is read aloud without a mark on the page (its place is not
   known); the page and the document are marked sentence by sentence.
 - Sentence boxes are the stretch of each line by its share of characters, not

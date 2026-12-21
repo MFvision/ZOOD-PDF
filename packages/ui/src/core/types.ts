@@ -137,6 +137,13 @@ export interface TextLineData {
   direction: TextDirection;
   /** Export only (`export.lines`): the letters a web or mail link covers. */
   links?: TextLink[];
+  /**
+   * Export only (`export.lines`): the face most of the line's own runs are
+   * set in, as the file names it, and their size in points. Absent where the
+   * file names none (a Type 3 font) or the line is turned.
+   */
+  font?: { family: string; weight: number; italic: boolean };
+  size?: number;
 }
 
 /** Letters `from` up to `to` (UTF-16 offsets into the text) link to `uri`. */

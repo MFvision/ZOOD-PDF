@@ -3,7 +3,7 @@
 Upstream: https://github.com/LaurenzV/hayro (Apache-2.0 OR MIT, unchanged licence;
 see LICENSE-APACHE and LICENSE-MIT; the Foxit fonts in `assets/` keep their own
 licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
-`packages/core/Cargo.toml`. Neither problem is fixed upstream in 0.8.0.
+`packages/core/Cargo.toml`. None of these is in upstream 0.8.0.
 
 1. **Work budget.** The nesting depth (50) alone does not bound the work: a form
    XObject that draws itself twice ran 2^50 times, so one page never finished.
@@ -19,5 +19,10 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    filled a map entry for every code of a `/W` range, so `0 4294967295 500`
    asked for gigabytes. A range now ends at CID 65 535, and one font's ranges
    fill 2^18 codes at most.
+4. **Annotations on their own.** `interpret_page` draws the page's annotations
+   through a new public `interpret_annotations` (`src/interpret/mod.rs`), so a
+   reader can take the page's content first and its annotations after, and
+   know where one ends: a filled form field's value is drawn by the field, and
+   Edit text read it as page text (2026-12-21). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`.

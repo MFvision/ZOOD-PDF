@@ -67,6 +67,8 @@ export function AskSettings() {
   const [memory, setMemory] = useState<number | null>(null);
   const [ready, setReady] = useState<AskReadiness | null>(null);
   const [refused, setRefused] = useState(false);
+  /** The host could not save the change, so it kept the settings it had. */
+  const [notKept, setNotKept] = useState(false);
   const [access, setAccess] = useState<AskAccess | null>(null);
   /** The ZOOD bubble is on the screen (`src-tauri/src/presence.rs`); null outside the desktop. */
   const [bubble, setBubble] = useState<boolean | null>(null);
@@ -153,12 +155,14 @@ export function AskSettings() {
         if (!live) return;
         setReady(on);
         setRefused(false);
+        setNotKept(false);
         noteAskReady(on);
       },
       (error: unknown) => {
         if (!live) return;
         setReady({ voice: false, taps: false });
         setRefused(String(error).includes('E_SHORTCUT'));
+        setNotKept(String(error).includes('E_IO'));
       },
     );
     return () => {
@@ -349,6 +353,11 @@ export function AskSettings() {
       {refused && (
         <p className="prefs-alert" role="alert">
           {t('prefs.shortcutRefused')}
+        </p>
+      )}
+      {notKept && (
+        <p className="prefs-alert" role="alert">
+          {t('prefs.notKept')}
         </p>
       )}
       <Pick

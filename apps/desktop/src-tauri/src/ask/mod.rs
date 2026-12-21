@@ -44,7 +44,7 @@ pub mod tidy;
 pub mod web;
 pub mod words;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -330,21 +330,14 @@ pub fn ask_configure<R: Runtime>(
     if *settings == next {
         return Ok(());
     }
-    let handle = app.clone();
-    tap::configure(
-        next.taps,
-        tap::TapKey::from_name(&next.tap_key),
-        next.tap_to_type || (next.tap_speaks && next.enabled),
-        move |tap| {
-            let app = handle.clone();
-            std::thread::spawn(move || tapped(&app, tap));
-        },
-    );
+    configure_taps(&app, &next);
     let shortcuts = app.global_shortcut();
-    if settings.enabled && (!enabled || settings.shortcut != keys) {
+    let old_keys_off = settings.enabled && (!enabled || settings.shortcut != keys);
+    if old_keys_off {
         let _ = shortcuts.unregister(settings.shortcut.as_str());
     }
-    if enabled && (!settings.enabled || settings.shortcut != keys) {
+    let new_keys_on = enabled && (!settings.enabled || settings.shortcut != keys);
+    if new_keys_on {
         if let Err(e) = listen(&app, &keys) {
             // The keys before go back on, if there were any.
             if settings.enabled {
@@ -353,14 +346,55 @@ pub fn ask_configure<R: Runtime>(
             return Err(format!("E_SHORTCUT: {e}"));
         }
     }
-    if let Some(path) = settings_path(&app) {
-        if let Ok(bytes) = serde_json::to_vec_pretty(&next) {
-            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
-            let _ = std::fs::write(path, bytes);
+    let kept = settings_path(&app)
+        .ok_or_else(|| "E_IO: no app data folder".to_string())
+        .and_then(|path| keep_settings(&path, &next));
+    if let Err(e) = kept {
+        // Not on the disk, so not in effect either: the keys, the taps and
+        // the microphone go back to what the saved settings say, and the
+        // interface hears that the change was not kept (before, it was
+        // told "done" and the change was gone after a restart).
+        if new_keys_on {
+            let _ = shortcuts.unregister(keys.as_str());
         }
+        if old_keys_off {
+            let _ = listen(&app, &settings.shortcut);
+        }
+        configure_taps(&app, &settings);
+        ear::choose(settings.microphone.clone());
+        debug_log(format!("ask: settings not kept: {e}"));
+        return Err(e);
     }
     *settings = next;
     Ok(())
+}
+
+/// The taps as `settings` say.
+fn configure_taps<R: Runtime>(app: &AppHandle<R>, settings: &Settings) {
+    let handle = app.clone();
+    tap::configure(
+        settings.taps,
+        tap::TapKey::from_name(&settings.tap_key),
+        settings.tap_to_type || (settings.tap_speaks && settings.enabled),
+        move |tap| {
+            let app = handle.clone();
+            std::thread::spawn(move || tapped(&app, tap));
+        },
+    );
+}
+
+/// Writes Ask ZOOD's settings, unless the file already says exactly this:
+/// at start they were just read from it, so there is nothing to write and
+/// a folder that cannot be written does not stop the keys coming on.
+fn keep_settings(path: &Path, next: &Settings) -> Result<(), String> {
+    let on_disk: Option<Settings> = std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    if on_disk.as_ref() == Some(next) {
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec_pretty(next).map_err(|e| format!("E_IO: {e}"))?;
+    crate::save::keep(path, &bytes)
 }
 
 /// The welcome tour's practice is on screen: the keys and the taps are the
@@ -1708,6 +1742,41 @@ mod focus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_that_cannot_be_written_say_so() {
+        let dir = std::env::temp_dir().join(format!(
+            "zood-ask-settings-{}",
+            crate::remote::seal::random_id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(SETTINGS_FILE);
+        let next = Settings {
+            enabled: true,
+            ..Settings::default()
+        };
+        keep_settings(&path, &next).unwrap();
+        // The file cannot be written now: the same settings need no write,
+        // and a change comes back as an error rather than as done.
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms).unwrap();
+        keep_settings(&path, &next).unwrap();
+        let changed = Settings {
+            glow: !next.glow,
+            ..next.clone()
+        };
+        assert!(keep_settings(&path, &changed)
+            .unwrap_err()
+            .starts_with("E_IO"));
+        let on_disk: Settings = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(on_disk, next);
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        let _ = std::fs::set_permissions(&path, perms);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_words_are_kept_and_the_speech_models_labels_dropped() {

@@ -3,6 +3,7 @@ import { decodeFrame, encodeFrame } from './frame';
 import type { CoreStatus, DocumentMetadata, PageSize, ParagraphData, TextLineData } from './types';
 import { parseReplaceResult } from './handlers';
 import { note } from '../support/log';
+import { pagePoint } from './hostPoint';
 import type { FileLook as SortFileLook, SortFile } from '../sort/plan';
 
 /**
@@ -229,24 +230,54 @@ function readFile(path: string): Promise<unknown> {
   return invoke('read_file_bytes', { path });
 }
 
-/**
- * A PDF named on the command line (`warraq-desktop report.pdf`, which is how
- * Explorer opens a double-clicked PDF), claimed once — at boot, and again
- * each time `onOpenFileRequest` fires. `null` in a browser and whenever
- * there is nothing waiting.
- */
-export async function takeStartupFile(): Promise<PickedFile | null> {
-  if (!internals()) return null;
-  const path = await invoke('startup_file');
-  if (typeof path !== 'string') return null;
-  return { name: baseName(path), bytes: toArrayBuffer(await readFile(path)), path };
+/** A file opened from outside the window, waiting to be read: where it is, and the editor's tool it opens at. */
+export interface OpenRequest {
+  path: string;
+  name: string;
+  /** `fillSign` for a quick "Sign", `ai`, `print`; null for a plain open. */
+  tool: string | null;
 }
 
-/** The editor tool the waiting file opens at (`fillSign` for a quick "Sign"), claimed once. */
-export async function takeStartupTool(): Promise<string | null> {
-  if (!internals()) return null;
-  const tool = await invoke('startup_tool');
-  return typeof tool === 'string' ? tool : null;
+/** Most files taken from the host in one go: what it sends is not trusted to be short. */
+const MAX_OPEN_REQUESTS = 64;
+
+/**
+ * The files opened from outside that wait for this window (`open_queue.rs`):
+ * named on the command line (`warraq-desktop report.pdf`, which is how
+ * Explorer opens a double-clicked PDF) or handed over by a second launch.
+ * All of them, oldest first, each claimed once — at boot, and again each
+ * time `onOpenFileRequest` fires. Only where they are: each is read by
+ * `readOpenRequest`, so one that cannot be read is told apart from the rest
+ * (read here together, one locked file took every other down with it, and
+ * nothing at all was said). Empty in a browser and with nothing waiting.
+ */
+export async function takeOpenRequests(): Promise<OpenRequest[]> {
+  if (!internals()) return [];
+  const waiting = await invoke('open_requests');
+  if (!Array.isArray(waiting)) return [];
+  const requests: OpenRequest[] = [];
+  for (const one of waiting.slice(0, MAX_OPEN_REQUESTS) as { path?: unknown; tool?: unknown }[]) {
+    if (!one || typeof one.path !== 'string' || !one.path) continue;
+    requests.push({ path: one.path, name: baseName(one.path), tool: typeof one.tool === 'string' ? one.tool : null });
+  }
+  return requests;
+}
+
+/** Why a file opened from outside could not be read, for the words shown: gone, too big, or held (anything else). */
+export type OpenFailure = 'gone' | 'tooBig' | 'unread';
+
+/** The host's refusal of a read, as the reason to show. */
+export function openFailureOf(err: unknown): OpenFailure {
+  const message = err instanceof Error ? err.message : String(err);
+  if (message.startsWith('E_TOO_BIG')) return 'tooBig';
+  // The system's own "no such file" and "no such folder" (2 and 3 on Windows, 2 on the others).
+  if (/\(os error [23]\)/.test(message) || /no such file|cannot find the (file|path)/i.test(message)) return 'gone';
+  return 'unread';
+}
+
+/** The bytes of a file opened from outside. Rejects with the host's reason (`openFailureOf`). */
+export async function readOpenRequest(request: OpenRequest): Promise<PickedFile> {
+  return { name: request.name, bytes: toArrayBuffer(await readFile(request.path)), path: request.path };
 }
 
 /** Emitted by `apps/desktop/src-tauri/src/lib.rs` when a second launch handed a PDF to this window. */
@@ -254,13 +285,22 @@ export const OPEN_FILE_EVENT = 'warraq://open-file';
 
 /**
  * Subscribes to PDFs opened from outside while the app runs (another one
- * double-clicked in Explorer): each time, a file waits for `takeStartupFile`.
- * A no-op in a browser.
+ * double-clicked in Explorer): each time, files wait for `takeOpenRequests`.
+ * `handle` is also called once the host has confirmed it listens, and each
+ * time the window comes to the front: a file announced while the page was
+ * still loading (WebView2 is slow to start on a PC) was heard by nobody and
+ * waited until the next double-click. A no-op in a browser.
  */
 export function onOpenFileRequest(handle: () => void): () => void {
   const host = internals();
   if (!host) return () => {};
-  return listen(host, OPEN_FILE_EVENT, (() => handle()) as (payload: never) => void);
+  const stop = listen(host, OPEN_FILE_EVENT, (() => handle()) as (payload: never) => void, handle);
+  const onFocus = () => handle();
+  globalThis.addEventListener?.('focus', onFocus);
+  return () => {
+    stop();
+    globalThis.removeEventListener?.('focus', onFocus);
+  };
 }
 
 /* ------------------------------------------------------------ recent files */
@@ -533,6 +573,8 @@ export interface DropZoneState {
 export const SHELF_CHANGED_EVENT = 'shelf://changed';
 /** What of a drop the shelf could not take: how many, and the files shortcuts among them were made for that are gone. */
 export const SHELF_MISSED_EVENT = 'shelf://missed';
+/** The shelf could not be saved to the disk, so the host left it as it was (`shelf.rs`). */
+export const SHELF_NOT_KEPT_EVENT = 'shelf://not-kept';
 
 export interface ShelfMissed {
   count: number;
@@ -574,7 +616,7 @@ export const shelfPhone = (paths: readonly string[]) => shelfCall('shelf_phone',
 
 /** What is in hand over the open drop zone (`src-tauri/src/sort.rs`). */
 export const ZONE_HAND_EVENT = 'drop://hand';
-/** Where the pointer is over it, in the page's points. */
+/** Where the pointer is over it: x, y and the host's scale, read with `pagePointOf` (`hostPoint.ts`). */
 export const ZONE_POINTER_EVENT = 'drop://pointer';
 /** Files let go on it: the page says where they go (`zoneKeep` or `zoneTook`). */
 export const ZONE_DROPPED_EVENT = 'drop://dropped';
@@ -594,8 +636,10 @@ export interface ZoneDropped {
   names: string[];
   sizes: number[];
   missed: number;
+  /** Where they were let go, as the host says it: read with `pagePoint` (`hostPoint.ts`). */
   x: number;
   y: number;
+  scale?: number;
 }
 
 export const zoneKeep = (id: number) => shelfCall('zone_keep', { id });
@@ -649,6 +693,8 @@ export interface PutAwayBatch {
   /** How many went to each rule's place: [name, count]. */
   places: [string, number][];
   show: string | null;
+  /** Why the batch stopped early (`E_PUTAWAY_UNDO`: Undo's list could not be saved, so nothing more moved). */
+  error?: string;
 }
 
 export const putAwayGet = () => invoke('putaway_get') as Promise<PutAwaySettings>;
@@ -761,15 +807,15 @@ export interface DropPoint {
 }
 
 interface DropEvent {
-  payload?: { paths?: string[]; x?: number; y?: number };
+  payload?: { paths?: string[]; x?: number; y?: number; scale?: number };
 }
 
 interface DragEvent {
-  payload?: { kind?: 'over' | 'leave'; x?: number; y?: number };
+  payload?: { kind?: 'over' | 'leave'; x?: number; y?: number; scale?: number };
 }
 
 /** Listens to a host event until the returned function is called. */
-function listen(host: TauriInternals, event: string, handle: (payload: never) => void): () => void {
+function listen(host: TauriInternals, event: string, handle: (payload: never) => void, listening?: () => void): () => void {
   const handler = host.transformCallback(handle);
   let stop: (() => void) | null = null;
   let cancelled = false;
@@ -779,7 +825,10 @@ function listen(host: TauriInternals, event: string, handle: (payload: never) =>
       // unhandled rejection would still surface in the app.
       const unlisten = () => void invoke('plugin:event|unlisten', { event, eventId: id }).catch(() => {});
       if (cancelled) unlisten();
-      else stop = unlisten;
+      else {
+        stop = unlisten;
+        listening?.();
+      }
     })
     .catch(() => {});
   return () => {
@@ -805,8 +854,8 @@ export function onNativeFileDrop(onFiles: (files: PickedFile[], at: DropPoint | 
   if (!host) return () => {};
   return listen(host, FILE_DROP_EVENT, ((event: DropEvent) => {
     const paths = event?.payload?.paths ?? [];
-    const { x, y } = event?.payload ?? {};
-    const at = typeof x === 'number' && typeof y === 'number' ? { x, y } : null;
+    const { x, y, scale } = event?.payload ?? {};
+    const at = typeof x === 'number' && typeof y === 'number' ? pagePoint({ x, y, scale }) : null;
     void Promise.all(
       paths.map(async (path) => ({
         name: baseName(path),
@@ -829,8 +878,8 @@ export function onNativeFileDrag(onDrag: (at: DropPoint | null) => void): () => 
   const host = internals();
   if (!host) return () => {};
   return listen(host, FILE_DRAG_EVENT, ((event: DragEvent) => {
-    const { kind, x, y } = event?.payload ?? {};
-    onDrag(kind === 'over' && typeof x === 'number' && typeof y === 'number' ? { x, y } : null);
+    const { kind, x, y, scale } = event?.payload ?? {};
+    onDrag(kind === 'over' && typeof x === 'number' && typeof y === 'number' ? pagePoint({ x, y, scale }) : null);
   }) as (payload: never) => void);
 }
 

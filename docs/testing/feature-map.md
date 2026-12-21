@@ -1,0 +1,551 @@
+# Feature map: what ZOOD PDF does, and what proves each thing works
+
+Written 2026-12-21 from the code at `fbaac76a` (the `app` branch plus the unreleased forms and
+voice-key fixes). It answers one question the owner asked: "How about things that I didn't
+find? The application has a lot of features."
+
+The list comes from the product itself, not from older documents: the tool registry
+(`packages/ui/src/tools/tools.ts`), the menus (`shell/menuModel.ts`), every key in
+`state/settings.ts`, Ask ZOOD's command book and settings book (`ask/book.ts`,
+`ask/settingsBook.ts`), the quick tools (`quick/plan.ts`), the drop panel's tiles
+(`DROP_ITEMS`), and the commands the desktop app registers (`generate_handler!` in
+`apps/desktop/src-tauri/src/lib.rs`).
+
+## How to read the "Proven by" column
+
+- **click spec**: a browser test in `apps/web/e2e` clicks the feature as a person would, with
+  the real engine, and checks the result (usually the saved file). This is the only proof that
+  a feature works end to end, and only for the web build.
+- **click spec, faked desktop host**: the interface is clicked for real, but the desktop app
+  behind it is a script that answers the way the test expects. It proves the interface, not the
+  desktop app.
+- **unit tests only**: pieces are tested on their own. Nothing clicks the feature.
+- **nothing**: no test of any kind was found.
+- *(desktop only)*: the feature exists only in the installed Windows or Mac app, which no
+  browser test can run.
+- "Driven by hand today" means the sweep of 2026-12-21 clicked it in a real browser with
+  made-up Arabic and English files; results are in `sweep-2026-12-21.md`.
+
+## The numbers
+
+| | Count |
+|---|---|
+| Features listed | 203 |
+| Proven by a real click in a browser spec | 113 |
+| Clicked, but against a faked desktop host | 8 |
+| Unit tests only | 49 |
+| Nothing | 33 |
+| Desktop-only (cannot run in a browser test) | 50 |
+| Desktop-only with no click proof of any kind | 42 |
+| Rated high risk | 26 |
+
+The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
+the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
+never by anything that starts the app and clicks it. Nearly everything the owner reported today
+(double-click to open, the drop panel's pointer, the settings layout board, My details on the
+keychain, the signature that is not remembered) sits in that second group, or in a browser
+feature no spec clicks.
+
+## Which workflows really run the app
+
+| Workflow | When it runs | Does it start the built app? | What it checks |
+|---|---|---|---|
+| `ci.yml` | every pull request and push | No | Lint, unit tests, typecheck, the whole browser suite (`pnpm e2e`) and Ask ZOOD's scripted island (`e2e:ask`, fake host), engine tests, desktop crate tests on Mac and Windows, and that an installer file was built. The installer is never installed or started. |
+| `desktop-release.yml` | a release build | Yes, barely | Starts the Windows `.exe` and the Mac app and checks each is still running after 45 seconds. Nothing is clicked. |
+| `desktop-windows.yml` | only a push to the `windows-build` branch, or by hand | Yes | On a real Windows desktop: the ring (3 gestures), the right-click quick tools (Word, Compress, a broken file), Ask ZOOD's island (tap key, typing island shown), CPU and memory, and screenshots still working. Each of these steps is `continue-on-error`, so a failure does not turn the build red. It does not open a PDF by double-click, print, save, update, or touch the drop panel. |
+| `desktop-store.yml` | Store package | A probe only | Builds the Store package and runs the shell-extension probe. |
+| `android.yml` | pushes touching the app | Yes | Installs on an emulator, starts, opens one PDF by "Open with", keeps screenshots. |
+| `ios-compile.yml` | pull requests touching iOS | Simulator unit tests | Compiles, runs Swift unit tests. No interface test. |
+| `app-store-screenshots.yml`, `ios-library-pictures.yml` | by hand | Simulator | Take pictures; they are not checks. |
+| `voice-lab.yml`, `website-hostinger.yml`, `desktop-promote.yml` | | No | A voice lab, the website, and moving a build to the stable channel. |
+
+So on every pull request, nothing starts the Windows or Mac app. The only real-desktop clicks
+are in `desktop-windows.yml`, which runs on demand and cannot fail the build. That is how a
+desktop bug can be fixed and come back in a later update without any test noticing.
+
+## The features
+
+### Open
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Open a PDF (button, Ctrl+O, file picker) | toolbar, File menu, Home | **click spec**: view, editor, tools (every spec opens this way) | Only Latin file names in fixtures; Arabic names driven by hand today (work) | low |
+| Open by double-click in Explorer/Finder, "Open with", second launch *(desktop only)* | host: startup_file, single-instance | **unit tests only**: AppContext start path has no test; host `startup_file` untested | Never run on a real PC in any workflow; owner-reported bug | high |
+| Drop a PDF on the window (open / join Combine / Open instead) | window | **click spec**: combine.spec (6 drop tests) | none found | low |
+| Password-protected file: ask, wrong password, cancel | open dialog | **click spec**: tools.spec Protect, combine.spec, compare.spec | none found | low |
+| Damaged / half-downloaded / not-a-PDF file is named, app stays up | open | **click spec**: organize.spec (unreadable), stored-state.spec; driven by hand today | none found | low |
+| Large file (17 MB, 400+ pages) opens with progress | open | **nothing** | No spec opens anything bigger than a few hundred KB; driven by hand today | medium |
+| Non-PDF picked or dropped becomes a PDF (Word, Excel, PowerPoint, picture, text) | Create PDF | **click spec**: create.spec, home.spec | none found | low |
+
+### Tabs
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8 | none found | low |
+| Tab groups: name, fold, move | tab bar | **click spec**: tabs.spec:45 | none found | low |
+| Tab comes back on the page it was left on | tab bar | **click spec**: tabs.spec:111 | none found | low |
+| Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **unit tests only**: session.rs 6 tests; AppContext restore untested | Desktop only; owner-reported confusion; a session that fails to save says nothing | high |
+| Open in separate windows instead of tabs *(desktop only)* | Settings > Viewing (openIn), host doc_window | **unit tests only**: doc_window.rs 1 test | none found | medium |
+
+### Home
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Greeting, hero cards (Open, Create, Edit, Convert, AI, More) | Home | **click spec**: home.spec, design-screenshots | Hero cards other than Open/AI not clicked | low |
+| Recent files list, ⋯ menu, remove | Home | **click spec**: home.spec:217, recent.spec | On the web a recent entry can only re-ask for the file | low |
+| Recent file opens directly from where it was *(desktop only)* | host: recent_remember/path | **unit tests only**: recent.rs 4 tests | Failure to remember is silent (host-tauri.ts:275) | medium |
+| Recent-file first-page picture, forgotten on redaction/password | Home | **click spec**: recent.spec:44,75 | none found | low |
+| Starred | Home | **click spec**: home.spec:217,249 | none found | low |
+| Tags view | Home | **click spec**: home.spec:249 | none found | low |
+| Folders view: New folder, files in folders | Home | **click spec**: home.spec:134 | none found | low |
+| Search (Ctrl+K): recent names and Library text | Home | **click spec**: home.spec:64 | none found | low |
+| AI card: suggestion chips and typed question | Home | **click spec**: home.spec:163,206 | none found | low |
+| Cloud drives section | Home | **click spec**: cloud.spec:524 | none found | low |
+
+### View
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Page navigation: next/previous, page box, Go to page | toolbar, Edit menu | **click spec**: view.spec:29 | Arabic-Indic digits, out-of-range and empty input driven by hand today | low |
+| Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92 | Actual size and the zoom list are not clicked | low |
+| Page layout: continuous / one page / two pages / book | View menu, Settings | **nothing**: ask/coverage unit only | No spec changes the layout. One page at a time: wheel and Page Down do not turn the page (sweep D5) | medium |
+| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec | none found | low |
+| Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
+| Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
+| Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |
+| Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
+| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216 | Drag and Ctrl+C works. Ctrl+A then Ctrl+C copies nothing (sweep D7) | medium |
+| Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
+| Present (full screen, keys, black-out) | toolbar, Tools menu | **click spec**: present.spec | none found | low |
+| Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
+| Looks (13 themes) | View menu, Settings | **click spec**: view.spec:140 (one look), unit styles/premiumThemes | Only one look is clicked | low |
+| Night reading | Settings > Viewing | **nothing** | Driven by hand today | low |
+| Reading direction (document / RTL / LTR) | Settings > Viewing | **nothing** | none found | medium |
+| Language switch Arabic/English, right-to-left | menu bar select | **click spec**: embed-arabic.spec, create.spec:138, support.spec:185 | none found | low |
+| Markup toolbar on/off | toolbar, View menu | **click spec**: phone.spec:26 | none found | low |
+
+### Save
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Save (incremental: original bytes kept, changes appended) | toolbar, Ctrl+S | **click spec**: saving.spec (3), editor.spec:87 | none found | low |
+| Save on desktop: native Save panel, write beside original, atomic replace *(desktop only)* | host: save::save_file | **click spec, faked desktop host**: desktop-files.spec:177,205; save.rs 8 tests | Real disk conditions (file open in another program, read-only folder) never run on Windows | high |
+| Save a copy to this device (cloud file) | File menu | **click spec**: cloud.spec | none found | low |
+| Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **unit tests only**: quit.rs 3 tests, updates/unsaved.test | Web close prompt driven by hand today; desktop quit prompt never run | high |
+| Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (2), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
+| Versions… (earlier saves, restore) | File menu | **nothing** | No spec and no unit test for history/versions.ts; driven by hand today | high |
+| Output place and name pattern for tool results *(desktop only)* | Settings > General; quick/output.ts | **unit tests only**: quick/output.test | none found | medium |
+
+### Edit
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8) | none found | low |
+| Add text where you click | Edit tool | **click spec**: editor.spec:66 | none found | low |
+| Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
+| Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
+| Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
+| Undo / Redo (menu, keys, in editor, in text fields) | Edit menu | **click spec**: view.spec:67,85; native-menu.spec:132-180 | Redo of a wrapped paragraph draws its last line twice (sweep D6) | medium |
+
+### Organize
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Move, rotate, delete, insert blank, undo/redo, Done | Organize pages | **click spec**: organize.spec:64 | Spec uses 3 pages and waits for the viewer. On a 95-page file, Save pressed soon after Done wrote the old pages (sweep D1) | high |
+| Extract pages as a new file | Organize pages | **click spec**: organize.spec:129 | none found | low |
+| Insert pages from another file (incl. protected) | Organize pages | **click spec**: organize.spec:160,195,223 | none found | low |
+| Split into files (every N pages / at selected) | Organize pages | **click spec**: organize.spec:246 | none found | low |
+| Crop by margins, Trim white margins | Organize pages | **click spec**: organize.spec:314 | none found | low |
+| Home > page tools menu (add, delete, rotate, replace, split, insert, extract) | Home | **click spec**: home.spec:291 | none found | low |
+
+### Comment
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Highlight | Comment tool | **nothing** | No spec clicks it; driven by hand today (works on text) | medium |
+| Underline | Comment tool | **nothing** | No spec; driven by hand today | medium |
+| Strike out | Comment tool | **nothing** | No spec; driven by hand today | medium |
+| Sticky note | Comment tool | **nothing** | No spec; driven by hand today | medium |
+| Text box (Arabic drawn into the saved file) | Comment tool | **click spec**: tools.spec:66 | none found | low |
+| Draw (ink) | Comment tool | **click spec**: tools.spec:47 | none found | low |
+| Rectangle | Comment tool | **nothing** | No spec; driven by hand today (saved and reopened) | low |
+| Arrow | Comment tool | **nothing** | Driven by hand today | low |
+| Link (Insert Link dialog) | Comment tool | **click spec**: edit-pdf.spec:183 (Edit tool path) | Comment-tool entry point not clicked | low |
+
+### Fill & sign
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | none found | low |
+| Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
+| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms; fixed on another branch | high |
+| Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
+| Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
+| Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |
+| Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec:55,99; ai-device.spec:64; ai-extras.spec:130 | Uses a scripted model | medium |
+
+### Protect
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Set a password; file reopens with it; edit keeps it | Protect | **click spec**: tools.spec:199 | Arabic password driven by hand today | low |
+| Remove hidden information (metadata, scripts, attachments…) | Protect | **click spec**: hidden-info.spec (3) | none found | low |
+
+### Redact
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
+| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (7) | none found | low |
+| Redact an area | Redact | **nothing** | No spec draws an area | medium |
+| Clear all marks | Redact | **nothing** | none found | low |
+
+### Export
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177 | Table and font fidelity owner-reported; fixed on another branch | high |
+| Excel (tables, right-to-left) | Export | **click spec**: export-office.spec:36 | none found | medium |
+| PowerPoint | Export | **click spec**: export-office.spec:67 | Fonts owner-reported | high |
+| Text, Markdown, Web page, Page images | Export | **click spec**: export.spec:113,289 | none found | low |
+| Progress, Stop, runs on after leaving the panel | Export | **click spec**: export.spec:205,227 | none found | low |
+| Redacted / edited / protected content respected | Export | **click spec**: export.spec:252,304,321 | none found | low |
+
+### Create
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec:47,63,119 | none found | low |
+| From pictures and multi-page TIFF | Create PDF | **click spec**: create.spec:82 | none found | low |
+| From a scan, then OCR | Create PDF | **click spec**: create.spec:103 | none found | low |
+
+### Combine
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Add, reorder, combine; protected and unreadable files | Combine | **click spec**: combine.spec:151,186,218 | none found | low |
+
+### Compress
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Lossless / 150 dpi / 96 dpi | Compress | **click spec**: compress.spec (3) | 96 dpi choice not clicked; no unit tests in compress/ | low |
+
+### Compare
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Against earlier revision / another PDF / ignoring diacritics / by look | Compare | **click spec**: compare.spec (5) | none found | low |
+
+### OCR
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Arabic scan recognised, layer saved; deskew; clean-up options | Scan & OCR | **click spec**: ocr.spec (4), library-ingest.spec | Persian/Urdu choices not clicked | low |
+
+### Prepare form
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Add text field | Prepare form | **click spec**: tools.spec:116 | none found | low |
+| Add check box | Prepare form | **nothing** | none found | medium |
+| Add radio button | Prepare form | **nothing** | none found | medium |
+| Add drop-down | Prepare form | **nothing**: embed-latin.spec only checks its words | none found | medium |
+| Add list box | Prepare form | **nothing** | none found | medium |
+| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | none found | low |
+| Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
+
+### Page marks
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Watermark (text, picture) | Page marks | **click spec**: marks.spec:89,254 | none found | low |
+| Header & footer, page numbers, Bates numbers | Page marks | **click spec**: marks.spec:89,155,190 | none found | low |
+
+### Digital signature
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Sign with a certificate file, verify, tamper check | Digital signature | **click spec**: signatures.spec (7) | none found | low |
+| Sign with a smart card / token (PKCS#11), timestamp server *(desktop only)* | host: signing::pkcs11_*, net_exchange | **unit tests only**: signing.rs 9 tests | Needs a real token; never run | medium |
+
+### Standards
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| PDF/A-2b, PDF/X-4, preflight | Standards | **click spec**: standards.spec (4) | none found | low |
+
+### Accessibility
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Check, reading order, tagging | Accessibility | **click spec**: accessibility.spec (2) | none found | low |
+
+### Batch
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Steps over many files, saved actions, zip result | Batch | **click spec**: batch.spec:57,106,151 | none found | low |
+| Batch over a real folder, written beside the files *(desktop only)* | host: batch_list_folder, batch_write | **unit tests only**: batch.rs 4 tests | none found | medium |
+
+### Library
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (6), library-ingest.spec (2) | none found | low |
+| Watch real folders, scan, keep the index on disk *(desktop only)* | host: library_* | **unit tests only**: library.rs 15, places.rs 4 tests | none found | medium |
+
+### AI
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Chat about the document: stream, follow-up, Copy, Listen, New chat, Stop | AI tool | **click spec**: ai-chat.spec (6) | Scripted model, not a real one | medium |
+| Summarize a long document (reads every page) | AI tool | **click spec**: ai-chat.spec:187,348 | Scripted model; owner-reported AI summary trouble on a real PC | high |
+| Citations go to the page | AI tool | **click spec**: ai.spec:218,270 | none found | low |
+| Translate page, suggestions wrap | AI tool | **click spec**: ai.spec:105,250 | none found | low |
+| General chat with no document; commands typed in chat | AI tool, Home | **click spec**: ai-general.spec (4) | none found | low |
+| On-device model: download, licence, delete (browser engine) | AI tool, Settings > AI | **click spec**: ai-device.spec:45,129 | Download is stubbed | medium |
+| On-device model on the desktop (llama.cpp): download, run, cancel, health *(desktop only)* | host: ai::*, ai_health | **unit tests only**: ai.rs 18, ai_health.rs 6 tests | Real generation never run in CI | high |
+| Other providers: Anthropic key, local server, LM Studio; wrong key; key kept or forgotten | AI tool | **click spec**: ai.spec:120,314,337,389,423,492 | none found | low |
+| Redacted text never sent | AI tool | **click spec**: ai.spec:444 | none found | low |
+| OCR correction, personal information finder, tables to Excel/CSV | AI extras | **click spec**: ai-extras.spec (4) | none found | low |
+| My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (2), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
+| Memory ("remember that") | AI chat | **click spec**: wallet.spec:131 | Learning from past files does not exist as a feature | medium |
+| Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **nothing**: ask/settingsBook unit for some | none found | low |
+
+### Settings
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Settings window opens, pages, search settings | Ctrl+, | **click spec**: keyboard.spec:86, design-screenshots, support.spec:171 | Search box driven by hand today | low |
+| startWith (Home / reopen last documents) | General | **nothing** | Driven by hand today | medium |
+| checkUpdates *(desktop only)* | General | **unit tests only**: updates.test | none found | low |
+| Reset all settings | General | **nothing** | Driven by hand today | medium |
+| icons (colour/plain), iconSize, accent | Appearance | **unit tests only**: chosenLook.test, settingsBook.test | iconSize driven by hand today | low |
+| reduceTransparency, reduceMotion | Appearance | **unit tests only**: chosenLook.test | none found | low |
+| pageLayout default | Viewing | **nothing**: settingsBook.test words only | Driven by hand today | medium |
+| openZoom (fit width / fit page / actual / as last time) | Viewing | **unit tests only**: state/zoom.test | Driven by hand today | medium |
+| tabBar (always / with two or more) | Viewing | **nothing** | Driven by hand today | low |
+| tabPosition (top / toolbar / side / auto) | Viewing | **click spec**: tabs.spec:45 (side); shell/tabPlace.test | toolbar and auto not clicked | low |
+| pagePanel, toolsPanel shown when a file opens | Viewing | **nothing** | Driven by hand today | low |
+| menuBar style (menus / all / custom) and menuBarItems | Appearance | **click spec**: menu-style.spec (2) | none found | low |
+| readingDirection, nightReading | Viewing | **nothing** | none found | low |
+| greeting, userName | Home screen | **nothing** | Driven by hand today | low |
+| homeSections order and hidden sections (drag board) | Home screen | **unit tests only**: settings/LayoutBoard.test | No click test of the drag board; owner-reported layout breakage (fixed on another branch) | high |
+| recentLimit, keepRecent | Home screen, History | **nothing** | keepRecent driven by hand today | medium |
+| sidebarTools (all / grouped) | Home screen | **unit tests only**: state/sidebarTools.test | none found | low |
+| shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7 tests | none found | medium |
+| ringTools, ringShortcut, ringSize *(desktop only)* | Quick tools | **unit tests only**: quick/plan.test, ring.rs 5 tests | none found | medium |
+| Drop panel layout: dropBig, dropSmall, dropPills, dropAuto *(desktop only)* | Quick tools | **unit tests only**: state/dropRows.test | Drag board never clicked; owner-reported | high |
+| output, outputFolder, outputPattern *(desktop only)* | General | **unit tests only**: quick/output.test | none found | medium |
+| undoSteps | History | **nothing** | none found | low |
+| versions kept (0 / 5 / 20) | History | **nothing** | none found | medium |
+| autosave, autosaveMinutes | History | **click spec**: recovery.spec (autosave on) | Turning it off, and the 5-minute choice, untested | medium |
+| Keyboard shortcuts editor | Keyboard shortcuts | **unit tests only**: shell/nativeMenu.test; view.spec uses defaults | Changing a shortcut is never clicked | medium |
+| Fonts page | Fonts | **click spec**: edit-font.spec:228,303 (the question it controls) | none found | low |
+| Cloud drives page | Cloud drives | **click spec**: cloud.spec | none found | low |
+| Support page, About | Support, About | **click spec**: support.spec:171, native-menu.spec:80 | none found | low |
+| Voices (system and natural voices download) *(desktop only)* | AI / Read aloud | **unit tests only**: speech/*.test (5) | Natural voice download and delete are desktop only; delete failure silent (NaturalVoices.tsx:56) | medium |
+| Put-away rules *(desktop only)* | Quick tools | **unit tests only**: putaway.rs 4 tests | none found | medium |
+| Default PDF app (open default-apps settings) *(desktop only)* | General | **unit tests only**: system.rs 2 tests | Never run on Windows | medium |
+| Quit asks / keep running in the tray *(desktop only)* | General | **unit tests only**: quit.rs 3 tests | none found | medium |
+
+### Help
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Help & Support (F1): ask, Show me, Do it for me | Help menu | **click spec**: support.spec:29,69 | none found | low |
+| Report a problem (review, relay or e-mail) | Help menu | **click spec**: support.spec:90,125 | none found | low |
+| Suggest an idea / vote | Help menu | **click spec**: support.spec:137 | none found | low |
+| Welcome tour | Help menu | **click spec**: ai-general.spec:103; tour.test | Only one chapter clicked | low |
+| What's new | Help menu | **nothing**: tour.test | none found | low |
+| Keyboard shortcuts sheet | Help menu | **nothing** | none found | low |
+| About | app menu | **click spec**: native-menu.spec:80 | none found | low |
+
+### Print
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Print in a browser (file framed for the PDF viewer; by pages at 300 dpi) | File > Print | **click spec**: print.spec (2) | none found | low |
+| Print on the desktop (Windows: page layout + webview dialog; Mac: PDFKit) *(desktop only)* | host: print_* | **unit tests only**: print.rs 1 test; tests/print.rs 0 tests; printPages.test | The print dialog is never opened on Windows or Mac in any workflow | high |
+
+### Cloud
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| OneDrive (browser): sign in, browse, search, open, save, conflict, sign out | Home, Folders | **click spec**: cloud.spec (13) | Microsoft is faked | medium |
+| Google Drive (desktop): picker, open, save, conflict, token refresh, sign out *(desktop only)* | Home | **click spec, faked desktop host**: cloud-desktop.spec (6); cloud.rs 22 tests | Google and the host are faked; never against the real service in CI | medium |
+
+### Updates
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Check for updates, banner, install and restart, unsaved work counted *(desktop only)* | host: update_check/install | **unit tests only**: updates.test, unsaved.test, updates.rs 1 test | Never run end to end; release workflow only checks the app stays open 45 s | high |
+
+### Quick tools
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Right-click menu in Explorer/Finder: 20 quick tools (Word, Excel, PowerPoint, text, images, compress, OCR, combine, rotate, split, extract, resize, numbers, watermark, sign, protect, unlock, to PDF) *(desktop only)* | host: quick::*, shell_menu | **unit tests only**: quick/plan.test, quick.rs 5, shell_menu.rs 7 | desktop-windows.yml quick-check runs Word, Compress and a broken file only, on the windows-build branch only | high |
+| Ring (shortcut, drop a file on a tool) *(desktop only)* | host: ring::* | **unit tests only**: ringGeometry.test, ring.rs 5 | desktop-windows.yml ring-check (3 gestures), windows-build branch only, continue-on-error | high |
+| Quick window: progress, result, open in editor, failed file kept on screen *(desktop only)* | quick/QuickApp | **unit tests only**: quick-check.ps1 (Windows CI) | none found | medium |
+
+### Drop panel
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Drop zone at the screen edge: tiles web, send, print *(desktop only)* | host: sort::zone_*, shelf | **unit tests only**: sort/*.test (4), sort.rs 7, shelf.rs 3 | Pointer position owner-reported twice (regressed); no test drags a real file over the real panel | high |
+| Convert on drop: jpg, png, webp, pdf, docx, xlsx, pptx, txt, merge *(desktop only)* | drop zone | **unit tests only**: sort/plan.test | none found | high |
+| Pills: Ask ZOOD, organize, phone, tools *(desktop only)* | drop zone | **unit tests only** | none found | medium |
+| Shelf: hold, drag out, reveal, clear *(desktop only)* | host: shelf::* | **unit tests only**: sort/shelf.test, shelf.rs 3 | A shelf that fails to save says nothing (shelf.rs:82) | medium |
+| Sort with ZOOD (look, plan, apply, undo, voice) *(desktop only)* | host: sort::sort_* | **unit tests only**: sort/plan.test, voice.test, sort.rs 7 | none found | medium |
+| Put away (rules, now, undo, log) *(desktop only)* | host: putaway::* | **unit tests only**: sort/stow.test, putaway.rs 4 | Undo list write ignored (putaway.rs:414) | medium |
+| Share by e-mail *(desktop only)* | host: share::* | **unit tests only**: share.rs 2 | none found | low |
+
+### Ask ZOOD
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
+| Command book: 42 app commands in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs; ask/book.test, coverage.test | none found | medium |
+| Settings book: 73 settings changed by asking *(desktop only)* | ask/settingsBook.ts | **unit tests only**: ask/settingsBook.test, coverage.test | none found | medium |
+| History of requests *(desktop only)* | ask | **click spec, faked desktop host**: ask-history.mjs | none found | low |
+| Model choice and download *(desktop only)* | ask | **click spec, faked desktop host**: ask-model.mjs; decide.rs 6 | none found | medium |
+| Theme follows the app *(desktop only)* | ask | **click spec, faked desktop host**: ask-theme.mjs | none found | low |
+| Look at the screen, point, guide, click for me (other apps) *(desktop only)* | host: ask::guide, eye, hands | **unit tests only**: guide.rs 3, eye.rs 5, hands.rs 3 | desktop-windows.yml ask-check, windows-build branch only | high |
+| Voice in / voice out (transcribe, speak) *(desktop only)* | host: ask_transcribe, speech, neural | **unit tests only**: ear.rs 2, speech.rs 3, neural 20 | voice-lab.yml is a lab, not a gate | high |
+| Web search and read *(desktop only)* | host: ask::web | **unit tests only**: web.rs 6 | none found | medium |
+| Tidy files (plan, apply, undo), made files, deck *(desktop only)* | host: ask::tidy, made, deck | **unit tests only**: tidy.rs 7, made.rs 5, deck.rs 3 | none found | medium |
+| Presence bubble *(desktop only)* | host: presence | **unit tests only**: presence.rs 1 | none found | low |
+
+### Phone remote
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Pair a phone (QR), keep ready, forget *(desktop only)* | host: remote::* | **unit tests only**: remote/* 66 tests; remote-phone.mjs is not in CI | desktop-windows.yml runs the ignored remote tests on Windows, windows-build branch only | high |
+| Present from the phone, trackpad, PC control *(desktop only)* | remote | **unit tests only**: remote/input.rs 4, keys.rs 4 | none found | medium |
+| Send files phone to PC and back, clipboard *(desktop only)* | remote | **unit tests only**: transfer.rs 5, clip.rs 4, stream.rs 6 | none found | medium |
+| Twin PC (find, pair, offer) *(desktop only)* | remote/twin | **unit tests only**: twin.test, twin.rs 5 | none found | medium |
+| Arrival card when a file lands *(desktop only)* | remote/Arrival | **unit tests only**: arrival.rs 2; arrival.mjs not in CI | none found | low |
+
+### Shell
+
+| Feature | Where | Proven by | Gap | Risk |
+|---|---|---|---|---|
+| Menu bar: every item of ZOOD PDF, File, Edit, View, Tools, Help | menuModel.ts | **click spec**: menu-style.spec:12, look.spec:63, native-menu.spec | none found | low |
+| Native menu bar on the desktop mirrors the model *(desktop only)* | host: menu::set_menu | **click spec, faked desktop host**: native-menu.spec (6); menu.rs 6; desktop_contract.rs 15 | none found | medium |
+| Tool picker gallery, keyboard arrows, Escape | toolbar | **click spec**: keyboard.spec (3), look.spec | none found | low |
+| Keyboard shortcuts (Ctrl+O/S/P/W/F/Z, F4…) | keys | **click spec**: view.spec:50,85; toolbar.spec | Ctrl+P, Ctrl+W, F4 driven by hand today | low |
+| Phone and tablet layout, sheet grabber, 44-pt targets | responsive | **click spec**: phone.spec (3), pwa.spec:131 | none found | low |
+| Installed web app: offline after one visit | PWA | **click spec**: pwa.spec (3) | none found | low |
+| Damaged stored state, blocked storage, failed chunk load | start | **click spec**: stored-state.spec (5+) | none found | low |
+| Chrome extension viewer | apps/extension | **click spec**: extension.spec | none found | low |
+| Privacy: nothing leaves the device (every spec fails on an outside request) | all | **click spec**: helpers.ts stayLocal fixture; csp.test | none found | low |
+| Background/tray start, start at sign-in, Windows Store package *(desktop only)* | host: packaged.rs, lib.rs | **unit tests only**: packaged.rs 1; desktop-store.yml probe | none found | medium |
+
+## Appendix A: the desktop host's 217 commands (`generate_handler!` in apps/desktop/src-tauri/src/lib.rs)
+
+Every one of these runs only inside the installed desktop app. "Rust tests" counts the `#[test]` functions in the module's own file. "Called from the interface" counts the commands the interface source names; "Named in a browser spec" means a spec's fake host answers that command, which proves the interface's side of the call and nothing about the Rust side.
+
+| Module | Commands | Rust tests in the module | Called from the interface | Named in a browser spec or script |
+|---|---|---|---|---|
+| lib | 8: core_version, debug_selfcheck, open_url, read_file_bytes, startup_file, startup_tool, ui_log, quick_open_in_editor | 0 | 8 of 8 | 2 (cloud-desktop.spec.ts, desktop-files.spec.ts) |
+| save | 1: save_file | 8 | 1 of 1 | 1 (desktop-files.spec.ts) |
+| doc_window | 1: open_document_window | 1 | 1 of 1 | none |
+| core_bridge | 15: core_engine, doc_open, doc_close, doc_page_count, doc_page_size, doc_render_page, doc_extract_text, doc_text_lines, doc_search, doc_metadata, doc_paragraphs, doc_replace_paragraph, doc_add_text, doc_save, core_call | 6 | 15 of 15 | none |
+| print | 4: print_available, print_mode, print_pdf, print_webview | 1 | 4 of 4 | none |
+| signing | 3: net_exchange, pkcs11_certificates, pkcs11_sign | 9 | 3 of 3 | none |
+| cloud | 7: cloud_auth_listen, cloud_auth_wait, cloud_auth_cancel, cloud_token, cloud_has_session, cloud_forget, cloud_http | 22 | 7 of 7 | 7 (cloud-desktop.spec.ts) |
+| menu | 1: set_menu | 6 | 1 of 1 | 1 (native-menu.spec.ts) |
+| batch | 2: batch_list_folder, batch_write | 4 | 2 of 2 | none |
+| library | 11: library_scan_start, library_scan_stop, library_read_file, library_stat, library_index_path, library_index_save, library_index_load, library_index_list, library_index_delete, library_watch_start, library_watch_stop | 15 | 11 of 11 | none |
+| ai | 9: ai_model_status, ai_model_download, ai_model_cancel_download, ai_model_delete, ai_runtime, ai_memory_bytes, ai_generate, ai_count_tokens, ai_cancel | 18 | 9 of 9 | 3 (askHost.mjs, ask-list.mjs) |
+| decide | 2: ai_decide, ai_decide_warm | 6 | 2 of 2 | none |
+| profile | 3: profile_get, profile_set, profile_delete | 6 | 3 of 3 | 1 (askHost.mjs) |
+| fonts | 1: font_installed | 0 | 1 of 1 | none |
+| recent | 3: recent_remember, recent_path, recent_forget | 4 | 3 of 3 | none |
+| session | 2: session_save, session_load | 6 | 2 of 2 | none |
+| places | 2: library_places_remember, library_places_forget | 4 | 2 of 2 | none |
+| updates | 4: update_check, update_install, unsaved_report, unsaved_total | 1 | 4 of 4 | none |
+| quit | 4: open_report, quit_ask_get, quit_ask_set, close_words | 3 | 4 of 4 | none |
+| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 5 | 5 of 5 | none |
+| shell_menu | 2: shell_menu_set, shell_menu_state | 7 | 2 of 2 | none |
+| ring | 6: ring_pick, ring_phone, ring_take, ring_done, ring_configure, ring_settings | 5 | 6 of 6 | none |
+| sort | 16: sort_job, sort_look, sort_made, sort_apply, sort_undo, sort_close, sort_listen, sort_voice, zone_keep, zone_took, zone_act, zone_note, zone_made, zone_undo_made, zone_show_made, zone_print_made | 7 | 16 of 16 | none |
+| shelf | 13: shelf_items, shelf_remove, shelf_clear, shelf_made, shelf_hold, shelf_collapse, shelf_drag, shelf_open, shelf_reveal, shelf_sort, shelf_quick, shelf_has_phone, shelf_phone | 3 | 13 of 13 | none |
+| putaway | 7: putaway_get, putaway_set, putaway_places, putaway_now, putaway_undo, putaway_show, putaway_log | 4 | 7 of 7 | none |
+| remote | 11: remote_start, remote_stop, remote_status, remote_pc_control, remote_forget, remote_clipboard, remote_keep_ready, remote_give, remote_send, remote_fullscreen, remote_pair_answer | 13 | 11 of 11 | none |
+| ask | 26: ask_configure, ask_pause, ask_settings, ask_resize, ask_hide, ask_window_ready, ask_stop, ask_listen_again, ask_notch, ask_type_instead, ask_point, ask_point_last, ask_guide_end, ask_island_aside, ask_transcribe, ask_microphones, ask_think, ask_moment, ask_step_tool, ask_open, ask_type, ask_paste, ask_shortcut, ask_copy, ask_undo, ask_window_png | 4 | 26 of 26 | 13 (ask-model.mjs, askHost.mjs, ask-theme.mjs, ask-island.mjs) |
+| ask::access | 2: ask_access, ask_allow | 0 | 2 of 2 | none |
+| ask::guide | 3: ask_look_again, ask_watch_clicks, ask_click | 3 | 3 of 3 | none |
+| ask::book | 5: ask_book, ask_command, ask_command_stop, ask_relay_reply, ask_open_editor | 1 | 5 of 5 | 1 (ask-history.mjs) |
+| ask::controls | 1: ask_controls | 2 | 1 of 1 | none |
+| presence | 3: presence_ask, presence_settings, presence_configure | 1 | 3 of 3 | none |
+| ask::made | 2: ask_made_check, ask_made_open | 5 | 2 of 2 | 2 (ask-list.mjs, askHost.mjs, ask-history.mjs) |
+| ai_health | 2: ai_struck, ai_forgive | 6 | 2 of 2 | 2 (ask-list.mjs, ask-model.mjs, askHost.mjs) |
+| ask::tidy | 4: ask_tidy_plan, ask_tidy_apply, ask_tidy_last, ask_tidy_undo | 7 | 4 of 4 | none |
+| ask::deck | 1: ask_save_deck | 3 | 1 of 1 | 1 (ask-list.mjs, ask-theme.mjs, askHost.mjs) |
+| ask::web | 2: ask_web_search, ask_web_read | 6 | 2 of 2 | 2 (ask-list.mjs, askHost.mjs) |
+| arrival | 1: arrival_last | 2 | 1 of 1 | 1 (arrival.mjs) |
+| remote::twin | 6: twin_status, twin_find, twin_pair, twin_set, twin_forget, twin_offer | 5 | 6 of 6 | none |
+| share | 2: share_prepare, share_email | 2 | 2 of 2 | none |
+| speech | 7: speech_engine, speech_voices, speech_speak, speech_stop, speech_pause, speech_resume, speech_open_settings | 3 | 7 of 7 | none |
+| neural | 5: speech_neural_voices, speech_neural_download, speech_neural_cancel_download, speech_neural_delete, speech_synthesize | 3 | 5 of 5 | none |
+| system | 2: system_user_name, open_default_apps | 2 | 2 of 2 | none |
+
+Commands registered but not named anywhere in the interface source (called another way, or unused; each worth a look): none.
+
+## Appendix B: every setting in packages/ui/src/state/settings.ts (46 keys)
+
+Found by searching the browser specs and the unit tests for the setting's name. A name can appear in a spec for another reason, so "named in" is the most generous reading; an empty cell is certain.
+
+| Setting | Named in a browser spec | Named in unit tests |
+|---|---|---|
+| startWith |  |  |
+| icons | pwa | ask/settingsBook.test.ts, settings/chosenLook.test.ts |
+| iconSize |  | ask/settingsBook.test.ts |
+| accent | ask-theme.mjs, view | settings/chosenLook.test.ts, styles/premiumThemes.test.ts |
+| reduceTransparency |  |  |
+| reduceMotion |  | ask/settingsBook.test.ts, settings/chosenLook.test.ts |
+| pageLayout |  | ask/coverage.test.ts, ask/settingsBook.test.ts |
+| openZoom |  |  |
+| openIn |  | ask/settingsBook.test.ts |
+| tabBar |  |  |
+| tabPosition |  | ask/settingsBook.test.ts |
+| pagePanel |  |  |
+| menuBar | menu-style | ask/content.test.ts |
+| menuBarItems |  |  |
+| toolsPanel |  |  |
+| readingDirection |  |  |
+| nightReading |  |  |
+| greeting | export | ai/send.test.ts |
+| userName |  |  |
+| homeSections |  |  |
+| hiddenHomeSections | helpers.ts |  |
+| recentLimit |  |  |
+| sidebarTools |  | ask/settingsBook.test.ts, state/sidebarTools.test.ts |
+| shellMenuTools |  |  |
+| ringTools |  |  |
+| dropBig |  | state/dropRows.test.ts |
+| dropSmall |  | state/dropRows.test.ts |
+| dropPills |  | state/dropRows.test.ts |
+| dropAuto |  |  |
+| ringShortcut |  | ask/settingsBook.test.ts |
+| ringSize |  |  |
+| output | cloud-desktop, desktop-files | ai/chat/realModel.test.ts, batch/batch.test.ts, ocr/lines.measure.test.ts (+2) |
+| outputFolder |  | ask/coverage.test.ts, quick/output.test.ts |
+| outputPattern |  |  |
+| aiScope |  |  |
+| keepChats |  |  |
+| answerLanguage |  | ask/content.test.ts, ask/settingsBook.test.ts |
+| aiPrompts |  |  |
+| hiddenAiPrompts |  |  |
+| keepRecent |  |  |
+| undoSteps |  |  |
+| versions | ai-general, hidden-info | ask/coverage.test.ts, ask/settingsBook.test.ts |
+| autosave | recovery | ask/settingsBook.test.ts |
+| autosaveMinutes |  |  |
+| shortcuts | view | ask/apps.test.ts, ask/coverage.test.ts, ask/hostile.test.ts (+1) |
+| checkUpdates |  | updates/updates.test.ts |
+
+37 of 46 settings are named in no browser spec; 24 are named in no test at all.

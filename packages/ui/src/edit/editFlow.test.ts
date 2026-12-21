@@ -4,7 +4,6 @@ import { createMockModule } from '../core/mock';
 import type { ResultMap } from '../core/protocol';
 import type { CoreDocument, CoreModule, ParagraphInfo, RenderedPage, TextLine } from '../core/types';
 import { applyEdit, EMPTY_EDIT_STACK, redo, undo } from './editStack';
-import type { EditChange } from './editStack';
 
 /**
  * The edit path end to end, with the core mocked at the module boundary: no
@@ -118,32 +117,51 @@ describe('paragraph editing over the worker protocol', () => {
     expect(calls).toEqual([{ page: 1, para: 0, text: 'نصٌّ جديد', fontBytes: 128 }]);
   });
 
-  it('undo and redo send the previous and the new text back to the core', () => {
-    const { module, calls } = recordingModule(false);
-    const { runtime, doc } = openWith(module);
-    const entry = { page: 0, paragraphIndex: 1, before: 'الفقرة الثانية', after: 'نصٌّ مستبدل' };
+  it('undo and redo put back copies of the file, so wrapped text is never drawn twice (D6)', () => {
+    // A page as the core splits it: a paragraph that wraps (three words to a
+    // line here) comes back as one paragraph per line, which is what changed the numbering in D6.
+    let paragraphs = ['إقرار وتعهد', 'الفقرة التالية'];
+    const save = () => new TextEncoder().encode(JSON.stringify(paragraphs));
+    const open = (bytes: Uint8Array) => {
+      paragraphs = JSON.parse(new TextDecoder().decode(bytes)) as string[];
+    };
+    const replace = (index: number, text: string) => {
+      const words = text.split(' ');
+      const lines: string[] = [];
+      for (let at = 0; at < words.length; at += 3) lines.push(words.slice(at, at + 3).join(' '));
+      paragraphs.splice(index, 1, ...lines);
+    };
+    const snapshots = new Map<number, Uint8Array>();
 
-    const replace = (page: number, para: number, text: string) =>
-      handleRequest(runtime, { id: 9, kind: 'replace_paragraph', doc, index: page, para, text, font: FONT });
+    // Commit, as `commitParagraph` does: the file as it was is kept first.
+    const before = save();
+    snapshots.set(1, before);
+    replace(0, 'فقرة جديدة للاختبار رقم 123 مع English');
+    expect(paragraphs).toHaveLength(4);
+    const edited = [...paragraphs];
+    let stack = applyEdit(EMPTY_EDIT_STACK, { page: 0, snapshot: 1, bytes: before.byteLength }, 50);
 
-    replace(entry.page, entry.paragraphIndex, entry.after);
-    let stack = applyEdit(EMPTY_EDIT_STACK, entry);
-
+    // Undo and redo, as `restoreSnapshot` does: swap the file and the copy.
+    const swap = (snapshot: number) => {
+      const current = save();
+      open(snapshots.get(snapshot)!);
+      snapshots.set(snapshot, current);
+    };
     const back = undo(stack)!;
-    const undone = back.change as EditChange;
-    replace(undone.page, undone.paragraphIndex, undone.text);
+    swap(back.change.snapshot);
     stack = back.stack;
-
+    expect(paragraphs).toEqual(['إقرار وتعهد', 'الفقرة التالية']);
     const forward = redo(stack)!;
-    const redone = forward.change as EditChange;
-    replace(redone.page, redone.paragraphIndex, redone.text);
+    swap(forward.change.snapshot);
+    expect(paragraphs).toEqual(edited);
+    expect(paragraphs.filter((line) => line === 'English')).toHaveLength(1);
 
-    expect(calls.map((call) => call.text)).toEqual([
-      'نصٌّ مستبدل',
-      'الفقرة الثانية',
-      'نصٌّ مستبدل',
-    ]);
-    expect(calls.every((call) => call.page === 0 && call.para === 1)).toBe(true);
+    // The old way, for the record: replaying "paragraph 0" by text after the
+    // wrap leaves the wrapped lines behind and draws the last one twice.
+    open(new TextEncoder().encode(JSON.stringify(edited)));
+    replace(0, 'إقرار وتعهد');
+    replace(0, 'فقرة جديدة للاختبار رقم 123 مع English');
+    expect(paragraphs.filter((line) => line === 'English')).toHaveLength(2);
   });
 
   it('returns save bytes that own a transferable buffer', () => {

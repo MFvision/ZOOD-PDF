@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEVICE_MODELS } from '../ai/device/models';
 import {
   LEGACY_BRAINS,
+  askReadiness,
   brainChoices,
   chosenBrain,
   DEFAULT_SHORTCUT,
@@ -339,5 +340,21 @@ describe('Ask ZOOD settings', () => {
     expect(tapKeyLabel('right-main', false, 'en')).toBe('Right Ctrl');
     expect(tapKeyLabel('right-main', true, 'en')).toBe('Right Command ⌘');
     expect(tapKeyLabel('right-alt', false, 'ar')).toBe('Alt الأيمن');
+  });
+
+  it('keeps the keys and the microphone working with the older brain while the newer one comes down', async () => {
+    // Right after an update: the older brain and the ear are here, the newer brain is not.
+    const here = new Set(['qwen2.5-1.5b', 'qwen3-asr-0.6b']);
+    const invoke = async (cmd: string, args?: { id?: string }) => {
+      if (cmd === 'ai_model_status') return { state: here.has(args?.id ?? '') ? 'ready' : 'missing' };
+      throw new Error(`E_UNKNOWN ${cmd}`);
+    };
+    Object.defineProperty(globalThis, '__TAURI_INTERNALS__', { configurable: true, value: { invoke, transformCallback: () => 0 } });
+    const prefs = readAskPreferences();
+    expect(await askReadiness(prefs, 16)).toEqual({ voice: true, taps: true });
+    expect(oneTapDoes(prefs, await askReadiness(prefs, 16))).toBe('speak');
+    // With no brain at all, nothing is promised.
+    here.delete('qwen2.5-1.5b');
+    expect(await askReadiness(prefs, 16)).toEqual({ voice: false, taps: false });
   });
 });

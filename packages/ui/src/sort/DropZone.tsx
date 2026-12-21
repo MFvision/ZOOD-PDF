@@ -31,6 +31,7 @@ import {
   DROP_ZONE_EVENT,
   SHELF_CHANGED_EVENT,
   SHELF_MISSED_EVENT,
+  SHELF_NOT_KEPT_EVENT,
   PUT_AWAY_EVENT,
   ZONE_DROPPED_EVENT,
   ZONE_HAND_EVENT,
@@ -61,6 +62,7 @@ import {
   zoneTook,
   zoneUndoMade,
 } from '../core/host-tauri';
+import type { HostPoint } from '../core/hostPoint';
 import type { DropZoneState, PutAwayBatch, ShelfItem, ShelfMissed, ZoneDropped, ZoneHand } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
@@ -188,6 +190,8 @@ function Zone() {
   const [topNote, setTopNote] = useState<Note | null>(null);
   const noteTimer = useRef<number | undefined>(undefined);
   const noteHovered = useRef(false);
+  /** Where the host last said the pointer is, while files are over the panel. */
+  const pointer = useRef<HostPoint | null>(null);
   const webp = useMemo(() => canWriteWebp(), []);
   const press = useRef<{ x: number; y: number; path: string; dragged: boolean } | null>(null);
   const endTimer = useRef<number | undefined>(undefined);
@@ -210,18 +214,25 @@ function Zone() {
     const stops = [
       onHostEvent<DropZoneState>(DROP_ZONE_EVENT, (next) => {
         setState(next);
+        if (!next.over) pointer.current = null;
         if (next.look === 'shelf') {
           reload();
           void shelfHasPhone().then(setPhone);
         }
       }),
       onHostEvent<number>(SHELF_CHANGED_EVENT, () => reload()),
+      // The host left the shelf as it was: say so, rather than let the files seem to vanish.
+      onHostEvent<null>(SHELF_NOT_KEPT_EVENT, () => setNote('shelf.notKept')),
       onHostEvent<ZoneHand>(ZONE_HAND_EVENT, (next) => {
         setHand(next);
+        pointer.current = null;
         setHot(null);
         void shelfHasPhone().then(setPhone);
       }),
-      onHostEvent<[number, number]>(ZONE_POINTER_EVENT, ([x, y]) => setHot(dropTargetAt(x, y))),
+      onHostEvent<[number, number, number?]>(ZONE_POINTER_EVENT, ([x, y, scale]) => {
+        pointer.current = { x, y, scale };
+        setHot(dropTargetAt(pointer.current));
+      }),
       onHostEvent<ZoneDropped>(ZONE_DROPPED_EVENT, (dropped) => onDropped(dropped)),
       onHostEvent<PutAwayBatch>(PUT_AWAY_EVENT, (batch) => onPutAway(batch)),
       onHostEvent<ShelfMissed>(SHELF_MISSED_EVENT, (next) => {
@@ -231,6 +242,24 @@ function Zone() {
       }),
     ];
     return () => stops.forEach((stop) => stop());
+  }, []);
+
+  // The panel grows and its tiles spring in while the pointer is already
+  // over it: what is under a pointer that has not moved since is looked up
+  // again once the window or the tiles have settled, so the lit tile is the
+  // one under the pointer and not the one that passed beneath it.
+  useEffect(() => {
+    const again = () => {
+      if (pointer.current) setHot(dropTargetAt(pointer.current));
+    };
+    window.addEventListener('resize', again);
+    document.addEventListener('animationend', again);
+    document.addEventListener('transitionend', again);
+    return () => {
+      window.removeEventListener('resize', again);
+      document.removeEventListener('animationend', again);
+      document.removeEventListener('transitionend', again);
+    };
   }, []);
 
   useEffect(
@@ -267,7 +296,8 @@ function Zone() {
 
   /** Files let go on the open zone: run the tile or format under them, or keep them on the shelf. */
   const onDropped = useEffectEvent((dropped: ZoneDropped) => {
-    const target = dropTargetAt(dropped.x, dropped.y);
+    const target = dropTargetAt(dropped);
+    pointer.current = null;
     setHot(null);
     if (target) countUse(target);
     const names = dropped.names;

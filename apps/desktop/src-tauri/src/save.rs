@@ -112,6 +112,17 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
+/// One of the app's own records (a setting, the paired phones, the shelf):
+/// its folder is made, then it is written whole. The error comes back as
+/// `E_IO: …` so the caller can tell the interface the change was not kept,
+/// rather than say "done" and have it gone at the next start.
+pub fn keep(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("E_IO: {e}"))?;
+    }
+    write_whole(path, bytes).map_err(|e| format!("E_IO: {e}"))
+}
+
 /// Puts `temp` in `target`'s place. Windows renames over a file with
 /// `MoveFileEx(REPLACE_EXISTING)` and refuses while another program holds
 /// either file without letting it be replaced (an antivirus reading the new
@@ -229,6 +240,20 @@ mod tests {
         write_whole(&file, b"").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"");
         assert!(leftovers(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keep_makes_the_folder_and_says_when_it_cannot_write() {
+        let dir = folder("keep");
+        let file = dir.join("deeper").join("settings.json");
+        keep(&file, b"{}").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"{}");
+        // A file where the folder should be: nothing can be written there.
+        let blocked = dir.join("blocked");
+        std::fs::write(&blocked, b"x").unwrap();
+        let e = keep(&blocked.join("settings.json"), b"{}").unwrap_err();
+        assert!(e.starts_with("E_IO"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

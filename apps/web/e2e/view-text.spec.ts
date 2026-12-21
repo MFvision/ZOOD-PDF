@@ -213,6 +213,22 @@ test.describe('Copy from the page view reads in logical order', () => {
     expect(words(digits.copied)).toBe(words(truth('chrome-tajawal-persian-urdu-digits')));
   });
 
+  // Feature sweep 2026-12-21, D7: Ctrl+A did nothing in the page view, so Ctrl+C copied nothing.
+  test('Ctrl+A then Ctrl+C copies the page on screen, in the same order', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openPdf(page, FORM);
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await page.keyboard.press('ControlOrMeta+a');
+    // The selection is set once EmbedPDF has read the page's glyphs: copy until it is there.
+    await expect(async () => {
+      await page.keyboard.press('ControlOrMeta+c');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).not.toBe('');
+    }).toPass({ timeout: 5000 });
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(words(copied)).toBe(words(truth('chrome-notosansarabic-form-layout')));
+  });
+
   test('one line copies as that line, nothing more', async ({ page, context, stayLocal: _ }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/');

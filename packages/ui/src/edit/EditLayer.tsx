@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { MouseEvent } from 'react';
 import type { RemoteDocument } from '../core/client';
+import { useFormRuntime } from '../forms/FormRuntime';
 import { useT } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { AddTextEditor } from './AddTextEditor';
@@ -35,10 +36,18 @@ export function EditLayer({ document, index, scale }: EditLayerProps) {
   const editing = state.edit.editing?.page === index ? state.edit.editing.paragraphIndex : null;
   const { placing, adding, addSize, busy } = state.edit;
   const addingHere = adding?.page === index ? adding : null;
+  // The form's fields on this page. A field's value is the field's, not the
+  // page's text: a click on one says where it is filled in, rather than open
+  // the paragraph editor on the words around it (the owner's HR form,
+  // 2026-12-21, where a click on a drop-down opened "Manager score 5 …").
+  const { model } = useFormRuntime();
+  const fieldRects = (model?.fields ?? []).flatMap((field) =>
+    field.widgets.filter((widget) => widget.page === index).map((widget) => ({ name: field.name, rect: widget.rect })),
+  );
 
   // A page with no paragraphs — a scan, say — can still take new text, so the
   // layer is only empty when there is nothing at all to offer.
-  if ((!paragraphs || paragraphs.length === 0) && !placing && !addingHere) return null;
+  if ((!paragraphs || paragraphs.length === 0) && fieldRects.length === 0 && !placing && !addingHere) return null;
 
   /** Turns a click inside the overlay into page points. */
   const pointAt = (event: MouseEvent<HTMLDivElement>) => {
@@ -130,6 +139,26 @@ export function EditLayer({ document, index, scale }: EditLayerProps) {
           />
         );
       })}
+      {/* After the paragraphs, so a field sits above a label's box that reaches it. */}
+      {!placing &&
+        fieldRects.map(({ name, rect: [x0, top, x1, bottom] }, n) => (
+          <button
+            key={`field-${n}`}
+            type="button"
+            className="edit-field"
+            data-field={name}
+            aria-label={t('edit.formField')}
+            title={t('edit.formField')}
+            disabled={editing !== null || state.edit.busy}
+            style={{
+              insetInlineStart: Math.min(x0, x1) * scale,
+              insetBlockStart: Math.min(top, bottom) * scale,
+              inlineSize: Math.abs(x1 - x0) * scale,
+              blockSize: Math.abs(bottom - top) * scale,
+            }}
+            onClick={() => dispatch({ type: 'TOAST', key: 'edit.formFieldHint' })}
+          />
+        ))}
     </div>
   );
 }

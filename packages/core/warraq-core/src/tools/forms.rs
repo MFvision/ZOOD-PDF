@@ -169,6 +169,9 @@ struct StateArg {
     validate: Option<String>,
     #[serde(default)]
     calculate: Option<String>,
+    /// For a list or drop-down: what the option it holds shows.
+    #[serde(default)]
+    chosen: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -178,6 +181,10 @@ struct Recalculate {
     order: Vec<String>,
     #[serde(default)]
     changed: Option<String>,
+    /// The form's document-level scripts (`forms.inspect`'s
+    /// `documentScripts`), which its field scripts call.
+    #[serde(default)]
+    document: Vec<String>,
 }
 
 fn the_pdf(blobs: &mut std::vec::IntoIter<Vec<u8>>, op: &str) -> Result<Vec<u8>, CoreError> {
@@ -275,7 +282,18 @@ fn report_json(report: &FormReport) -> Value {
             let scripts: Vec<&Option<String>> = vec![&f.keystroke, &f.format, &f.validate, &f.calculate];
             let supported = scripts
                 .iter()
-                .all(|s| s.as_deref().is_none_or(|js| forms::parse_script(js).is_ok()));
+                .enumerate()
+                .all(|(i, s)| {
+                    s.as_deref().is_none_or(|js| {
+                        // A keystroke script must be a built-in one, but a
+                        // list's: that runs as an option is chosen.
+                        if i == 0 && f.kind != forms::FieldKind::Choice {
+                            forms::parse_script(js).is_ok()
+                        } else {
+                            forms::runs(js, &report.document_scripts)
+                        }
+                    })
+                });
             json!({
                 "name": f.name,
                 "type": f.kind.code(),
@@ -293,6 +311,7 @@ fn report_json(report: &FormReport) -> Value {
                 "format": f.format.as_deref().map(describe_format).unwrap_or(Value::Null),
                 "range": f.validate.as_deref().map(describe_range).unwrap_or(Value::Null),
                 "options": f.options,
+                "optionLabels": f.labels,
                 "states": f.states,
                 "editable": f.editable,
                 "calculate": f.calculate.as_deref().map(describe_calculation).unwrap_or(Value::Null),
@@ -319,6 +338,7 @@ fn report_json(report: &FormReport) -> Value {
             Xfa::Dynamic => "dynamic",
         },
         "order": report.order,
+        "documentScripts": report.document_scripts,
         "fields": fields,
         "notRun": not_run,
     })
@@ -415,6 +435,20 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 Err(_) => doc.save_to_vec()?,
             };
             Ok(Reply::of(&answer(true))?.with_blob(bytes))
+        }
+        // blobs: the PDF, then the face Arabic values are drawn in. The
+        // form becomes part of the pages: a whole new file.
+        "flatten" => {
+            let a: Password = args(json)?;
+            let (Some(pdf), Some(font)) = (blobs.next(), blobs.next()) else {
+                return Err(CoreError::Args(
+                    "forms.flatten takes the PDF and a font".into(),
+                ));
+            };
+            let doc = warraq_pdf::PdfDocument::open(pdf, a.password.as_deref())?;
+            let fields = doc.form().fields.len();
+            let bytes = doc.with_form_flattened(&font)?;
+            Ok(Reply::of(&json!({ "fields": fields }))?.with_blob(bytes))
         }
         "inspect" => {
             let a: Password = args(json)?;
@@ -577,15 +611,17 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                     format: f.format,
                     validate: f.validate,
                     calculate: f.calculate,
+                    chosen: f.chosen,
                 })
                 .collect();
-            let out = forms::recalculate(&states, &a.order, a.changed.as_deref());
+            let out = forms::recalculate_with(&states, &a.order, a.changed.as_deref(), &a.document);
             let rejected = out.rejected.map(|r| match r {
                 Rejection::Number => json!({ "kind": "number" }),
                 Rejection::Date(pattern) => json!({ "kind": "date", "pattern": pattern }),
                 Rejection::Hijri(pattern) => json!({ "kind": "hijri", "pattern": pattern }),
                 Rejection::Special => json!({ "kind": "special" }),
                 Rejection::Range { min, max } => json!({ "kind": "range", "min": min, "max": max }),
+                Rejection::Script => json!({ "kind": "script" }),
             });
             let shown: BTreeMap<String, Value> = out
                 .shown

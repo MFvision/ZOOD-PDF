@@ -59,9 +59,9 @@ describe('the drop zone tiles', () => {
     const tile = { dataset: { drop: 'tile:web' } };
     const inner = { closest: () => tile };
     const doc = { elementFromPoint: (x: number) => (x === 10 ? (inner as unknown as Element) : null) };
-    expect(dropTargetAt(10, 10, doc)).toBe('tile:web');
-    expect(dropTargetAt(20, 10, doc)).toBeNull();
-    expect(dropTargetAt(-1, -1, doc)).toBeNull();
+    expect(dropTargetAt({ x: 10, y: 10 }, doc, 1)).toBe('tile:web');
+    expect(dropTargetAt({ x: 20, y: 10 }, doc, 1)).toBeNull();
+    expect(dropTargetAt({ x: -1, y: -1 }, doc, 1)).toBeNull();
   });
 });
 

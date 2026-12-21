@@ -85,6 +85,10 @@ pub struct FormField {
     /// or radio button's states stand for: its `/Opt` entry where it has
     /// one, else the state's own name.
     pub options: Vec<String>,
+    /// A choice field's options as the list shows them, one for each of
+    /// `options`: the same words, unless the form stores a value of its own
+    /// under each (`[export, shown]` pairs in `/Opt`).
+    pub labels: Vec<String>,
     /// A check box or radio button's on states, as its widgets name them,
     /// one for each of `options`.
     pub states: Vec<String>,
@@ -127,6 +131,9 @@ pub struct FormReport {
     pub order: Vec<String>,
     pub xfa: Xfa,
     pub not_run: Vec<ScriptNote>,
+    /// The document-level scripts the form's own field scripts call: read
+    /// here, run by `forms::run` with the fields' scripts, never on opening.
+    pub document_scripts: Vec<String>,
 }
 
 /// A field to create where a person accepted it.
@@ -267,6 +274,7 @@ impl PdfDocument {
             order: Vec::new(),
             xfa: Xfa::None,
             not_run: Vec::new(),
+            document_scripts: Vec::new(),
         };
         let pages: BTreeMap<ObjectId, usize> = self
             .pages
@@ -363,8 +371,10 @@ impl PdfDocument {
                 };
             }
         }
-        self.document_scripts(&mut report.not_run);
-        // Field scripts outside the subset.
+        let mut library = Vec::new();
+        self.document_scripts(&mut report.not_run, &mut library);
+        report.document_scripts = library;
+        // Field scripts Warraq does not run.
         for field in &report.fields {
             for (event, script) in [
                 ("K", &field.keystroke),
@@ -373,7 +383,15 @@ impl PdfDocument {
                 ("C", &field.calculate),
             ] {
                 if let Some(js) = script {
-                    if parse(js).is_err() {
+                    // A keystroke script of the form's own is not run: only
+                    // the built-in ones check what is typed. A list's is,
+                    // as an option is chosen.
+                    let run = if event == "K" && field.kind != FieldKind::Choice {
+                        parse(js).is_ok()
+                    } else {
+                        super::run::runs(js, &report.document_scripts)
+                    };
+                    if !run {
                         note(
                             &mut report.not_run,
                             Place::Field(field.name.clone()),
@@ -388,8 +406,10 @@ impl PdfDocument {
     }
 
     /// Document-level JavaScript: the name tree, the open action and the
-    /// document's own additional actions. Warraq runs none of them.
-    fn document_scripts(&self, notes: &mut Vec<ScriptNote>) {
+    /// document's own additional actions. The name tree's scripts that the
+    /// interpreter reads go to `library` — they define what field scripts
+    /// call; the rest, and every action, are noted as not run.
+    fn document_scripts(&self, notes: &mut Vec<ScriptNote>, library: &mut Vec<String>) {
         let Ok(catalog) = self.doc.catalog() else {
             return;
         };
@@ -433,7 +453,11 @@ impl PdfDocument {
                                 let key = self.form_value(key);
                                 let name = key.as_str().map(decode_text_string).unwrap_or_default();
                                 if let Some(js) = self.javascript(action) {
-                                    note(notes, Place::Document, name.as_bytes(), &js);
+                                    if library.len() < 64 && super::interp::compile(&js).is_ok() {
+                                        library.push(js);
+                                    } else {
+                                        note(notes, Place::Document, name.as_bytes(), &js);
+                                    }
                                 }
                             }
                         }
@@ -608,7 +632,13 @@ impl PdfDocument {
             _ => String::new(),
         };
         let script = |key: &[u8]| here.actions.get(key).cloned();
-        let opt = self.options_of(dict);
+        // From the field or, as readers take it, the field above it.
+        let pairs = self.option_pairs_of(here.options.as_ref());
+        let labels = match kind {
+            FieldKind::Choice => pairs.iter().map(|(_, shown)| shown.clone()).collect(),
+            _ => Vec::new(),
+        };
+        let opt: Vec<String> = pairs.into_iter().map(|(export, _)| export).collect();
         let options = match kind {
             FieldKind::Choice => opt,
             FieldKind::Checkbox | FieldKind::Radio => states
@@ -641,6 +671,7 @@ impl PdfDocument {
             validate: script(b"V"),
             calculate: script(b"C"),
             options,
+            labels,
             states,
             editable: kind == FieldKind::Choice && here.flags & FLAG_EDIT != 0,
         });
@@ -668,21 +699,29 @@ impl PdfDocument {
         }
     }
 
-    /// A field's `/Opt`: each entry's export value (the first of a pair).
-    fn options_of(&self, dict: &Dictionary) -> Vec<String> {
-        let Some(opt) = dict.get(b"Opt").ok().map(|o| self.form_value(o)) else {
+    /// A field's `/Opt`: each entry's export value and what the list shows
+    /// for it — the second of a pair, or the same words where there is none.
+    fn option_pairs_of(&self, opt: Option<&Object>) -> Vec<(String, String)> {
+        let Some(opt) = opt else {
             return Vec::new();
         };
+        let text = |o: &Object| self.form_value(o).as_str().ok().map(decode_text_string);
         opt.as_array()
             .map(|items| {
                 items
                     .iter()
                     .take(MAX_OPTIONS)
                     .filter_map(|item| match self.form_value(item) {
-                        Object::String(b, _) => Some(decode_text_string(&b)),
-                        Object::Array(pair) => pair
-                            .first()
-                            .and_then(|e| self.form_value(e).as_str().ok().map(decode_text_string)),
+                        Object::String(b, _) => {
+                            let export = decode_text_string(&b);
+                            Some((export.clone(), export))
+                        }
+                        Object::Array(pair) => {
+                            let export = pair.first().and_then(text)?;
+                            let shown =
+                                pair.get(1).and_then(text).unwrap_or_else(|| export.clone());
+                            Some((export, shown))
+                        }
                         _ => None,
                     })
                     .collect()
@@ -1294,6 +1333,7 @@ impl PdfDocument {
                 format: f.format.clone(),
                 validate: f.validate.clone(),
                 calculate: f.calculate.clone(),
+                chosen: None,
             })
             .collect();
         let outcome = super::run::recalculate(&states, &report.order, None);
@@ -1351,6 +1391,7 @@ struct Inherited {
     kind: Option<Vec<u8>>,
     flags: i64,
     value: Option<Object>,
+    options: Option<Object>,
     actions: BTreeMap<Vec<u8>, String>,
 }
 
@@ -1369,6 +1410,9 @@ impl Inherited {
         }
         if let Ok(v) = dict.get(b"V") {
             next.value = Some(doc.form_value(v));
+        }
+        if let Ok(opt) = dict.get(b"Opt") {
+            next.options = Some(doc.form_value(opt));
         }
         if let Some(aa) = dict.get(b"AA").ok().map(|a| doc.form_value(a)) {
             if let Ok(aa) = aa.as_dict() {
@@ -1928,10 +1972,7 @@ mod tests {
         doc.doc.get_dictionary_mut(id).unwrap().set(
             "AA",
             Dictionary::from_iter([
-                (
-                    "C",
-                    js_action("event.value = this.getField('x').value.length"),
-                ),
+                ("C", js_action("event.value = util.printd('yyyy', today)")),
                 ("F", js_action("AFNumber_Format(2, 0, 0, 0, \"\", true);")),
             ]),
         );
@@ -1996,5 +2037,47 @@ mod tests {
         .into_iter()
         .collect();
         assert!(calculation_order(&[], &circle, &["a".into(), "b".into()]).is_err());
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../../../tests/fixtures/forms/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// Drop-downs and lists as HR forms hold them (make_choices.py): what
+    /// each option stores and what it shows, also from the field above.
+    #[test]
+    fn a_lists_options_are_read_with_what_they_show() {
+        let doc = PdfDocument::open(fixture("choices-plain.pdf"), None).unwrap();
+        let report = doc.form();
+        let of = |name: &str| report.fields.iter().find(|f| f.name == name).unwrap();
+        assert_eq!(of("dept").options, ["HR", "IT", "FIN"]);
+        assert_eq!(
+            of("dept").labels,
+            ["Human Resources", "Information Technology", "Finance"]
+        );
+        assert_eq!(of("city").options, of("city").labels);
+        assert_eq!(of("region").labels, ["الوسطى", "الغربية", "الشرقية"]);
+        assert_eq!(of("emp.grade").options, ["G1", "G2", "G3"]);
+        assert_eq!(of("emp2.band").kind, FieldKind::Choice);
+        assert_eq!(of("emp2.band").options, ["B1", "B2", "B3"]);
+        assert!(of("title").editable && !of("city").editable);
+        assert_eq!(of("skills").options.len(), 4);
+    }
+
+    /// A drop-down's own keystroke script is one Warraq runs; nothing of
+    /// the form is listed as not run.
+    #[test]
+    fn a_lists_own_keystroke_script_is_not_listed_as_not_run() {
+        let doc = PdfDocument::open(fixture("choices-calc.pdf"), None).unwrap();
+        let report = doc.form();
+        assert!(report.not_run.is_empty(), "{:?}", report.not_run);
+        assert!(report
+            .fields
+            .iter()
+            .any(|f| f.name == "branch" && f.keystroke.is_some()));
     }
 }

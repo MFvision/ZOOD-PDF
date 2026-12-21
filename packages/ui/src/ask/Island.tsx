@@ -36,7 +36,8 @@ import './ask.css';
 import { searchLibrary } from '../ai/chat/library';
 import { machineMemoryGiB } from '../ai/device/useDeviceModel';
 import type { DeviceModel } from '../ai/device/models';
-import { loadWallet } from '../ai/profile/walletState';
+import { answerFor, askedDetail, keptFromModels, lessonFromTalk, saidDetail, withLessons } from '../ai/profile/learn';
+import { loadWallet, saveWallet } from '../ai/profile/walletState';
 import { targetWords, valueOf } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import { getSharedCoreClient } from '../core/client';
@@ -110,7 +111,7 @@ import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
 import { PLANNER_PROMPT, arrange, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
-import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine } from './answer';
+import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
 import {
@@ -174,7 +175,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
-import { chosenBrain, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
+import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
 import { isolate } from '../signatures/model';
 import { readStyle } from './style';
 import { shouldTalk, stopSpeaking, talk } from './voice';
@@ -1181,6 +1182,21 @@ function Island() {
     const language = languageOf(words);
     soloIs('remember');
     const fact = factOf(words);
+    // "Remember that my mobile is 05…", «احفظ أن ايباني …»: a detail of My details is kept there, where
+    // forms are filled from. An ID or a bank account is kept only there, never in the notes a model reads.
+    const said = saidDetail(words);
+    if (said) {
+      void loadWallet(t('wallet.me'))
+        .then((wallet) => {
+          const lesson = wallet.profiles[0] && lessonFromTalk(said, wallet.profiles[0], targetWords(said.target, language));
+          return lesson && wallet.profiles[0] ? saveWallet(withLessons(wallet, wallet.profiles[0].id, [lesson])) : undefined;
+        })
+        .catch((error) => uiLog(`ask: saving to My details failed: ${String(error)}`));
+      if (keptFromModels(said.target)) {
+        verdict.current = { end: 'done', note: '' };
+        return sayOnly(words, translate(language, 'learn.ask.kept', { detail: targetWords(said.target, language) }), spoken);
+      }
+    }
     keepFact(fact, Date.now());
     const kept = factVerdict(fact, readJournal(), language);
     verdict.current = kept;
@@ -1690,8 +1706,14 @@ function Island() {
     const all = [decision.say, decision.text].filter(Boolean).join('\n');
     // The wrong language alone is never a cross: the answer is there to read.
     const held = answerVerdict(fault === 'language' ? null : fault, language, minutes);
+    // A summary of a file made from the window alone says so: it is of what was showing, not of every page.
+    const screenOnly = held.end === 'done' && summaryOfScreenOnly(whole, tapped ? { app: moment.app, title: moment.title, text } : null, roomy ? 2400 : 1200);
     verdict.current = {
-      ...(how.unsearched && held.end === 'done' ? { end: 'failed' as const, note: translate(language, 'ask.check.web.off') } : held),
+      ...(how.unsearched && held.end === 'done'
+        ? { end: 'failed' as const, note: translate(language, 'ask.check.web.off') }
+        : screenOnly
+          ? { ...held, note: translate(language, 'ask.check.answer.screenOnly') }
+          : held),
       result: all,
     };
     // With more of the list to do, only its first line is said: the whole answer is on the last card.
@@ -1942,6 +1964,20 @@ function Island() {
     // "Go to amazon dot sa", «افتح موقع نون»: opened in the browser, no model.
     const site = !chosen && !past && !replying && !refused ? siteAsked(words) : null;
     if (site) return await openSite(words, site, spoken);
+    // "What is my mobile number?", «وش ايميلي؟»: read from My details on this device, no model asked.
+    // An ID, a passport or a bank account is never written out here (what is said is kept in History):
+    // only its ending, and that it can be typed for them.
+    const myDetail = !chosen && !past && !replying && !refused ? askedDetail(words) : null;
+    if (myDetail) {
+      const language = languageOf(words);
+      const me = (await loadWallet(t('wallet.me')).catch(() => null))?.profiles[0];
+      const target = myDetail === 'name' ? (me && answerFor('name', me, language === 'ar') === valueOf(me, 'nameAr') ? 'nameAr' : 'nameEn') : myDetail;
+      const value = me ? valueOf(me, target) : '';
+      if (value) {
+        const detail = targetWords(target, language);
+        return sayOnly(words, keptFromModels(target) ? translate(language, 'learn.ask.secret', { detail, end: value.slice(-4) }) : translate(language, 'learn.answer', { detail, value }), spoken);
+      }
+    }
     const prefs = readAskPreferences();
     const brain = await readyBrain(chosenBrain(prefs, await machineMemoryGiB()), await machineMemoryGiB());
     asked += 1;
@@ -2776,8 +2812,12 @@ function Island() {
     if (!isTauriHost()) return;
     const timer = window.setTimeout(() => {
       void machineMemoryGiB()
-        .then((memory) => upgradeBrain(memory))
-        .then((started) => started && uiLog('ask: newer brain downloaded'))
+        .then(async (memory) => {
+          if (!(await upgradeBrain(memory))) return;
+          uiLog('ask: newer brain downloaded');
+          // Tell the host again, so the keys and the microphone use it now.
+          await configureAsk(readAskPreferences(), memory);
+        })
         .catch(() => undefined);
     }, 60_000);
     return () => window.clearTimeout(timer);

@@ -356,6 +356,36 @@ fn the_recent_commands_the_home_screen_invokes_are_registered() {
     );
 }
 
+/// macOS: Finder offers ZOOD for a PDF ("Open With", Get Info's "Open with",
+/// a drop on the Dock icon) only when the bundle declares the PDF type; and
+/// the file then arrives as `RunEvent::Opened`, which lib.rs must take — the
+/// owner's Mac ignored a double-clicked PDF on both counts.
+#[test]
+fn macos_declares_pdf_documents_and_takes_files_finder_opens() {
+    let macos = json("tauri.macos.conf.json");
+    let association = &macos["bundle"]["fileAssociations"][0];
+    assert_eq!(association["ext"], serde_json::json!(["pdf"]));
+    assert_eq!(
+        association["contentTypes"],
+        serde_json::json!(["com.adobe.pdf"])
+    );
+    // A mime type or exported type there would declare PDF as ZOOD's own
+    // type (UTExportedTypeDeclarations), which is Apple's to declare.
+    assert!(association.get("mimeType").is_none());
+    assert!(association.get("exportedType").is_none());
+    let plist = std::fs::read_to_string(manifest().join("Info.plist")).expect("Info.plist");
+    assert!(
+        !plist.contains("CFBundleDocumentTypes"),
+        "Info.plist must not declare document types beside tauri.macos.conf.json's"
+    );
+    let lib = std::fs::read_to_string(manifest().join("src/lib.rs")).expect("lib.rs");
+    assert!(
+        lib.contains("tauri::RunEvent::Opened { urls }")
+            && lib.contains("opened_from_finder(app, urls)"),
+        "lib.rs no longer takes the files Finder opens"
+    );
+}
+
 /// Windows: a .pdf is associated with the app, under the file class whose
 /// icon the installer hook replaces with the document icon it installs.
 #[test]
@@ -449,6 +479,64 @@ fn updates_come_signed_from_the_stable_channel() {
         assert!(
             workflow.contains(platform),
             "desktop-release.yml no longer writes the {platform} update"
+        );
+    }
+}
+
+/// A pointer drawn away from the real one came back once, because a drop
+/// window converted positions its own way (`docs/testing/regressions.md`,
+/// entry 1). Every conversion between the system's units, Tauri's and a
+/// page's is in `src/geometry.rs`, tested at every scale; the windows that
+/// take drops only call it.
+#[test]
+fn the_drop_windows_convert_positions_in_one_place_only() {
+    for file in [
+        "lib.rs",
+        "sort.rs",
+        "ring.rs",
+        "shelf.rs",
+        "arrival.rs",
+        "putaway.rs",
+        "quick.rs",
+    ] {
+        let source = repo_file(&format!("apps/desktop/src-tauri/src/{file}"));
+        for own in [
+            ".to_logical",
+            ".to_physical",
+            "PhysicalPosition::new",
+            "LogicalPosition::new",
+            "PhysicalSize::new",
+        ] {
+            assert!(
+                !source.contains(own),
+                "{file} converts or places with `{own}` itself: use src/geometry.rs"
+            );
+        }
+        // A monitor's scale is read for `geometry.rs` alone (arrival.rs hands it over).
+        if file != "arrival.rs" {
+            assert!(
+                !source.contains("scale_factor()"),
+                "{file} reads a scale factor itself: use src/geometry.rs"
+            );
+        }
+    }
+    // Each drag position a window is told about comes from the one function.
+    let lib = repo_file("apps/desktop/src-tauri/src/lib.rs");
+    assert_eq!(
+        lib.matches("geometry::drag_point(window, position)")
+            .count(),
+        5,
+        "the ring, the drop panel and the main window's over, enter and drop"
+    );
+    // And the page is told the scale used, to hold against its own.
+    for (file, field) in [
+        ("lib.rs", "pub scale: f64"),
+        ("sort.rs", "scale: at.scale"),
+        ("ring.rs", "scale: at.scale"),
+    ] {
+        assert!(
+            repo_file(&format!("apps/desktop/src-tauri/src/{file}")).contains(field),
+            "{file} no longer sends the scale with a position"
         );
     }
 }

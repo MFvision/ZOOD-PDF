@@ -82,6 +82,12 @@ const t = sayAll([
   'px',
 ]);
 
+/**
+ * The global Warraq's page sets to a function that stands a just-placed
+ * signature picture upright on a turned page (`src/embed/turnSelected.ts`).
+ */
+export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
+
 /** The global holding the locale dates are written in (`src/embed/embedLanguage.ts`). */
 export const LOCALE_GLOBAL = '__warraqEmbedLocale';
 
@@ -93,6 +99,14 @@ const OWN_TEXT = '/[^\\u0000-\\u00ff]/.test(String(u.current?.value??"")+String(
 
 /** …and whether it is written right to left (Arabic, Hebrew), so it starts at the field's right edge. */
 const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
+
+/**
+ * In a drop-down's fill view (`m` is the chosen option's words, `a` the
+ * field): whether PDFium's picture of the field shows something else — the
+ * value the form stores for the option, or nothing at all for words its
+ * field fonts cannot draw.
+ */
+const OWN_OPTION = '(!!m[0]&&(m[0]!==a.value||/[^\\u0000-\\u00ff]/.test(m[0])))';
 
 export const EMBED_PATCHES: EmbedPatch[] = [
   {
@@ -152,6 +166,71 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       replace: `{${getter('name', english)},value:"${value}"}`,
     }),
   ),
+  // The owner, 2026-12-21: "before adding my signature, it doesn't give me a
+  // tool to edit the signature angle". EmbedPDF turns its own rotate handle
+  // off for a placed signature, drawn or pictured, and on for every other
+  // stamp and ink; the handle, its snapping at the quarter turns and the
+  // rotated appearance it writes are its own, already there.
+  {
+    why: 'a placed signature (typed or a picture) can be turned, like any other stamp',
+    find: 'name:"Signature Stamp",labelKey:"signature.stamp",categories:["annotation","signature","insert"],matchScore:()=>0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!1,',
+    replace:
+      'name:"Signature Stamp",labelKey:"signature.stamp",categories:["annotation","signature","insert"],matchScore:()=>0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!0,',
+  },
+  {
+    why: 'a placed signature (drawn) can be turned, like any other ink',
+    find: 'matchScore:e=>e.type===$t.INK&&"Signature"===e.subject?20:0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!1,',
+    replace:
+      'matchScore:e=>e.type===$t.INK&&"Signature"===e.subject?20:0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!0,',
+  },
+  {
+    // On a page stored turned (/Rotate 90, a scan), EmbedPDF makes a typed or
+    // pictured signature already turned back upright, and its engine then
+    // draws the picture into the wrong box: the signature was an empty frame
+    // on the page and in the saved file (found 2026-12-21, checked in another
+    // reader). Made unturned it draws properly, so it is made that way and
+    // turned upright a moment later by the same change its handle makes.
+    why: 'a typed or pictured signature placed on a turned page was blank',
+    find: '(null==(l=c.behavior)?void 0:l.insertUpright)&&(p=nu(p,r,!1)),p=ou(p,i),n(p,{data:d.imageData}),t(null)',
+    replace:
+      'p=ou(p,i),n(p,{data:d.imageData}),(null==(l=c.behavior)?void 0:l.insertUpright)&&r&&' +
+      `setTimeout(()=>{var e;null==(e=globalThis.${UPRIGHT_GLOBAL})||e(p.id,r)},0),t(null)`,
+  },
+  // EmbedPDF writes marks into the file in batches, one batch at a time, and
+  // when a batch is done it marks everything in it written — even a mark
+  // changed again while the batch was being written. That second change was
+  // shown on screen and never reached the file: two quick presses of Turn
+  // right saved the signature at 15° instead of 30° (found 2026-12-21, about
+  // one run in three). The batch now remembers each mark as it took it, and
+  // a mark changed since stays to be written by the next batch, which
+  // EmbedPDF starts by itself while anything is left.
+  {
+    why: 'a mark changed while it was being written: remember what the batch took',
+    find: 'if(n)switch(i.committedUids.push(e),i.isEmpty=!1,r.commitState){',
+    replace: 'if(n)switch(i.committedUids.push(e),(i.committedObjects||(i.committedObjects={}))[e]=r.object,i.isEmpty=!1,r.commitState){',
+  },
+  {
+    why: 'a mark changed while it was being written: tell the state what the batch took',
+    find: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a}}',
+    replace: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a,committedObjects:n.committedObjects}}',
+  },
+  {
+    // Marked written only when it is still what the batch wrote. A new mark
+    // changed while it was being created is now in the file, so what is left
+    // is an update of it, never a second copy.
+    why: 'a mark changed while it was being written was marked written, and the change was lost from the saved file',
+    find:
+      'case Yc:{const{documentId:n,committedUids:o}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
+    replace:
+      'case Yc:{const{documentId:n,committedUids:o,committedObjects:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t.object)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
+  },
+  {
+    why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
+    find: 'K=P&&(!d||R),V=[{id:"draw"',
+    replace: 'K=P,V=[{id:"draw"',
+  },
   ...(['Option 1', 'Option 2', 'Option 3'] as const).map(
     (english): EmbedPatch => ({
       why: 'the options a new drop-down or list field starts with',
@@ -216,6 +295,83 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace:
       `visibility:c||${OWN_TEXT}?"hidden":"visible"}}),` +
       `Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c||${OWN_TEXT}?1:0,boxShadow:!c&&${OWN_TEXT}?"inset 0 0 0 1px rgba(0,0,0,.4)":"none",direction:${RTL_TEXT}?"rtl":"ltr"}`,
+  },
+  {
+    // EmbedPDF shows a drop-down as PDFium's picture of the field with an
+    // unseen list over it, and has that picture drawn from the field's value.
+    // An option that says "Finance" and stores FIN showed FIN once chosen,
+    // and an Arabic option showed nothing: PDFium's field fonts have no
+    // Arabic (the owner's HR forms, 2026-12-21: "when you select it, it does
+    // not work"). While the picture cannot be right, the list itself is
+    // shown over it, saying the words chosen in the field's own size and
+    // colour, Arabic from the right. The saved file is put right by the
+    // core (`forms.fix_appearances`). Either way the list that opens is the
+    // page's paper, black on white: it took the app's dark colours from a
+    // Windows set to dark, and opened black with the numbers unreadable in
+    // dark blue on it (the owner's evaluation form, 2026-12-21).
+    why: 'a drop-down showed the stored value of the option chosen, or nothing for an Arabic one',
+    find: 'onChange:h,onBlur:i,style:{...Gf,opacity:0},children:l.map(',
+    replace:
+      `onChange:h,onBlur:i,style:${OWN_OPTION}?{...Gf,opacity:1,border:"none",colorScheme:"light",` +
+      'backgroundColor:t.color??"#FFFFFF",color:t.fontColor??"#000000",...On(t.fontFamily),' +
+      'fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*(e.scale??1),' +
+      'paddingInline:2*(e.scale??1),direction:/[\\u0590-\\u08ff]/.test(m[0])?"rtl":"ltr"}' +
+      ':{...Gf,opacity:0,colorScheme:"light",backgroundColor:"#FFFFFF",color:"#000000"},children:l.map(',
+  },
+  {
+    // A list is drawn twice in its fill view: EmbedPDF's own rows, and over
+    // them PDFium's picture of the field, in another font — every word showed
+    // doubled wherever the field has no background of its own, and an Arabic
+    // row showed in one and not the other. The rows alone say it all: what is
+    // there, and what is chosen.
+    why: "a list field's options were drawn twice, one over the other",
+    find: 'onChangeField:r}),!c&&Be(Bf,{',
+    replace: 'onChangeField:r}),!1&&Be(Bf,{',
+  },
+  {
+    // EmbedPDF writes a field's value at every key, each write several steps
+    // in its engine, begun before the write of the key before had ended. On a
+    // slow or busy computer the steps ran into each other and an earlier
+    // write ended last: "123456" typed quickly stayed "12" (seen with the
+    // processor slowed eight times, 2026-12-21). Each write from a field now
+    // waits for the one before it; one that never ends is given four seconds.
+    why: 'letters typed quickly into a field were lost on a slow computer',
+    find: 'const d=Re(e=>{c&&c.setFormFieldValues(o,t,e)},[c,o,t]);',
+    replace:
+      'const d=Re(e=>{c&&(Uf.q=(Uf.q||Promise.resolve()).then(()=>new Promise(r=>{setTimeout(r,4e3);' +
+      'c.setFormFieldValues(o,t,e).wait(()=>r(),()=>r())})).catch(()=>{}))},[c,o,t]);',
+  },
+  // A field the cursor enters is selected, and once drawn its own effect puts
+  // the cursor in it. That effect runs after the page is next painted, so on
+  // a busy page it ran after the person had already pressed Tab on to the
+  // next field, and pulled the cursor back: letters meant for the next field
+  // went into the last one (seen in three runs of eight, 2026-12-21, typing
+  // into a form and pressing Tab). Each field takes the cursor only while it
+  // is still the one selected. One patch for each kind of field.
+  {
+    why: 'Tab out of a text field: the cursor came back to it',
+    find: 'Me(()=>{h&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(null==i?void 0:i.getSelectedFieldId())===t.id&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+  },
+  {
+    why: 'Tab out of a tick box or a round button: the cursor came back to it',
+    find: 'Me(()=>{u&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    replace:
+      'Me(()=>{u&&(null==r?void 0:r.getSelectedFieldId())===t.id&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    count: 2,
+  },
+  {
+    why: 'Tab out of a drop-down: the cursor came back to it',
+    find: 'Me(()=>{u&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()},[u])',
+    replace:
+      'Me(()=>{u&&(null==i?void 0:i.getSelectedFieldId())===t.id&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()},[u])',
+  },
+  {
+    why: 'Tab out of a list: the cursor came back to it',
+    find: 'Me(()=>{h&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(null==i?void 0:i.getSelectedFieldId())===t.id&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
   },
 ];
 

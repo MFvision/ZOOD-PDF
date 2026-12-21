@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react';
 import { File as FileIcon, FileText, ImageIcon } from 'lucide-react';
 import { invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
 import './light.css';
+import { pagePoint } from '../core/hostPoint';
+import type { HostPoint } from '../core/hostPoint';
 import './arrival.css';
 
 /** What the host sends as a file moves (`src-tauri/src/arrival.rs`). */
 interface Arrived {
   /** `in`: from the phone; `out`: to it. */
   way?: 'in' | 'out';
-  /** Where a file going out was, in the page's pixels; the middle without one. */
-  from?: { x: number; y: number } | null;
+  /** Where a file going out was, as the host says it (`hostPoint.ts`); the middle without one. */
+  from?: HostPoint | null;
   name: string;
   kind: 'picture' | 'pdf' | 'file';
   picture: string | null;
@@ -69,7 +71,7 @@ export function ArrivalApp() {
   const place = (name: string, x: number, y: number) => ({ [`--${name}-x`]: `${Math.round(x)}px`, [`--${name}-y`]: `${Math.round(y)}px` });
 
   if (arrived.way === 'out') {
-    const from = arrived.from ?? { x: width / 2, y: height / 2 };
+    const from = arrived.from ? pagePoint(arrived.from) : { x: width / 2, y: height / 2 };
     const style = { ...place('from', from.x, from.y), ...place('gate', gate.x, gate.y) } as React.CSSProperties;
     return (
       <div key={arrived.key} className="arrival arrival-out" aria-hidden="true">

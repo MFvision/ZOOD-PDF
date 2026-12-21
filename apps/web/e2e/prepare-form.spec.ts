@@ -31,6 +31,14 @@ async function fill(page: Page, name: string, value: string): Promise<void> {
   await input.press('Tab');
 }
 
+/** Types into one of EmbedPDF's multi-line form inputs and commits it. */
+async function fillArea(page: Page, name: string, value: string): Promise<void> {
+  const area = page.locator(`embedpdf-container textarea[name="${name}"]`);
+  await area.click();
+  await area.fill(value);
+  await area.press('Tab');
+}
+
 test.describe('what a form holds that ورّاق does not run is said, not done', () => {
   test('scripts outside the subset are listed where forms are filled, and never run', async ({ page, stayLocal: _ }) => {
     const dialogs: string[] = [];
@@ -181,5 +189,60 @@ test.describe('Prepare form finds the fields of a flat form, and runs their calc
     await expect(page.getByRole('status').filter({ hasText: 'outside the field' })).toBeVisible();
     await expect.poll(() => fieldValues(page)).toContain('1098765432');
     await expect.poll(() => fieldValues(page)).not.toContain('42');
+  });
+});
+
+test.describe('a form that fills itself in with its own scripts', () => {
+  // A review form as HR departments send them: each rating has a label and a
+  // weighted score its own functions work out, and a total (make_scripts.py).
+  const RATING = fixture('rating-own-scripts.pdf');
+  const filled = (page: Page) =>
+    page
+      .locator('embedpdf-container')
+      .locator('input[name], select[name], textarea[name]')
+      .evaluateAll((nodes) =>
+        Object.fromEntries(
+          nodes.map((node) => [(node as HTMLInputElement).name, (node as HTMLInputElement).value]).filter(([, value]) => value !== ''),
+        ),
+      );
+
+  test('choosing ratings fills their labels, scores and the total; saved, the Arabic is joined; flattened, no form is left', async ({
+    page,
+    stayLocal: _,
+  }) => {
+    await page.goto('/');
+    await openPdf(page, RATING);
+    await chooseTool(page, 'Fill & sign');
+    // Every script of it is run: nothing to say about scripts.
+    await expect(panel(page).locator('details.form-scripts')).toHaveCount(0);
+    const form = page.locator('embedpdf-container');
+    await form.locator('select[name="rate_1"]').selectOption('4');
+    await expect.poll(() => filled(page)).toEqual({ rate_1: '4', label_1: 'جيد جداً', score_1: '2.40' });
+    await form.locator('select[name="rate_2"]').selectOption('5');
+    await expect
+      .poll(() => filled(page))
+      .toEqual({ rate_1: '4', label_1: 'جيد جداً', score_1: '2.40', rate_2: '5', label_2: 'ممتاز', score_2: '2.00', total: '4.40', percent: '88%' });
+    // A rating changed: everything that follows it changes too.
+    await form.locator('select[name="rate_1"]').selectOption('2');
+    await expect.poll(async () => (await filled(page)).total).toBe('3.20');
+    expect(await filled(page)).toMatchObject({ label_1: 'مقبول', score_1: '1.20', percent: '64%' });
+    await fillArea(page, 'notes', 'أداء ممتاز خلال عام 2026 مع فريق ZOOD');
+
+    // Saved: the calculated Arabic is drawn in an embedded face, joined.
+    const saved = await save(page);
+    expect(saved.bytes.includes('WarraqArabic')).toBe(true);
+    await page.goto('/');
+    await openPdf(page, saved.path);
+    await chooseTool(page, 'Fill & sign');
+    await expect.poll(() => filled(page)).toMatchObject({ label_1: 'مقبول', label_2: 'ممتاز', total: '3.20', percent: '64%' });
+
+    // Flattened: what was filled in is part of the page, and no field is left.
+    await button(page, 'Flatten form').click();
+    await expect(page.getByRole('status').filter({ hasText: 'The form was flattened' })).toBeVisible();
+    await expect(form.locator('input[name], select[name], textarea[name]')).toHaveCount(0);
+    const flat = await save(page);
+    expect(flat.bytes.includes('/AcroForm')).toBe(false);
+    expect(flat.bytes.includes('/JavaScript')).toBe(false);
+    expect(flat.bytes.includes('WarraqArabic')).toBe(true);
   });
 });

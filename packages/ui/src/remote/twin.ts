@@ -81,5 +81,7 @@ export function twinError(error: unknown): TKey {
   if (text.includes('E_TWIN_NOT_OPEN')) return 'twin.error.not_open';
   if (text.includes('E_TWIN_TIMEOUT')) return 'twin.error.timeout';
   if (text.includes('E_TWIN_UNREACHABLE')) return 'twin.error.unreachable';
+  // The host could not save the pairing or the switch, and left it as it was.
+  if (text.includes('E_IO')) return 'prefs.notKept';
   return 'twin.error.other';
 }

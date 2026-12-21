@@ -9,6 +9,42 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Reliability round of 2026-12-21 (PR #147, carrying #146)
+
+- The owner's eight reports (double-click open, form drop-downs, Settings layout, signature
+  kept and turned, My details learning, drop panel pointer, conversion, AI summary) are fixed
+  in #146. Pre-release desktop-v0.4.43 was built from #146's head on 2026-12-21; it is not on
+  the stable channel. Copies are in the project files (installers-0.4.43).
+- The second wave from `docs/testing/sweep-2026-12-21.md`, at the owner's request split
+  across parallel agents: D1 Save after Organize waits for the page view; D2 unreadable My
+  details are never saved over; D4 signature without initials; D5 wheel and Page Down in One
+  page at a time; D6 Edit text undo/redo restore file copies; D7 Ctrl+A selects the page's
+  text; D8 page box names the range; silent-failure rows 5 and 13 to 18 (settings that said
+  done without saving); macOS Finder opens (RunEvent::Opened, PDF document type).
+- Proven on Linux only: typecheck, lint, 1,540 interface unit tests, the desktop crate's
+  tests (with a stubbed ONNX link). Not run on Windows or macOS; the macOS-only code was
+  never compiled here; CI on #147 is the browser and Windows/Mac proof.
+- My details learning, CI failure `learn-details.spec.ts:225` (2026-12-21, wave4-learn): the
+  card never came because EmbedPDF's late focus effect put the cursor back into the field
+  after it was left (fixed by 04e2a1da; without that patch it failed 4 of 4 here). Under CPU
+  load a second fault showed: the view settling after Fill & sign opens scrolled the page and
+  hid "Typed before" for good with the cursor still in the empty field. It now follows the
+  field and hides only when the field leaves the view (`watchFocus`, `forms/embedForms.ts`).
+
+## Edit text and form fields (2026-12-21, branch wave4-editfield)
+
+- The owner's HR form: in Edit text, a click on a drop-down opened the paragraph editor on
+  the whole row, labels and values ("Manager score 5 Category … 0.50"). Cause: the engine
+  read the text drawn by annotations (a filled field's appearance) as page text; and since
+  such a piece has no page text operator of its own, `edit_view` kept the whole page's lines
+  uncut, so labels and values became one paragraph. Saving after Fill & sign never
+  flattened the fields.
+- Fix: Edit reads the page's own content only (`Reading::Page`; hayro-interpret patch 4
+  splits out `interpret_annotations`). Search, Export, Compare and AI read as before. In
+  Edit text each field's box takes the click and says to use Fill & sign.
+- Proven on Linux: engine tests, the Arabic gate, browser specs edit-form-fields, editor,
+  form-fill, prepare-form, edit-pdf, edit-font. Not run on Windows or macOS.
+
 ## What the owner has in hand (2026-12-01)
 
 | Platform | Latest | Where this comes from |
@@ -193,7 +229,7 @@ nothing more runs the moment it is picked, and a window opens only for a passwor
 size or a mark's text, **with a live preview of the pages**.
 - `quick/plan.ts`: each tool has `mode` (instant / ask / editor) and `ring`.
   - New tools: excel, powerpoint, text, split, resize, numbers, watermark, sign (opens the editor
-    at Fill & sign: `open_in_editor_at`, `startup_tool`), unlock.
+    at Fill & sign: `open_in_editor_at`, `open_requests`), unlock.
   - New batch steps `resize` (core `pages.resize`) and `unlock` (`protect.remove`).
 - `quick/runQuick.ts` is the shared runner for both the quick window and the ring.
 - `quick/QuickPreview.tsx` draws thumbnails with the core's `render_page`. They show kept or
@@ -531,3 +567,83 @@ browser specs (nothing in the app changed). Found on the way:
   `needless_range_loop`), so the `rust` check is red on every pull request until that line
   iterates with `.iter().enumerate()`; with that change the engine's clippy passes. The
   desktop crate was not checked under 1.100.
+
+## Forms that fill themselves in, and Arabic in fields (2026-12-01)
+The owner filled HR's "Performance Discussion 2026" form: choosing a rating filled nothing,
+and saved Arabic showed as separate letters in other readers. What changed:
+
+- **A form's own scripts run** (`warraq-pdf/src/forms/interp.rs`): a bounded interpreter of a
+  subset of JavaScript, read and walked in Rust (no `eval`, no JS engine; 400,000 steps a
+  recalculation, depth and size limits). It runs calculation, validation and format scripts
+  that only work with field values, with the document-level scripts (`forms.inspect` →
+  `documentScripts`) as their library. Not run, and listed in Fill & sign as before: dates
+  (`Date`, `util`, `AFDate_*` inside custom code), keystroke scripts of the form's own, and
+  any script that uses a name nothing defines (`Program::knows_its_names`).
+- **Arabic in fields**: a field filled in a browser (unjoined Arabic in a system font that is
+  not in the file) is redrawn on the next save even when nothing else changed, unless the
+  file is signed; a field its author drew in embedded fonts is left alone. Text too long for
+  its box is made smaller (to 4 pt at most) until all of it shows; `/WarraqFit` marks a
+  drawing made this way so older, cut-off ones are redrawn once.
+- **Damaged files**: `incremental::xref_chain_is_sound` — a file whose `/Prev` chain leads
+  into other bytes (a shorter file written over a longer one by another program) is saved
+  whole instead of appended to. And `save_to_vec` no longer writes the `/Prev` of the file as
+  opened into a full rewrite (it pointed readers at an offset that held something else).
+- **Flatten form** (`forms.flatten`, a button at the top of Fill & sign): fields become part
+  of the pages; undo goes back.
+- Tests: `rating-own-scripts.pdf` (made by `tests/fixtures/forms/make_scripts.py`, no real
+  data) through the core (`tool_forms.rs`, `hostile.rs`) and the interface
+  (`prepare-form.spec.ts`). The real HR forms were used for checking only and are not in the
+  repository: they hold employees' evaluations.
+- **Still open**: redrawn fields use Amiri (a serif face), which looks different from a form
+  set in a sans face; iPhone and Android do not run a form's own scripts (no recalculation
+  there at all); Ask ZOOD has no command for Flatten form.
+
+## Drop-downs and lists in forms (2026-12-21)
+The owner, filling HR forms on Windows: tick boxes work, a drop-down "when you select it, it
+does not work", and a choice or a tick should fill the fields that follow. Reproduced in the
+web build with made-up forms (`tests/fixtures/forms/make_choices.py`); what was wrong:
+
+- **The field did not show what was chosen.** EmbedPDF shows a drop-down as PDFium's picture
+  of the field, drawn from the stored value: an Arabic option showed nothing (PDFium's field
+  fonts have no Arabic), and "Finance" stored as `FIN` showed FIN — on the page and, after
+  Save, in every other reader. Now the list itself is shown over the picture while the picture
+  cannot be right (`vite/embedPatches.ts`), and Save draws the option's words into the file
+  (`appearance.rs`: the string alone is swapped where PDFium's font can say it, else the words
+  are drawn whole, Arabic joined, clear of the arrow).
+- **A list's options were drawn twice**, one over the other (EmbedPDF's rows and PDFium's
+  picture): the picture is left out.
+- **Undo stopped at a calculated value**: a calculation's result is a history step of its own,
+  and undoing it had it calculated again. `FormRuntime` now knows an undo of its own change
+  and goes on to the choice that caused it.
+- **A choice is committed as it is made** (it waited for the list to lose the focus), and a
+  list's own keystroke script runs then (`event.changeEx`, `event.change`): forms use it to
+  fill other fields in from the option chosen. A text field's own keystroke script is still
+  not run.
+- **Letters typed quickly were lost on a slow computer.** EmbedPDF writes a field's value at
+  every key, each write several steps in its engine, begun before the last had ended; with the
+  processor slowed eight times "123456" stayed "12" in two runs of three. Each write from a
+  field now waits for the one before it (`vite/embedPatches.ts`, the last patch).
+- **A refused value stayed** when it reached EmbedPDF's engine after the 400 ms wait (a busy
+  machine): arriving late, it is checked again as the commit it is (`FormRuntime`, `late`).
+- **A refused date stayed after Tab** (CI, 2026-12-21, `form-fill.spec.ts` "a date field
+  refuses what is not a date", failing every run). With each key's write waiting for the last,
+  the writes of the last keys were still arriving after Tab; the first of them was taken as the
+  commit, the refused value was not taken back because the field "had moved on", and the last
+  write then left "31/02/2026" in. A commit is now checked when the value committed arrives
+  (`FormRuntime`, `arrived`). Same test, flaky: Tab sometimes pulled the cursor back to the
+  field just left (EmbedPDF's focus effect ran after the next field was entered); each field
+  now takes the cursor only while still selected (`vite/embedPatches.ts`, four patches).
+- A refused choice is taken back (EmbedPDF chooses an option by its words; it was given the
+  stored value and chose nothing). `forms.inspect` answers `optionLabels`.
+- Tests: `apps/web/e2e/form-fill.spec.ts`, `appearance.rs`, `forms/run.rs`, `forms/fields.rs`,
+  `formTypes.test.ts`.
+- Checked, no change needed: Tab goes to the next field in the form's order; a field's set
+  length and boxes (comb) hold; a date field refuses what is not a date; a read-only field
+  cannot be changed; a required one is marked `required` (nothing stops a Save without it).
+- **Still open**: a drop-down that also takes typed text (`/Ff` Edit) can only be chosen from,
+  not typed into (EmbedPDF has no control for it); a list (not a drop-down) with Arabic
+  options is right on screen but other readers show its rows empty after Save (PDFium draws
+  the saved rows); two options of a several-choice list clicked within a fraction of a second
+  can lose the first; the words of a redrawn Arabic option are in Amiri. Not tried on Windows
+  itself: a drop-down opens the system's own list there (WebView2), which a Linux session
+  cannot show.

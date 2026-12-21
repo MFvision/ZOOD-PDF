@@ -396,7 +396,9 @@ export const arabicTranslations: EmbedTranslations = {
       // An image chosen from this device; nothing is uploaded anywhere.
       upload: 'صورة',
       signatureLabel: 'التوقيع',
-      initialsLabel: 'الأحرف الأولى',
+      // Said to be optional: a signature saves without them (vite/embedPatches.ts),
+      // and with no word the empty box read as required (sweep of 21 December, D4).
+      initialsLabel: 'الأحرف الأولى (اختيارية)',
       clear: 'مسح',
       typePlaceholder: 'مثال: سارة أحمد',
       initialsPlaceholder: 'مثال: س. أ.',

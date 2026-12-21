@@ -10,6 +10,7 @@ import { useAppState, useServices } from '../state/AppContext';
 import { warraqOwnsDocument } from '../state/appReducer';
 import type { ToolDefinition } from './tools';
 import { OpenFirst } from './OpenFirst';
+import { TurnSelected } from './TurnSelected';
 
 /**
  * The panel of a tool that EmbedPDF implements (ADR-0007): every button runs a
@@ -59,7 +60,9 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
           />
         ))}
       </div>
+      {(tool.id === 'comment' || tool.id === 'fillSign') && ready && <TurnSelected />}
       {locked && ready && <p className="tool-panel-note">{t('tool.protect.removeNote')}</p>}
+      {tool.id === 'fillSign' && <p className="tool-panel-note">{t('tool.fillSign.savedNote')}</p>}
       {(tool.id === 'comment' || tool.id === 'fillSign') && (
         <p className="tool-panel-note">{t('tool.arabicDrawNote')}</p>
       )}

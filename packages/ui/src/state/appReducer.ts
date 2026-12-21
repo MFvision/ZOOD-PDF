@@ -152,9 +152,18 @@ export type AppAction =
   | { type: 'EDIT_ADD_SIZE'; size: number }
   | { type: 'EDIT_FONT'; font: FontChoice }
   | { type: 'EDIT_BUSY'; busy: boolean }
-  | { type: 'EDIT_APPLIED'; entry: EditEntry; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk?: boolean }
+  /** A paragraph replaced: `snapshot` is the file as it was before, `bytes` its size. */
+  | {
+      type: 'EDIT_APPLIED';
+      entry: EditEntry;
+      snapshot: number;
+      bytes: number;
+      fontSubstituted: boolean;
+      fontUsed?: FontUsed;
+      shrunk?: boolean;
+    }
   /** A picture, link or added-text change, the file before it kept as `snapshot` for undo. */
-  | { type: 'EDIT_FILE_CHANGED'; page: number; snapshot: number }
+  | { type: 'EDIT_FILE_CHANGED'; page: number; snapshot: number; bytes: number }
   | { type: 'EDIT_STEPPED'; stack: EditStack; page: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk?: boolean }
   | { type: 'EDIT_NOTICE_DISMISSED' }
   | { type: 'DOCUMENT_SAVED' }
@@ -432,8 +441,9 @@ function reduce(state: AppState, action: AppAction): AppState {
         currentPage: Math.min(state.currentPage, Math.max(1, action.pageCount)),
         organize: { selection, revision: state.organize.revision + 1, busy: false },
         // A page change is an edit: the file must be handed back and saved. The
-        // text-edit history goes — its entries name pages by position and
-        // paragraphs by their place — unless the change left the text alone.
+        // text-edit history goes, unless the change left the text alone; then
+        // the app records the change itself on the stack (`replaceCurrentFile`),
+        // so an undo past it takes it back first rather than losing it.
         edit: {
           ...state.edit,
           stack: action.keepEditHistory ? state.edit.stack : EMPTY_EDIT_STACK,
@@ -519,7 +529,7 @@ function reduce(state: AppState, action: AppAction): AppState {
         ...state,
         edit: {
           ...bumpRevision(state.edit, action.entry.page, action.fontSubstituted, action.fontUsed, action.shrunk),
-          stack: applyEdit(state.edit.stack, action.entry),
+          stack: applyEdit(state.edit.stack, { page: action.entry.page, snapshot: action.snapshot, bytes: action.bytes }),
         },
       };
     case 'EDIT_FILE_CHANGED':
@@ -527,7 +537,7 @@ function reduce(state: AppState, action: AppAction): AppState {
         ...state,
         edit: {
           ...bumpRevision(state.edit, action.page, false),
-          stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot }),
+          stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot, bytes: action.bytes }),
         },
       };
     case 'EDIT_STEPPED':

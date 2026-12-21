@@ -9,6 +9,7 @@ pub mod fields;
 mod fill;
 pub mod format;
 pub mod hijri;
+pub mod interp;
 pub mod run;
 pub mod script;
 
@@ -19,5 +20,5 @@ pub use fields::{
     FormatSpec, NewField, Place, ScriptNote, Widget, Xfa,
 };
 pub use format::{NumberSpec, Shown};
-pub use run::{recalculate, FieldState, Outcome, Rejection};
+pub use run::{recalculate, recalculate_with, runs, FieldState, Outcome, Rejection};
 pub use script::{parse as parse_script, SimpleOp, Unsupported};
