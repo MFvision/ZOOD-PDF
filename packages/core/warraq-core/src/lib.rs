@@ -134,6 +134,12 @@ enum Reading {
     Content,
     /// Warraq's page marks only.
     Marks,
+    /// The page's own text, as Edit takes it: `Content` without what its
+    /// annotations draw. A form field's value is drawn by the field, and read
+    /// as page text it was merged with the labels beside it into one
+    /// paragraph, so a click on a drop-down opened the paragraph editor on
+    /// "Manager score 5 Category …" (the owner's HR form, 2026-12-21).
+    Page,
 }
 
 /// The document drawn without its text (`export.picture`), made once when
@@ -249,14 +255,14 @@ impl Document {
         // twice. On a page without Warraq's marks they are the same lines.
         let readings: &[Reading] = match reading {
             Reading::Marks => &[Reading::Marks],
-            _ => &[Reading::Content, Reading::Everything],
+            _ => &[Reading::Content, Reading::Everything, Reading::Page],
         };
-        let (sets, marked) = self.read_glyph_sets(index, readings)?;
+        let (sets, marked, annotated) = self.read_glyph_sets(index, readings)?;
         let mut wanted = None;
         let mut first: Option<Vec<TextLine>> = None;
         for (r, glyphs) in readings.iter().zip(sets) {
             let lines = match &first {
-                Some(same) if !marked => same.clone(),
+                Some(same) if !marked && !annotated => same.clone(),
                 _ => reconstruct_lines(&glyphs),
             };
             if *r == reading {
@@ -299,7 +305,7 @@ impl Document {
         &self,
         index: usize,
         readings: &[Reading],
-    ) -> Result<(Vec<Vec<warraq_text::PositionedGlyph>>, bool), CoreError> {
+    ) -> Result<(Vec<Vec<warraq_text::PositionedGlyph>>, bool, bool), CoreError> {
         let (glyphs, marked) = self.render.marked_glyphs(index)?;
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
@@ -327,6 +333,8 @@ impl Document {
             })
             .collect();
         let any_mark = is_mark.iter().any(|m| *m);
+        let page_glyphs = marked.page_glyphs.min(glyphs.len());
+        let annotated = page_glyphs < glyphs.len();
         // Glyphs inside `/ActualText` read as that text — when the sequences
         // pair; otherwise as they are.
         let texts: Option<Vec<Option<String>>> =
@@ -338,12 +346,14 @@ impl Document {
                     .iter()
                     .zip(&inside)
                     .zip(&is_mark)
-                    .filter(|(_, mark)| match reading {
+                    .enumerate()
+                    .filter(|(n, (_, mark))| match reading {
                         Reading::Everything => true,
                         Reading::Content => !**mark,
                         Reading::Marks => **mark,
+                        Reading::Page => !**mark && *n < page_glyphs,
                     })
-                    .map(|((g, i), _)| (g.clone(), i.clone()))
+                    .map(|(_, ((g, i), _))| (g.clone(), i.clone()))
                     .unzip();
                 match &texts {
                     Some(texts) => with_actual_text(glyphs, &inside, texts),
@@ -351,7 +361,7 @@ impl Document {
                 }
             })
             .collect();
-        Ok((sets, any_mark))
+        Ok((sets, any_mark, annotated))
     }
     /// Prepare form's proposals for the pages asked (every page when none):
     /// where the page expects input, found from its text and its lines, and
@@ -468,7 +478,7 @@ impl Document {
         &self,
         index: usize,
     ) -> Result<(Vec<TextLine>, Vec<Paragraph>), CoreError> {
-        let lines = self.text_lines(index)?;
+        let lines = self.cached_lines(index, Reading::Page)?;
         let (pieces, was_cut, paragraphs) = edit_paragraphs(&lines);
         if !was_cut.contains(&true) {
             return Ok((pieces, paragraphs));

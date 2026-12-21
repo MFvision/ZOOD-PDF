@@ -7,8 +7,8 @@ use hayro_interpret::hayro_cmap::BfString;
 use hayro_interpret::hayro_syntax::Pdf;
 use hayro_interpret::util::TransformExt;
 use hayro_interpret::{
-    interpret_page, BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache,
-    InterpreterSettings, Paint, PathDrawMode, SoftMask,
+    interpret_annotations, interpret_page, BlendMode, ClipPath, Context, Device, GlyphDrawMode,
+    Image, InterpreterCache, InterpreterSettings, Paint, PathDrawMode, SoftMask,
 };
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -842,10 +842,21 @@ impl RenderDoc for HayroDoc {
             Rect::new(0.0, 0.0, w as f64, h as f64),
             &cache,
             page.xref(),
-            InterpreterSettings::default(),
+            InterpreterSettings {
+                render_annotations: false,
+                ..InterpreterSettings::default()
+            },
         );
         let mut dev = GlyphDevice::default();
+        // The page's content first, then its annotations, with where one
+        // ends and the other begins kept: Edit reads the page's own text
+        // only. A form filled in another editor draws its values in its
+        // fields' appearances, and those were read as page text, merged
+        // with the labels beside them into one paragraph (the owner's HR
+        // form, 2026-12-21).
         interpret_page(page, &mut ctx, &mut dev);
+        dev.marked.page_glyphs = dev.glyphs.len();
+        interpret_annotations(page, &mut ctx, &mut dev);
         let mut glyphs = dev.glyphs;
         shape_recover(&mut glyphs, &dev.font_data, &dev.skeleton_fonts);
         Ok((glyphs, dev.marked))

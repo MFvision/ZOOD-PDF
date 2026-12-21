@@ -63,6 +63,10 @@ pub fn bitmap_size(width: f32, height: f32, scale: f32) -> Result<(u32, u32), Re
 pub struct MarkedGlyphs {
     pub tags: Vec<Vec<u8>>,
     pub inside: Vec<Vec<u32>>,
+    /// How many of the glyphs the page's own content drew: the rest come
+    /// after them, from its annotations' appearances (a filled form field's
+    /// value among them), which are not the page's text to edit.
+    pub page_glyphs: usize,
 }
 
 /// A straight line the page draws along one axis — a stroke, or a filled

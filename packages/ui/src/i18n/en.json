@@ -372,6 +372,8 @@
   "edit.hintKeys": "{mod}+Enter, or a click outside, applies the change; Esc discards it.",
   "edit.intro": "Replace a paragraph in place. The core reflows and reshapes the text, then the page is drawn again from the result.",
   "edit.mode": "Edit text",
+  "edit.formField": "Form field: fill it in with Fill & sign",
+  "edit.formFieldHint": "This is a form field, not text on the page. Fill it in with Fill & sign.",
   "edit.openParagraph": "Edit paragraph {index}: {text}",
   "edit.openParagraphShort": "Edit paragraph {index}",
   "edit.placeHere": "Click where the text should start",
