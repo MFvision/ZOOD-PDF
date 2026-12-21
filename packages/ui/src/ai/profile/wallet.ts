@@ -81,6 +81,8 @@ export interface Wallet {
    * label as `labelKey` writes it: offered again when such a field is filled.
    */
   history: Record<string, string[]>;
+  /** Whether ZOOD may ask to remember what is typed into forms or said in the chat. Off: it never asks. */
+  learnOn: boolean;
 }
 
 /** What one form field can be filled with: a detail, a part of the first address or bank account, or a custom detail by its label. */
@@ -162,7 +164,7 @@ export function newProfile(name: string): WalletProfile {
 }
 
 export function emptyWallet(firstName: string): Wallet {
-  return { v: 2, profiles: [newProfile(firstName)], memory: [], memoryOn: true, memoryToCloud: false, labels: {}, never: [], history: {} };
+  return { v: 2, profiles: [newProfile(firstName)], memory: [], memoryOn: true, memoryToCloud: false, labels: {}, never: [], history: {}, learnOn: true };
 }
 
 /* --------------------------------------------------------------- reading */
@@ -247,6 +249,7 @@ export function readWallet(raw: unknown, firstName: string): Wallet {
       .map((one) => str(one, 120))
       .filter((one) => one !== ''),
     history,
+    learnOn: typeof w.learnOn === 'boolean' ? w.learnOn : true,
   };
 }
 

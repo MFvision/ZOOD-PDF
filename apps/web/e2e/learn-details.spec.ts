@@ -214,12 +214,12 @@ test.describe('ZOOD learns who you are', () => {
     // And it is in My details, each in its place.
     const sheet = await myDetails(page);
     await expect(sheet).toContainText('ZOOD learns as you fill');
-    await expect(sheet.getByLabel('Name (English)')).toHaveValue('Salem Test Alnajdi');
-    await expect(sheet.getByLabel('Mobile phone')).toHaveValue('0551234567');
-    await expect(sheet.getByLabel('E-mail')).toHaveValue('salem.test@example.sa');
+    await expect(sheet.getByLabel('Name (English)', { exact: true })).toHaveValue('Salem Test Alnajdi');
+    await expect(sheet.getByLabel('Mobile phone', { exact: true })).toHaveValue('0551234567');
+    await expect(sheet.getByLabel('E-mail', { exact: true })).toHaveValue('salem.test@example.sa');
     await expect(sheet.getByLabel('IBAN', { exact: true })).toHaveValue('SA4420000001234567891234');
-    await expect(sheet.getByLabel('Value of Membership number')).toHaveValue('ZD-7788');
-    await expect(sheet.getByLabel('Name (Arabic)')).toHaveValue('');
+    await expect(sheet.getByLabel('Value of Membership number', { exact: true })).toHaveValue('ZD-7788');
+    await expect(sheet.getByLabel('Name (Arabic)', { exact: true })).toHaveValue('');
   });
 
   test('"Not now" keeps nothing, and what was typed before is offered under an empty field', async ({ page, stayLocal: _ }) => {
@@ -233,7 +233,7 @@ test.describe('ZOOD learns who you are', () => {
     await card.getByRole('button', { name: 'Not now' }).click();
     await expect(card).toHaveCount(0);
     let sheet = await myDetails(page);
-    await expect(sheet.getByLabel('E-mail')).toHaveValue('');
+    await expect(sheet.getByLabel('E-mail', { exact: true })).toHaveValue('');
     await sheet.getByRole('button', { name: 'Close' }).click();
 
     // Typed again and kept this time.
@@ -261,7 +261,21 @@ test.describe('ZOOD learns who you are', () => {
     await page.waitForTimeout(2500);
     await expect(card).toHaveCount(0);
     sheet = await myDetails(page);
-    await expect(sheet.getByLabel('E-mail')).toHaveValue('salem.second@example.sa');
+    await expect(sheet.getByLabel('E-mail', { exact: true })).toHaveValue('salem.second@example.sa');
+
+    // Everything learned is listed there and can be forgotten, line by line.
+    const learned = sheet.getByRole('list', { name: 'Typed before' });
+    await expect(learned).toContainText('salem.second@example.sa');
+    await learned.getByRole('button', { name: 'Forget this value of “E-mail”' }).click();
+    await expect(learned).toHaveCount(0);
+    // And learning can be switched off: nothing is asked after that.
+    await sheet.getByRole('switch', { name: 'Ask to remember what I type in forms and say in the chat' }).uncheck();
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await type(page, 'f4', '0551234567');
+    await leaveForm(page);
+    await page.waitForTimeout(2500);
+    await expect(card).toHaveCount(0);
+    expect(await fieldValues(page)).toContain('0551234567');
   });
 
   test('in Arabic: an Arabic form typed in Arabic teaches, "never" is kept, and an English form is filled', async ({ page, stayLocal: _ }) => {
@@ -350,9 +364,9 @@ test.describe('ZOOD learns who you are', () => {
     expect(sent).not.toContain('SA44');
 
     const sheet = await myDetails(page);
-    await expect(sheet.getByLabel('Mobile phone')).toHaveValue('0551234567');
+    await expect(sheet.getByLabel('Mobile phone', { exact: true })).toHaveValue('0551234567');
     await expect(sheet.getByLabel('IBAN', { exact: true })).toHaveValue('SA4420000001234567891234');
-    await expect(sheet.getByLabel('Name (Arabic)')).toHaveValue('سالم تجربة النجدي');
+    await expect(sheet.getByLabel('Name (Arabic)', { exact: true })).toHaveValue('سالم تجربة النجدي');
     // The IBAN is not among the notes a model reads.
     await expect(sheet.getByRole('list', { name: 'Memory' })).not.toContainText('SA44');
   });
@@ -384,11 +398,11 @@ test.describe('ZOOD learns who you are', () => {
     await row(found, '1010101010').getByRole('checkbox').uncheck();
     await sheet.getByRole('button', { name: 'Save (4)' }).click();
     await expect(sheet).toContainText('Saved in My details.');
-    await expect(sheet.getByLabel('Name (English)')).toHaveValue('Salem Test Alnajdi');
-    await expect(sheet.getByLabel('Job title')).toHaveValue('Accountant');
-    await expect(sheet.getByLabel('Mobile phone')).toHaveValue('0551234567');
+    await expect(sheet.getByLabel('Name (English)', { exact: true })).toHaveValue('Salem Test Alnajdi');
+    await expect(sheet.getByLabel('Job title', { exact: true })).toHaveValue('Accountant');
+    await expect(sheet.getByLabel('Mobile phone', { exact: true })).toHaveValue('0551234567');
     await expect(sheet.getByLabel('IBAN', { exact: true })).toHaveValue('SA4420000001234567891234');
     await expect(sheet.getByLabel('National ID / Iqama number', { exact: true })).toHaveValue('');
-    await expect(sheet.getByLabel('E-mail')).toHaveValue('');
+    await expect(sheet.getByLabel('E-mail', { exact: true })).toHaveValue('');
   });
 });

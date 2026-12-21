@@ -313,7 +313,7 @@ export function ChatView(props: ChatViewProps) {
       if (documentId !== null) setDraft(documentId, '');
       return;
     }
-    if (said && me) {
+    if (said && me && wallet?.learnOn) {
       const lesson = lessonFromTalk(said, me, targetWords(said.target, lang));
       if (lesson) offerLessons({ from: 'chat', lessons: [lesson] });
     }

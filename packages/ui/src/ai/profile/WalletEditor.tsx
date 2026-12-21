@@ -6,11 +6,11 @@ import { IconButton } from '../../components/IconButton';
 import { useI18n } from '../../i18n/useT';
 import type { TKey } from '../../i18n/messages';
 import { FindInDocuments } from './FindInDocuments';
-import { withLessons } from './learn';
+import { shown, withLessons } from './learn';
 import { profileStore } from './store';
 import type { ProfileHome } from './store';
-import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, newProfile } from './wallet';
-import type { Address, BankAccount, Wallet, WalletProfile } from './wallet';
+import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, isTarget, newProfile, targetWords } from './wallet';
+import type { Address, BankAccount, Target, Wallet, WalletProfile } from './wallet';
 import { forgetWallet, saveWallet, useWallet } from './walletState';
 import './wallet.css';
 
@@ -77,7 +77,7 @@ function Field({
  * or taken out. All of it encrypted where the device keeps secrets.
  */
 export function WalletEditor() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const me = t('wallet.me');
   const saved = useWallet(me);
   const [draft, setDraft] = useState<Wallet | null>(null);
@@ -129,6 +129,9 @@ export function WalletEditor() {
       setNote('profile.failed');
     }
   };
+
+  /** A learnt key as the person reads it: a detail by its name, a label as the form wrote it. */
+  const learnedName = (key: string) => (key.startsWith('@') && isTarget(key.slice(1)) ? targetWords(key.slice(1) as Target, lang) : key);
 
   return (
     <div className="profile-editor wallet">
@@ -354,6 +357,57 @@ export function WalletEditor() {
         <input className="text-input" dir="auto" maxLength={LIMITS.fact} aria-label={t('memory.add')} placeholder={t('memory.addHint')} value={fact} onChange={(event) => setFact(event.target.value)} />
         <IconButton label={t('memory.add')} icon={<Icon of={Plus} size={14} />} showLabel type="submit" disabled={!fact.trim() || wallet.memory.length >= LIMITS.memory} />
       </form>
+
+      <h3>{t('learn.section')}</h3>
+      <p className="tool-panel-note">{t('learn.section.intro')}</p>
+      <label className="wallet-switch">
+        <input type="checkbox" role="switch" className="switch" checked={wallet.learnOn} onChange={(event) => void keepMemory((w) => ({ ...w, learnOn: event.target.checked }))} />
+        <span>{t('learn.on')}</span>
+      </label>
+      {Object.keys(wallet.history).length > 0 && (
+        <>
+          <h4>{t('learn.suggest')}</h4>
+          <ul className="wallet-facts" aria-label={t('learn.suggest')}>
+            {Object.entries(wallet.history).flatMap(([key, values]) =>
+              values.map((value) => {
+                const name = learnedName(key);
+                return (
+                  <li key={`${key}|${value}`}>
+                    <span dir="auto">{name}</span>
+                    <bdi className="wallet-fact-source" dir="auto">
+                      {key.startsWith('@') && isTarget(key.slice(1)) ? shown(key.slice(1) as Target, value) : value}
+                    </bdi>
+                    <IconButton
+                      label={t('learn.history.remove', { field: name })}
+                      icon={<Icon of={X} size={14} />}
+                      onClick={() =>
+                        void keepMemory((w) => {
+                          const left = (w.history[key] ?? []).filter((one) => one !== value);
+                          const { [key]: _gone, ...others } = w.history;
+                          return { ...w, history: left.length > 0 ? { ...others, [key]: left } : others };
+                        })
+                      }
+                    />
+                  </li>
+                );
+              }),
+            )}
+          </ul>
+        </>
+      )}
+      {wallet.never.length > 0 && (
+        <>
+          <h4>{t('learn.never.title')}</h4>
+          <ul className="wallet-facts" aria-label={t('learn.never.title')}>
+            {wallet.never.map((key) => (
+              <li key={key}>
+                <span dir="auto">{learnedName(key)}</span>
+                <IconButton label={t('learn.never.remove', { field: learnedName(key) })} icon={<Icon of={X} size={14} />} onClick={() => void keepMemory((w) => ({ ...w, never: w.never.filter((one) => one !== key) }))} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <div className="tool-actions">
         <IconButton label={t('wallet.forget')} icon={<Icon of={Trash2} />} showLabel onClick={() => setAskForget(true)} />

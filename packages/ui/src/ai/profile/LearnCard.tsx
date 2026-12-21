@@ -14,7 +14,7 @@ import { readFillFields } from '../extras/formFill';
 import type { FillField } from '../extras/formFill';
 import { lessonsFromForm, shown, suggestionsFor, withLessons, withNever } from './learn';
 import type { Lesson, TypedField } from './learn';
-import { offerLessons, useFound } from './learnQueue';
+import { watchFound } from './learnQueue';
 import { proposeFill, targetWords } from './wallet';
 import type { Proposal, Wallet } from './wallet';
 import { saveWallet, useWallet } from './walletState';
@@ -77,7 +77,6 @@ export function LearnCard() {
   const dispatch = useAppDispatch();
   const { model } = useFormRuntime();
   const wallet = useWallet(t('wallet.me'));
-  const found = useFound();
   const { client, documentBytes, documentPassword, embedRegistry, embedShowing } = services;
   const documentId = state.document?.id ?? null;
 
@@ -189,6 +188,8 @@ export function LearnCard() {
     const w = walletRef.current;
     const p = profileRef.current;
     if (!w || !p || documentId === null || typed.current.size === 0) return;
+    // Learning switched off in My details: nothing is asked.
+    if (!w.learnOn) return setAsking((now) => (now && now.from === 'form' ? null : now));
     const live = embedRegistry ? (formScope(embedRegistry)?.getFormValues() ?? null) : null;
     const kept = [...typed.current.values()].filter((field) => {
       // A value the form refused, or one taken back, is not what the field holds.
@@ -249,11 +250,13 @@ export function LearnCard() {
   }, [edited, look]);
 
   // Details from the chat or from documents take the card when no form is asking.
-  useEffect(() => {
-    if (!found) return;
-    setAsking({ document: null, from: found.from, file: found.file, lines: found.lessons.map((lesson) => ({ ...lesson, chosen: lesson.confident })) });
-    offerLessons(null);
-  }, [found]);
+  useEffect(
+    () =>
+      watchFound((found) =>
+        setAsking({ document: null, from: found.from, file: found.file, lines: found.lessons.map((lesson) => ({ ...lesson, chosen: lesson.confident })) }),
+      ),
+    [],
+  );
 
   const save = async () => {
     if (!asking || !wallet || !profile) return;

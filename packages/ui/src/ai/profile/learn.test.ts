@@ -178,6 +178,10 @@ describe('learning from a form', () => {
     const back = readWallet(JSON.parse(JSON.stringify(wallet)), 'Me');
     expect(back.history).toEqual(wallet.history);
     expect(readWallet({ v: 2, history: 'x', never: { a: 1 } }, 'Me')).toMatchObject({ history: {}, never: [] });
+    // Learning is on until the person turns it off, and the choice survives a reload.
+    expect(readWallet({ v: 2 }, 'Me').learnOn).toBe(true);
+    expect(readWallet({ v: 2, learnOn: 'no' }, 'Me').learnOn).toBe(true);
+    expect(readWallet(JSON.parse(JSON.stringify({ ...fresh(), learnOn: false })), 'Me').learnOn).toBe(false);
     // And the custom detail fills a field with the same label next time.
     expect(proposeFill([{ name: 'q', label: 'Membership Number:', current: '' }], profile, {})).toEqual([{ field: 'q', target: 'custom.Membership number', value: 'ZD-7788' }]);
   });

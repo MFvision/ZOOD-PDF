@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from 'react';
 import type { Lesson } from './learn';
 
 /**
@@ -13,20 +12,18 @@ export interface Found {
   lessons: Lesson[];
 }
 
-let found: Found | null = null;
-const listeners = new Set<() => void>();
+const listeners = new Set<(found: Found) => void>();
 
-export function offerLessons(next: Found | null): void {
-  found = next && next.lessons.length > 0 ? next : null;
-  for (const listener of listeners) listener();
+/** Hands details to the card (it is always there, in the window); with no lessons, nothing is asked. */
+export function offerLessons(next: Found): void {
+  if (next.lessons.length === 0) return;
+  for (const listener of listeners) listener(next);
 }
 
-const subscribe = (listener: () => void) => {
+/** Calls `listener` with each batch of details offered. Returns the unsubscribe. */
+export function watchFound(listener: (found: Found) => void): () => void {
   listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-const read = () => found;
-
-export function useFound(): Found | null {
-  return useSyncExternalStore(subscribe, read, read);
+  return () => {
+    listeners.delete(listener);
+  };
 }
