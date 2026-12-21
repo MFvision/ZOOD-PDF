@@ -178,7 +178,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | none found | low |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
-| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms; fixed on another branch | high |
+| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (9: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, a wrong date typed quickly taken back), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
 | Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
 | Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |

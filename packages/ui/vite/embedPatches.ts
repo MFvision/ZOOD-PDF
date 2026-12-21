@@ -120,6 +120,24 @@ const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t
  */
 const OWN_OPTION = '(!!m[0]&&(m[0]!==a.value||/[^\\u0000-\\u00ff]/.test(m[0])))';
 
+/**
+ * In a drop-down's own drawing of itself (`t` is the field's widget, `e.scale`
+ * the zoom): the frame and background the form gives the field, which
+ * PDFium's picture drew until it was put away.
+ */
+const OWN_FRAME =
+  'borderStyle:"solid",borderColor:t.strokeColor??"transparent",borderWidth:(t.strokeWidth??0)*(e.scale??1),' +
+  'backgroundColor:t.color??"transparent"';
+
+/**
+ * In the frame around a drop-down's fill view (`t` is its widget): whether
+ * the field draws itself — one that can be typed into always does, any other
+ * while PDFium's picture cannot be right (`OWN_OPTION`).
+ */
+const DRAWS_ITSELF =
+  '((e,t)=>!!(e.flag&Qt.CHOICE_EDIT)||!!t&&(t!==e.value||/[^\\u0000-\\u00ff]/.test(t)))' +
+  '(t.field,((t.field.options||[]).find(e=>e.isSelected)||{}).label)';
+
 export const EMBED_PATCHES: EmbedPatch[] = [
   {
     why: 'its loading screens',
@@ -285,17 +303,78 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     // and an Arabic option showed nothing: PDFium's field fonts have no
     // Arabic (the owner's HR forms, 2026-12-21: "when you select it, it does
     // not work"). While the picture cannot be right, the list itself is
-    // shown over it, saying the words chosen in the field's own size and
-    // colour, Arabic from the right. The saved file is put right by the
-    // core (`forms.fix_appearances`).
+    // shown in its place, saying the words chosen in the field's own size
+    // and colour, Arabic from the right, inside the field's own frame. The
+    // saved file is put right by the core (`forms.fix_appearances`).
     why: 'a drop-down showed the stored value of the option chosen, or nothing for an Arabic one',
     find: 'onChange:h,onBlur:i,style:{...Gf,opacity:0},children:l.map(',
     replace:
-      `onChange:h,onBlur:i,style:${OWN_OPTION}?{...Gf,opacity:1,border:"none",colorScheme:"light",` +
-      'backgroundColor:t.color??"#FFFFFF",color:t.fontColor??"#000000",...On(t.fontFamily),' +
+      `onChange:h,onBlur:i,style:${OWN_OPTION}?{...Gf,opacity:1,${OWN_FRAME},colorScheme:"light",` +
+      'color:t.fontColor??"#000000",...On(t.fontFamily),' +
       'fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*(e.scale??1),' +
       'paddingInline:2*(e.scale??1),direction:/[\\u0590-\\u08ff]/.test(m[0])?"rtl":"ltr"}' +
       ':{...Gf,opacity:0},children:l.map(',
+  },
+  {
+    // A drop-down the form lets the person type into (its Edit flag) was
+    // only a list to choose from: EmbedPDF shows every drop-down as one, so
+    // a job or a city that was not among the options could not be entered
+    // at all (found with the owner's forms, 2026-12-21). Such a field is now
+    // a box to type in, with the list kept as the arrow at its end, as other
+    // readers show it. The box says the option chosen, or the person's own
+    // words; it is left alone while it is being typed in, and follows the
+    // field the rest of the time. Words that are an option's own choose that
+    // option. The engine writes words of the person's own as the field's
+    // value (`ENGINE_PATCHES`, below). The box is named after the field, as
+    // a text field's box is: the form's scripts check what was typed when
+    // the box is left (`src/forms/FormRuntime.tsx`).
+    why: 'a drop-down that the form lets the person type into could only be chosen from',
+    find: 'm=l.filter(e=>e.isSelected).map(e=>e.label);return Be("select",{ref:r,',
+    replace:
+      'm=l.filter(e=>e.isSelected).map(e=>e.label);if(n&&s&Qt.CHOICE_EDIT){const k=m[0]??a.value??"",x=/[\\u0590-\\u08ff]/.test(k||l.map(e=>e.label).join("")),' +
+      'f=e.scale??1,v=Math.min(18*f,.5*t.rect.size.width*f),' +
+      `y={opacity:1,${OWN_FRAME},colorScheme:"light",color:t.fontColor??"#000000",` +
+      '...On(t.fontFamily),fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*f,direction:x?"rtl":"ltr"};' +
+      'return Be(B,{children:[Be("input",{ref:e=>{null==r||r(e),e&&e.getRootNode().activeElement!==e&&e.value!==k&&(e.value=k)},' +
+      'type:"text",required:u,disabled:d,name:a.name,"aria-label":c,autoComplete:"off",' +
+      'onInput:e=>{const t=e.target.value;null==o||o({...a,value:t,options:l.map(e=>({...e,isSelected:e.label===t}))})},' +
+      'onBlur:i,style:{...Gf,...y,cursor:"text",width:"calc(100% - "+v+"px)",left:x?v:0,paddingInline:2*f,borderInlineEndWidth:0}}),' +
+      'Be("select",{disabled:d,"aria-label":c,tabIndex:-1,value:m[0]||"",onChange:h,onBlur:i,' +
+      'style:{...Gf,...y,width:v,left:x?0:"auto",right:x?"auto":0,borderInlineStartWidth:0},' +
+      'children:l.map((e,t)=>Be("option",{value:e.label,children:e.label},t))})]})}' +
+      'return Be("select",{ref:r,',
+  },
+  {
+    // The words a drop-down shows itself were drawn over PDFium's picture
+    // of the field, which went on showing through: "Finance" over the FIN
+    // stored for it read as both at once, and an Arabic option had the
+    // letter stored for it beside it and the picture's arrow across it
+    // (seen in a picture of the page, 2026-12-21; the test before it asked
+    // only whether the list could be seen). While a drop-down draws itself
+    // the picture is put away, as a text field's is while it is typed in.
+    why: "a drop-down's own words were drawn over PDFium's picture of the value stored for them",
+    find: 'Be(Bf,{pageIndex:o,annotation:t,scaleFactor:n,renderKey:a,style:{pointerEvents:"none"}}),Be(nv,{',
+    replace:
+      `Be(Bf,{pageIndex:o,annotation:t,scaleFactor:n,renderKey:a,style:{pointerEvents:"none",visibility:${DRAWS_ITSELF}?"hidden":"visible"}}),Be(nv,{`,
+  },
+  {
+    // A drop-down that can be typed into has two parts, the box and the
+    // list's arrow. EmbedPDF asks the page which element has the keyboard,
+    // and inside its own shadow tree the page always answers with the
+    // viewer itself: a field with one part never noticed, but here a press
+    // on the arrow was taken from it and given to the box (the list shut as
+    // it opened), and going from one part to the other let go of the field.
+    // It asks its own tree instead.
+    why: "a press on the arrow of a drop-down that can be typed into was taken from it: the list shut as it opened",
+    find: 'u&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()',
+    replace:
+      'u&&c.current&&!c.current.contains(c.current.getRootNode().activeElement??document.activeElement)&&(d.current??c.current).focus()',
+  },
+  {
+    why: 'going from the box of a drop-down that can be typed into to its arrow let go of the field',
+    find: '(null==(e=c.current)?void 0:e.contains(document.activeElement))||(null==i?void 0:i.getSelectedFieldId())===t.id&&(null==i||i.deselectField())',
+    replace:
+      '(null==(e=c.current)?void 0:e.contains(e.getRootNode().activeElement??document.activeElement))||(null==i?void 0:i.getSelectedFieldId())===t.id&&(null==i||i.deselectField())',
   },
   {
     // A list is drawn twice in its fill view: EmbedPDF's own rows, and over
@@ -384,10 +463,51 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   },
 ];
 
-/** Applies every patch to `code`, the viewer bundle; throws when one does not match as often as it should. */
-export function patchEmbed(code: string): string {
+/**
+ * The same for EmbedPDF's engine, the code that drives PDFium. It runs in a
+ * worker (`worker: true` in `src/embed/EmbedViewer.tsx`, for every host)
+ * that EmbedPDF starts from its own source, kept as one long string in a
+ * chunk of its own: what is found and replaced here is that string as it is
+ * written there, so a line's end is the two characters `\n`, and nothing
+ * put in may hold a quote mark `'` or a line's end of its own.
+ */
+export const ENGINE_PATCHES: EmbedPatch[] = [
+  {
+    // Words of the person's own in a drop-down that takes them. The engine
+    // sets a drop-down by the number of the option chosen and did nothing
+    // when none was: such words were never written, and Undo could not
+    // bring them back. They are typed into PDFium's own field, the way it
+    // takes them from a keyboard: all its text replaced by the words and a
+    // space, then the Backspace key (8) to take the space back. The key is
+    // what matters: PDFium keeps the option that was chosen before until a
+    // key is pressed, and would throw the words away (seen 2026-12-21:
+    // "Analyst" chosen, then emptied, stayed "Analyst"). A key that types
+    // nothing will not do: PDFium wrote it after the words as a stray
+    // character. 262144 is the Edit flag of a choice field (ISO 32000-1,
+    // table 230).
+    why: "words typed into a drop-down that takes the person's own were never written to the form",
+    find:
+      'const selectedIndex = field.options.findIndex((opt) => opt.isSelected);\\n' +
+      '              if (selectedIndex >= 0) {\\n' +
+      '                if (!this.pdfiumModule.FORM_SetIndexSelected(',
+    replace:
+      'const selectedIndex = field.options.findIndex((opt) => opt.isSelected);\\n' +
+      '              if (selectedIndex < 0 && (field.flag & 262144) !== 0 && typeof field.value === "string" && ' +
+      'this.pdfiumModule.FORM_SelectAllText(formHandle, pageCtx.pagePtr)) { ' +
+      'const typed = field.value + " "; const typedLength = 2 * (typed.length + 1); ' +
+      'const typedPtr = this.memoryManager.malloc(typedLength); ' +
+      'this.pdfiumModule.pdfium.stringToUTF16(typed, typedPtr, typedLength); ' +
+      'this.pdfiumModule.FORM_ReplaceSelection(formHandle, pageCtx.pagePtr, typedPtr); this.memoryManager.free(typedPtr); ' +
+      'this.pdfiumModule.FORM_OnChar(formHandle, pageCtx.pagePtr, 8, 0); }\\n' +
+      '              if (selectedIndex >= 0) {\\n' +
+      '                if (!this.pdfiumModule.FORM_SetIndexSelected(',
+  },
+];
+
+/** Applies every one of `patches` to `code`; throws when one does not match as often as it should. */
+function applyPatches(code: string, patches: EmbedPatch[]): string {
   let out = code;
-  for (const patch of EMBED_PATCHES) {
+  for (const patch of patches) {
     const found = out.split(patch.find).length - 1;
     const expected = patch.count ?? 1;
     if (found !== expected) {
@@ -398,11 +518,29 @@ export function patchEmbed(code: string): string {
   return out;
 }
 
+/** Applies every patch to `code`, the viewer bundle; throws when one does not match as often as it should. */
+export function patchEmbed(code: string): string {
+  return applyPatches(code, EMBED_PATCHES);
+}
+
+/** Applies every engine patch to `code`, the chunk that holds the engine's worker; throws like `patchEmbed`. */
+export function patchEngine(code: string): string {
+  return applyPatches(code, ENGINE_PATCHES);
+}
+
 /** The chunk of `@embedpdf/snippet` that holds its interface. */
 export const isEmbedBundle = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]embedpdf-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
 
-const transform = (code: string, id: string) => (isEmbedBundle(id) ? { code: patchEmbed(code), map: null } : null);
+/** The chunk of `@embedpdf/snippet` that holds its engine's worker, as source. */
+export const isEngineWorker = (id: string) =>
+  /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]worker-engine-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
+
+const transform = (code: string, id: string) => {
+  if (isEmbedBundle(id)) return { code: patchEmbed(code), map: null };
+  if (isEngineWorker(id)) return { code: patchEngine(code), map: null };
+  return null;
+};
 
 /**
  * The patches, for a build and for the dev server's own modules. Add
@@ -412,6 +550,7 @@ const transform = (code: string, id: string) => (isEmbedBundle(id) ? { code: pat
 export function embedPatches(): Plugin {
   let building = false;
   let patched = false;
+  let engine = false;
   return {
     name: 'warraq:embedpdf-patches',
     enforce: 'pre',
@@ -420,13 +559,17 @@ export function embedPatches(): Plugin {
     },
     transform(code, id) {
       const out = transform(code, id);
-      if (out) patched = true;
+      if (out && isEngineWorker(id)) engine = true;
+      else if (out) patched = true;
       return out;
     },
     buildEnd(error) {
       // A new EmbedPDF that splits its bundle differently must not ship unpatched.
       if (building && !error && !patched) {
         this.error('EmbedPDF patches: the viewer bundle was never seen (@embedpdf/snippet dist/embedpdf-*.js)');
+      }
+      if (building && !error && !engine) {
+        this.error("EmbedPDF patches: the engine's worker was never seen (@embedpdf/snippet dist/worker-engine-*.js)");
       }
     },
   };

@@ -200,6 +200,13 @@ export function watchCommits(onCommit: (name: string, typed?: string) => void): 
   return () => root.removeEventListener('focusout', left, true);
 }
 
+/** Whether the field named `name` is being typed into now: the cursor is in its box. */
+export function typingInto(name: string): boolean {
+  const active = shadowRoot()?.activeElement;
+  if (active instanceof HTMLTextAreaElement) return active.name === name;
+  return active instanceof HTMLInputElement && TYPED.has(active.type) && active.name === name;
+}
+
 /**
  * Calls `onFocus` with a field of the page typed into when the cursor enters
  * it, and with null when it leaves, is typed into or the page moves: for
