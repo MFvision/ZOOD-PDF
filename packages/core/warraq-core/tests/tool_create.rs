@@ -779,7 +779,10 @@ fn a_cell_merged_down_two_rows_is_one_cell_with_no_rule_through_it() {
     assert_eq!(rows.len(), 4, "{table}");
     assert_eq!(rows[1][0]["text"], "Central");
     assert_eq!(rows[1][0]["rows"], 2, "Central covers two rows: {table}");
-    assert!(rows[2][0].is_null(), "the cell under it is part of it: {table}");
+    assert!(
+        rows[2][0].is_null(),
+        "the cell under it is part of it: {table}"
+    );
     // The cells beside it are still a row each, and the next row is whole.
     assert_eq!(rows[2][1]["text"], "Qassim");
     assert_eq!(rows[3][0]["text"], "West");
@@ -820,9 +823,15 @@ fn export_lines_say_the_face_and_the_size_each_line_is_set_in() {
     };
     let (title, body) = (line("Quarterly"), line("Revenue"));
     assert_eq!(title["font"]["family"], "Amiri", "{title}");
-    assert!((title["size"].as_f64().unwrap() - 32.0).abs() < 0.1, "{title}");
+    assert!(
+        (title["size"].as_f64().unwrap() - 32.0).abs() < 0.1,
+        "{title}"
+    );
     assert_eq!(body["font"]["family"], "Inter", "{body}");
-    assert!((body["size"].as_f64().unwrap() - 12.0).abs() < 0.1, "{body}");
+    assert!(
+        (body["size"].as_f64().unwrap() - 12.0).abs() < 0.1,
+        "{body}"
+    );
     assert_eq!(body["font"]["italic"], false);
 }
 
