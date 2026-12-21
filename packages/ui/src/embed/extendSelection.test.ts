@@ -1,7 +1,7 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { describe, expect, it } from 'vitest';
-import { EXTEND_METHOD } from '../../vite/embedPatches';
-import { EXTEND_HOOK, extended, installExtendSelection, installLineSelection } from './extendSelection';
+import { EXTEND_METHOD, NEAR_METHOD } from '../../vite/embedPatches';
+import { EXTEND_HOOK, NEAR_HOOK, extended, installExtendSelection, installLineEnds, installLineSelection } from './extendSelection';
 import type { TextRange } from './extendSelection';
 
 const range = (a: [number, number], b: [number, number]): TextRange => ({ start: { page: a[0], index: a[1] }, end: { page: b[0], index: b[1] } });
@@ -88,5 +88,83 @@ describe('a triple click', () => {
     const own = plugin.selectLine;
     installLineSelection({ getPlugin: () => plugin } as unknown as PluginRegistry)();
     expect(plugin.selectLine).toBe(own);
+  });
+});
+
+describe('a drag to the end of a line', () => {
+  // "تاريخ ٢٠٢٦" read from the right: five letters and a space at the right, then the year's digits from the left.
+  const glyph = (x: number, flags = 0) => ({ x, y: 100, width: 10, height: 12, flags });
+  const geometry = {
+    runs: [
+      { rect: { x: 150, y: 100, width: 60, height: 12 }, charStart: 0, glyphs: [glyph(200), glyph(190), glyph(180), glyph(170), glyph(160), glyph(150, 1)] },
+      { rect: { x: 100, y: 100, width: 40, height: 12 }, charStart: 6, glyphs: [glyph(100), glyph(110), glyph(120), glyph(130)] },
+    ],
+  };
+  const viewer = () => {
+    const updates: unknown[][] = [];
+    const anchor = new Map<string, { page: number; index: number } | undefined>();
+    const plugin: Record<string, unknown> = {
+      anchor,
+      beginSelection: (documentId: string, page: number, index: number) => anchor.set(documentId, { page, index }),
+      updateSelection: (...args: unknown[]) => updates.push([...args, { ...anchor.get(args[0] as string) }]),
+      getDocumentState: () => ({ geometry: { 0: geometry } }),
+    };
+    return { plugin, updates, anchor };
+  };
+  type Drag = (documentId: string, page: number, index: number, modeId: string) => void;
+
+  it('selects the year whole when the pointer reaches its first digit, at the left end of the line', () => {
+    const { plugin, updates } = viewer();
+    const undo = installLineEnds({ getPlugin: () => plugin } as unknown as PluginRegistry);
+    (plugin.beginSelection as Drag)('doc', 0, 0, 'pointer');
+    (plugin.updateSelection as Drag)('doc', 0, 6, 'pointer');
+    expect(updates[0]).toEqual(['doc', 0, 9, 'pointer', { page: 0, index: 0 }]);
+    // A digit inside the year: that digit.
+    (plugin.updateSelection as Drag)('doc', 0, 7, 'pointer');
+    expect(updates[1]).toEqual(['doc', 0, 7, 'pointer', { page: 0, index: 0 }]);
+    undo();
+  });
+
+  it('and begins after the year when the drag goes back from that digit', () => {
+    const { plugin, updates } = viewer();
+    const own = plugin.updateSelection;
+    const undo = installLineEnds({ getPlugin: () => plugin } as unknown as PluginRegistry);
+    (plugin.beginSelection as Drag)('doc', 0, 6, 'pointer');
+    (plugin.updateSelection as Drag)('doc', 0, 2, 'pointer');
+    // Back to the third letter, from the end of the line: the year is inside.
+    expect(updates[0]).toEqual(['doc', 0, 2, 'pointer', { page: 0, index: 9 }]);
+    // Turned forward again in the same drag: from the digit pressed.
+    (plugin.updateSelection as Drag)('doc', 0, 8, 'pointer');
+    expect(updates[1]).toEqual(['doc', 0, 8, 'pointer', { page: 0, index: 6 }]);
+    undo();
+    expect(plugin.updateSelection).toBe(own);
+  });
+
+  it('leaves a viewer without those parts alone', () => {
+    const plugin: Record<string, unknown> = { beginSelection: () => undefined, updateSelection: () => undefined };
+    const own = plugin.updateSelection;
+    installLineEnds({ getPlugin: () => plugin } as unknown as PluginRegistry)();
+    expect(plugin.updateSelection).toBe(own);
+    expect(plugin[NEAR_HOOK]).toBeUndefined();
+  });
+
+  it('answers the patched viewer which letter the pointer means, and its own answer when it cannot say', () => {
+    expect(NEAR_HOOK).toBe(NEAR_METHOD);
+    const { plugin } = viewer();
+    const undo = installLineEnds({ getPlugin: () => plugin } as unknown as PluginRegistry);
+    const near = plugin[NEAR_HOOK] as (documentId: unknown, page: unknown, point: unknown, hit: unknown, pulling: unknown) => number;
+    // A press just above the third letter's box, which the viewer took for its neighbour: the letter the point is over.
+    expect(near('doc', 0, { x: 185, y: 99.5 }, 3, false)).toBe(2);
+    // A press far from any line: the viewer's own answer.
+    expect(near('doc', 0, { x: 185, y: 400 }, -1, false)).toBe(-1);
+    // A drag from the first letter into the margin left of the line: the line's last letter as read.
+    (plugin.beginSelection as Drag)('doc', 0, 0, 'pointer');
+    expect(near('doc', 0, { x: 40, y: 106 }, -1, true)).toBe(9);
+    // What is not a page, a point or a document: the viewer's own answer.
+    expect(near('doc', 7, { x: 40, y: 106 }, 4, true)).toBe(4);
+    expect(near('doc', 0, null, 4, true)).toBe(4);
+    expect(near(undefined, 0, { x: 40, y: 106 }, -1, true)).toBe(-1);
+    undo();
+    expect(plugin[NEAR_HOOK]).toBeUndefined();
   });
 });

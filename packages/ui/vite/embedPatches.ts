@@ -94,6 +94,12 @@ export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
  */
 export const EXTEND_METHOD = '__warraqExtend';
 
+/**
+ * The method the patched viewer asks, on its selection plugin, which letter
+ * a press on text or a move of a drag means (`src/embed/extendSelection.ts`).
+ */
+export const NEAR_METHOD = '__warraqNear';
+
 /** The global holding the locale dates are written in (`src/embed/embedLanguage.ts`). */
 export const LOCALE_GLOBAL = '__warraqEmbedLocale';
 
@@ -335,17 +341,35 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     // time of the last double click is forgotten with it (`a=0`): a
     // Shift+click straight after one was taken for a triple click, and
     // selected the line clicked instead.
-    why: 'Shift+click did not extend the selected text',
+    //
+    // And a press asks Warraq which letter is meant (`onNear`, below):
+    // EmbedPDF's nearest ink favoured the mark over a letter to the tall
+    // letter beside the pointer, and a press on a letter whose box is only
+    // its mark's found no text at all.
+    why: 'Shift+click did not extend the selected text, and a press beside a letter took a mark near it',
     find: 'const u=Date.now();(0===a||u-a>=500)&&e.onClear(l);const h=e.getGeometry();if(!h)return;const m=Ml(h,t,n);-1!==m&&(o=m,i=t,r=!1,',
     replace:
-      'const h=e.getGeometry(),m=h?Ml(h,t,n):-1;if(s.shiftKey&&-1!==m&&e.onExtend&&e.onExtend(m,l))return a=0,void(null==(d=e.setHasTextAnchor)||d.call(e,!0));' +
+      'const h=e.getGeometry();let m=h?Ml(h,t,n):-1;h&&e.onNear&&(m=e.onNear(t,m,!1));' +
+      'if(s.shiftKey&&-1!==m&&e.onExtend&&e.onExtend(m,l))return a=0,void(null==(d=e.setHasTextAnchor)||d.call(e,!0));' +
       'const u=Date.now();(0===a||u-a>=500)&&e.onClear(l);if(!h)return;-1!==m&&(o=m,i=t,r=!1,',
   },
   {
-    why: 'Shift+click did not extend the selected text',
+    // While text is being selected, every move of the pointer asks Warraq
+    // which letter it means: EmbedPDF moved the selection only while the
+    // pointer was on a letter's ink or next to it, so a drag that ended past
+    // the end of a line — in the margin, where a drag usually ends — left
+    // the selection wherever it had last touched ink, and one that ended on
+    // a line's last comma missed it.
+    why: 'a drag that ended beside a line did not select to the end of the line',
+    find: 'const d=Ml(c,a,n);if(e.setCursor(-1!==d?"text":null),null!==o&&i&&!r){',
+    replace: 'let d=Ml(c,a,n);if(e.setCursor(-1!==d?"text":null),e.onNear&&(null!==o||e.isSelecting())&&(d=e.onNear(a,d,!0)),null!==o&&i&&!r){',
+  },
+  {
+    why: 'Shift+click did not extend the selected text; a press and a drag did not find the letter beside the pointer',
     find: 'onLineSelect:(e,t)=>this.selectLine(n,o,e,t),setHasTextAnchor:',
     replace:
-      `onLineSelect:(e,t)=>this.selectLine(n,o,e,t),onExtend:e=>"function"==typeof this.${EXTEND_METHOD}&&!0===this.${EXTEND_METHOD}(n,o,e),setHasTextAnchor:`,
+      `onLineSelect:(e,t)=>this.selectLine(n,o,e,t),onExtend:e=>"function"==typeof this.${EXTEND_METHOD}&&!0===this.${EXTEND_METHOD}(n,o,e),` +
+      `onNear:(e,t,i)=>"function"==typeof this.${NEAR_METHOD}?this.${NEAR_METHOD}(n,o,e,t,i):t,setHasTextAnchor:`,
   },
 ];
 

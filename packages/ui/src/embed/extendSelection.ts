@@ -1,7 +1,8 @@
 import type { PdfPageGeometry } from '@embedpdf/models';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability } from './embedControl';
-import { lineAt } from './readingOrder';
+import { letterNear, lineAt, reachOnLine } from './readingOrder';
+import type { PagePoint } from './readingOrder';
 import { endSelectAll } from './selectAll';
 
 /**
@@ -54,7 +55,13 @@ export function installExtendSelection(registry: PluginRegistry): () => void {
     if (typeof documentId !== 'string' || !Number.isInteger(page) || !Number.isInteger(index)) return false;
     try {
       const scope = selection.forDocument(documentId);
-      const range = extended(scope.getState().selection, { page: page as number, index: index as number });
+      const held = scope.getState().selection;
+      if (!held) return false;
+      const to = { page: page as number, index: index as number };
+      // The letter at the end of its line reaches the whole line, as a drag does.
+      const geometry = (plugin as Dragging).getDocumentState?.(documentId).geometry?.[to.page];
+      if (geometry) to.index = reachOnLine(geometry, to.index, !before(to, held.start));
+      const range = extended(held, to);
       if (!range) return false;
       // "Everything" (Ctrl+A) is no longer what is selected.
       endSelectAll(registry);
@@ -72,6 +79,96 @@ export function installExtendSelection(registry: PluginRegistry): () => void {
     if (plugin[EXTEND_HOOK] === extend) delete plugin[EXTEND_HOOK];
   };
 }
+
+/** The method the patched viewer asks which letter a press or a drag means (`NEAR_METHOD` in `vite/embedPatches.ts`; a test holds the two together). */
+export const NEAR_HOOK = '__warraqNear';
+
+/** EmbedPDF's selection plugin, as far as a drag goes. */
+interface Dragging {
+  beginSelection?: (documentId: string, page: number, index: number, modeId: string) => void;
+  updateSelection?: (documentId: string, page: number, index: number, modeId: string) => void;
+  /** Where the drag began, for each document. */
+  anchor?: Map<string, TextPoint | undefined>;
+  getDocumentState?: (documentId: string) => { geometry?: Record<number, PdfPageGeometry | undefined> };
+}
+
+/**
+ * A drag that reaches the letter at the end of a line selects the line to
+ * its end, and one that began on the letter at a line's start begins with
+ * the line (`reachOnLine`): in an Arabic line that ends with a number, the
+ * letter at the left end is the number's first digit, and the selection
+ * stopped there in the count. EmbedPDF selects from the letter pressed to
+ * the letter under the pointer; both are set right here as it goes. Returns
+ * the undo.
+ */
+export function installLineEnds(registry: PluginRegistry): () => void {
+  const plugin = registry.getPlugin('selection') as unknown as Dragging | null;
+  const begin = plugin?.beginSelection;
+  const update = plugin?.updateSelection;
+  if (!plugin || typeof begin !== 'function' || typeof update !== 'function') return () => undefined;
+  if (!(plugin.anchor instanceof Map) || typeof plugin.getDocumentState !== 'function') return () => undefined;
+  const anchor = plugin.anchor;
+  /** The letter each document's drag began on, as pressed: the viewer's own anchor moves to the end of the line with the drag's direction. */
+  const pressed = new Map<string, TextPoint>();
+
+  const beginSelection: NonNullable<Dragging['beginSelection']> = (documentId, page, index, modeId) => {
+    pressed.set(documentId, { page, index });
+    begin.call(plugin, documentId, page, index, modeId);
+  };
+  const updateSelection: NonNullable<Dragging['updateSelection']> = (documentId, page, index, modeId) => {
+    let to = index;
+    try {
+      const from = pressed.get(documentId);
+      const pages = plugin.getDocumentState!(documentId).geometry;
+      if (from && anchor.get(documentId) && pages) {
+        const forward = !before({ page, index }, from);
+        const here = pages[page];
+        const there = pages[from.page];
+        if (here) to = reachOnLine(here, index, forward);
+        if (there) anchor.set(documentId, { page: from.page, index: reachOnLine(there, from.index, !forward) });
+      }
+    } catch {
+      // The letter under the pointer, as the viewer has it.
+      to = index;
+    }
+    update.call(plugin, documentId, page, to, modeId);
+  };
+  /**
+   * Which letter the pointer means (`letterNear`): asked by the patched
+   * viewer for a press on text and at every move of a drag. Beside a line,
+   * a drag going forward takes nothing of a line it is before, and one going
+   * back nothing of a line it is past.
+   */
+  const near = (documentId: unknown, page: unknown, point: unknown, hit: unknown, pulling: unknown): number => {
+    const theirs = typeof hit === 'number' ? hit : -1;
+    try {
+      if (typeof documentId !== 'string' || typeof page !== 'number' || !isPoint(point)) return theirs;
+      const geometry = plugin.getDocumentState!(documentId).geometry?.[page];
+      const found = geometry ? letterNear(geometry, point, theirs, pulling === true) : null;
+      if (!found) return theirs;
+      const from = anchor.get(documentId) ? pressed.get(documentId) : undefined;
+      if (found.beside && from) {
+        const forward = !before({ page, index: found.index }, from);
+        if (forward && found.beside === 'start' && found.before >= 0 && !before({ page, index: found.before }, from)) return found.before;
+        if (!forward && found.beside === 'end' && found.after >= 0 && !before(from, { page, index: found.after })) return found.after;
+      }
+      return found.index;
+    } catch {
+      return theirs;
+    }
+  };
+  plugin.beginSelection = beginSelection;
+  plugin.updateSelection = updateSelection;
+  (plugin as Record<string, unknown>)[NEAR_HOOK] = near;
+  return () => {
+    if (plugin.beginSelection === beginSelection) plugin.beginSelection = begin;
+    if (plugin.updateSelection === updateSelection) plugin.updateSelection = update;
+    if ((plugin as Record<string, unknown>)[NEAR_HOOK] === near) delete (plugin as Record<string, unknown>)[NEAR_HOOK];
+  };
+}
+
+const isPoint = (value: unknown): value is PagePoint =>
+  typeof value === 'object' && value !== null && Number.isFinite((value as PagePoint).x) && Number.isFinite((value as PagePoint).y);
 
 /** EmbedPDF's selection plugin, as far as a triple click goes. */
 interface LineSelecting {

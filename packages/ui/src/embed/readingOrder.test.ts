@@ -1,6 +1,6 @@
 import type { PdfPageGeometry, PdfRun } from '@embedpdf/models';
 import { describe, expect, it } from 'vitest';
-import { inReadingOrder, lineAt, originalSlices } from './readingOrder';
+import { inReadingOrder, letterNear, lineAt, originalSlices, reachOnLine } from './readingOrder';
 
 /**
  * A page as PDFium hands it over, written piece by piece: each piece is its
@@ -179,5 +179,143 @@ describe('the line a character is on', () => {
     // Between lines (what PDFium adds), or past the end: no line.
     expect(lineAt(geometry, 10)).toBeNull();
     expect(lineAt(geometry, 99)).toBeNull();
+  });
+});
+
+describe('a mark that ends a line', () => {
+  it('is of that line, though its box is small and under the others', () => {
+    // "مكتبةِ": the last two characters have only the box of the mark under them, as a browser's file with joined letters has it.
+    const { geometry } = page([
+      { text: 'مكتب', x: 150, y: 100, height: 28, rtl: true },
+      { text: 'ةِ', x: 130, y: 133, height: 4, rtl: true },
+      { text: '\r\n' },
+      { text: 'سطر', x: 160, y: 170, height: 28, rtl: true },
+    ]);
+    expect(lineAt(geometry, 0)).toEqual({ from: 0, to: 5 });
+    expect(lineAt(geometry, 5)).toEqual({ from: 0, to: 5 });
+    expect(lineAt(geometry, 9)).toEqual({ from: 8, to: 10 });
+    // A drag past the line's left end reaches those two characters as well.
+    expect(letterNear(geometry, { x: 60, y: 114 }, -1, true)).toMatchObject({ index: 5, beside: 'end' });
+  });
+
+  it('but a mark over the start of the next line is not', () => {
+    // Lines set close: the small box is nearer the line under it than the one above.
+    const { geometry } = page([
+      { text: 'مكتب', x: 150, y: 100, height: 28, rtl: true },
+      { text: '\r\n' },
+      { text: 'َ', x: 185, y: 131, height: 4, rtl: true },
+      { text: 'سطر', x: 160, y: 135, height: 28, rtl: true },
+    ]);
+    expect(lineAt(geometry, 0)).toEqual({ from: 0, to: 3 });
+  });
+});
+
+describe('a selection that reaches the end of a line', () => {
+  // "التاريخ: ٢٠٢٦" read from the right: the words at the right, then the year, whose digits run left to right.
+  const { geometry } = page([
+    { text: 'التاريخ: ', x: 200, rtl: true },
+    { text: '٢٠٢٦', x: 160 },
+    { text: '\r\n' },
+    { text: 'سطر ثان', x: 220, y: 130, rtl: true },
+  ]);
+
+  it('takes the whole line when the letter reached is the last one to see, though not the last one read', () => {
+    // The "٢" the year begins with is the letter at the line's left end (character 9 of 0..12).
+    expect(reachOnLine(geometry, 9, true)).toBe(12);
+    // A digit inside the year, or a letter of the words: that letter.
+    expect(reachOnLine(geometry, 10, true)).toBe(10);
+    expect(reachOnLine(geometry, 3, true)).toBe(3);
+    // The line's last letter as read stays itself.
+    expect(reachOnLine(geometry, 12, true)).toBe(12);
+  });
+
+  it('and begins with the line when going back from its first letter to see', () => {
+    // "٢٠٢٦ هو" read from the right: the year is at the right end, and its "٦" is the rightmost letter.
+    const { geometry: year } = page([
+      { text: '٢٠٢٦', x: 200 },
+      { text: ' هو', x: 170, rtl: true },
+    ]);
+    expect(reachOnLine(year, 3, false)).toBe(0);
+    expect(reachOnLine(year, 1, false)).toBe(1);
+    // Going forward, that letter ends the selection where it is.
+    expect(reachOnLine(year, 3, true)).toBe(3);
+  });
+
+  it('leaves a line read from the left, a lone letter, and what is not a letter as they are', () => {
+    const { geometry: latin } = page([{ text: 'Invoice 42', x: 100 }]);
+    expect(reachOnLine(latin, 9, true)).toBe(9);
+    expect(reachOnLine(latin, 0, false)).toBe(0);
+    expect(reachOnLine(latin, 4, true)).toBe(4);
+    // Between the lines, and past the page.
+    expect(reachOnLine(geometry, 13, true)).toBe(13);
+    expect(reachOnLine(geometry, 99, true)).toBe(99);
+    expect(reachOnLine(page([{ text: 'ا', x: 100, rtl: true }]).geometry, 0, true)).toBe(0);
+  });
+});
+
+describe('the letter a pointer means', () => {
+  // Two lines read from the right, 30 pt apart: "التاريخ: " then the year "٢٠٢٦" at the left; under them "سطر ثان".
+  const { geometry } = page([
+    { text: 'التاريخ: ', x: 200, rtl: true },
+    { text: '٢٠٢٦', x: 160 },
+    { text: '\r\n' },
+    { text: 'سطر ثان', x: 220, y: 130, rtl: true },
+  ]);
+  // Ink tight around a mark: a box 2 pt high over the third letter, as a browser's file has it.
+  const marked = (): PdfPageGeometry => {
+    const { geometry: one } = page([{ text: 'كتاب', x: 100, rtl: true }]);
+    const mark = { x: 124, y: 96, width: 3, height: 2, flags: 0 };
+    return { runs: [...one.runs, { rect: { x: 124, y: 96, width: 3, height: 2 }, charStart: 4, glyphs: [mark] }] };
+  };
+
+  it('is the one whose ink is under it, as the viewer says', () => {
+    expect(letterNear(geometry, { x: 285, y: 106 }, 0, false)).toBeNull();
+    expect(letterNear(geometry, { x: 285, y: 106 }, 0, true)).toBeNull();
+  });
+
+  it('is the letter the point is over, not the mark nearest to it', () => {
+    const page = marked();
+    // Over the second letter ("ت", 120..130), at the height of the mark beside it: the viewer said the mark (4).
+    expect(letterNear(page, { x: 122, y: 99 }, 4, false)?.index).toBe(1);
+    // On the mark's own ink it is the mark.
+    expect(letterNear(page, { x: 125, y: 97 }, 4, false)).toBeNull();
+  });
+
+  it('is none for a press that is not beside a line', () => {
+    expect(letterNear(geometry, { x: 250, y: 300 }, -1, false)).toBeNull();
+    expect(letterNear(geometry, { x: 20, y: 106 }, -1, false)).toBeNull();
+    // Within three quarters of the type's size of the line's end: its nearest letter.
+    expect(letterNear(geometry, { x: 155, y: 106 }, -1, false)?.index).toBe(9);
+    // In a wide gap of a line, as between two columns of a table: no letter — though a drag across it finds the nearest.
+    const { geometry: table } = page([
+      { text: 'السعر', x: 300, rtl: true },
+      { text: '120', x: 100 },
+    ]);
+    expect(letterNear(table, { x: 200, y: 106 }, -1, false)).toBeNull();
+    expect(letterNear(table, { x: 200, y: 106 }, -1, true)).toMatchObject({ beside: null });
+    expect(letterNear(table, { x: 294, y: 106 }, -1, false)?.index).toBe(4);
+  });
+
+  it('is the end of the line, as read, when a drag goes past the line', () => {
+    // In the left margin beside the first line: past its end, though the letter nearest is the year's first digit.
+    expect(letterNear(geometry, { x: 40, y: 106 }, -1, true)).toEqual({ index: 12, beside: 'end', before: -1, after: 15 });
+    // In the right margin beside the second line: before its start; the line above ends at 12.
+    expect(letterNear(geometry, { x: 400, y: 136 }, -1, true)).toEqual({ index: 15, beside: 'start', before: 12, after: -1 });
+    // Far below the last line: after it. Far above the first: before it.
+    expect(letterNear(geometry, { x: 250, y: 500 }, -1, true)).toMatchObject({ index: 21, beside: 'end' });
+    expect(letterNear(geometry, { x: 250, y: 5 }, -1, true)).toMatchObject({ index: 0, beside: 'start' });
+  });
+
+  it('is the letter along the line when a drag is between two lines or over a gap', () => {
+    // Between the lines, nearer the first, over its second letter (270..280).
+    expect(letterNear(geometry, { x: 275, y: 116 }, -1, true)).toMatchObject({ index: 1, beside: null });
+    // Nearer the second line, over its first letter (280..290).
+    expect(letterNear(geometry, { x: 285, y: 128 }, -1, true)).toMatchObject({ index: 15, beside: null });
+  });
+
+  it('reads a line of Latin from the left', () => {
+    const { geometry: latin } = page([{ text: 'Invoice 42', x: 100 }]);
+    expect(letterNear(latin, { x: 400, y: 106 }, -1, true)).toMatchObject({ index: 9, beside: 'end' });
+    expect(letterNear(latin, { x: 20, y: 106 }, -1, true)).toMatchObject({ index: 0, beside: 'start' });
   });
 });

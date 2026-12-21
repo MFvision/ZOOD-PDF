@@ -79,8 +79,71 @@ function typeSizes(runs: readonly PdfRun[]): (run: PdfRun) => number {
   return (run) => (run.fontSize !== undefined && run.fontSize >= MIN_TYPE ? run.fontSize : tall);
 }
 
-/** The runs that follow each other on one line of the page, as PDFium has them. */
+/** The lines of a page already found: a drag asks at every move of the pointer. */
+const found = new WeakMap<readonly PdfRun[], Line[]>();
+
+/**
+ * The lines of a page as a pointer meets them: `findLines`, with a mark
+ * that ends a line put back on it. In a file a browser printed with a font
+ * that joins letters into one shape, the last letters of a line can have
+ * the box of the mark under them and nothing else: "الْمَكْتَبَةِ" ended
+ * with a box four points high, a line's depth below the others, which was
+ * a line of its own — and the line selected to its end stopped at
+ * "الْمَكْتَبَ" (2026-12-21).
+ */
 function linesOf(runs: readonly PdfRun[]): Line[] {
+  const known = found.get(runs);
+  if (known) return known;
+  const lines: Line[] = [];
+  const all = findLines(runs);
+  const sizeOf = typeSizes(runs);
+  all.forEach((line, at) => {
+    const before = lines[lines.length - 1];
+    // What follows the line before with nothing between: PDFium's own line break (an empty piece) ends a line for good.
+    const firstEmpty = line.runs.findIndex((run) => emptyRun(runs[run]!));
+    const head = firstEmpty < 0 ? line.runs : line.runs.slice(0, firstEmpty);
+    const rest = firstEmpty < 0 ? [] : line.runs.slice(firstEmpty);
+    const follows = before !== undefined && head.length > 0 && !emptyRun(runs[before.runs[before.runs.length - 1]!]!);
+    if (!before || !follows || !markOf(runs, before, head, all[at + 1])) {
+      lines.push({ ...line, runs: [...line.runs] });
+      return;
+    }
+    before.runs.push(...head);
+    const pieces = rest.map((run) => runs[run]!).filter((run) => !emptyRun(run));
+    if (pieces.length === 0) before.runs.push(...rest);
+    else {
+      lines.push({
+        runs: rest,
+        top: Math.min(...pieces.map((run) => run.rect.y)),
+        bottom: Math.max(...pieces.map((run) => run.rect.y + run.rect.height)),
+        size: Math.max(...pieces.map(sizeOf)),
+      });
+    }
+  });
+  found.set(runs, lines);
+  return lines;
+}
+
+/** How many pieces a mark that ends a line may be, and how small beside the line's type. */
+const MARK_PIECES = 3;
+const MARK_HEIGHT = 0.5;
+
+/** Whether the runs `head` are a mark or two standing off the end of `before`: small, beside where it ends, and nearer to it than to the line after. */
+function markOf(runs: readonly PdfRun[], before: Line, head: readonly number[], after: Line | undefined): boolean {
+  const pieces = head.map((at) => runs[at]!);
+  const others = before.runs.map((at) => runs[at]!).filter((run) => !emptyRun(run));
+  if (pieces.length === 0 || pieces.length > MARK_PIECES || others.length === 0 || before.size <= 0) return false;
+  if (pieces.some((run) => run.rect.height > MARK_HEIGHT * before.size)) return false;
+  const here = (Math.min(...pieces.map((run) => run.rect.y)) + Math.max(...pieces.map((run) => run.rect.y + run.rect.height))) / 2;
+  const there = (before.top + before.bottom) / 2;
+  if (Math.abs(here - there) > before.size) return false;
+  if (after && after.size > 0 && Math.abs(here - (after.top + after.bottom) / 2) <= Math.abs(here - there)) return false;
+  const left = Math.min(...others.map((run) => run.rect.x)) - before.size;
+  const right = Math.max(...others.map(rightEdge)) + before.size;
+  return pieces.every((run) => run.rect.x >= left && rightEdge(run) <= right);
+}
+
+function findLines(runs: readonly PdfRun[]): Line[] {
   const sizeOf = typeSizes(runs);
   const onLine = (line: Line, run: PdfRun) =>
     Math.abs(middle(run) - (line.top + line.bottom) / 2) <= LINE_REACH * Math.max(line.size, sizeOf(run));
@@ -141,6 +204,221 @@ export function lineAt(geometry: PdfPageGeometry, index: number): { from: number
   return null;
 }
 
+/**
+ * Where a selection that reaches letter `index` ends on that letter's line:
+ * the letter itself, or the line's last letter when nothing of the line lies
+ * past it (its first, going back).
+ *
+ * A selection is a stretch of the reading order, and a number or a Latin
+ * word in an Arabic line runs the other way: "التاريخ: ١٦ سبتمبر ٢٠٢٦" ends,
+ * at the left, with the "٢" its year begins with. A drag over the line to
+ * its left end stopped there in the count and left "٠٢٦" out — the line with
+ * a hole before its last letter, and a date copied without its year
+ * (2026-12-21). At the end of a line there is nothing more to choose, so the
+ * whole line is meant.
+ */
+export function reachOnLine(geometry: PdfPageGeometry, index: number, forward: boolean): number {
+  const runs = geometry.runs;
+  for (const line of linesOf(runs)) {
+    const pieces = line.runs.map((at) => runs[at]!).filter((run) => !emptyRun(run));
+    if (!pieces.some((run) => index >= run.charStart && index < run.charStart + run.glyphs.length)) continue;
+    let first: { at: number; glyph: Glyph } | null = null;
+    let last: { at: number; glyph: Glyph } | null = null;
+    let reached: Glyph | null = null;
+    for (const run of pieces) {
+      run.glyphs.forEach((glyph, offset) => {
+        if (boxless(glyph)) return;
+        const at = run.charStart + offset;
+        if (!first || at < first.at) first = { at, glyph };
+        if (!last || at > last.at) last = { at, glyph };
+        if (at === index) reached = glyph;
+      });
+    }
+    const [start, end, here] = [first as { at: number; glyph: Glyph } | null, last as { at: number; glyph: Glyph } | null, reached as Glyph | null];
+    if (!start || !end || !here || start.at === end.at) return index;
+    const centre = (glyph: Glyph) => glyph.x + glyph.width / 2;
+    // The line is read from the right when its first letter stands right of its last.
+    const fromRight = centre(start.glyph) > centre(end.glyph);
+    // Towards the line's end when going forward, towards its start when going back.
+    const leftwards = fromRight === forward;
+    const further = pieces.some((run) =>
+      run.glyphs.some((glyph) => !boxless(glyph) && (leftwards ? centre(glyph) < here.x : centre(glyph) > here.x + here.width)),
+    );
+    if (further) return index;
+    return forward
+      ? Math.max(index, ...pieces.map((run) => run.charStart + run.glyphs.length - 1))
+      : Math.min(index, ...pieces.map((run) => run.charStart));
+  }
+  return index;
+}
+
+/** A place on a page, in the page's own points from its top left corner. */
+export interface PagePoint {
+  x: number;
+  y: number;
+}
+
+export interface Near {
+  /** The letter the point is on; the line's last letter as read when the point is past the line's end, its first when before its start. */
+  index: number;
+  /** Whether the point is beside the line rather than on it: past its end, or before its start. */
+  beside: 'start' | 'end' | null;
+  /** The last letter of the line before this one, and the first of the line after it; -1 where there is none. */
+  before: number;
+  after: number;
+}
+
+/** A line of the page as a pointer meets it: its letters with their boxes, and where it lies. */
+export interface Row {
+  /** Its first and last character as read. */
+  from: number;
+  to: number;
+  /** The middle of its type and the type's size. */
+  middle: number;
+  size: number;
+  /** The box round all its letters. */
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  /** Whether it is read from the right. */
+  fromRight: boolean;
+  /** Its letters that have a box, in reading order. */
+  letters: { at: number; glyph: Glyph }[];
+}
+
+const rowsFound = new WeakMap<readonly PdfRun[], Row[]>();
+
+/** The lines of a page with their letters, top to bottom as the page has them. */
+export const pageRows = (geometry: PdfPageGeometry): readonly Row[] => rowsOf(geometry.runs);
+
+function rowsOf(runs: readonly PdfRun[]): Row[] {
+  const known = rowsFound.get(runs);
+  if (known) return known;
+  const rows: Row[] = [];
+  for (const line of linesOf(runs)) {
+    const letters: Row['letters'] = [];
+    let from = Infinity;
+    let to = -Infinity;
+    for (const at of line.runs) {
+      const run = runs[at]!;
+      if (emptyRun(run)) continue;
+      from = Math.min(from, run.charStart);
+      to = Math.max(to, run.charStart + run.glyphs.length - 1);
+      run.glyphs.forEach((glyph, offset) => {
+        if (!boxless(glyph)) letters.push({ at: run.charStart + offset, glyph });
+      });
+    }
+    if (letters.length === 0) continue;
+    letters.sort((a, b) => a.at - b.at);
+    const centre = (glyph: Glyph) => glyph.x + glyph.width / 2;
+    rows.push({
+      from,
+      to,
+      middle: (line.top + line.bottom) / 2,
+      size: Math.max(line.size, 1),
+      left: Math.min(...letters.map((letter) => letter.glyph.x)),
+      right: Math.max(...letters.map((letter) => letter.glyph.x + letter.glyph.width)),
+      top: Math.min(...letters.map((letter) => letter.glyph.y)),
+      bottom: Math.max(...letters.map((letter) => letter.glyph.y + letter.glyph.height)),
+      fromRight: centre(letters[0]!.glyph) > centre(letters[letters.length - 1]!.glyph),
+      letters,
+    });
+  }
+  rowsFound.set(runs, rows);
+  return rows;
+}
+
+/** How far above or below a line's type, in type sizes, a point still counts as on the line. */
+const ROW_REACH = 0.6;
+/** How far beside a letter of the line, in type sizes, a press still means that letter. */
+const PRESS_REACH = 0.75;
+
+/**
+ * The letter a pointer at `point` means, found the way a text field finds
+ * it: the line by how high the point is, the letter by how far along.
+ *
+ * EmbedPDF asks which letter's ink is under the pointer, and failing that
+ * takes the nearest ink by a measure that favours small boxes. With boxes
+ * drawn tight around the ink that is a narrow target: a press at the start
+ * of "الْعِلْمُ" took the mark over the lam, not the alef beside the
+ * pointer, a drag to a line's end missed its comma, and past the end of
+ * the line — in the margin, where a drag usually stops — nothing was under
+ * the pointer and the selection stayed wherever it had last touched ink
+ * (2026-12-21).
+ *
+ * `hit` is EmbedPDF's own answer (-1 for none). Null means that answer
+ * stands: the pointer is on that letter's ink, or — for a press, when
+ * `pulling` is false — it is not in a line, beside a letter. While a
+ * selection is pulled, any place on the page reaches the nearest line.
+ */
+export function letterNear(geometry: PdfPageGeometry, point: PagePoint, hit: number, pulling: boolean): Near | null {
+  const runs = geometry.runs;
+  if (hit >= 0) {
+    for (const run of runs) {
+      const glyph = run.glyphs[hit - run.charStart];
+      if (hit < run.charStart || !glyph) continue;
+      const [x, y, width, height] = [glyph.tightX ?? glyph.x, glyph.tightY ?? glyph.y, glyph.tightWidth ?? glyph.width, glyph.tightHeight ?? glyph.height];
+      if (point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height) return null;
+      break;
+    }
+  }
+  const rows = rowsOf(runs);
+  let best = -1;
+  let nearest = Infinity;
+  let offMiddle = Infinity;
+  rows.forEach((row, at) => {
+    const above = Math.max(0, Math.abs(point.y - row.middle) - ROW_REACH * row.size);
+    const aside = Math.max(0, row.left - point.x, point.x - row.right);
+    if (!pulling && (above > 0 || aside > PRESS_REACH * row.size)) return;
+    const away = above + aside;
+    const off = Math.abs(point.y - row.middle);
+    if (away < nearest || (away === nearest && off < offMiddle)) {
+      best = at;
+      nearest = away;
+      offMiddle = off;
+    }
+  });
+  const row = rows[best];
+  if (!row) return null;
+  const before = rows[best - 1]?.to ?? -1;
+  const after = rows[best + 1]?.from ?? -1;
+
+  if (pulling) {
+    // Well above the line is before it, well below is after it; beside it, the side says which.
+    const leftOf = point.x < row.left;
+    const rightOf = point.x > row.right;
+    let beside: Near['beside'] = null;
+    if (point.y < row.middle - (ROW_REACH + 1) * row.size) beside = 'start';
+    else if (point.y > row.middle + (ROW_REACH + 1) * row.size) beside = 'end';
+    else if (leftOf) beside = row.fromRight ? 'end' : 'start';
+    else if (rightOf) beside = row.fromRight ? 'start' : 'end';
+    if (beside) return { index: beside === 'end' ? row.to : row.from, beside, before, after };
+  }
+
+  // Along the line: the letter whose width the point is in, or the nearest one.
+  let found: { at: number; glyph: Glyph } | null = null;
+  let score = Infinity;
+  let apart = Infinity;
+  for (const letter of row.letters) {
+    const { glyph } = letter;
+    const aside = Math.max(0, glyph.x - point.x, point.x - (glyph.x + glyph.width));
+    const top = glyph.tightY ?? glyph.y;
+    const height = glyph.tightHeight ?? glyph.height;
+    const offInk = point.y >= top && point.y <= top + height ? 0 : 1;
+    // A letter whose width the point is within comes before any other; of those, the one whose ink is at the point's height, then the one whose middle is nearest (a comma three points wide beside the letter before it). Failing all, the nearest along the line.
+    const mark = (aside > 0 ? 100_000 + aside * 1000 : 0) + offInk * 1000 + Math.abs(glyph.x + glyph.width / 2 - point.x);
+    if (mark < score) {
+      score = mark;
+      found = letter;
+      apart = aside;
+    }
+  }
+  // A press in a wide gap of the line (between two columns of a table) is not on its text.
+  if (!found || (!pulling && apart > PRESS_REACH * row.size)) return null;
+  return { index: (found as { at: number }).at, beside: null, before, after };
+}
+
 /** How many right-to-left and left-to-right letters the characters `from..to` are. */
 function letters(text: string, from: number, to: number): { rtl: number; ltr: number } {
   let rtl = 0;
@@ -196,7 +474,7 @@ export function inReadingOrder(geometry: PdfPageGeometry, text: string): Reading
   };
   const asIs = (run: PdfRun) => run.glyphs.map((_, offset) => offset);
 
-  for (const line of linesOf(runs)) {
+  for (const line of findLines(runs)) {
     const pieces = line.runs.filter((at) => !emptyRun(runs[at]!));
     let rtl = 0;
     let ltr = 0;

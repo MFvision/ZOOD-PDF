@@ -22,6 +22,10 @@ const READER = fileURLToPath(new URL('../../../tests/fixtures/reader/reader.pdf'
 const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const INVOICE = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const HUNDRED_PAGES = corpus('generated/perf-text-100-pages.pdf');
+/** Marked letters a browser printed joined: many characters have only the small box of the mark on them. */
+const MARKED = corpus('generated/chrome-amiri-tashkeel-ligatures.pdf');
+/** Its third line, "التاريخ: ١٦ سبتمبر ٢٠٢٦", ends at the left with the year's first digit. */
+const DATED = corpus('generated/raw-amiri-cid-identity-tounicode.pdf');
 
 const truth = (name: string) =>
   readFileSync(fileURLToPath(new URL(`../../../tests/corpus/arabic/truth/${name}.txt`, import.meta.url)), 'utf8');
@@ -577,6 +581,90 @@ test.describe('text: selecting with the mouse', () => {
     await page.mouse.click(box.x + (heading.right - 12) * zoom, box.y + heading.y * zoom, { clickCount: 3 });
     await expect.poll(async () => ((await selectionOf(page))?.end.index ?? 0) - ((await selectionOf(page))?.start.index ?? 0)).toBeGreaterThan(12);
     expect(words(await copied(page))).toBe('الفصل الأول: لماذا وراق؟');
+  });
+
+  test('a drag to the left end of an Arabic line that ends with a number takes the number whole, forwards and backwards', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openSettled(page, DATED);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    const [first, , third] = linesOf(await runsOf(page));
+    const right = { x: box.x + (first!.right - 3) * zoom, y: box.y + first!.y * zoom };
+    const left = { x: box.x + (third!.left + 3) * zoom, y: box.y + third!.y * zoom };
+    const want = ['فاتورة ضريبية مبسطة', 'رقم الفاتورة: INV-2026-0042', 'التاريخ: ١٦ سبتمبر ٢٠٢٦'];
+    // The third line's left end is the "٢" its year begins with, and the year
+    // is read from there to the right: the selection stopped at that digit in
+    // the count, and "٠٢٦" stayed out of it and out of the copy.
+    await page.mouse.move(right.x, right.y);
+    await page.mouse.down();
+    await page.mouse.move(left.x, left.y, { steps: 20 });
+    await page.mouse.up();
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    expect((await copied(page)).split('\n').map(words)).toEqual(want);
+
+    // The same lines, dragged from the end back to the start.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 40);
+    await page.waitForTimeout(600);
+    await page.mouse.move(left.x, left.y);
+    await page.mouse.down();
+    await page.mouse.move(right.x, right.y, { steps: 20 });
+    await page.mouse.up();
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    expect((await copied(page)).split('\n').map(words)).toEqual(want);
+  });
+
+  test('a drag that ends past the end of a line, in the margin, selects to the end of that line', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    const [first, , third] = linesOf(await runsOf(page)).filter((line) => line.letters > 30);
+    // Two moves of the pointer, as a quick hand makes: off the first letters,
+    // then straight into the left margin beside the third line. Nothing is
+    // under the pointer there, and the selection stayed at the first letters.
+    await page.mouse.move(box.x + (first!.right - 3) * zoom, box.y + first!.y * zoom);
+    await page.mouse.down();
+    await page.mouse.move(box.x + (first!.right - 14) * zoom, box.y + (first!.y + 3) * zoom, { steps: 2 });
+    await page.mouse.move(box.x + (third!.left - 25) * zoom, box.y + third!.y * zoom, { steps: 2 });
+    await page.mouse.up();
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    const { Document } = await core();
+    const doc = Document.open(new Uint8Array(readFileSync(THREE_PAGES)));
+    try {
+      expect((await copied(page)).split('\n').map(words)).toEqual(doc.extract_text(0).trim().split('\n').slice(1, 4).map(words));
+    } finally {
+      doc.free();
+    }
+  });
+
+  test('and a line of marked letters is selected to its last mark', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    // The last two characters of the second line have only the box of the mark
+    // under them, below the line: they were a line of their own, and the line
+    // selected to its end stopped before them.
+    await openSettled(page, MARKED);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    // The lines by their whole letters (the boxes as tall as the type), not by the marks.
+    const [one, two] = linesOf((await runsOf(page)).filter((run) => run.h > 30));
+    await page.mouse.move(box.x + (one!.right - 2) * zoom, box.y + one!.y * zoom);
+    await page.mouse.down();
+    await page.mouse.move(box.x + (one!.right - 14) * zoom, box.y + (one!.y + 3) * zoom, { steps: 2 });
+    await page.mouse.move(box.x + (two!.left - 40) * zoom, box.y + two!.y * zoom, { steps: 2 });
+    await page.mouse.up();
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    const { Document } = await core();
+    const doc = Document.open(new Uint8Array(readFileSync(MARKED)));
+    try {
+      const lines = doc.extract_text(0).trim().split('\n').slice(0, 2).map(words);
+      expect(lines[1]).toBe('قَرَأَ عَبْدُ اللهِ الْكِتَابَ الْجَدِيدَ فِي الْمَكْتَبَةِ');
+      expect((await copied(page)).split('\n').map(words)).toEqual(lines);
+    } finally {
+      doc.free();
+    }
   });
 
   test('a drag from one page into the next copies the end of the one and the start of the other', async ({ page, context, stayLocal: _ }) => {

@@ -13,7 +13,7 @@ import type {
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability } from './embedControl';
 import type { PageBox } from './embedControl';
-import { inReadingOrder, MAX_ORDERED, originalSlices } from './readingOrder';
+import { inReadingOrder, MAX_ORDERED, originalSlices, pageRows } from './readingOrder';
 
 /**
  * Search and copy in EmbedPDF's view, answered by Warraq's reader (ADR-0007).
@@ -130,61 +130,38 @@ export function mergeResults(warraq: readonly SearchResult[], pdfium: readonly S
   return [...warraq, ...extra].sort((a, b) => a.pageIndex - b.pageIndex || top(a) - top(b));
 }
 
-/** A glyph of PDFium's geometry, with its character's index on the page. */
-interface Glyph {
-  index: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  space: boolean;
-}
-
 /**
  * The boxes of the selected characters `start..start+count` on a page, as
  * stretches of a line: selected glyphs next to each other on a line are one
  * box — so the spaces between selected words are inside it — and a glyph
  * that is not selected, between them, parts them. Points from the page's
  * top-left, as EmbedPDF measures them.
+ *
+ * A box is as tall as its line (`pageRows`), not as its own letters: in a
+ * file a browser printed a letter's box is tight around its ink, and can be
+ * only the mark under it. The last two characters of "الْمَكْتَبَةِ" had a
+ * box four points high below the line, where the core has no letter's
+ * middle, and a line copied whole came without them (2026-12-21).
  */
 export function selectedBoxes(geometry: PdfPageGeometry, start: number, count: number): PageBox[] {
   const end = start + count;
-  const glyphs: Glyph[] = [];
-  for (const run of geometry.runs) {
-    run.glyphs.forEach((glyph, offset) => {
-      // An empty glyph (flag 2) has no box at all.
-      if (glyph.flags === 2 || glyph.width <= 0 || glyph.height <= 0) return;
-      glyphs.push({ index: run.charStart + offset, x: glyph.x, y: glyph.y, width: glyph.width, height: glyph.height, space: glyph.flags === 1 });
-    });
-  }
-  // Lines: glyphs whose heights overlap by half the smaller one.
-  const lines: Glyph[][] = [];
-  const sameLine = (a: Glyph, b: Glyph) =>
-    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > Math.min(a.height, b.height) / 2;
-  for (const glyph of [...glyphs].sort((a, b) => a.y + a.height / 2 - (b.y + b.height / 2))) {
-    const line = lines.find((candidate) => sameLine(candidate[0]!, glyph));
-    if (line) line.push(glyph);
-    else lines.push([glyph]);
-  }
   const boxes: PageBox[] = [];
-  for (const line of lines) {
+  for (const row of pageRows(geometry)) {
+    if (row.to < start || row.from >= end) continue;
     let open: PageBox | null = null;
-    for (const glyph of line.sort((a, b) => a.x - b.x)) {
-      const selected = glyph.index >= start && glyph.index < end;
+    for (const { at, glyph } of [...row.letters].sort((a, b) => a.glyph.x - b.glyph.x)) {
+      const selected = at >= start && at < end;
       if (!selected) {
         // A space between two selected words is theirs; anything else parts them.
-        if (!glyph.space) open = null;
+        if (glyph.flags !== 1) open = null;
         continue;
       }
       if (open) {
         const x1 = Math.max(open.x + open.width, glyph.x + glyph.width);
-        const y1 = Math.max(open.y + open.height, glyph.y + glyph.height);
         open.x = Math.min(open.x, glyph.x);
-        open.y = Math.min(open.y, glyph.y);
         open.width = x1 - open.x;
-        open.height = y1 - open.y;
       } else {
-        open = { x: glyph.x, y: glyph.y, width: glyph.width, height: glyph.height };
+        open = { x: glyph.x, y: row.top, width: glyph.width, height: row.bottom - row.top };
         boxes.push(open);
       }
     }

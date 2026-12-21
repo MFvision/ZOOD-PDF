@@ -14,7 +14,7 @@ import { useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
 import { installReadingOrder } from './embedText';
-import { installExtendSelection, installLineSelection } from './extendSelection';
+import { installExtendSelection, installLineEnds, installLineSelection } from './extendSelection';
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installUpright } from './turnSelected';
@@ -374,6 +374,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const reach = installExtendSelection(registry);
         // …and a triple click takes the whole line.
         const line = installLineSelection(registry);
+        const ends = installLineEnds(registry);
         // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
         let order = () => undefined as void;
         try {
@@ -387,6 +388,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           jumps.stop();
           reach();
           line();
+          ends();
           order();
         };
         watchZoom(registry, (zoom) => {
