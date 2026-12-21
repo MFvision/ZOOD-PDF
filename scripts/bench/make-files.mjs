@@ -197,5 +197,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error('usage: node scripts/bench/make-files.mjs <out-dir>');
     process.exit(2);
   }
-  for (const file of await writeBenchFiles(dir)) console.log(`${file.name}\t${file.pages} pages\t${(file.bytes / 1e6).toFixed(2)} MB`);
+  // 1,048,576 bytes to the MB, as every table of docs/testing/benchmarks.md counts.
+  for (const file of await writeBenchFiles(dir)) console.log(`${file.name}\t${file.pages} pages\t${(file.bytes / 1048576).toFixed(2)} MB`);
 }
