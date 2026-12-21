@@ -197,6 +197,15 @@ function text(value: unknown, fallback: string, max = 200): string {
   return typeof value === 'string' && value.length <= max ? value : fallback;
 }
 
+/** Words a person typed: one too long is cut to the room there is, never thrown away. */
+function typed(value: unknown, fallback: string, max: number): string {
+  return typeof value === 'string' ? value.slice(0, max) : fallback;
+}
+
+/** The longest a name and a naming pattern may be (the fields in Settings stop there). */
+export const USER_NAME_MAX = 60;
+export const OUTPUT_PATTERN_MAX = 120;
+
 /** Every entry once, in the person's order, then any the list lacks in the default order. */
 function ordered<T extends string>(value: unknown, all: readonly T[]): T[] {
   const seen = Array.isArray(value) ? value.filter((one): one is T => all.includes(one as T)) : [];
@@ -213,33 +222,53 @@ function names(value: unknown, max = 32): string[] {
   return Array.isArray(value) ? [...new Set(value.filter((one): one is string => typeof one === 'string' && one.length <= 40))].slice(0, max) : [];
 }
 
+/**
+ * The keys the person chose, by command. The same keys kept for two commands
+ * (a damaged entry: Settings refuses it) stay with the first; the other goes
+ * back to its own keys, so no command is left that its shown keys do not run.
+ */
 function shortcuts(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out: Record<string, string> = {};
+  const taken = new Set<string>();
   for (const [id, keys] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof keys === 'string' && keys.length <= 40 && /^[\w-]{1,40}$/.test(id)) out[id] = keys;
+    if (typeof keys !== 'string' || keys.length === 0 || keys.length > 40 || !/^[\w-]{1,40}$/.test(id)) continue;
+    const same = keys.toLowerCase();
+    if (taken.has(same)) continue;
+    taken.add(same);
+    out[id] = keys;
   }
   return out;
 }
 
-/** The panel's three rows: each target in one row at most, none over its row's room. */
+/**
+ * The panel's three rows: each target in one row at most. A row kept with
+ * more than it has room for (a damaged entry, or one from a version whose
+ * rows were longer) passes the rest down to the small row, which wraps, so
+ * nothing the person put on the panel leaves it. A row that is not a list
+ * at all, beside others that are, comes as it first came, less what the
+ * other rows hold.
+ */
 function dropRows(s: Record<string, unknown> | AppSettings): Pick<AppSettings, 'dropBig' | 'dropSmall' | 'dropPills'> {
   const d = DEFAULT_SETTINGS;
   if (!Array.isArray(s.dropBig) && !Array.isArray(s.dropSmall) && !Array.isArray(s.dropPills)) return { dropBig: [...d.dropBig], dropSmall: [...d.dropSmall], dropPills: [...d.dropPills] };
+  const kept = (value: unknown) => (Array.isArray(value) ? subset(value, DROP_ITEMS) : null);
+  const lists = { big: kept(s.dropBig), small: kept(s.dropSmall), pills: kept(s.dropPills) };
+  const named = new Set<DropItem>([...(lists.big ?? []), ...(lists.small ?? []), ...(lists.pills ?? [])]);
+  const firstLeft = (row: readonly DropItem[]) => row.filter((one) => !named.has(one));
   const taken = new Set<DropItem>();
-  // The panel as it first came (To phone a pill) moves To phone up to the big tiles, as it now comes.
-  const firstBig = ['tile:web', 'tile:send', 'tile:print'];
-  const big: unknown = s.dropBig;
-  const pills: unknown = s.dropPills;
-  if (Array.isArray(big) && Array.isArray(pills) && big.length === firstBig.length && firstBig.every((one, at) => big[at] === one) && pills.includes('more:phone')) {
-    s = { ...s, dropBig: [...firstBig, 'more:phone'], dropPills: pills.filter((one) => one !== 'more:phone') };
-  }
-  const row = (value: unknown, max: number) => {
-    const out = subset(value, DROP_ITEMS).filter((one) => !taken.has(one)).slice(0, max);
-    for (const one of out) taken.add(one);
+  const over: DropItem[] = [];
+  const row = (value: readonly DropItem[], max: number) => {
+    const free = value.filter((one) => !taken.has(one));
+    const out = free.slice(0, max);
+    for (const one of free) taken.add(one);
+    over.push(...free.slice(max));
     return out;
   };
-  return { dropBig: row(s.dropBig, DROP_ROW_MAX.big), dropSmall: row(s.dropSmall, DROP_ROW_MAX.small), dropPills: row(s.dropPills, DROP_ROW_MAX.pills) };
+  const dropBig = row(lists.big ?? firstLeft(d.dropBig), DROP_ROW_MAX.big);
+  const dropPills = row((lists.pills ?? firstLeft(d.dropPills)).filter((one) => !(lists.small ?? []).includes(one)), DROP_ROW_MAX.pills);
+  const dropSmall = [...(lists.small ?? firstLeft(d.dropSmall)).filter((one) => !taken.has(one)), ...over];
+  return { dropBig, dropSmall: [...new Set(dropSmall)], dropPills };
 }
 
 export function sanitizeSettings(raw: unknown): AppSettings {
@@ -265,7 +294,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     readingDirection: oneOf(s.readingDirection, ['document', 'rtl', 'ltr'] as const, d.readingDirection),
     nightReading: oneOf(s.nightReading, ['off', 'on', 'dark'] as const, d.nightReading),
     greeting: bool(s.greeting, d.greeting),
-    userName: text(s.userName, d.userName, 60),
+    userName: typed(s.userName, d.userName, USER_NAME_MAX),
     homeSections: ordered(s.homeSections, HOME_SECTIONS),
     hiddenHomeSections: subset(s.hiddenHomeSections, HOME_SECTIONS, d.hiddenHomeSections),
     recentLimit: oneOf(s.recentLimit, [10, 20, 50] as const, d.recentLimit),
@@ -274,11 +303,11 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     ringTools: names(s.ringTools, 9),
     ...dropRows(s),
     dropAuto: bool(s.dropAuto, d.dropAuto),
-    ringShortcut: text(s.ringShortcut, d.ringShortcut, 40),
+    ringShortcut: text(s.ringShortcut, d.ringShortcut, 40) || d.ringShortcut,
     ringSize: oneOf(s.ringSize, ['small', 'medium', 'large'] as const, d.ringSize),
     output: oneOf(s.output, ['beside', 'folder', 'ask'] as const, d.output),
     outputFolder: text(s.outputFolder, d.outputFolder, 1000),
-    outputPattern: text(s.outputPattern, d.outputPattern, 120).includes('{name}') ? text(s.outputPattern, d.outputPattern, 120) : d.outputPattern,
+    outputPattern: typed(s.outputPattern, d.outputPattern, OUTPUT_PATTERN_MAX).includes('{name}') ? typed(s.outputPattern, d.outputPattern, OUTPUT_PATTERN_MAX) : d.outputPattern,
     aiScope: oneOf(s.aiScope, ['document', 'open', 'library'] as const, d.aiScope),
     keepChats: bool(s.keepChats, d.keepChats),
     answerLanguage: oneOf(s.answerLanguage, ['question', 'ar', 'en'] as const, d.answerLanguage),
@@ -294,24 +323,94 @@ export function sanitizeSettings(raw: unknown): AppSettings {
   };
 }
 
-let current: AppSettings = sanitizeSettings(readJson<unknown>(KEY, {}));
+/**
+ * What a newer version of the app keeps under names this one does not know.
+ * Carried along untouched and written back with every change, so going back
+ * to an older version (a rolled-back update) and forward again loses nothing
+ * the person chose there. Small values only: a damaged entry is not carried.
+ */
+function unknownOf(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, unknown> = {};
+  let room = 40;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key in DEFAULT_SETTINGS || !/^[\w.-]{1,60}$/.test(key) || value === undefined) continue;
+    let size = Infinity;
+    try {
+      size = JSON.stringify(value)?.length ?? Infinity;
+    } catch {
+      /* not something that can be kept */
+    }
+    if (size > 4000 || room-- <= 0) continue;
+    out[key] = value;
+  }
+  return out;
+}
 
 /**
- * Once, with the tabs that come back (0.4.36): "When ZOOD opens" moves to
- * Last documents for everyone, as the owner asked ("even if you leave the
- * application and come back to it, you will open the same files"). Until
- * then Home was the default, and every settings object written kept it, so
- * a stored Home cannot tell a choice from the default. Chosen again after
- * this, it stays.
+ * A change made to everyone's kept settings exactly once, when a version
+ * changes what the app comes with. Each has a mark of its own in storage;
+ * once the mark is there (whatever it holds) the change is never made again,
+ * so what the person chooses afterwards stays chosen. Kept here in one list
+ * so that nothing else alters a kept choice at start.
  */
-const REOPEN_MOVED = 'zood.settings.reopen';
-if (!readJson<boolean>(REOPEN_MOVED, false)) {
-  if (current.startWith !== 'reopen') {
-    current = { ...current, startWith: 'reopen' };
-    writeJson(KEY, current);
+export const ONE_TIME_CHANGES: ReadonlyArray<{ mark: string; change: (kept: AppSettings, raw: Record<string, unknown>) => Partial<AppSettings> | null }> = [
+  {
+    // With the tabs that come back (0.4.36), "When ZOOD opens" moved to Last
+    // documents for everyone, as the owner asked ("even if you leave the
+    // application and come back to it, you will open the same files"). Until
+    // then Home was the default, and every settings object written kept it,
+    // so a stored Home could not tell a choice from the default.
+    mark: 'zood.settings.reopen',
+    change: (kept) => (kept.startWith !== 'reopen' ? { startWith: 'reopen' } : null),
+  },
+  {
+    // The panel as it first came (To phone a pill) moves To phone up to the
+    // big tiles, as it now comes. This once ran at every read, so a person
+    // who dragged To phone back down to the bottom row found it up again.
+    mark: 'zood.settings.phoneUp',
+    change: (kept) => {
+      const firstBig: readonly DropItem[] = ['tile:web', 'tile:send', 'tile:print'];
+      const laidAsFirst = kept.dropBig.length === firstBig.length && firstBig.every((one, at) => kept.dropBig[at] === one);
+      if (!laidAsFirst || !kept.dropPills.includes('more:phone')) return null;
+      return { dropBig: [...firstBig, 'more:phone'], dropPills: kept.dropPills.filter((one) => one !== 'more:phone') };
+    },
+  },
+];
+
+function marked(mark: string): boolean | null {
+  try {
+    return globalThis.localStorage ? globalThis.localStorage.getItem(mark) !== null : null;
+  } catch {
+    return null;
   }
-  writeJson(REOPEN_MOVED, true);
 }
+
+/**
+ * The kept settings as this version reads them, with the one-time changes
+ * that have not been made yet. Storage that cannot be read or written makes
+ * none of them: a change that cannot be marked as made would be made again
+ * at every start.
+ */
+export function loadSettings(): { settings: AppSettings; unknown: Record<string, unknown> } {
+  const raw = readJson<Record<string, unknown>>(KEY, {});
+  const unknown = unknownOf(raw);
+  let settings = sanitizeSettings(raw);
+  for (const { mark, change } of ONE_TIME_CHANGES) {
+    if (marked(mark) !== false) continue;
+    writeJson(mark, true);
+    if (marked(mark) !== true) continue;
+    const patch = change(settings, raw);
+    if (!patch) continue;
+    settings = sanitizeSettings({ ...settings, ...patch });
+    writeJson(KEY, { ...unknown, ...settings });
+  }
+  return { settings, unknown };
+}
+
+const loaded = loadSettings();
+let current: AppSettings = loaded.settings;
+let carried: Record<string, unknown> = loaded.unknown;
 const listeners = new Set<() => void>();
 
 export function getSettings(): AppSettings {
@@ -320,7 +419,7 @@ export function getSettings(): AppSettings {
 
 export function updateSettings(patch: Partial<AppSettings>): void {
   current = sanitizeSettings({ ...current, ...patch });
-  writeJson(KEY, current);
+  writeJson(KEY, { ...carried, ...current });
   for (const listener of listeners) listener();
 }
 
@@ -337,7 +436,9 @@ export function subscribeSettings(listener: () => void): () => void {
 
 /** Reads storage again: another window changed it, or a test did. */
 export function reloadSettings(): void {
-  current = sanitizeSettings(readJson<unknown>(KEY, {}));
+  const raw = readJson<Record<string, unknown>>(KEY, {});
+  carried = unknownOf(raw);
+  current = sanitizeSettings(raw);
   for (const listener of listeners) listener();
 }
 

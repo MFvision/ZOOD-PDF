@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { radioTabIndex, useRadioGroupKeyboard } from '../components/useRadioGroupKeyboard';
 import { useI18n } from '../i18n/useT';
@@ -141,12 +141,21 @@ export function Pick<T extends string | number>({
   );
 }
 
+/**
+ * A line of words. With `accepts`, what is typed is kept only while it is
+ * usable; until then the field shows what the person is typing (marked as not
+ * yet right) and the setting stays as it was, so a half-typed value is never
+ * thrown away mid-word. Leaving the field with one that is not usable puts
+ * the kept value back.
+ */
 export function TextSetting({
   label,
   hint,
   value,
   placeholder,
   dir,
+  maxLength,
+  accepts,
   onChange,
 }: {
   label: string;
@@ -154,12 +163,34 @@ export function TextSetting({
   value: string;
   placeholder?: string;
   dir?: 'ltr' | 'rtl' | 'auto';
+  maxLength?: number;
+  accepts?: (value: string) => boolean;
   onChange: (value: string) => void;
 }) {
   const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  // Changed from elsewhere (Reset, another window): the field follows.
+  useEffect(() => setDraft(null), [value]);
+  const shown = draft ?? value;
   return (
     <Row label={label} hint={hint} htmlFor={id}>
-      <input id={id} className="text-input prefs-text" type="text" dir={dir} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+      <input
+        id={id}
+        className="text-input prefs-text"
+        type="text"
+        dir={dir}
+        value={shown}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        aria-invalid={draft !== null && accepts && !accepts(draft) ? true : undefined}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (accepts && !accepts(next)) return setDraft(next);
+          setDraft(null);
+          onChange(next);
+        }}
+        onBlur={() => setDraft(null)}
+      />
     </Row>
   );
 }
