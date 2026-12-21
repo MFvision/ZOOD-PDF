@@ -54,6 +54,14 @@ export type BoardFrame = 'island' | 'ring' | 'menu' | 'home' | 'chat';
 
 type Places<T> = Record<string, T[]>;
 
+/** Where a tile rests on the board, from the board's own corner. */
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 const TRAY = 'tray';
 
 /** Where one item goes: the place, its index there (counted without it), and the one under the pointer. */
@@ -202,28 +210,51 @@ export function LayoutBoard<T extends string>({
   };
 
   // Every item glides from where it was to where it is now, and grows or shrinks to its new size.
-  const boxes = useRef(new Map<string, DOMRect>());
+  // Where it rests is read from the layout, not from where it is drawn: a
+  // tile still on a glide is drawn somewhere on its way, and measured there
+  // it was sent off again at every render from the far side of its place. A
+  // second move before the glide ended, or the pointer moving on with a tile
+  // in hand, threw it well outside its row and back (Print was drawn 155 px
+  // above the row it had just been put in: the settings proof, 2026-12-21).
+  const boxes = useRef(new Map<string, Box>());
+  const glides = useRef(new WeakMap<HTMLElement, Animation>());
   useLayoutEffect(() => {
     const root = board.current;
     if (!root) return;
-    const origin = root.getBoundingClientRect();
-    const next = new Map<string, DOMRect>();
+    const rootAt = placeIn(root);
+    const next = new Map<string, Box>();
     root.querySelectorAll<HTMLElement>('[data-board-item]').forEach((element) => {
       const key = element.dataset.boardItem!;
-      const box = element.getBoundingClientRect();
-      const here = new DOMRect(box.left - origin.left, box.top - origin.top, box.width, box.height);
+      const at = placeIn(element);
+      const here: Box = { left: at.x - rootAt.x, top: at.y - rootAt.y, width: element.offsetWidth, height: element.offsetHeight };
       next.set(key, here);
       const was = boxes.current.get(key);
       if (!was || reduced || typeof element.animate !== 'function' || !here.width || !here.height) return;
-      const dx = was.left - here.left;
-      const dy = was.top - here.top;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(was.width - here.width) < 1 && Math.abs(was.height - here.height) < 1) return;
-      element.animate(
-        [
-          { transform: `translate(${dx}px, ${dy}px) scale(${was.width / here.width}, ${was.height / here.height})`, transformOrigin: '0 0' },
-          { transform: 'none', transformOrigin: '0 0' },
-        ],
-        { duration: 300, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.12)' },
+      // It rests where it rested: a glide it is on runs to its end.
+      if (Math.abs(was.left - here.left) < 1 && Math.abs(was.top - here.top) < 1 && Math.abs(was.width - here.width) < 1 && Math.abs(was.height - here.height) < 1) return;
+      // It sets off from where it is drawn: off its old place by as much as a glide still running had left to go.
+      const from = { ...was };
+      const running = glides.current.get(element);
+      if (running?.playState === 'running') {
+        const drawn = element.getBoundingClientRect();
+        running.cancel();
+        const rest = element.getBoundingClientRect();
+        if (rest.width && rest.height) {
+          from.left += drawn.left - rest.left;
+          from.top += drawn.top - rest.top;
+          from.width *= drawn.width / rest.width;
+          from.height *= drawn.height / rest.height;
+        }
+      }
+      glides.current.set(
+        element,
+        element.animate(
+          [
+            { transform: `translate(${from.left - here.left}px, ${from.top - here.top}px) scale(${from.width / here.width}, ${from.height / here.height})`, transformOrigin: '0 0' },
+            { transform: 'none', transformOrigin: '0 0' },
+          ],
+          { duration: 300, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.12)' },
+        ),
       );
     });
     boxes.current = next;
