@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { radioTabIndex, useRadioGroupKeyboard } from '../components/useRadioGroupKeyboard';
 import { useI18n } from '../i18n/useT';
@@ -168,9 +168,11 @@ export function TextSetting({
   onChange: (value: string) => void;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  // Changed from elsewhere (Reset, another window): the field follows.
-  useEffect(() => setDraft(null), [value]);
+  // What is being typed, and the kept value it was typed over: once that
+  // changes (Reset, another window), the field follows the kept value again.
+  const [typing, setTyping] = useState<{ text: string; over: string } | null>(null);
+  const draft = typing && typing.over === value ? typing.text : null;
+  const setDraft = (text: string | null) => setTyping(text === null ? null : { text, over: value });
   const shown = draft ?? value;
   return (
     <Row label={label} hint={hint} htmlFor={id}>

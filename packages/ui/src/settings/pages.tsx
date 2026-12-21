@@ -981,12 +981,17 @@ export function ShortcutsPage() {
     }
     return out;
   }, [menus]);
+  // Against every command that has keys, in whichever menu. The app's own
+  // menu is not listed here, so its keys cannot be changed, but they are taken
+  // all the same: Settings' own keys could be given to another command, and
+  // then they ran that command and no longer opened Settings (the settings
+  // proof, 2026-12-21).
   const conflictOf = useCallback(
     (id: string) => (keys: string) => {
-      const other = items.find(({ item }) => item.id !== id && item.keys === keys);
-      return other ? other.item.label : null;
+      const other = menus.flatMap((menu) => menu.items).find((item) => item.id !== id && item.keys === keys);
+      return other ? other.label : null;
     },
-    [items],
+    [menus],
   );
   return (
     <>
