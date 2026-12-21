@@ -96,6 +96,33 @@ export function readPreferences(): Preferences {
   return sanitizePreferences(readJson<unknown>(PREFERENCES_KEY, {}));
 }
 
+/**
+ * What a newer version of the app keeps here under names this one does not
+ * know, carried along with every change: going back to an older version (a
+ * rolled-back update) and forward again loses nothing chosen there. Small
+ * values only, and not many: a damaged entry is not carried for ever. (The
+ * settings do the same: `unknownOf` in `settings.ts`.)
+ */
+function carried(raw: unknown, known: Preferences): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, unknown> = {};
+  let room = 40;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key in known || !/^[\w.-]{1,60}$/.test(key) || value === undefined) continue;
+    let size = Infinity;
+    try {
+      size = JSON.stringify(value)?.length ?? Infinity;
+    } catch {
+      /* not something that can be kept */
+    }
+    if (size > 4000 || room-- <= 0) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 export function writePreferences(patch: Partial<Preferences>): void {
-  writeJson(PREFERENCES_KEY, { ...readPreferences(), ...patch });
+  const stored = readJson<unknown>(PREFERENCES_KEY, {});
+  const known = sanitizePreferences(stored);
+  writeJson(PREFERENCES_KEY, { ...carried(stored, known), ...known, ...patch });
 }
