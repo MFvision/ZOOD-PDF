@@ -17,8 +17,11 @@ import type { PageText } from '../budget';
  * which pages they were (`unreadPages`), with Scan & OCR offered.
  */
 
-/** Characters a readable text has few of: Latin-1 marks and letters, control codes, the replacement character, private-use codes. */
-const ODD = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u00FF\uFFFD\uE000-\uF8FF]/gu;
+/** A character a readable text has few of: a Latin-1 mark or letter, a control code, the replacement character, a private-use code. */
+function odd(code: number): boolean {
+  if (code === 0x09 || code === 0x0a || code === 0x0d) return false;
+  return code < 0x20 || (code >= 0x7f && code <= 0xff) || code === 0xfffd || (code >= 0xe000 && code <= 0xf8ff);
+}
 const SPACE = /\s/gu;
 /** Under this many characters a share says nothing. */
 const ENOUGH = 40;
@@ -34,8 +37,9 @@ export function hasWords(text: string): boolean {
 export function garbled(text: string): boolean {
   const marks = text.replace(SPACE, '');
   if (marks.length < ENOUGH) return false;
-  const odd = marks.match(ODD)?.length ?? 0;
-  return odd / marks.length >= GARBLED_SHARE;
+  let count = 0;
+  for (let at = 0; at < marks.length; at += 1) if (odd(marks.charCodeAt(at))) count += 1;
+  return count / marks.length >= GARBLED_SHARE;
 }
 
 /** Text a model can be asked about. */
