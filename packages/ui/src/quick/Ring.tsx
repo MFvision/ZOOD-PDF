@@ -9,6 +9,7 @@ import '../styles/fonts.css';
 import './ring.css';
 import { getSharedCoreClient } from '../core/client';
 import { RING_DROP_EVENT, RING_FILES_EVENT, RING_HOLD_EVENT, RING_OVER_EVENT, RING_SHOW_EVENT, onHostEvent, ringDone, ringPhone, ringPick, ringTake } from '../core/host-tauri';
+import type { HostPoint } from '../core/hostPoint';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
 import type { TKey, TParams } from '../i18n/messages';
@@ -281,14 +282,14 @@ function RingWindow() {
         setVisible(true);
         setHolding(true);
       }),
-      onHostEvent<{ x: number; y: number } | null>(RING_OVER_EVENT, (at) => {
+      onHostEvent<HostPoint | null>(RING_OVER_EVENT, (at) => {
         if (!at) {
           setOver(null);
           return setSub(null);
         }
         track(hitAt(toRing(at, side())));
       }),
-      onHostEvent<{ x: number; y: number }>(RING_DROP_EVENT, (at) => drop(hitAt(toRing(at, side())))),
+      onHostEvent<HostPoint>(RING_DROP_EVENT, (at) => drop(hitAt(toRing(at, side())))),
     ];
     return () => stops.forEach((stop) => stop());
   }, []);
