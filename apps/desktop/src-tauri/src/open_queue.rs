@@ -66,6 +66,15 @@ impl OpenQueue {
             .unwrap_or_default()
     }
 
+    /// The files waiting, without taking them (to let the page read them).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn waiting_paths(&self) -> Vec<PathBuf> {
+        self.0
+            .lock()
+            .map(|waiting| waiting.iter().map(|one| PathBuf::from(&one.path)).collect())
+            .unwrap_or_default()
+    }
+
     #[cfg(test)]
     fn len(&self) -> usize {
         self.0.lock().map(|waiting| waiting.len()).unwrap_or(0)
@@ -101,9 +110,92 @@ pub fn files_in_args(
     files
 }
 
+/// Every file in the `file://` addresses macOS hands over when a PDF is
+/// opened from Finder — double-clicked, "Open With", dropped on the Dock
+/// icon — in order and once each. macOS sends these as an Apple Event, not
+/// as arguments, so the Windows path above never saw them and the file
+/// opened nothing. The address is percent-encoded (`%20` for a space, each
+/// byte of an Arabic letter as `%D8%..`); `to_file_path` decodes it to the
+/// file's own name. Addresses that are not files on this computer (a web
+/// link, another host's share) are passed over. `is_file` is the disk,
+/// played by the tests.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn files_in_urls(urls: &[tauri::Url], is_file: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    for url in urls {
+        if files.len() >= MAX_ARGS {
+            break;
+        }
+        if url.scheme() != "file" {
+            continue;
+        }
+        let Ok(path) = url.to_file_path() else {
+            continue;
+        };
+        if is_file(&path) && !files.contains(&path) {
+            files.push(path);
+        }
+    }
+    files
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn urls(list: &[&str]) -> Vec<tauri::Url> {
+        list.iter()
+            .map(|one| tauri::Url::parse(one).expect("a valid address"))
+            .collect()
+    }
+
+    /// As Finder sends them: spaces and Arabic letters percent-encoded.
+    #[cfg(unix)]
+    #[test]
+    fn finder_addresses_are_decoded_to_the_files_own_names() {
+        let found = files_in_urls(
+            &urls(&[
+                "file:///Users/me/Documents/My%20Report%202026.pdf",
+                "file:///Users/me/%D8%A7%D9%84%D9%85%D8%B3%D8%AA%D9%86%D8%AF%D8%A7%D8%AA/%D8%B9%D9%82%D8%AF%20%D8%A7%D9%84%D8%A5%D9%8A%D8%AC%D8%A7%D8%B1.pdf",
+                "file:///Users/me/100%25%20done%23final.pdf",
+            ]),
+            all_files,
+        );
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("/Users/me/Documents/My Report 2026.pdf"),
+                PathBuf::from("/Users/me/المستندات/عقد الإيجار.pdf"),
+                PathBuf::from("/Users/me/100% done#final.pdf"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn web_links_other_hosts_and_missing_files_are_passed_over() {
+        let found = files_in_urls(
+            &urls(&[
+                "https://example.com/a.pdf",
+                "file://server/share/a.pdf",
+                "file:///Users/me/gone.pdf",
+                "file:///Users/me/a.pdf",
+                "file:///Users/me/a.pdf",
+            ]),
+            |path| path != Path::new("/Users/me/gone.pdf"),
+        );
+        assert_eq!(found, vec![PathBuf::from("/Users/me/a.pdf")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finder_cannot_hand_over_files_without_end() {
+        let many: Vec<String> = (0..MAX_ARGS + 10)
+            .map(|n| format!("file:///docs/{n}.pdf"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(files_in_urls(&urls(&many), all_files).len(), MAX_ARGS);
+    }
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()

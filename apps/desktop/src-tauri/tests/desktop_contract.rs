@@ -356,6 +356,36 @@ fn the_recent_commands_the_home_screen_invokes_are_registered() {
     );
 }
 
+/// macOS: Finder offers ZOOD for a PDF ("Open With", Get Info's "Open with",
+/// a drop on the Dock icon) only when the bundle declares the PDF type; and
+/// the file then arrives as `RunEvent::Opened`, which lib.rs must take — the
+/// owner's Mac ignored a double-clicked PDF on both counts.
+#[test]
+fn macos_declares_pdf_documents_and_takes_files_finder_opens() {
+    let macos = json("tauri.macos.conf.json");
+    let association = &macos["bundle"]["fileAssociations"][0];
+    assert_eq!(association["ext"], serde_json::json!(["pdf"]));
+    assert_eq!(
+        association["contentTypes"],
+        serde_json::json!(["com.adobe.pdf"])
+    );
+    // A mime type or exported type there would declare PDF as ZOOD's own
+    // type (UTExportedTypeDeclarations), which is Apple's to declare.
+    assert!(association.get("mimeType").is_none());
+    assert!(association.get("exportedType").is_none());
+    let plist = std::fs::read_to_string(manifest().join("Info.plist")).expect("Info.plist");
+    assert!(
+        !plist.contains("CFBundleDocumentTypes"),
+        "Info.plist must not declare document types beside tauri.macos.conf.json's"
+    );
+    let lib = std::fs::read_to_string(manifest().join("src/lib.rs")).expect("lib.rs");
+    assert!(
+        lib.contains("tauri::RunEvent::Opened { urls }")
+            && lib.contains("opened_from_finder(app, urls)"),
+        "lib.rs no longer takes the files Finder opens"
+    );
+}
+
 /// Windows: a .pdf is associated with the app, under the file class whose
 /// icon the installer hook replaces with the document icon it installs.
 #[test]

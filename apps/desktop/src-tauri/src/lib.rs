@@ -111,11 +111,7 @@ fn files_in_args<R: Runtime>(
     cwd: Option<&std::path::Path>,
 ) -> Vec<PathBuf> {
     let files = open_queue::files_in_args(args, cwd, |path| path.is_file());
-    for path in &files {
-        if let Err(e) = app.fs_scope().allow_file(path) {
-            eprintln!("warraq: cannot allow {}: {e}", path.display());
-        }
-    }
+    allow_waiting(app, &files);
     files
 }
 
@@ -153,6 +149,48 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
         }
         announce_open(&app);
     });
+}
+
+/// Set once `setup` has run: the editor window and the file scope are ready.
+/// A PDF opened from Finder that launches the app arrives before then
+/// (macOS sends it while the app is still starting), and must only wait.
+static SET_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// PDFs opened from Finder — double-clicked, "Open With", dropped on the Dock
+/// icon. macOS hands them over as `RunEvent::Opened` (an Apple Event), never
+/// as arguments, so before this they were dropped without a word, whether
+/// ZOOD was running or the open started it. They wait in the same queue as
+/// Explorer's; while ZOOD runs, the editor comes to the front and is told.
+#[cfg(target_os = "macos")]
+fn opened_from_finder<R: Runtime>(app: &AppHandle<R>, urls: &[tauri::Url]) {
+    let files = open_queue::files_in_urls(urls, |path| path.is_file());
+    core_bridge::debug_log(format!("finder opened = {files:?}"));
+    ring::log(&format!("finder opened {} files", files.len()));
+    if files.is_empty() {
+        return;
+    }
+    wait_for_editor(app, &files, None);
+    // Still starting: `setup` lets the file be read, shows the editor, and
+    // the page takes what waits when it boots.
+    if !SET_UP.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    allow_waiting(app, &files);
+    if quick::show_editor(app).is_none() {
+        ring::log("finder opened: the editor window could not open");
+    }
+    announce_open(app);
+}
+
+/// Lets the page read files opened from outside: one double-clicked or
+/// named on the command line is as explicit a choice as one picked in the
+/// open dialog.
+fn allow_waiting<R: Runtime>(app: &AppHandle<R>, files: &[PathBuf]) {
+    for path in files {
+        if let Err(e) = app.fs_scope().allow_file(path) {
+            eprintln!("warraq: cannot allow {}: {e}", path.display());
+        }
+    }
 }
 
 /// Puts `files` in the open queue, for the editor window to take.
@@ -371,6 +409,11 @@ pub fn run() {
         // sends it, Tauri's default menu stands in.
         .manage(menu::MenuState::default())
         .manage(quit::OpenState::default())
+        // Files opened from outside wait here (src/open_queue.rs). Made with
+        // the app, before `setup`: macOS hands over a PDF that launched the
+        // app before `setup` runs, and a quick "Sign" this run started for
+        // needs it there too.
+        .manage(open_queue::OpenQueue::default())
         // Cloud drives: the sign-in under way and the system's credential store.
         .manage(cloud::CloudState::default())
         // The Library's walks under way, and its folder watcher.
@@ -427,9 +470,6 @@ pub fn run() {
 
             app.manage(quick::QuickState::default());
             app.manage(sort::SortState::default());
-            // Before anything can hand the editor a file: a quick "Sign" this
-            // run started for found no queue yet, and its file was dropped.
-            app.manage(open_queue::OpenQueue::default());
             // Finder's "Quick PDF tools" service (src/shell_menu.rs).
             #[cfg(target_os = "macos")]
             {
@@ -474,7 +514,19 @@ pub fn run() {
                 for file in &startup {
                     queue.push(file, None);
                 }
+                // PDFs Finder handed over while the app was starting: readable
+                // now, and the editor shows for them even in a run started in
+                // the background.
+                #[cfg(target_os = "macos")]
+                {
+                    let early = queue.waiting_paths();
+                    allow_waiting(app.handle(), &early);
+                    if hidden && !early.is_empty() {
+                        quick::show_editor(app.handle());
+                    }
+                }
             }
+            SET_UP.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         })
         .invoke_handler(stall::timed(tauri::generate_handler![
@@ -854,6 +906,11 @@ pub fn run() {
                 if ring::background() {
                     api.prevent_exit();
                 }
+            }
+            // A PDF opened from Finder (double-click, Open With, the Dock icon).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                opened_from_finder(app, urls);
             }
             // The Dock icon clicked when only a quick window was open (or none):
             // the editor comes.
