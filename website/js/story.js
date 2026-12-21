@@ -370,16 +370,16 @@ export const PLATFORMS = [
     id: 'windows',
     name: { ar: 'ويندوز', en: 'Windows' },
     status: {
-      ar: 'الإصدار 0.4.42، ويحدّث نفسه.',
-      en: 'Version 0.4.42, and it updates itself.',
+      ar: 'الإصدار 0.4.45، ويحدّث نفسه.',
+      en: 'Version 0.4.45, and it updates itself.',
     },
   },
   {
     id: 'mac',
     name: { ar: 'ماك', en: 'Mac' },
     status: {
-      ar: 'الإصدار 0.4.42، ويحدّث نفسه.',
-      en: 'Version 0.4.42, and it updates itself.',
+      ar: 'الإصدار 0.4.45، ويحدّث نفسه.',
+      en: 'Version 0.4.45, and it updates itself.',
     },
   },
   {
@@ -422,8 +422,8 @@ export const DOWNLOADS = [
   {
     id: 'windows',
     label: { ar: 'ويندوز', en: 'Windows' },
-    href: 'https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v0.4.42/ZOOD-PDF-Setup-0.4.42.exe',
-    sha256: 'e0ac3b9be078d949758a93cdf2ab92e04544ac7f5ec523d46841bc178c3f117e',
+    href: 'https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v0.4.45/ZOOD-PDF-Setup-0.4.45.exe',
+    sha256: '83b200d6d33ac1bc0471a8fa31bd0162fa08e085c2983e05fdb254dff85db39a',
     // The installer is 64-bit; Tauri 2 needs Windows 10 or later (pre-launch audit PDF-02).
     needs: { ar: 'ويندوز 10 أو 11، نسخة 64 بت.', en: 'Windows 10 or 11, 64-bit.' },
     steps: {
@@ -434,8 +434,8 @@ export const DOWNLOADS = [
   {
     id: 'mac',
     label: { ar: 'ماك', en: 'Mac' },
-    href: 'https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v0.4.42/ZOOD-PDF-0.4.42-mac.dmg',
-    sha256: 'e28ecd63b159967a774bb096de2ab09bd69a7e26767f0145ade7215875933cff',
+    href: 'https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v0.4.45/ZOOD-PDF-0.4.45-mac.dmg',
+    sha256: 'fce7292338f6580971edfc3d4cf481128f2e2af5aa05fa6ebd565576ec6db2b1',
     // Apple silicon only (the bundled PDFium is arm64), macOS 11 or later (tauri.conf.json).
     needs: {
       ar: 'ماك بمعالج Apple (M1 أو أحدث)، بنظام macOS 11 أو أحدث. لا يعمل على أجهزة ماك بمعالج Intel.',
