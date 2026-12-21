@@ -6,6 +6,9 @@
  * SUB_OUTER), which opens behind the group's segment.
  */
 
+import { pagePoint, pageRatio } from '../core/hostPoint';
+import type { HostPoint } from '../core/hostPoint';
+
 export const RING_SIZE = 420;
 export const RING_OUTER = 140;
 export const RING_INNER = 54;
@@ -134,11 +137,13 @@ export function inHub(x: number, y: number): boolean {
 }
 
 /**
- * A point the host gives, in the window's own pixels, as a point of the
- * ring's drawing: the drawing is scaled to fill the window, whatever size
- * the screen's scale made it.
+ * A point the host gives, as a point of the ring's drawing: made the
+ * page's own first (`hostPoint.ts`), then scaled, because the drawing fills
+ * the window, whatever size the screen's scale made it.
  */
-export function toRing(at: { x: number; y: number }, windowSide: number): { x: number; y: number } {
+export function toRing(host: HostPoint, windowSide: number, ratio: number | null = pageRatio()): { x: number; y: number } {
+  // The host's position in this page's own pixels first (`hostPoint.ts`).
+  const at = pagePoint(host, ratio);
   const scale = windowSide > 0 ? RING_SIZE / windowSide : 1;
   return { x: at.x * scale, y: at.y * scale };
 }

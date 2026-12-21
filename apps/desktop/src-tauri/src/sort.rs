@@ -31,6 +31,7 @@ use tauri::{
 use tauri_plugin_fs::FsExt;
 
 use crate::ask::tidy::{self, Kind};
+use crate::geometry::{self, PagePoint};
 use crate::ring::log;
 
 /// The drop zone's window.
@@ -140,21 +141,15 @@ pub fn size_of(look: &str) -> (f64, f64) {
     }
 }
 
-fn screen_at<R: Runtime>(app: &AppHandle<R>, x: f64, y: f64) -> Option<(f64, f64, f64, f64, f64)> {
+fn screen_at<R: Runtime>(app: &AppHandle<R>, x: f64, y: f64) -> Option<Screen> {
     // Physical pixels on Windows, points on macOS: as the watchers give them.
-    let windows = cfg!(target_os = "windows");
-    let screens = app.available_monitors().unwrap_or_default();
-    screens.iter().find_map(|m| {
-        let unit = if windows { 1.0 } else { m.scale_factor() };
-        let left = f64::from(m.position().x) / unit;
-        let top = f64::from(m.position().y) / unit;
-        let width = f64::from(m.size().width) / unit;
-        let height = f64::from(m.size().height) / unit;
-        let inside = x >= left && x < left + width && y >= top && y < top + height;
-        // Sizes on Windows are physical too: scaled by the screen's own factor.
-        let scale = if windows { m.scale_factor() } else { 1.0 };
-        inside.then_some((left, top, width, height, scale))
-    })
+    let screens: Vec<Screen> = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(geometry::screen_of)
+        .collect();
+    geometry::screen_at(&screens, x, y)
 }
 
 /// The screen the zone was last on, or the main one (a shelf kept from before a restart).
@@ -162,16 +157,7 @@ fn zone_screen<R: Runtime>(app: &AppHandle<R>) -> Option<Screen> {
     if let Some(screen) = SCREEN.lock().ok().and_then(|s| *s) {
         return Some(screen);
     }
-    let windows = cfg!(target_os = "windows");
-    let main = app.primary_monitor().ok().flatten()?;
-    let unit = if windows { 1.0 } else { main.scale_factor() };
-    let screen = (
-        f64::from(main.position().x) / unit,
-        f64::from(main.position().y) / unit,
-        f64::from(main.size().width) / unit,
-        f64::from(main.size().height) / unit,
-        if windows { main.scale_factor() } else { 1.0 },
-    );
+    let screen = geometry::screen_of(&app.primary_monitor().ok().flatten()?);
     if let Ok(mut kept) = SCREEN.lock() {
         *kept = Some(screen);
     }
@@ -238,16 +224,10 @@ fn place_zone<R: Runtime>(
     screen: (f64, f64, f64, f64, f64),
     size: (f64, f64),
 ) -> Rect {
-    let (left, top, width, height, scale) = screen;
-    let size = (size.0 * scale, size.1 * scale);
+    let (left, top, width, height, _) = screen;
+    let size = geometry::sized(size, &screen);
     let (x, y) = zone_place((left, top, width, height), size);
-    if cfg!(target_os = "windows") {
-        let _ = window.set_size(tauri::PhysicalSize::new(size.0, size.1));
-        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-    } else {
-        let _ = window.set_size(tauri::LogicalSize::new(size.0, size.1));
-        let _ = window.set_position(tauri::LogicalPosition::new(x, y));
-    }
+    geometry::place(window, (x, y), size);
     (x, y, size.0, size.1)
 }
 
@@ -470,9 +450,11 @@ struct Dropped {
     names: Vec<String>,
     sizes: Vec<u64>,
     missed: usize,
-    /// Where it was let go, in the page's points.
+    /// Where it was let go, in the page's points, and the scale they were
+    /// made with (`geometry.rs`, `PagePoint`).
     x: f64,
     y: f64,
+    scale: f64,
 }
 
 /// The files of the last drop on the open zone, until the page answers.
@@ -520,7 +502,7 @@ fn missed_of(paths: &[PathBuf]) -> usize {
 pub fn on_drag<R: Runtime>(
     window: &tauri::Window<R>,
     event: &tauri::DragDropEvent,
-    at: Option<(f64, f64)>,
+    at: Option<PagePoint>,
 ) {
     let app = window.app_handle();
     let look = LOOK.lock().map(|l| l.0).unwrap_or("hidden");
@@ -566,8 +548,8 @@ pub fn on_drag<R: Runtime>(
                 }
                 emit_over(window, "over", true);
             }
-            if let Some((x, y)) = at {
-                let _ = window.emit_to(ZONE_LABEL, POINTER_EVENT, (x, y));
+            if let Some(at) = at {
+                let _ = window.emit_to(ZONE_LABEL, POINTER_EVENT, (at.x, at.y, at.scale));
             }
         }
         tauri::DragDropEvent::Leave => {
@@ -618,7 +600,7 @@ pub fn on_drag<R: Runtime>(
             for file in &files {
                 let _ = scope.allow_file(file);
             }
-            let (x, y) = at.unwrap_or((-1.0, -1.0));
+            let at = at.unwrap_or(PagePoint::NOWHERE);
             let dropped = Dropped {
                 id,
                 paths: files
@@ -631,8 +613,9 @@ pub fn on_drag<R: Runtime>(
                     .map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0))
                     .collect(),
                 missed,
-                x,
-                y,
+                x: at.x,
+                y: at.y,
+                scale: at.scale,
             };
             if let Ok(mut pending) = PENDING.lock() {
                 *pending = Some((id, files));

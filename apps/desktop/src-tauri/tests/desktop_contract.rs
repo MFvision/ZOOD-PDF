@@ -452,3 +452,61 @@ fn updates_come_signed_from_the_stable_channel() {
         );
     }
 }
+
+/// A pointer drawn away from the real one came back once, because a drop
+/// window converted positions its own way (`docs/testing/regressions.md`,
+/// entry 1). Every conversion between the system's units, Tauri's and a
+/// page's is in `src/geometry.rs`, tested at every scale; the windows that
+/// take drops only call it.
+#[test]
+fn the_drop_windows_convert_positions_in_one_place_only() {
+    for file in [
+        "lib.rs",
+        "sort.rs",
+        "ring.rs",
+        "shelf.rs",
+        "arrival.rs",
+        "putaway.rs",
+        "quick.rs",
+    ] {
+        let source = repo_file(&format!("apps/desktop/src-tauri/src/{file}"));
+        for own in [
+            ".to_logical",
+            ".to_physical",
+            "PhysicalPosition::new",
+            "LogicalPosition::new",
+            "PhysicalSize::new",
+        ] {
+            assert!(
+                !source.contains(own),
+                "{file} converts or places with `{own}` itself: use src/geometry.rs"
+            );
+        }
+        // A monitor's scale is read for `geometry.rs` alone (arrival.rs hands it over).
+        if file != "arrival.rs" {
+            assert!(
+                !source.contains("scale_factor()"),
+                "{file} reads a scale factor itself: use src/geometry.rs"
+            );
+        }
+    }
+    // Each drag position a window is told about comes from the one function.
+    let lib = repo_file("apps/desktop/src-tauri/src/lib.rs");
+    assert_eq!(
+        lib.matches("geometry::drag_point(window, position)")
+            .count(),
+        5,
+        "the ring, the drop panel and the main window's over, enter and drop"
+    );
+    // And the page is told the scale used, to hold against its own.
+    for (file, field) in [
+        ("lib.rs", "pub scale: f64"),
+        ("sort.rs", "scale: at.scale"),
+        ("ring.rs", "scale: at.scale"),
+    ] {
+        assert!(
+            repo_file(&format!("apps/desktop/src-tauri/src/{file}")).contains(field),
+            "{file} no longer sends the scale with a position"
+        );
+    }
+}

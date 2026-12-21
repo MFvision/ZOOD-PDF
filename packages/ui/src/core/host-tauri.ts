@@ -3,6 +3,7 @@ import { decodeFrame, encodeFrame } from './frame';
 import type { CoreStatus, DocumentMetadata, PageSize, ParagraphData, TextLineData } from './types';
 import { parseReplaceResult } from './handlers';
 import { note } from '../support/log';
+import { pagePoint } from './hostPoint';
 import type { FileLook as SortFileLook, SortFile } from '../sort/plan';
 
 /**
@@ -574,7 +575,7 @@ export const shelfPhone = (paths: readonly string[]) => shelfCall('shelf_phone',
 
 /** What is in hand over the open drop zone (`src-tauri/src/sort.rs`). */
 export const ZONE_HAND_EVENT = 'drop://hand';
-/** Where the pointer is over it, in the page's points. */
+/** Where the pointer is over it: x, y and the host's scale, read with `pagePointOf` (`hostPoint.ts`). */
 export const ZONE_POINTER_EVENT = 'drop://pointer';
 /** Files let go on it: the page says where they go (`zoneKeep` or `zoneTook`). */
 export const ZONE_DROPPED_EVENT = 'drop://dropped';
@@ -594,8 +595,10 @@ export interface ZoneDropped {
   names: string[];
   sizes: number[];
   missed: number;
+  /** Where they were let go, as the host says it: read with `pagePoint` (`hostPoint.ts`). */
   x: number;
   y: number;
+  scale?: number;
 }
 
 export const zoneKeep = (id: number) => shelfCall('zone_keep', { id });
@@ -761,11 +764,11 @@ export interface DropPoint {
 }
 
 interface DropEvent {
-  payload?: { paths?: string[]; x?: number; y?: number };
+  payload?: { paths?: string[]; x?: number; y?: number; scale?: number };
 }
 
 interface DragEvent {
-  payload?: { kind?: 'over' | 'leave'; x?: number; y?: number };
+  payload?: { kind?: 'over' | 'leave'; x?: number; y?: number; scale?: number };
 }
 
 /** Listens to a host event until the returned function is called. */
@@ -805,8 +808,8 @@ export function onNativeFileDrop(onFiles: (files: PickedFile[], at: DropPoint | 
   if (!host) return () => {};
   return listen(host, FILE_DROP_EVENT, ((event: DropEvent) => {
     const paths = event?.payload?.paths ?? [];
-    const { x, y } = event?.payload ?? {};
-    const at = typeof x === 'number' && typeof y === 'number' ? { x, y } : null;
+    const { x, y, scale } = event?.payload ?? {};
+    const at = typeof x === 'number' && typeof y === 'number' ? pagePoint({ x, y, scale }) : null;
     void Promise.all(
       paths.map(async (path) => ({
         name: baseName(path),
@@ -829,8 +832,8 @@ export function onNativeFileDrag(onDrag: (at: DropPoint | null) => void): () => 
   const host = internals();
   if (!host) return () => {};
   return listen(host, FILE_DRAG_EVENT, ((event: DragEvent) => {
-    const { kind, x, y } = event?.payload ?? {};
-    onDrag(kind === 'over' && typeof x === 'number' && typeof y === 'number' ? { x, y } : null);
+    const { kind, x, y, scale } = event?.payload ?? {};
+    onDrag(kind === 'over' && typeof x === 'number' && typeof y === 'number' ? pagePoint({ x, y, scale }) : null);
   }) as (payload: never) => void);
 }
 

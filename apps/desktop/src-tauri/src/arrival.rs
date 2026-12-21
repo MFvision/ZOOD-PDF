@@ -78,25 +78,6 @@ pub fn depart<R: Runtime>(
     present(app, payload, from);
 }
 
-/// Where `at` falls in a window over `area`, in the page's own pixels; none
-/// when it is off that area.
-pub fn local_point(
-    at: (f64, f64),
-    windows: bool,
-    scale: f64,
-    area: ((f64, f64), (f64, f64)),
-) -> Option<(f64, f64)> {
-    let scale = if scale > 0.0 { scale } else { 1.0 };
-    let (x, y) = if windows {
-        at
-    } else {
-        (at.0 * scale, at.1 * scale)
-    };
-    let ((left, top), (width, height)) = area;
-    let inside = x >= left && x < left + width && y >= top && y < top + height;
-    inside.then(|| ((x - left) / scale, (y - top) / scale))
-}
-
 fn present<R: Runtime>(
     app: &AppHandle<R>,
     mut payload: serde_json::Value,
@@ -119,13 +100,13 @@ fn present<R: Runtime>(
                     (f64::from(area.position.x), f64::from(area.position.y)),
                     (f64::from(area.size.width), f64::from(area.size.height)),
                 );
-                if let Some((x, y)) = local_point(
+                if let Some(at) = crate::geometry::page_point_in(
                     at,
-                    cfg!(target_os = "windows"),
+                    crate::geometry::Units::native(),
                     screen.scale_factor(),
                     bounds,
                 ) {
-                    payload["from"] = serde_json::json!({ "x": x, "y": y });
+                    payload["from"] = serde_json::json!(at);
                 }
             }
         }
@@ -192,22 +173,5 @@ mod tests {
             kind_of("notes.docx", "application/vnd.openxmlformats"),
             "file"
         );
-    }
-
-    #[test]
-    fn the_pointer_is_placed_in_the_window_in_its_own_pixels() {
-        let area = ((0.0, 25.0), (2880.0, 1775.0));
-        // Windows: physical pixels in, page pixels out.
-        assert_eq!(
-            local_point((300.0, 425.0), true, 2.0, area),
-            Some((150.0, 200.0))
-        );
-        // macOS: points in.
-        assert_eq!(
-            local_point((150.0, 212.5), false, 2.0, area),
-            Some((150.0, 200.0))
-        );
-        // Off the screen: none.
-        assert_eq!(local_point((-5.0, 10.0), true, 1.0, area), None);
     }
 }

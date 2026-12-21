@@ -1,6 +1,8 @@
 import { isConvertibleName, isPdfName } from '../quick/plan';
 import type { QuickToolId } from '../quick/plan';
 import type { DropItem } from '../state/settings';
+import { pagePoint, pageRatio } from '../core/hostPoint';
+import type { HostPoint } from '../core/hostPoint';
 
 /**
  * The drop zone's tiles, after the owner's "Stow" (Julien Design Craft's
@@ -173,8 +175,14 @@ export function fitWithin(width: number, height: number, maxSide?: number): { wi
 /** The extension a picture made in `format` is written with. */
 export const extensionFor = (format: 'jpeg' | 'png' | 'webp') => (format === 'jpeg' ? 'jpg' : format);
 
-/** What the element under the pointer stands for: `data-drop` on a tile or chip. */
-export function dropTargetAt(x: number, y: number, doc: Pick<Document, 'elementFromPoint'> = document): string | null {
+/**
+ * What the element under the pointer stands for: `data-drop` on a tile or
+ * chip. `at` is the position as the host sent it; it is made the page's own
+ * here (`hostPoint.ts`), so no caller can hand `elementFromPoint` a position
+ * in other pixels than the page's.
+ */
+export function dropTargetAt(at: HostPoint, doc: Pick<Document, 'elementFromPoint'> = document, ratio: number | null = pageRatio()): string | null {
+  const { x, y } = pagePoint(at, ratio);
   if (x < 0 || y < 0) return null;
   const element = doc.elementFromPoint(x, y);
   const target = element?.closest<HTMLElement>('[data-drop]');

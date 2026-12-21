@@ -22,6 +22,7 @@ pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
 pub mod fonts;
+pub mod geometry;
 pub mod library;
 pub mod lnk;
 pub mod menu;
@@ -70,9 +71,11 @@ pub const OPEN_FILE_EVENT: &str = "warraq://open-file";
 #[derive(Clone, Serialize)]
 pub struct FileDropPayload {
     pub paths: Vec<String>,
-    /// Where the files were let go, in CSS pixels from the webview's corner.
+    /// Where the files were let go, in CSS pixels from the webview's corner,
+    /// and the scale they were made with (`geometry.rs`, `PagePoint`).
     pub x: f64,
     pub y: f64,
+    pub scale: f64,
 }
 
 #[derive(Clone, Serialize)]
@@ -82,19 +85,8 @@ pub struct FileDragPayload {
     pub kind: &'static str,
     pub x: f64,
     pub y: f64,
-}
-
-/// A drag position in CSS pixels. Tauri labels it physical, but only on
-/// Windows is it (wry's WebView2 handler maps it with `ScreenToClient`); on
-/// macOS wry passes NSView points and on Linux GTK widget coordinates, both
-/// already logical — scaling those halved every position on a Retina Mac.
-fn logical<R: Runtime>(window: &tauri::Window<R>, at: &tauri::PhysicalPosition<f64>) -> (f64, f64) {
-    if cfg!(target_os = "windows") {
-        let at = at.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
-        (at.x, at.y)
-    } else {
-        (at.x, at.y)
-    }
+    /// The scale `x` and `y` were made with (`geometry.rs`, `PagePoint`).
+    pub scale: f64,
 }
 
 /// Whether the drag now over the window carries files: text, links and
@@ -709,7 +701,9 @@ pub fn run() {
                 let at = match drag {
                     DragDropEvent::Enter { position, .. }
                     | DragDropEvent::Over { position }
-                    | DragDropEvent::Drop { position, .. } => Some(logical(window, position)),
+                    | DragDropEvent::Drop { position, .. } => {
+                        Some(geometry::drag_point(window, position))
+                    }
                     _ => None,
                 };
                 ring::on_drag(window, drag, at);
@@ -720,7 +714,9 @@ pub fn run() {
                 let at = match drag {
                     DragDropEvent::Enter { position, .. }
                     | DragDropEvent::Over { position }
-                    | DragDropEvent::Drop { position, .. } => Some(logical(window, position)),
+                    | DragDropEvent::Drop { position, .. } => {
+                        Some(geometry::drag_point(window, position))
+                    }
                     _ => None,
                 };
                 sort::on_drag(window, drag, at);
@@ -738,21 +734,31 @@ pub fn run() {
                     ring::log("files dragged over the main window");
                     DRAGGING_FILES.store(files, std::sync::atomic::Ordering::Relaxed);
                     if files {
-                        let (x, y) = logical(window, position);
+                        let at = geometry::drag_point(window, position);
                         let _ = window.emit_to(
                             window.label(),
                             FILE_DRAG_EVENT,
-                            FileDragPayload { kind: "over", x, y },
+                            FileDragPayload {
+                                kind: "over",
+                                x: at.x,
+                                y: at.y,
+                                scale: at.scale,
+                            },
                         );
                     }
                 }
                 DragDropEvent::Over { position } => {
                     if DRAGGING_FILES.load(std::sync::atomic::Ordering::Relaxed) {
-                        let (x, y) = logical(window, position);
+                        let at = geometry::drag_point(window, position);
                         let _ = window.emit_to(
                             window.label(),
                             FILE_DRAG_EVENT,
-                            FileDragPayload { kind: "over", x, y },
+                            FileDragPayload {
+                                kind: "over",
+                                x: at.x,
+                                y: at.y,
+                                scale: at.scale,
+                            },
                         );
                     }
                 }
@@ -765,6 +771,7 @@ pub fn run() {
                             kind: "leave",
                             x: 0.0,
                             y: 0.0,
+                            scale: 0.0,
                         },
                     );
                 }
@@ -777,6 +784,7 @@ pub fn run() {
                             kind: "leave",
                             x: 0.0,
                             y: 0.0,
+                            scale: 0.0,
                         },
                     );
                     let scope = window.app_handle().fs_scope();
@@ -791,11 +799,16 @@ pub fn run() {
                         })
                         .collect();
                     if !files.is_empty() {
-                        let (x, y) = logical(window, position);
+                        let at = geometry::drag_point(window, position);
                         let _ = window.emit_to(
                             window.label(),
                             FILE_DROP_EVENT,
-                            FileDropPayload { paths: files, x, y },
+                            FileDropPayload {
+                                paths: files,
+                                x: at.x,
+                                y: at.y,
+                                scale: at.scale,
+                            },
                         );
                     }
                 }

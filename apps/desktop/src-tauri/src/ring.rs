@@ -27,6 +27,7 @@ use tauri::{
     AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+use crate::geometry::{self, PagePoint};
 use crate::quick::{self, QuickRequest, TOOLS};
 use tauri_plugin_fs::FsExt;
 
@@ -402,45 +403,23 @@ fn show<R: Runtime>(app: &AppHandle<R>, x: f64, y: f64) {
         return;
     };
     // The screen under the pointer, in the units the watcher gives: physical
-    // pixels on Windows, points on macOS. The window is sized for that
-    // screen's scale every time, so the ring is never larger than its window
-    // (a screen at 125% or 150% cut it off before), and kept whole on it.
-    let windows = cfg!(target_os = "windows");
+    // pixels on Windows, points on macOS (`geometry.rs`). The window is sized
+    // for that screen's scale every time, so the ring is never larger than
+    // its window (a screen at 125% or 150% cut it off before), and kept whole
+    // on it.
     let screens = app.available_monitors().unwrap_or_default();
-    let unit = |m: &tauri::Monitor| if windows { 1.0 } else { m.scale_factor() };
-    let screen = screens.iter().find(|m| {
-        let (left, top) = (
-            f64::from(m.position().x) / unit(m),
-            f64::from(m.position().y) / unit(m),
-        );
-        let (width, height) = (
-            f64::from(m.size().width) / unit(m),
-            f64::from(m.size().height) / unit(m),
-        );
-        x >= left && x < left + width && y >= top && y < top + height
-    });
+    let screen = screens
+        .iter()
+        .find(|m| geometry::is_on(&geometry::screen_of(m), x, y));
     let area = screen.map(|m| {
-        let work = m.work_area();
-        (
-            f64::from(work.position.x) / unit(m),
-            f64::from(work.position.y) / unit(m),
-            f64::from(work.size.width) / unit(m),
-            f64::from(work.size.height) / unit(m),
-        )
+        let (left, top, width, height, _) = geometry::work_area_of(m);
+        (left, top, width, height)
     });
-    let side = if windows {
-        (SIDE * scale() * screen.map_or(1.0, |m| m.scale_factor())).round()
-    } else {
-        SIDE * scale()
-    };
+    let side = screen.map_or(SIDE * scale(), |m| {
+        geometry::sized((SIDE * scale(), SIDE * scale()), &geometry::screen_of(m)).0
+    });
     let (left, top) = area.map_or((x - side / 2.0, y - side / 2.0), |a| place((x, y), side, a));
-    if windows {
-        let _ = window.set_size(tauri::PhysicalSize::new(side, side));
-        let _ = window.set_position(tauri::PhysicalPosition::new(left, top));
-    } else {
-        let _ = window.set_size(tauri::LogicalSize::new(side, side));
-        let _ = window.set_position(tauri::LogicalPosition::new(left, top));
-    }
+    geometry::place(&window, (left, top), (side, side));
     let _ = window.emit_to(LABEL, SHOW_EVENT, ());
     let _ = window.show();
     if let (Ok(at), Ok(size)) = (window.outer_position(), window.outer_size()) {
@@ -466,13 +445,25 @@ struct FilesPayload {
 struct PointPayload {
     x: f64,
     y: f64,
+    /// The scale `x` and `y` were made with (`geometry.rs`, `PagePoint`).
+    scale: f64,
+}
+
+impl From<PagePoint> for PointPayload {
+    fn from(at: PagePoint) -> Self {
+        Self {
+            x: at.x,
+            y: at.y,
+            scale: at.scale,
+        }
+    }
 }
 
 /// The ring window's own drag and drop (`lib.rs` passes it here).
 pub fn on_drag<R: Runtime>(
     window: &tauri::Window<R>,
     event: &tauri::DragDropEvent,
-    at: Option<(f64, f64)>,
+    at: Option<PagePoint>,
 ) {
     match event {
         tauri::DragDropEvent::Enter { paths, .. } => {
@@ -483,13 +474,13 @@ pub fn on_drag<R: Runtime>(
                 .collect::<Vec<String>>();
             log(&format!("{} files dragged onto the ring", names.len()));
             let _ = window.emit_to(LABEL, FILES_EVENT, FilesPayload { names });
-            if let Some((x, y)) = at {
-                let _ = window.emit_to(LABEL, OVER_EVENT, Some(PointPayload { x, y }));
+            if let Some(at) = at {
+                let _ = window.emit_to(LABEL, OVER_EVENT, Some(PointPayload::from(at)));
             }
         }
         tauri::DragDropEvent::Over { .. } => {
-            if let Some((x, y)) = at {
-                let _ = window.emit_to(LABEL, OVER_EVENT, Some(PointPayload { x, y }));
+            if let Some(at) = at {
+                let _ = window.emit_to(LABEL, OVER_EVENT, Some(PointPayload::from(at)));
             }
         }
         tauri::DragDropEvent::Leave => {
@@ -506,8 +497,8 @@ pub fn on_drag<R: Runtime>(
             if let Ok(mut dropped) = DROPPED.lock() {
                 *dropped = Some(files);
             }
-            let (x, y) = at.unwrap_or((-1.0, -1.0));
-            let _ = window.emit_to(LABEL, DROP_EVENT, PointPayload { x, y });
+            let at = at.unwrap_or(PagePoint::NOWHERE);
+            let _ = window.emit_to(LABEL, DROP_EVENT, PointPayload::from(at));
         }
         _ => {}
     }
