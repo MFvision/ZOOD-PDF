@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -22,6 +24,8 @@ const READER = fileURLToPath(new URL('../../../tests/fixtures/reader/reader.pdf'
 const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const INVOICE = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const HUNDRED_PAGES = corpus('generated/perf-text-100-pages.pdf');
+/** Opens only with its password, "warraq". */
+const LOCKED = corpus('generated/variant-encrypted-aes256.pdf');
 /** Marked letters a browser printed joined: many characters have only the small box of the mark on them. */
 const MARKED = corpus('generated/chrome-amiri-tashkeel-ligatures.pdf');
 /** Its third line, "التاريخ: ١٦ سبتمبر ٢٠٢٦", ends at the left with the year's first digit. */
@@ -160,6 +164,55 @@ async function openSettled(page: Page, file: string): Promise<void> {
   await expect(documentStatus(page)).toContainText('1');
   await page.waitForTimeout(1700);
 }
+
+const viewMenu = (page: Page) => page.getByRole('menubar').getByRole('menuitem', { name: 'View', exact: true });
+
+/** The search in the page view, as EmbedPDF holds it: how many places, which one it is on, and each place's page and first box. */
+const searchOf = (page: Page) =>
+  page.evaluate(async () => {
+    const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+    const state = registry.getPlugin('search').provides().getState();
+    const results = (state.results ?? []) as Any[];
+    return {
+      total: state.total as number,
+      at: state.activeResultIndex as number,
+      places: results.map((result) => ({
+        page: result.pageIndex as number,
+        x: result.rects[0].origin.x as number,
+        y: result.rects[0].origin.y as number,
+        w: result.rects[0].size.width as number,
+        h: result.rects[0].size.height as number,
+      })),
+    };
+  });
+
+/** Ctrl+F, the words, Enter. */
+async function find(page: Page, text: string): Promise<void> {
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect.poll(() => inSearchField(page)).toBe(true);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(text);
+  await page.keyboard.press('Enter');
+}
+
+/** Whether the keyboard is in the page view's search field. */
+const inSearchField = (page: Page) =>
+  page.evaluate(() => {
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return active instanceof HTMLInputElement && active.placeholder !== '' && active.closest('dialog') === null && active.getRootNode() instanceof ShadowRoot;
+  });
+
+/** The middles of the page thumbnails in the Pages panel, top to bottom. */
+const thumbnails = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+    return [...root.querySelectorAll('img')]
+      .map((image) => image.getBoundingClientRect())
+      .filter((box) => box.width > 40 && box.width < 220 && box.height > 40)
+      .sort((a, b) => a.top - b.top)
+      .map((box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 }));
+  });
 
 test.describe('viewing: the file opens at its start', () => {
   test('the top of page 1 is on screen once the thumbnails and the zoom have settled', async ({ page, stayLocal: _ }) => {
@@ -352,6 +405,21 @@ test.describe('going to a page', () => {
     await expect(dialog).toBeHidden();
     await expect.poll(() => embedPage(page)).toBe(5);
     await expect(documentStatus(page)).toContainText('Page 5 of 6');
+  });
+});
+
+test.describe('thumbnails', () => {
+  test('a click on a page\'s thumbnail goes to that page', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, READER);
+    await expect.poll(async () => (await thumbnails(page)).length).toBeGreaterThanOrEqual(3);
+    const third = (await thumbnails(page))[2]!;
+    await page.mouse.click(third.x, third.y);
+    await expect.poll(() => embedPage(page)).toBe(3);
+    await expect(documentStatus(page)).toContainText('Page 3 of 6');
+    const first = (await thumbnails(page))[0]!;
+    await page.mouse.click(first.x, first.y);
+    await expect.poll(() => embedPage(page)).toBe(1);
   });
 });
 
@@ -764,6 +832,324 @@ test.describe('text: select all and copy', () => {
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('x');
     await expect(field).toHaveValue('x');
+  });
+});
+
+test.describe('viewing: zoom', () => {
+  test('Ctrl and the wheel zoom a step a notch and the same back, and a pinch a little at a time', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, READER);
+    const at = await overPages(page);
+    await page.mouse.move(at.x, at.y);
+    const start = await embedZoom(page);
+    const wheel = async (delta: number, times = 1) => {
+      await page.keyboard.down('Control');
+      for (let move = 0; move < times; move += 1) await page.mouse.wheel(0, delta);
+      await page.keyboard.up('Control');
+      // The viewer settles on the new size a moment after the wheel stops.
+      await page.waitForTimeout(500);
+      return embedZoom(page);
+    };
+    // A notch of a mouse wheel is 100. It used to double the zoom…
+    const larger = await wheel(-100);
+    expect(larger / start).toBeGreaterThan(1.1);
+    expect(larger / start).toBeLessThan(1.35);
+    expect(Math.abs((await wheel(100)) - start)).toBeLessThan(0.02);
+    // …and one notch the other way dropped the page to its smallest size, 20%.
+    const smaller = await wheel(100);
+    expect(smaller / start).toBeGreaterThan(0.75);
+    expect(smaller / start).toBeLessThan(0.92);
+    // A pinch on a touchpad is a run of small moves: a little each.
+    const pinched = await wheel(-4, 5);
+    expect(pinched / smaller).toBeGreaterThan(1.1);
+    expect(pinched / smaller).toBeLessThan(1.4);
+  });
+
+  test('the View menu and the keys fit the width, fit the page, and show the actual size', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    const choose = async (name: string) => {
+      await viewMenu(page).click();
+      // By its words: an item's name also holds its keys.
+      await page.getByRole('menu').getByText(name, { exact: true }).click();
+      await page.waitForTimeout(600);
+      return embedZoom(page);
+    };
+    const key = async (keys: string) => {
+      await page.keyboard.press(keys);
+      await page.waitForTimeout(600);
+      return embedZoom(page);
+    };
+    expect(await choose('Actual size')).toBe(1);
+    const width = await choose('Fit width');
+    const whole = await choose('Fit page');
+    expect(width).toBeGreaterThan(whole);
+    // Fit page: all of the page is on screen.
+    const box = await pageBox(page);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    // The keys the list of shortcuts gives for the same.
+    expect(await key('ControlOrMeta+1')).toBe(width);
+    expect(await key('ControlOrMeta+0')).toBe(whole);
+    const more = await key('ControlOrMeta+=');
+    expect(more).toBeGreaterThan(whole);
+    expect(await key('ControlOrMeta+-')).toBeLessThan(more);
+  });
+});
+
+test.describe('search', () => {
+  test('finds Arabic however it is written, steps with F3 and Shift+F3, and Esc closes it', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    // With a doubled letter's mark, a stretch between letters, full marks, either hamza, either case: the same places.
+    for (const [text, total] of [
+      ['وراق', 7],
+      ['ورّاق', 7],
+      ['وراـق', 7],
+      ['محرر', 3],
+      ['مُحَرِّر', 3],
+      ['الاول', 1],
+      ['الأول', 1],
+      ['pdf', 6],
+      ['PDF', 6],
+    ] as const) {
+      await find(page, text);
+      await expect.poll(async () => (await searchOf(page)).total, text).toBe(total);
+    }
+    await find(page, 'وراق');
+    await expect.poll(async () => (await searchOf(page)).total).toBe(7);
+    const from = (await searchOf(page)).at;
+    await page.keyboard.press('F3');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from + 1);
+    await page.keyboard.press('F3');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from + 2);
+    await page.keyboard.press('Shift+F3');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from + 1);
+
+    // Esc in the field: the search closes and the pages have the keyboard. It did nothing.
+    expect(await inSearchField(page)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => inSearchField(page)).toBe(false);
+    await expect(page.locator('embedpdf-container').getByPlaceholder('Search')).toHaveCount(0);
+    const before = await scrolled(page);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(before.top);
+  });
+
+  test('on pages turned three ways, each match is marked where its word is', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, READER);
+    await find(page, 'الفصل');
+    await expect.poll(async () => (await searchOf(page)).total).toBe(4);
+    const { places } = await searchOf(page);
+    // Page 1 upright; pages 2, 3 and 5 turned a quarter, a half and three quarters.
+    expect(places.map((place) => place.page)).toEqual([0, 1, 2, 4]);
+    for (const place of places) {
+      // The box of the match lies over letters of that page, as the view measures them.
+      const runs = await runsOf(page, place.page);
+      const under = runs.filter((run) => run.x < place.x + place.w && run.x + run.w > place.x && run.y < place.y + place.h && run.y + run.h > place.y);
+      expect(under.length, `page ${place.page + 1}`).toBeGreaterThan(0);
+    }
+    // Next goes through them in order.
+    for (const expected of [2, 3, 5]) {
+      await page.keyboard.press('F3');
+      await expect.poll(() => embedPage(page), `to page ${expected}`).toBe(expected);
+    }
+  });
+
+  test('in a hundred pages the matches are counted while the pages still scroll', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    await find(page, 'وراق');
+    // The pages answer the wheel while the search runs or once it is in.
+    const at = await overPages(page);
+    await page.mouse.move(at.x, at.y);
+    const before = await scrolled(page);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(before.top);
+    // Every page has the word more than once.
+    await expect.poll(async () => (await searchOf(page)).total, { timeout: 30_000 }).toBeGreaterThanOrEqual(100);
+    const from = (await searchOf(page)).at;
+    await page.keyboard.press('F3');
+    await expect.poll(async () => (await searchOf(page)).at).not.toBe(from);
+  });
+});
+
+test.describe('the keys in the list of shortcuts', () => {
+  test('each does in the page view what the list says', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    const at = await overPages(page);
+
+    // The list names the keys this spec proves, the newer ones with them.
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+    const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    for (const [keys, action] of [
+      ['Ctrl+A', 'Select all the text, on every page'],
+      ['Alt+Left', 'Back to where a link or a jump to a page was made from'],
+      ['Alt+Right', 'Forward again after going back'],
+      ['Esc', 'Close bar or dialog'],
+    ] as const) {
+      await expect(list.getByRole('row', { name: `${keys} ${action}`, exact: true })).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+
+    // Ctrl+O: the file picker.
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('ControlOrMeta+o');
+    await chooser;
+
+    // Ctrl+G and Ctrl+Shift+N: Go to page, and Esc closes it.
+    const goTo = page.getByRole('dialog', { name: 'Go to page' });
+    for (const keys of ['Control+g', 'ControlOrMeta+Shift+N']) {
+      await page.keyboard.press(keys);
+      await expect(goTo, keys).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(goTo).toBeHidden();
+    }
+
+    // F10: the keyboard to the menu bar.
+    await page.keyboard.press('F10');
+    await expect(page.getByRole('menubar').getByRole('menuitem').first()).toBeFocused();
+    await page.mouse.click(at.x, at.y);
+
+    // F4: the Pages panel away and back.
+    await expect.poll(async () => (await thumbnails(page)).length).toBeGreaterThanOrEqual(3);
+    const pagesPanel = async () => {
+      await viewMenu(page).click();
+      const checked = await page.getByRole('menuitemcheckbox', { name: 'Pages panel' }).getAttribute('aria-checked');
+      await page.keyboard.press('Escape');
+      await page.mouse.click(at.x, at.y);
+      return checked;
+    };
+    expect(await pagesPanel()).toBe('true');
+    await page.keyboard.press('F4');
+    await expect.poll(pagesPanel).toBe('false');
+    await page.keyboard.press('F4');
+    await expect.poll(pagesPanel).toBe('true');
+
+    // Shift+F4: the Tools panel away and back.
+    const tools = page.locator('aside.inspector');
+    await expect(tools).toBeVisible();
+    await page.keyboard.press('Shift+F4');
+    await expect(tools).toBeHidden();
+    await page.keyboard.press('Shift+F4');
+    await expect(tools).toBeVisible();
+
+    // Ctrl+F: the cursor in the search field.
+    await page.keyboard.press('ControlOrMeta+f');
+    await expect.poll(() => inSearchField(page)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => inSearchField(page)).toBe(false);
+
+    // Ctrl+S: a copy of the file.
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('ControlOrMeta+s');
+    expect((await download).suggestedFilename()).toBe('chrome-notonaskh-justified-3pages.pdf');
+
+    // Ctrl+W: the document closes, the program stays.
+    await page.keyboard.press('ControlOrMeta+w');
+    await expect(page.locator('embedpdf-container')).toHaveCount(0);
+    await expect(page.getByText('Open PDF', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('opening a file', () => {
+  test('a file dropped on the window opens, under its Arabic name', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await expect(page.getByText('Open PDF', { exact: true })).toBeVisible();
+    await page.evaluate(async (base64) => {
+      const raw = atob(base64);
+      const bytes = new Uint8Array(raw.length);
+      for (let at = 0; at < raw.length; at += 1) bytes[at] = raw.charCodeAt(at);
+      const carried = new DataTransfer();
+      carried.items.add(new File([bytes], 'مستند عربي.pdf', { type: 'application/pdf' }));
+      const under = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
+      for (const type of ['dragenter', 'dragover', 'drop']) under.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: carried }));
+    }, readFileSync(THREE_PAGES).toString('base64'));
+    await expect(documentStatus(page)).toContainText('Page 1 of 3');
+    await expect(page.getByRole('tab', { name: 'مستند عربي' })).toBeVisible();
+  });
+
+  test('a file with an Arabic name opens from the picker, and Home lists it afterwards', async ({ page, stayLocal: _ }) => {
+    const named = join(mkdtempSync(join(tmpdir(), 'reader-basics-')), 'عقد إيجار ٢٠٢٦.pdf');
+    copyFileSync(THREE_PAGES, named);
+    await page.goto('/');
+    await openSettled(page, named);
+    await expect(page.getByRole('tab', { name: 'عقد إيجار ٢٠٢٦' })).toBeVisible();
+    await expect(documentStatus(page)).toContainText('Page 1 of 3');
+    await page.keyboard.press('ControlOrMeta+w');
+    await expect(page.locator('embedpdf-container')).toHaveCount(0);
+    await expect(page.getByText('عقد إيجار ٢٠٢٦')).toBeVisible();
+  });
+
+  test('a protected file asks for its password: a wrong one says so, Cancel opens nothing, the right one opens it', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(LOCKED);
+    const ask = page.getByRole('dialog', { name: 'Password required' });
+    await expect(ask).toContainText('“variant-encrypted-aes256.pdf” is protected. Enter its password to open it.');
+    const field = ask.getByRole('textbox', { name: 'Password' });
+    await field.fill('not-the-password');
+    await ask.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(ask.getByRole('alert')).toHaveText('That password did not open the file. Try again.');
+    // Still asking, with the field emptied for the next try.
+    await expect(field).toHaveValue('');
+
+    await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(ask).toBeHidden();
+    await expect(page.locator('embedpdf-container')).toHaveCount(0);
+    await expect(page.getByRole('tab')).toHaveCount(0);
+
+    await page.locator('input[type="file"]').first().setInputFiles(LOCKED);
+    await field.fill('warraq');
+    await page.keyboard.press('Enter');
+    await expect(ask).toBeHidden();
+    await expect(documentStatus(page)).toContainText('Page 1 of');
+  });
+
+  test('and asks in Arabic when the interface is Arabic', async ({ page, stayLocal: _ }) => {
+    await withSettings(page, {}, 'ar');
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(LOCKED);
+    const ask = page.getByRole('dialog', { name: 'كلمة المرور مطلوبة' });
+    await expect(ask).toContainText('الملف «variant-encrypted-aes256.pdf» محميّ بكلمة مرور. أدخلها لفتحه.');
+    await ask.getByRole('textbox').fill('خطأ');
+    await page.keyboard.press('Enter');
+    await expect(ask.getByRole('alert')).toHaveText('لم تفتح كلمة المرور هذه الملف. حاول مرة أخرى.');
+    await ask.getByRole('button', { name: 'إلغاء', exact: true }).click();
+    await expect(ask).toBeHidden();
+    await expect(page.locator('embedpdf-container')).toHaveCount(0);
+  });
+});
+
+test.describe('in Arabic', () => {
+  test('one page at a time turns with the same keys and the wheel, and the right click offers Copy and Select all in Arabic', async ({ page, stayLocal: _ }) => {
+    await withSettings(page, { pageLayout: 'single' }, 'ar');
+    await page.goto('/');
+    await openPdf(page, READER);
+    await expect.poll(() => embedPage(page)).toBe(1);
+    // Until the opening layout has settled, as `openSettled` waits in English.
+    await page.waitForTimeout(1700);
+    for (const [key, expected] of [
+      ['PageDown', 2],
+      ['ArrowRight', 3],
+      ['ArrowLeft', 2],
+      ['End', 6],
+      ['Home', 1],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect.poll(() => embedPage(page), `after ${key}`).toBe(expected);
+    }
+    const at = await overPages(page);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(() => embedPage(page)).toBe(2);
+
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    const menu = page.getByRole('menu', { name: 'نص الصفحة' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['نسخ', 'تحديد الكل']);
   });
 });
 

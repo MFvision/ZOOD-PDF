@@ -354,6 +354,17 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'const u=Date.now();(0===a||u-a>=500)&&e.onClear(l);if(!h)return;-1!==m&&(o=m,i=t,r=!1,',
   },
   {
+    // Ctrl and the mouse wheel zoom a step a notch. EmbedPDF multiplies the
+    // zoom by 1 − deltaY/100, which is made for a touchpad's pinch (a stream
+    // of small moves): a mouse wheel's notch is 100, so one notch up doubled
+    // the zoom, and one notch down multiplied it by nothing — the page fell
+    // to its smallest size at once (found 2026-12-21). A move now counts for
+    // at most 18: a fifth larger a notch, and the same back.
+    why: 'Ctrl and one notch of the mouse wheel doubled the zoom, or dropped it to the smallest size',
+    find: 'const t=1-.01*e.deltaY;g*=t,g=Math.max(.1,Math.min(10,g)),E(g)',
+    replace: 'const t=Math.exp(-.01*Math.max(-18,Math.min(18,e.deltaY)));g*=t,g=Math.max(.1,Math.min(10,g)),E(g)',
+  },
+  {
     // While text is being selected, every move of the pointer asks Warraq
     // which letter it means: EmbedPDF moved the selection only while the
     // pointer was on a letter's ink or next to it, so a drag that ended past

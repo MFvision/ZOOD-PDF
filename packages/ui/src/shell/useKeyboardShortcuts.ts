@@ -190,6 +190,15 @@ export function useKeyboardShortcuts(): void {
         reach();
         return;
       }
+      // Esc in the search field closes the search, as in every reader, and
+      // the pages have the keyboard again. EmbedPDF's panel has no key for
+      // it: "Esc: close bar or dialog" in the list of shortcuts did nothing
+      // there (found 2026-12-21).
+      if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey && inSearch && searching) {
+        take();
+        runCommand(registry, EMBED_COMMANDS.find);
+        return;
+      }
       // F3 and Shift+F3, and Enter again in the field once it has searched: the next or previous place.
       const again = inSearch && event.key === 'Enter' && !mod && !event.altKey;
       if ((event.key === 'F3' && !mod && !event.altKey) || again) {
