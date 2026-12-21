@@ -31,6 +31,27 @@
   cursor: default;
 }
 
+/* A form field in Edit text: not page text, so no text cursor; a dashed edge
+   on hover says it is something else, and a click says where to fill it in. */
+.edit-field {
+  position: absolute;
+  padding: 0;
+  cursor: help;
+  background: transparent;
+  border: 1px dashed transparent;
+  border-radius: var(--radius-s);
+  transition: border-color var(--motion);
+}
+
+.edit-field:hover:not(:disabled),
+.edit-field:focus-visible {
+  border-color: var(--secondary-label);
+}
+
+.edit-field:disabled {
+  cursor: default;
+}
+
 /* While Edit mode is on, the selection layer must not swallow the clicks. */
 .page-editing .text-layer {
   pointer-events: none;

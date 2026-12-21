@@ -31,6 +31,20 @@ are of those days.
   hid "Typed before" for good with the cursor still in the empty field. It now follows the
   field and hides only when the field leaves the view (`watchFocus`, `forms/embedForms.ts`).
 
+## Edit text and form fields (2026-12-21, branch wave4-editfield)
+
+- The owner's HR form: in Edit text, a click on a drop-down opened the paragraph editor on
+  the whole row, labels and values ("Manager score 5 Category … 0.50"). Cause: the engine
+  read the text drawn by annotations (a filled field's appearance) as page text; and since
+  such a piece has no page text operator of its own, `edit_view` kept the whole page's lines
+  uncut, so labels and values became one paragraph. Saving after Fill & sign never
+  flattened the fields.
+- Fix: Edit reads the page's own content only (`Reading::Page`; hayro-interpret patch 4
+  splits out `interpret_annotations`). Search, Export, Compare and AI read as before. In
+  Edit text each field's box takes the click and says to use Fill & sign.
+- Proven on Linux: engine tests, the Arabic gate, browser specs edit-form-fields, editor,
+  form-fill, prepare-form, edit-pdf, edit-font. Not run on Windows or macOS.
+
 ## What the owner has in hand (2026-12-01)
 
 | Platform | Latest | Where this comes from |

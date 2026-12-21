@@ -143,9 +143,21 @@ pub fn interpret_page<'a>(
     let resources = page.resources();
     interpret(page.typed_operations(), resources, context, device);
 
-    if context.settings.render_annotations
-        && let Some(annot_arr) = page.raw().get::<Array<'_>>(ANNOTS)
-    {
+    if context.settings.render_annotations {
+        interpret_annotations(page, context, device);
+    }
+}
+
+/// ZOOD PDF: draw the page's annotations alone, whatever
+/// `render_annotations` says, so a reader can take the page's own content
+/// and its annotations (form fields' drawn values among them) apart.
+pub fn interpret_annotations<'a>(
+    page: &Page<'a>,
+    context: &mut Context<'a>,
+    device: &mut impl Device<'a>,
+) {
+    let resources = page.resources();
+    if let Some(annot_arr) = page.raw().get::<Array<'_>>(ANNOTS) {
         for annot in annot_arr.iter::<Dict<'_>>() {
             let flags = annot.get::<u32>(F).unwrap_or(0);
 

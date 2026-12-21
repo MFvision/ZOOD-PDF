@@ -1,0 +1,73 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 8 0 R 10 0 R] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 8 0 R 10 0 R] >>
+endobj
+4 0 obj
+<< /Length 223 >>
+stream
+BT /F1 12 Tf 72 706 Td (Manager score) Tj ET
+BT /F1 12 Tf 195 706 Td (Category) Tj ET
+BT /F1 12 Tf 345 706 Td (Weighted contribution) Tj ET
+BT /F1 12 Tf 72 600 Td (The review is read by the manager and kept on file.) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (rate_1) /V (5) /Opt [(1) (2) (3) (4) (5)] /Rect [150 700 190 722] /DA (/Helv 12 Tf 0 g) /AP << /N 7 0 R >> >>
+endobj
+7 0 obj
+<< /Length 52 /Type /XObject /Subtype /Form /BBox [0 0 40 22] /Resources << /Font << /Helv 5 0 R >> >> >>
+stream
+/Tx BMC q BT /Helv 12 Tf 0 g 2 6 Td (5) Tj ET Q EMC
+
+endstream
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 1 /T (cat_1) /V (Exceptional)  /Rect [250 700 340 722] /DA (/Helv 12 Tf 0 g) /AP << /N 9 0 R >> >>
+endobj
+9 0 obj
+<< /Length 62 /Type /XObject /Subtype /Form /BBox [0 0 90 22] /Resources << /Font << /Helv 5 0 R >> >> >>
+stream
+/Tx BMC q BT /Helv 12 Tf 0 g 2 6 Td (Exceptional) Tj ET Q EMC
+
+endstream
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 1 /T (contrib_1) /V (0.50)  /Rect [490 700 540 722] /DA (/Helv 12 Tf 0 g) /AP << /N 11 0 R >> >>
+endobj
+11 0 obj
+<< /Length 55 /Type /XObject /Subtype /Form /BBox [0 0 50 22] /Resources << /Font << /Helv 5 0 R >> >> >>
+stream
+/Tx BMC q BT /Helv 12 Tf 0 g 2 6 Td (0.50) Tj ET Q EMC
+
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000015 00000 n 
+0000000165 00000 n 
+0000000222 00000 n 
+0000000377 00000 n 
+0000000651 00000 n 
+0000000748 00000 n 
+0000000943 00000 n 
+0000001134 00000 n 
+0000001307 00000 n 
+0000001508 00000 n 
+0000001680 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+1875
+%%EOF
