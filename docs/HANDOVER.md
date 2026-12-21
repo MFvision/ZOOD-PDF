@@ -605,6 +605,14 @@ web build with made-up forms (`tests/fixtures/forms/make_choices.py`); what was 
   field now waits for the one before it (`vite/embedPatches.ts`, the last patch).
 - **A refused value stayed** when it reached EmbedPDF's engine after the 400 ms wait (a busy
   machine): arriving late, it is checked again as the commit it is (`FormRuntime`, `late`).
+- **A refused date stayed after Tab** (CI, 2026-12-21, `form-fill.spec.ts` "a date field
+  refuses what is not a date", failing every run). With each key's write waiting for the last,
+  the writes of the last keys were still arriving after Tab; the first of them was taken as the
+  commit, the refused value was not taken back because the field "had moved on", and the last
+  write then left "31/02/2026" in. A commit is now checked when the value committed arrives
+  (`FormRuntime`, `arrived`). Same test, flaky: Tab sometimes pulled the cursor back to the
+  field just left (EmbedPDF's focus effect ran after the next field was entered); each field
+  now takes the cursor only while still selected (`vite/embedPatches.ts`, four patches).
 - A refused choice is taken back (EmbedPDF chooses an option by its words; it was given the
   stored value and chose nothing). `forms.inspect` answers `optionLabels`.
 - Tests: `apps/web/e2e/form-fill.spec.ts`, `appearance.rs`, `forms/run.rs`, `forms/fields.rs`,

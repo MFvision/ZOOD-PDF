@@ -210,7 +210,17 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
             }
           }
         }
-        if (name && commits.has(name)) commit(name);
+        // Each key typed is written in turn, each write after the last has
+        // ended (`vite/embedPatches.ts`): on leaving the field, the writes of
+        // the last keys may still be on their way. One of them is not the
+        // commit: checked then, the value committed was refused, but the
+        // field "had moved on" from it, so was not taken back, and the last
+        // write then put the refused value in for good. The commit is checked
+        // when the value committed has arrived (or its short wait runs out).
+        const value = event.widget.field?.value ?? '';
+        const pending = name ? commits.get(name) : undefined;
+        const arrived = pending !== undefined && (pending.typed === undefined || pending.typed === value);
+        if (name && arrived) commit(name);
         else if (name && applying === 0 && late.get(name) === (event.widget.field?.value ?? '')) {
           late.delete(name);
           void recalculate({ changed: name, typed: event.widget.field?.value ?? '' });

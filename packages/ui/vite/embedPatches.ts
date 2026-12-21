@@ -308,6 +308,38 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'const d=Re(e=>{c&&(Uf.q=(Uf.q||Promise.resolve()).then(()=>new Promise(r=>{setTimeout(r,4e3);' +
       'c.setFormFieldValues(o,t,e).wait(()=>r(),()=>r())})).catch(()=>{}))},[c,o,t]);',
   },
+  // A field the cursor enters is selected, and once drawn its own effect puts
+  // the cursor in it. That effect runs after the page is next painted, so on
+  // a busy page it ran after the person had already pressed Tab on to the
+  // next field, and pulled the cursor back: letters meant for the next field
+  // went into the last one (seen in three runs of eight, 2026-12-21, typing
+  // into a form and pressing Tab). Each field takes the cursor only while it
+  // is still the one selected. One patch for each kind of field.
+  {
+    why: 'Tab out of a text field: the cursor came back to it',
+    find: 'Me(()=>{h&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(null==i?void 0:i.getSelectedFieldId())===t.id&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+  },
+  {
+    why: 'Tab out of a tick box or a round button: the cursor came back to it',
+    find: 'Me(()=>{u&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    replace:
+      'Me(()=>{u&&(null==r?void 0:r.getSelectedFieldId())===t.id&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    count: 2,
+  },
+  {
+    why: 'Tab out of a drop-down: the cursor came back to it',
+    find: 'Me(()=>{u&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()},[u])',
+    replace:
+      'Me(()=>{u&&(null==i?void 0:i.getSelectedFieldId())===t.id&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()},[u])',
+  },
+  {
+    why: 'Tab out of a list: the cursor came back to it',
+    find: 'Me(()=>{h&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(null==i?void 0:i.getSelectedFieldId())===t.id&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
+  },
 ];
 
 /** Applies every patch to `code`, the viewer bundle; throws when one does not match as often as it should. */
