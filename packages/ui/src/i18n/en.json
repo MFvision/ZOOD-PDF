@@ -850,6 +850,7 @@
   "native.zoom": "Zoom",
   "nav.next": "Next page",
   "nav.pageInput": "Current page",
+  "nav.pageRange": "Type a page from 1 to {total}",
   "nav.prev": "Previous page",
   "ocr.alreadyDone": "These pages already have a text layer from ZOOD PDF.",
   "ocr.done": "Text layer added: {pages} pages, {words} words (confidence {confidence}%). Search and selection now work; save to keep it.",

@@ -423,6 +423,7 @@
 
 /* Page n of m, inside its capsule. */
 .page-input-wrap {
+  position: relative;
   display: inline-flex;
   gap: var(--space-2);
   align-items: center;
@@ -444,6 +445,28 @@
 
 .page-total {
   white-space: nowrap;
+}
+
+/* The pages there are, under the box, after a page that is not in the file. */
+.page-input-hint {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-2));
+  inset-inline-start: 50%;
+  z-index: 70;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  font-size: var(--text-caption1);
+  color: var(--label);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--elevated-background);
+  border-radius: var(--radius-capsule);
+  box-shadow: var(--shadow-popover);
+  translate: -50% 0;
+}
+
+[dir="rtl"] .page-input-hint {
+  translate: 50% 0;
 }
 
 /* The zoom pop-up: the percentage, a native list under it. */
