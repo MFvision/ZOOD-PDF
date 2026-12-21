@@ -1,0 +1,367 @@
+# Opens PDFs in the INSTALLED app the way Windows does for a person, on a real
+# Windows desktop (CI), and fails if any of them does not end up open in
+# front. The owner double-clicked a PDF on his PC and it did not open
+# (2026-12-21, docs/testing/regressions.md, entry 2); nothing here ever
+# installed the app or opened a file through the shell, so it reached him.
+#
+#   0. installs the built installer silently and reads what it registered:
+#      the file class ZoodPDF.Document, its open command with "%1", and .pdf
+#      pointing at it;
+#   1. the app closed, a PDF opened through the shell: a window appears and
+#      the file is the tab in front;
+#   2. another PDF with the app already running: the same window takes it,
+#      and no second copy stays;
+#   3. three PDFs at once (three selected in Explorer, then Enter);
+#   4. the app started with --background (as at sign-in: no window), then a
+#      PDF; and the app started with --background and a PDF named beside it;
+#   5. a PDF with an Arabic name, and one down a long path with spaces;
+#   6. open, change, save, read back and open again, by the app's own check
+#      (WARRAQ_SELFCHECK=open-save, packages/ui/src/state/openSaveCheck.ts).
+#
+# How a file is "opened through the shell": with `Start-Process file.pdf`
+# when Windows gives .pdf to ZOOD (a double-click, exactly), and otherwise
+# through ShellExecuteEx with ZOOD's file class named, which is what
+# "Open with > ZOOD PDF" does. A runner's .pdf may belong to Edge by a choice
+# Windows protects, so the second way is not a failure; which way was used is
+# written to the log. Either way the shell builds the command line from the
+# registered command, quotes and all, and starts the installed program.
+#
+# What the app did is read from its debug log (WARRAQ_DEBUG with
+# WARRAQ_DEBUG_LOG, core_bridge::debug_log): the host's own lines and the
+# interface's (`ui: outside: <name> opened in front`). The log, the folder's
+# listing and a screenshot of every step go to $Out. Any failed step fails
+# the script (and the job: this step has no continue-on-error).
+#
+#   -Installer  the NSIS installer to install first (left out: -App is used as it is)
+#   -App        an installed warraq-desktop.exe, when nothing is to be installed
+#   -Sample     a small PDF to open (copies of it are made under other names)
+#   -Out        where the log and screenshots go
+#   -DryRun     prints the steps and stops: nothing is installed or started
+param(
+  [string]$Installer,
+  [string]$App,
+  [Parameter(Mandatory = $true)][string]$Sample,
+  [Parameter(Mandatory = $true)][string]$Out,
+  [switch]$DryRun
+)
+$ErrorActionPreference = 'Stop'
+$FileClass = 'ZoodPDF.Document'
+
+if ($DryRun) {
+  Write-Host "dry run: would install '$Installer' (or use '$App'), then open copies of '$Sample':"
+  Write-Host '  0 association  1 cold  2 warm  3 three at once  4 background then a file, background with a file'
+  Write-Host '  5 Arabic name and a long path  6 open-save self-check'
+  Write-Host "  logs and screenshots to '$Out'"
+  exit 0
+}
+
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$Sample = (Resolve-Path $Sample).Path
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Shell {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct SHELLEXECUTEINFO {
+    public int cbSize; public uint fMask; public IntPtr hwnd;
+    public string lpVerb; public string lpFile; public string lpParameters; public string lpDirectory;
+    public int nShow; public IntPtr hInstApp; public IntPtr lpIDList;
+    public string lpClass; public IntPtr hkeyClass; public uint dwHotKey; public IntPtr hIcon; public IntPtr hProcess;
+  }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool ShellExecuteEx(ref SHELLEXECUTEINFO info);
+  [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+  static extern int AssocQueryString(uint flags, int str, string assoc, string extra, StringBuilder into, ref uint size);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+  delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+
+  // Does this process show an editor window: visible, on the screens, and
+  // the size of a window a person works in? The ring, the drop panel and
+  // the bubble are visible too, but small or waiting far off the screens.
+  public static bool HasEditorWindow(int pid) {
+    bool found = false;
+    EnumWindows(delegate(IntPtr hwnd, IntPtr l) {
+      uint owner;
+      GetWindowThreadProcessId(hwnd, out owner);
+      RECT r;
+      if (owner == (uint)pid && IsWindowVisible(hwnd) && GetWindowRect(hwnd, out r)
+          && r.Right - r.Left >= 500 && r.Bottom - r.Top >= 350 && r.Right > 0 && r.Bottom > 0 && r.Left > -10000 && r.Top > -10000) {
+        found = true;
+        return false;
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+
+  // "Open with" this file class: the shell builds the command line from the
+  // class's registered open command. SEE_MASK_CLASSNAME | SEE_MASK_FLAG_NO_UI.
+  public static int OpenWithClass(string file, string fileClass) {
+    var info = new SHELLEXECUTEINFO();
+    info.cbSize = Marshal.SizeOf(typeof(SHELLEXECUTEINFO));
+    info.fMask = 0x00000001 | 0x00000400;
+    info.lpVerb = "open";
+    info.lpFile = file;
+    info.lpClass = fileClass;
+    info.nShow = 1;
+    return ShellExecuteEx(ref info) ? 0 : Marshal.GetLastWin32Error();
+  }
+
+  // The command Windows runs for a double-click on a file of this kind
+  // (ASSOCSTR_COMMAND), with the person's own choice taken into account.
+  public static string CommandFor(string extension) {
+    uint size = 2048;
+    var into = new StringBuilder((int)size);
+    int result = AssocQueryString(0, 1, extension, "open", into, ref size);
+    return result == 0 ? into.ToString() : "";
+  }
+}
+'@
+[Shell]::SetProcessDPIAware() | Out-Null
+
+$failures = @()
+function Check($ok, $what) {
+  if ($ok) { Write-Host "ok: $what" } else { Write-Host "FAILED: $what"; $script:failures += $what }
+}
+function Shot($name) {
+  try {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $bitmap.Save((Join-Path $Out "$name.png"))
+    $graphics.Dispose(); $bitmap.Dispose()
+  } catch { Write-Host "no screenshot for ${name}: $($_.Exception.Message)" }
+}
+function WaitFor([scriptblock]$test, $seconds) {
+  foreach ($try in 1..($seconds * 2)) {
+    if (& $test) { return $true }
+    Start-Sleep -Milliseconds 500
+  }
+  return $false
+}
+
+# The app's debug log: every copy started from here writes to it.
+$debug = Join-Path $Out 'debug.log'
+Remove-Item $debug -ErrorAction SilentlyContinue
+$env:WARRAQ_DEBUG = '1'
+$env:WARRAQ_DEBUG_LOG = $debug
+Remove-Item Env:WARRAQ_SELFCHECK -ErrorAction SilentlyContinue
+# The log as text, read while the app still holds it open.
+function Log {
+  if (-not (Test-Path -LiteralPath $debug)) { return '' }
+  try {
+    $stream = [System.IO.File]::Open($debug, 'Open', 'Read', 'ReadWrite')
+    try { return (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() }
+    finally { $stream.Dispose() }
+  } catch { return '' }
+}
+# Did the log, from $from on, say this (plain text, not a pattern)?
+function Said($text, $from = 0) {
+  $log = Log
+  if ($log.Length -le $from) { return $false }
+  return $log.Substring($from).Contains($text)
+}
+function Mark { return (Log).Length }
+# The interface's word that a file from outside is the tab in front.
+function InFront($name) { return "ui: outside: $name opened in front" }
+
+$exe = $null
+function Running {
+  @(Get-Process -Name 'warraq-desktop' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $script:exe })
+}
+function HasWindow {
+  foreach ($one in (Running)) {
+    if ([Shell]::HasEditorWindow($one.Id)) { return $true }
+  }
+  return $false
+}
+# Ends the copies this script started (the installed program's only).
+function StopApp {
+  foreach ($one in (Running)) { $one.CloseMainWindow() | Out-Null }
+  if (-not (WaitFor { (Running).Count -eq 0 } 8)) {
+    Running | Stop-Process -Force -ErrorAction SilentlyContinue
+    WaitFor { (Running).Count -eq 0 } 10 | Out-Null
+  }
+}
+$byDoubleClick = $false
+function OpenInShell($file) {
+  if ($script:byDoubleClick) {
+    Start-Process -FilePath $file | Out-Null
+  } else {
+    $code = [Shell]::OpenWithClass($file, $FileClass)
+    if ($code -ne 0) { throw "the shell could not open $file with ${FileClass}: error $code" }
+  }
+}
+
+$folder = Join-Path ([System.IO.Path]::GetTempPath()) ("zood-open-check-" + [System.Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $folder | Out-Null
+function Copy-Sample($name, $into = $folder) {
+  New-Item -ItemType Directory -Force -Path $into | Out-Null
+  $to = Join-Path $into $name
+  Copy-Item -LiteralPath $Sample -Destination $to
+  return $to
+}
+
+try {
+  # 0. Installed, and registered for PDFs.
+  if ($Installer) {
+    $Installer = (Resolve-Path $Installer).Path
+    $setup = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru -Wait
+    Check ($setup.ExitCode -eq 0) "the installer ran silently (exit $($setup.ExitCode))"
+  }
+  $command = $null
+  foreach ($root in 'HKCU:', 'HKLM:') {
+    $key = "$root\Software\Classes\$FileClass\shell\open\command"
+    if (-not $command -and (Test-Path $key)) { $command = (Get-Item $key).GetValue('') }
+  }
+  Check ([bool]$command) "the installer registered the file class $FileClass with an open command"
+  if (-not $command) { throw 'nothing is registered to open: the other steps cannot run' }
+  Write-Host "registered open command: $command"
+  Check ($command -match '"%1"') 'the open command hands the file over quoted ("%1"), so a name with spaces stays whole'
+  if ($command -match '^"([^"]+)"') { $exe = $Matches[1] } else { $exe = ($command -split ' ')[0] }
+  if ($App) {
+    $App = (Resolve-Path $App).Path
+    if (-not $Installer) { Check ($exe -eq $App) "the registered program is the one given ($App)" }
+  }
+  Check (Test-Path -LiteralPath $exe) "the registered program is on the disk ($exe)"
+  $pdfClass = $null
+  foreach ($root in 'HKCU:', 'HKLM:') {
+    $key = "$root\Software\Classes\.pdf"
+    if (-not $pdfClass -and (Test-Path $key)) {
+      $value = (Get-Item $key).GetValue('')
+      $offered = (Test-Path "$key\OpenWithProgids") -and ((Get-Item "$key\OpenWithProgids").GetValueNames() -contains $FileClass)
+      if ($value -eq $FileClass -or $offered) { $pdfClass = $FileClass }
+    }
+  }
+  Check ($pdfClass -eq $FileClass) ".pdf is registered with $FileClass (the default, or in its Open with list)"
+  $resolved = [Shell]::CommandFor('.pdf')
+  $byDoubleClick = $resolved -and ($resolved.ToLower().Contains($exe.ToLower()))
+  if ($byDoubleClick) {
+    Write-Host 'Windows gives .pdf to ZOOD on this machine: files are opened by Start-Process, as a double-click does'
+  } else {
+    Write-Host "Windows gives .pdf to another program here ($resolved): files are opened as 'Open with > ZOOD PDF' does (ShellExecuteEx with the class $FileClass)"
+  }
+  Set-Content (Join-Path $Out 'association.txt') @("command: $command", "program: $exe", "double-click resolves to: $resolved", "opened by double-click: $byDoubleClick")
+
+  StopApp
+
+  # 1. Closed, then a PDF.
+  $first = Copy-Sample 'first report.pdf'
+  $mark = Mark
+  OpenInShell $first
+  Check (WaitFor { (Running).Count -ge 1 } 30) '1 cold: the app starts for the file'
+  Check (WaitFor { HasWindow } 60) '1 cold: a window appears'
+  Check (WaitFor { Said 'command line files = [' $mark } 30) '1 cold: the host found the file in its command line'
+  Check (WaitFor { Said (InFront 'first report.pdf') $mark } 90) '1 cold: the file is the tab in front'
+  Check (WaitFor { Said 'ui: embedpdf opened first report' $mark } 60) '1 cold: the viewer drew that file'
+  Shot '1-cold'
+
+  # 2. Running, then another.
+  $second = Copy-Sample 'second.pdf'
+  $mark = Mark
+  OpenInShell $second
+  Check (WaitFor { Said 'second launch files = [' $mark } 30) '2 warm: the second launch handed its file to the running copy'
+  Check (WaitFor { Said (InFront 'second.pdf') $mark } 60) '2 warm: the file is the tab in front'
+  Check (HasWindow) '2 warm: the window is still there'
+  Start-Sleep -Seconds 3
+  Check ((Running).Count -eq 1) "2 warm: one copy of the app runs, not two ($((Running).Count))"
+  Shot '2-warm'
+
+  # 3. Three at once.
+  $three = @('one of three.pdf', 'two of three.pdf', 'three of three.pdf') | ForEach-Object { Copy-Sample $_ }
+  $mark = Mark
+  foreach ($file in $three) { OpenInShell $file }
+  foreach ($file in $three) {
+    $name = Split-Path $file -Leaf
+    Check (WaitFor { Said (InFront $name) $mark } 90) "3 three at once: $name opened"
+  }
+  Check (-not (Said 'could not be read' $mark)) '3 three at once: none was turned away'
+  Start-Sleep -Seconds 3
+  Check ((Running).Count -eq 1) "3 three at once: one copy of the app runs ($((Running).Count))"
+  Shot '3-three'
+
+  # 4. In the background (no window), then a PDF.
+  StopApp
+  Start-Process -FilePath $exe -ArgumentList '--background' | Out-Null
+  Check (WaitFor { (Running).Count -ge 1 } 30) '4 background: the app starts'
+  Start-Sleep -Seconds 10
+  Check (-not (HasWindow)) '4 background: it shows no window by itself'
+  $fourth = Copy-Sample 'after background.pdf'
+  $mark = Mark
+  OpenInShell $fourth
+  Check (WaitFor { HasWindow } 60) '4 background: a window appears for the file'
+  Check (WaitFor { Said (InFront 'after background.pdf') $mark } 90) '4 background: the file is the tab in front'
+  Shot '4-background'
+  # And --background with a file named beside it: the file is not dropped.
+  StopApp
+  $beside = Copy-Sample 'with background.pdf'
+  $mark = Mark
+  Start-Process -FilePath $exe -ArgumentList @('--background', "`"$beside`"") | Out-Null
+  Check (WaitFor { HasWindow } 60) '4 background with a file: a window appears'
+  Check (WaitFor { Said (InFront 'with background.pdf') $mark } 90) '4 background with a file: the file is the tab in front'
+  Shot '4-background-with-file'
+
+  # 5. An Arabic name, and a long path with spaces.
+  $arabic = Copy-Sample 'عقد الإيجار 2026.pdf'
+  $mark = Mark
+  OpenInShell $arabic
+  Check (WaitFor { Said (InFront 'عقد الإيجار 2026.pdf') $mark } 90) '5 Arabic name: the file is the tab in front'
+  # About 230 characters in all: under the 260 the shell itself stops at.
+  $deep = $folder
+  $part = 'a folder with a long name and spaces مجلد'
+  while (($deep.Length + $part.Length + 30) -lt 225) { $deep = Join-Path $deep $part }
+  $long = Copy-Sample 'deep down report.pdf' $deep
+  Write-Host "long path: $($long.Length) characters"
+  $mark = Mark
+  OpenInShell $long
+  Check (WaitFor { Said (InFront 'deep down report.pdf') $mark } 90) '5 long path: the file is the tab in front'
+  Check (-not (Said 'could not be read' $mark)) '5: neither was turned away'
+  Shot '5-names'
+
+  # 6. Open, change, save, read back, open again: the app checks itself.
+  StopApp
+  $saved = Join-Path $folder 'saved by the check.pdf'
+  $env:WARRAQ_SELFCHECK = "open-save:$saved"
+  $source = Copy-Sample 'to change and save.pdf'
+  $mark = Mark
+  OpenInShell $source
+  $ended = WaitFor { (Said 'ui: selfcheck open-save: passed' $mark) -or (Said 'ui: selfcheck open-save: failed' $mark) } 180
+  Check $ended '6 save: the check ran to its end'
+  Check (Said 'ui: selfcheck open-save: passed' $mark) '6 save: opened, changed, saved, read back and opened again'
+  Check (Test-Path -LiteralPath $saved) '6 save: the saved file is on the disk'
+  if (Test-Path -LiteralPath $saved) {
+    $head = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($saved), 0, 5)
+    Check ($head -eq '%PDF-') '6 save: the saved file is a PDF'
+    Check ((Get-Item -LiteralPath $saved).Length -gt 0) '6 save: the saved file is not empty'
+  }
+  Check (-not (Get-ChildItem -LiteralPath $folder -Force | Where-Object { $_.Name -like '.zood-saving-*' })) '6 save: no half-written file is left beside it'
+  Check (WaitFor { Said (InFront 'saved by the check.pdf') $mark } 60) '6 save: the saved file is the tab in front'
+  Shot '6-save'
+  Remove-Item Env:WARRAQ_SELFCHECK -ErrorAction SilentlyContinue
+} catch {
+  Check $false "the check itself: $($_.Exception.Message)"
+  Shot 'failed'
+} finally {
+  Remove-Item Env:WARRAQ_SELFCHECK -ErrorAction SilentlyContinue
+  if ($exe) { StopApp }
+  # What the folder holds, whatever happened (the debug log is in $Out already).
+  try {
+    Get-ChildItem -LiteralPath $folder -Recurse -Force | Format-Table FullName, Length | Out-String -Width 400 | Set-Content (Join-Path $Out 'folder.txt')
+    $ring = Join-Path $env:APPDATA 'app.warraq.desktop\ring.log'
+    if (Test-Path $ring) { Copy-Item $ring (Join-Path $Out 'ring.log') -Force }
+  } catch { }
+}
+
+Set-Content (Join-Path $Out 'result.txt') $(if ($failures.Count -gt 0) { $failures | ForEach-Object { "FAILED: $_" } } else { 'open check passed' })
+if ($failures.Count -gt 0) { throw "open check failed: $($failures -join '; ')" }
+Write-Host 'open check passed'

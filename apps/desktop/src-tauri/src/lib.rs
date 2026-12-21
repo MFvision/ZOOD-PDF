@@ -111,11 +111,7 @@ fn files_in_args<R: Runtime>(
     cwd: Option<&std::path::Path>,
 ) -> Vec<PathBuf> {
     let files = open_queue::files_in_args(args, cwd, |path| path.is_file());
-    for path in &files {
-        if let Err(e) = app.fs_scope().allow_file(path) {
-            eprintln!("warraq: cannot allow {}: {e}", path.display());
-        }
-    }
+    allow_files(app, &files);
     files
 }
 
@@ -132,8 +128,14 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
         quick::request(app, request);
         return;
     }
+    let background = args.iter().skip(1).any(|a| a == ring::BACKGROUND_FLAG);
     let files = files_in_args(app, args.into_iter().map(Into::into), Some(&cwd));
     core_bridge::debug_log(format!("second launch files = {files:?}"));
+    // The sign-in start, when a copy already runs: nothing to show.
+    if !open_queue::editor_for_second_launch(background, files.len()) {
+        ring::log("second launch: in the background, with no files; nothing shown");
+        return;
+    }
     ring::log(&format!(
         "second launch: {} files for the editor",
         files.len()
@@ -153,6 +155,42 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
         }
         announce_open(&app);
     });
+}
+
+/// Files the system asked the app to open: on a Mac, a PDF double-clicked in
+/// Finder, "Open With", or dropped on the Dock icon. They never came in the
+/// arguments there, and nothing listened for them, so the app came to the
+/// front with the file not opened. Before setup has run (a cold start) they
+/// wait for it (`open_queue::BeforeSetup`); after, they go the way a second
+/// launch's files go on Windows.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn opened_by_system<R: Runtime>(app: &AppHandle<R>, urls: &[tauri::Url]) {
+    let files = open_queue::files_in_urls(urls, |path| path.is_file());
+    let files = open_queue::BEFORE_SETUP.arrived(files);
+    if files.is_empty() {
+        return;
+    }
+    allow_files(app, &files);
+    core_bridge::debug_log(format!("opened by the system = {files:?}"));
+    ring::log(&format!(
+        "opened by the system: {} files for the editor",
+        files.len()
+    ));
+    wait_for_editor(app, &files, None);
+    if quick::show_editor(app).is_none() {
+        ring::log("opened by the system: the editor window could not open");
+    }
+    announce_open(app);
+}
+
+/// Lets the app read `files`: one named by the person, on the command line
+/// or by a double-click, is as explicit a choice as one picked in the dialog.
+fn allow_files<R: Runtime>(app: &AppHandle<R>, files: &[PathBuf]) {
+    for path in files {
+        if let Err(e) = app.fs_scope().allow_file(path) {
+            eprintln!("warraq: cannot allow {}: {e}", path.display());
+        }
+    }
 }
 
 /// Puts `files` in the open queue, for the editor window to take.
@@ -225,19 +263,20 @@ fn open_requests<R: Runtime>(
     window: tauri::WebviewWindow<R>,
     state: State<'_, open_queue::OpenQueue>,
 ) -> Vec<open_queue::OpenRequest> {
-    // A document window has a file of its own (doc_window.rs).
-    if doc_window::is_doc_window(window.label()) {
-        return doc_window::take(&app, window.label())
-            .map(|path| open_queue::OpenRequest { path, tool: None })
-            .into_iter()
-            .collect();
-    }
-    // Only the editor takes them: a quick window or the ring asking by
-    // mistake must not swallow a file meant for it.
-    if window.label() != "main" {
-        return Vec::new();
-    }
-    let waiting = state.take_all();
+    let waiting = match doc_window::taker(window.label()) {
+        // A document window has a file of its own (doc_window.rs).
+        doc_window::Taker::OwnFile => {
+            let own: Vec<_> = doc_window::take(&app, window.label()).into_iter().collect();
+            if !own.is_empty() {
+                core_bridge::debug_log(format!("open requests ({}) = {own:?}", window.label()));
+            }
+            return own;
+        }
+        // Only the editor takes them: a quick window or the ring asking by
+        // mistake must not swallow a file meant for it.
+        doc_window::Taker::Nothing => return Vec::new(),
+        doc_window::Taker::Queue => state.take_all(),
+    };
     core_bridge::debug_log(format!("open requests = {waiting:?}"));
     waiting
 }
@@ -254,23 +293,59 @@ fn ui_log(message: String) {
 /// by `WARRAQ_SELFCHECK` and only with `WARRAQ_DEBUG` set: `ocr` reads the
 /// file with Scan & OCR, `ocr-clean` cleans it up first, `batch:<folder>`
 /// runs a batch over the PDFs in that folder and writes each result beside
-/// its original. It is how recognition and the batch inside this webview —
-/// Tesseract's worker and WebAssembly under the host's security policy, the
-/// batch's reads and writes through this host — are checked from the log,
-/// without a person at the screen. `None` in every ordinary run.
+/// its original, and `open-save:<file>` changes the open document, saves it
+/// to that new file, reads it back and opens it. It is how recognition, the
+/// batch and a save inside this webview — Tesseract's worker and WebAssembly
+/// under the host's security policy, reads and writes through this host —
+/// are checked from the log, without a person at the screen. `None` in every
+/// ordinary run.
 #[tauri::command]
 fn debug_selfcheck<R: Runtime>(app: AppHandle<R>) -> Option<String> {
     std::env::var_os("WARRAQ_DEBUG")?;
     let check = std::env::var("WARRAQ_SELFCHECK").ok()?;
-    if let Some(folder) = check.strip_prefix("batch:") {
+    let allowed = match selfcheck_of(&check)? {
+        SelfCheck::Reading => true,
         // Named by whoever started the check: as if chosen in the panel.
+        SelfCheck::Batch(dir) => {
+            dir.is_dir() && app.fs_scope().allow_directory(&dir, false).is_ok()
+        }
+        // A new file only, in a folder that is there: the check never writes
+        // over a file that exists.
+        SelfCheck::OpenSave(file) => {
+            file.parent().is_some_and(|dir| dir.is_dir())
+                && !file.exists()
+                && app.fs_scope().allow_file(&file).is_ok()
+        }
+    };
+    allowed.then_some(check)
+}
+
+/// What `WARRAQ_SELFCHECK` asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum SelfCheck {
+    /// `ocr`, `ocr-clean`: nothing more is let in.
+    Reading,
+    /// `batch:<folder>`: that folder is let be read and written.
+    Batch(PathBuf),
+    /// `open-save:<file>`: that one file, a PDF by name, is let be written.
+    OpenSave(PathBuf),
+}
+
+/// Reads `WARRAQ_SELFCHECK`. Paths must be absolute, and a save's target
+/// named as a PDF; anything else is no check at all.
+fn selfcheck_of(check: &str) -> Option<SelfCheck> {
+    if let Some(folder) = check.strip_prefix("batch:") {
         let dir = PathBuf::from(folder);
-        let allowed = dir.is_absolute()
-            && dir.is_dir()
-            && app.fs_scope().allow_directory(&dir, false).is_ok();
-        return allowed.then_some(check);
+        return dir.is_absolute().then_some(SelfCheck::Batch(dir));
     }
-    matches!(check.as_str(), "ocr" | "ocr-clean").then_some(check)
+    if let Some(file) = check.strip_prefix("open-save:") {
+        let file = PathBuf::from(file);
+        let pdf = file
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+        return (file.is_absolute() && pdf).then_some(SelfCheck::OpenSave(file));
+    }
+    matches!(check, "ocr" | "ocr-clean").then_some(SelfCheck::Reading)
 }
 
 /// Opens a web or e-mail address in the system's browser or mail app, once
@@ -456,24 +531,40 @@ pub fn run() {
             if hidden {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
+            app.manage(doc_window::DocWindowFiles::default());
+            // What the system asked for before this point (a Mac's cold start
+            // by a double-click in Finder); from here on it is opened at once.
+            let asked = open_queue::BEFORE_SETUP.set_up();
+            allow_files(app.handle(), &asked);
             let quick = quick::parse(&args, None);
-            let startup = if let Some(request) = quick {
+            let for_quick = quick.is_some();
+            let mut startup = if let Some(request) = quick {
                 core_bridge::debug_log(format!("command line quick = {request:?}"));
                 quick::request(app.handle(), request);
                 Vec::new()
-            } else if hidden {
-                Vec::new()
             } else {
-                quick::show_editor(app.handle());
+                // Also when started in the background: `--background` with a
+                // file named beside it opened nothing.
                 files_in_args(app.handle(), std::env::args_os(), None)
             };
-            core_bridge::debug_log(format!("command line files = {startup:?}"));
-
-            app.manage(doc_window::DocWindowFiles::default());
-            if let Some(queue) = app.try_state::<open_queue::OpenQueue>() {
-                for file in &startup {
-                    queue.push(file, None);
+            for file in asked {
+                if !startup.contains(&file) {
+                    startup.push(file);
                 }
+            }
+            core_bridge::debug_log(format!("command line files = {startup:?}"));
+            // Waiting before the window is made, so its page finds them
+            // when it first asks.
+            wait_for_editor(app.handle(), &startup, None);
+            // A launch for a quick tool shows its own window only, unless the
+            // system also asked for files.
+            let editor = if for_quick {
+                !startup.is_empty()
+            } else {
+                open_queue::editor_at_start(hidden, startup.len())
+            };
+            if editor {
+                quick::show_editor(app.handle());
             }
             Ok(())
         })
@@ -857,6 +948,12 @@ pub fn run() {
             }
             // The Dock icon clicked when only a quick window was open (or none):
             // the editor comes.
+            // A PDF double-clicked in Finder, "Open With", or dropped on the
+            // Dock icon: macOS names it here, never in the arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                opened_by_system(app, urls);
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows: false,
@@ -890,4 +987,42 @@ pub fn run() {
             }
             let _ = (app, event);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selfcheck_is_one_of_the_named_ones_or_nothing() {
+        assert_eq!(selfcheck_of("ocr"), Some(SelfCheck::Reading));
+        assert_eq!(selfcheck_of("ocr-clean"), Some(SelfCheck::Reading));
+        for nothing in [
+            "",
+            "save",
+            "open-save",
+            "OCR",
+            "ocr ",
+            "batch",
+            "delete:/tmp",
+        ] {
+            assert_eq!(selfcheck_of(nothing), None, "{nothing:?}");
+        }
+    }
+
+    #[test]
+    fn a_selfcheck_names_absolute_paths_only_and_saves_to_a_pdf_only() {
+        let dir = std::env::temp_dir();
+        let batch = format!("batch:{}", dir.display());
+        assert_eq!(selfcheck_of(&batch), Some(SelfCheck::Batch(dir.clone())));
+        assert_eq!(selfcheck_of("batch:some/folder"), None);
+        let file = dir.join("حفظ selfcheck.PDF");
+        let save = format!("open-save:{}", file.display());
+        assert_eq!(selfcheck_of(&save), Some(SelfCheck::OpenSave(file)));
+        assert_eq!(selfcheck_of("open-save:saved.pdf"), None);
+        let other = format!("open-save:{}", dir.join("saved.docx").display());
+        assert_eq!(selfcheck_of(&other), None);
+        let none = format!("open-save:{}", dir.join("saved").display());
+        assert_eq!(selfcheck_of(&none), None);
+    }
 }

@@ -7,6 +7,11 @@
 //! its first taken (the owner, 2026-12-21: a double-clicked PDF did not
 //! open). Now every file waits its turn, in the order it arrived, and the
 //! window takes all that wait in one call.
+//!
+//! On a Mac a double-clicked file is not named in the arguments: the system
+//! says "open these" to the running app (`files_in_urls`), and at a cold
+//! start it may say so before the app has finished setting up
+//! (`BeforeSetup`).
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -100,6 +105,86 @@ pub fn files_in_args(
     }
     files
 }
+
+/// Every file the system asked the app to open (macOS: double-clicked in
+/// Finder, "Open With", dropped on the Dock icon), in order and once each.
+/// Only `file:` addresses that are files on this disk; anything else (a web
+/// address, a folder) is passed over.
+pub fn files_in_urls<'a>(
+    urls: impl IntoIterator<Item = &'a tauri::Url>,
+    is_file: impl Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    for url in urls {
+        if files.len() >= MAX_ARGS {
+            break;
+        }
+        if url.scheme() != "file" {
+            continue;
+        }
+        let Ok(path) = url.to_file_path() else {
+            continue;
+        };
+        if is_file(&path) && !files.contains(&path) {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// Does a launch that is not for a quick tool show the editor window?
+/// Started in the background (`--background`, at sign-in) it shows none,
+/// unless it was also given files: those were dropped without a word, and
+/// the app sat in the tray with nothing open.
+pub fn editor_at_start(background: bool, files: usize) -> bool {
+    !background || files > 0
+}
+
+/// Does a second launch bring the editor to the front? One with files
+/// always; one with nothing but `--background` (the sign-in start, when a
+/// copy already runs) leaves the person's screen alone.
+pub fn editor_for_second_launch(background: bool, files: usize) -> bool {
+    files > 0 || !background
+}
+
+/// Files the system asked for before the app had set itself up. macOS says
+/// "open these" to a starting app before Tauri's setup has run, when there
+/// is no queue, no engine and no window to show yet: they are kept here and
+/// setup takes them, as if they had been named on the command line.
+#[derive(Default)]
+pub struct BeforeSetup(Mutex<(bool, Vec<PathBuf>)>);
+
+impl BeforeSetup {
+    pub const fn new() -> Self {
+        Self(Mutex::new((false, Vec::new())))
+    }
+
+    /// Files asked for now. Before setup they are kept and none is given
+    /// back; after it they are given back to be opened at once.
+    pub fn arrived(&self, files: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 {
+            return files;
+        }
+        for file in files {
+            if state.1.len() < MAX_ARGS && !state.1.contains(&file) {
+                state.1.push(file);
+            }
+        }
+        Vec::new()
+    }
+
+    /// Setup is done: the files kept until now, in order. From here on
+    /// `arrived` gives its files straight back.
+    pub fn set_up(&self) -> Vec<PathBuf> {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.0 = true;
+        std::mem::take(&mut state.1)
+    }
+}
+
+/// This run's.
+pub static BEFORE_SETUP: BeforeSetup = BeforeSetup::new();
 
 #[cfg(test)]
 mod tests {
@@ -239,5 +324,95 @@ mod tests {
         }
         assert!(!queue.push(Path::new("/docs/one-too-many.pdf"), None));
         assert_eq!(queue.len(), MAX_WAITING);
+    }
+
+    fn urls(list: &[&str]) -> Vec<tauri::Url> {
+        list.iter()
+            .map(|one| tauri::Url::parse(one).unwrap())
+            .collect()
+    }
+
+    /// As Finder says it: one `file:` address per file, letters outside
+    /// ASCII and spaces percent-encoded.
+    #[cfg(unix)]
+    #[test]
+    fn files_the_system_asks_for_are_taken_in_order_with_arabic_names_whole() {
+        let asked = urls(&[
+            "file:///Users/me/Documents/a.pdf",
+            "file:///Users/me/%D8%A7%D9%84%D9%85%D8%B3%D8%AA%D9%86%D8%AF%D8%A7%D8%AA/%D8%B9%D9%82%D8%AF%20%D8%A7%D9%84%D8%A5%D9%8A%D8%AC%D8%A7%D8%B1%202026.pdf",
+            "file:///Users/me/Documents/c.pdf",
+        ]);
+        let found = files_in_urls(&asked, all_files);
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("/Users/me/Documents/a.pdf"),
+                PathBuf::from("/Users/me/المستندات/عقد الإيجار 2026.pdf"),
+                PathBuf::from("/Users/me/Documents/c.pdf"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn web_addresses_missing_files_and_repeats_are_passed_over() {
+        let asked = urls(&[
+            "https://example.com/a.pdf",
+            "zood://open?file=/a.pdf",
+            "file:///docs/gone.pdf",
+            "file:///docs/a.pdf",
+            "file:///docs/a.pdf",
+        ]);
+        let found = files_in_urls(&asked, |path| path != Path::new("/docs/gone.pdf"));
+        assert_eq!(found, vec![PathBuf::from("/docs/a.pdf")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_system_cannot_ask_for_files_without_end() {
+        let many: Vec<tauri::Url> = (0..MAX_ARGS + 40)
+            .map(|n| tauri::Url::parse(&format!("file:///docs/{n}.pdf")).unwrap())
+            .collect();
+        assert_eq!(files_in_urls(&many, all_files).len(), MAX_ARGS);
+    }
+
+    /// Fails with the launch as it was: `--background report.pdf` showed no
+    /// window and the file was never opened.
+    #[test]
+    fn a_background_launch_with_a_file_shows_the_editor() {
+        assert!(editor_at_start(true, 1));
+        assert!(!editor_at_start(true, 0));
+        assert!(editor_at_start(false, 0));
+        assert!(editor_at_start(false, 3));
+    }
+
+    #[test]
+    fn a_second_background_launch_without_files_leaves_the_screen_alone() {
+        assert!(!editor_for_second_launch(true, 0));
+        assert!(editor_for_second_launch(true, 1));
+        assert!(editor_for_second_launch(false, 0));
+        assert!(editor_for_second_launch(false, 2));
+    }
+
+    /// A Mac's cold start: "open these" comes before setup. Fails if the
+    /// files are handled at once (no queue yet) or forgotten.
+    #[test]
+    fn files_asked_for_before_setup_wait_for_it_and_later_ones_do_not() {
+        let early = BeforeSetup::new();
+        assert!(early.arrived(vec![PathBuf::from("/a.pdf")]).is_empty());
+        assert!(early
+            .arrived(vec![PathBuf::from("/a.pdf"), PathBuf::from("/b.pdf")])
+            .is_empty());
+        assert_eq!(
+            early.set_up(),
+            vec![PathBuf::from("/a.pdf"), PathBuf::from("/b.pdf")]
+        );
+        // The app is up: the next ones are opened at once, and setup's share
+        // is not handed out twice.
+        assert_eq!(
+            early.arrived(vec![PathBuf::from("/c.pdf")]),
+            vec![PathBuf::from("/c.pdf")]
+        );
+        assert!(early.set_up().is_empty());
     }
 }
