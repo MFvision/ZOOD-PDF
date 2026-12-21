@@ -59,6 +59,8 @@ export interface TableCell {
   align?: BlockAlign;
   dir?: BlockDir;
   span?: number;
+  /** One cell with the cell above it (merged down the rows): no rule between them. */
+  mergeUp?: boolean;
   /** `#rrggbb` behind the cell. */
   fill?: string;
   /** `#rrggbb` of its text. */

@@ -752,6 +752,80 @@ fn export_lines_cut_a_table_row_into_its_cells() {
     assert!(v["lines"][0]["width"].as_f64().unwrap() > 0.0);
 }
 
+/// A cell merged down two rows (Word's `vMerge`, PowerPoint's `rowSpan`)
+/// used to be two cells with a rule between them, the lower one empty.
+#[test]
+fn a_cell_merged_down_two_rows_is_one_cell_with_no_rule_through_it() {
+    let (pdf, _) = document(
+        json!([
+            { "type": "table", "headerRows": 1, "dir": "ltr", "rows": [
+                [{ "text": "Region" }, { "text": "Branch" }, { "text": "Staff" }],
+                [{ "text": "Central" }, { "text": "Riyadh" }, { "text": "42" }],
+                [{ "text": "", "mergeUp": true }, { "text": "Qassim" }, { "text": "12" }],
+                [{ "text": "West" }, { "text": "Jeddah" }, { "text": "31" }],
+            ] },
+        ]),
+        vec![],
+    );
+    let mut doc = Document::open(pdf, None).unwrap();
+    let v = value(&doc.call("export.tables", r#"{"page":0}"#, vec![]).unwrap());
+    let table = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "table")
+        .unwrap_or_else(|| panic!("no table in {v}"));
+    let rows = table["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4, "{table}");
+    assert_eq!(rows[1][0]["text"], "Central");
+    assert_eq!(rows[1][0]["rows"], 2, "Central covers two rows: {table}");
+    assert!(rows[2][0].is_null(), "the cell under it is part of it: {table}");
+    // The cells beside it are still a row each, and the next row is whole.
+    assert_eq!(rows[2][1]["text"], "Qassim");
+    assert_eq!(rows[3][0]["text"], "West");
+    assert_eq!(rows[3][0]["rows"], 1);
+}
+
+/// What each line is set in is asked of the line's own runs: the editor's
+/// paragraph may hold a heading and the body under it, and an export that
+/// took the paragraph's face and size set the body as a heading.
+#[test]
+fn export_lines_say_the_face_and_the_size_each_line_is_set_in() {
+    let reply = call_static(
+        "create.document",
+        &json!({
+            "page": { "width": A4.0, "height": A4.1, "margins": [MARGIN, MARGIN, MARGIN, MARGIN] },
+            "blocks": [
+                { "type": "text", "text": "Quarterly Review", "size": 32, "face": 0, "spaceAfter": 0 },
+                { "type": "text", "text": "Revenue grew in every region.", "size": 12, "face": 1, "spaceBefore": 0 },
+            ],
+            "fonts": [0, 1],
+            "fontNames": ["Amiri", "Inter"],
+            "pictures": [],
+        })
+        .to_string(),
+        vec![AMIRI.to_vec(), INTER.to_vec()],
+    )
+    .unwrap();
+    let mut doc = Document::open(reply.blobs[0].clone(), None).unwrap();
+    let v = value(&doc.call("export.lines", r#"{"page":0}"#, vec![]).unwrap());
+    let line = |words: &str| {
+        v["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["text"].as_str().unwrap().contains(words))
+            .unwrap_or_else(|| panic!("no line with {words} in {v}"))
+            .clone()
+    };
+    let (title, body) = (line("Quarterly"), line("Revenue"));
+    assert_eq!(title["font"]["family"], "Amiri", "{title}");
+    assert!((title["size"].as_f64().unwrap() - 32.0).abs() < 0.1, "{title}");
+    assert_eq!(body["font"]["family"], "Inter", "{body}");
+    assert!((body["size"].as_f64().unwrap() - 12.0).abs() < 0.1, "{body}");
+    assert_eq!(body["font"]["italic"], false);
+}
+
 #[test]
 fn a_fax_tiff_from_a_real_encoder_reads_black_on_white() {
     // libtiff's Group 4 (through Pillow): a 400 x 200 page at 200 dpi, a

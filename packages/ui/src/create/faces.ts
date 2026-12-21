@@ -43,20 +43,23 @@ function visit(blocks: readonly Block[], note: (family: string | undefined, text
   }
 }
 
-function assign(blocks: Block[], faceOf: (family: string | undefined) => number | undefined): Block[] {
+function assign(blocks: Block[], faceOf: (family: string | undefined, text: string) => number | undefined): Block[] {
   return blocks.map((block): Block => {
     if (block.type === 'text') {
-      const face = faceOf(block.font);
+      const face = faceOf(block.font, blockText(block));
       return face === undefined ? block : { ...block, face };
     }
     if (block.type === 'table') {
-      const face = faceOf(block.font);
+      // One face for a family through the whole table: its numbers are not
+      // set in one face beside Arabic and in another beside English.
+      const all = block.rows.flat().map((cell) => cell.text).join(' ');
+      const face = faceOf(block.font, all);
       return {
         ...block,
         ...(face === undefined ? {} : { face }),
         rows: block.rows.map((row) =>
           row.map((cell) => {
-            const own = cell.font ? faceOf(cell.font) : undefined;
+            const own = cell.font ? faceOf(cell.font, all) : undefined;
             return own === undefined ? cell : { ...cell, face: own };
           }),
         ),
@@ -135,21 +138,25 @@ export async function documentFaces(
     const bytes = found.get(key(entry.family));
     if (bytes) add({ name: entry.family, bytes });
   }
-  const standIn = (family: string, chars: Set<string>): string => {
+  // A family that is not to be had: a book face for a book face; for a sans,
+  // Cairo where there is Arabic to set and Inter (nearest Arial and Calibri
+  // in look and in line height) where there is none.
+  const standIn = (family: string, arabic: boolean): string => {
     if (isSerif(family)) return 'Amiri';
-    return [...chars].some((c) => ARABIC.test(c)) ? 'Cairo' : 'Inter';
+    return arabic ? 'Cairo' : 'Inter';
   };
-  const mainStandIn = standIn(main.family, main.chars);
+  const mainStandIn = standIn(main.family, [...main.chars].some((c) => ARABIC.test(c)));
   for (const name of [mainStandIn, ...bundled.map((f) => f.name)]) {
     const k = bundledIndex(name);
     if (k >= 0) add(bundled[k]!);
   }
-  const faceOf = (family: string | undefined): number | undefined => {
+  // By the paragraph's own letters, so an English paragraph of a document
+  // that is mostly Arabic is still set in the Latin face.
+  const faceOf = (family: string | undefined, text: string): number | undefined => {
     if (!family) return undefined;
     const own = fonts.findIndex((f) => key(f.name) === key(family));
     if (own >= 0) return own;
-    const entry = usage.get(key(family));
-    const stand = fonts.findIndex((f) => key(f.name) === key(standIn(family, entry?.chars ?? new Set())));
+    const stand = fonts.findIndex((f) => key(f.name) === key(standIn(family, ARABIC.test(text))));
     return stand >= 0 ? stand : undefined;
   };
   return { fonts, blocks: assign(blocks, faceOf), header: assign(header, faceOf), footer: assign(footer, faceOf) };

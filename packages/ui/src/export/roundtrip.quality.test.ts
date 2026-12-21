@@ -1,0 +1,391 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createRuntime, handleRequest } from '../core/handlers';
+import type { CoreRequest } from '../core/protocol';
+import type { CoreModule, TextLineData } from '../core/types';
+import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
+import type { CreateEnvironment } from '../create/createPdf';
+import { PRESENTATION, SPREADSHEET, WORDPROCESSING, validate } from './ooxml.testing';
+import { exportDocument } from './runExport';
+import type { ExportRequest, ExportableDocument } from './runExport';
+import type { PageItem } from './tables';
+
+/**
+ * Fonts and tables through every conversion, on the real core (the WASM
+ * build, `pnpm build:core`; skipped without it) and the faces the app
+ * carries — what the web and Android builds have; the desktop also finds
+ * the computer's own fonts. The files are the made-up ones of
+ * `tests/fixtures/convert-quality` (its `make_fixtures.py` says what each
+ * holds); `docs/testing/conversion-scores.md` has the scores these keep.
+ *
+ * `WARRAQ_QUALITY_OUT=<folder>` keeps every file made, to open in Word,
+ * Excel and PowerPoint or to draw as pictures; `WARRAQ_QUALITY_EXTRA`, a
+ * comma-separated list of `file` (to PDF) or `file.pdf:docx|xlsx|pptx`,
+ * converts more files into that folder.
+ */
+const root = new URL('../../../../', import.meta.url).pathname;
+const FIXTURES = `${root}tests/fixtures/convert-quality`;
+const wasmDir = new URL('../core-wasm/', import.meta.url);
+const haveCore = existsSync(new URL('warraq_core_bg.wasm', wasmDir));
+const OUT = process.env.WARRAQ_QUALITY_OUT;
+
+async function loadCore(): Promise<CoreModule> {
+  const core = await import(/* @vite-ignore */ new URL('warraq_core.js', wasmDir).href);
+  await core.default({ module_or_path: readFileSync(new URL('warraq_core_bg.wasm', wasmDir)) });
+  return core as CoreModule;
+}
+
+const font = (path: string) => {
+  const bytes = readFileSync(path);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+};
+
+/** The faces the app ships, and no installed ones: as in a browser. */
+function environment(module: CoreModule): CreateEnvironment {
+  return {
+    async callStatic<T>(op: string, args: unknown, blobs: ArrayBuffer[]) {
+      const reply = module.call_static(op, JSON.stringify(args), blobs.map((b) => new Uint8Array(b)));
+      const result = { result: JSON.parse(reply.json) as T, blobs: reply.blobs.map((b) => (b as Uint8Array).slice().buffer as ArrayBuffer) };
+      reply.free();
+      return result;
+    },
+    fonts: async () => [
+      { name: 'Amiri', bytes: font(`${root}packages/ui/public/fonts/Amiri-Regular.ttf`) },
+      { name: 'Cairo', bytes: font(`${root}packages/ui/public/fonts/Cairo-Variable.ttf`) },
+      { name: 'Inter', bytes: font(`${root}packages/ui/public/fonts/Inter-Variable.ttf`) },
+      { name: 'NotoSansSymbols2', bytes: font(`${root}packages/ui/public/fonts/NotoSansSymbols2-Subset.ttf`) },
+    ],
+  };
+}
+
+type Open = ExportableDocument & { free(): void };
+
+function openDoc(module: CoreModule, bytes: Uint8Array): Open {
+  const runtime = createRuntime(module, { kind: 'wasm', version: module.version() });
+  const ask = <T>(request: Record<string, unknown>): T => handleRequest(runtime, { id: 0, ...request } as unknown as CoreRequest).result as T;
+  const opened = ask<{ doc: number; pageCount: number; pageSizes: [number, number][] }>({ kind: 'open', bytes: bytes.slice().buffer });
+  const doc = opened.doc;
+  return {
+    pageCount: opened.pageCount,
+    pageSizes: opened.pageSizes,
+    extract_text: async (index: number) => ask({ kind: 'extract_text', doc, index }),
+    text_lines: async (index: number) => ask({ kind: 'text_lines', doc, index }),
+    paragraphs: async (index: number) => ask({ kind: 'paragraphs', doc, index }),
+    render_page: async (index: number, scale: number) => ask({ kind: 'render_page', doc, index, scale }),
+    call: async <T>(op: string, args: unknown = {}) => {
+      const reply = ask<{ json: string; blobs: ArrayBuffer[] }>({ kind: 'call', doc, op, args: JSON.stringify(args), blobs: [] });
+      return { result: JSON.parse(reply.json) as T, blobs: reply.blobs };
+    },
+    free: () => void ask({ kind: 'free', doc }),
+  } as unknown as Open;
+}
+
+const keep = (name: string, bytes: Uint8Array) => {
+  if (!OUT) return;
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(`${OUT}/${name}`, bytes);
+};
+
+let module: CoreModule;
+
+async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number }> {
+  const name = path.split('/').pop()!;
+  const source = readFileSync(path);
+  const result = await createPdf(
+    [{ name, bytes: source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer }],
+    DEFAULT_CREATE_OPTIONS,
+    environment(module),
+  );
+  const bytes = new Uint8Array(result.bytes);
+  keep(`${name}.pdf`, bytes);
+  return { bytes, missingGlyphs: result.report.missingGlyphs, pages: result.report.pages };
+}
+
+async function fromPdf(bytes: Uint8Array, name: string, format: 'docx' | 'xlsx' | 'pptx'): Promise<Record<string, string>> {
+  const doc = openDoc(module, bytes);
+  try {
+    const request: ExportRequest = { format, dpi: 72, name, pageLabel: (p) => `Page ${p}`, tableLabel: (t) => `Table ${t}`, pagesWord: 'pages' };
+    const result = await exportDocument(doc, request);
+    expect(result, `${name} as ${format}`).not.toBeNull();
+    keep(`${name}.${format}`, result!.bytes);
+    const parts: Record<string, string> = {};
+    for (const [path, data] of Object.entries(unzipSync(result!.bytes))) if (/\.(xml|rels)$/.test(path)) parts[path] = strFromU8(data);
+    return parts;
+  } finally {
+    doc.free();
+  }
+}
+
+/** The lines of a PDF's pages with what each is set in, and the tables found on them. */
+async function readPdf(bytes: Uint8Array): Promise<{ lines: (TextLineData & { page: number })[]; tables: (PageItem & { kind: 'table'; page: number })[]; pages: number }> {
+  const doc = openDoc(module, bytes);
+  try {
+    const lines: (TextLineData & { page: number })[] = [];
+    const tables: (PageItem & { kind: 'table'; page: number })[] = [];
+    for (let page = 0; page < doc.pageCount; page += 1) {
+      const read = await doc.call<{ lines: TextLineData[] }>('export.lines', { page });
+      lines.push(...read.result.lines.map((l) => ({ ...l, page })));
+      const found = await doc.call<{ items: PageItem[] }>('export.tables', { page });
+      for (const item of found.result.items) if (item.kind === 'table') tables.push({ ...item, page });
+    }
+    return { lines, tables, pages: doc.pageCount };
+  } finally {
+    doc.free();
+  }
+}
+
+const fixture = (name: string) => new Uint8Array(readFileSync(`${FIXTURES}/${name}`));
+/** The properties of the run that holds `words` in a slide. */
+const slideRun = (xml: string, words: string) => new RegExp(`<a:rPr ([^>]*)>((?:(?!</a:rPr>).)*)</a:rPr><a:t>[^<]*${words}`).exec(xml);
+/** The properties of the run that holds `words` in a Word document. */
+const wordRun = (xml: string, words: string) => new RegExp(`<w:r><w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>(?:(?!</w:r>).)*${words}`).exec(xml)?.[1];
+
+describe.runIf(haveCore)('fonts and tables through a conversion, on the real core', () => {
+  beforeAll(async () => {
+    module = await loadCore();
+  });
+
+  it('keeps more files when asked (WARRAQ_QUALITY_EXTRA)', { timeout: 600_000 }, async () => {
+    for (const spec of (process.env.WARRAQ_QUALITY_EXTRA ?? '').split(',').filter(Boolean)) {
+      const [path, format] = spec.split(':') as [string, 'docx' | 'xlsx' | 'pptx' | undefined];
+      if (format) await fromPdf(new Uint8Array(readFileSync(path)), path.split('/').pop()!, format);
+      else await toPdf(path);
+    }
+  });
+
+  describe('PowerPoint to PDF', () => {
+    let pdf: Awaited<ReturnType<typeof readPdf>>;
+    let made: Awaited<ReturnType<typeof toPdf>>;
+    beforeAll(async () => {
+      made = await toPdf(`${FIXTURES}/deck-fonts.pptx`);
+      pdf = await readPdf(made.bytes);
+    }, 120_000);
+    const line = (words: string) => pdf.lines.find((l) => l.text.includes(words))!;
+
+    it('makes a page of each slide with every letter drawn', () => {
+      expect(made.pages).toBe(4);
+      expect(made.missingGlyphs).toBe(0);
+    });
+
+    it('sets each text in a face of the kind its font is: book for book, sans for sans, by script', () => {
+      // The theme's heading face is Georgia, its body face Verdana; Arabic: Traditional Arabic and Tahoma.
+      expect(line('Quarterly Review').font?.family).toBe('Amiri');
+      expect(line('Revenue grew in every region').font?.family).toBe('Inter');
+      expect(line('مراجعة الربع الثالث').font?.family).toBe('Amiri');
+      expect(line('ارتفعت الإيرادات').font?.family).toBe('Cairo');
+      // Named on the runs: Times New Roman, Sakkal Majalla (cs), Tahoma (cs), and Arial in the table.
+      expect(line('Times heading at thirty-two').font?.family).toBe('Amiri');
+      expect(line('عنوان بخط').font?.family).toBe('Amiri');
+      expect(line('فقرة عربية بخط').font?.family).toBe('Cairo');
+      expect(line('Riyadh').font?.family).toBe('Inter');
+      // There is no monospaced face in the app: Courier New is set in the Latin sans.
+      expect(line('Courier body at eighteen').font?.family).toBe('Inter');
+    });
+
+    it('keeps the sizes', () => {
+      expect(line('Quarterly Review').size).toBeCloseTo(44, 0);
+      expect(line('Revenue grew in every region').size).toBeCloseTo(32, 0);
+      expect(line('Second level, bold and italic').size).toBeCloseTo(28, 0);
+      expect(line('Times heading at thirty-two').size).toBeCloseTo(32, 0);
+      expect(line('Courier body at eighteen').size).toBeCloseTo(18, 0);
+      expect(line('عنوان بخط').size).toBeCloseTo(30, 0);
+      expect(line('Riyadh').size).toBeCloseTo(14, 0);
+    });
+
+    it('draws the slide’s tables as tables: rows, columns, right to left', () => {
+      const [english, arabic] = pdf.tables.filter((t) => t.page === 3);
+      expect(english!.rows).toHaveLength(4);
+      expect(english!.rows[1]!.map((c) => c?.text)).toEqual(['Riyadh', '42', '1,250,000.50']);
+      // 2.4, 1.2 and 2.4 inches of six: the middle column half the others.
+      expect(english!.widths[1]! / english!.widths[0]!).toBeCloseTo(0.5, 1);
+      expect(arabic).toMatchObject({ direction: 'rtl' });
+      expect(arabic!.rows).toHaveLength(3);
+      // Left to right as drawn: the first column, الفرع, is the right one.
+      expect(arabic!.rows[0]!.map((c) => c?.text)).toEqual(['المبيعات', 'الموظفون', 'الفرع']);
+    });
+  });
+
+  describe('PDF to PowerPoint', () => {
+    let parts: Record<string, string>;
+    beforeAll(async () => {
+      parts = await fromPdf(fixture('deck-fonts.pdf'), 'deck-fonts.pdf', 'pptx');
+    }, 120_000);
+    const slide = (n: number) => parts[`ppt/slides/slide${n}.xml`]!;
+
+    it('writes parts PowerPoint accepts', () => {
+      for (const [path, xml] of Object.entries(parts)) expect(validate(xml, PRESENTATION), path).toEqual([]);
+    });
+
+    it('names each text’s own family, for Latin and for Arabic letters', () => {
+      expect(slideRun(slide(1), 'Quarterly Review')![2]).toContain('<a:latin typeface="Liberation Serif"/>');
+      expect(slideRun(slide(1), 'Revenue grew in every region')![2]).toContain('<a:latin typeface="Liberation Sans"/>');
+      expect(slideRun(slide(2), 'Times heading at thirty-two')![2]).toContain('<a:latin typeface="Liberation Serif"/>');
+      expect(slideRun(slide(2), 'Courier body at eighteen')![2]).toContain('<a:latin typeface="Liberation Mono"/>');
+      expect(slideRun(slide(2), 'عنوان بخط')![2]).toContain('<a:cs typeface="Amiri"/>');
+      expect(slideRun(slide(2), 'فقرة عربية بخط')![2]).toContain('<a:cs typeface="Noto Sans Arabic"/>');
+    });
+
+    it('keeps each paragraph’s own size, weight, slant, colour and direction', () => {
+      expect(slideRun(slide(1), 'Quarterly Review')![1]).toContain('sz="4400"');
+      // Not the 44 points of the title the editor joins them to.
+      expect(slideRun(slide(1), 'Revenue grew in every region')![1]).toContain('sz="3200"');
+      expect(slideRun(slide(1), 'Revenue grew in every region')![1]).not.toMatch(/ [bi]="1"/);
+      expect(slideRun(slide(1), 'Second level, bold and italic')![1]).toMatch(/sz="2800" b="1" i="1"/);
+      const heading = slideRun(slide(2), 'Times heading at thirty-two')!;
+      expect(heading[1]).toMatch(/sz="3200" b="1"/);
+      expect(heading[2]).toMatch(/<a:srgbClr val="C[0-9A-F]3[0-9A-F]2[0-9A-F]"\/>/);
+      expect(slideRun(slide(2), 'عنوان بخط')![1]).toMatch(/lang="ar-SA" sz="3000" b="1"/);
+      expect(slide(2)).toMatch(/<a:pPr algn="r" rtl="1">(?:(?!<\/a:p>).)*عنوان بخط/);
+    });
+
+    it('keeps the lines of a paragraph in one text box', () => {
+      // The Courier paragraph wraps onto a second line: one box, not two.
+      expect(slide(2)).toMatch(/Courier body at eighteen(?:(?!<\/p:sp>).)*<a:br>(?:(?!<\/p:sp>).)*ones\./);
+    });
+
+    it('makes the slide’s tables tables again', () => {
+      const tables = slide(4).match(/<a:tbl>.*?<\/a:tbl>/g)!;
+      expect(tables).toHaveLength(2);
+      const [english, arabic] = tables;
+      expect(english!.match(/<a:tr /g)).toHaveLength(4);
+      expect(english!.match(/<a:gridCol /g)).toHaveLength(3);
+      expect(english).toMatch(/<a:t>Riyadh<\/a:t>(?:(?!<\/a:tr>).)*<a:t>42<\/a:t>(?:(?!<\/a:tr>).)*<a:t>1,250,000\.50<\/a:t>/);
+      expect(arabic).toContain('<a:tblPr rtl="1"/>');
+      expect(arabic!.match(/<a:tr /g)).toHaveLength(3);
+      // In reading order: الفرع first.
+      expect(arabic).toMatch(/<a:t>الفرع<\/a:t>(?:(?!<\/a:tr>).)*<a:t>الموظفون<\/a:t>(?:(?!<\/a:tr>).)*<a:t>المبيعات<\/a:t>/);
+      // Their text is not also in loose boxes.
+      expect(slide(4).replace(/<a:tbl>.*?<\/a:tbl>/g, '')).not.toContain('Riyadh');
+    });
+  });
+
+  describe('Word tables to PDF', () => {
+    let pdf: Awaited<ReturnType<typeof readPdf>>;
+    let made: Awaited<ReturnType<typeof toPdf>>;
+    beforeAll(async () => {
+      made = await toPdf(`${FIXTURES}/doc-tables.docx`);
+      pdf = await readPdf(made.bytes);
+    }, 120_000);
+    const table = (words: string) => pdf.tables.find((t) => t.rows.some((row) => row.some((c) => c?.text.includes(words))))!;
+
+    it('keeps a cell merged down two rows as one cell, and one merged across three columns', () => {
+      const merged = table('Qassim');
+      expect(merged.rows).toHaveLength(5);
+      expect(merged.rows[0]!.map((c) => c?.text)).toEqual(['Region', 'Branch', 'Staff', 'Sales (SR)']);
+      expect(merged.rows[1]![0]).toMatchObject({ text: 'Central', rows: 2 });
+      expect(merged.rows[2]![0]).toBeNull();
+      expect(merged.rows[4]![0]).toMatchObject({ text: 'Total', columns: 3 });
+      expect(merged.rows[4]![3]).toMatchObject({ text: '2,541,300.50' });
+    });
+
+    it('keeps a right-to-left table right to left', () => {
+      const rtl = table('الدمام');
+      expect(rtl.direction).toBe('rtl');
+      expect(rtl.rows).toHaveLength(4);
+      expect(rtl.rows[0]!.map((c) => c?.text)).toEqual(['المبيعات', 'الموظفون', 'الفرع']);
+    });
+
+    it('draws the table inside a cell as rows and columns', () => {
+      const nested = table('Inner A1');
+      expect(nested.rows).toHaveLength(2);
+      expect(nested.rows[0]!.map((c) => c?.text)).toEqual(['Outer left cell', 'Inner A1', 'Inner B1']);
+      expect(nested.rows[0]![0]!.rows).toBe(2);
+      expect(nested.rows[1]!.slice(1).map((c) => c?.text)).toEqual(['Inner A2', 'Inner B2']);
+    });
+
+    it('runs the long table over the pages with every row, its header on each', () => {
+      const headers = pdf.lines.filter((l) => l.text.trim() === 'Amount');
+      expect(headers.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(headers.map((l) => l.page)).size).toBe(headers.length);
+      expect(pdf.lines.some((l) => l.text.includes('Item number 60'))).toBe(true);
+      // Three pages in Word; here the rows are a little taller. Never more than four.
+      expect(pdf.pages).toBeLessThanOrEqual(4);
+    });
+
+    it('sets Arial in the Latin sans for English and the Arabic sans for Arabic', () => {
+      expect(pdf.lines.find((l) => l.text.includes('Riyadh'))!.font?.family).toBe('Inter');
+      expect(pdf.lines.find((l) => l.text.includes('الدمام'))!.font?.family).toBe('Cairo');
+      expect(made.missingGlyphs).toBe(0);
+    });
+
+    it('comes back from the PDF as Word tables, the header’s text still white', async () => {
+      const parts = await fromPdf(made.bytes, 'doc-tables.docx.pdf', 'docx');
+      for (const [path, xml] of Object.entries(parts)) expect(validate(xml, WORDPROCESSING), path).toEqual([]);
+      const xml = parts['word/document.xml']!;
+      const merged = xml.match(/<w:tbl>.*?<\/w:tbl>/g)!.find((t) => t.includes('Qassim'))!;
+      expect(merged).toContain('<w:vMerge w:val="restart"/>');
+      expect(merged).toContain('<w:gridSpan w:val="3"/>');
+      expect(wordRun(merged, 'Region')).toMatch(/<w:color w:val="F[0-9A-F]F[0-9A-F]F[0-9A-F]"\/>/);
+    }, 120_000);
+  });
+
+  describe('a PDF’s tables to Word and Excel', () => {
+    let word: string;
+    let sheets: Record<string, string>;
+    beforeAll(async () => {
+      const bytes = fixture('doc-tables.pdf');
+      word = (await fromPdf(bytes, 'doc-tables.pdf', 'docx'))['word/document.xml']!;
+      sheets = await fromPdf(bytes, 'doc-tables.pdf', 'xlsx');
+    }, 180_000);
+    const tables = () => word.match(/<w:tbl>.*?<\/w:tbl>/g)!;
+    const table = (words: string) => tables().find((t) => t.includes(words))!;
+
+    it('Word: the merged cells, the header’s weight and no one else’s', () => {
+      const merged = table('Qassim');
+      expect(merged.match(/<w:tr>|<w:tr /g)).toHaveLength(5);
+      expect(merged).toContain('<w:vMerge w:val="restart"/>');
+      expect(merged).toContain('<w:gridSpan w:val="3"/>');
+      expect(wordRun(merged, 'Region')).toContain('<w:b/>');
+      expect(wordRun(merged, 'Riyadh')).not.toContain('<w:b/>');
+      expect(wordRun(merged, 'Riyadh')).toContain('w:ascii="Liberation Sans"');
+    });
+
+    it('Word: a paragraph under a heading is not set as the heading', () => {
+      const body = wordRun(word, 'A table with a header row')!;
+      expect(body).not.toContain('<w:b/>');
+      expect(body).toContain('<w:sz w:val="22"/>');
+    });
+
+    it('Word: a right-to-left table, its numbers on the side they were', () => {
+      const rtl = table('الدمام');
+      expect(rtl).toContain('<w:bidiVisual/>');
+      // Against the right of its cell: the start of a right-to-left paragraph, so no `jc` to its end.
+      const number = /<w:p>((?:(?!<\/w:p>).)*)1,250,000\.50/.exec(rtl)![1]!;
+      expect(number).toContain('<w:bidi/>');
+      expect(number).not.toContain('<w:jc w:val="right"/>');
+    });
+
+    it('Excel: numbers as numbers, merged cells merged, the long table on one sheet', () => {
+      for (const [path, xml] of Object.entries(sheets)) expect(validate(xml, SPREADSHEET), path).toEqual([]);
+      const first = sheets['xl/worksheets/sheet1.xml']!;
+      expect(first).toMatch(/<mergeCell ref="A(\d+):A\d+"\/>/);
+      expect(first).toMatch(/<mergeCell ref="A\d+:C\d+"\/>/);
+      expect(first).toContain('<v>1250000.5</v>');
+      expect(first).toContain('<v>2541300.5</v>');
+      // A cell merged down its rows has its text in the middle of them.
+      expect(sheets['xl/styles.xml']).toContain('<alignment vertical="center"/>');
+      const second = sheets['xl/worksheets/sheet2.xml']!;
+      expect(second.match(/>Amount</g)).toHaveLength(1);
+      expect(second).toContain('Item number 60');
+      expect(second).toContain('<v>8235</v>');
+      expect(sheets['xl/worksheets/sheet3.xml']).toBeUndefined();
+    });
+  });
+
+  describe('Excel to PDF', () => {
+    it('keeps an Arabic sheet right to left, its numbers as formatted', { timeout: 120_000 }, async () => {
+      const made = await toPdf(`${root}tests/fixtures/create/budget-ar.xlsx`);
+      const pdf = await readPdf(made.bytes);
+      expect(made.missingGlyphs).toBe(0);
+      const table = pdf.tables.find((t) => t.rows.some((row) => row.some((c) => c?.text === 'الرواتب')))!;
+      expect(table.direction).toBe('rtl');
+      const row = table.rows.find((r) => r.some((c) => c?.text === 'الرواتب'))!;
+      expect(row.map((c) => c?.text)).toContain('125,000.50');
+      expect(row.map((c) => c?.text)).toContain('62.5%');
+      // The first column is the right one.
+      expect(row[row.length - 1]?.text).toBe('الرواتب');
+      expect(pdf.lines.find((l) => l.text.includes('الرواتب'))!.font?.family).toBe('Cairo');
+    });
+  });
+});

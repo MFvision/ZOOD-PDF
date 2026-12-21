@@ -150,6 +150,9 @@ struct Cell {
     /// Into the document's faces.
     #[serde(default)]
     face: Option<usize>,
+    /// One cell with the cell above it.
+    #[serde(default)]
+    merge_up: bool,
 }
 
 #[derive(Deserialize)]
@@ -410,6 +413,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
                             fill: c.fill.as_deref().and_then(colour),
                             color: c.color.as_deref().and_then(colour),
                             face: c.face,
+                            merge_up: c.merge_up,
                         })
                         .collect()
                 })

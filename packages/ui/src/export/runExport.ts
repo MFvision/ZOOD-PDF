@@ -6,7 +6,7 @@ import { buildDocx, readsRtl } from './docx';
 import { buildLayoutDocx } from './docxLayout';
 import { FILE_KINDS } from './formats';
 import type { ExportFormat, ImageFormat } from './formats';
-import { paragraphsOf, trimLine } from './paragraphs';
+import { ownType, paragraphsOf, trimLine } from './paragraphs';
 import { encodePng, zipImages } from './png';
 import { buildPptx } from './pptx';
 import type { Slide, SlideText } from './pptx';
@@ -306,21 +306,39 @@ async function layoutPages(
       // The table's type: the size and face most of its cells are set in.
       const sized = paragraphsOf(inside, blocks);
       const sizes = inside.map((l) => l.height / 1.2).sort((a, b) => a - b);
-      const size = sized.find((p) => p.fontSize !== null)?.fontSize ?? Math.max(4, Math.min(96, sizes[Math.floor(sizes.length / 2)] ?? 10));
+      // What most of its letters are set in, by the lines' own runs.
+      const type = ownType(inside);
+      const size =
+        type.size ?? sized.find((p) => p.fontSize !== null)?.fontSize ?? Math.max(4, Math.min(96, sizes[Math.floor(sizes.length / 2)] ?? 10));
+      const font = type.font ?? sized.find((p) => p.font)?.font;
+      const sameFont = (a: typeof font, b: typeof font) => a?.family === b?.family && a?.weight === b?.weight && a?.italic === b?.italic;
       const boxes = cellBoxes(table);
       const looks = table.rows.map((row, r) =>
         row.map((cell, c) => {
           const box = boxes[r]?.[c];
           if (!cell || !box) return null;
           // Where the core found its letters; failing that, the lines in it.
+          // Its side is start or end in the direction the cell is written
+          // out in: a number has no direction of its own and takes the
+          // table's, so in a right-to-left table one against the right side
+          // is at its start (read as left-to-right it was "end", and came
+          // out against the left).
+          const direction = (readsRtl(cell.text) ?? table.direction === 'rtl') ? 'rtl' : 'ltr';
           const own: Pick<TextLineData, 'x' | 'y' | 'width' | 'height' | 'direction'>[] = cell.box
-            ? [{ x: cell.box[0], y: cell.box[1], width: cell.box[2], height: cell.box[3], direction: readsRtl(cell.text) ? 'rtl' : 'ltr' }]
-            : linesIn(inside, box);
+            ? [{ x: cell.box[0], y: cell.box[1], width: cell.box[2], height: cell.box[3], direction }]
+            : linesIn(inside, box).map((l) => ({ x: l.x, y: l.y, width: l.width, height: l.height, direction }));
           const ink = own.length > 0 ? inkAt(own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 })) : undefined;
-          return { color: ink ?? '000000', place: cellPlace(box, own), ...(ink === null ? { hidden: true } : {}) };
+          // A header's bold, a note's smaller type: the cell's own, where it is not the table's.
+          const mine = ownType(linesIn(inside, box));
+          return {
+            color: ink ?? '000000',
+            place: cellPlace(box, own),
+            ...(ink === null ? { hidden: true } : {}),
+            ...(mine.font && !sameFont(mine.font, font) ? { font: mine.font } : {}),
+            ...(mine.size !== undefined && Math.abs(mine.size - size) > 0.25 ? { size: mine.size } : {}),
+          };
         }),
       );
-      const font = sized.find((p) => p.font)?.font;
       const insets = looks.flat().flatMap((look) => (look && look.place.align !== 'center' ? [look.place.inset] : [])).sort((a, b) => a - b);
       // Half the usual inset: a cell's text a little nearer its side, rather
       // than wrapped when Word's face is a little wider than the page's.
@@ -358,7 +376,7 @@ export function blank(rgba: Uint8Array | Uint8ClampedArray): boolean {
 
 /** PowerPoint: each page a slide, its picture without text behind its paragraphs as text boxes. */
 async function exportSlides(doc: ExportableDocument, request: ExportRequest): Promise<ExportResult> {
-  const { pages, reduced } = await layoutPages(doc, request, request.slides !== 'text');
+  const { pages, reduced } = await layoutPages(doc, request, request.slides !== 'text', true);
   return { bytes: buildPptx(pages), fileName: exportFileName(request.name, 'pptx'), kind: FILE_KINDS.pptx, reduced };
 }
 

@@ -146,6 +146,7 @@ function continues(group: Group, next: TextLineData, nextOwner: number, page: Pa
   // The same size of type.
   const tall = Math.max(prev.height, next.height);
   if (Math.abs(prev.height - next.height) > tall * 0.3) return false;
+  if (prev.size && next.size && Math.abs(prev.size - next.size) > Math.max(prev.size, next.size) * 0.12) return false;
   // No more space above it than between the paragraph's own lines. Across two
   // of the core's paragraphs — which it sometimes cuts mid-sentence — only
   // when the spacing is plainly the same.
@@ -209,6 +210,31 @@ function joinLines(lines: readonly TextLineData[]): { text: string; links: TextL
 }
 
 /**
+ * The face and the size most of the letters of `lines` are set in, from what
+ * the core says of each line (`export.lines`); undefined where it says nothing.
+ */
+export function ownType(lines: readonly Pick<TextLineData, 'text' | 'font' | 'size'>[]): { font?: ExportFont; size?: number } {
+  const faces = new Map<string, { font: ExportFont; weight: number }>();
+  const sizes = new Map<number, number>();
+  for (const line of lines) {
+    const weight = Math.max(1, roomTaking(line.text.trim()));
+    if (line.font && line.font.family.trim().length > 0) {
+      const key = `${line.font.family}|${line.font.weight}|${line.font.italic}`;
+      const entry = faces.get(key) ?? { font: { family: line.font.family, weight: line.font.weight, italic: line.font.italic }, weight: 0 };
+      entry.weight += weight;
+      faces.set(key, entry);
+    }
+    if (typeof line.size === 'number' && Number.isFinite(line.size) && line.size > 0) {
+      const size = Math.round(line.size * 100) / 100;
+      sizes.set(size, (sizes.get(size) ?? 0) + weight);
+    }
+  }
+  const font = [...faces.values()].sort((a, b) => b.weight - a.weight)[0]?.font;
+  const size = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return { ...(font ? { font } : {}), ...(size !== undefined ? { size } : {}) };
+}
+
+/**
  * Paragraphs of a page, from the core's lines (in reading order) and the
  * paragraphs its editor finds.
  *
@@ -242,7 +268,13 @@ export function paragraphsOf(lines: readonly TextLineData[], blocks: readonly Pa
 
   return groups.map((group) => {
     const block = blocks[group.owners.find((owner) => owner >= 0) ?? -1];
-    const size = block?.fontSize;
+    // The paragraph's own lines say what it is set in. The editor's paragraph
+    // is asked only where they do not: it may hold a heading and the body
+    // under it, and its one face and size are then the heading's.
+    const own = ownType(group.lines);
+    const size = own.size ?? block?.fontSize;
+    const font: ExportFont | undefined =
+      own.font ?? (block?.fontFamily ? { family: block.fontFamily, weight: block.fontWeight ?? 400, italic: block.fontItalic ?? false } : undefined);
     const { text, links } = joinLines(group.lines);
     return {
       text,
@@ -251,7 +283,7 @@ export function paragraphsOf(lines: readonly TextLineData[], blocks: readonly Pa
       alignment: block?.alignment ?? 'start',
       fontSize: size !== undefined && size >= BELIEVABLE_SIZE.min && size <= BELIEVABLE_SIZE.max ? size : null,
       lines: group.lines,
-      ...(block?.fontFamily ? { font: { family: block.fontFamily, weight: block.fontWeight ?? 400, italic: block.fontItalic ?? false } } : {}),
+      ...(font ? { font } : {}),
     };
   });
 }

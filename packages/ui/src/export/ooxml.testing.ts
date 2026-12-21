@@ -170,6 +170,26 @@ export const PRESENTATION: Record<string, Model> = {
   'a:srgbClr': { children: [], any: ['a:alpha', 'a:lumMod', 'a:lumOff', 'a:tint', 'a:shade'], required: ['val'] },
   'a:latin': { children: [], required: ['typeface'] },
   'a:cs': { children: [], required: ['typeface'] },
+  // A table on a slide (§19.3.1.21, §21.1.3).
+  'p:graphicFrame': { children: [one('p:nvGraphicFramePr'), one('p:xfrm'), one('a:graphic'), opt('p:extLst')] },
+  'p:nvGraphicFramePr': { children: [one('p:cNvPr'), one('p:cNvGraphicFramePr'), one('p:nvPr')] },
+  'p:cNvGraphicFramePr': { children: [opt('a:graphicFrameLocks'), opt('a:extLst')] },
+  'p:xfrm': { children: [opt('a:off'), opt('a:ext')] },
+  'a:graphic': { children: [one('a:graphicData')] },
+  'a:graphicData': { children: [], any: ['a:tbl'], required: ['uri'] },
+  'a:tbl': { children: [opt('a:tblPr'), one('a:tblGrid'), many('a:tr')] },
+  'a:tblPr': { children: [opt(...FILL), opt('a:effectLst', 'a:effectDag'), opt('a:tableStyle', 'a:tableStyleId'), opt('a:extLst')] },
+  'a:tblGrid': { children: [many('a:gridCol')] },
+  'a:gridCol': { children: [opt('a:extLst')], required: ['w'] },
+  'a:tr': { children: [many('a:tc'), opt('a:extLst')], required: ['h'] },
+  'a:tc': { children: [opt('a:txBody'), opt('a:tcPr'), opt('a:extLst')] },
+  'a:txBody': { children: [one('a:bodyPr'), opt('a:lstStyle'), some('a:p')] },
+  'a:tcPr': {
+    children: [
+      opt('a:lnL'), opt('a:lnR'), opt('a:lnT'), opt('a:lnB'), opt('a:lnTlToBr'), opt('a:lnBlToTr'), opt('a:cell3D'), opt(...FILL),
+      opt('a:headers'), opt('a:extLst'),
+    ],
+  },
   'a:theme': { children: [one('a:themeElements'), opt('a:objectDefaults'), opt('a:extraClrSchemeLst'), opt('a:custClrLst'), opt('a:extLst')] },
   'a:themeElements': { children: [one('a:clrScheme'), one('a:fontScheme'), one('a:fmtScheme'), opt('a:extLst')] },
   'a:clrScheme': {

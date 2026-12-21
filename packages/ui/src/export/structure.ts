@@ -217,6 +217,8 @@ export interface CellPlace {
   valign: 'top' | 'center' | 'bottom';
   /** Points between the text and the side of the cell it is set against; 0 when centred. */
   inset: number;
+  /** Points from the cell's top to its text, for text set against the top. */
+  top?: number;
 }
 
 /**
@@ -238,6 +240,7 @@ export function cellPlace(box: Box, lines: readonly Pick<TextLineData, 'x' | 'y'
     align: across === 'center' ? 'center' : (across === 'before') !== rtl ? 'start' : 'end',
     valign: down === 'center' ? 'center' : down === 'before' ? 'top' : 'bottom',
     inset: across === 'center' ? 0 : Math.max(0, across === 'before' ? x0 - box.x : box.x + box.width - x1),
+    ...(down === 'before' ? { top: Math.max(0, y0 - box.y) } : {}),
   };
 }
 
@@ -251,8 +254,8 @@ export interface LayoutTable extends ExportTable {
   /** Points: the type size of its cells. */
   size: number;
   font?: ExportFont;
-  /** For each cell of `rows`: its text's colour (`rrggbb`) and place. */
-  looks: ({ color: string; place: CellPlace; hidden?: boolean } | null)[][];
+  /** For each cell of `rows`: its text's colour (`rrggbb`) and place, and its own face and size where they differ from the table's. */
+  looks: ({ color: string; place: CellPlace; hidden?: boolean; font?: ExportFont; size?: number } | null)[][];
   /** Points between a cell's side and its text, the same each side: the usual inset of its cells. */
   margin: number;
 }

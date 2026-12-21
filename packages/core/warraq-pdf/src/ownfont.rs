@@ -376,6 +376,27 @@ impl<'a> PageFonts<'a> {
         face
     }
 
+    /// The size most of the runs in `rect` are set at, among the runs of the
+    /// font most of them use: what a line of mixed sizes is mostly set in.
+    pub fn size_in(&self, rect: (f32, f32, f32, f32)) -> Option<f32> {
+        let name = self.font_in(rect)?;
+        let mut counts: Vec<(f32, usize)> = vec![];
+        for run in self.runs_in(rect) {
+            if run.font != name || !(run.size.is_finite() && run.size > 0.5 && run.size < 2000.0) {
+                continue;
+            }
+            match counts
+                .iter_mut()
+                .find(|(size, _)| (*size - run.size).abs() < 0.05)
+            {
+                Some((_, n)) => *n += 1,
+                None => counts.push((run.size, 1)),
+            }
+        }
+        let most = counts.iter().map(|(_, n)| *n).max()?;
+        counts.iter().find(|(_, n)| *n == most).map(|(size, _)| *size)
+    }
+
     /// The font of the paragraph in `rect`, when new text can be set in it.
     /// Where several codes draw one character, the one the paragraph's own
     /// text used is taken.

@@ -133,7 +133,10 @@ function familiesOf(pages: readonly Slide[]): string[] {
   const out = new Set<string>();
   for (const page of pages) {
     for (const text of page.texts) out.add(faceOf(text));
-    for (const table of page.tables ?? []) out.add(faceOf(table));
+    for (const table of page.tables ?? []) {
+      out.add(faceOf(table));
+      for (const look of table.looks.flat()) if (look?.font) out.add(faceOf(look));
+    }
   }
   return [...out];
 }
@@ -340,7 +343,7 @@ export function layoutTableXml(table: LayoutTable, scale: number, hidden: boolea
       const fits = box && box[3] < table.size * 1.8 && box[2] >= room * 0.75 && box[2] <= room * 1.05 && text.length > 1;
       const fit = fits ? { width: Math.max(1, twips(box[2] * scale)), id: (fitIds += 1) } : undefined;
       const rPr = runProperties(
-        { font: table.font, size: table.size, color: look?.color ?? '000000', direction: cellRtl ? 'rtl' : 'ltr' },
+        { font: look?.font ?? table.font, size: look?.size ?? table.size, color: look?.color ?? '000000', direction: cellRtl ? 'rtl' : 'ltr' },
         scale,
         hidden || look?.hidden === true,
         fit,
