@@ -409,7 +409,9 @@ export const englishTranslations = {
       type: 'Type',
       upload: 'Upload',
       signatureLabel: 'Signature',
-      initialsLabel: 'Initials',
+      // Said to be optional: a signature saves without them (vite/embedPatches.ts),
+      // and with no word the empty box read as required (sweep of 21 December, D4).
+      initialsLabel: 'Initials (optional)',
       clear: 'Clear',
       typePlaceholder: 'e.g. John Smith',
       initialsPlaceholder: 'e.g. JS',
