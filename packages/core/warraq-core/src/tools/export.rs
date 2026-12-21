@@ -174,11 +174,22 @@ pub fn call(
                 .map(|l| {
                     let mut line = json!({ "text": l.text, "x": l.x, "y": l.y, "width": l.width, "height": l.height, "direction": dir(l.direction) });
                     if let (Some(fonts), None) = (fonts.as_mut(), l.turned.as_ref()) {
-                        let rect = (l.x, page_height - (l.y + l.height), l.width, l.height);
-                        if let Some(face) = fonts.face_in(rect) {
+                        // The lower half of the line's box, where its
+                        // baseline is: the whole box reaches (with the
+                        // slack runs are found by) the baseline of the
+                        // line above when rows are set tight, and a
+                        // table's first row was then said to be in its
+                        // header's bold.
+                        let rect = (
+                            l.x,
+                            page_height - (l.y + l.height),
+                            l.width,
+                            l.height * 0.5,
+                        );
+                        if let Some(face) = fonts.line_face_in(rect) {
                             line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
                         }
-                        if let Some(size) = fonts.size_in(rect) {
+                        if let Some(size) = fonts.line_size_in(rect) {
                             line["size"] = json!(size);
                         }
                     }

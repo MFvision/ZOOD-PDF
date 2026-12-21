@@ -170,7 +170,8 @@ interface RunLook {
  * had. The link comes after the faces, as the schema orders them.
  */
 function runLook(look: RunLook, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string) => string {
-  const size = Math.round(Math.min(400, Math.max(1, look.size * scale)) * 100);
+  // To a tenth of a point: a PDF's 43.99 is the 44 its writer set, and PowerPoint shows the number.
+  const size = Math.round(Math.min(400, Math.max(1, look.size * scale)) * 10) * 10;
   const fill = hidden
     ? '<a:solidFill><a:srgbClr val="000000"><a:alpha val="0"/></a:srgbClr></a:solidFill>'
     : `<a:solidFill><a:srgbClr val="${/^[0-9a-f]{6}$/i.test(look.color) ? look.color.toUpperCase() : '000000'}"/></a:solidFill>`;

@@ -253,8 +253,10 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       expect(english).toMatch(/<a:t>Riyadh<\/a:t>(?:(?!<\/a:tr>).)*<a:t>42<\/a:t>(?:(?!<\/a:tr>).)*<a:t>1,250,000\.50<\/a:t>/);
       expect(arabic).toContain('<a:tblPr rtl="1"/>');
       expect(arabic!.match(/<a:tr /g)).toHaveLength(3);
-      // In reading order: الفرع first.
-      expect(arabic).toMatch(/<a:t>الفرع<\/a:t>(?:(?!<\/a:tr>).)*<a:t>الموظفون<\/a:t>(?:(?!<\/a:tr>).)*<a:t>المبيعات<\/a:t>/);
+      // Where the page drew them. LibreOffice, which printed this PDF, does
+      // not mirror a slide's right-to-left table: المبيعات is the right
+      // column on the page, so it is the first of the right-to-left table.
+      expect(arabic).toMatch(/<a:t>المبيعات<\/a:t>(?:(?!<\/a:tr>).)*<a:t>الموظفون<\/a:t>(?:(?!<\/a:tr>).)*<a:t>الفرع<\/a:t>/);
       // Their text is not also in loose boxes.
       expect(slide(4).replace(/<a:tbl>.*?<\/a:tbl>/g, '')).not.toContain('Riyadh');
     });
