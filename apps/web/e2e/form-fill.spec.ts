@@ -52,6 +52,20 @@ const pictureHidden = (control: Locator) =>
     return picture ? getComputedStyle(picture).visibility === 'hidden' : null;
   });
 
+/**
+ * The field that holds the cursor: a box or a drop-down by its name. A list,
+ * a tick box and a radio button are given no name by EmbedPDF, so each is
+ * told by its place among those of the page.
+ */
+const cursorIn = (page: Page): Promise<string | null> =>
+  page.evaluate(() => {
+    const root = document.querySelector('embedpdf-container')?.shadowRoot;
+    const active = root?.activeElement;
+    if (!root || !active) return null;
+    const name = active.getAttribute('name') ?? active.getAttribute('aria-label');
+    return name ?? `unnamed ${[...root.querySelectorAll('div[tabindex="0"]')].indexOf(active)}`;
+  });
+
 async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -385,6 +399,46 @@ test.describe('drop-downs and lists', () => {
     await expect(page.getByRole('status').filter({ hasText: 'not a date' })).toBeVisible();
     await expect.poll(() => values(page)).toEqual({ code: 'ABCD', iban: '123456', fixed: 'Head office', locked: 'Jeddah' });
     await expect(form(page).locator('input[name="fixed"]')).toBeDisabled();
+  });
+
+  // A field takes the cursor a moment after it becomes the chosen one, once
+  // the screen has drawn: EmbedPDF's own doing. It took it even when the
+  // person had gone on by then, and the cursor came back: of two Tabs pressed
+  // quickly the second did nothing, and the test above, which types and
+  // presses Tab at once, failed one run in three on a busy computer
+  // (2026-12-21). The screen's frames are held back here, so every Tab comes
+  // before that moment.
+  test('Tab pressed again before the screen has drawn goes on to the next field, for every kind of field', async ({
+    page,
+    stayLocal: _,
+  }) => {
+    await page.clock.install();
+    await page.goto('/');
+    await openPdf(page, fixture('choices-plain.pdf'));
+    await chooseTool(page, 'Fill & sign');
+    // The lists, the tick box and the two radio buttons, in the page's order.
+    const [level, skills, agree, morning, evening] = [0, 1, 2, 3, 4].map((n) => `unnamed ${n}`);
+
+    const tabThrough = async (from: Locator, stops: (string | undefined)[]): Promise<void> => {
+      await from.click();
+      await expect(from).toBeFocused();
+      // What the click began is drawn; from here on no frame is.
+      await page.waitForTimeout(300);
+      await page.clock.pauseAt(Date.now() + 2000);
+      for (const stop of stops) {
+        await page.keyboard.press('Tab');
+        expect(await cursorIn(page)).toBe(stop);
+      }
+      // And when the screen draws again, no field passed on the way takes the cursor back.
+      await page.clock.resume();
+      await page.waitForTimeout(500);
+      expect(await cursorIn(page)).toBe(stops.at(-1));
+    };
+
+    // Boxes, a tick box, radio buttons, a drop-down ("fixed" and "locked" cannot be changed, and are passed over).
+    await tabThrough(form(page).locator('input[name="code"]'), ['iban', 'joined', 'needed', agree, morning, evening, 'nationality']);
+    // A drop-down that can be typed into, lists, drop-downs.
+    await tabThrough(form(page).locator('input[name="title"]'), [level, skills, 'region', 'emp.grade', 'emp2.band']);
   });
 
   // EmbedPDF writes a field at every key, one write after another: typed

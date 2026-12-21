@@ -364,17 +364,47 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     // viewer itself: a field with one part never noticed, but here a press
     // on the arrow was taken from it and given to the box (the list shut as
     // it opened), and going from one part to the other let go of the field.
-    // It asks its own tree instead.
+    // It asks its own tree instead. (And, as every kind of field does below,
+    // whether it is still the chosen field at that moment.)
     why: "a press on the arrow of a drop-down that can be typed into was taken from it: the list shut as it opened",
     find: 'u&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()',
     replace:
-      'u&&c.current&&!c.current.contains(c.current.getRootNode().activeElement??document.activeElement)&&(d.current??c.current).focus()',
+      'u&&(!i||i.getSelectedFieldId()===t.id)&&c.current&&!c.current.contains(c.current.getRootNode().activeElement??document.activeElement)&&(d.current??c.current).focus()',
   },
   {
     why: 'going from the box of a drop-down that can be typed into to its arrow let go of the field',
     find: '(null==(e=c.current)?void 0:e.contains(document.activeElement))||(null==i?void 0:i.getSelectedFieldId())===t.id&&(null==i||i.deselectField())',
     replace:
       '(null==(e=c.current)?void 0:e.contains(e.getRootNode().activeElement??document.activeElement))||(null==i?void 0:i.getSelectedFieldId())===t.id&&(null==i||i.deselectField())',
+  },
+  {
+    // A field takes the cursor a moment after it becomes the chosen one,
+    // once the screen has drawn. EmbedPDF gave it the cursor then even when
+    // the person had gone on by that moment, and the cursor came back to the
+    // field just left: of two Tabs pressed quickly the second did nothing,
+    // and so did a Tab that followed quick typing ("text fields keep to
+    // their length" in form-fill.spec.ts failed one run in three on a busy
+    // computer, 2026-12-21; with the screen's frames held back, every
+    // second Tab was lost). Each kind of field now asks, at that moment,
+    // whether it is still the chosen one: a box here, then a tick box and a
+    // radio button, then a list; a drop-down two patches above.
+    why: 'a box left before the screen had drawn took the cursor back: a second Tab pressed quickly did nothing',
+    find: 'Me(()=>{h&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(!i||i.getSelectedFieldId()===t.id)&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+  },
+  {
+    why: 'a tick box or a radio button left before the screen had drawn took the cursor back',
+    find: 'Me(()=>{u&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    replace:
+      'Me(()=>{u&&(!r||r.getSelectedFieldId()===t.id)&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    count: 2,
+  },
+  {
+    why: 'a list left before the screen had drawn took the cursor back',
+    find: 'Me(()=>{h&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(!i||i.getSelectedFieldId()===t.id)&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
   },
   {
     // A list is drawn twice in its fill view: EmbedPDF's own rows, and over
