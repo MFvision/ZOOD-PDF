@@ -39,6 +39,7 @@ pub mod recent;
 pub mod remote;
 pub mod ring;
 pub mod save;
+pub mod saved_signatures;
 pub mod session;
 pub mod share;
 pub mod shelf;
@@ -369,6 +370,7 @@ pub fn run() {
         .manage(ask::tidy::TidyState::default())
         .manage(neural::NeuralState::default())
         .manage(profile::ProfileState::default())
+        .manage(saved_signatures::SavedSignaturesState::default())
         .manage(fonts::FontState::default())
         .manage(recent::RecentState::default())
         .manage(session::SessionState::default())
@@ -526,6 +528,8 @@ pub fn run() {
             profile::profile_get,
             profile::profile_set,
             profile::profile_delete,
+            saved_signatures::saved_signatures_get,
+            saved_signatures::saved_signatures_set,
             fonts::font_installed,
             recent::recent_remember,
             recent::recent_path,

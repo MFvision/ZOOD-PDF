@@ -207,7 +207,10 @@ export const ARTICLES: readonly Article[] = [
       { ar: 'اضغط «إنشاء توقيع»: ارسمه أو اكتبه أو اختر صورته.', en: 'Press Create a signature: draw it, type it or pick a picture of it.', pic: 'sign-create' },
       { ar: 'اضغط «وضع التوقيع» ثم اضغط مكانه في الصفحة، واحفظ.', en: 'Press Place signature, click where it goes on the page, and save.', pic: 'sign-place' },
     ],
-    tips: [{ ar: 'بياناتك (الاسم والعنوان والبنك) في الإعدادات › بياناتي تملأ النماذج بضغطة، وتبقى على جهازك.', en: 'Your details (name, address, bank) in Settings › My details fill forms in one click, and stay on your device.' }],
+    tips: [
+      { ar: 'توقيعك يُحفظ على جهازك ويظهر في «وضع التوقيع» كل مرة. ولإمالته اسحب المقبض الدائري فوقه، أو استخدم أزرار الزاوية في اللوحة.', en: 'Your signature is remembered on your device and offered under Place signature every time. To tilt it, drag the round handle above it, or use the angle buttons in the panel.' },
+      { ar: 'بياناتك (الاسم والعنوان والبنك) في الإعدادات › بياناتي تملأ النماذج بضغطة، وتبقى على جهازك.', en: 'Your details (name, address, bank) in Settings › My details fill forms in one click, and stay on your device.' },
+    ],
     keywords: ['sign', 'signature', 'fill', 'form', 'field', 'توقيع', 'وقع', 'تعبئه', 'نموذج', 'حقل', 'امضاء'],
     tour: 'basics',
     guide: tool('fillSign', { ar: 'هذه أداة التعبئة والتوقيع.', en: 'This is Fill & sign.' }),
