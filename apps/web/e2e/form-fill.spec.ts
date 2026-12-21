@@ -157,6 +157,23 @@ test.describe('drop-downs and lists', () => {
     await expect.poll(() => values(page)).toMatchObject({ dept: 'FIN' });
   });
 
+  test('on a computer set to dark, a drop-down opens black on white, as the paper is', async ({ page, stayLocal: _ }) => {
+    // The owner's evaluation form, 2026-12-21: on Windows in dark mode the
+    // list opened black, its numbers dark blue on it and unreadable.
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/');
+    await openPdf(page, fixture('choices-plain.pdf'));
+    await chooseTool(page, 'Fill & sign');
+    for (const name of ['dept', 'nationality']) {
+      const colours = await select(page, name).evaluate((node) => {
+        const style = getComputedStyle(node);
+        const sum = (colour: string) => (colour.match(/\d+/g) ?? []).slice(0, 3).reduce((a, b) => a + Number(b), 0);
+        return { scheme: style.colorScheme, darkText: sum(style.color) < 300 };
+      });
+      expect(colours, name).toEqual({ scheme: 'light', darkText: true });
+    }
+  });
+
   test('text fields keep to their length, and a date field refuses what is not a date', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openPdf(page, fixture('choices-plain.pdf'));

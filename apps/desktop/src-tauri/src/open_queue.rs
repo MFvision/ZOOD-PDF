@@ -143,6 +143,8 @@ pub fn files_in_urls(urls: &[tauri::Url], is_file: impl Fn(&Path) -> bool) -> Ve
 mod tests {
     use super::*;
 
+    // Only the Unix-path tests below use it: Windows paths read differently.
+    #[cfg(unix)]
     fn urls(list: &[&str]) -> Vec<tauri::Url> {
         list.iter()
             .map(|one| tauri::Url::parse(one).expect("a valid address"))

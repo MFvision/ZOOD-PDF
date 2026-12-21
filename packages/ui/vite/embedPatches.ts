@@ -275,7 +275,10 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     // not work"). While the picture cannot be right, the list itself is
     // shown over it, saying the words chosen in the field's own size and
     // colour, Arabic from the right. The saved file is put right by the
-    // core (`forms.fix_appearances`).
+    // core (`forms.fix_appearances`). Either way the list that opens is the
+    // page's paper, black on white: it took the app's dark colours from a
+    // Windows set to dark, and opened black with the numbers unreadable in
+    // dark blue on it (the owner's evaluation form, 2026-12-21).
     why: 'a drop-down showed the stored value of the option chosen, or nothing for an Arabic one',
     find: 'onChange:h,onBlur:i,style:{...Gf,opacity:0},children:l.map(',
     replace:
@@ -283,7 +286,7 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'backgroundColor:t.color??"#FFFFFF",color:t.fontColor??"#000000",...On(t.fontFamily),' +
       'fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*(e.scale??1),' +
       'paddingInline:2*(e.scale??1),direction:/[\\u0590-\\u08ff]/.test(m[0])?"rtl":"ltr"}' +
-      ':{...Gf,opacity:0},children:l.map(',
+      ':{...Gf,opacity:0,colorScheme:"light",backgroundColor:"#FFFFFF",color:"#000000"},children:l.map(',
   },
   {
     // A list is drawn twice in its fill view: EmbedPDF's own rows, and over
