@@ -20,6 +20,8 @@ export interface FillField {
   current: string;
   /** One-based. */
   page: number;
+  /** The field's own hint in the file, when it has one. */
+  tooltip?: string;
 }
 
 /** How far from a field its label may be, in points. */
@@ -73,6 +75,7 @@ export function fillableFields(model: FormModel, linesOf: (page: number) => read
         label: label || field.tooltip?.trim().slice(0, 120) || '',
         current,
         page: widget.page + 1,
+        tooltip: field.tooltip?.trim().slice(0, 120) || undefined,
       };
     });
 }

@@ -73,12 +73,20 @@ export interface Wallet {
   memoryToCloud: boolean;
   /** Form labels, as `labelKey` writes them, read as a detail (a `Target`). */
   labels: Record<string, Target>;
+  /** Form labels (as `labelKey` writes them) the person said never to offer to remember. */
+  never: string[];
+  /**
+   * What the person typed before and chose to keep, newest first, by the
+   * detail it was (a `Target`) or, for a label that is no detail, by that
+   * label as `labelKey` writes it: offered again when such a field is filled.
+   */
+  history: Record<string, string[]>;
 }
 
 /** What one form field can be filled with: a detail, a part of the first address or bank account, or a custom detail by its label. */
 export type Target = DetailKey | `address.${AddressKey}` | `bank.${BankKey}` | `custom.${string}`;
 
-export const LIMITS = { profiles: 10, addresses: 5, banks: 5, custom: 30, memory: 100, labels: 300, value: 200, fact: 300, name: 40 } as const;
+export const LIMITS = { profiles: 10, addresses: 5, banks: 5, custom: 30, memory: 100, labels: 300, value: 200, fact: 300, name: 40, never: 100, history: 60, historyValues: 3, historyValue: 80 } as const;
 
 /** The details shown in the Wallet, section by section, each with its label and how it is typed. */
 export interface DetailField {
@@ -154,7 +162,7 @@ export function newProfile(name: string): WalletProfile {
 }
 
 export function emptyWallet(firstName: string): Wallet {
-  return { v: 2, profiles: [newProfile(firstName)], memory: [], memoryOn: true, memoryToCloud: false, labels: {} };
+  return { v: 2, profiles: [newProfile(firstName)], memory: [], memoryOn: true, memoryToCloud: false, labels: {}, never: [], history: {} };
 }
 
 /* --------------------------------------------------------------- reading */
@@ -184,7 +192,7 @@ function readProfile(raw: unknown, fallbackName: string): WalletProfile {
   };
 }
 
-function isTarget(value: string): value is Target {
+export function isTarget(value: string): value is Target {
   if ((DETAIL_KEYS as readonly string[]).includes(value)) return true;
   const [kind, part] = value.split('.', 2) as [string, string | undefined];
   if (kind === 'address') return (ADDRESS_KEYS as readonly string[]).includes(part ?? '');
@@ -215,6 +223,13 @@ export function readWallet(raw: unknown, firstName: string): Wallet {
   for (const [label, target] of Object.entries(obj(w.labels)).slice(0, LIMITS.labels)) {
     if (label.length <= 120 && typeof target === 'string' && isTarget(target)) labels[label] = target;
   }
+  const history: Record<string, string[]> = {};
+  for (const [key, values] of Object.entries(obj(w.history)).slice(0, LIMITS.history)) {
+    const kept = arr(values, LIMITS.historyValues)
+      .map((value) => str(value, LIMITS.historyValue).trim())
+      .filter((value) => value !== '');
+    if (key.length > 0 && key.length <= 120 && kept.length > 0) history[key] = kept;
+  }
   return {
     v: 2,
     profiles: profiles.length > 0 ? profiles : [newProfile(firstName)],
@@ -228,6 +243,10 @@ export function readWallet(raw: unknown, firstName: string): Wallet {
     memoryOn: typeof w.memoryOn === 'boolean' ? w.memoryOn : true,
     memoryToCloud: w.memoryToCloud === true,
     labels,
+    never: arr(w.never, LIMITS.never)
+      .map((one) => str(one, 120))
+      .filter((one) => one !== ''),
+    history,
   };
 }
 
@@ -344,27 +363,27 @@ export function labelKey(label: string): string {
 const WORDS: readonly [Target, readonly string[]][] = [
   ['nameEn', ['english name', 'name in english', 'الاسم بالانجليزي', 'الاسم بالانجليزيه', 'الاسم باللغه الانجليزيه', 'full name english']],
   ['nameAr', ['arabic name', 'name in arabic', 'الاسم بالعربي', 'الاسم بالعربيه', 'الاسم باللغه العربيه']],
-  ['nationalId', ['رقم الهويه', 'الهويه الوطنيه', 'رقم الاقامه', 'رقم الهويه الاقامه', 'السجل المدني', 'هويه', 'اقامه', 'iqama', 'national id', 'id number', 'id no', 'civil id']],
+  ['nationalId', ['رقم الهويه', 'الهويه الوطنيه', 'رقم الاقامه', 'رقم الهويه الاقامه', 'رقم الهويه الوطنيه', 'رقم السجل المدني', 'السجل المدني', 'رقم الهويه او الاقامه', 'هويه', 'الهويه', 'اقامه', 'iqama', 'iqama no', 'iqama number', 'national id', 'national id number', 'national id no', 'id number', 'id no', 'id iqama', 'civil id', 'nationalid', 'idnumber']],
   ['passportExpiry', ['passport expiry', 'passport expiration', 'expiry of passport', 'تاريخ انتهاء الجواز', 'انتهاء الجواز']],
   ['passportNo', ['passport', 'passport no', 'passport number', 'جواز', 'الجواز', 'رقم الجواز', 'جواز السفر', 'رقم جواز السفر']],
   ['nationality', ['nationality', 'الجنسيه', 'جنسيه']],
-  ['birthDate', ['date of birth', 'birth date', 'birthdate', 'dob', 'تاريخ الميلاد', 'الميلاد']],
+  ['birthDate', ['date of birth', 'birth date', 'birthdate', 'birthday', 'dob', 'تاريخ الميلاد', 'الميلاد']],
   ['phone2', ['other phone', 'alternative phone', 'work phone', 'هاتف العمل', 'هاتف اخر']],
-  ['phone', ['mobile', 'mobile number', 'phone', 'phone number', 'telephone', 'tel', 'جوال', 'الجوال', 'رقم الجوال', 'هاتف', 'رقم الهاتف', 'الهاتف']],
-  ['email', ['email', 'e mail', 'email address', 'e mail address', 'mail address', 'البريد', 'البريد الالكتروني', 'بريد الكتروني']],
-  ['jobTitle', ['job title', 'position', 'occupation', 'designation', 'المسمي الوظيفي', 'الوظيفه', 'المهنه']],
-  ['employeeNo', ['employee no', 'employee number', 'employee id', 'staff id', 'الرقم الوظيفي', 'رقم الموظف']],
-  ['employer', ['employer', 'company', 'company name', 'organization', 'organisation', 'جهه العمل', 'اسم الشركه', 'الشركه', 'المنشاه', 'اسم المنشاه']],
-  ['crNumber', ['commercial registration', 'cr no', 'cr number', 'السجل التجاري', 'رقم السجل التجاري', 'رقم السجل']],
+  ['phone', ['mobile', 'mobile number', 'mobile no', 'cell', 'cell phone', 'contact number', 'contact no', 'phone', 'phone number', 'phone no', 'telephone', 'tel', 'جوال', 'الجوال', 'رقم الجوال', 'هاتف', 'رقم الهاتف', 'الهاتف', 'رقم التواصل', 'رقم الاتصال', 'الهاتف المحمول', 'رقم الهاتف المحمول', 'موبايل']],
+  ['email', ['email', 'e mail', 'email address', 'e mail address', 'mail address', 'البريد', 'البريد الالكتروني', 'بريد الكتروني', 'الايميل', 'ايميل']],
+  ['jobTitle', ['job title', 'jobtitle', 'position', 'occupation', 'designation', 'profession', 'المسمي الوظيفي', 'الوظيفه', 'المهنه', 'مسمي الوظيفه']],
+  ['employeeNo', ['employee no', 'employee number', 'employee id', 'staff id', 'staff no', 'staff number', 'badge number', 'الرقم الوظيفي', 'رقم الموظف']],
+  ['employer', ['employer', 'company', 'company name', 'organization', 'organisation', 'place of work', 'جهه العمل', 'اسم الشركه', 'الشركه', 'المنشاه', 'اسم المنشاه', 'مكان العمل', 'اسم جهه العمل']],
+  ['crNumber', ['commercial registration', 'commercial registration number', 'commercial registration no', 'cr no', 'cr number', 'cr', 'السجل التجاري', 'رقم السجل التجاري', 'رقم السجل']],
   ['vatNumber', ['vat', 'vat number', 'vat no', 'tax number', 'tax id', 'trn', 'الرقم الضريبي', 'رقم ضريبه القيمه المضافه', 'الرقم الضريبي للمنشاه']],
   ['address.building', ['building', 'building no', 'building number', 'رقم المبني', 'المبني']],
   ['address.street', ['street', 'street name', 'الشارع', 'اسم الشارع']],
   ['address.district', ['district', 'neighborhood', 'neighbourhood', 'الحي', 'اسم الحي']],
-  ['address.city', ['city', 'المدينه']],
-  ['address.postcode', ['postal code', 'postcode', 'zip', 'zip code', 'الرمز البريدي']],
+  ['address.city', ['city', 'town', 'المدينه', 'مدينه']],
+  ['address.postcode', ['postal code', 'postcode', 'post code', 'zip', 'zip code', 'الرمز البريدي']],
   ['address.additional', ['additional number', 'additional no', 'الرقم الاضافي']],
   ['address.text', ['address', 'العنوان', 'العنوان الوطني', 'national address']],
-  ['bank.iban', ['iban', 'ايبان', 'الايبان', 'رقم الايبان', 'رقم الحساب البنكي', 'رقم الحساب', 'account number', 'account no']],
+  ['bank.iban', ['iban', 'iban number', 'iban no', 'ايبان', 'الايبان', 'رقم الايبان', 'رقم الايبان الدولي', 'رقم الحساب البنكي', 'رقم الحساب', 'رقم الحساب الدولي', 'account number', 'account no']],
   ['bank.holder', ['account holder', 'account name', 'beneficiary', 'اسم صاحب الحساب', 'اسم المستفيد']],
   ['bank.bank', ['bank', 'bank name', 'البنك', 'اسم البنك']],
 ];
@@ -398,6 +417,24 @@ export interface FieldToFill {
   name: string;
   label: string;
   current: string;
+  /** The field's own hint in the file, when it has one. */
+  tooltip?: string;
+}
+
+/** A field's name as words: `fullName`, `mobile_no` and `ID.Number` read as their labels would. */
+export const nameWords = (name: string): string => name.replace(/([\p{Ll}])([\p{Lu}])/gu, '$1 $2');
+
+/**
+ * The detail a form field asks for, read from the words printed beside it,
+ * then its hint in the file, then its own name: many forms print no label
+ * a program can pair with the box, but name the box `email` or `mobile_no`.
+ */
+export function fieldTarget(field: Pick<FieldToFill, 'name' | 'label' | 'tooltip'>, learned: Readonly<Record<string, Target>>): Target | null {
+  for (const words of [field.label, field.tooltip ?? '', nameWords(field.name)]) {
+    const target = words.trim() ? targetFor(words, learned) : null;
+    if (target) return target;
+  }
+  return null;
 }
 
 export interface Proposal {
@@ -415,7 +452,10 @@ export function proposeFill(fields: readonly FieldToFill[], profile: WalletProfi
   const out: Proposal[] = [];
   for (const field of fields) {
     if (field.current.trim()) continue;
-    const target = targetFor(field.label || field.name, learned);
+    // A label that is no known detail may be one of the person's own, kept under that label.
+    const own = labelKey(field.label || field.tooltip || '');
+    const custom = own ? profile.custom.find((c) => c.value.trim() && labelKey(c.label) === own) : undefined;
+    const target = fieldTarget(field, learned) ?? (custom ? (`custom.${custom.label}` as Target) : null);
     if (!target) continue;
     let value = valueOf(profile, target);
     if (!value && target === 'nameAr') value = valueOf(profile, 'nameEn');
@@ -436,7 +476,7 @@ export function newDetails(fields: readonly FieldToFill[], profile: WalletProfil
   for (const field of fields) {
     const value = field.current.trim();
     if (!value) continue;
-    const target = targetFor(field.label || field.name, learned);
+    const target = fieldTarget(field, learned);
     if (!target || seen.has(target)) continue;
     if (valueOf(profile, target) === value) continue;
     seen.add(target);

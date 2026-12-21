@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
 import { useI18n } from '../../i18n/useT';
 import type { TKey } from '../../i18n/messages';
+import { FindInDocuments } from './FindInDocuments';
+import { withLessons } from './learn';
 import { profileStore } from './store';
 import type { ProfileHome } from './store';
 import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, newProfile } from './wallet';
@@ -131,6 +133,22 @@ export function WalletEditor() {
   return (
     <div className="profile-editor wallet">
       <p className="tool-panel-note">{t('wallet.intro')}</p>
+      <p className="tool-panel-note">{t('learn.help')}</p>
+      <FindInDocuments
+        profile={profile}
+        onSave={async (lessons) => {
+          if (!saved) return false;
+          // Kept at once, on top of what is saved; a draft being typed follows it.
+          try {
+            await saveWallet(withLessons(saved, profile.id, lessons));
+            if (draft) setDraft(withLessons(draft, profile.id, lessons));
+            return true;
+          } catch {
+            setNote('profile.failed');
+            return false;
+          }
+        }}
+      />
 
       <div className="wallet-profiles" role="tablist" aria-label={t('wallet.profiles')}>
         {wallet.profiles.map((one) => (

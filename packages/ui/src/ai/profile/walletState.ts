@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { profileStore } from './store';
+import { aboutMe } from './learn';
 import { memoryText, readWallet } from './wallet';
 import type { Wallet } from './wallet';
 
@@ -74,7 +75,12 @@ export async function memoryFor(provider: 'device' | 'local' | 'claude'): Promis
   // Read without being kept: the chat has no name for a first profile to give.
   const wallet = current ?? readWallet(await profileStore().load().catch(() => null), '');
   if (!wallet || (provider === 'claude' && !wallet.memoryToCloud)) return '';
-  const text = memoryText(wallet);
+  const notes = memoryText(wallet);
   // The newest notes first, within room a small model can spare.
-  return text.length <= MEMORY_ROOM ? text : text.slice(text.length - MEMORY_ROOM).replace(/^[^\n]*\n/, '');
+  const text = notes.length <= MEMORY_ROOM ? notes : notes.slice(notes.length - MEMORY_ROOM).replace(/^[^\n]*\n/, '');
+  // A model on this device or the person's own machine also reads who they are from My details — their
+  // name, work and how to reach them, never an ID, a passport or a bank account — so three months of
+  // filled forms are not lost on it. A model on another company's servers gets the notes only.
+  const me = provider !== 'claude' && wallet.memoryOn && wallet.profiles[0] ? aboutMe(wallet.profiles[0]) : '';
+  return [me, text].filter((part) => part !== '').join('\n');
 }

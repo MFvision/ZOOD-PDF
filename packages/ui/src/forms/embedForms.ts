@@ -184,6 +184,32 @@ export function watchCommits(onCommit: (name: string, typed?: string) => void): 
 }
 
 /**
+ * Calls `onFocus` with a field of the page typed into when the cursor enters
+ * it, and with null when it leaves, is typed into or the page moves: for
+ * what is offered under an empty field. Returns the unsubscribe.
+ */
+export function watchFocus(onFocus: (input: HTMLInputElement | HTMLTextAreaElement | null) => void): Unsubscribe {
+  const root = shadowRoot();
+  if (!root) return () => {};
+  const entered = (event: Event) => {
+    const target = event.target;
+    const typed = target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && TYPED.has(target.type));
+    onFocus(typed && target.name ? target : null);
+  };
+  const gone = () => onFocus(null);
+  root.addEventListener('focusin', entered, true);
+  root.addEventListener('focusout', gone, true);
+  root.addEventListener('input', gone, true);
+  root.addEventListener('scroll', gone, true);
+  return () => {
+    root.removeEventListener('focusin', entered, true);
+    root.removeEventListener('focusout', gone, true);
+    root.removeEventListener('input', gone, true);
+    root.removeEventListener('scroll', gone, true);
+  };
+}
+
+/**
  * Calls `onChange` whenever EmbedPDF's view moves: a scroll, a zoom, a
  * resize, a new layout. Returns the unsubscribe.
  */
