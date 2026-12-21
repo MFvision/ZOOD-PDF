@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SIGNATURES, fromStored, keepSignatures, toStored, withFallback } from './savedSignatures';
+import { MAX_SIGNATURES, fromStored, keepSignatures, memoryRemovals, toStored, withFallback } from './savedSignatures';
 import type { SignatureCapability, SignatureEntry, SignatureStore, StoredSignatures } from './savedSignatures';
 
 const PREVIEW = 'data:image/png;base64,iVBORw0KGgo=';
@@ -181,6 +181,135 @@ describe('the viewer and the store are kept the same', () => {
     viewer.loadEntries([drawn('new')]);
     await kept.refresh();
     expect(fromStored(store.kept).map((entry) => entry.id)).toEqual(['new']);
+  });
+});
+
+/** A store whose next read waits until `answer()`: the store is slow, the person is not. */
+function slowDisk(initial: unknown = null) {
+  const store = disk(initial) as ReturnType<typeof disk> & { hold: boolean; answer(): void };
+  let release: (() => void) | null = null;
+  const load = store.load;
+  store.hold = false;
+  store.load = async () => {
+    if (store.hold) await new Promise<void>((resolve) => (release = resolve));
+    return load();
+  };
+  store.answer = () => {
+    store.hold = false;
+    release?.();
+  };
+  return store;
+}
+
+const keptIds = (store: { kept: unknown }) => fromStored(store.kept).map((entry) => entry.id);
+
+describe('a removed signature stays removed', () => {
+  it('removed while the store was being read again, it is not put back', async () => {
+    const store = slowDisk(toStored([drawn('a'), drawn('b')]));
+    const viewer = plugin();
+    const kept = keepSignatures(viewer, store, memoryRemovals());
+    await kept.refresh();
+    store.hold = true;
+    const reading = kept.refresh(); // the window came to the front
+    viewer.removeEntry('a');
+    store.answer();
+    await reading;
+    expect(viewer.ids()).toEqual(['b']);
+    await kept.refresh();
+    expect(viewer.ids()).toEqual(['b']);
+    expect(keptIds(store)).toEqual(['b']);
+  });
+
+  it('made while the store was being read again, it is not taken away', async () => {
+    const store = slowDisk(toStored([drawn('a')]));
+    const viewer = plugin();
+    const kept = keepSignatures(viewer, store, memoryRemovals());
+    await kept.refresh();
+    store.hold = true;
+    const reading = kept.refresh();
+    viewer.loadEntries([drawn('new')]);
+    store.answer();
+    await reading;
+    expect(viewer.ids()).toEqual(['a', 'new']);
+    await kept.refresh();
+    expect(viewer.ids()).toEqual(['a', 'new']);
+    expect(keptIds(store)).toEqual(['a', 'new']);
+  });
+
+  it('a window that has not looked again does not bring back what another removed', async () => {
+    const store = disk(toStored([drawn('a'), drawn('b')]));
+    const removals = memoryRemovals();
+    const here = plugin();
+    const there = plugin();
+    const keptHere = keepSignatures(here, store, removals);
+    const keptThere = keepSignatures(there, store, removals);
+    await keptHere.refresh();
+    await keptThere.refresh();
+    here.removeEntry('a');
+    await keptHere.refresh();
+    expect(keptIds(store)).toEqual(['b']);
+    // The other window still shows 'a' and makes a new one before it is read again.
+    there.loadEntries([drawn('c')]);
+    await keptThere.refresh();
+    expect(keptIds(store)).toEqual(['b', 'c']);
+    expect(there.ids()).toEqual(['b', 'c']);
+  });
+
+  it('removed, and the store said it was written when it had not yet landed, it is still not offered again', async () => {
+    const store = disk(toStored([drawn('a'), drawn('b')]));
+    const removals = memoryRemovals();
+    const viewer = plugin();
+    const kept = keepSignatures(viewer, store, removals);
+    await kept.refresh();
+    // IndexedDB answers a write before its transaction commits; the page reloads in between.
+    store.save = async () => undefined;
+    viewer.removeEntry('a');
+    await kept.refresh();
+    kept.stop();
+
+    const after = disk(store.kept);
+    const again = plugin();
+    const keptAgain = keepSignatures(again, after, removals);
+    await keptAgain.refresh();
+    expect(again.ids()).toEqual(['b']);
+    expect(keptIds(after)).toEqual(['b']);
+    // Read back without it: the note is no longer needed.
+    await keptAgain.refresh();
+    expect(removals.list()).toEqual([]);
+  });
+
+  it('removed in one window, it goes from another even before the store has written it', async () => {
+    const store = disk(toStored([drawn('a'), drawn('b')]));
+    const removals = memoryRemovals();
+    const here = plugin();
+    const there = plugin();
+    const keptHere = keepSignatures(here, store, removals);
+    const keptThere = keepSignatures(there, store, removals);
+    await keptHere.refresh();
+    await keptThere.refresh();
+    here.removeEntry('a');
+    keptHere.stop(); // its write never reaches the store
+    await keptThere.refresh();
+    expect(there.ids()).toEqual(['b']);
+    expect(keptIds(store)).toEqual(['b']);
+  });
+
+  it('removed just before the page reloads, before the store had written it, it is not offered again', async () => {
+    const store = disk(toStored([drawn('a'), drawn('b')]));
+    const removals = memoryRemovals();
+    const viewer = plugin();
+    const kept = keepSignatures(viewer, store, removals);
+    await kept.refresh();
+    // The page goes away before the write lands: the store never hears of it.
+    store.save = () => new Promise<void>(() => undefined);
+    viewer.removeEntry('a');
+    kept.stop();
+
+    const after = disk(store.kept);
+    const again = plugin();
+    await keepSignatures(again, after, removals).refresh();
+    expect(again.ids()).toEqual(['b']);
+    expect(keptIds(after)).toEqual(['b']);
   });
 });
 

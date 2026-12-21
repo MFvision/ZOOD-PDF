@@ -300,34 +300,132 @@ export interface SignatureCapability {
 }
 
 /**
+ * The signatures removed in this browser profile that the store may not
+ * have heard of yet. A removal is written here at once, synchronously, the
+ * moment the viewer drops it: the store's own write takes a moment, and a
+ * page reloaded or a window closed in that moment used to lose it, so the
+ * removed signature came back. Every window of the app reads the same list.
+ */
+export interface Removals {
+  add(ids: readonly string[]): void;
+  list(): string[];
+  /** Forgets `ids`: the store is known to be without them. */
+  forget(ids: readonly string[]): void;
+}
+
+/** The most removals remembered; ids are never reused, so the oldest can go. */
+const MAX_REMOVALS = 200;
+
+const fresh = (ids: readonly string[]) => [...new Set(ids)].slice(-MAX_REMOVALS);
+
+export function memoryRemovals(): Removals {
+  let ids: string[] = [];
+  return {
+    add: (more) => {
+      ids = fresh([...ids, ...more]);
+    },
+    list: () => [...ids],
+    forget: (gone) => {
+      ids = ids.filter((id) => !gone.includes(id));
+    },
+  };
+}
+
+/** In `localStorage`, which is written before the call returns; in memory where there is none. */
+export function localRemovals(key = 'zood-signatures-removed'): Removals {
+  let storage: Storage | null;
+  try {
+    storage = globalThis.localStorage ?? null;
+  } catch {
+    storage = null; // a sandboxed page that refuses it
+  }
+  if (!storage) return memoryRemovals();
+  const held = storage;
+  const backup = memoryRemovals();
+  const read = (): string[] => {
+    try {
+      const value = JSON.parse(held.getItem(key) ?? '[]') as unknown;
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 100) : [];
+    } catch {
+      return [];
+    }
+  };
+  const write = (ids: string[]) => {
+    try {
+      if (ids.length === 0) held.removeItem(key);
+      else held.setItem(key, JSON.stringify(fresh(ids)));
+    } catch {
+      /* full or refused: `backup` still holds them for this window */
+    }
+  };
+  return {
+    add: (more) => {
+      backup.add(more);
+      write([...read(), ...more]);
+    },
+    list: () => fresh([...read(), ...backup.list()]),
+    forget: (gone) => {
+      backup.forget(gone);
+      write(read().filter((id) => !gone.includes(id)));
+    },
+  };
+}
+
+/**
  * Keeps `signature`'s entries and `store` the same: what was kept is offered
  * as soon as the viewer is ready, every signature made or removed is kept at
  * once, and `refresh()` takes up what another window changed meanwhile.
  * One thing at a time, in order, so a read never crosses a write.
+ *
+ * Each time, what is kept is read again and the two are put together
+ * against what this window last knew the store to hold, so neither side
+ * simply overwrites the other: a signature this window removed is not put
+ * back by a store that still has it, one made here is not taken away
+ * because the store has not got it yet, and one another window removed is
+ * not written back by this one. A removal is also noted in `removals` at
+ * once (see `Removals`), so it holds even when the page goes before the
+ * store has written it.
  */
-export function keepSignatures(signature: SignatureCapability, store: SignatureStore): { refresh(): Promise<void>; stop(): void } {
+export function keepSignatures(
+  signature: SignatureCapability,
+  store: SignatureStore,
+  removals: Removals = localRemovals(),
+): { refresh(): Promise<void>; stop(): void } {
   let queue: Promise<void> = Promise.resolve();
   let applying = false;
-  let loaded = false;
   let stopped = false;
+  /** The ids the store held when this window last read or wrote it; null until the first read. */
+  let known: Set<string> | null = null;
+  /** The ids on screen, as of the last change the viewer told of. */
+  let shown = new Set(signature.getEntries().map((entry) => entry.id));
   const next = (work: () => Promise<void>): Promise<void> => {
     queue = queue.then(work).catch(() => undefined);
     return queue;
   };
 
-  const pull = async () => {
+  const sync = async () => {
     if (stopped) return;
-    const kept = fromStored(await store.load().catch(() => null));
+    let read: unknown;
+    let readable = true;
+    try {
+      read = await store.load();
+    } catch {
+      readable = false;
+    }
     if (stopped) return;
+    const removed = new Set(removals.list());
     const have = signature.getEntries();
-    const keptIds = new Set(kept.map((entry) => entry.id));
     const haveIds = new Set(have.map((entry) => entry.id));
-    // The first time, a signature made before the store answered stays (and
-    // is kept below); later, one that is gone from the store was removed in
-    // another window.
-    const gone = loaded ? have.filter((entry) => !keptIds.has(entry.id)) : [];
-    const made = loaded ? [] : have.filter((entry) => !keptIds.has(entry.id));
-    const missing = kept.filter((entry) => !haveIds.has(entry.id));
+    // A store that cannot be read says nothing about what another window did:
+    // what is on screen is kept, and nothing is taken away.
+    const kept = readable ? fromStored(read) : have;
+    const keptIds = new Set(kept.map((entry) => entry.id));
+    const base = known;
+    // On screen, and removed in another window: gone from the store where it
+    // was known to be, or noted in `removals` before the store had it.
+    const gone = have.filter((entry) => removed.has(entry.id) || (readable && base !== null && !keptIds.has(entry.id) && base.has(entry.id)));
+    // In the store, not on screen: another window made it, unless this one removed it.
+    const missing = kept.filter((entry) => !haveIds.has(entry.id) && !removed.has(entry.id) && !(base?.has(entry.id) ?? false));
     applying = true;
     try {
       for (const entry of gone) signature.removeEntry(entry.id);
@@ -335,18 +433,33 @@ export function keepSignatures(signature: SignatureCapability, store: SignatureS
     } finally {
       applying = false;
     }
-    loaded = true;
-    if (made.length > 0) await store.save(toStored(signature.getEntries()));
+    const now = signature.getEntries();
+    shown = new Set(now.map((entry) => entry.id));
+    const result = toStored(now);
+    const resultIds = new Set(result.entries.map((entry) => entry.id));
+    const same = resultIds.size === keptIds.size && [...resultIds].every((id) => keptIds.has(id));
+    if (!same || !readable) await store.save(result);
+    known = resultIds;
+    // Forgotten only once the store, read back, is without them: a store's
+    // write can answer before it has landed (IndexedDB reports success
+    // before its transaction commits), and a reload in that moment loses it.
+    const settled = readable ? [...removed].filter((id) => !keptIds.has(id)) : [];
+    if (settled.length > 0) removals.forget(settled);
   };
 
   const off = signature.onEntriesChange((entries) => {
-    if (applying || !loaded || stopped) return;
-    const stored = toStored(entries);
-    void next(() => store.save(stored));
+    if (applying || stopped) return;
+    const ids = new Set(entries.map((entry) => entry.id));
+    const dropped = [...shown].filter((id) => !ids.has(id));
+    shown = ids;
+    // Before anything else, and synchronously: see `Removals`.
+    if (dropped.length > 0) removals.add(dropped);
+    if (known === null) return; // the first read, already queued, keeps it
+    void next(sync);
   });
-  void next(pull);
+  void next(sync);
   return {
-    refresh: () => next(pull),
+    refresh: () => next(sync),
     stop: () => {
       stopped = true;
       off();
