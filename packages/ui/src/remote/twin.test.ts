@@ -25,12 +25,14 @@ describe('two computers, one mouse', () => {
     expect(twinError('E_TWIN_DENIED')).toBe('twin.error.denied');
     expect(twinError(new Error('E_TWIN_NOT_OPEN'))).toBe('twin.error.not_open');
     expect(twinError('E_TWIN_UNREACHABLE')).toBe('twin.error.unreachable');
+    expect(twinError('E_IO: disk full')).toBe('prefs.notKept');
     expect(twinError('something else')).toBe('twin.error.other');
     for (const code of [
       'E_TWIN_DENIED',
       'E_TWIN_NOT_OPEN',
       'E_TWIN_TIMEOUT',
       'E_TWIN_UNREACHABLE',
+      'E_IO: disk full',
       'x',
     ]) {
       expect(en[twinError(code)]).toBeTruthy();

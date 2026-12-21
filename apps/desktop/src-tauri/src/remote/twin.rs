@@ -208,16 +208,29 @@ fn load<R: Runtime>(app: &AppHandle<R>) -> Config {
         .unwrap_or_default()
 }
 
-fn save<R: Runtime>(app: &AppHandle<R>, config: &Config) {
-    let Some(file) = config_file(app) else {
-        return;
-    };
-    if let Some(folder) = file.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
-    if let Ok(bytes) = serde_json::to_vec_pretty(config) {
-        let _ = std::fs::write(file, bytes);
-    }
+fn save<R: Runtime>(app: &AppHandle<R>, config: &Config) -> Result<(), String> {
+    let file = config_file(app).ok_or_else(|| "E_IO: no app data folder".to_string())?;
+    save_to(&file, config)
+}
+
+fn save_to(file: &std::path::Path, config: &Config) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(config).map_err(|e| format!("E_IO: {e}"))?;
+    crate::save::keep(file, &bytes)
+}
+
+/// `edit` made to `config` only once it is written; otherwise `config` stays
+/// as it was, so the card never shows a pairing or a switch that a restart
+/// would lose.
+fn change_kept(
+    config: &mut Config,
+    edit: impl FnOnce(&mut Config),
+    keep: impl FnOnce(&Config) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut next = config.clone();
+    edit(&mut next);
+    keep(&next)?;
+    *config = next;
+    Ok(())
 }
 
 /// What the "Two computers" card shows.
@@ -557,7 +570,11 @@ async fn keep_linked(app: AppHandle<Wry>, twin: Arc<Twin>, mut helper: Helper, g
                         if let Some(kept) = config.helper.as_mut() {
                             kept.addr = helper.addr.clone();
                         }
-                        save(&app, &config);
+                        // Used now either way; if not written, it is
+                        // looked for again after a restart.
+                        if let Err(e) = save(&app, &config) {
+                            crate::core_bridge::debug_log(format!("twin: address not kept: {e}"));
+                        }
                     }
                     continue;
                 }
@@ -889,17 +906,22 @@ pub async fn twin_pair(
         Ok(mut linked) => match linked.welcome.take() {
             Some((device, key)) => {
                 let _ = linked.socket.close(None).await;
-                if let Ok(mut config) = twin.config.lock() {
-                    config.on = true;
-                    config.helper = Some(Helper {
-                        pc: super::devices::tidy_name(&pc),
-                        device,
-                        key: seal::key_to_text(&key),
-                        addr,
-                    });
-                    save(&app, &config);
+                match twin.config.lock() {
+                    Ok(mut config) => change_kept(
+                        &mut config,
+                        |config| {
+                            config.on = true;
+                            config.helper = Some(Helper {
+                                pc: super::devices::tidy_name(&pc),
+                                device,
+                                key: seal::key_to_text(&key),
+                                addr,
+                            });
+                        },
+                        |next| save(&app, next),
+                    ),
+                    Err(_) => Err("E_IO: the pairing is unavailable".to_string()),
                 }
-                Ok(())
             }
             None => Err("E_TWIN_PROTOCOL".to_string()),
         },
@@ -918,40 +940,51 @@ pub fn twin_set(
     state: State<'_, TwinState>,
     on: Option<bool>,
     side: Option<Side>,
-) -> TwinStatus {
+) -> Result<TwinStatus, String> {
     let twin = state.0.clone();
     let mut restart_needed = false;
     if let Ok(mut config) = twin.config.lock() {
-        if let Some(on) = on {
-            restart_needed = config.on != on;
-            config.on = on;
-        }
-        if let Some(side) = side {
-            config.side = side;
-        }
-        save(&app, &config);
+        let was_on = config.on;
+        change_kept(
+            &mut config,
+            |config| {
+                if let Some(on) = on {
+                    config.on = on;
+                }
+                if let Some(side) = side {
+                    config.side = side;
+                }
+            },
+            |next| save(&app, next),
+        )?;
+        restart_needed = config.on != was_on;
     }
     if restart_needed {
         restart(&app, &twin);
     }
     let status = twin.status();
     let _ = app.emit(TWIN_EVENT, status.clone());
-    status
+    Ok(status)
 }
 
 /// Forgets the other computer (it can be paired again).
 #[tauri::command]
-pub fn twin_forget(app: AppHandle<Wry>, state: State<'_, TwinState>) -> TwinStatus {
+pub fn twin_forget(app: AppHandle<Wry>, state: State<'_, TwinState>) -> Result<TwinStatus, String> {
     let twin = state.0.clone();
     if let Ok(mut config) = twin.config.lock() {
-        config.helper = None;
-        config.on = false;
-        save(&app, &config);
+        change_kept(
+            &mut config,
+            |config| {
+                config.helper = None;
+                config.on = false;
+            },
+            |next| save(&app, next),
+        )?;
     }
     restart(&app, &twin);
     let status = twin.status();
     let _ = app.emit(TWIN_EVENT, status.clone());
-    status
+    Ok(status)
 }
 
 /// How long this computer may be paired with after the person says so.
@@ -978,6 +1011,29 @@ pub async fn twin_offer(app: AppHandle<Wry>) -> Result<super::Status, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pairing_that_cannot_be_written_is_not_kept_in_memory_either() {
+        let dir = std::env::temp_dir().join(format!("zood-twin-{}", seal::random_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A file where the folder should be: the write fails.
+        std::fs::write(dir.join("blocked"), b"x").unwrap();
+        let blocked = dir.join("blocked").join("remote-twin.json");
+        let pair = |config: &mut Config| {
+            config.on = true;
+            config.helper = Some(Helper::default());
+        };
+        let mut config = Config::default();
+        let e = change_kept(&mut config, pair, |next| save_to(&blocked, next)).unwrap_err();
+        assert!(e.starts_with("E_IO"), "{e}");
+        assert!(!config.on && config.helper.is_none());
+        let file = dir.join("remote-twin.json");
+        change_kept(&mut config, pair, |next| save_to(&file, next)).unwrap();
+        assert!(config.on && config.helper.is_some());
+        let kept: Config = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert!(kept.on && kept.helper.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     const DESK: Rect = Rect {
         left: 0,

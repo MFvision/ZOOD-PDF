@@ -656,30 +656,42 @@ fn wanted_at_launch(keep_ready: bool, paired: &Phones) -> bool {
     list.iter().any(|p| p.pc) || (keep_ready && !list.is_empty())
 }
 
-/// Remembers "Keep the remote ready" for the next launch.
-fn keep_ready_now<R: Runtime>(app: &AppHandle<R>, on: bool) {
-    if let Some(file) = ready_file(app) {
-        if let Some(folder) = file.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        let _ = std::fs::write(file, if on { "on" } else { "off" });
-    }
+/// Remembers "Keep the remote ready" for the next launch. Nothing changes
+/// when it cannot be written: the switch would otherwise show on and be
+/// back off after a restart.
+fn keep_ready_now<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
+    let file = ready_file(app).ok_or_else(|| "E_IO: no app data folder".to_string())?;
+    crate::save::keep(&file, on_off(on))?;
     let state = app.try_state::<RemoteState>();
     if let Some(shared) = state.and_then(|s| s.0.lock().ok()?.as_ref().map(|r| r.shared.clone())) {
         shared.keep_ready.store(on, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// A switch as its file holds it.
+fn on_off(on: bool) -> &'static [u8] {
+    if on {
+        b"on"
+    } else {
+        b"off"
     }
 }
 
 /// "Keep the remote ready" on or off; remembered for the next launch.
 #[tauri::command]
-pub fn remote_keep_ready(app: AppHandle<Wry>, state: State<'_, RemoteState>, on: bool) -> Status {
-    keep_ready_now(&app, on);
+pub fn remote_keep_ready(
+    app: AppHandle<Wry>,
+    state: State<'_, RemoteState>,
+    on: bool,
+) -> Result<Status, String> {
+    keep_ready_now(&app, on)?;
     let shared = running(&state);
     if let Some(shared) = &shared {
         shared.keep_ready.store(on, Ordering::Relaxed);
         shared.changed();
     }
-    status_of(shared.as_deref(), &app)
+    Ok(status_of(shared.as_deref(), &app))
 }
 
 /// The remote's port: the usual one, or one of the few after it when
@@ -834,10 +846,15 @@ pub fn remote_pc_control(app: AppHandle<Wry>, state: State<'_, RemoteState>, on:
 
 /// The clipboard shared with the phones, on or off; remembered for next time.
 #[tauri::command]
-pub fn remote_clipboard(app: AppHandle<Wry>, state: State<'_, RemoteState>, on: bool) -> Status {
-    if let Some(file) = clipboard_file(&app) {
-        let _ = std::fs::write(file, if on { "on" } else { "off" });
-    }
+pub fn remote_clipboard(
+    app: AppHandle<Wry>,
+    state: State<'_, RemoteState>,
+    on: bool,
+) -> Result<Status, String> {
+    // Written first: a switch that cannot be remembered is not turned,
+    // and the interface says so.
+    let file = clipboard_file(&app).ok_or_else(|| "E_IO: no app data folder".to_string())?;
+    crate::save::keep(&file, on_off(on))?;
     let shared = running(&state);
     if let Some(shared) = &shared {
         shared
@@ -845,7 +862,7 @@ pub fn remote_clipboard(app: AppHandle<Wry>, state: State<'_, RemoteState>, on: 
             .store(on && CLIPBOARD_AVAILABLE, Ordering::Relaxed);
         shared.changed();
     }
-    status_of(shared.as_deref(), &app)
+    Ok(status_of(shared.as_deref(), &app))
 }
 
 /// A file from the PC for the phones, picked in the remote's panel and sent
@@ -1102,24 +1119,30 @@ fn give_waiting<H: Host>(shared: &Arc<Shared<H>>) {
     });
 }
 
-/// Forgets a remembered phone; if it is connected, it is let go.
+/// Forgets a remembered phone; if it is connected, it is let go. When the
+/// list cannot be written the phone stays paired, here and after a restart
+/// alike, and the interface hears why.
 #[tauri::command]
-pub fn remote_forget(app: AppHandle<Wry>, state: State<'_, RemoteState>, device: String) -> Status {
+pub fn remote_forget(
+    app: AppHandle<Wry>,
+    state: State<'_, RemoteState>,
+    device: String,
+) -> Result<Status, String> {
     if let Some(shared) = running(&state) {
         if let Ok(mut phones) = shared.phones.lock() {
-            phones.forget(&device);
+            phones.forget(&device)?;
         }
         if let Ok(mut peers) = shared.peers.lock() {
             // Dropping its sender ends that phone's connection.
             peers.retain(|_, p| p.device != device);
         }
         shared.changed();
-        return status_of(Some(&shared), &app);
+        return Ok(status_of(Some(&shared), &app));
     }
     if let Some(file) = phones_file(&app) {
-        Phones::load(&file).forget(&device);
+        Phones::load(&file).forget(&device)?;
     }
-    status_of::<Wry>(None, &app)
+    Ok(status_of::<Wry>(None, &app))
 }
 
 /// Sends `message` to one phone, or to every connected phone.
@@ -1158,10 +1181,10 @@ mod tests {
         let key: SealKey = [3u8; 32];
         let mut phones = Phones::default();
         assert!(!wanted_at_launch(true, &phones));
-        phones.add("phone".into(), "Phone", &key);
+        phones.add("phone".into(), "Phone", &key).unwrap();
         assert!(wanted_at_launch(true, &phones));
         assert!(!wanted_at_launch(false, &phones));
-        phones.add_pc("pc".into(), "Desk PC", &key);
+        phones.add_pc("pc".into(), "Desk PC", &key).unwrap();
         assert!(wanted_at_launch(false, &phones));
     }
 

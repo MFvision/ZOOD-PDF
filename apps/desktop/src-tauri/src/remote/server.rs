@@ -554,7 +554,11 @@ async fn connect<H: Host>(
         Admitted::Known { device, key, name } => {
             let mut is_pc = false;
             if let Ok(mut phones) = shared.phones.lock() {
-                phones.touch(&device, &name);
+                // Only when it was last seen, and its name: the pairing
+                // itself is kept either way, so the phone is let in.
+                if let Err(e) = phones.touch(&device, &name) {
+                    crate::core_bridge::debug_log(format!("remote: phone list not written: {e}"));
+                }
                 is_pc = phones.find(&device).is_some_and(|phone| phone.pc);
             }
             (device, key, name, None, is_pc)
@@ -562,16 +566,26 @@ async fn connect<H: Host>(
         Admitted::New { key: code, name } => {
             let device = seal::random_id();
             let key = seal::random_key();
-            if let Ok(mut phones) = shared.phones.lock() {
-                if is_pc {
-                    phones.add_pc(device.clone(), &name, &key);
+            let kept = match shared.phones.lock() {
+                Ok(mut phones) if is_pc => {
+                    let kept = phones.add_pc(device.clone(), &name, &key);
                     // One computer per "Let a computer pair".
                     if let Ok(mut until) = shared.pc_pairing.lock() {
                         *until = None;
                     }
-                } else {
-                    phones.add(device.clone(), &name, &key);
+                    kept
                 }
+                Ok(mut phones) => phones.add(device.clone(), &name, &key),
+                Err(_) => Err("E_IO: the phone list is unavailable".to_string()),
+            };
+            // A pairing the PC could not write down would work now and be
+            // gone after a restart, with the phone holding a key nobody
+            // knows: it is refused instead, and the phone may try again.
+            if let Err(e) = kept {
+                crate::core_bridge::debug_log(format!("remote: pairing not kept: {e}"));
+                let refused = json!({ "t": "refused", "why": "notKept" }).to_string();
+                let _ = sink.send(Message::Text(refused.into())).await;
+                return;
             }
             // Its tag joins the announcement, so the iPhone app trusts it
             // (off this task: the network may take a moment).

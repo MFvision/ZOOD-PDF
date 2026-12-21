@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Monitor, Presentation, Send, Signature, Smartphone } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import { useI18n } from '../i18n/useT';
+import type { TKey } from '../i18n/messages';
 import { forgetPhone, giveToPhone, setClipboardSharing, setKeepReady, setPcControl, startRemote, stopRemote } from './host';
 import { MAX_FILE_BYTES, toBase64 } from './protocol';
 import type { RemoteStatus } from './host';
@@ -19,16 +20,18 @@ export function RemotePanel() {
   const { t } = useI18n();
   const { status } = useRemoteView();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  /** What went wrong last: the remote would not start, or a switch could not be saved. */
+  const [failed, setFailed] = useState<TKey | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   const run = async (action: () => Promise<RemoteStatus>) => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       updateRemote({ status: await action() });
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      // E_IO: the host could not save the change and left it as it was.
+      setFailed(String(error).includes('E_IO') ? 'prefs.notKept' : 'remote.failed');
     } finally {
       setBusy(false);
     }
@@ -98,7 +101,7 @@ export function RemotePanel() {
           </li>
         </ul>
         <p className="remote-privacy">{t('remote.privacy')}</p>
-        {failed && <p className="remote-error">{t('remote.failed')}</p>}
+        {failed && <p className="remote-error">{t(failed)}</p>}
         <button type="button" className="icon-btn icon-btn-labeled icon-btn-primary remote-wide" disabled={busy} onClick={() => void run(startRemote)}>
           {t('remote.turnOn')}
         </button>
@@ -201,7 +204,7 @@ export function RemotePanel() {
         </div>
       )}
 
-      {failed && <p className="remote-error">{t('remote.failed')}</p>}
+      {failed && <p className="remote-error">{t(failed)}</p>}
       <button type="button" className="icon-btn icon-btn-labeled remote-wide" disabled={busy} onClick={() => void run(stopRemote)}>
         {t('remote.turnOff')}
       </button>

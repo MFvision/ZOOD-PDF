@@ -105,6 +105,10 @@ pub struct Batch {
     pub places: Vec<(String, usize)>,
     /// One of the files, to show in its folder.
     pub show: Option<String>,
+    /// Why the batch stopped early: the list Undo needs could not be
+    /// written, so no more files were moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
@@ -320,20 +324,56 @@ fn to_bin(_path: &Path) -> Option<PathBuf> {
     None
 }
 
-fn write_log(dir: &Path, lines: &[String]) {
+/// Adds `lines` to the plain text log. Its error is the caller's to note:
+/// the log is a record for the person, not the way back (that is the undo
+/// list), so a log that cannot be written does not stop a batch.
+fn write_log(dir: &Path, lines: &[String]) -> std::io::Result<()> {
     use std::io::Write;
     if lines.is_empty() {
-        return;
+        return Ok(());
     }
-    if let Ok(mut file) = std::fs::OpenOptions::new()
+    let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join(LOG_FILE))
-    {
-        for line in lines {
-            let _ = writeln!(file, "{line}");
-        }
+        .open(dir.join(LOG_FILE))?;
+    for line in lines {
+        writeln!(file, "{line}")?;
     }
+    Ok(())
+}
+
+/// The batch's undo list, written whole.
+fn write_undo(file: &Path, steps: &[Step]) -> Result<(), String> {
+    let text = serde_json::to_string(steps).map_err(|e| format!("E_IO: {e}"))?;
+    crate::save::keep(file, text.as_bytes())
+}
+
+/// Moves `from` to `to` only once the undo list says how to bring it back:
+/// a file is never moved that Undo could not return. `Ok(false)` is a file
+/// that did not move (in use, or on another disk: it is tried again later);
+/// an error is an undo list that could not be written, and nothing moved.
+fn move_with_way_back(
+    from: &Path,
+    to: &Path,
+    steps: &mut Vec<Step>,
+    undo_file: &Path,
+) -> Result<bool, String> {
+    steps.push(Step {
+        from: from.to_path_buf(),
+        binned: false,
+        to: to.to_path_buf(),
+    });
+    if let Err(e) = write_undo(undo_file, steps) {
+        steps.pop();
+        return Err(e);
+    }
+    // On the list but not moved is harmless: Undo only moves a file back
+    // that is at `to` and not at `from`; the list is written again at the end.
+    let moved = std::fs::rename(from, to).is_ok();
+    if !moved {
+        steps.pop();
+    }
+    Ok(moved)
 }
 
 /// Puts away what is due; returns what it did.
@@ -349,6 +389,11 @@ pub fn put_away<R: Runtime>(app: &AppHandle<R>, old_ones_too: bool) -> Batch {
     if settings.downloads {
         folders.extend(app.path().download_dir().ok());
     }
+    let undo_file = data.join(UNDO_FILE);
+    // The last batch's undo list, put back if this batch ends up moving
+    // nothing after its own list was started.
+    let last_undo = std::fs::read(&undo_file).ok();
+    let mut undo_started = false;
     let mut seen: Vec<Seen> = folders.iter().flat_map(|f| look_at(f)).collect();
     if !settings.made_follow {
         if let Ok(made) = MADE.lock() {
@@ -379,12 +424,21 @@ pub fn put_away<R: Runtime>(app: &AppHandle<R>, old_ones_too: bool) -> Batch {
                 continue;
             }
             let to = free_name(&dir, name);
-            // A file in use, or on another disk, is skipped (it is tried again later).
-            std::fs::rename(&from, &to).ok().map(|_| Step {
-                from: from.clone(),
-                binned: false,
-                to,
-            })
+            undo_started = true;
+            match move_with_way_back(&from, &to, &mut steps, &undo_file) {
+                // Taken off again to go through the same note-keeping as a
+                // binned file below.
+                Ok(true) => steps.pop(),
+                // A file in use, or on another disk, is skipped (it is tried again later).
+                Ok(false) => None,
+                Err(e) => {
+                    log(&format!(
+                        "put away: stopped, the undo list was not written: {e}"
+                    ));
+                    batch.error = Some(format!("E_PUTAWAY_UNDO: {e}"));
+                    break;
+                }
+            }
         };
         let Some(step) = step else {
             continue;
@@ -409,11 +463,24 @@ pub fn put_away<R: Runtime>(app: &AppHandle<R>, old_ones_too: bool) -> Batch {
     }
     batch.count = steps.len();
     if batch.count > 0 {
-        write_log(&data, &lines);
-        if let Ok(text) = serde_json::to_string(&steps) {
-            let _ = crate::save::write_whole(&data.join(UNDO_FILE), text.as_bytes());
+        if let Err(e) = write_log(&data, &lines) {
+            log(&format!("put away: the log was not written: {e}"));
+        }
+        // The list as the batch ended. Should this write fail, the list
+        // written before each move still brings every moved file back, and
+        // a binned file waits in the Bin.
+        if let Err(e) = write_undo(&undo_file, &steps) {
+            log(&format!(
+                "put away: the final undo list was not written: {e}"
+            ));
         }
         log(&format!("put away {} files", batch.count));
+    } else if undo_started {
+        // Nothing moved: the last batch stays the one Undo brings back.
+        let _ = match &last_undo {
+            Some(bytes) => crate::save::keep(&undo_file, bytes),
+            None => std::fs::remove_file(&undo_file).map_err(|e| e.to_string()),
+        };
     }
     batch
 }
@@ -444,7 +511,9 @@ pub fn undo_last<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
             lines.push(format!("{stamp}  undo  {}", step.from.display()));
         }
     }
-    write_log(&data, &lines);
+    if let Err(e) = write_log(&data, &lines) {
+        log(&format!("put away: the log was not written: {e}"));
+    }
     let _ = std::fs::remove_file(file);
     (back, in_bin)
 }
@@ -469,6 +538,8 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         if !settings(&app).on {
             continue;
         }
+        // A batch stopped because Undo's list could not be written has
+        // already said so in the log; nothing more was moved.
         let batch = put_away(&app, false);
         if batch.count > 0 {
             crate::sort::tell_put_away(&app, &batch);
@@ -549,6 +620,11 @@ pub async fn putaway_now<R: Runtime>(app: AppHandle<R>) -> Result<Batch, String>
     if batch.count > 0 {
         crate::sort::tell_put_away(&app, &batch);
     }
+    // Stopped early: Settings says why (the zone's note above shows what
+    // did move, with its Undo).
+    if let Some(error) = batch.error {
+        return Err(error);
+    }
     Ok(batch)
 }
 
@@ -596,6 +672,36 @@ pub fn putaway_log<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_moves_only_once_undo_can_bring_it_back() {
+        let dir = std::env::temp_dir().join(format!(
+            "zood-putaway-undo-{}",
+            crate::remote::seal::random_id()
+        ));
+        std::fs::create_dir_all(dir.join("to")).unwrap();
+        let from = dir.join("a.pdf");
+        std::fs::write(&from, b"a").unwrap();
+        let to = dir.join("to").join("a.pdf");
+        // The undo list cannot be written (a file where its folder should
+        // be): the file stays where it is and nothing is on the list.
+        std::fs::write(dir.join("blocked"), b"x").unwrap();
+        let blocked = dir.join("blocked").join(UNDO_FILE);
+        let mut steps = Vec::new();
+        assert!(move_with_way_back(&from, &to, &mut steps, &blocked).is_err());
+        assert!(from.exists() && !to.exists());
+        assert!(steps.is_empty());
+        // It can: the file moves and the list on the disk names it.
+        let undo = dir.join(UNDO_FILE);
+        assert_eq!(move_with_way_back(&from, &to, &mut steps, &undo), Ok(true));
+        assert!(!from.exists() && to.exists());
+        let kept: Vec<Step> =
+            serde_json::from_str(&std::fs::read_to_string(&undo).unwrap()).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].from, from);
+        assert_eq!(kept[0].to, to);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn rule(name: &str, exts: &[&str], words: &[&str], to: &str) -> Rule {
         Rule {
