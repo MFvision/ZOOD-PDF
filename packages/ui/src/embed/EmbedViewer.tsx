@@ -9,11 +9,12 @@ import type { Lang } from '../i18n/messages';
 import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, scrollToStart, setZoom, watchZoom } from './embedControl';
-import { applyOpenSettings, applyOpenZoom, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
-import { useSettings } from '../state/settings';
+import { applyOpenSettings, applyOpenZoom, applyPageLayout, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
+import { getSettings, useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
 import { rememberSignatures } from './savedSignatures';
+import { installSinglePageTurns } from './singlePage';
 import { installUpright } from './turnSelected';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
 
@@ -156,6 +157,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   /** Stops keeping the person's signatures (savedSignatures.ts) when the viewer goes. */
   const signaturesRef = useRef<(() => void) | null>(null);
   useEffect(() => () => signaturesRef.current?.(), []);
+  /** Stops turning pages with the wheel and Page Down in "One page at a time" (singlePage.ts). */
+  const turnsRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => turnsRef.current?.(), []);
   const shadowRef = useRef<ShadowRoot | null>(null);
   const settings = useSettings();
   const night = useNight(theme, settings.nightReading);
@@ -327,6 +331,21 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the bytes' own direction is set as they open
   }, [settings.readingDirection]);
 
+  // A layout chosen in View › Page layout or Settings shows at once on the
+  // file open now: before, it waited for the next file to be opened, and
+  // "One page at a time" looked like it did nothing (sweep 2026-12-21, D5).
+  const layoutRef = useRef(settings.pageLayout);
+  useEffect(() => {
+    if (layoutRef.current === settings.pageLayout) return;
+    layoutRef.current = settings.pageLayout;
+    if (!registryRef.current || !shownRef.current) return;
+    try {
+      applyPageLayout(registryRef.current, settings.pageLayout);
+    } catch (error) {
+      uiLog(`page layout not applied: ${String(error)}`);
+    }
+  }, [settings.pageLayout]);
+
   // The markup bar, shown and hidden from Warraq's toolbar.
   useEffect(() => {
     markupRef.current = markupBar;
@@ -369,6 +388,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           forget();
           lie();
         };
+        // One page at a time: the wheel and Page Down turn the page, read from the setting at each turn.
+        turnsRef.current?.();
+        turnsRef.current = installSinglePageTurns(registry, () => getSettings().pageLayout === 'single');
         watchZoom(registry, (zoom) => {
           if (shownRef.current) rememberZoom(shownRef.current, zoom);
         });
