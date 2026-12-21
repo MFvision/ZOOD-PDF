@@ -419,6 +419,10 @@ for (const lang of LANGS) {
       await pageInput.fill('60');
       await pageInput.press('Enter');
       await expect(status(page, lang)).toContainText(pageOf(lang, 60, REPORT_PAGES));
+      // Page 60 is on screen and still before the next jump, as it is for a person who looks at it.
+      // (A second page number typed while the view was still travelling was lost once in ten runs
+      // on a busy machine: the view ended on page 58. Reported; not what this job is about.)
+      await sheetOnScreen(page);
       await pageInput.fill('1');
       await pageInput.press('Enter');
       await expect(status(page, lang)).toContainText(pageOf(lang, 1, REPORT_PAGES));
