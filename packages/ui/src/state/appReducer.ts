@@ -114,8 +114,6 @@ export type AppAction =
       pageCount: number;
       pageSizes: readonly PageSize[];
       selection: number[];
-      /** The change left every page's text as it was (an attachment): Edit text's undo history stays. */
-      keepEditHistory?: boolean;
     }
   | { type: 'PASSWORD_CANCELLED' }
   | { type: 'ERROR_DISMISSED' }
@@ -154,7 +152,7 @@ export type AppAction =
   | { type: 'EDIT_BUSY'; busy: boolean }
   | { type: 'EDIT_APPLIED'; entry: EditEntry; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk?: boolean }
   /** A picture, link or added-text change, the file before it kept as `snapshot` for undo. */
-  | { type: 'EDIT_FILE_CHANGED'; page: number; snapshot: number }
+  | { type: 'EDIT_FILE_CHANGED'; page: number; snapshot: number; size?: number }
   | { type: 'EDIT_STEPPED'; stack: EditStack; page: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk?: boolean }
   | { type: 'EDIT_NOTICE_DISMISSED' }
   | { type: 'DOCUMENT_SAVED' }
@@ -432,11 +430,13 @@ function reduce(state: AppState, action: AppAction): AppState {
         currentPage: Math.min(state.currentPage, Math.max(1, action.pageCount)),
         organize: { selection, revision: state.organize.revision + 1, busy: false },
         // A page change is an edit: the file must be handed back and saved. The
-        // text-edit history goes — its entries name pages by position and
-        // paragraphs by their place — unless the change left the text alone.
+        // edit history goes with it, whatever the change was: each entry is
+        // the file as it was before an edit, and putting one back would take
+        // this change out of the file too, without a word (an attachment
+        // just added, gone on Undo).
         edit: {
           ...state.edit,
-          stack: action.keepEditHistory ? state.edit.stack : EMPTY_EDIT_STACK,
+          stack: EMPTY_EDIT_STACK,
           editing: null,
           revision: state.edit.revision + 1,
         },
@@ -527,7 +527,11 @@ function reduce(state: AppState, action: AppAction): AppState {
         ...state,
         edit: {
           ...bumpRevision(state.edit, action.page, false),
-          stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot }),
+          stack: applyEdit(state.edit.stack, {
+            page: action.page,
+            snapshot: action.snapshot,
+            ...(action.size !== undefined ? { size: action.size } : {}),
+          }),
         },
       };
     case 'EDIT_STEPPED':

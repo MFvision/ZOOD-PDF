@@ -133,7 +133,7 @@ describe('the edit state', () => {
   it('starts on Automatic, and remembers what a substituted edit was drawn in', () => {
     let state = createInitialState();
     expect(state.edit.font).toBe('auto');
-    const entry = { page: 0, paragraphIndex: 0, before: 'a', after: 'b' };
+    const entry = { page: 0, paragraphIndex: 0, before: 'a', after: 'b', snapshot: 1 };
     // Drawn in the paragraph's own font: nothing to tell.
     state = appReducer(state, {
       type: 'EDIT_APPLIED',

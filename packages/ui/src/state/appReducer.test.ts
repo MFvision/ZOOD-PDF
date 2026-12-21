@@ -70,7 +70,7 @@ describe('appReducer', () => {
   });
 });
 
-const entry = { page: 1, paragraphIndex: 0, before: 'قديم', after: 'جديد' };
+const entry = { page: 1, paragraphIndex: 0, before: 'قديم', after: 'جديد', snapshot: 1 };
 
 describe('appReducer edit state', () => {
   it('enters and leaves Edit mode with the Edit tool', () => {
@@ -122,16 +122,14 @@ describe('appReducer edit state', () => {
     expect(appReducer(state, { type: 'EDIT_NOTICE_DISMISSED' }).edit.fontSubstituted).toBe(false);
   });
 
-  it('keeps the undo history through a change that leaves the text alone, not through others', () => {
+  // Each entry is the file as it was before an edit: put back after the
+  // file was changed as a whole, it would take that change out as well.
+  it('lets go of the undo history when the file is changed as a whole', () => {
     const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, fontSubstituted: false });
     const shape = { pageCount: 3, pageSizes: [[595, 842], [595, 842], [595, 842]] as [number, number][], selection: [] };
-    // An attachment added or removed: the paragraphs are where they were.
-    const attached = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape, keepEditHistory: true });
-    expect(attached.edit.stack.entries).toEqual([entry]);
-    expect(attached.edit.revision).toBeGreaterThan(edited.edit.revision);
-    // Pages turned, text recognised, marks drawn: the history names what may have moved.
     const reshaped = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape });
     expect(reshaped.edit.stack.entries).toEqual([]);
+    expect(reshaped.edit.revision).toBeGreaterThan(edited.edit.revision);
   });
 
   it('takes the name a file was saved under, and keeps its edits', () => {

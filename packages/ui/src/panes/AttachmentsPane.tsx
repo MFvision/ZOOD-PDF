@@ -112,7 +112,7 @@ export function AttachmentsPane() {
       const { blobs } = await client.callStatic('attachments.remove', { password, key: same.key }, [bytes.slice(0)]);
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
       // The pages' text is as it was: Edit text's undo history stays.
-      await services.replaceFile(blobs[0], { textUnchanged: true });
+      await services.replaceFile(blobs[0]);
       return 'attachments.removed';
     });
 
@@ -133,7 +133,7 @@ export function AttachmentsPane() {
         [bytes, content],
       );
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
-      await services.replaceFile(blobs[0], { textUnchanged: true });
+      await services.replaceFile(blobs[0]);
       setDescription('');
       return 'attachments.added';
     });

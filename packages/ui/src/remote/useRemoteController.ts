@@ -155,7 +155,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
         );
         const changed = reply.blobs[0];
         if (!changed) return false;
-        await services.replaceFile(changed, { textUnchanged: true });
+        await services.replaceFile(changed);
         return true;
       } catch {
         return false;

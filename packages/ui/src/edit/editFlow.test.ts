@@ -4,7 +4,6 @@ import { createMockModule } from '../core/mock';
 import type { ResultMap } from '../core/protocol';
 import type { CoreDocument, CoreModule, ParagraphInfo, RenderedPage, TextLine } from '../core/types';
 import { applyEdit, EMPTY_EDIT_STACK, redo, undo } from './editStack';
-import type { EditChange } from './editStack';
 
 /**
  * The edit path end to end, with the core mocked at the module boundary: no
@@ -118,32 +117,26 @@ describe('paragraph editing over the worker protocol', () => {
     expect(calls).toEqual([{ page: 1, para: 0, text: 'نصٌّ جديد', fontBytes: 128 }]);
   });
 
-  it('undo and redo send the previous and the new text back to the core', () => {
+  // Undo and Redo used to send the old and the new text back to the core,
+  // for "paragraph 1" each time. The paragraph's number is only its place on
+  // the page as read then, and a rewritten paragraph is read back as more or
+  // fewer: the text landed on other lines (2026-12-21). The core is asked to
+  // rewrite a paragraph once, for the edit itself; the steps back and
+  // forward name the file to put back.
+  it('undo and redo name the file to put back, and never ask the core to rewrite a paragraph', () => {
     const { module, calls } = recordingModule(false);
     const { runtime, doc } = openWith(module);
-    const entry = { page: 0, paragraphIndex: 1, before: 'الفقرة الثانية', after: 'نصٌّ مستبدل' };
+    const entry = { page: 0, paragraphIndex: 1, before: 'الفقرة الثانية', after: 'نصٌّ مستبدل', snapshot: 4 };
 
-    const replace = (page: number, para: number, text: string) =>
-      handleRequest(runtime, { id: 9, kind: 'replace_paragraph', doc, index: page, para, text, font: FONT });
-
-    replace(entry.page, entry.paragraphIndex, entry.after);
-    let stack = applyEdit(EMPTY_EDIT_STACK, entry);
+    handleRequest(runtime, { id: 9, kind: 'replace_paragraph', doc, index: entry.page, para: entry.paragraphIndex, text: entry.after, font: FONT });
+    const stack = applyEdit(EMPTY_EDIT_STACK, entry);
 
     const back = undo(stack)!;
-    const undone = back.change as EditChange;
-    replace(undone.page, undone.paragraphIndex, undone.text);
-    stack = back.stack;
+    expect(back.change).toEqual({ page: 0, snapshot: 4 });
+    const forward = redo(back.stack)!;
+    expect(forward.change).toEqual({ page: 0, snapshot: 4 });
 
-    const forward = redo(stack)!;
-    const redone = forward.change as EditChange;
-    replace(redone.page, redone.paragraphIndex, redone.text);
-
-    expect(calls.map((call) => call.text)).toEqual([
-      'نصٌّ مستبدل',
-      'الفقرة الثانية',
-      'نصٌّ مستبدل',
-    ]);
-    expect(calls.every((call) => call.page === 0 && call.para === 1)).toBe(true);
+    expect(calls.map((call) => call.text)).toEqual(['نصٌّ مستبدل']);
   });
 
   it('returns save bytes that own a transferable buffer', () => {

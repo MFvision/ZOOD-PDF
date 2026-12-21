@@ -49,13 +49,17 @@ import { hostFontProviders } from '../edit/fontHosts';
 import { faceOf, fontForNewText, resolveFont } from '../edit/fontMatch';
 import type { FontUsed } from '../edit/fontMatch';
 import { resetEditPdf } from '../edit/editPdf';
-import { canRedo as canRedoStack, canUndo as canUndoStack, isFileEntry, redo as redoStack, snapshotsIn, undo as undoStack } from '../edit/editStack';
-import type { EditEntry, StackStep } from '../edit/editStack';
+import { canRedo as canRedoStack, canUndo as canUndoStack, redo as redoStack, snapshotsIn, undo as undoStack } from '../edit/editStack';
+import type { ParagraphEdit, StackStep } from '../edit/editStack';
 import type { TKey } from '../i18n/messages';
 import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } from './appReducer';
 import type { AppAction, AppState } from './appReducer';
 import { readJson, readPreferences, writePreferences } from './preferences';
 import { changesUnderWay } from './underWay';
+import { watchViewWrites } from '../embed/embedWrites';
+import type { ViewWrites } from '../embed/embedWrites';
+import { NotCurrentError, createDocTruth, isNotCurrent, writtenIsCurrent } from './docTruth';
+import type { ReadAt } from './docTruth';
 import { getSettings } from './settings';
 import { fileKey, keepVersion, noteSaved } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
@@ -299,7 +303,9 @@ export interface AppServices {
   /** EmbedPDF's plugin registry once it is ready: the toolbar reads its zoom. */
   embedRegistry: PluginRegistry | null;
   /** Called by the EmbedPDF view each time it has opened a file, with the bytes it opened. */
-  embedOpened: (bytes?: ArrayBuffer) => void;
+  embedOpened: () => void;
+  /** EmbedPDF has loaded the bytes it was given: its copy is the one to read from here. */
+  embedLoaded: (bytes: ArrayBuffer) => void;
   /** Called by the EmbedPDF view when it could not open a file: `firstOpen` when the file had just come on screen. */
   viewFailed: (firstOpen: boolean) => void;
   /** Runs one of the EmbedPDF viewer's registered commands (ADR-0007). */
@@ -371,10 +377,9 @@ export interface AppServices {
   /**
    * The open file, replaced by `bytes` in both views: a change made outside
    * them (Page marks, attachments, hidden information); it counts as an edit.
-   * `textUnchanged` for a change that leaves every page's text as it was (an
-   * attachment added or removed): Edit text's undo history stays.
+   * Edit's undo history goes: its entries are the file as it was before.
    */
-  replaceFile: (bytes: ArrayBuffer, options?: { textUnchanged?: boolean }) => Promise<void>;
+  replaceFile: (bytes: ArrayBuffer) => Promise<void>;
   /** The layers the view shows by choice, by id; null while it shows the file's own visibility. */
   layersShown: readonly string[] | null;
   /** Shows exactly these layers, in a copy the view draws; the file is not changed. */
@@ -420,7 +425,7 @@ export interface AppServices {
    */
   replacePageFromFile: (file: { name: string; bytes: ArrayBuffer }, index: number, password?: string) => Promise<InsertOutcome>;
   /** Replaces a paragraph and records it on the undo stack. */
-  commitParagraph: (entry: EditEntry) => Promise<void>;
+  commitParagraph: (entry: ParagraphEdit) => Promise<void>;
   /** Draws a new line of text at a point on a page, in page points. */
   addText: (page: number, x: number, y: number, size: number, text: string) => Promise<void>;
   /**
@@ -438,6 +443,10 @@ export interface AppServices {
   saveToDevice: () => Promise<void>;
   /** The bytes Save writes: the file as it stands, kept as an update of its own bytes where it can be. */
   bytesForSave: () => Promise<Uint8Array<ArrayBuffer> | null>;
+  /** The same, with the generation of the document it is the file of: what `markSaved` is told once it is written. */
+  readForSave: () => Promise<ReadAt<Uint8Array<ArrayBuffer>> | null>;
+  /** The file of `generation` was written: "Edited" goes only if nothing changed since. True when it went. */
+  markSaved: (generation: number) => boolean;
   /** Where Save writes while `target` claims it; `null` gives Save back to the device. */
   claimSave: (target: SaveTarget | null) => void;
   /** What claims Save for the live document (a drive file's own claim, kept by its tab), or `null`. */
@@ -482,14 +491,45 @@ const TOAST_MS = 3000;
  */
 const REBASE_LIMIT = 150 * 1024 * 1024;
 
-/** EmbedPDF's ink commitDelay (800 ms) plus a margin; see `bytesFromEmbed`. */
+/**
+ * The actions that change the open document, or put another in its place:
+ * each is a new generation of it (`docTruth.ts`). EmbedPDF's own changes are
+ * counted where they are heard (`watch`, below).
+ */
+type DocumentChange = Extract<
+  AppAction,
+  { type: 'DOCUMENT_OPENED' | 'DOCUMENT_CLOSED' | 'DOCUMENT_RESHAPED' | 'EDIT_APPLIED' | 'EDIT_FILE_CHANGED' | 'EDIT_STEPPED' }
+>;
+
+/**
+ * How long a reader waits for a hand-over between the engines before it
+ * refuses. Long, because waiting gives the right file and the old limit
+ * (20 s, then the old copy was read anyway) was passed on a busy machine.
+ */
+const HANDOVER_LIMIT_MS = 45_000;
+
+/** EmbedPDF's ink commitDelay (800 ms) plus a margin; see `readView`. */
 const INK_SETTLE_MS = 1000;
 /** The longest Save waits for EmbedPDF to finish writing marks it is already writing. */
 const COMMIT_SETTLE_MS = 10_000;
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(appReducer, undefined, () =>
-    createInitialState(readPreferences()),
+  // `dispatch` here does not take the actions that change the document:
+  // those go through `changeDocument`, which counts them, and the compiler
+  // refuses one sent past it.
+  const [state, dispatch] = useReducer(appReducer, undefined, () => createInitialState(readPreferences())) as [
+    AppState,
+    Dispatch<Exclude<AppAction, DocumentChange>>,
+  ];
+  // Which copy of the document is the true one, and how new (`docTruth.ts`).
+  const truth = useRef(createDocTruth()).current;
+  /** A change to the document, or another in its place: counted the moment it is made. */
+  const changeDocument = useCallback(
+    (action: DocumentChange) => {
+      truth.changed();
+      (dispatch as Dispatch<AppAction>)(action);
+    },
+    [truth, dispatch],
   );
   const [document, setDocument] = useState<RemoteDocument | null>(null);
   const [documentBytes, setDocumentBytes] = useState<ArrayBuffer | null>(null);
@@ -564,6 +604,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const wasWarraqs = useRef(false);
   /** A switch between the engines is being carried out (the effect below). */
   const switchInFlight = useRef(false);
+  /** The switches asked for, carried out one after the other. */
+  const handOvers = useRef<Promise<void>>(Promise.resolve());
   // Organize pages: the file as it was before each change, for undo and redo.
   const organizeHistory = useRef<{ undo: Uint8Array[]; redo: Uint8Array[] }>({ undo: [], redo: [] });
   /** The file on the other side of each picture or link change on the edit stack. */
@@ -757,7 +799,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           documentRef.current && switching !== activeTabRef.current ? tabsRef.current.find((tab) => tab.key === activeTabRef.current) : undefined;
         let parked: DocTab<SaveTarget> | null = null;
         if (leaving) {
-          const now = await liveBytes.current().catch(() => null);
+          // Not the bytes it was opened with when it cannot be read as it is
+          // on screen: the tab would come back without the last change, and
+          // say nothing. The person stays where they are, and is told.
+          const now = await liveBytes.current().catch((error: unknown) => {
+            if (isNotCurrent(error)) throw error;
+            return null;
+          });
           const kept = now ?? documentBytesRef.current;
           if (kept) {
             const edit = stateRef.current.edit;
@@ -817,11 +865,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         documentRef.current = opened;
         setDocument(opened);
         setDocumentPassword(password);
+        // At once: from here the view's side of the file is these bytes,
+        // not the document it still shows (`docTruth.ts`).
+        truth.viewGiven(kept);
         setDocumentBytes(kept);
         savedBytesRef.current = kept;
         setOpenedFile(file);
         forgetLayerView();
-        dispatch({
+        changeDocument({
           type: 'DOCUMENT_OPENED',
           keepError: switching !== undefined || keepError,
           document: {
@@ -845,6 +896,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return true;
       } catch (err) {
         if (sequence !== openSequence.current) return false;
+        if (isNotCurrent(err)) {
+          dispatch({ type: 'DOCUMENT_FAILED', error: 'file.notReady' });
+          return false;
+        }
         if (errorKeyFor(err) === 'error.password') {
           // Not a failure: ask, and keep the file for the answer.
           lockedFile.current = file;
@@ -858,7 +913,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client, forgetLayerView, commitTabs, setSaveTarget, startCreate],
+    [client, forgetLayerView, commitTabs, setSaveTarget, startCreate, truth, changeDocument],
   );
 
   const unlockFile = useCallback(
@@ -970,13 +1025,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           list.filter((t) => t.key !== key),
           activeTabRef.current,
         );
-        if (activeTabRef.current === null && !documentRef.current && tabsRef.current.length === 0) dispatch({ type: 'DOCUMENT_CLOSED' });
+        if (activeTabRef.current === null && !documentRef.current && tabsRef.current.length === 0) changeDocument({ type: 'DOCUMENT_CLOSED' });
         dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.gone', name: tab.name });
         // With a document on screen, the person stays where they are.
         key = activeTabRef.current === null && !documentRef.current ? next : null;
       }
     },
-    [commitTabs, openFile],
+    [commitTabs, openFile, changeDocument],
   );
 
   const activateTab = useCallback((key: number) => void showTab(key), [showTab]);
@@ -1008,9 +1063,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
       commitTabs([], null);
-      dispatch({ type: 'DOCUMENT_CLOSED' });
+      changeDocument({ type: 'DOCUMENT_CLOSED' });
     },
-    [commitTabs, showTab, releaseDocument],
+    [commitTabs, showTab, releaseDocument, changeDocument],
   );
 
   // Closing a tab with work not saved asks first: Save, Close without saving,
@@ -1072,8 +1127,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     releaseDocument();
-    dispatch({ type: 'DOCUMENT_CLOSED' });
-  }, [closeTab, releaseDocument]);
+    changeDocument({ type: 'DOCUMENT_CLOSED' });
+  }, [closeTab, releaseDocument, changeDocument]);
 
   // The view could not draw a file the core opened (cut short by a download,
   // damaged): its tab goes, with a message that names it and says what to do,
@@ -1094,11 +1149,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (live !== null) closeTabNow(live);
       else {
         releaseDocument();
-        dispatch({ type: 'DOCUMENT_CLOSED' });
+        changeDocument({ type: 'DOCUMENT_CLOSED' });
       }
       dispatch({ type: 'DOCUMENT_FAILED', error: 'error.damaged', name });
     },
-    [closeTabNow, releaseDocument],
+    [closeTabNow, releaseDocument, changeDocument],
   );
 
   /**
@@ -1368,22 +1423,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return onOpenFileRequest(take);
   }, [openFromOutside, restoreSession, showTab]);
 
+  // The view's own writes still on their way (`embed/embedWrites.ts`).
+  const viewWrites = useRef<ViewWrites | null>(null);
   const attachEmbed = useCallback((registry: PluginRegistry) => {
+    viewWrites.current?.uninstall();
+    viewWrites.current = watchViewWrites(registry);
     embedRef.current = registry;
     setEmbed(registry);
   }, []);
 
-  /** EmbedPDF opened a file: a switch back to it is complete. */
-  // The bytes EmbedPDF last opened, and who waits for it to catch up with
-  // new ones: until it has, what it would hand over is the file before.
-  const embedHolds = useRef<ArrayBuffer | null>(null);
-  const embedWaiters = useRef<(() => void)[]>([]);
+  /**
+   * EmbedPDF has loaded the bytes it was given: from here its own copy is
+   * the one to read. Until then the bytes themselves are (`docTruth.ts`).
+   */
+  const embedLoaded = useCallback((bytes: ArrayBuffer) => truth.viewLoaded(bytes), [truth]);
 
-  const embedOpened = useCallback((bytes?: ArrayBuffer) => {
-    if (bytes) {
-      embedHolds.current = bytes;
-      embedWaiters.current.splice(0).forEach((wake) => wake());
-    }
+  /** EmbedPDF opened a file: a switch back to it is complete. */
+  const embedOpened = useCallback(() => {
     const page = returnToPage.current;
     returnToPage.current = null;
     // A copy of the same file, reopened: back to where the person was.
@@ -1416,10 +1472,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!warraqOwnsDocument(stateRef.current)) dispatch({ type: 'SET_CURRENT_PAGE', page });
       },
       onHistory: setEmbedHistory,
-      onChange: () => noteEmbedEdits({ ...embedEditsRef.current, made: embedEditsRef.current.made + 1 }),
+      onChange: () => {
+        truth.changed();
+        noteEmbedEdits({ ...embedEditsRef.current, made: embedEditsRef.current.made + 1 });
+      },
       onDocument: () => noteEmbedEdits({ made: 0, saved: 0 }),
     });
-  }, [embed, noteEmbedEdits]);
+  }, [embed, noteEmbedEdits, truth]);
 
   useEffect(() => {
     if (embed) setKeyboard(embed, !warraqOwns, disabledCategories(isTauriHost()));
@@ -1489,8 +1548,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const redactedRef = useRef(false);
   useEffect(() => {
     embedBytesRef.current = documentBytes;
+    truth.viewGiven(documentBytes);
     redactedRef.current = false;
-  }, [documentBytes]);
+  }, [documentBytes, truth]);
   useEffect(() => {
     if (pendingRedactions === 0) return;
     redactedRef.current = true;
@@ -1553,18 +1613,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [client],
   );
 
-  const bytesFromEmbed = useCallback(async (): Promise<ArrayBuffer | null> => {
+  /**
+   * The view's side of the document, and the generation it is the file of.
+   * With `keep`, as an update of the bytes the view was given (`keepOwnBytes`).
+   * Only `readDocument` and the hand-over itself call this: everything else
+   * reads through `readDocument`, which knows which holder is current.
+   */
+  const readView = useCallback(async (keep: boolean): Promise<ReadAt<ArrayBuffer> | null> => {
     // New bytes were just handed to the view (a change made outside it, a
-    // copy with other layers shown): wait until it has them open, or it
-    // would hand back the file as it was before. Bounded: a view that
-    // cannot open them says so itself.
-    const deadline = Date.now() + 20_000;
-    while (embedBytesRef.current && embedHolds.current !== embedBytesRef.current && Date.now() < deadline) {
-      await new Promise<void>((wake) => {
-        embedWaiters.current.push(wake);
-        setTimeout(wake, 250);
-      });
-    }
+    // copy with other layers shown) and it has not loaded them: asked now, it
+    // would hand back the file as it was before. Nothing can have been done
+    // to bytes it has not loaded, so they are the file. This used to wait
+    // for the view, up to 20 s, and then asked it anyway: on a 95-page file
+    // Save wrote the page that had just been deleted (2026-12-21).
+    const behind = truth.viewBehind<ArrayBuffer>();
+    // A copy: the caller may hand its bytes to the engine, which takes them over.
+    if (behind) return { bytes: behind.slice(0), generation: truth.generation() };
     const registry = embedRef.current;
     if (!registry) return null;
     type Task<T> = { toPromise(): Promise<T> };
@@ -1603,14 +1667,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await new Promise((resolve) => setTimeout(resolve, 50));
         await scope?.commit().toPromise().catch(() => undefined);
       }
+      // Past the bound it used to be read anyway, without the newest change.
+      // Now it is not read: the caller says the file is not ready.
+      if (pending()) throw new NotCurrentError();
     }
+    // What the view is still writing is part of what is on screen: a field
+    // being typed into reaches the file a letter at a time, each in steps.
+    if (viewWrites.current && !(await viewWrites.current.quiet(COMMIT_SETTLE_MS))) throw new NotCurrentError();
+    // Noted before the view is asked, never after: a change made while it
+    // writes is then newer than this read, and is not called saved.
+    const generation = truth.generation();
     const exporter = provides<{ saveAsCopy: () => Task<ArrayBuffer> }>('export');
-    if (exporter) return withArabicAppearances(await exporter.saveAsCopy().toPromise());
-    const active = provides<{ getActiveDocument(): unknown }>('document-manager')?.getActiveDocument();
-    if (!active) return null;
-    const engine = registry.getEngine() as unknown as { saveAsCopy(document: unknown): Task<ArrayBuffer> };
-    return withArabicAppearances(await engine.saveAsCopy(active).toPromise());
-  }, [withArabicAppearances]);
+    let written: ArrayBuffer;
+    if (exporter) written = await exporter.saveAsCopy().toPromise();
+    else {
+      const active = provides<{ getActiveDocument(): unknown }>('document-manager')?.getActiveDocument();
+      if (!active) return null;
+      const engine = registry.getEngine() as unknown as { saveAsCopy(document: unknown): Task<ArrayBuffer> };
+      written = await engine.saveAsCopy(active).toPromise();
+    }
+    const drawn = await withArabicAppearances(written);
+    return { bytes: keep ? await keepOwnBytes(drawn) : drawn, generation };
+  }, [truth, withArabicAppearances, keepOwnBytes]);
+
 
   // EmbedPDF's search and copy read the file through Warraq's engine, which
   // reads Arabic in logical order where PDFium does not (embed/embedText.ts).
@@ -1618,10 +1697,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!embed) return;
     return installViewText(embed, {
       own: () => (warraqOwnsDocument(stateRef.current) || stateRef.current.switching ? null : documentRef.current),
-      fromView: bytesFromEmbed,
+      fromView: async () => (await readView(false))?.bytes ?? null,
       open: (bytes) => client.open(bytes, passwordRef.current),
     });
-  }, [embed, bytesFromEmbed, client]);
+  }, [embed, readView, client]);
 
   /**
    * The handover between the two engines. Opening Edit text or Organize pages,
@@ -1649,12 +1728,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // file, Warraq parses it — and until it is done neither engine's old copy
     // may pass for the current one: an edit made there was silently lost.
     dispatch({ type: 'SWITCH_ENGINE', direction: warraqOwns ? 'in' : 'out' });
-    void (async () => {
+    // Open until the other holder has the file: readers wait for it.
+    const handed = truth.handOver();
+    // One hand-over at a time, in the order they were asked for. Edit opened
+    // the moment Organize's Done was pressed took the file from the view
+    // before the engine had handed it the new pages: the deleted page was
+    // back, in the editor and in the saved file.
+    const carryOut = async () => {
       if (warraqOwns) {
         // Kept as an update of the file's own bytes, so Warraq's edits are
         // appended after them too.
-        const rewritten = await bytesFromEmbed();
-        const bytes = rewritten && (await keepOwnBytes(rewritten));
+        const bytes = (await readView(true))?.bytes;
         const name = stateRef.current.document?.name;
         if (!bytes || !name) {
           done();
@@ -1666,7 +1750,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void documentRef.current?.free();
         documentRef.current = opened;
         setDocument(opened);
-        dispatch({
+        // DOCUMENT_OPENED starts the count of edits again, as for a file just
+        // opened. Work not saved yet stays not saved: the tab keeps the mark
+        // (pages deleted in Organize, then Edit opened: "Edited" went, and
+        // the tab closed without asking).
+        if (hasUnsavedEdits(stateRef.current)) {
+          const live = activeTabRef.current;
+          commitTabs(
+            tabsRef.current.map((tab) => (tab.key === live ? { ...tab, edited: true } : tab)),
+            live,
+          );
+        }
+        changeDocument({
           type: 'DOCUMENT_OPENED',
           document: {
             id: opened.id,
@@ -1686,15 +1781,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         done();
         return;
       }
+      const revision = stateRef.current.edit.revision;
       const saved = await doc.save();
-      syncedRevision.current = stateRef.current.edit.revision;
+      syncedRevision.current = revision;
+      const handBack = saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength);
+      // At once, not when the effect runs: from here these bytes are the
+      // view's side of the file, until it has loaded them (`readView`).
+      embedBytesRef.current = handBack;
+      truth.viewGiven(handBack);
       // Done when EmbedPDF has opened these bytes: `embedOpened`.
-      setDocumentBytes(saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength));
-    })().catch(() => {
-      switchInFlight.current = false;
-      dispatch({ type: 'DOCUMENT_FAILED', error: 'error.open' });
-    });
-  }, [warraqOwns, bytesFromEmbed, keepOwnBytes, client]);
+      setDocumentBytes(handBack);
+    };
+    handOvers.current = handOvers.current
+      .then(carryOut)
+      .catch(() => {
+        switchInFlight.current = false;
+        dispatch({ type: 'DOCUMENT_FAILED', error: 'error.open' });
+      })
+      .finally(handed);
+  }, [warraqOwns, readView, client, truth, changeDocument, commitTabs]);
 
   const clearRecent = useCallback(() => {
     clearStoredRecent();
@@ -1765,8 +1870,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const snapshot = nextSnapshot.current;
     nextSnapshot.current += 1;
     fileSnapshots.current.set(snapshot, before);
-    dispatch({ type: 'EDIT_FILE_CHANGED', page, snapshot });
-  }, []);
+    changeDocument({ type: 'EDIT_FILE_CHANGED', page, snapshot, size: before.byteLength });
+  }, [changeDocument]);
 
   // A snapshot the stack no longer names — undone and branched away from,
   // past the bound, or of another document — is let go.
@@ -1806,24 +1911,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [underWay, addTextNow],
   );
 
+  /**
+   * One paragraph rewritten. The file as it was is kept first, as for a
+   * picture or a line of new text: Undo puts those bytes back, and Redo the
+   * bytes Undo left. Replaying the text by the paragraph's number drew the
+   * last line twice once the new text wrapped (`edit/editStack.ts`).
+   */
   const commitParagraph = useCallback(
-    (entry: EditEntry) =>
+    (entry: ParagraphEdit) =>
       underWay(
         (async () => {
           if (entry.after === entry.before) {
             dispatch({ type: 'EDIT_CANCEL' });
             return;
           }
+          const doc = documentRef.current;
+          if (!doc || stateRef.current.edit.busy) return;
+          let before: Uint8Array;
+          try {
+            before = await doc.save();
+          } catch {
+            dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+            return;
+          }
           const applied = await replaceParagraph(entry.page, entry.paragraphIndex, entry.after);
           if (applied === null) return;
-          dispatch({ type: 'EDIT_APPLIED', entry, ...applied });
+          const snapshot = nextSnapshot.current;
+          nextSnapshot.current += 1;
+          fileSnapshots.current.set(snapshot, before);
+          changeDocument({ type: 'EDIT_APPLIED', entry: { ...entry, snapshot, size: before.byteLength }, ...applied });
         })(),
       ),
-    [underWay, replaceParagraph],
+    [underWay, replaceParagraph, changeDocument],
   );
 
   /**
-   * Undo or redo of a picture or link change: the file goes back to the
+   * Undo or redo of an edit — text, a picture or a link: the file goes back to the
    * snapshot's bytes, and the file as it is takes the snapshot's place, for
    * the step back. As Organize's undo does, byte for byte.
    */
@@ -1855,17 +1978,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const taken = next(stateRef.current.edit.stack);
       if (!taken) return;
       const { change, stack } = taken;
-      if (isFileEntry(change)) {
-        if (await restoreSnapshot(change.snapshot)) {
-          dispatch({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false });
-        }
-        return;
+      if (await restoreSnapshot(change.snapshot)) {
+        changeDocument({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false });
       }
-      const applied = await replaceParagraph(change.page, change.paragraphIndex, change.text);
-      if (applied === null) return;
-      dispatch({ type: 'EDIT_STEPPED', stack, page: change.page, ...applied });
     },
-    [replaceParagraph, restoreSnapshot],
+    [restoreSnapshot, changeDocument],
   );
 
   const undoEdit = useCallback(() => underWay(step(undoStack)), [underWay, step]);
@@ -1909,7 +2026,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         history.undo = [...history.undo, before].slice(-ORGANIZE_HISTORY);
         history.redo = [];
         rememberSteps();
-        dispatch({ type: 'DOCUMENT_RESHAPED', pageCount: result.pageCount, pageSizes: result.pageSizes, selection: selectAfter(result.pageCount) });
+        changeDocument({ type: 'DOCUMENT_RESHAPED', pageCount: result.pageCount, pageSizes: result.pageSizes, selection: selectAfter(result.pageCount) });
         return true;
       } catch {
         dispatch({ type: 'ORGANIZE_BUSY', busy: false });
@@ -1917,7 +2034,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client],
+    [client, changeDocument],
   );
 
   /** Undo or redo a page change: the file goes back to the bytes it had. */
@@ -1938,13 +2055,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void doc.free();
         documentRef.current = opened;
         setDocument(opened);
-        dispatch({ type: 'DOCUMENT_RESHAPED', pageCount: opened.pageCount, pageSizes: opened.pageSizes, selection: [] });
+        changeDocument({ type: 'DOCUMENT_RESHAPED', pageCount: opened.pageCount, pageSizes: opened.pageSizes, selection: [] });
       } catch {
         dispatch({ type: 'ORGANIZE_BUSY', busy: false });
         dispatch({ type: 'DOCUMENT_FAILED', error: 'organize.failed' });
       }
     },
-    [client],
+    [client, changeDocument],
   );
 
   /** A new file of the chosen pages, saved beside the open one; the open file is untouched. */
@@ -2021,7 +2138,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         history.undo = [...history.undo, before].slice(-ORGANIZE_HISTORY);
         history.redo = [];
         rememberSteps();
-        dispatch({
+        changeDocument({
           type: 'DOCUMENT_RESHAPED',
           pageCount: result.pageCount,
           pageSizes: result.pageSizes,
@@ -2034,7 +2151,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return 'failed';
       }
     },
-    [client],
+    [client, changeDocument],
   );
 
   /** Every part through `pages.extract`, then one zip: one save, whatever the host. */
@@ -2085,27 +2202,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [client],
   );
 
-  const currentFileBytes = useCallback(async (): Promise<ArrayBuffer | null> => {
-    let bytes: ArrayBuffer | null;
-    if (!warraqOwnsDocument(stateRef.current)) bytes = await bytesFromEmbed();
-    else {
-      const saved = await documentRef.current?.save();
-      bytes = saved ? saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength) : null;
+  /** Resolves once no hand-over between the engines is under way; past the limit, refuses. */
+  const handedOver = useCallback(async (): Promise<void> => {
+    const deadline = Date.now() + HANDOVER_LIMIT_MS;
+    for (;;) {
+      await truth.whenSettled(deadline - Date.now());
+      // The reducer marks a switch a moment before the effect that carries
+      // it out has opened its hand-over.
+      if (stateRef.current.switching === null || !documentRef.current) return;
+      if (Date.now() >= deadline) throw new NotCurrentError();
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    return bytes && withOwnLayers(bytes);
-  }, [bytesFromEmbed, withOwnLayers]);
+  }, [truth]);
 
-  const readFile = useCallback(async (): Promise<ArrayBuffer | null> => {
-    let bytes: ArrayBuffer | null;
-    if (warraqOwnsDocument(stateRef.current)) {
-      const saved = await documentRef.current?.save();
-      bytes = saved ? saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength) : null;
-    } else {
-      const rewritten = await bytesFromEmbed();
-      bytes = rewritten && (await keepOwnBytes(rewritten));
-    }
-    return bytes && withOwnLayers(bytes);
-  }, [bytesFromEmbed, keepOwnBytes, withOwnLayers]);
+  /**
+   * The open document as it is on screen, from whichever holder is current,
+   * with the generation it is the file of. The one way to read it: Save, the
+   * recovery copy, print, export, the tools and a tab being left all come
+   * through here, so none of them can take the copy that is behind.
+   *
+   * It waits for an edit still under way and for a hand-over between the
+   * engines; it reads; and if the document changed while it read, it reads
+   * again. What it hands back is the file of the generation it names, or it
+   * refuses (`NotCurrentError`): it never hands back an older file.
+   */
+  const readDocument = useCallback(
+    async (keep: boolean): Promise<ReadAt<ArrayBuffer> | null> => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        // An edit still under way (an Arabic one finding its font) is part of the file.
+        await changes.settled();
+        await handedOver();
+        const doc = documentRef.current;
+        if (!doc) return null;
+        let read = warraqOwnsDocument(stateRef.current) ? null : await readView(keep);
+        if (!read) {
+          const generation = truth.generation();
+          const saved = await doc.save();
+          read = { bytes: saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength), generation };
+        }
+        if (!writtenIsCurrent(truth, read.generation) || !truth.settled()) continue;
+        // Layers shown by choice are the view's, not the file's.
+        return { bytes: await withOwnLayers(read.bytes), generation: read.generation };
+      }
+      throw new NotCurrentError();
+    },
+    [changes, truth, handedOver, readView, withOwnLayers],
+  );
+
+  /** The file as the person sees it, for what only reads it (print, export, the AI tool). */
+  const currentFileBytes = useCallback(async (): Promise<ArrayBuffer | null> => (await readDocument(false))?.bytes ?? null, [readDocument]);
+
+  /** The same, kept as an update of the file's own bytes: for what goes on to be the file. */
+  const readFile = useCallback(async (): Promise<ArrayBuffer | null> => (await readDocument(true))?.bytes ?? null, [readDocument]);
 
   useEffect(() => {
     liveBytes.current = readFile;
@@ -2160,13 +2308,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return added;
   }, []);
 
-  const fileBytesForChange = useCallback(async (): Promise<ArrayBuffer | null> => {
-    if (warraqOwnsDocument(stateRef.current)) return currentFileBytes();
-    const rewritten = await bytesFromEmbed();
-    // With the file's own layer visibility: a signature (or a mark) made now
-    // must not take in the layers the view shows by choice.
-    return rewritten ? withOwnLayers(await keepOwnBytes(rewritten)) : null;
-  }, [currentFileBytes, bytesFromEmbed, keepOwnBytes, withOwnLayers]);
+  // With the file's own layer visibility: a signature (or a mark) made now
+  // must not take in the layers the view shows by choice.
+  const fileBytesForChange = readFile;
 
   const combineFiles = useCallback(
     async (files: readonly CombineInput[], word?: string) => {
@@ -2229,7 +2373,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * edit, so the file is marked changed until it is saved.
    */
   const replaceCurrentFile = useCallback(
-    async (bytes: ArrayBuffer, options: { textUnchanged?: boolean } = {}) => {
+    async (bytes: ArrayBuffer) => {
       // With layers shown by choice, the new file is shown the same way.
       let shown = bytes;
       const visible = layersShownRef.current;
@@ -2247,19 +2391,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       documentRef.current = opened;
       setDocument(opened);
       returnToPage.current = stateRef.current.currentPage;
-      // At once, not when the effect runs: a read straight after this must
-      // wait for the view to open these (`bytesFromEmbed`).
+      // At once, not when the effect runs: a read straight after this takes
+      // these, until the view has loaded them (`readView`).
       embedBytesRef.current = shown;
+      truth.viewGiven(shown);
       setDocumentBytes(shown);
-      dispatch({
+      changeDocument({
         type: 'DOCUMENT_RESHAPED',
         pageCount: opened.pageCount,
         pageSizes: opened.pageSizes,
         selection: [],
-        keepEditHistory: options.textUnchanged === true,
       });
     },
-    [client, forgetLayerView, keepLayerOwn],
+    [client, forgetLayerView, keepLayerOwn, truth, changeDocument],
   );
 
   /**
@@ -2280,9 +2424,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setLayersShown([...visible]);
       returnToPage.current = stateRef.current.currentPage;
       embedBytesRef.current = blobs[0];
+      truth.viewGiven(blobs[0]);
       setDocumentBytes(blobs[0]);
     },
-    [client, readFile, keepLayerOwn],
+    [client, readFile, keepLayerOwn, truth],
   );
 
   /** The layers shown now become the file's own: it is changed, to be saved. */
@@ -2290,8 +2435,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!layerOwnRef.current) return;
     forgetLayerView();
     const open = stateRef.current.document;
-    if (open) dispatch({ type: 'DOCUMENT_RESHAPED', pageCount: open.pageCount, pageSizes: open.pageSizes, selection: [] });
-  }, [forgetLayerView]);
+    if (open) changeDocument({ type: 'DOCUMENT_RESHAPED', pageCount: open.pageCount, pageSizes: open.pageSizes, selection: [] });
+  }, [forgetLayerView, changeDocument]);
 
   const resetLayers = useCallback(async () => {
     if (!layerOwnRef.current) return;
@@ -2300,8 +2445,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!own) return;
     returnToPage.current = stateRef.current.currentPage;
     embedBytesRef.current = own;
+    truth.viewGiven(own);
     setDocumentBytes(own);
-  }, [readFile, forgetLayerView]);
+  }, [readFile, forgetLayerView, truth]);
+
+  /**
+   * `bytes`, made from the document as it was at `generation`, take its
+   * place, but only if it is still that document: reading a long scan takes
+   * minutes, and a field filled or a mark drawn meanwhile was replaced along
+   * with the old file, without a word. Now the work is refused instead
+   * (`NotCurrentError`), and what the person did meanwhile stays.
+   */
+  const replaceMadeFrom = useCallback(
+    async (generation: number, bytes: ArrayBuffer) => {
+      await changes.settled();
+      if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();
+      await replaceCurrentFile(bytes);
+    },
+    [changes, truth, replaceCurrentFile],
+  );
 
   const recognizeText = useCallback(
     async (
@@ -2318,17 +2480,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const sequence = openSequence.current;
       // The layer is an update of the file's own bytes, not of PDFium's
       // rewrite of them: a signature over them stays whole.
-      const bytes = await fileBytesForChange();
-      if (!bytes) throw new Error('E_NOT_FOUND: no open file');
-      const { bytes: read, ...outcome } = await recognizeFile(client, bytes, passwordRef.current, languages, scope, onProgress, signal, {
+      const from = await readDocument(true);
+      if (!from) throw new Error('E_NOT_FOUND: no open file');
+      const { bytes: read, ...outcome } = await recognizeFile(client, from.bytes, passwordRef.current, languages, scope, onProgress, signal, {
         ...(options ?? PLAIN_READING),
         keepOnStop: true,
       });
       if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
-      if (outcome.pages > 0) await replaceCurrentFile(read);
+      if (outcome.pages > 0) await replaceMadeFrom(from.generation, read);
       return outcome;
     },
-    [client, fileBytesForChange, replaceCurrentFile],
+    [client, readDocument, replaceMadeFrom],
   );
 
   // Desktop diagnostics only (`ocr/selfCheck.ts`): once the first document
@@ -2343,19 +2505,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const transformFile = useCallback(
     async <T,>(op: string, args: object, options: { font?: boolean } = {}): Promise<{ result: T; changed: boolean }> => {
       const sequence = openSequence.current;
-      const fromEmbed = warraqOwnsDocument(stateRef.current) ? null : await bytesFromEmbed();
-      const bytes = fromEmbed ? await keepOwnBytes(fromEmbed) : await currentFileBytes();
-      if (!bytes) throw new Error('E_NOT_FOUND: no open file');
-      const blobs = [bytes];
+      const from = await readDocument(true);
+      if (!from) throw new Error('E_NOT_FOUND: no open file');
+      const blobs = [from.bytes];
       if (options.font) blobs.push((await loadEditFont('amiri')).slice().buffer);
       const { result, blobs: out } = await client.callStatic<T>(op, { password: passwordRef.current ?? null, ...args }, blobs);
       // Never into another document than the one it changed (see `recognizeText`).
       if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it changed was closed');
       const next = out[0];
-      if (next) await replaceCurrentFile(next);
+      if (next) await replaceMadeFrom(from.generation, next);
       return { result, changed: next !== undefined };
     },
-    [client, bytesFromEmbed, keepOwnBytes, currentFileBytes, replaceCurrentFile],
+    [client, readDocument, replaceMadeFrom],
   );
 
   const saveReport = useCallback(
@@ -2544,26 +2705,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ? state.view === 'viewer' && state.document !== null && state.switching === null && printing === null
     : embedShowing;
 
-  const bytesForSave = useCallback(async (): Promise<Uint8Array<ArrayBuffer> | null> => {
-    // An edit still under way (an Arabic one finding its font) is part of the file.
-    await changes.settled();
-    const doc = documentRef.current;
-    if (!doc) return null;
-    // Whichever view is current holds the latest file: EmbedPDF's carries its
-    // annotations and redactions, Warraq's its Arabic edits.
-    const fromEmbed = warraqOwnsDocument(stateRef.current) ? null : await bytesFromEmbed();
-    const own = fromEmbed ? await keepOwnBytes(fromEmbed) : null;
-    // Layers shown by choice are the view's, not the file's.
-    return own
-      ? new Uint8Array(await withOwnLayers(own))
-      : layerOwnRef.current
-        ? new Uint8Array(await withOwnLayers(new Uint8Array(await doc.save()).slice().buffer))
-        : doc.save();
-  }, [changes, bytesFromEmbed, keepOwnBytes, withOwnLayers]);
+  /** The file to write, and the generation it is the file of (`readDocument`). */
+  const readForSave = useCallback(async (): Promise<ReadAt<Uint8Array<ArrayBuffer>> | null> => {
+    const read = await readDocument(true);
+    return read && { bytes: new Uint8Array(read.bytes), generation: read.generation };
+  }, [readDocument]);
+  const bytesForSave = useCallback(async () => (await readForSave())?.bytes ?? null, [readForSave]);
 
   const claimSave = useCallback((target: SaveTarget | null) => setSaveTarget(target), [setSaveTarget]);
 
-  /** The live tab's changes are saved: it shows as unchanged again. */
+  /** The live tab's changes are saved: it shows as unchanged again. Only `markSaved` may say so. */
   const markLiveSaved = useCallback(() => {
     noteEmbedEdits({ ...embedEditsRef.current, saved: embedEditsRef.current.made });
     const live = activeTabRef.current;
@@ -2588,22 +2739,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (tab !== null) void noteSaved(tab, bytes).catch(() => undefined);
   }, []);
 
+  /**
+   * The file of `generation` was written. "Edited" goes only if that is
+   * still the document on screen, unchanged since it was read: a change made
+   * while the file was being written (a slow drive, a save panel left open)
+   * is not in it, and neither is another tab's document. True when nothing
+   * is left to save.
+   */
+  const markSaved = useCallback(
+    (generation: number): boolean => {
+      if (!writtenIsCurrent(truth, generation)) return false;
+      dispatch({ type: 'DOCUMENT_SAVED' });
+      markLiveSaved();
+      return true;
+    },
+    [truth, markLiveSaved],
+  );
+
   /** Saves the live document; true once it was written (a cancelled save panel is not a failure, but not a save either). */
   const save = useCallback(
     async (toDevice: boolean): Promise<boolean> => {
       const name = stateRef.current.document?.name;
       if (!documentRef.current || !name) return false;
       try {
-        const bytes = await bytesForSave();
-        if (!bytes) return false;
+        const read = await readForSave();
+        if (!read) return false;
+        const { bytes, generation } = read;
         const target = toDevice ? null : saveTarget.current;
         if (target) {
           const outcome = await target.save(bytes, name);
           if (!outcome.saved) return false;
           forgetRecentThumbnail(name);
-          afterSave(bytes, name);
-          dispatch({ type: 'DOCUMENT_SAVED' });
-          markLiveSaved();
+          if (markSaved(generation)) afterSave(bytes, name);
           dispatch({ type: 'TOAST', key: outcome.toast });
           return true;
         }
@@ -2620,20 +2787,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // when the file is next opened (home/recentPicture.ts).
         forgetRecentThumbnail(name);
         // A copy on the device of a file that lives in a drive is not that file saved.
-        if (!toDevice || !saveTarget.current) {
-          afterSave(bytes, name);
-          dispatch({ type: 'DOCUMENT_SAVED' });
-          markLiveSaved();
-        }
+        if ((!toDevice || !saveTarget.current) && markSaved(generation)) afterSave(bytes, name);
         dispatch({ type: 'TOAST', key: 'file.saved' });
         return true;
       } catch (error) {
+        // Nothing was written: the file could not be read as it is on screen.
+        if (isNotCurrent(error)) {
+          dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveNotReady' });
+          return false;
+        }
         const tooLarge = String(error instanceof Error ? error.message : error).includes('E_SIGNED_TOO_LARGE');
         dispatch({ type: 'DOCUMENT_FAILED', error: tooLarge ? 'signatures.error.tooLarge' : 'file.saveFailed' });
         return false;
       }
     },
-    [bytesForSave, markLiveSaved, afterSave],
+    [readForSave, markSaved, afterSave],
   );
   useEffect(() => {
     saveForClose.current = () => save(false);
@@ -2705,6 +2873,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       attachEmbed,
       embedRegistry: embed,
       embedOpened,
+      embedLoaded,
       viewFailed,
       runEmbedCommand,
       embedShowing,
@@ -2748,6 +2917,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveDocument,
       saveToDevice,
       bytesForSave,
+      readForSave,
+      markSaved,
       claimSave,
       saveClaim,
     }),
@@ -2793,6 +2964,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       attachEmbed,
       embed,
       embedOpened,
+      embedLoaded,
       viewFailed,
       runEmbedCommand,
       embedShowing,
@@ -2836,6 +3008,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveDocument,
       saveToDevice,
       bytesForSave,
+      readForSave,
+      markSaved,
       claimSave,
       saveClaim,
     ],
@@ -2843,7 +3017,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   return (
     <StateContext.Provider value={state}>
-      <DispatchContext.Provider value={dispatch}>
+      <DispatchContext.Provider value={dispatch as Dispatch<AppAction>}>
         <ServicesContext.Provider value={services}>
           {children}
           {/* Hidden picker behind File → Open and Ctrl/Cmd+O. */}
