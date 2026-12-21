@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, disabledCategories, unionBox, watchToggles } from './embedControl';
+import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, disabledCategories, unionBox, watchToggles, watchZoom, whenLaidOut } from './embedControl';
+import type { EmbedZoom } from './embedControl';
 import type { ViewToggles } from './embedControl';
 
 describe('search-and-redact marks in the EmbedPDF view', () => {
@@ -103,5 +104,107 @@ describe('the toggles the toolbar and the menus show', () => {
     expect(seen).toHaveLength(2);
     stop();
     expect(changed).toBeNull();
+  });
+});
+
+describe('a document EmbedPDF is still laying out', () => {
+  /** EmbedPDF's viewport as far as Warraq asks: which documents its zoom plugin still holds back. */
+  const viewport = (held: Set<string>, open: Set<string>) => {
+    const listeners = new Set<() => void>();
+    let last = false;
+    return {
+      plugin: {
+        hasGate: (key: string, id: string) => {
+          if (!open.has(id)) throw new Error(`Viewport state not found for document: ${id}`);
+          return key === 'zoom' && held.has(id);
+        },
+        // A new listener is told the last change at once, as EmbedPDF's does.
+        onGateChange: (listener: () => void) => {
+          listeners.add(listener);
+          if (last) listener();
+          return () => listeners.delete(listener);
+        },
+      },
+      change: () => {
+        last = true;
+        for (const listener of [...listeners]) listener();
+      },
+      listeners,
+    };
+  };
+  const registryOf = (plugins: Record<string, unknown>) => ({ getPlugin: (id: string) => (plugins[id] ? { provides: () => plugins[id] } : null) }) as unknown as PluginRegistry;
+  const settledIn = async (promise: Promise<boolean>) => Promise.race([promise, new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 5))]);
+
+  it('is waited for until its first zoom is set, however long the load takes', async () => {
+    const held = new Set(['doc-1', 'doc-2']);
+    const view = viewport(held, new Set(['doc-1', 'doc-2']));
+    const laidOut = whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-1');
+    expect(await settledIn(laidOut)).toBe('waiting');
+    // Another document is let go: not this one.
+    held.delete('doc-2');
+    view.change();
+    expect(await settledIn(laidOut)).toBe('waiting');
+    held.delete('doc-1');
+    view.change();
+    expect(await laidOut).toBe(true);
+    expect(view.listeners.size, 'it stops listening').toBe(0);
+  });
+
+  it('is not waited for once it is laid out, or when the viewer holds nothing back', async () => {
+    const view = viewport(new Set(), new Set(['doc-1']));
+    expect(await whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-1')).toBe(true);
+    expect(view.listeners.size).toBe(0);
+    expect(await whenLaidOut(registryOf({}), 'doc-1')).toBe(true);
+    // Nor a viewer whose viewport has no such hold to ask about.
+    expect(await whenLaidOut(registryOf({ viewport: {} }), 'doc-1')).toBe(true);
+  });
+
+  it('says so when the document is closed before it was laid out', async () => {
+    const open = new Set(['doc-1']);
+    const view = viewport(new Set(['doc-1']), open);
+    const laidOut = whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-1');
+    open.delete('doc-1');
+    view.change();
+    expect(await laidOut).toBe(false);
+    expect(view.listeners.size).toBe(0);
+    // Asked about a document already gone: the same, at once.
+    expect(await whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-9')).toBe(false);
+    // And one let go by the change a new listener is told of at once.
+    const again = viewport(new Set(['doc-2']), new Set(['doc-2']));
+    again.change();
+    expect(await settledIn(whenLaidOut(registryOf({ viewport: again.plugin }), 'doc-2'))).toBe('waiting');
+    expect(again.listeners.size).toBe(1);
+  });
+
+  it('the zoom that is followed says which document it is the zoom of', () => {
+    let onZoom: (event: { documentId?: string; newZoom: number; level: unknown }) => void = () => {};
+    let onActive: () => void = () => {};
+    let active: string | null = 'doc-1';
+    const plugins: Record<string, unknown> = {
+      zoom: {
+        getState: () => ({ zoomLevel: 'fit-page', currentZoomLevel: 0.9 }),
+        onZoomChange: (listener: typeof onZoom) => {
+          onZoom = listener;
+          return () => {};
+        },
+      },
+      'document-manager': {
+        getActiveDocumentId: () => active,
+        onActiveDocumentChanged: (listener: () => void) => {
+          onActive = listener;
+          return () => {};
+        },
+      },
+    };
+    const seen: [EmbedZoom, string | null][] = [];
+    watchZoom(registryOf(plugins), (zoom, id) => seen.push([zoom, id]));
+    expect(seen).toEqual([[{ scale: 0.9, mode: 'fit-page' }, 'doc-1']]);
+    onZoom({ documentId: 'doc-2', newZoom: 1.5, level: 1.5 });
+    active = 'doc-2';
+    onActive();
+    expect(seen.slice(1)).toEqual([
+      [{ scale: 1.5, mode: 'custom' }, 'doc-2'],
+      [{ scale: 0.9, mode: 'fit-page' }, 'doc-2'],
+    ]);
   });
 });

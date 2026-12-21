@@ -385,7 +385,66 @@ export function watch(registry: PluginRegistry, { onPage, onHistory, onChange, o
 interface Zoom {
   requestZoom(level: number | 'fit-page' | 'fit-width' | 'automatic'): void;
   getState(): { zoomLevel?: unknown; currentZoomLevel?: number };
-  onZoomChange: Hook<{ newZoom: number; level: unknown }>;
+  onZoomChange: Hook<{ documentId?: string; newZoom: number; level: unknown }>;
+}
+
+interface Viewport {
+  /** Whether the plugin named still holds a document's view back. Throws for a document EmbedPDF does not have open. */
+  hasGate(key: string, documentId: string): boolean;
+  /** A document's view was held back or let go. A new listener is told the last change at once. */
+  onGateChange: Hook<unknown>;
+}
+
+/**
+ * The name EmbedPDF's zoom plugin holds a document's view back under, from
+ * the moment its load starts until its first zoom is set (2.15.1).
+ */
+const ZOOM_GATE = 'zoom';
+
+/**
+ * Resolves once EmbedPDF has laid a document out and set its own starting
+ * zoom: `true` then, `false` when the document was closed before that.
+ *
+ * Until then EmbedPDF takes no zoom and no page layout for it. A zoom asked
+ * for while the file is still loading, or before its view has a size, is
+ * dropped without a word, and so are the layout commands. Warraq allowed a
+ * quarter of a second for that; a file that took longer to load (a large
+ * one, a slow or busy computer) opened as single pages fitted to the window
+ * whatever Settings › Viewing said, and lost its zoom at every edit (the
+ * settings proof, 2026-12-21). The plugin's own hold on the view is the
+ * signal: it is let go by the first zoom that is taken.
+ */
+export function whenLaidOut(registry: PluginRegistry, documentId: string): Promise<boolean> {
+  const viewport = capability<Partial<Viewport>>(registry, 'viewport');
+  // A viewer that holds nothing back this way is not waited for: as it was before.
+  if (typeof viewport?.hasGate !== 'function' || typeof viewport.onGateChange !== 'function') return Promise.resolve(true);
+  const { hasGate, onGateChange } = viewport;
+  return new Promise((resolve) => {
+    const listening: { stop?: Unsubscribe } = {};
+    let done = false;
+    const finish = (laidOut: boolean) => {
+      done = true;
+      listening.stop?.();
+      resolve(laidOut);
+    };
+    const look = () => {
+      if (done) return;
+      let held: boolean;
+      try {
+        held = hasGate(ZOOM_GATE, documentId);
+      } catch {
+        // EmbedPDF no longer has the document: it was closed first.
+        finish(false);
+        return;
+      }
+      if (!held) finish(true);
+    };
+    look();
+    if (done) return;
+    listening.stop = onGateChange(look);
+    // Told the last change at once, which may have settled it before there was a `stop` to call.
+    if (done) listening.stop();
+  });
 }
 
 /** EmbedPDF's zoom as the toolbar shows it: the scale, and whether it is fitted. */
@@ -397,21 +456,25 @@ export interface EmbedZoom {
 const zoomMode = (level: unknown): EmbedZoom['mode'] =>
   level === 'fit-page' || level === 'fit-width' ? level : 'custom';
 
-/** Follows EmbedPDF's zoom — now, and whenever it changes. Returns the unsubscribe. */
-export function watchZoom(registry: PluginRegistry, onZoom: (zoom: EmbedZoom) => void): Unsubscribe {
+/**
+ * Follows EmbedPDF's zoom — now, and whenever it changes — with the EmbedPDF
+ * document it is the zoom of (null when it does not say). Returns the unsubscribe.
+ */
+export function watchZoom(registry: PluginRegistry, onZoom: (zoom: EmbedZoom, documentId: string | null) => void): Unsubscribe {
   const zoom = capability<Zoom>(registry, 'zoom');
   if (!zoom) return () => {};
+  const documents = capability<DocumentManager>(registry, 'document-manager');
   const read = () => {
     try {
       const state = zoom.getState();
-      if (typeof state.currentZoomLevel === 'number') onZoom({ scale: state.currentZoomLevel, mode: zoomMode(state.zoomLevel) });
+      if (typeof state.currentZoomLevel === 'number') onZoom({ scale: state.currentZoomLevel, mode: zoomMode(state.zoomLevel) }, documents?.getActiveDocumentId() ?? null);
     } catch {
       /* no document yet */
     }
   };
   const subscriptions = [
-    zoom.onZoomChange(({ newZoom, level }) => onZoom({ scale: newZoom, mode: zoomMode(level) })),
-    capability<DocumentManager>(registry, 'document-manager')?.onActiveDocumentChanged(read),
+    zoom.onZoomChange(({ documentId, newZoom, level }) => onZoom({ scale: newZoom, mode: zoomMode(level) }, documentId ?? null)),
+    documents?.onActiveDocumentChanged(read),
   ];
   read();
   return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
