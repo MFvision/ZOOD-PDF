@@ -169,6 +169,9 @@ struct StateArg {
     validate: Option<String>,
     #[serde(default)]
     calculate: Option<String>,
+    /// For a list or drop-down: what the option it holds shows.
+    #[serde(default)]
+    chosen: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -282,8 +285,9 @@ fn report_json(report: &FormReport) -> Value {
                 .enumerate()
                 .all(|(i, s)| {
                     s.as_deref().is_none_or(|js| {
-                        // A keystroke script must be a built-in one.
-                        if i == 0 {
+                        // A keystroke script must be a built-in one, but a
+                        // list's: that runs as an option is chosen.
+                        if i == 0 && f.kind != forms::FieldKind::Choice {
                             forms::parse_script(js).is_ok()
                         } else {
                             forms::runs(js, &report.document_scripts)
@@ -307,6 +311,7 @@ fn report_json(report: &FormReport) -> Value {
                 "format": f.format.as_deref().map(describe_format).unwrap_or(Value::Null),
                 "range": f.validate.as_deref().map(describe_range).unwrap_or(Value::Null),
                 "options": f.options,
+                "optionLabels": f.labels,
                 "states": f.states,
                 "editable": f.editable,
                 "calculate": f.calculate.as_deref().map(describe_calculation).unwrap_or(Value::Null),
@@ -606,6 +611,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                     format: f.format,
                     validate: f.validate,
                     calculate: f.calculate,
+                    chosen: f.chosen,
                 })
                 .collect();
             let out = forms::recalculate_with(&states, &a.order, a.changed.as_deref(), &a.document);

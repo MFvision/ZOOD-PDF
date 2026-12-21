@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAppDispatch, useServices } from '../state/AppContext';
-import { formScope, watchActiveDocument, watchCommits } from './embedForms';
-import { changedValues, hasScripts, recalcInput, rejectionKey } from './formTypes';
-import type { FormModel, RecalcOutcome } from './formTypes';
+import { formHistory, formScope, watchActiveDocument, watchCommits } from './embedForms';
+import { changedValues, forView, hasScripts, ownChangeUndone, recalcInput, rejectionKey } from './formTypes';
+import type { FormModel, OwnChange, RecalcOutcome } from './formTypes';
 
 /**
  * The form of the open file, read by Warraq's core (`forms.inspect`) each
@@ -88,6 +88,38 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
     const queue: Run[] = [];
     let closed = false;
 
+    // Lists and drop-downs: a choice is committed as it is made. EmbedPDF
+    // names a drop-down's control after its tooltip where it has one.
+    const choices = new Set<string>();
+    const choiceControls = new Set<string>();
+    for (const field of model.fields) {
+      if (field.type !== 'choice') continue;
+      choices.add(field.name);
+      choiceControls.add(field.name);
+      if (field.tooltip) choiceControls.add(field.tooltip);
+    }
+
+    // What this runtime set itself, oldest first, so an undo of it is known
+    // for one (see `ownChangeUndone`); and whether it is setting values now.
+    const own: OwnChange[] = [];
+    let applying = 0;
+    /** Sets values in the view, each `from` what `before` held. */
+    const apply = async (changes: Record<string, string>, before: Readonly<Record<string, string>>): Promise<void> => {
+      applying += 1;
+      try {
+        const done = await scope
+          .setFormValues(forView(model, changes))
+          .toPromise()
+          .catch(() => false);
+        if (done === false) return;
+        for (const [name, to] of Object.entries(changes)) own.push({ name, from: before[name] ?? '', to });
+        // A long session of filling does not grow it without end.
+        if (own.length > 2000) own.splice(0, own.length - 2000);
+      } finally {
+        applying -= 1;
+      }
+    };
+
     const recalculate = async (run: Run): Promise<void> => {
       if (running) {
         // One plain recalculation is enough; a field's later commit replaces its earlier one.
@@ -117,11 +149,7 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
         const movedOn = changed !== null && typed !== undefined && (scope.getFormValues()[changed] ?? '') !== typed;
         if (changed && result.rejected) {
           const previous = accepted.current[changed] ?? '';
-          if (!movedOn)
-            await scope
-              .setFormValues({ [changed]: previous })
-              .toPromise()
-              .catch(() => false);
+          if (!movedOn) await apply({ [changed]: previous }, values);
           dispatch({ type: 'TOAST', key: rejectionKey(result.rejected) });
           return;
         }
@@ -129,11 +157,7 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
         if (changed && result.normalized !== null) next[changed] = result.normalized;
         const set = changedValues(next, values);
         if (movedOn && changed) delete set[changed];
-        if (Object.keys(set).length > 0)
-          await scope
-            .setFormValues(set)
-            .toPromise()
-            .catch(() => false);
+        if (Object.keys(set).length > 0) await apply(set, values);
         // A value being typed is not accepted until it is committed.
         accepted.current = { ...accepted.current, ...set };
         if (changed) accepted.current[changed] = next[changed] ?? values[changed] ?? '';
@@ -161,10 +185,33 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
       // Every value EmbedPDF writes is calculated with.
       scope.onFieldValueChange((event) => {
         const name = event.widget.field?.name;
+        if (name && applying === 0) {
+          // An undo that takes back a value this runtime set goes on to the
+          // step before it — in the end, the choice that had it calculated.
+          // Calculated again here instead, it came straight back and Undo
+          // never got past it. Only an undo leaves something to redo.
+          const history = formHistory(embedRegistry);
+          const undone = history?.canRedo() ? ownChangeUndone(own, name, event.widget.field?.value ?? '') : -1;
+          if (history && undone >= 0) {
+            own.splice(undone, 1);
+            accepted.current[name] = event.widget.field?.value ?? '';
+            if (history.canUndo()) {
+              window.setTimeout(() => {
+                if (!closed) history.undo();
+              }, 0);
+              return;
+            }
+          }
+        }
         if (name && commits.has(name)) commit(name);
+        // A choice is committed the moment it is made: its checks and its
+        // own keystroke script run then, not when the list is left.
+        else if (name && applying === 0 && choices.has(name)) void recalculate({ changed: name });
         else void recalculate({ changed: null });
       }),
       watchCommits((name, typed) => {
+        // A list's choice was committed as it was made.
+        if (choiceControls.has(name)) return;
         if (commits.has(name)) commit(name);
         commits.set(name, { timer: window.setTimeout(() => commit(name), 400), typed });
       }),

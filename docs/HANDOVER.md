@@ -561,3 +561,36 @@ and saved Arabic showed as separate letters in other readers. What changed:
 - **Still open**: redrawn fields use Amiri (a serif face), which looks different from a form
   set in a sans face; iPhone and Android do not run a form's own scripts (no recalculation
   there at all); Ask ZOOD has no command for Flatten form.
+
+## Drop-downs and lists in forms (2026-12-21)
+The owner, filling HR forms on Windows: tick boxes work, a drop-down "when you select it, it
+does not work", and a choice or a tick should fill the fields that follow. Reproduced in the
+web build with made-up forms (`tests/fixtures/forms/make_choices.py`); what was wrong:
+
+- **The field did not show what was chosen.** EmbedPDF shows a drop-down as PDFium's picture
+  of the field, drawn from the stored value: an Arabic option showed nothing (PDFium's field
+  fonts have no Arabic), and "Finance" stored as `FIN` showed FIN — on the page and, after
+  Save, in every other reader. Now the list itself is shown over the picture while the picture
+  cannot be right (`vite/embedPatches.ts`), and Save draws the option's words into the file
+  (`appearance.rs`: the string alone is swapped where PDFium's font can say it, else the words
+  are drawn whole, Arabic joined, clear of the arrow).
+- **A list's options were drawn twice**, one over the other (EmbedPDF's rows and PDFium's
+  picture): the picture is left out.
+- **Undo stopped at a calculated value**: a calculation's result is a history step of its own,
+  and undoing it had it calculated again. `FormRuntime` now knows an undo of its own change
+  and goes on to the choice that caused it.
+- **A choice is committed as it is made** (it waited for the list to lose the focus), and a
+  list's own keystroke script runs then (`event.changeEx`, `event.change`): forms use it to
+  fill other fields in from the option chosen. A text field's own keystroke script is still
+  not run.
+- A refused choice is taken back (EmbedPDF chooses an option by its words; it was given the
+  stored value and chose nothing). `forms.inspect` answers `optionLabels`.
+- Tests: `apps/web/e2e/form-fill.spec.ts`, `appearance.rs`, `forms/run.rs`, `forms/fields.rs`,
+  `formTypes.test.ts`.
+- **Still open**: a drop-down that also takes typed text (`/Ff` Edit) can only be chosen from,
+  not typed into (EmbedPDF has no control for it); a list (not a drop-down) with Arabic
+  options is right on screen but other readers show its rows empty after Save (PDFium draws
+  the saved rows); two options of a several-choice list clicked within a fraction of a second
+  can lose the first; the words of a redrawn Arabic option are in Amiri. Not tried on Windows
+  itself: a drop-down opens the system's own list there (WebView2), which a Linux session
+  cannot show.

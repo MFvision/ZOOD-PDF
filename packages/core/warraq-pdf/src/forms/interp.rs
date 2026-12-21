@@ -1256,8 +1256,19 @@ pub struct Ran {
     pub rc: bool,
 }
 
+/// An option being chosen in a list or drop-down, as its keystroke script
+/// hears of it before the choice is committed: `event.change` is what the
+/// option shows, `event.changeEx` the value stored for it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Choosing {
+    pub change: String,
+    pub change_ex: String,
+}
+
 struct Machine<'m, 'a> {
     form: &'m mut Form<'a>,
+    /// The choice `event` tells of; none once a value is being committed.
+    choosing: Option<Choosing>,
     globals: Shared<Scope>,
     depth: usize,
     event_value: Value,
@@ -1301,12 +1312,27 @@ pub fn run(
     value: &str,
     form: &mut Form,
 ) -> Result<Ran, Unsupported> {
+    run_choosing(library, script, field, value, None, form)
+}
+
+/// `run`, for a list's keystroke script as an option is chosen (`choosing`):
+/// `event.willCommit` is false then, and `event.change` and `changeEx` say
+/// which option. With none, the value is being committed, as in `run`.
+pub fn run_choosing(
+    library: &[Program],
+    script: &Program,
+    field: &str,
+    value: &str,
+    choosing: Option<Choosing>,
+    form: &mut Form,
+) -> Result<Ran, Unsupported> {
     let globals = Rc::new(RefCell::new(Scope {
         vars: BTreeMap::new(),
         parent: None,
     }));
     let mut machine = Machine {
         form,
+        choosing,
         globals: globals.clone(),
         depth: 0,
         event_value: Value::Str(value.into()),
@@ -2043,8 +2069,11 @@ impl Machine<'_, '_> {
                 "rc" => Value::Bool(self.event_rc),
                 "target" | "source" => Value::Field(self.target.clone()),
                 "targetName" => Value::Str(self.target.clone()),
-                "willCommit" => Value::Bool(true),
-                "change" | "changeEx" => Value::Str("".into()),
+                "willCommit" => Value::Bool(self.choosing.is_none()),
+                "change" => Value::Str(self.choosing.as_ref().map_or("", |c| &c.change).into()),
+                "changeEx" => {
+                    Value::Str(self.choosing.as_ref().map_or("", |c| &c.change_ex).into())
+                }
                 _ => Value::Undefined,
             },
             // A document's globals are its properties.

@@ -24,6 +24,10 @@ pub struct FieldState {
     pub format: Option<String>,
     pub validate: Option<String>,
     pub calculate: Option<String>,
+    /// For a list or drop-down: what the option it holds shows (the value
+    /// itself where the form stores no other). Its own keystroke script is
+    /// told of the choice, as a reader tells it. None for any other field.
+    pub chosen: Option<String>,
 }
 
 /// Why a committed value was not accepted.
@@ -250,6 +254,38 @@ pub fn recalculate_with(
     if let Some(name) = changed {
         if let Some(field) = fields.iter().find(|f| f.name == name) {
             let (normalized, mut rejected) = check(field, &field.value);
+            // A list's own keystroke script hears of the option chosen, then
+            // of its commit, as in a reader: forms use it to fill other
+            // fields in from the choice (`event.changeEx`). A text field's
+            // own keystroke script is not run: it wants every key.
+            if let (None, Some(shown), Some(script)) = (
+                &rejected,
+                &field.chosen,
+                own(field.keystroke.as_deref(), &library),
+            ) {
+                let choosing = interp::Choosing {
+                    change: shown.clone(),
+                    change_ex: field.value.clone(),
+                };
+                for choosing in [Some(choosing), None] {
+                    let mut form = Form::new(&mut values);
+                    form.steps = steps;
+                    let ran = interp::run_choosing(
+                        &library,
+                        &script,
+                        name,
+                        &field.value,
+                        choosing,
+                        &mut form,
+                    );
+                    steps = form.steps;
+                    written.append(&mut form.written);
+                    if matches!(ran, Ok(ref ran) if !ran.rc) {
+                        rejected = Some(Rejection::Script);
+                        break;
+                    }
+                }
+            }
             if rejected.is_none() {
                 if let Some(script) = own(field.validate.as_deref(), &library) {
                     let value = normalized.as_deref().unwrap_or(&field.value);
@@ -523,5 +559,48 @@ mod tests {
         assert_eq!(number_text(0.1 + 0.2), "0.30000000000000004");
         assert_eq!(number_text(f64::NAN), "");
         assert_eq!(number_text(1.0 / 0.0), "");
+    }
+
+    /// HR forms fill a field in from the option chosen, with the list's own
+    /// keystroke script: it is told the option's stored value and its words.
+    #[test]
+    fn a_lists_own_keystroke_script_hears_of_the_option_chosen() {
+        let mut branch = field("branch", "JED");
+        branch.chosen = Some("Jeddah".into());
+        branch.keystroke = Some(
+            "if (!event.willCommit) { this.getField('code').value = event.changeEx; \
+             this.getField('city').value = event.change; }"
+                .into(),
+        );
+        let mut twice = field("twice", "");
+        twice.calculate = Some(
+            "event.value = this.getField('code').value + '-' + this.getField('code').value;".into(),
+        );
+        let fields = vec![branch.clone(), field("code", ""), field("city", ""), twice];
+        let out = recalculate_with(&fields, &[], Some("branch"), &[]);
+        assert_eq!(out.rejected, None);
+        assert_eq!(out.values.get("code").map(String::as_str), Some("JED"));
+        assert_eq!(out.values.get("city").map(String::as_str), Some("Jeddah"));
+        // What it wrote is there for the calculations that follow.
+        assert_eq!(out.values.get("twice").map(String::as_str), Some("JED-JED"));
+        // It is not run for a change somewhere else,
+        let out = recalculate_with(&fields, &[], Some("code"), &[]);
+        assert!(!out.values.contains_key("city"));
+        // nor for a text field, whose keystroke script wants every key.
+        let mut typed = branch.clone();
+        typed.chosen = None;
+        let out = recalculate_with(
+            &[typed, field("code", ""), field("city", "")],
+            &[],
+            Some("branch"),
+            &[],
+        );
+        assert!(out.values.is_empty());
+        // One that refuses the choice refuses it.
+        let mut refusing = branch;
+        refusing.keystroke =
+            Some("if (event.willCommit && event.value == 'JED') event.rc = false;".into());
+        let out = recalculate_with(&[refusing, field("code", "")], &[], Some("branch"), &[]);
+        assert_eq!(out.rejected, Some(Rejection::Script));
     }
 }

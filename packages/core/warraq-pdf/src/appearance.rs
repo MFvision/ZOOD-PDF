@@ -45,6 +45,8 @@ const FLAG_PASSWORD: i64 = 1 << 13;
 const FLAG_COMBO: i64 = 1 << 17;
 /// Annotation flag: hidden (table 167).
 const ANNOT_HIDDEN: i64 = 1 << 1;
+/// Options read of one list, as `forms::fields` reads them.
+const MAX_OPTIONS: usize = 500;
 /// Auto-sized single-line text never grows past this, as in Acrobat.
 const AUTO_MAX: f32 = 12.0;
 /// Text made smaller to fit its box is never drawn below this.
@@ -86,6 +88,9 @@ struct Job {
     text: String,
     /// The box the text goes in, in the appearance's own space.
     bbox: [f32; 4],
+    /// A drop-down's own text area inside that box, clear of its arrow, as
+    /// the appearance being replaced clipped it.
+    inner: Option<[f32; 4]>,
     /// The annotation's `/Rect` on the page, which a comment grows with.
     rect: [f32; 4],
     /// The comment's box was made bigger to hold its text.
@@ -307,8 +312,25 @@ impl PdfDocument {
     ) -> Result<AppearanceReport> {
         let mut jobs = self.appearance_jobs(fields);
         jobs.retain(|job| !keep.contains(&job.annot));
+        // Drop-downs drawn with their stored value where the option's own
+        // words belong: only the words change, in the font they are in.
+        let swaps: Vec<(ObjectId, Stream)> = self
+            .widget_ids()
+            .into_iter()
+            .filter(|id| !keep.contains(id))
+            .filter_map(|id| self.relabelled(id).map(|stream| (id, stream)))
+            .collect();
+        let mut relabelled = 0;
+        for (annot, stream) in swaps {
+            let stream_id = self.doc.add_object(stream);
+            self.set_normal_appearance(annot, stream_id)?;
+            relabelled += 1;
+        }
         if jobs.is_empty() {
-            return Ok(AppearanceReport::default());
+            return Ok(AppearanceReport {
+                fields: relabelled,
+                comments: 0,
+            });
         }
         let shaper = Shaper::new(font).map_err(|e| Error::Font(e.to_string()))?;
         // Lay every one out first, so one subset of the face serves them all.
@@ -330,27 +352,16 @@ impl PdfDocument {
         let subset = FontSubset::build(font, &shaper, &glyphs)?;
         let font_id = embed_subset_font(&mut self.doc, &shaper, &subset, "WarraqArabic");
 
-        let mut report = AppearanceReport::default();
+        let mut report = AppearanceReport {
+            fields: relabelled,
+            comments: 0,
+        };
         for (job, size, lines) in laid {
             let stream = self.appearance_stream(&job, size, &lines, font_id, &subset, &shaper)?;
             let stream_id = self.doc.add_object(stream);
-            let ap = match self
-                .doc
-                .get_dictionary(job.annot)
-                .ok()
-                .and_then(|annot| annot.get(b"AP").ok())
-            {
-                Some(Object::Dictionary(d)) => d.clone(),
-                Some(Object::Reference(id)) => {
-                    self.doc.get_dictionary(*id).cloned().unwrap_or_default()
-                }
-                _ => Dictionary::new(),
-            };
-            let mut ap = ap;
-            ap.set("N", Object::Reference(stream_id));
-            let annot = self.doc.get_dictionary_mut(job.annot).map_err(parse)?;
-            annot.set("AP", ap);
+            self.set_normal_appearance(job.annot, stream_id)?;
             if job.grown {
+                let annot = self.doc.get_dictionary_mut(job.annot).map_err(parse)?;
                 annot.set(
                     "Rect",
                     job.rect
@@ -359,7 +370,6 @@ impl PdfDocument {
                         .collect::<Vec<_>>(),
                 );
             }
-            self.mark_touched(job.annot);
             if job.comment {
                 report.comments += 1;
             } else {
@@ -369,8 +379,39 @@ impl PdfDocument {
         Ok(report)
     }
 
+    /// Makes `stream` the normal appearance of `annot`, keeping its others.
+    fn set_normal_appearance(&mut self, annot: ObjectId, stream: ObjectId) -> Result<()> {
+        let mut ap = match self
+            .doc
+            .get_dictionary(annot)
+            .ok()
+            .and_then(|annot| annot.get(b"AP").ok())
+        {
+            Some(Object::Dictionary(d)) => d.clone(),
+            Some(Object::Reference(id)) => {
+                self.doc.get_dictionary(*id).cloned().unwrap_or_default()
+            }
+            _ => Dictionary::new(),
+        };
+        ap.set("N", Object::Reference(stream));
+        self.doc
+            .get_dictionary_mut(annot)
+            .map_err(parse)?
+            .set("AP", ap);
+        self.mark_touched(annot);
+        Ok(())
+    }
+
     /// Every annotation on every page whose appearance must be redrawn.
     fn appearance_jobs(&self, forced: &BTreeSet<ObjectId>) -> Vec<Job> {
+        self.widget_ids()
+            .into_iter()
+            .filter_map(|id| self.job_for(id, forced))
+            .collect()
+    }
+
+    /// Every annotation of every page, once, in page order.
+    fn widget_ids(&self) -> Vec<ObjectId> {
         let mut seen = BTreeSet::new();
         let mut jobs = Vec::new();
         for &page in &self.pages {
@@ -395,7 +436,7 @@ impl PdfDocument {
                     continue;
                 };
                 if seen.insert(id) {
-                    jobs.extend(self.job_for(id, forced));
+                    jobs.push(id);
                 }
             }
         }
@@ -485,6 +526,107 @@ impl PdfDocument {
         false
     }
 
+    /// What a drop-down shows for the value it holds: the words of the
+    /// option stored under that value (`[export, shown]` in `/Opt`, on the
+    /// field or one above it). None where the value is its own words.
+    fn option_label(&self, widget: ObjectId, value: &str) -> Option<String> {
+        let opt = self.field_value(widget, b"Opt")?;
+        let text = |o: &Object| self.resolve(o).as_str().ok().map(decode_text_string);
+        opt.as_array()
+            .ok()?
+            .iter()
+            .take(MAX_OPTIONS)
+            .find_map(|item| {
+                let pair = self.resolve(item);
+                let pair = pair.as_array().ok()?;
+                let export = pair.first().and_then(text)?;
+                let shown = pair.get(1).and_then(text)?;
+                (export == value && shown != value).then_some(shown)
+            })
+    }
+
+    /// An annotation's normal appearance, when it is one stream.
+    fn normal_appearance(&self, dict: &Dictionary) -> Option<Stream> {
+        dict.get(b"AP")
+            .ok()
+            .map(|ap| self.resolve(ap))
+            .and_then(|ap| ap.as_dict().ok().and_then(|d| d.get(b"N").ok().cloned()))
+            .map(|n| self.resolve(&n))
+            .and_then(|n| n.as_stream().ok().cloned())
+    }
+
+    /// A drop-down's appearance with the words of the chosen option in place
+    /// of the value stored for it, when that value is what it shows now.
+    ///
+    /// EmbedPDF draws a drop-down's `/V` — for "Finance" stored as `FIN`, the
+    /// page and every other reader showed FIN (HR forms, 2026-12-21). Only
+    /// the string changes: the font, size, place and colour stay PDFium's.
+    /// Words that font cannot write, or that are not set from the left, are
+    /// redrawn whole instead (`job_for`).
+    fn relabelled(&self, id: ObjectId) -> Option<Stream> {
+        let dict = self.doc.get_dictionary(id).ok()?;
+        if dict.get(b"Subtype").ok()?.as_name().ok()? != b"Widget" {
+            return None;
+        }
+        let (value, label) = self.mislabelled(id, dict)?;
+        if !swappable(&label) || !self.set_from_the_left(id) {
+            return None;
+        }
+        let old = self.normal_appearance(dict)?;
+        let mut ops = operations_of(&old)?;
+        let (at, shown) = sole_text(&ops)?;
+        if latin1(&shown) != value {
+            return None;
+        }
+        ops.get_mut(at)?.operands = vec![Object::string_literal(
+            label.chars().map(|c| c as u32 as u8).collect::<Vec<u8>>(),
+        )];
+        let content = Content { operations: ops }.encode().ok()?;
+        let mut dict = old.dict.clone();
+        for key in [b"Filter".as_slice(), b"DecodeParms", b"Length"] {
+            dict.remove(key);
+        }
+        let mut stream = Stream::new(dict, content);
+        let _ = stream.compress();
+        Some(stream)
+    }
+
+    /// For a drop-down that holds one of its options' stored values: that
+    /// value, and the words the option shows, when the two differ.
+    fn mislabelled(&self, id: ObjectId, dict: &Dictionary) -> Option<(String, String)> {
+        let flags = dict
+            .get(b"F")
+            .ok()
+            .and_then(|f| f.as_i64().ok())
+            .unwrap_or(0);
+        if flags & ANNOT_HIDDEN != 0 {
+            return None;
+        }
+        let kind = self.field_value(id, b"FT")?;
+        let field_flags = self
+            .field_value(id, b"Ff")
+            .and_then(|f| f.as_i64().ok())
+            .unwrap_or(0);
+        if kind.as_name().ok()? != b"Ch" || field_flags & FLAG_COMBO == 0 {
+            return None;
+        }
+        let Object::String(bytes, _) = self.field_value(id, b"V")? else {
+            return None;
+        };
+        let value = decode_text_string(&bytes);
+        let label = self.option_label(id, &value)?;
+        Some((value, label))
+    }
+
+    /// Whether a field's text starts at the left of its box (`/Q` 0 or none).
+    fn set_from_the_left(&self, id: ObjectId) -> bool {
+        let q = self
+            .field_value(id, b"Q")
+            .and_then(|q| q.as_i64().ok())
+            .or_else(|| self.form_default(b"Q").and_then(|q| q.as_i64().ok()));
+        !matches!(q, Some(1 | 2))
+    }
+
     fn job_for(&self, id: ObjectId, forced: &BTreeSet<ObjectId>) -> Option<Job> {
         let dict = self.doc.get_dictionary(id).ok()?;
         let flags = dict
@@ -495,6 +637,13 @@ impl PdfDocument {
         if flags & ANNOT_HIDDEN != 0 {
             return None;
         }
+        let old = self.normal_appearance(dict);
+        let old_ops = old.as_ref().and_then(operations_of);
+        // A drop-down shows the words of its chosen option; where the value
+        // stored for them is what is drawn now, those words are drawn here
+        // unless changing the string alone does it (`relabelled`).
+        let mut stale_label = false;
+        let mut combo = false;
         let (text, comment, multiline) = match dict.get(b"Subtype").ok()?.as_name().ok()? {
             b"Widget" => {
                 let kind = self.field_value(id, b"FT")?;
@@ -509,7 +658,20 @@ impl PdfDocument {
                 let value = match (kind, self.field_value(id, b"V")?) {
                     (b"Tx", Object::String(bytes, _)) => decode_text_string(&bytes),
                     (b"Ch", Object::String(bytes, _)) if field_flags & FLAG_COMBO != 0 => {
-                        decode_text_string(&bytes)
+                        combo = true;
+                        let value = decode_text_string(&bytes);
+                        match self.option_label(id, &value) {
+                            Some(label) => {
+                                let drawn = old_ops
+                                    .as_deref()
+                                    .and_then(sole_text)
+                                    .is_some_and(|(_, shown)| latin1(&shown) == value);
+                                stale_label =
+                                    drawn && !(swappable(&label) && self.set_from_the_left(id));
+                                label
+                            }
+                            None => value,
+                        }
                     }
                     _ => return None,
                 };
@@ -536,17 +698,9 @@ impl PdfDocument {
         let red = shown.as_ref().is_some_and(|s| s.red);
         let text = shown.map(|s| s.text).unwrap_or(text);
         let force = !comment && !forced.is_empty() && self.within(id, forced);
-        if !needs_shaping(&text) && !formatted && !red && !force {
+        if !needs_shaping(&text) && !formatted && !red && !force && !stale_label {
             return None;
         }
-
-        let old = dict
-            .get(b"AP")
-            .ok()
-            .map(|ap| self.resolve(ap))
-            .and_then(|ap| ap.as_dict().ok().and_then(|d| d.get(b"N").ok().cloned()))
-            .map(|n| self.resolve(&n))
-            .and_then(|n| n.as_stream().ok().cloned());
         // Already drawn by Warraq, for this very text: nothing to redraw. So
         // saving twice changes nothing the second time, and a signed form is
         // not touched after its signature.
@@ -606,11 +760,26 @@ impl PdfDocument {
             Some(0) if dict.has(b"Q") => Align::Left,
             _ => Align::Start,
         };
+        // A drop-down's text keeps clear of its arrow: the area the
+        // appearance being replaced clipped its text to, when it is inside
+        // the box. Arabic set from the right ran under the arrow.
+        let inner = combo
+            .then(|| old_ops.as_deref().and_then(text_clip))
+            .flatten()
+            .filter(|c| {
+                c[0] >= bbox[0] - 0.5
+                    && c[1] >= bbox[1] - 0.5
+                    && c[2] <= bbox[2] + 0.5
+                    && c[3] <= bbox[3] + 0.5
+                    && c[2] - c[0] >= 4.0
+                    && c[3] - c[1] >= 4.0
+            });
         Some(Job {
             annot: id,
             comment,
             text,
             bbox,
+            inner,
             rect,
             grown: false,
             matrix,
@@ -631,16 +800,23 @@ impl PdfDocument {
         subset: &FontSubset,
         shaper: &Shaper,
     ) -> Result<Stream> {
-        let [x0, y0, x1, y1] = job.bbox;
+        // A drop-down's own text area is kept as it was; a box loses its edge.
+        let [x0, y0, x1, y1] = match job.inner {
+            Some(inner) => inner,
+            None => {
+                let [x0, y0, x1, y1] = job.bbox;
+                [x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0]
+            }
+        };
         let mut text = vec![
             Operation::new("q", vec![]),
             Operation::new(
                 "re",
                 vec![
-                    Object::Real(x0 + 1.0),
-                    Object::Real(y0 + 1.0),
-                    Object::Real((x1 - x0 - 2.0).max(0.0)),
-                    Object::Real((y1 - y0 - 2.0).max(0.0)),
+                    Object::Real(x0),
+                    Object::Real(y0),
+                    Object::Real((x1 - x0).max(0.0)),
+                    Object::Real((y1 - y0).max(0.0)),
                 ],
             ),
             Operation::new("W", vec![]),
@@ -664,17 +840,7 @@ impl PdfDocument {
 
         // Around the text, what was drawn before — border and background —
         // with the text block inside `/Tx BMC … EMC` replaced.
-        let mut ops = job
-            .old
-            .as_ref()
-            .and_then(|s| {
-                let bytes = s
-                    .decompressed_content_with_limit(crate::document::MAX_STREAM)
-                    .ok()?;
-                Content::decode(&bytes).ok()
-            })
-            .map(|c| c.operations)
-            .unwrap_or_default();
+        let mut ops = job.old.as_ref().and_then(operations_of).unwrap_or_default();
         let marked = ops.iter().position(|op| {
             op.operator == "BMC"
                 && op.operands.first().and_then(|o| o.as_name().ok()) == Some(b"Tx")
@@ -739,6 +905,72 @@ impl PdfDocument {
         let _ = stream.compress();
         Ok(stream)
     }
+}
+
+/// An appearance stream's operators.
+fn operations_of(stream: &Stream) -> Option<Vec<Operation>> {
+    let bytes = stream
+        .decompressed_content_with_limit(crate::document::MAX_STREAM)
+        .ok()?;
+    Content::decode(&bytes).ok().map(|c| c.operations)
+}
+
+/// Where a field's own text is drawn: between `/Tx BMC` and its `EMC`.
+fn text_block(ops: &[Operation]) -> Option<(usize, usize)> {
+    let start = ops.iter().position(|op| {
+        op.operator == "BMC" && op.operands.first().and_then(|o| o.as_name().ok()) == Some(b"Tx")
+    })?;
+    let end = ops[start..].iter().position(|op| op.operator == "EMC")?;
+    Some((start, start + end))
+}
+
+/// The one string a field's text block shows with a plain `Tj`, and where:
+/// none when it shows more than one, or shows glyphs by number.
+fn sole_text(ops: &[Operation]) -> Option<(usize, Vec<u8>)> {
+    let (start, end) = text_block(ops)?;
+    let mut shown = ops
+        .iter()
+        .enumerate()
+        .take(end)
+        .skip(start)
+        .filter(|(_, op)| matches!(op.operator.as_str(), "Tj" | "TJ" | "'" | "\""));
+    let (at, op) = shown.next()?;
+    if shown.next().is_some() || op.operator != "Tj" {
+        return None;
+    }
+    match op.operands.first()? {
+        Object::String(bytes, _) => Some((at, bytes.clone())),
+        _ => None,
+    }
+}
+
+/// The rectangle a field's text block clips its text to.
+fn text_clip(ops: &[Operation]) -> Option<[f32; 4]> {
+    let (start, end) = text_block(ops)?;
+    let re = ops.get(start..end)?.iter().find(|op| op.operator == "re")?;
+    let n: Vec<f32> = re
+        .operands
+        .iter()
+        .filter_map(|o| o.as_float().ok())
+        .collect();
+    match n.as_slice() {
+        [x, y, w, h] if *w > 0.0 && *h > 0.0 => Some([*x, *y, x + w, y + h]),
+        _ => None,
+    }
+}
+
+/// Bytes of a simple font's string as text, one letter a byte.
+fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| *b as char).collect()
+}
+
+/// Whether a standard font's string can say `text` as it is: printable
+/// ASCII and the Latin-1 letters, which the usual encodings share.
+fn swappable(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| matches!(c as u32, 0x20..=0x7E | 0xA1..=0xFF))
 }
 
 /// Removes every text object (`BT … ET`) from an appearance's operators,
@@ -849,7 +1081,7 @@ fn width_at_one(glyphs: &[ShapedGlyph]) -> f32 {
 /// The size to draw at and each line's position, inside `job.bbox`.
 fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
     let metrics = shaper.metrics();
-    let [x0, y0, x1, y1] = job.bbox;
+    let [x0, y0, x1, y1] = job.inner.unwrap_or(job.bbox);
     let (w, h) = (x1 - x0, y1 - y0);
     let inner = (w - 2.0 * PADDING).max(1.0);
     // Height of one line per point of size.
@@ -1479,5 +1711,142 @@ mod tests {
         };
         assert_eq!(font_of(&doc, browser), FONT_NAME);
         assert_eq!(font_of(&doc, author), b"F9");
+    }
+
+    fn choices_form() -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../../../tests/fixtures/forms/choices-plain.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// A drop-down as EmbedPDF leaves it once an option is chosen: the
+    /// value in `/V`, and an appearance that draws `shown` clear of the arrow.
+    fn choose(doc: &mut PdfDocument, name: &str, value: Object, shown: &str) -> ObjectId {
+        let id = field(doc, name);
+        let content = format!(
+            "/Tx BMC\nq\n5 1 127 20 re\nW\nn\nBT\n0 g\n5 7.03 Td\n/Helv 11 Tf\n({shown}) Tj\nET\nQ\nEMC\n\
+             q\n0 g\n139.5 12.5 m\n145.5 12.5 l\n142.5 9.5 l\n139.5 12.5 l f\nQ\n"
+        );
+        let mut dict = Dictionary::new();
+        dict.set("Type", Object::Name(b"XObject".to_vec()));
+        dict.set("Subtype", Object::Name(b"Form".to_vec()));
+        dict.set("BBox", vec![0.into(), 0.into(), 150.into(), 22.into()]);
+        let stream = doc.doc.add_object(Stream::new(dict, content.into_bytes()));
+        let mut ap = Dictionary::new();
+        ap.set("N", Object::Reference(stream));
+        let annot = doc.doc.get_dictionary_mut(id).unwrap();
+        annot.set("V", value);
+        annot.set("AP", ap);
+        id
+    }
+
+    fn shown_strings(ops: &[Operation]) -> Vec<String> {
+        ops.iter()
+            .filter(|op| op.operator == "Tj")
+            .filter_map(|op| op.operands.first()?.as_str().ok().map(latin1))
+            .collect()
+    }
+
+    /// "Finance" is stored as FIN: the page, and every other reader, showed
+    /// FIN once it was chosen (HR forms, 2026-12-21).
+    #[test]
+    fn a_drop_down_shows_the_words_of_its_option_not_the_value_stored_for_them() {
+        let mut doc = PdfDocument::open(choices_form(), None).unwrap();
+        let dept = choose(&mut doc, "dept", Object::string_literal("FIN"), "FIN");
+        let city = choose(&mut doc, "city", Object::string_literal("Jeddah"), "Jeddah");
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        let (stream, ops) = appearance(&doc, dept);
+        assert_eq!(shown_strings(&ops), ["Finance"]);
+        // In the font it was in, where it was, with the arrow beside it.
+        assert!(ops
+            .iter()
+            .any(|op| op.operator == "Tf"
+                && op.operands[0].as_name().ok() == Some(b"Helv".as_slice())));
+        assert!(ops.iter().any(|op| op.operator == "f"));
+        assert!(!stream.dict.has(b"WarraqText"));
+        // The value itself is what the form stores.
+        let value = doc.doc.get_dictionary(dept).unwrap().get(b"V").unwrap();
+        assert_eq!(value.as_str().unwrap(), b"FIN");
+        // An option that is its own words is left as it was drawn.
+        assert_eq!(shown_strings(&appearance(&doc, city).1), ["Jeddah"]);
+        // And nothing is drawn twice.
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
+    }
+
+    #[test]
+    fn a_drop_down_already_showing_its_option_is_left_alone() {
+        let mut doc = PdfDocument::open(choices_form(), None).unwrap();
+        choose(&mut doc, "dept", Object::string_literal("FIN"), "Finance");
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
+    }
+
+    /// Arabic options stored under Latin values: the Arabic is drawn, joined,
+    /// in the text area beside the arrow and not under it.
+    #[test]
+    fn an_arabic_option_is_drawn_for_the_value_stored_for_it() {
+        let mut doc = PdfDocument::open(choices_form(), None).unwrap();
+        let region = choose(&mut doc, "region", Object::string_literal("W"), "W");
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        let (stream, ops) = appearance(&doc, region);
+        // Read back glyph by glyph, which is in the order it is seen.
+        let seen: String = drawn_text(&doc, &stream, &ops).chars().rev().collect();
+        assert_eq!(seen, "الغربية");
+        assert_eq!(
+            stream
+                .dict
+                .get(b"WarraqText")
+                .map(|t| decode_text_string(t.as_str().unwrap()))
+                .unwrap(),
+            "الغربية"
+        );
+        assert!(shown_strings(&ops).is_empty(), "the stored value is gone");
+        let clip = text_clip(&ops).unwrap();
+        assert_eq!(clip, [5.0, 1.0, 132.0, 21.0]);
+        let x = ops.iter().find(|op| op.operator == "Tm").unwrap().operands[4]
+            .as_float()
+            .unwrap();
+        assert!(x > 5.0 && x < 132.0, "inside its text area: {x}");
+        assert!(ops.iter().any(|op| op.operator == "f"), "the arrow stays");
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
+    }
+
+    /// Centred words cannot be swapped in place: they would start where the
+    /// shorter value started. They are drawn whole.
+    #[test]
+    fn a_centred_drop_down_is_redrawn_with_its_options_words() {
+        let mut doc = PdfDocument::open(choices_form(), None).unwrap();
+        let dept = choose(&mut doc, "dept", Object::string_literal("IT"), "IT");
+        doc.doc.get_dictionary_mut(dept).unwrap().set("Q", 1);
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        let (stream, ops) = appearance(&doc, dept);
+        assert_eq!(drawn_text(&doc, &stream, &ops), "Information Technology");
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
+    }
+
+    /// Options kept on the field above (`emp2.band`) are found from the widget.
+    #[test]
+    fn options_on_the_field_above_are_read() {
+        let mut doc = PdfDocument::open(choices_form(), None).unwrap();
+        let band = field(&doc, "band");
+        let parent = doc
+            .doc
+            .get_dictionary(band)
+            .unwrap()
+            .get(b"Parent")
+            .unwrap()
+            .as_reference()
+            .unwrap();
+        doc.doc.get_dictionary_mut(parent).unwrap().set(
+            "Opt",
+            vec![Object::Array(vec![
+                Object::string_literal("B1"),
+                Object::string_literal("Band one"),
+            ])],
+        );
+        choose(&mut doc, "band", Object::string_literal("B1"), "B1");
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        assert_eq!(shown_strings(&appearance(&doc, band).1), ["Band one"]);
     }
 }
