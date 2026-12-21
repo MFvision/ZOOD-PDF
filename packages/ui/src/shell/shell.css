@@ -242,6 +242,43 @@
   border-inline-start: 0.5px solid var(--separator);
 }
 
+/* Menu: Custom. The menus' names keep their room; the commands the person
+   ticked take the rest of the row beside them and go on to further rows
+   when there are more than fit (under the names, in a window too narrow for
+   a column of them). They were one row that scrolled sideways with no bar
+   to show it: whatever did not fit could not be seen or clicked, and in a
+   narrow window the row squeezed the app's name onto two lines and out of
+   the top of the window (the settings proof, 2026-12-21). */
+.menubar-custom {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  block-size: auto;
+  min-block-size: var(--menubar-h);
+}
+
+.menubar-custom > .menu,
+.menubar-custom > .menubar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-block-size: var(--menubar-h);
+}
+
+/* The list opens where it did under a name that now fills the row's height. */
+.menubar-custom > .menu > .menu-list {
+  inset-block-start: 100%;
+}
+
+.menubar-custom > .menubar-commands {
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  align-content: flex-start;
+  min-block-size: var(--menubar-h);
+  padding-block: 1px;
+  overflow: visible;
+}
+
 .command-button {
   flex: none;
   block-size: 24px;
