@@ -49,7 +49,7 @@ import { hostFontProviders } from '../edit/fontHosts';
 import { faceOf, fontForNewText, resolveFont } from '../edit/fontMatch';
 import type { FontUsed } from '../edit/fontMatch';
 import { resetEditPdf } from '../edit/editPdf';
-import { canRedo as canRedoStack, canUndo as canUndoStack, isFileEntry, redo as redoStack, snapshotsIn, undo as undoStack } from '../edit/editStack';
+import { canRedo as canRedoStack, canUndo as canUndoStack, redo as redoStack, snapshotsIn, undo as undoStack } from '../edit/editStack';
 import type { EditEntry, StackStep } from '../edit/editStack';
 import type { TKey } from '../i18n/messages';
 import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } from './appReducer';
@@ -1710,10 +1710,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * One call per applied change, shared by commit, undo and redo: the core is
-   * always asked for the same thing — "this paragraph now reads like this".
-   * `busy` keeps a second click from racing the first, and a failure leaves the
-   * stack untouched so the UI never claims an edit the document does not have.
+   * One paragraph replaced: the core is asked "this paragraph now reads like
+   * this". Only a commit calls it; undo and redo put back copies of the file
+   * (`restoreSnapshot`), because replaying a replace after the text has wrapped
+   * hit the wrong paragraph (sweep 2026-12-21, D6). `busy` keeps a second click
+   * from racing the first, and a failure leaves the stack untouched so the UI
+   * never claims an edit the document does not have.
    */
   const replaceParagraph = useCallback(
     async (
@@ -1763,12 +1765,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!state.edit.active) resetEditPdf();
   }, [state.edit.active]);
 
-  const rememberFileChange = useCallback((page: number, before: Uint8Array) => {
+  /** Keeps `before` for undo, and answers the id the stack will name it by. */
+  const keepSnapshot = useCallback((before: Uint8Array) => {
     const snapshot = nextSnapshot.current;
     nextSnapshot.current += 1;
     fileSnapshots.current.set(snapshot, before);
-    dispatch({ type: 'EDIT_FILE_CHANGED', page, snapshot });
+    return snapshot;
   }, []);
+
+  const rememberFileChange = useCallback(
+    (page: number, before: Uint8Array) =>
+      dispatch({ type: 'EDIT_FILE_CHANGED', page, snapshot: keepSnapshot(before), bytes: before.byteLength }),
+    [keepSnapshot],
+  );
 
   // A snapshot the stack no longer names — undone and branched away from,
   // past the bound, or of another document — is let go.
@@ -1816,18 +1825,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
             dispatch({ type: 'EDIT_CANCEL' });
             return;
           }
+          // The file as it was, for Undo: see `restoreSnapshot`.
+          const doc = documentRef.current;
+          if (!doc || stateRef.current.edit.busy) return;
+          let before: Uint8Array;
+          try {
+            before = await doc.save();
+          } catch {
+            dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+            return;
+          }
           const applied = await replaceParagraph(entry.page, entry.paragraphIndex, entry.after);
           if (applied === null) return;
-          dispatch({ type: 'EDIT_APPLIED', entry, ...applied });
+          dispatch({ type: 'EDIT_APPLIED', entry, snapshot: keepSnapshot(before), bytes: before.byteLength, ...applied });
         })(),
       ),
-    [underWay, replaceParagraph],
+    [underWay, replaceParagraph, keepSnapshot],
   );
 
   /**
-   * Undo or redo of a picture or link change: the file goes back to the
-   * snapshot's bytes, and the file as it is takes the snapshot's place, for
-   * the step back. As Organize's undo does, byte for byte.
+   * Undo or redo of any Edit change: the file goes back to the snapshot's
+   * bytes, and the file as it is takes the snapshot's place, for the step
+   * back. As Organize's undo does, byte for byte.
    */
   const restoreSnapshot = useCallback(
     async (snapshot: number): Promise<boolean> => {
@@ -1857,17 +1876,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const taken = next(stateRef.current.edit.stack);
       if (!taken) return;
       const { change, stack } = taken;
-      if (isFileEntry(change)) {
-        if (await restoreSnapshot(change.snapshot)) {
-          dispatch({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false });
-        }
-        return;
+      if (await restoreSnapshot(change.snapshot)) {
+        dispatch({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false });
       }
-      const applied = await replaceParagraph(change.page, change.paragraphIndex, change.text);
-      if (applied === null) return;
-      dispatch({ type: 'EDIT_STEPPED', stack, page: change.page, ...applied });
     },
-    [replaceParagraph, restoreSnapshot],
+    [restoreSnapshot],
   );
 
   const undoEdit = useCallback(() => underWay(step(undoStack)), [underWay, step]);
@@ -2232,6 +2245,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
    */
   const replaceCurrentFile = useCallback(
     async (bytes: ArrayBuffer, options: { textUnchanged?: boolean } = {}) => {
+      // Edit's undo puts back whole copies of the file, so a change that keeps
+      // the history (an attachment) goes on the stack too: undoing the text
+      // edit before it then takes it back first, rather than losing it.
+      let before: Uint8Array | null = null;
+      if (options.textUnchanged === true && stateRef.current.edit.stack.entries.length > 0) {
+        before = await documentRef.current?.save().catch(() => null) ?? null;
+      }
       // With layers shown by choice, the new file is shown the same way.
       let shown = bytes;
       const visible = layersShownRef.current;
@@ -2258,10 +2278,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pageCount: opened.pageCount,
         pageSizes: opened.pageSizes,
         selection: [],
-        keepEditHistory: options.textUnchanged === true,
+        keepEditHistory: before !== null,
       });
+      if (before) rememberFileChange(Math.max(0, stateRef.current.currentPage - 1), before);
     },
-    [client, forgetLayerView, keepLayerOwn],
+    [client, forgetLayerView, keepLayerOwn, rememberFileChange],
   );
 
   /**

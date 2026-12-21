@@ -71,6 +71,8 @@ describe('appReducer', () => {
 });
 
 const entry = { page: 1, paragraphIndex: 0, before: 'قديم', after: 'جديد' };
+/** What the stack keeps for `entry`: the copy of the file from before it. */
+const kept = { page: 1, snapshot: 1, bytes: 10 };
 
 describe('appReducer edit state', () => {
   it('enters and leaves Edit mode with the Edit tool', () => {
@@ -94,9 +96,11 @@ describe('appReducer edit state', () => {
     const state = appReducer(withDocument(), {
       type: 'EDIT_APPLIED',
       entry,
+      snapshot: 1,
+      bytes: 10,
       fontSubstituted: false,
     });
-    expect(state.edit.stack.entries).toEqual([entry]);
+    expect(state.edit.stack.entries).toEqual([kept]);
     expect(state.edit.stack.cursor).toBe(1);
     expect(state.edit.revision).toBe(1);
     expect(state.edit.pageRevisions).toEqual({ 1: 1 });
@@ -105,9 +109,9 @@ describe('appReducer edit state', () => {
   });
 
   it('a picture or link change goes on the same stack as text, after it', () => {
-    let state = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, fontSubstituted: false });
-    state = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 4 });
-    expect(state.edit.stack.entries).toEqual([entry, { page: 2, snapshot: 4 }]);
+    let state = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
+    state = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 4, bytes: 10 });
+    expect(state.edit.stack.entries).toEqual([kept, { page: 2, snapshot: 4, bytes: 10 }]);
     expect(state.edit.stack.cursor).toBe(2);
     expect(state.edit.pageRevisions).toEqual({ 1: 1, 2: 1 });
     expect(state.edit.busy).toBe(false);
@@ -115,19 +119,19 @@ describe('appReducer edit state', () => {
   });
 
   it('shows the font notice until it is dismissed, and never un-shows it by itself', () => {
-    let state = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, fontSubstituted: true });
+    let state = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: true });
     expect(state.edit.fontSubstituted).toBe(true);
-    state = appReducer(state, { type: 'EDIT_APPLIED', entry, fontSubstituted: false });
+    state = appReducer(state, { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
     expect(state.edit.fontSubstituted).toBe(true);
     expect(appReducer(state, { type: 'EDIT_NOTICE_DISMISSED' }).edit.fontSubstituted).toBe(false);
   });
 
   it('keeps the undo history through a change that leaves the text alone, not through others', () => {
-    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, fontSubstituted: false });
+    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
     const shape = { pageCount: 3, pageSizes: [[595, 842], [595, 842], [595, 842]] as [number, number][], selection: [] };
     // An attachment added or removed: the paragraphs are where they were.
     const attached = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape, keepEditHistory: true });
-    expect(attached.edit.stack.entries).toEqual([entry]);
+    expect(attached.edit.stack.entries).toEqual([kept]);
     expect(attached.edit.revision).toBeGreaterThan(edited.edit.revision);
     // Pages turned, text recognised, marks drawn: the history names what may have moved.
     const reshaped = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape });
@@ -135,7 +139,7 @@ describe('appReducer edit state', () => {
   });
 
   it('takes the name a file was saved under, and keeps its edits', () => {
-    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, fontSubstituted: false });
+    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
     const renamed = appReducer(edited, { type: 'DOCUMENT_RENAMED', name: 'تقرير نهائي.pdf' });
     expect(renamed.document?.name).toBe('تقرير نهائي.pdf');
     expect(renamed.edit).toBe(edited.edit);
@@ -146,14 +150,14 @@ describe('appReducer edit state', () => {
   it('marks the document edited until it is saved', () => {
     const opened = withDocument();
     expect(hasUnsavedEdits(opened)).toBe(false);
-    const edited = appReducer(opened, { type: 'EDIT_APPLIED', entry, fontSubstituted: false });
+    const edited = appReducer(opened, { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
     expect(hasUnsavedEdits(edited)).toBe(true);
     const saved = appReducer(edited, { type: 'DOCUMENT_SAVED' });
     expect(hasUnsavedEdits(saved)).toBe(false);
     // Undo is a change of its own: the file on disk is stale again.
     const undone = appReducer(saved, {
       type: 'EDIT_STEPPED',
-      stack: { entries: [entry], cursor: 0 },
+      stack: { entries: [kept], cursor: 0 },
       page: entry.page,
       fontSubstituted: false,
     });
@@ -165,6 +169,8 @@ describe('appReducer edit state', () => {
     const edited = appReducer(withDocument(), {
       type: 'EDIT_APPLIED',
       entry,
+      snapshot: 1,
+      bytes: 10,
       fontSubstituted: true,
     });
     const reopened = appReducer(edited, { type: 'DOCUMENT_OPENED', document: doc });
@@ -219,7 +225,7 @@ describe('placing new text', () => {
     expect(state.edit.adding).toEqual({ page: 2, x: 120, y: 340 });
     expect(state.edit.placing).toBe(false);
     expect(appReducer(state, { type: 'EDIT_CANCEL' }).edit.adding).toBeNull();
-    const drawn = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1 });
+    const drawn = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1, bytes: 10 });
     expect(drawn.edit.adding).toBeNull();
     expect(drawn.edit.pageRevisions[2]).toBe(1);
   });

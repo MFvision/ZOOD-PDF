@@ -138,13 +138,15 @@ describe('the edit state', () => {
     state = appReducer(state, {
       type: 'EDIT_APPLIED',
       entry,
+      snapshot: 1,
+      bytes: 10,
       fontSubstituted: false,
       fontUsed: { source: 'own', name: 'Montserrat', wanted: 'Montserrat' },
     });
     expect(state.edit.fontSubstituted).toBe(false);
     expect(state.edit.fontUsed).toBeNull();
     const used = { source: 'bundled', name: 'Inter', wanted: 'Montserrat' } as const;
-    state = appReducer(state, { type: 'EDIT_APPLIED', entry, fontSubstituted: true, fontUsed: used, shrunk: true });
+    state = appReducer(state, { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: true, fontUsed: used, shrunk: true });
     expect(state.edit.fontSubstituted).toBe(true);
     expect(state.edit.fontUsed).toEqual(used);
     expect(state.edit.textShrunk).toBe(true);
