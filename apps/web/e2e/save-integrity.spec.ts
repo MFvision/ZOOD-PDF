@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
-import type { Download, Page } from '@playwright/test';
+import type { Download, Locator, Page } from '@playwright/test';
 import { chooseTool, corpus, documentStatus, embedDocument, enterEditText, openPdf, pageBox, test, useAction } from './helpers';
 import { bigPdfFile, readSaved } from './bigFile';
 import type { SavedFile } from './bigFile';
@@ -17,6 +17,11 @@ import { core, readable } from './pdfBytes';
  * the view was still reopening the new file and Save took its old copy. The
  * three-page files every other spec opens are handed over too fast to show
  * it, and those specs wait for the view before they save. Nothing here waits.
+ *
+ * Run against the app as it was before the fix, ten of these thirteen cases
+ * fail, each for the bug it is here for. The other three were not broken
+ * (Edit text saved from inside Edit, a Comment stroke, a placed signature)
+ * and are here so that the one way of reading the file keeps them so.
  */
 
 const PAGES = 96;
@@ -78,14 +83,64 @@ async function openLong(page: Page): Promise<void> {
   await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
 }
 
-/** Organize pages: page 2 deleted, and Done pressed. Returns at once. */
-async function deleteSecondPage(page: Page): Promise<void> {
+/** Organize pages: page 2 deleted. Organize is still open. */
+async function deleteSecondPageInOrganize(page: Page): Promise<void> {
   await chooseTool(page, 'Organize pages');
   await expect(grid(page).getByRole('option')).toHaveCount(PAGES);
   await grid(page).getByRole('option', { name: 'Page 2', exact: true }).click();
   await control(page, 'Delete').click();
   await expect(grid(page).getByRole('option')).toHaveCount(PAGES - 1);
+}
+
+/** Organize pages: page 2 deleted, and Done pressed. Returns at once. */
+async function deleteSecondPage(page: Page): Promise<void> {
+  await deleteSecondPageInOrganize(page);
   await control(page, 'Done').click();
+}
+
+/** What to press: a control on screen now, or a tool's card, which is there once the tool before it is closed. */
+type Press = Locator | { tool: string };
+
+/**
+ * Presses one thing after the other from inside the page, each in the turn
+ * of the event loop after the last: the app has drawn what the press before
+ * did, and nothing that takes time has finished.
+ *
+ * Pressed by Playwright, two clicks are some tens of milliseconds apart. On a
+ * quiet machine that was time enough for these 96 pages to be handed back to
+ * the view, and "delete, Done, Save" passed on the very app that wrote the
+ * deleted page on a slower one (2026-12-21). A guard must not depend on how
+ * fast the machine is: in the next turn, none is fast enough.
+ */
+async function pressInTurn(page: Page, presses: readonly Press[]): Promise<void> {
+  const targets = await Promise.all(presses.map(async (press) => ('tool' in press ? press.tool : press.elementHandle())));
+  await page.evaluate(async (list) => {
+    const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const card = (tool: string) =>
+      [...document.querySelectorAll<HTMLElement>('.pane-end .tool-card')].find((each) => (each.textContent ?? '').toLowerCase().includes(tool.toLowerCase()));
+    for (const target of list) {
+      let element = typeof target === 'string' ? card(target) : target;
+      // A tool's card is drawn when the tool before it closes: pressed as soon as it is there.
+      for (let waited = 0; !element && typeof target === 'string' && waited < 500; waited += 1) {
+        await turn();
+        element = card(target);
+      }
+      if (!(element instanceof HTMLElement)) throw new Error(`nothing to press: ${String(target)}`);
+      element.click();
+      await turn();
+    }
+  }, targets);
+}
+
+/** Presses, in turn, and reads the file each Save among them wrote. */
+async function pressAndTake(page: Page, presses: readonly Press[], saves: number): Promise<Saved[]> {
+  const downloads: Download[] = [];
+  const collect = (download: Download) => downloads.push(download);
+  page.on('download', collect);
+  await pressInTurn(page, presses);
+  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(saves);
+  page.off('download', collect);
+  return Promise.all(downloads.map(taken));
 }
 
 function expectSecondPageGone(file: SavedFile): void {
@@ -111,9 +166,9 @@ test.describe('Save straight after a change, on a long file', () => {
 
   test('Organize: a deleted page is not in the file saved the moment Done is pressed', async ({ page, stayLocal: _ }) => {
     await openLong(page);
-    await deleteSecondPage(page);
-    const { file } = await saveNow(page);
-    expectSecondPageGone(file);
+    await deleteSecondPageInOrganize(page);
+    const [saved] = await pressAndTake(page, [control(page, 'Done'), saveButton(page)], 1);
+    expectSecondPageGone(saved!.file);
     // What was written is what is on screen: nothing is left to save.
     await expect(documentStatus(page)).toContainText(`of ${PAGES - 1}`);
     await expect(documentStatus(page)).not.toContainText('Edited');
@@ -121,8 +176,8 @@ test.describe('Save straight after a change, on a long file', () => {
 
   test('Organize: Save pressed twice in a row writes the new pages both times', async ({ page, stayLocal: _ }) => {
     await openLong(page);
-    await deleteSecondPage(page);
-    const saved = await saveTwice(page);
+    await deleteSecondPageInOrganize(page);
+    const saved = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 2);
     for (const { file } of saved) expectSecondPageGone(file);
     await expect(documentStatus(page)).not.toContainText('Edited');
   });
@@ -139,8 +194,8 @@ test.describe('Save straight after a change, on a long file', () => {
         return box ? box.width > box.height : false;
       })
       .toBe(true);
-    await control(page, 'Done').click();
-    const { file } = await saveNow(page);
+    const [saved] = await pressAndTake(page, [control(page, 'Done'), saveButton(page)], 1);
+    const file = saved!.file;
     expect(file.pages).toBe(PAGES);
     expect(file.sizes[0], 'page 1 lies on its side').toEqual([842, 595]);
     expect(file.sizes[1]).toEqual([595, 842]);
@@ -149,11 +204,11 @@ test.describe('Save straight after a change, on a long file', () => {
 
   test('Organize, then straight into another tool and Save: the view is asked for nothing it does not have yet', async ({ page, stayLocal: _ }) => {
     await openLong(page);
-    await deleteSecondPage(page);
-    // Edit takes the file from the view, which is still reopening it.
-    await chooseTool(page, 'Edit');
-    const { file } = await saveNow(page);
-    expectSecondPageGone(file);
+    await deleteSecondPageInOrganize(page);
+    // Edit takes the file from the view, which has not even been handed it yet.
+    const [saved] = await pressAndTake(page, [control(page, 'Done'), { tool: 'Edit' }, saveButton(page)], 1);
+    expectSecondPageGone(saved!.file);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES - 1}`);
     await expect(documentStatus(page)).not.toContainText('Edited');
   });
 
@@ -256,9 +311,9 @@ test.describe('Save straight after a change, on a long file', () => {
     await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
     await expect(tabs(page)).toHaveCount(2);
     await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
-    await deleteSecondPage(page);
-    // Away at once, while the view is still reopening the file, and back.
-    await tabs(page).first().click();
+    await deleteSecondPageInOrganize(page);
+    // Away at once, before the view has been handed the file, and back.
+    await pressInTurn(page, [control(page, 'Done'), tabs(page).first()]);
     await expect(documentStatus(page)).toContainText('of 3');
     await tabs(page).nth(1).click();
     await expect(documentStatus(page)).toContainText(`of ${PAGES - 1}`);
