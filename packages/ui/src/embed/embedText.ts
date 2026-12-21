@@ -183,6 +183,20 @@ export function selectedBoxes(geometry: PdfPageGeometry, start: number, count: n
   return boxes;
 }
 
+/** More characters than a page holds: a slice from 0 of this many is the whole page, with no need to count. */
+export const TO_PAGE_END = 100_000;
+
+/** A box no page reaches the edge of: "all of the page" to `view.text`. */
+const EVERYWHERE: PageBox = { x: -1e6, y: -1e6, width: 2e6, height: 2e6 };
+
+/** Whether the selected characters `start..start+count` are every character of the page. */
+export function wholePage(geometry: PdfPageGeometry, start: number, count: number): boolean {
+  if (start > 0) return false;
+  let last = 0;
+  for (const run of geometry.runs) last = Math.max(last, run.charStart + run.glyphs.length);
+  return last > 0 && count >= last;
+}
+
 /** Arabic script: letters, presentation forms and all. */
 const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
@@ -276,8 +290,14 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
                 const theirs = texts[i] ?? '';
                 const page = doc.pages.find((candidate) => candidate.index === slice.pageIndex);
                 if (!page) return theirs;
-                const geometry = await pdfium.geometry(doc, page).toPromise();
-                const boxes = selectedBoxes(geometry, slice.charIndex, slice.charCount);
+                // A whole page is asked for as the page, not glyph by glyph:
+                // a letter at the end of a line whose box PDFium draws a
+                // little narrower than Warraq was left out of a select-all.
+                let boxes = [EVERYWHERE];
+                if (slice.charIndex > 0 || slice.charCount < TO_PAGE_END) {
+                  const geometry = await pdfium.geometry(doc, page).toPromise();
+                  if (!wholePage(geometry, slice.charIndex, slice.charCount)) boxes = selectedBoxes(geometry, slice.charIndex, slice.charCount);
+                }
                 const { result } = await text.call<{ text: string }>('view.text', { page: slice.pageIndex, boxes });
                 return prefersWarraq(theirs, result.text) ? result.text : theirs;
               }),

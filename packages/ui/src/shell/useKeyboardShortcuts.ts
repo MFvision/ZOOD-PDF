@@ -7,6 +7,7 @@ import type { MenuItemModel } from './menuModel';
 import { isEditable } from './typing';
 import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
+import { selectAllIn } from '../embed/selectAll';
 import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
 const isZoomInKey = (event: KeyboardEvent) =>
@@ -206,6 +207,14 @@ export function useKeyboardShortcuts(): void {
       }
       if (!mod || event.altKey) return;
       const key = shortcutLetter(event);
+      // Ctrl+A: every page's text, to copy. In a field it is the field's own
+      // text, and EmbedPDF has no key for it: the browser took it and nothing
+      // on the pages was selected (embed/selectAll.ts).
+      if (key === 'a' && !event.shiftKey && services.embedShowing && !isEditable(event.composedPath()[0] as Element) && !document.querySelector('dialog[open]')) {
+        take();
+        void selectAllIn(registry).selectAll();
+        return;
+      }
       if (key === 'g') {
         // ⌘G and ⇧⌘G on a Mac: the next and previous match, as in every Mac app.
         if (isApplePlatform()) {

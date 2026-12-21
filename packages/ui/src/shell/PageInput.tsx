@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useAppState, useServices } from '../state/AppContext';
 import { useT } from '../i18n/useT';
+import { parsePageNumber } from './pageNumber';
+
+/** How long the hint under the box stays. */
+const HINT_MS = 4000;
 
 /**
  * Editable current-page box, "3 of 12": commits on Enter or blur and re-syncs
@@ -19,13 +23,32 @@ export function PageInput() {
   }
   const total = document?.pageCount ?? 0;
 
+  // A number the file has no page for, or letters: the box said nothing and
+  // went back to the page it was on (sweep of 2026-12-21, D8). It says which
+  // pages there are.
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    if (!refused) return;
+    const timer = window.setTimeout(() => setRefused(false), HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [refused]);
+
   const commit = () => {
-    // Arabic-Indic and Persian digits type the same page as ASCII ones.
-    const page = Number(
-      value.trim().replace(/[٠-٩۰-۹]/g, (digit) => String((digit.charCodeAt(0) - 0x660) % 0x90)),
-    );
-    if (Number.isInteger(page) && page >= 1 && page <= total) goToPage(page);
-    else setValue(String(currentPage));
+    // Left as it was, or emptied: nothing was asked for.
+    if (value.trim() === '' || value.trim() === String(currentPage)) {
+      setValue(String(currentPage));
+      return;
+    }
+    const page = parsePageNumber(value, total);
+    if (page !== null) {
+      setRefused(false);
+      goToPage(page);
+      // The same page typed in other digits: the box shows it as it does every page.
+      setValue(String(page));
+    } else {
+      setValue(String(currentPage));
+      setRefused(true);
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -45,14 +68,24 @@ export function PageInput() {
         inputMode="numeric"
         size={Math.max(1, String(total).length)}
         aria-label={t('nav.pageInput')}
+        aria-invalid={refused || undefined}
+        aria-describedby={refused ? 'page-input-hint' : undefined}
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => {
+          setValue(event.target.value);
+          setRefused(false);
+        }}
         onBlur={commit}
         onKeyDown={onKeyDown}
       />
       <span className="page-total" aria-hidden="true">
         {t('shell.pageOf', { total })}
       </span>
+      {refused && (
+        <span id="page-input-hint" className="page-input-hint" role="status">
+          {t('goto.outOfRange', { total })}
+        </span>
+      )}
     </span>
   );
 }

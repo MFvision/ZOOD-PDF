@@ -8,7 +8,7 @@ import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
 import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
-import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, scrollToStart, setZoom, watchZoom } from './embedControl';
+import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
 import { useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
@@ -288,7 +288,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             applyOpenSettings(registry, currentName);
             // A new zoom keeps the middle of the view: a file just opened starts at its top.
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
-            setTimeout(() => shownRef.current === currentName && requests >= 0 && pageRequests() === requests && scrollToStart(registry), 60);
+            holdStart(registry, () => shownRef.current === currentName && requests >= 0 && pageRequests() === requests);
           }
         } catch (error) {
           uiLog(`view settings not applied to ${currentName}: ${String(error)}`);

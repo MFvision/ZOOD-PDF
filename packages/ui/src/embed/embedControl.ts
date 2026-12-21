@@ -237,6 +237,36 @@ export function scrollToStart(registry: PluginRegistry): void {
   scroll.scrollToPage({ pageNumber: 1, behavior: 'instant' });
 }
 
+/** When, after its opening zoom, a file just opened is put back at its start: until its layout has settled. */
+const START_HOLDS_MS = [60, 200, 450, 900, 1400];
+
+/**
+ * Keeps a file that has just opened at the top of page 1 while its opening
+ * layout settles. One `scrollToStart` 60 ms after the zoom was not enough:
+ * the thumbnails panel opening narrows the view a moment later, the zoom is
+ * fitted again around the middle of the view, and the file sat with the top
+ * of its first page cut off (seen 2026-12-21, about one open in two). It
+ * lets go at the first key, click, touch or wheel, and when `still` says the
+ * view is no longer this file's to start (another file, a page asked for).
+ */
+export function holdStart(registry: PluginRegistry, still: () => boolean): void {
+  let held = true;
+  const events = ['wheel', 'keydown', 'pointerdown', 'touchstart'] as const;
+  const release = () => {
+    held = false;
+    for (const type of events) window.removeEventListener(type, release, true);
+  };
+  for (const type of events) window.addEventListener(type, release, { capture: true, passive: true });
+  for (const wait of START_HOLDS_MS) {
+    setTimeout(() => {
+      if (!held) return;
+      if (still()) scrollToStart(registry);
+      else release();
+    }, wait);
+  }
+  setTimeout(release, (START_HOLDS_MS.at(-1) ?? 0) + 50);
+}
+
 /**
  * Areas and text marked for redaction but not yet applied. Until they are
  * applied they are only marks: the text under them is still in the file.

@@ -16,6 +16,7 @@ import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { formatShortcut, isApplePlatform } from './menuModel';
 import { documentStem } from '../state/saveFile';
+import { parsePageNumber } from './pageNumber';
 
 function GoToPageForm({ total, initialPage, onGo, onCancel }: { total: number; initialPage: number; onGo: (page: number) => void; onCancel: () => void }) {
   const t = useT();
@@ -27,18 +28,45 @@ function GoToPageForm({ total, initialPage, onGo, onCancel }: { total: number; i
     inputRef.current?.select();
   }, []);
 
+  // A number the file has no page for used to do nothing at all, or show the
+  // browser's own bubble in the browser's language; Arabic-Indic digits could
+  // not be typed (a number field refuses them).
+  const [refused, setRefused] = useState(false);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const page = Number(value);
-    if (Number.isInteger(page) && page >= 1 && page <= total) onGo(page);
+    const page = parsePageNumber(value, total);
+    if (page !== null) onGo(page);
+    else {
+      setRefused(true);
+      inputRef.current?.select();
+    }
   };
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} noValidate>
       <label className="field">
         <span>{t('goto.label', { total })}</span>
-        <input ref={inputRef} className="text-input" type="number" inputMode="numeric" min={1} max={total} value={value} onChange={(event) => setValue(event.target.value)} />
+        <input
+          ref={inputRef}
+          className="text-input"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? 'goto-hint' : undefined}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setRefused(false);
+          }}
+        />
       </label>
+      {refused && (
+        <p id="goto-hint" className="field-error" role="alert">
+          {t('goto.outOfRange', { total })}
+        </p>
+      )}
       <div className="dialog-actions">
         <button type="button" className="icon-btn icon-btn-labeled" onClick={onCancel}>
           {t('goto.cancel')}

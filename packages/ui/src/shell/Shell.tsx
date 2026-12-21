@@ -49,6 +49,7 @@ import { intentAt, intentOfDrop } from './dropIntent';
 import { useFileDrop } from './useFileDrop';
 import { onAndroidFiles } from '../core/host-android';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
+import { useReadingKeys } from './useReadingKeys';
 import { useNativeMenu } from './useNativeMenu';
 import { useShellMenuSync } from '../quick/QuickSettings';
 import { RemoteLayer } from '../remote/RemoteLayer';
@@ -78,6 +79,7 @@ export function Shell() {
   const nativeMenu = hasNativeMenuBar();
   const glass = useLiquidGlass<HTMLDivElement>();
   useKeyboardShortcuts();
+  useReadingKeys();
   useShellMenuSync();
 
   const [markupOn, setMarkupOn] = useState(readMarkupBar);
@@ -291,7 +293,7 @@ export function Shell() {
         <RemoteLayer />
         {state.toast && (
           <div key={state.toast.nonce} ref={glass} className="toast" role="status">
-            {t(state.toast.key)}
+            {t(state.toast.key, state.toast.params)}
           </div>
         )}
         {dragging && !split && (

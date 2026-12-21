@@ -577,6 +577,7 @@
   "goto.cancel": "إلغاء",
   "goto.go": "انتقال",
   "goto.label": "رقم الصفحة (1–{total})",
+  "goto.outOfRange": "اكتب رقم صفحة من 1 إلى {total}.",
   "goto.title": "الانتقال إلى صفحة",
   "help.about": "حول محرر زود PDF",
   "help.shortcuts": "اختصارات لوحة المفاتيح",

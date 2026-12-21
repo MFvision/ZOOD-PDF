@@ -577,6 +577,7 @@
   "goto.cancel": "Cancel",
   "goto.go": "Go",
   "goto.label": "Page number (1–{total})",
+  "goto.outOfRange": "Type a page number from 1 to {total}.",
   "goto.title": "Go to page",
   "help.about": "About ZOOD PDF",
   "help.shortcuts": "Keyboard shortcuts",
