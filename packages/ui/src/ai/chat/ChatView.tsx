@@ -27,8 +27,10 @@ import { helpFor, helpText } from './help';
 import { partOfDay } from '../../home/Greeting';
 import type { FileBasis, Scope } from './across';
 import { useAppDispatch, useAppState, useServices } from '../../state/AppContext';
-import { addFact, rememberRequest } from '../profile/wallet';
-import { loadWallet, saveWallet } from '../profile/walletState';
+import { answerFor, askedDetail, keptFromModels, lessonFromTalk, saidDetail, withLessons } from '../profile/learn';
+import { offerLessons } from '../profile/learnQueue';
+import { addFact, isTarget, rememberRequest, targetWords, valueOf } from '../profile/wallet';
+import { loadWallet, saveWallet, useWallet } from '../profile/walletState';
 import { fileKey } from '../../history/versions';
 import type { Env, Note, Turn } from './store';
 
@@ -186,7 +188,16 @@ export function ChatView(props: ChatViewProps) {
   // In Arabic text a range such as 1–2 reads backwards unless it is isolated as left-to-right.
   const pageList = (pages: readonly number[]) => (dir === 'rtl' ? `⁦${formatPages(pages)}⁩` : formatPages(pages));
   const range = (from: number, to: number) => (dir === 'rtl' ? `\u2066${from}–${to}\u2069` : `${from}–${to}`);
-  const say = (note: Note) => t(note.key, note.params).trim();
+  const wallet = useWallet(t('wallet.me'));
+  const say = (note: Note) => {
+    // A detail asked back is read from My details as it is shown: the chat itself keeps only which one.
+    if (note.key === 'learn.answer') {
+      const target = String(note.params?.detail ?? '');
+      const value = wallet?.profiles[0] && isTarget(target) ? valueOf(wallet.profiles[0], target) : '';
+      return value && isTarget(target) ? t('learn.answer', { detail: targetWords(target, lang), value }) : t('learn.answer.gone');
+    }
+    return t(note.key, note.params).trim();
+  };
 
   /** Does what a command says, in the app; what was done, said in the chat. */
   const perform = (command: Command): Note => {
@@ -274,6 +285,41 @@ export function ChatView(props: ChatViewProps) {
   const sendTyped = () => {
     const text = draft.trim();
     if (text.length === 0) return;
+    // "What is my IBAN?", «كم رقم جوالي؟»: read from My details on this device; no model is asked, so none can misremember it.
+    const asked = askedDetail(text);
+    const me = wallet?.profiles[0];
+    if (asked && me && documentId !== null) {
+      const arabic = /[\u0600-\u06ff]/.test(text);
+      const target = asked === 'name' ? (answerFor('name', me, arabic) === valueOf(me, 'nameAr') ? 'nameAr' : 'nameEn') : asked;
+      if (valueOf(me, target)) {
+        pinned.current = true;
+        noteDone(documentId, text, { key: 'learn.answer', params: { detail: target } });
+        setDraft(documentId, '');
+        return;
+      }
+    }
+    // "My mobile is 05…", «اسمي …»: a detail of My details. Asked to be remembered, it is kept there at
+    // once; only said, it is offered on the card and the message goes on to the model as any other.
+    const said = saidDetail(text);
+    if (said && said.asked) {
+      void loadWallet(t('wallet.me'))
+        .then((now) => {
+          const lesson = now.profiles[0] && lessonFromTalk(said, now.profiles[0], targetWords(said.target, lang));
+          const kept = lesson && now.profiles[0] ? withLessons(now, now.profiles[0].id, [lesson]) : now;
+          // An ID or an IBAN stays in My details only: a note in the Memory is read by the model.
+          return saveWallet(keptFromModels(said.target) ? kept : addFact(kept, rememberRequest(text) ?? text, 'chat'));
+        })
+        .then(
+          () => dispatch({ type: 'TOAST', key: 'learn.saved' }),
+          () => dispatch({ type: 'TOAST', key: 'profile.failed' }),
+        );
+      if (documentId !== null) setDraft(documentId, '');
+      return;
+    }
+    if (said && me && wallet?.learnOn) {
+      const lesson = lessonFromTalk(said, me, targetWords(said.target, lang));
+      if (lesson) offerLessons({ from: 'chat', lessons: [lesson] });
+    }
     // "Remember that …" goes to the Memory, on this device, and not to a model.
     const fact = rememberRequest(text);
     if (fact) {

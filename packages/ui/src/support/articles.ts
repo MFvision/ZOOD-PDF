@@ -210,6 +210,7 @@ export const ARTICLES: readonly Article[] = [
     tips: [
       { ar: 'توقيعك يُحفظ على جهازك ويظهر في «وضع التوقيع» كل مرة. ولإمالته اسحب المقبض الدائري فوقه، أو استخدم أزرار الزاوية في اللوحة.', en: 'Your signature is remembered on your device and offered under Place signature every time. To tilt it, drag the round handle above it, or use the angle buttons in the panel.' },
       { ar: 'بياناتك (الاسم والعنوان والبنك) في الإعدادات › بياناتي تملأ النماذج بضغطة، وتبقى على جهازك.', en: 'Your details (name, address, bank) in Settings › My details fill forms in one click, and stay on your device.' },
+      { ar: 'زود يتعلّم وأنت تعبّئ: يسألك مرة واحدة هل يحفظ ما كتبته، ثم يعرض تعبئة النموذج التالي عنك. تُوقِف ذلك أو تحذف ما حفظه من الإعدادات › بياناتي.', en: 'ZOOD learns as you fill: it asks once whether to remember what you typed, then offers to fill the next form for you. Turn this off or delete what it kept in Settings › My details.' },
     ],
     keywords: ['sign', 'signature', 'fill', 'form', 'field', 'توقيع', 'وقع', 'تعبئه', 'نموذج', 'حقل', 'امضاء'],
     tour: 'basics',

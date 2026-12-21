@@ -36,7 +36,8 @@ import './ask.css';
 import { searchLibrary } from '../ai/chat/library';
 import { machineMemoryGiB } from '../ai/device/useDeviceModel';
 import type { DeviceModel } from '../ai/device/models';
-import { loadWallet } from '../ai/profile/walletState';
+import { answerFor, askedDetail, keptFromModels, lessonFromTalk, saidDetail, withLessons } from '../ai/profile/learn';
+import { loadWallet, saveWallet } from '../ai/profile/walletState';
 import { targetWords, valueOf } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import { getSharedCoreClient } from '../core/client';
@@ -1181,6 +1182,21 @@ function Island() {
     const language = languageOf(words);
     soloIs('remember');
     const fact = factOf(words);
+    // "Remember that my mobile is 05…", «احفظ أن ايباني …»: a detail of My details is kept there, where
+    // forms are filled from. An ID or a bank account is kept only there, never in the notes a model reads.
+    const said = saidDetail(words);
+    if (said) {
+      void loadWallet(t('wallet.me'))
+        .then((wallet) => {
+          const lesson = wallet.profiles[0] && lessonFromTalk(said, wallet.profiles[0], targetWords(said.target, language));
+          return lesson && wallet.profiles[0] ? saveWallet(withLessons(wallet, wallet.profiles[0].id, [lesson])) : undefined;
+        })
+        .catch((error) => uiLog(`ask: saving to My details failed: ${String(error)}`));
+      if (keptFromModels(said.target)) {
+        verdict.current = { end: 'done', note: '' };
+        return sayOnly(words, translate(language, 'learn.ask.kept', { detail: targetWords(said.target, language) }), spoken);
+      }
+    }
     keepFact(fact, Date.now());
     const kept = factVerdict(fact, readJournal(), language);
     verdict.current = kept;
@@ -1948,6 +1964,20 @@ function Island() {
     // "Go to amazon dot sa", «افتح موقع نون»: opened in the browser, no model.
     const site = !chosen && !past && !replying && !refused ? siteAsked(words) : null;
     if (site) return await openSite(words, site, spoken);
+    // "What is my mobile number?", «وش ايميلي؟»: read from My details on this device, no model asked.
+    // An ID, a passport or a bank account is never written out here (what is said is kept in History):
+    // only its ending, and that it can be typed for them.
+    const myDetail = !chosen && !past && !replying && !refused ? askedDetail(words) : null;
+    if (myDetail) {
+      const language = languageOf(words);
+      const me = (await loadWallet(t('wallet.me')).catch(() => null))?.profiles[0];
+      const target = myDetail === 'name' ? (me && answerFor('name', me, language === 'ar') === valueOf(me, 'nameAr') ? 'nameAr' : 'nameEn') : myDetail;
+      const value = me ? valueOf(me, target) : '';
+      if (value) {
+        const detail = targetWords(target, language);
+        return sayOnly(words, keptFromModels(target) ? translate(language, 'learn.ask.secret', { detail, end: value.slice(-4) }) : translate(language, 'learn.answer', { detail, value }), spoken);
+      }
+    }
     const prefs = readAskPreferences();
     const brain = await readyBrain(chosenBrain(prefs, await machineMemoryGiB()), await machineMemoryGiB());
     asked += 1;

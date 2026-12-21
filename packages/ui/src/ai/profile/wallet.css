@@ -143,3 +143,193 @@
   margin: 0;
   font-size: var(--text-callout);
 }
+
+/* The one card over the page: "Fill N fields from My details" and "Remember these for next time?". */
+
+.learn-card {
+  position: absolute;
+  inset-block-end: var(--space-6);
+  inset-inline-end: var(--space-6);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  inline-size: min(340px, calc(100% - 2 * var(--space-6)));
+  max-block-size: min(70%, 460px);
+  padding: var(--space-5);
+  color: var(--label);
+  background: var(--elevated-background);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-12);
+  box-shadow: var(--shadow-popover);
+  animation: hud-in var(--duration-regular) var(--spring) both;
+}
+
+.learn-card header {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  color: var(--accent);
+}
+
+.learn-card h4 {
+  margin: 0;
+  font-size: var(--text-callout);
+  font-weight: 700;
+  color: var(--label);
+}
+
+.learn-card .tool-panel-note {
+  margin: 0;
+}
+
+.learn-card-profile {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  font-size: var(--text-subheadline);
+  color: var(--secondary-label);
+}
+
+.learn-card-list {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 44px;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--grouped-background);
+  border-radius: var(--radius-10);
+}
+
+.learn-card-list > li {
+  position: relative;
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4) var(--space-10);
+}
+
+.learn-card-list > li + li {
+  border-block-start: 0.5px solid var(--separator);
+}
+
+.learn-card-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 var(--space-4);
+  align-items: start;
+  cursor: pointer;
+}
+
+.learn-card-row input {
+  grid-row: 1 / span 2;
+  margin-block: 3px 0;
+  margin-inline: 0;
+}
+
+.learn-card-label {
+  font-size: var(--text-subheadline);
+  color: var(--secondary-label);
+}
+
+.learn-card-value {
+  grid-column: 2;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.learn-card-was {
+  margin-block: var(--space-1) 0;
+  margin-inline: calc(var(--space-4) + 16px) 0;
+  font-size: var(--text-subheadline);
+  color: var(--secondary-label);
+}
+
+.learn-card-never {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  color: var(--secondary-label);
+}
+
+.learn-card-foot {
+  margin: 0;
+  font-size: var(--text-subheadline);
+  color: var(--secondary-label);
+}
+
+.learn-card-done {
+  flex-direction: row;
+  gap: var(--space-3);
+  align-items: center;
+  inline-size: auto;
+  padding-block: var(--space-3);
+  font-weight: 500;
+}
+
+/* A field just filled from My details. */
+.learn-filled {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--accent-soft);
+  border: 1.5px solid var(--accent);
+  border-radius: 3px;
+  opacity: 0.75;
+}
+
+/* What was typed in such a field before, offered under it. */
+.learn-suggest {
+  position: absolute;
+  z-index: 7;
+  max-inline-size: 320px;
+  padding: var(--space-1);
+  margin: 0;
+  list-style: none;
+  background: var(--elevated-background);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-10);
+  box-shadow: var(--shadow-popover);
+}
+
+.learn-suggest button {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 32px;
+  padding: var(--space-2) var(--space-4);
+  font: inherit;
+  color: var(--label);
+  text-align: start;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-6);
+}
+
+.learn-suggest button:hover,
+.learn-suggest button:focus-visible {
+  background: var(--accent-soft);
+}
+
+@media (width <= 640px) {
+  .learn-card {
+    inset-inline: var(--space-4);
+    inline-size: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .learn-suggest button {
+    min-block-size: 44px;
+  }
+}
+
+.wallet-find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.wallet-find .tool-panel-note {
+  margin: 0;
+}

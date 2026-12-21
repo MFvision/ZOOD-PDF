@@ -12,6 +12,7 @@ import { PendingPage } from '../home/pendingPage';
 import { LinkConfirmDialog } from '../links/LinkConfirmDialog';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { LearnCard } from '../ai/profile/LearnCard';
 import { EmbedViewer } from '../embed/EmbedViewer';
 import { EmbedPageMenu } from '../embed/EmbedPageMenu';
 import { OrganizeView } from '../organize/OrganizeView';
@@ -256,6 +257,7 @@ export function Shell() {
               </div>
             )}
             {workbench && isViewer && services.embedShowing && !organizing && <QuickBar />}
+            <LearnCard />
           </main>
           {!workbench && inspector && (
             <>
