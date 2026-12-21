@@ -14,5 +14,31 @@ export function changesUnderWay() {
     async settled(): Promise<void> {
       await Promise.allSettled([...all]);
     },
+    /**
+     * The same, within a bound: false when a change is still under way after
+     * `limitMs`. For whoever must answer the person in the end: a change can
+     * be held up for as long as the network likes (an edit fetching its
+     * font), and Save would wait for it without a word. (Seen in the code,
+     * 2026-12-21; not seen to happen.)
+     */
+    async settledWithin(limitMs: number): Promise<boolean> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), Math.max(0, limitMs));
+      });
+      try {
+        return await Promise.race([Promise.allSettled([...all]).then(() => true), late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    /**
+     * The document these changes were for has left the screen: nothing waits
+     * for them from here on. What they make is dropped where they end, and
+     * one that never ends must not keep the next document's tools closed.
+     */
+    forget(): void {
+      all.clear();
+    },
   };
 }

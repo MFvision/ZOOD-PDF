@@ -24,6 +24,11 @@
  *   its answer is called. While one is open neither copy may pass for the
  *   current one: readers wait for it, and past their limit they refuse
  *   (`NotCurrentError`) instead of writing what may be the file from before.
+ * - hand-overs are carried out one at a time (`handOverInTurn`), and each is
+ *   for the document that was on screen when it was asked for. When that
+ *   document is let go (`letGo`: its tab is closed) the hand-over is over,
+ *   whatever it was still waiting for, and nothing of it may land in the
+ *   document that takes its place.
  */
 export class NotCurrentError extends Error {
   /**
@@ -70,6 +75,34 @@ export interface DocTruth {
   settled(): boolean;
   /** Resolves once no hand-over is open; past `limitMs`, rejects with `NotCurrentError`. */
   whenSettled(limitMs: number): Promise<void>;
+  /**
+   * Carries out a hand-over: after those asked for before it, and open
+   * (readers wait) from now until it has ended, however it ended. A failure
+   * of `work` is the caller's to show, and does not hold up the next.
+   *
+   * `work` is for the document on screen now. `current()` says whether that
+   * document is still there: `work` asks after every wait, and once the
+   * answer is no it writes nothing. If the document is let go while `work`
+   * waits, the hand-over is over at once and `work` is left behind: what it
+   * waits for may never come. One asked for a document already let go when
+   * its turn comes is not carried out.
+   */
+  handOverInTurn(work: (current: () => boolean) => Promise<void>): Promise<void>;
+  /** The document on screen was let go (closed): the hand-overs asked for it are over. */
+  letGo(): void;
+}
+
+interface Ending {
+  promise: Promise<void>;
+  end(): void;
+}
+
+function ending(): Ending {
+  let end = (): void => undefined;
+  const promise = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  return { promise, end };
 }
 
 export function createDocTruth(): DocTruth {
@@ -78,6 +111,23 @@ export function createDocTruth(): DocTruth {
   let loaded: object | null = null;
   const open = new Set<symbol>();
   let waiters: (() => void)[] = [];
+  /** The documents let go so far: a hand-over is for the one it was asked under. */
+  let letGoCount = 0;
+  /** Ends when the document on screen now is let go. */
+  let gone = ending();
+  /** The hand-over before the one asked for next, ended. */
+  let turn: Promise<void> = Promise.resolve();
+
+  const handOver = (): (() => void) => {
+    const token = Symbol('hand-over');
+    open.add(token);
+    return () => {
+      if (!open.delete(token) || open.size > 0) return;
+      const wake = waiters;
+      waiters = [];
+      wake.forEach((each) => each());
+    };
+  };
 
   return {
     generation: () => generation,
@@ -95,16 +145,7 @@ export function createDocTruth(): DocTruth {
     viewBehind<T extends object>() {
       return given !== null && given !== loaded ? (given as T) : null;
     },
-    handOver() {
-      const token = Symbol('hand-over');
-      open.add(token);
-      return () => {
-        if (!open.delete(token) || open.size > 0) return;
-        const wake = waiters;
-        waiters = [];
-        wake.forEach((each) => each());
-      };
-    },
+    handOver,
     settled: () => open.size === 0,
     whenSettled(limitMs) {
       if (open.size === 0) return Promise.resolve();
@@ -119,6 +160,32 @@ export function createDocTruth(): DocTruth {
         }, Math.max(0, limitMs));
         waiters.push(done);
       });
+    },
+    // One at a time, because Edit opened the moment Organize's Done was
+    // pressed took the file from the view before the engine had handed it
+    // the new pages: the deleted page was back (2026-12-21). And over when
+    // the document is let go, because the first version of this waited for
+    // each hand-over to answer: a tool opened and its tab closed a moment
+    // later left the view's answer never coming (the view goes with the
+    // tab), so no tool opened again in any document and every Save was
+    // refused until the app was started again (2026-12-21).
+    handOverInTurn(work) {
+      const asked = letGoCount;
+      const current = () => letGoCount === asked;
+      const over = gone.promise;
+      const done = handOver();
+      const carriedOut = turn.then(() => (current() ? Promise.race([work(current), over]) : undefined));
+      turn = carriedOut.then(
+        () => undefined,
+        () => undefined,
+      );
+      return carriedOut.finally(done);
+    },
+    letGo() {
+      letGoCount += 1;
+      const was = gone;
+      gone = ending();
+      was.end();
     },
   };
 }

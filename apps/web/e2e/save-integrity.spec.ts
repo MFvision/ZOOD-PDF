@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Download, Locator, Page } from '@playwright/test';
@@ -18,10 +19,13 @@ import { core, readable } from './pdfBytes';
  * three-page files every other spec opens are handed over too fast to show
  * it, and those specs wait for the view before they save. Nothing here waits.
  *
- * Run against the app as it was before the fix, ten of these thirteen cases
- * fail, each for the bug it is here for. The other three were not broken
- * (Edit text saved from inside Edit, a Comment stroke, a placed signature)
- * and are here so that the one way of reading the file keeps them so.
+ * Run against the app as it was before the fix (a build of fbf68fd0),
+ * nineteen of these twenty-three cases fail, each for the bug it is here for.
+ * One of the nineteen, the recovery copy, failed there in two runs of three:
+ * the copy is written on a timer, and whether the old app had the change by
+ * then varied. Three were not broken (Edit text saved from inside Edit, a
+ * Comment stroke, a placed signature) and are here so that the one way of
+ * reading the file keeps them so. The last checks the check itself.
  */
 
 const PAGES = 96;
@@ -37,6 +41,8 @@ const commit = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
 const inks = (bytes: Buffer) => readable(bytes).split(/\/Subtype\s*\/Ink\b/).length - 1;
 
 interface Saved {
+  /** The name the file was written under. */
+  name: string;
   bytes: Buffer;
   file: SavedFile;
 }
@@ -44,11 +50,12 @@ interface Saved {
 let counter = 0;
 async function taken(download: Download): Promise<Saved> {
   counter += 1;
-  const path = `test-results/integrity-${counter}-${download.suggestedFilename()}`;
+  const name = download.suggestedFilename();
+  const path = `test-results/integrity-${counter}-${name}`;
   await download.saveAs(path);
   const bytes = readFileSync(path);
   // `readSaved` refuses a file that is not a sound PDF before it says what is in it.
-  return { bytes, file: await readSaved(bytes) };
+  return { name, bytes, file: await readSaved(bytes) };
 }
 
 /** Presses Save now — no waiting for anything first — and reads what was written. */
@@ -330,6 +337,250 @@ test.describe('Save straight after a change, on a long file', () => {
     const again = await saveNow(page);
     expect(inks(again.bytes)).toBeGreaterThan(0);
     expectSecondPageGone(again.file);
+  });
+
+  test('Save, another tab at once, and Save there: each document is written under its own name', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await deleteSecondPageInOrganize(page);
+    // Done, Save and away, each in the next turn: the tab is left while its
+    // file is still being read for the Save.
+    const [long] = await pressAndTake(page, [control(page, 'Done'), saveButton(page), tabs(page).first()], 1);
+    expect(long!.name).toBe('long-96.pdf');
+    expectSecondPageGone(long!.file);
+    // The other document, saved in its turn, is itself.
+    await expect(documentStatus(page)).toContainText('of 3');
+    const other = await saveNow(page);
+    expect(other.name).toBe(basename(THREE));
+    expect(other.file.pages).toBe(3);
+    expect(other.file.text[0]).not.toContain('Sheet 1');
+    // Back on the long one: it is as it was left, and a Save of it leaves nothing unsaved.
+    await tabs(page).nth(1).click();
+    await expect(documentStatus(page)).toContainText(`of ${PAGES - 1}`);
+    const again = await saveNow(page);
+    expect(again.name).toBe('long-96.pdf');
+    expectSecondPageGone(again.file);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+  });
+
+  // A tool that needs the file handed to the engine is chosen, and its tab is
+  // closed in the next turn. The view goes with the tab, so the hand-over's
+  // question to it is never answered. Hand-overs are carried out one at a
+  // time, and the first version of that waited for this one for good: the
+  // document that took its place stayed under "Handing the document over to
+  // the editor…", no tool opened in it, and every Save was refused until the
+  // app was started again (2026-12-21). That fault came with carrying the
+  // hand-overs out in turn: the app as it was before fails here only at the
+  // last step, where its Save wrote the page just deleted.
+  test('a tool chosen and its tab closed at once: the document that takes its place opens its tools, and saves', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    const organize = pane(page).locator('.tool-card', { hasText: 'Organize pages' }).first();
+    const close = page.getByRole('button', { name: /^Close long-96/ }).first();
+    await pressInTurn(page, [organize, close]);
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(documentStatus(page)).toContainText('of 3');
+    // Nothing is still being handed over: the document is there to work on.
+    await expect(page.locator('.switching')).toHaveCount(0);
+    // Organize pages, a change, Done and Save, on the document that is left.
+    await chooseTool(page, 'Organize pages');
+    await expect(grid(page).getByRole('option')).toHaveCount(3);
+    await grid(page).getByRole('option', { name: 'Page 2', exact: true }).click();
+    await control(page, 'Delete').click();
+    await expect(grid(page).getByRole('option')).toHaveCount(2);
+    const [saved] = await pressAndTake(page, [control(page, 'Done'), saveButton(page)], 1);
+    expect(saved!.name).toBe(basename(THREE));
+    expect(saved!.file.pages).toBe(2);
+    expect(saved!.file.text.join(' ')).not.toContain('Sheet ');
+    await expect(documentStatus(page)).not.toContainText('Edited');
+  });
+
+  // Organize's undo is the file as it was before each change. It was kept
+  // through a change of document: a page deleted in one tab, another tab
+  // chosen with Organize pages still open, Undo, and the first document's 96
+  // pages were in the second tab, under its name (2026-12-21).
+  test('Organize pages: Undo is of the document it was made in, and another tab is never given its pages', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await deleteSecondPageInOrganize(page);
+    await expect(control(page, 'Undo')).toBeEnabled();
+    // The other tab, with Organize pages still open: its own pages, and nothing to undo.
+    await tabs(page).first().click();
+    await expect(documentStatus(page)).toContainText('of 3');
+    await expect(grid(page).getByRole('option')).toHaveCount(3);
+    await expect(control(page, 'Undo')).toBeDisabled();
+    await expect(control(page, 'Redo')).toBeDisabled();
+
+    // Back on the long one, another page goes, and its tab is closed without
+    // saving: the tab that takes its place has nothing to undo either.
+    await tabs(page).nth(1).click();
+    await expect(grid(page).getByRole('option')).toHaveCount(PAGES - 1);
+    await grid(page).getByRole('option', { name: 'Page 2', exact: true }).click();
+    await control(page, 'Delete').click();
+    await expect(grid(page).getByRole('option')).toHaveCount(PAGES - 2);
+    await expect(control(page, 'Undo')).toBeEnabled();
+    await page.getByRole('button', { name: /^Close long-96/ }).first().click();
+    await page.getByRole('dialog', { name: 'Save the changes?' }).getByRole('button', { name: 'Close without saving' }).click();
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(documentStatus(page)).toContainText('of 3');
+    await expect(grid(page).getByRole('option')).toHaveCount(3);
+    await expect(control(page, 'Undo')).toBeDisabled();
+    // Its file is its own.
+    const [other] = await pressAndTake(page, [control(page, 'Done'), saveButton(page)], 1);
+    expect(other!.name).toBe(basename(THREE));
+    expect(other!.file.pages).toBe(3);
+    expect(other!.file.text.join(' ')).not.toContain('Sheet ');
+  });
+
+  // A change still on its way when its tool is closed. The hand-over to the
+  // view asked, the moment the tool closed, whether anything had changed: a
+  // change the engine was still writing had not shown yet, so the view was
+  // given nothing. It showed the file from before, Save wrote that, and
+  // "Edited" went (2026-12-21). The everyday way into it is Edit text: a
+  // click outside the box commits what was typed, and the same click closes
+  // Edit.
+  test('Organize: Delete, Done and Save in the same breath: the page is gone from the saved file', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    await chooseTool(page, 'Organize pages');
+    await expect(grid(page).getByRole('option')).toHaveCount(PAGES);
+    await grid(page).getByRole('option', { name: 'Page 2', exact: true }).click();
+    const [saved] = await pressAndTake(page, [control(page, 'Delete'), control(page, 'Done'), saveButton(page)], 1);
+    expectSecondPageGone(saved!.file);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES - 1}`);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+    // The view was given the pages too: asked again once it shows them, it writes the same.
+    await expect(page.locator('.switching')).toHaveCount(0);
+    expectSecondPageGone((await saveNow(page)).file);
+  });
+
+  test('Edit text: words typed, and the tools button clicked with the box still open, are in the saved file', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    const first = await enterEditText(page);
+    await first.locator('.edit-box').first().click();
+    const area = first.locator('.paragraph-editor-area');
+    await expect(area).toBeVisible();
+    await area.fill('Sheet one Zanzibar');
+    // The button goes down (the box commits) and comes up (Edit closes).
+    await page.getByRole('button', { name: 'Back to all tools' }).click();
+    const { file } = await saveNow(page);
+    expect(file.text[0]).toContain('Zanzibar');
+    expect(file.pages).toBe(PAGES);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+    // The view was given the words too: asked again once it shows them, it writes the same.
+    await expect(page.locator('.switching')).toHaveCount(0);
+    expect((await saveNow(page)).file.text[0]).toContain('Zanzibar');
+  });
+
+  // The same change on its way, and the tab closed: asked while the words
+  // were being written, "is anything unsaved?" said no, and the tab went
+  // with them unasked.
+  test('Edit text: words typed, and the tab closed with the box still open: the app asks first, and Save keeps them', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    const first = await enterEditText(page);
+    await first.locator('.edit-box').first().click();
+    const area = first.locator('.paragraph-editor-area');
+    await expect(area).toBeVisible();
+    await area.fill('Sheet one Zanzibar');
+    await page.getByRole('button', { name: /^Close long-96/ }).first().click();
+    const question = page.getByRole('dialog', { name: 'Save the changes?' });
+    await expect(question).toBeVisible();
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 100_000 }),
+      // "Save (download)" in a browser; "Save…" on the desktop.
+      question.getByRole('button', { name: /^Save/ }).click(),
+    ]);
+    const saved = await taken(download);
+    expect(saved.name).toBe('long-96.pdf');
+    expect(saved.file.text[0]).toContain('Zanzibar');
+    // Saved, the tab goes, as asked.
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(documentStatus(page)).toContainText('of 3');
+  });
+
+  // A page deleted, and the tab left or closed before the engine had
+  // answered. The tab was put away as it was before the page went, and came
+  // back with the page and nothing to say a change had been lost; closed, it
+  // went unasked.
+  test('a page deleted and another tab chosen in the same breath: the tab keeps the change, and says it is not saved', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await chooseTool(page, 'Organize pages');
+    await expect(grid(page).getByRole('option')).toHaveCount(PAGES);
+    await grid(page).getByRole('option', { name: 'Page 2', exact: true }).click();
+    await pressInTurn(page, [control(page, 'Delete'), tabs(page).first()]);
+    await expect(documentStatus(page)).toContainText('of 3');
+    // The tab left behind says it has work not saved.
+    await expect(tabs(page).nth(1)).toContainText('•');
+    await tabs(page).nth(1).click();
+    await expect(documentStatus(page)).toContainText(`of ${PAGES - 1}`);
+    await expect(documentStatus(page)).toContainText('Edited');
+    await expect(grid(page).getByRole('option')).toHaveCount(PAGES - 1);
+    const [saved] = await pressAndTake(page, [control(page, 'Done'), saveButton(page)], 1);
+    expect(saved!.name).toBe('long-96.pdf');
+    expectSecondPageGone(saved!.file);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+  });
+
+  test('a page deleted and its tab closed in the same breath: the app asks before the work goes', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await chooseTool(page, 'Organize pages');
+    await expect(grid(page).getByRole('option')).toHaveCount(PAGES);
+    await grid(page).getByRole('option', { name: 'Page 2', exact: true }).click();
+    await pressInTurn(page, [control(page, 'Delete'), page.getByRole('button', { name: /^Close long-96/ }).first()]);
+    const question = page.getByRole('dialog', { name: 'Save the changes?' });
+    await expect(question).toBeVisible();
+    await question.getByRole('button', { name: 'Close without saving' }).click();
+    // The document that takes its place is itself: its pages, nothing to undo, nothing said to have failed.
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(documentStatus(page)).toContainText('of 3');
+    await expect(grid(page).getByRole('option')).toHaveCount(3);
+    await expect(control(page, 'Undo')).toBeDisabled();
+    await expect(page.locator('.banner-error')).toHaveCount(0);
+  });
+
+  // The view's pen keeps a stroke for most of a second after it is lifted,
+  // and only then writes it. Until it had, nothing said the document was
+  // changed: a tab closed in that second went unasked, and the stroke with it.
+  test('Comment: a stroke, and the tab closed the moment the pen is lifted: the app asks first, and Save keeps it', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await page.locator('input[type="file"]').first().setInputFiles(bigPdfFile('long-96.pdf', PAGES));
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await drawStroke(page);
+    await page.getByRole('button', { name: /^Close long-96/ }).first().click();
+    const question = page.getByRole('dialog', { name: 'Save the changes?' });
+    await expect(question).toBeVisible();
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 100_000 }),
+      question.getByRole('button', { name: /^Save/ }).click(),
+    ]);
+    const saved = await taken(download);
+    expect(saved.name).toBe('long-96.pdf');
+    expect(inks(saved.bytes), 'the stroke is in the saved file').toBeGreaterThan(0);
+    expect(saved.file.pages).toBe(PAGES);
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(documentStatus(page)).toContainText('of 3');
   });
 
   test('the recovery copy kept straight after a change holds the change', async ({ page, stayLocal: _ }) => {

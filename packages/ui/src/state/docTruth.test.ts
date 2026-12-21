@@ -247,3 +247,180 @@ describe('a read is for the document that was on screen when it was asked for', 
     await expect(reading).resolves.toBeNull();
   });
 });
+
+describe('hand-overs are carried out one at a time, each for the document it was asked for', () => {
+  /** What a hand-over waits for (the view's answer, the engine's): given by the test, or never. */
+  function awaited<T = void>() {
+    let give: (value: T) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    const promise = new Promise<T>((resolve, reject) => {
+      give = resolve;
+      fail = reject;
+    });
+    return { promise, give, fail };
+  }
+  /** Long enough for everything that can go on without an answer to have gone on. */
+  const settle = async () => {
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  };
+
+  // Edit opened the moment Organize's Done was pressed (2026-12-21): the two
+  // ran at once, and the editor took the view's old pages.
+  it('carries them out in the order they were asked for, the next only when the one before has ended', async () => {
+    const truth = createDocTruth();
+    const done = awaited();
+    const opened = awaited();
+    const order: string[] = [];
+    void truth.handOverInTurn(async () => {
+      order.push('Done: the pages go to the view');
+      await done.promise;
+      order.push('the view has them');
+    });
+    // Open from the moment it is asked for: a reader waits already.
+    expect(truth.settled()).toBe(false);
+    void truth.handOverInTurn(async () => {
+      order.push('Edit: the file goes to the engine');
+      await opened.promise;
+      order.push('the engine has it');
+    });
+    await settle();
+    expect(order).toEqual(['Done: the pages go to the view']);
+    done.give();
+    await settle();
+    expect(order).toEqual(['Done: the pages go to the view', 'the view has them', 'Edit: the file goes to the engine']);
+    expect(truth.settled()).toBe(false);
+    opened.give();
+    await settle();
+    expect(order).toHaveLength(4);
+    expect(truth.settled()).toBe(true);
+  });
+
+  // 2026-12-21: Organize pages chosen and the tab closed a moment later. The
+  // view goes with the tab and never answers; the hand-over waited for it
+  // for good, every later one waited behind it, and every Save was refused.
+  it('is over when its document is let go, though what it waits for never comes: readers and the next hand-over go on', async () => {
+    const truth = createDocTruth();
+    const never = new Promise<void>(() => undefined);
+    const wrote: string[] = [];
+    let stillOpen: () => boolean = () => true;
+    const stuck = truth.handOverInTurn(async (current) => {
+      stillOpen = current;
+      await never;
+      wrote.push('the closed document');
+    });
+    await settle();
+    expect(truth.settled()).toBe(false);
+    expect(stillOpen()).toBe(true);
+
+    truth.letGo();
+    await expect(stuck).resolves.toBeUndefined();
+    expect(truth.settled()).toBe(true);
+    expect(stillOpen()).toBe(false);
+
+    // The document that takes its place hands over as any other.
+    const ran: string[] = [];
+    await truth.handOverInTurn(async (current) => {
+      ran.push(current() ? 'for the document on screen' : 'for one that is gone');
+    });
+    expect(ran).toEqual(['for the document on screen']);
+    expect(wrote).toEqual([]);
+    expect(truth.settled()).toBe(true);
+  });
+
+  it('lets a reader that waited for it go on the moment its document is let go', async () => {
+    vi.useFakeTimers();
+    try {
+      const truth = createDocTruth();
+      void truth.handOverInTurn(() => new Promise<void>(() => undefined));
+      let read = false;
+      const reader = truth.whenSettled(45_000).then(() => (read = true));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(read).toBe(false);
+      truth.letGo();
+      await reader;
+      expect(read).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not carry out one asked for a document that was let go before its turn came', async () => {
+    const truth = createDocTruth();
+    const never = new Promise<void>(() => undefined);
+    const ran: string[] = [];
+    const first = truth.handOverInTurn(async () => {
+      ran.push('first');
+      await never;
+    });
+    const second = truth.handOverInTurn(async () => {
+      ran.push('second');
+    });
+    await settle();
+    truth.letGo();
+    await Promise.all([first, second]);
+    expect(ran).toEqual(['first']);
+    expect(truth.settled()).toBe(true);
+  });
+
+  // The view answered after all, a moment after the tab was closed: its
+  // pages are the closed document's, and the tab that took its place must
+  // not get them.
+  it('tells work that comes back after its document was let go, so that it writes nothing', async () => {
+    const truth = createDocTruth();
+    const view = awaited<string>();
+    const written: string[] = [];
+    const handOver = truth.handOverInTurn(async (current) => {
+      const pages = await view.promise;
+      if (!current()) return;
+      written.push(pages);
+    });
+    await settle();
+    truth.letGo();
+    await handOver;
+    view.give('the pages of the tab that was closed');
+    await settle();
+    expect(written).toEqual([]);
+  });
+
+  it('leaves a failure to the caller to show, and does not hold up the next', async () => {
+    const truth = createDocTruth();
+    const failed = truth.handOverInTurn(async () => {
+      throw new Error('E_OPEN: the engine could not read the file');
+    });
+    const ran: string[] = [];
+    const next = truth.handOverInTurn(async () => {
+      ran.push('next');
+    });
+    await expect(failed).rejects.toThrow('E_OPEN');
+    await next;
+    expect(ran).toEqual(['next']);
+    expect(truth.settled()).toBe(true);
+  });
+
+  it('shows nothing for a failure that comes after its document was let go', async () => {
+    const truth = createDocTruth();
+    const engine = awaited();
+    const handOver = truth.handOverInTurn(async () => {
+      await engine.promise;
+    });
+    await settle();
+    truth.letGo();
+    await expect(handOver).resolves.toBeUndefined();
+    // The engine was asked to write a document that has been let go of since.
+    engine.fail(new Error('E_FREED: no such document'));
+    await settle();
+    expect(truth.settled()).toBe(true);
+  });
+
+  it('letting go with nothing under way changes nothing for the document that comes next', async () => {
+    const truth = createDocTruth();
+    truth.letGo();
+    truth.letGo();
+    expect(truth.settled()).toBe(true);
+    const ran: boolean[] = [];
+    await truth.handOverInTurn(async (current) => {
+      ran.push(current());
+    });
+    expect(ran).toEqual([true]);
+  });
+});

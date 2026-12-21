@@ -10,27 +10,43 @@ import type { Clip, Matrix } from './matrix';
  * A change bumps the page's revision, so the page is drawn again and its
  * pictures and links listed again, and the file counts as edited until it
  * is saved. A failure says so and changes nothing.
+ *
+ * A change is for the document it was asked on. Its tab closed or left while
+ * the core worked, what it made is dropped: remembered, it went on the undo
+ * stack of the document that had taken its place, whose Undo then put the
+ * other file's bytes in that tab.
  */
 export function useEditPdfActions() {
-  const { document, rememberFileChange } = useServices();
+  const { document, rememberFileChange, stillOpen, changeUnderWay } = useServices();
   const dispatch = useAppDispatch();
 
-  const change = useCallback(
+  const changeNow = useCallback(
     async <T,>(page: number, op: string, args: object, blobs: ArrayBuffer[] = []): Promise<T | null> => {
       if (!document) return null;
       dispatch({ type: 'EDIT_BUSY', busy: true });
       try {
         const before = await document.save();
         const { result } = await document.call<T>(op, { page, ...args }, blobs);
+        if (!stillOpen(document)) return null;
         rememberFileChange(page, before);
         return result;
       } catch {
+        if (!stillOpen(document)) return null;
         dispatch({ type: 'EDIT_BUSY', busy: false });
         dispatch({ type: 'DOCUMENT_FAILED', error: 'editPdf.failed' });
         return null;
       }
     },
-    [document, dispatch, rememberFileChange],
+    [document, dispatch, rememberFileChange, stillOpen],
+  );
+  // Part of the file from the moment it is asked for, as a text edit is:
+  // Save, a tab being left and the hand-over to the view wait for it. A
+  // picture moved and Edit closed before the core had answered would be a
+  // change the view was never given (`AppContext.tsx`, the hand-over).
+  const change = useCallback(
+    <T,>(page: number, op: string, args: object, blobs?: ArrayBuffer[]): Promise<T | null> =>
+      changeUnderWay(changeNow<T>(page, op, args, blobs)),
+    [changeUnderWay, changeNow],
   );
 
   const read = useCallback(
