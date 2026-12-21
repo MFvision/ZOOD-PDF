@@ -110,7 +110,7 @@ import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
 import { PLANNER_PROMPT, arrange, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
-import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine } from './answer';
+import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
 import {
@@ -1690,8 +1690,14 @@ function Island() {
     const all = [decision.say, decision.text].filter(Boolean).join('\n');
     // The wrong language alone is never a cross: the answer is there to read.
     const held = answerVerdict(fault === 'language' ? null : fault, language, minutes);
+    // A summary of a file made from the window alone says so: it is of what was showing, not of every page.
+    const screenOnly = held.end === 'done' && summaryOfScreenOnly(whole, tapped ? { app: moment.app, title: moment.title, text } : null, roomy ? 2400 : 1200);
     verdict.current = {
-      ...(how.unsearched && held.end === 'done' ? { end: 'failed' as const, note: translate(language, 'ask.check.web.off') } : held),
+      ...(how.unsearched && held.end === 'done'
+        ? { end: 'failed' as const, note: translate(language, 'ask.check.web.off') }
+        : screenOnly
+          ? { ...held, note: translate(language, 'ask.check.answer.screenOnly') }
+          : held),
       result: all,
     };
     // With more of the list to do, only its first line is said: the whole answer is on the last card.

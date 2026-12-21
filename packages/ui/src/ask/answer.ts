@@ -202,6 +202,26 @@ export function answerDecision(written: string): Decision {
   return { say: say.replace(/^\*\*(.+)\*\*$/, '$1'), act: 'answer', tool: null, query: '', fields: [], profile: '', x: -1, y: -1, text: rest };
 }
 
+// A summary is asked for…
+const SUMMARY = /\b(?:summar(?:y|ies|i[sz]e\w*)|sum up|tl;?dr|key points?|main points?)\b|(?:لخ[ّ]?ص|ملخ[ّ]?ص|تلخيص|اختصر|خلاصة|موجز|أهم النقاط|اهم النقاط)/iu;
+// …of something longer than a screen: a file, a document, a report, a book.
+const WHOLE_FILE = /\b(?:file|document|pdf|report|contract|book|paper|study|manual|policy|chapter|all pages|whole)\b|(?:ملف|مستند|وثيق|تقرير|عقد|كتاب|دراس|لائح|نظام|فصل|كل الصفحات|كامل)/iu;
+
+/**
+ * Whether an answer is a summary of only what was on the screen, where the
+ * person asked about something longer. Ask ZOOD reads the window it was
+ * tapped in — the part of a file that is showing, and of that as much as
+ * the model's window holds — so "summarise this report" over page 3 of 100
+ * is a summary of page 3. The step then says so, and where the whole file
+ * can be summarised (the editor's AI tool reads every page).
+ */
+export function summaryOfScreenOnly(words: string, window: { app: string; title: string; text: string } | null, budget: number): boolean {
+  if (!window || !SUMMARY.test(words)) return false;
+  // More on the screen than the model was given: its middle was left out.
+  if (window.text.replace(/[ \t]+/g, ' ').trim().length > budget) return true;
+  return WHOLE_FILE.test(words) || /\.pdf\b/i.test(window.title) || /zood pdf|محرر زود/i.test(window.app);
+}
+
 /**
  * The turn before, in plain words, ahead of the new ones: "and in summer?"
  * or "yes" is then read as the reply it is.
