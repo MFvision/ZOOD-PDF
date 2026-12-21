@@ -536,6 +536,15 @@ pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     let _ = window.unminimize();
     let _ = window.show();
+    // Windows may refuse the front to an app the person is not using (a PDF
+    // double-clicked while ZOOD waits behind another program): the window
+    // then only blinked in the taskbar, and the file opened where nobody
+    // looked. Lifted above the others for an instant, it is seen either way.
+    #[cfg(windows)]
+    {
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+    }
     let _ = window.set_focus();
     Some(window)
 }
