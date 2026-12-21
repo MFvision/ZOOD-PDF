@@ -35,11 +35,9 @@ function keychainStore(): ProfileStore {
     load: async () => {
       const json = await invokeHost('profile_get');
       if (typeof json !== 'string' || json.length === 0) return null;
-      try {
-        return JSON.parse(json) as unknown;
-      } catch {
-        return null;
-      }
+      // Damaged details are a failure to read, not "nothing saved": read as
+      // nothing, the next thing typed was saved over them (walletState.ts).
+      return JSON.parse(json) as unknown;
     },
     save: async (wallet) => {
       await invokeHost('profile_set', { json: JSON.stringify(wallet) });
@@ -100,8 +98,6 @@ function browserStore(): ProfileStore {
         const key = await originKey(db);
         const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.iv }, key, sealed.data);
         return JSON.parse(new TextDecoder().decode(plain)) as unknown;
-      } catch {
-        return null;
       } finally {
         db.close();
       }

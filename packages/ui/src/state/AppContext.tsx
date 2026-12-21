@@ -486,6 +486,8 @@ const REBASE_LIMIT = 150 * 1024 * 1024;
 const INK_SETTLE_MS = 1000;
 /** The longest Save waits for EmbedPDF to finish writing marks it is already writing. */
 const COMMIT_SETTLE_MS = 10_000;
+/** How long a Save waits for the two engines to finish handing the file over. */
+const SWITCH_SETTLE_MS = 60_000;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(appReducer, undefined, () =>
@@ -2547,6 +2549,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const bytesForSave = useCallback(async (): Promise<Uint8Array<ArrayBuffer> | null> => {
     // An edit still under way (an Arabic one finding its font) is part of the file.
     await changes.settled();
+    // Mid-handover between the two engines (Organize › Done, closing Edit
+    // text) neither holds the current file for certain: the page view still
+    // has the pages as they were until it has reopened Warraq's copy. A Save
+    // pressed then wrote the deleted pages back and said it had saved
+    // (sweep D1, a 95-page file, 2026-12-21). Save waits for the handover;
+    // one that never ends is a failed save, never a wrong one.
+    const until = Date.now() + SWITCH_SETTLE_MS;
+    while (stateRef.current.switching !== null && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (stateRef.current.switching !== null) throw new Error('E_SWITCH_PENDING: the page view has not caught up');
     const doc = documentRef.current;
     if (!doc) return null;
     // Whichever view is current holds the latest file: EmbedPDF's carries its

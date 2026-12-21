@@ -12,6 +12,13 @@ import type { Wallet } from './wallet';
  */
 let current: Wallet | null = null;
 let loading: Promise<Wallet> | null = null;
+/**
+ * The saved details exist but could not be read (a locked keychain, a damaged
+ * entry). Until they can be, nothing is saved over them: an empty card shown
+ * as "no details" and saved on the next entry wiped three months of them
+ * (sweep D2, 2026-12-21).
+ */
+let unreadable = false;
 const listeners = new Set<() => void>();
 
 function publish(next: Wallet | null) {
@@ -19,11 +26,24 @@ function publish(next: Wallet | null) {
   for (const listener of listeners) listener();
 }
 
+/** Thrown by `saveWallet` while the saved details cannot be read. */
+export const WALLET_UNREADABLE = 'E_WALLET_UNREADABLE';
+
 export function loadWallet(firstName: string): Promise<Wallet> {
-  if (current) return Promise.resolve(current);
+  // Details that could not be read are tried again each time they are asked for.
+  if (current && !unreadable) return Promise.resolve(current);
   loading ??= profileStore()
     .load()
-    .catch(() => null)
+    .then(
+      (raw) => {
+        unreadable = false;
+        return raw;
+      },
+      () => {
+        unreadable = true;
+        return null;
+      },
+    )
     .then((raw) => {
       const wallet = readWallet(raw, firstName);
       publish(wallet);
@@ -35,8 +55,28 @@ export function loadWallet(firstName: string): Promise<Wallet> {
   return loading;
 }
 
+/** Whether the saved details could not be read when last asked for (see `unreadable`). */
+export function walletUnreadable(): boolean {
+  return unreadable;
+}
+
 /** Shows `next` everywhere at once (a switch moves when pressed) and saves it encrypted; back as it was if it cannot be. */
 export async function saveWallet(next: Wallet): Promise<void> {
+  if (unreadable) {
+    // Perhaps readable now (the keychain was unlocked): then what is stored
+    // shows, and this change, made on an empty card, is not written over it.
+    let raw: unknown;
+    try {
+      raw = await profileStore().load();
+    } catch {
+      throw new Error(`${WALLET_UNREADABLE}: the saved details could not be read`);
+    }
+    unreadable = false;
+    if (raw !== null && raw !== undefined) {
+      publish(readWallet(raw, next.profiles[0]?.name ?? ''));
+      throw new Error(`${WALLET_UNREADABLE}: the saved details can be read again; nothing was replaced`);
+    }
+  }
   const before = current;
   publish(next);
   try {
@@ -50,6 +90,7 @@ export async function saveWallet(next: Wallet): Promise<void> {
 /** Takes everything out: every profile, the Memory and what it learnt of labels. */
 export async function forgetWallet(firstName: string): Promise<void> {
   await profileStore().clear();
+  unreadable = false;
   publish(readWallet(null, firstName));
 }
 
