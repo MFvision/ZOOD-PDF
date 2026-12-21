@@ -197,29 +197,44 @@ export function LayoutBoard<T extends string>({
   };
 
   // Every item glides from where it was to where it is now, and grows or shrinks to its new size.
-  const boxes = useRef(new Map<string, DOMRect>());
+  // Only a change of where a tile is laid out starts a glide. Measured with
+  // its glide in it, a tile half-way there was "somewhere else" at every
+  // render, so each move of the pointer started every tile's glide again,
+  // from the wrong place: the rows jumped up and down while a tile was held,
+  // and kept gliding for as long as anything was rendered.
+  const boxes = useRef(new Map<string, { box: DOMRect; element: HTMLElement }>());
+  const glides = useRef(new WeakMap<HTMLElement, Animation>());
   useLayoutEffect(() => {
     const root = board.current;
     if (!root) return;
-    const origin = root.getBoundingClientRect();
-    const next = new Map<string, DOMRect>();
+    const rootAt = placeIn(root);
+    const next = new Map<string, { box: DOMRect; element: HTMLElement }>();
     root.querySelectorAll<HTMLElement>('[data-board-item]').forEach((element) => {
       const key = element.dataset.boardItem!;
-      const box = element.getBoundingClientRect();
-      const here = new DOMRect(box.left - origin.left, box.top - origin.top, box.width, box.height);
-      next.set(key, here);
-      const was = boxes.current.get(key);
-      if (!was || reduced || typeof element.animate !== 'function' || !here.width || !here.height) return;
-      const dx = was.left - here.left;
-      const dy = was.top - here.top;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(was.width - here.width) < 1 && Math.abs(was.height - here.height) < 1) return;
-      element.animate(
+      const at = placeIn(element);
+      const here = new DOMRect(at.x - rootAt.x, at.y - rootAt.y, element.offsetWidth, element.offsetHeight);
+      next.set(key, { box: here, element });
+      const before = boxes.current.get(key);
+      if (!before || reduced || typeof element.animate !== 'function' || !here.width || !here.height) return;
+      const was = before.box;
+      if (Math.abs(was.left - here.left) < 1 && Math.abs(was.top - here.top) < 1 && Math.abs(was.width - here.width) < 1 && Math.abs(was.height - here.height) < 1) return;
+      // Where it is seen now: where it was laid out, moved by the glide it is still in.
+      let from = { left: was.left, top: was.top, width: was.width, height: was.height };
+      const running = glides.current.get(before.element);
+      if (running && running.playState === 'running' && before.element === element) {
+        const transform = getComputedStyle(element).transform;
+        const seen = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform);
+        from = { left: was.left + seen.e, top: was.top + seen.f, width: was.width * seen.a, height: was.height * seen.d };
+      }
+      running?.cancel();
+      const glide = element.animate(
         [
-          { transform: `translate(${dx}px, ${dy}px) scale(${was.width / here.width}, ${was.height / here.height})`, transformOrigin: '0 0' },
+          { transform: `translate(${from.left - here.left}px, ${from.top - here.top}px) scale(${from.width / here.width}, ${from.height / here.height})`, transformOrigin: '0 0' },
           { transform: 'none', transformOrigin: '0 0' },
         ],
         { duration: 300, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.12)' },
       );
+      glides.current.set(element, glide);
     });
     boxes.current = next;
   });
