@@ -175,10 +175,17 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
     // or, when nothing changed, after a short wait. A second commit of the
     // same field before then does not drop the first: it is checked at once.
     const commits = new Map<string, { timer: number; typed?: string }>();
-    const commit = (name: string) => {
+    // What each field held when its short wait ran out. On a busy machine
+    // the value reaches EmbedPDF's engine later still: checked before it was
+    // there, a refused value had nothing to be taken back from, then arrived
+    // and stayed. Arriving late, it is checked again as the commit it is.
+    const late = new Map<string, string>();
+    const commit = (name: string, waited = false) => {
       const pending = commits.get(name);
       window.clearTimeout(pending?.timer);
       commits.delete(name);
+      if (waited && pending?.typed !== undefined) late.set(name, pending.typed);
+      else late.delete(name);
       void recalculate({ changed: name, typed: pending?.typed });
     };
     const unsubscribe = [
@@ -204,6 +211,10 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
           }
         }
         if (name && commits.has(name)) commit(name);
+        else if (name && applying === 0 && late.get(name) === (event.widget.field?.value ?? '')) {
+          late.delete(name);
+          void recalculate({ changed: name, typed: event.widget.field?.value ?? '' });
+        }
         // A choice is committed the moment it is made: its checks and its
         // own keystroke script run then, not when the list is left.
         else if (name && applying === 0 && choices.has(name)) void recalculate({ changed: name });
@@ -213,7 +224,7 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
         // A list's choice was committed as it was made.
         if (choiceControls.has(name)) return;
         if (commits.has(name)) commit(name);
-        commits.set(name, { timer: window.setTimeout(() => commit(name), 400), typed });
+        commits.set(name, { timer: window.setTimeout(() => commit(name, true), 400), typed });
       }),
     ];
     return () => {

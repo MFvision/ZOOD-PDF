@@ -254,6 +254,19 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     find: 'onChangeField:r}),!c&&Be(Bf,{',
     replace: 'onChangeField:r}),!1&&Be(Bf,{',
   },
+  {
+    // EmbedPDF writes a field's value at every key, each write several steps
+    // in its engine, begun before the write of the key before had ended. On a
+    // slow or busy computer the steps ran into each other and an earlier
+    // write ended last: "123456" typed quickly stayed "12" (seen with the
+    // processor slowed eight times, 2026-12-21). Each write from a field now
+    // waits for the one before it; one that never ends is given four seconds.
+    why: 'letters typed quickly into a field were lost on a slow computer',
+    find: 'const d=Re(e=>{c&&c.setFormFieldValues(o,t,e)},[c,o,t]);',
+    replace:
+      'const d=Re(e=>{c&&(Uf.q=(Uf.q||Promise.resolve()).then(()=>new Promise(r=>{setTimeout(r,4e3);' +
+      'c.setFormFieldValues(o,t,e).wait(()=>r(),()=>r())})).catch(()=>{}))},[c,o,t]);',
+  },
 ];
 
 /** Applies every patch to `code`, the viewer bundle; throws when one does not match as often as it should. */

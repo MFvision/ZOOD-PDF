@@ -583,10 +583,19 @@ web build with made-up forms (`tests/fixtures/forms/make_choices.py`); what was 
   list's own keystroke script runs then (`event.changeEx`, `event.change`): forms use it to
   fill other fields in from the option chosen. A text field's own keystroke script is still
   not run.
+- **Letters typed quickly were lost on a slow computer.** EmbedPDF writes a field's value at
+  every key, each write several steps in its engine, begun before the last had ended; with the
+  processor slowed eight times "123456" stayed "12" in two runs of three. Each write from a
+  field now waits for the one before it (`vite/embedPatches.ts`, the last patch).
+- **A refused value stayed** when it reached EmbedPDF's engine after the 400 ms wait (a busy
+  machine): arriving late, it is checked again as the commit it is (`FormRuntime`, `late`).
 - A refused choice is taken back (EmbedPDF chooses an option by its words; it was given the
   stored value and chose nothing). `forms.inspect` answers `optionLabels`.
 - Tests: `apps/web/e2e/form-fill.spec.ts`, `appearance.rs`, `forms/run.rs`, `forms/fields.rs`,
   `formTypes.test.ts`.
+- Checked, no change needed: Tab goes to the next field in the form's order; a field's set
+  length and boxes (comb) hold; a date field refuses what is not a date; a read-only field
+  cannot be changed; a required one is marked `required` (nothing stops a Save without it).
 - **Still open**: a drop-down that also takes typed text (`/Ff` Edit) can only be chosen from,
   not typed into (EmbedPDF has no control for it); a list (not a drop-down) with Arabic
   options is right on screen but other readers show its rows empty after Save (PDFium draws

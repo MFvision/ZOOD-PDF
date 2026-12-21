@@ -17,7 +17,7 @@ const fixture = (name: string): string =>
 const panel = (page: Page) => page.locator('.pane-end');
 const form = (page: Page) => page.locator('embedpdf-container');
 const select = (page: Page, name: string) => form(page).locator(`select[name="${name}"]`);
-const undo = (page: Page) => page.getByRole('toolbar').getByRole('button', { name: 'Undo' });
+const undo = (page: Page) => form(page).getByRole('button', { name: 'Undo' });
 
 /** The form's values as EmbedPDF holds them, by field name; empty ones left out. */
 const values = (page: Page): Promise<Record<string, string>> =>
@@ -175,6 +175,30 @@ test.describe('drop-downs and lists', () => {
     await expect(page.getByRole('status').filter({ hasText: 'not a date' })).toBeVisible();
     await expect.poll(() => values(page)).toEqual({ code: 'ABCD', iban: '123456', fixed: 'Head office', locked: 'Jeddah' });
     await expect(form(page).locator('input[name="fixed"]')).toBeDisabled();
+  });
+
+  // EmbedPDF wrote a field's value at every key, each write begun before the
+  // one before it had ended: on a slow computer an early write ended last and
+  // "123456" stayed "12". Slowed eight times here, it lost letters in two
+  // runs of three before each write was made to wait for the last.
+  test('letters typed quickly on a slow computer are all kept', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, fixture('choices-plain.pdf'));
+    await chooseTool(page, 'Fill & sign');
+    const slow = await page.context().newCDPSession(page);
+    await slow.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+    await form(page).locator('input[name="code"]').click();
+    await page.keyboard.type('ABCD');
+    await form(page).locator('input[name="iban"]').click();
+    await page.keyboard.type('123456');
+    await form(page).locator('input[name="needed"]').click();
+    await page.keyboard.type('Quick brown fox');
+    await page.mouse.click(5, 500);
+    const typed = { code: 'ABCD', iban: '123456', needed: 'Quick brown fox' };
+    await expect.poll(() => values(page), { timeout: 60_000 }).toMatchObject(typed);
+    // And nothing written late takes a letter back.
+    await page.waitForTimeout(3000);
+    expect(await values(page)).toMatchObject(typed);
   });
 });
 
