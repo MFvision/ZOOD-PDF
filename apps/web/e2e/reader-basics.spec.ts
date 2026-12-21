@@ -165,6 +165,20 @@ async function openSettled(page: Page, file: string): Promise<void> {
   await page.waitForTimeout(1700);
 }
 
+/** Where Warraq's core reads a word on a page: the box round it, in points from the page's top left corner. */
+async function wordBox(file: string, word: string, pageIndex = 0): Promise<{ x: number; y: number; width: number; height: number }> {
+  const { Document } = (await core()) as Any;
+  const doc = Document.open(new Uint8Array(readFileSync(file)));
+  try {
+    const found = JSON.parse(doc.call('view.search', JSON.stringify({ query: word, wholeWord: true }), []).json);
+    const match = found.matches.find((candidate: Any) => candidate.page === pageIndex && candidate.text === word);
+    if (!match?.rects[0]) throw new Error(`"${word}" is not a word of page ${pageIndex + 1}`);
+    return match.rects[0];
+  } finally {
+    doc.free();
+  }
+}
+
 const viewMenu = (page: Page) => page.getByRole('menubar').getByRole('menuitem', { name: 'View', exact: true });
 
 /** The search in the page view, as EmbedPDF holds it: how many places, which one it is on, and each place's page and first box. */
@@ -557,6 +571,43 @@ test.describe('text: selecting with the mouse', () => {
     expect((await copied(page)).split('\n').slice(0, 2)).toEqual(['فاتورة ضريبية مبسطة', 'رقم الفاتورة: INV-2026-0042']);
   });
 
+  test('a double click takes the whole word where a browser wrote its dotted letters as dots and a body', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    // Page 1 is a page Chrome printed in Noto Naskh Arabic: PDFium has the dots of ت, ن, ش, ق and ئ
+    // for the letter, a box two points wide with a gap either side. "المستندات" was taken as
+    // "المستندا" from its first letter and as "ت" from its last; "قارئ آخر" as four pieces.
+    await openSettled(page, READER);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    const runs = await runsOf(page);
+    let first = true;
+    for (const word of ['المستندات', 'دون', 'وأشكال', 'قارئ', 'آخر']) {
+      const place = await wordBox(READER, word);
+      // The word's letters as the view has them, from the right.
+      const letters = runs
+        .filter((run) => {
+          const [x, y] = [run.x + run.w / 2, run.y + run.h / 2];
+          return x > place.x && x < place.x + place.width && y > place.y - 8 && y < place.y + place.height + 8;
+        })
+        .sort((a, b) => b.x - a.x);
+      expect(letters.length, word).toBeGreaterThan(1);
+      // Its first letter, then its last.
+      for (const letter of [letters[0]!, letters[letters.length - 1]!]) {
+        // A click in the margin above the heading lets go of the word before — half a second after it, or it is the third click of a triple click.
+        await page.waitForTimeout(600);
+        await page.mouse.click(box.x + box.width / 2, box.y + 12 * zoom);
+        await expect.poll(() => selectionOf(page)).toBeNull();
+        await page.mouse.dblclick(box.x + letter.ink.x * zoom, box.y + letter.ink.y * zoom);
+        await expect.poll(() => selectionOf(page)).not.toBeNull();
+        // The page's words are read at the first press on it: the first word is whole a moment later, every other at once.
+        if (first) await expect.poll(() => copied(page), { message: word, timeout: 8000 }).toBe(word);
+        else expect(await copied(page), word).toBe(word);
+        first = false;
+      }
+    }
+  });
+
   test('a right click on the pages offers Copy and Select all', async ({ page, context, stayLocal: _ }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/');
@@ -894,6 +945,90 @@ test.describe('viewing: zoom', () => {
     const more = await key('ControlOrMeta+=');
     expect(more).toBeGreaterThan(whole);
     expect(await key('ControlOrMeta+-')).toBeLessThan(more);
+  });
+});
+
+test.describe('viewing: the view turned', () => {
+  /** How many quarter turns clockwise the view is turned. */
+  const turns = (page: Page) =>
+    page.evaluate(async () => {
+      const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+      const doc = registry.getPlugin('document-manager').provides().getActiveDocument();
+      return registry.getPlugin('rotate').provides().forDocument(doc.id).getRotation() as number;
+    });
+
+  test('the page menu turns the view a quarter, and a double click, a triple click and the search are where the words now are', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openSettled(page, READER);
+    const upright = await pageBox(page);
+    expect(upright.height).toBeGreaterThan(upright.width);
+    // The page's height in points: what its width on screen is once it is turned.
+    const tall = upright.height / (await embedZoom(page));
+    const embed = page.locator('embedpdf-container');
+    const turn = async (way: 'Rotate Clockwise' | 'Rotate Counter-Clockwise') => {
+      await embed.getByRole('button', { name: 'Page Settings' }).click();
+      await embed.getByRole('menuitem', { name: way, exact: true }).click();
+    };
+
+    // The viewer's own bar has the page menu: View › Markup toolbar shows it.
+    await viewMenu(page).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Markup toolbar' }).click();
+    await turn('Rotate Clockwise');
+    await expect.poll(() => turns(page)).toBe(1);
+    await expect.poll(async () => (await pageBox(page)).width).toBeGreaterThan(upright.height * 0.9);
+    await page.waitForTimeout(1200);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    expect(box.width).toBeGreaterThan(box.height);
+    // A place of the page as stored, on the page as it now lies: its top is at the right.
+    const onScreen = (x: number, y: number) => ({ x: box.x + (tall - y) * zoom, y: box.y + x * zoom });
+
+    // "المستندات", a word with letters PDFium has only the dots of: whole from its first letter and from its last.
+    const place = await wordBox(READER, 'المستندات');
+    const letters = (await runsOf(page))
+      .filter((run) => {
+        const [x, y] = [run.x + run.w / 2, run.y + run.h / 2];
+        return x > place.x && x < place.x + place.width && y > place.y - 8 && y < place.y + place.height + 8;
+      })
+      .sort((a, b) => b.x - a.x);
+    expect(letters.length).toBeGreaterThan(1);
+    for (const letter of [letters[0]!, letters[letters.length - 1]!]) {
+      const at = onScreen(letter.ink.x, letter.ink.y);
+      await page.mouse.dblclick(at.x, at.y);
+      await expect.poll(() => selectionOf(page)).not.toBeNull();
+      await expect.poll(() => copied(page), { timeout: 8000 }).toBe('المستندات');
+      await page.waitForTimeout(600);
+    }
+    // The third click takes the line, which runs down the screen.
+    const last = onScreen(letters[letters.length - 1]!.ink.x, letters[letters.length - 1]!.ink.y);
+    await page.mouse.click(last.x, last.y, { clickCount: 3 });
+    await expect.poll(async () => words(await copied(page)), { timeout: 8000 }).toBe('وراق محرّر ملفات PDF مفتوح المصدر يعمل دون حساب، ويحفظ المستندات على جهاز المستخدم');
+
+    // The search marks the word where it lies now: the word's box, turned with the page.
+    await find(page, 'المستندات');
+    await expect.poll(async () => (await searchOf(page)).total).toBeGreaterThan(0);
+    await page.waitForTimeout(1200);
+    const now = await pageBox(page);
+    const scale = await embedZoom(page);
+    const expected = { x: now.x + (tall - place.y - place.height) * scale, y: now.y + place.x * scale, width: place.height * scale, height: place.width * scale };
+    const marks = await page.evaluate(() => {
+      const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+      return [...root.querySelectorAll('div')]
+        .filter((element) => getComputedStyle(element).mixBlendMode === 'multiply')
+        .map((element) => element.getBoundingClientRect())
+        .map((mark) => ({ x: mark.x, y: mark.y, width: mark.width, height: mark.height }));
+    });
+    const over = marks.filter(
+      (mark) => Math.abs(mark.x - expected.x) < 4 && Math.abs(mark.y - expected.y) < 4 && Math.abs(mark.width - expected.width) < 4 && Math.abs(mark.height - expected.height) < 4,
+    );
+    expect(over, `a mark at ${JSON.stringify(expected)} among ${JSON.stringify(marks.slice(0, 4))}`).toHaveLength(1);
+    await page.keyboard.press('Escape');
+
+    // And back: the page stands as it did.
+    await turn('Rotate Counter-Clockwise');
+    await expect.poll(() => turns(page)).toBe(0);
+    await expect.poll(async () => (await pageBox(page)).height).toBeGreaterThan((await pageBox(page)).width);
   });
 });
 

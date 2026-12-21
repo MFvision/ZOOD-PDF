@@ -13,7 +13,8 @@ import type {
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability } from './embedControl';
 import type { PageBox } from './embedControl';
-import { inReadingOrder, MAX_ORDERED, originalSlices, pageRows } from './readingOrder';
+import { inReadingOrder, MAX_ORDERED, originalSlices, pageRows, wordKey } from './readingOrder';
+import type { PageWords } from './readingOrder';
 
 /**
  * Search and copy in EmbedPDF's view, answered by Warraq's reader (ADR-0007).
@@ -215,6 +216,62 @@ const ordered = new WeakMap<PdfPageGeometry, number[]>();
 /** PDFium's own calls of an engine whose calls are replaced here, whichever was replaced first. */
 const ownGeometry = new WeakMap<object, TextEngine['getPageGeometry']>();
 const ownSlices = new WeakMap<object, TextEngine['getTextSlices']>();
+/** Warraq's reading of the file an engine shows, while the view's search and copy are answered from it. */
+const readings = new WeakMap<object, Reading>();
+
+/** A page handed out in reading order with a space that is a guess on it: what `wordAt` needs of it, its words once the core has read them. */
+interface CountedPage {
+  page: number;
+  chars: string;
+  guessed: ReadonlySet<number>;
+  known: ReadonlySet<string> | null;
+  asked: Promise<void> | null;
+}
+const counted = new WeakMap<PdfPageGeometry, CountedPage>();
+/** More words than this on a page and the rest are not learnt: the page is a hostile one, not a page of text. */
+const MAX_PAGE_WORDS = 50_000;
+
+/**
+ * What `wordAt` needs to know of a page: null where no space on it is a
+ * guess, and until the core has read its words (`readPageWords`).
+ */
+export function pageWords(geometry: PdfPageGeometry): PageWords | null {
+  const page = counted.get(geometry);
+  return page?.known ? { chars: page.chars, guessed: page.guessed, known: page.known } : null;
+}
+
+/**
+ * Has Warraq's core read the words of a page that needs them, once; the
+ * promise is kept when they are known, or cannot be for now (no reading yet,
+ * a core that fails: the next call asks again).
+ */
+export function readPageWords(registry: PluginRegistry, geometry: PdfPageGeometry): Promise<void> {
+  const page = counted.get(geometry);
+  if (!page || page.known) return Promise.resolve();
+  if (page.asked) return page.asked;
+  const asked = (async () => {
+    try {
+      const reading = readings.get(registry.getEngine() as unknown as object);
+      const text = reading ? await reading() : null;
+      if (!text) return;
+      const { result } = await text.call<{ text: string }>('view.text', { page: page.page, boxes: [EVERYWHERE] });
+      const known = new Set<string>();
+      for (const word of result.text.split(/\s+/u)) {
+        if (known.size >= MAX_PAGE_WORDS) break;
+        const key = wordKey(word);
+        if (key) known.add(key);
+      }
+      page.known = known;
+    } catch {
+      // The words stay unknown: a double click takes EmbedPDF's own word.
+    }
+  })();
+  page.asked = asked;
+  void asked.then(() => {
+    if (page.asked === asked) page.asked = null;
+  });
+  return asked;
+}
 
 /**
  * The geometry a slice's numbers count in: the one EmbedPDF's selection
@@ -258,9 +315,14 @@ export function installReadingOrder(registry: PluginRegistry): () => void {
         // The page's characters as PDFium counts them say which lines are Arabic.
         pdfiumText(doc, [{ pageIndex: page.index, charIndex: 0, charCount: total }]).wait((texts) => {
           try {
-            const order = inReadingOrder(geometry, texts[0] ?? '');
+            const text = texts[0] ?? '';
+            const order = inReadingOrder(geometry, text);
             if (!order) return asItIs();
             ordered.set(order.geometry, order.original);
+            if (order.guessed.length > 0) {
+              const chars = order.original.map((at) => text[at] ?? ' ').join('');
+              counted.set(order.geometry, { page: page.index, chars, guessed: new Set(order.guessed), known: null, asked: null });
+            }
             if (pending(task)) task.resolve(order.geometry);
           } catch {
             asItIs();
@@ -290,6 +352,7 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
     getPageGeometry: engine.getPageGeometry,
   };
   if (!ownSlices.has(engine)) ownSlices.set(engine, own.getTextSlices);
+  readings.set(engine, reading);
   const pdfium = {
     search: (doc: PdfDocumentObject, keyword: string, options?: { flags?: MatchFlag[] }) =>
       own.searchAllPages.call(engine, doc, keyword, options),
@@ -398,6 +461,7 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
     engine.searchAllPages = own.searchAllPages;
     engine.getTextSlices = own.getTextSlices;
     ownSlices.delete(engine);
+    if (readings.get(engine) === reading) readings.delete(engine);
   };
 }
 

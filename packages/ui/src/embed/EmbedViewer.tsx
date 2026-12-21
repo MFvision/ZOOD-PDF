@@ -14,7 +14,7 @@ import { useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
 import { installReadingOrder } from './embedText';
-import { installExtendSelection, installLineEnds, installLineSelection } from './extendSelection';
+import { installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installUpright } from './turnSelected';
@@ -372,7 +372,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const jumps = linkJumpsIn(registry);
         // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
         const reach = installExtendSelection(registry);
-        // …and a triple click takes the whole line.
+        // …a double click takes the whole word, and a triple click the whole line.
+        const word = installWordSelection(registry);
         const line = installLineSelection(registry);
         const ends = installLineEnds(registry);
         // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
@@ -387,6 +388,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           lie();
           jumps.stop();
           reach();
+          word();
           line();
           ends();
           order();

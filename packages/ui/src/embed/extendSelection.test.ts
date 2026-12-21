@@ -1,7 +1,11 @@
+import { PdfTaskHelper } from '@embedpdf/models';
+import type { PdfPageGeometry } from '@embedpdf/models';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { describe, expect, it } from 'vitest';
 import { EXTEND_METHOD, NEAR_METHOD } from '../../vite/embedPatches';
-import { EXTEND_HOOK, NEAR_HOOK, extended, installExtendSelection, installLineEnds, installLineSelection } from './extendSelection';
+import { installReadingOrder, installWarraqText } from './embedText';
+import type { TextReading } from './embedText';
+import { EXTEND_HOOK, NEAR_HOOK, extended, installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
 import type { TextRange } from './extendSelection';
 
 const range = (a: [number, number], b: [number, number]): TextRange => ({ start: { page: a[0], index: a[1] }, end: { page: b[0], index: b[1] } });
@@ -47,6 +51,135 @@ describe('Shift+click', () => {
     expect(hook('doc', 0.5, 30)).toBe(false);
     undo();
     expect(plugin[EXTEND_HOOK]).toBeUndefined();
+  });
+});
+
+describe('a double click', () => {
+  // "دون حساب" as a browser prints it in Noto Naskh, as PDFium counts it: from the left, a line break after each
+  // piece, and for "ن" only its dot, with a gap of 4 pt between it and "دو". The real space after it was dropped.
+  const glyph = (x: number, flags = 0) => ({ x, y: 100, width: flags === 2 ? 0 : 10, height: flags === 2 ? 0 : 12, flags });
+  const empty = (charStart: number) => ({ rect: { x: 0, y: 0, width: 0, height: 0 }, charStart, glyphs: [glyph(0, 2), glyph(0, 2)] });
+  const pdfium: PdfPageGeometry = {
+    runs: [
+      { rect: { x: 100, y: 100, width: 40, height: 12 }, charStart: 0, glyphs: [glyph(130), glyph(120), glyph(110), glyph(100)] },
+      empty(4),
+      { rect: { x: 150, y: 100, width: 10, height: 12 }, charStart: 6, glyphs: [glyph(150)] },
+      empty(7),
+      { rect: { x: 164, y: 100, width: 20, height: 12 }, charStart: 9, glyphs: [glyph(174), glyph(164)] },
+      empty(11),
+    ],
+  };
+  const text = 'حساب\r\nن\r\nدو\r\n';
+  const doc = { id: 'doc', pageCount: 1, pages: [{ index: 0, size: { width: 600, height: 800 }, rotation: 0 }] } as never;
+
+  /** A viewer whose page is counted in reading order, and Warraq's reading of it. */
+  async function viewer(reading: () => Promise<TextReading | null>) {
+    const engine = {
+      searchAllPages: () => PdfTaskHelper.resolve({ results: [], total: 0 }),
+      getTextSlices: () => PdfTaskHelper.resolve([text]),
+      getPageGeometry: () => PdfTaskHelper.resolve(pdfium),
+    };
+    const state: { geometry: Record<number, PdfPageGeometry>; selection: TextRange | null } = { geometry: {}, selection: null };
+    const applied: unknown[][] = [];
+    const theirs: unknown[][] = [];
+    const plugin: Record<string, unknown> = {
+      // EmbedPDF's own word: the piece clicked.
+      selectWord: (...args: unknown[]) => {
+        theirs.push(args);
+        state.selection = range([0, args[2] as number], [0, args[2] as number]);
+      },
+      applyInstantSelection: (...args: unknown[]) => {
+        applied.push(args);
+        state.selection = range([0, args[2] as number], [0, args[3] as number]);
+      },
+      getDocumentState: () => state,
+    };
+    const registry = { getPlugin: () => plugin, getEngine: () => engine } as unknown as PluginRegistry;
+    const undoOrder = installReadingOrder(registry);
+    const undoText = installWarraqText(registry, reading);
+    // The page as the selection holds it: "دو", a guessed space, "ن", a guessed space, "حساب".
+    state.geometry[0] = await (engine.getPageGeometry as (doc: unknown, page: unknown) => { toPromise(): Promise<PdfPageGeometry> })(doc, { index: 0 }).toPromise();
+    const own = plugin.selectWord;
+    const undo = installWordSelection(registry);
+    const select = (index: number) => (plugin.selectWord as (documentId: string, page: number, index: number, modeId: string) => void)('doc', 0, index, 'pointer');
+    return { plugin, state, applied, theirs, select, own, undo: () => (undo(), undoText(), undoOrder()) };
+  }
+  const core = (asked: unknown[] = []): TextReading => ({
+    call: async <T,>(op: string, args?: unknown) => {
+      asked.push([op, args]);
+      return { result: { text: 'يعمل دون حساب،\nويحفظ' } as T };
+    },
+  });
+  const settled = () => new Promise((done) => setTimeout(done, 0));
+
+  it('takes the word as the core reads it: at once when the page\'s words are known, and a moment after the click when they are not yet', async () => {
+    const asked: unknown[] = [];
+    const { applied, theirs, select, state, undo } = await viewer(async () => core(asked));
+    // The first double click on the page, on the dot of "ن": EmbedPDF's own word for now…
+    select(3);
+    expect(theirs).toEqual([['doc', 0, 3, 'pointer']]);
+    expect(applied).toEqual([]);
+    // …and the whole of "دون" once the core has read the page, all of it, once.
+    await settled();
+    expect(applied).toEqual([['doc', 0, 0, 3, 'pointer']]);
+    expect(asked).toEqual([['view.text', { page: 0, boxes: [{ x: -1e6, y: -1e6, width: 2e6, height: 2e6 }] }]]);
+    // From then on at once, from either piece, without asking again.
+    select(0);
+    expect(applied[1]).toEqual(['doc', 0, 0, 3, 'pointer']);
+    expect(theirs).toHaveLength(1);
+    // "حساب" is not a word of the page ("حساب،" is, with its comma): EmbedPDF's own.
+    select(6);
+    expect(theirs[1]).toEqual(['doc', 0, 6, 'pointer']);
+    await settled();
+    expect(applied).toHaveLength(2);
+    expect(asked).toHaveLength(1);
+    expect(state.selection).toEqual(range([0, 6], [0, 6]));
+    undo();
+  });
+
+  it('leaves alone what was selected while the words were being read', async () => {
+    const { applied, theirs, select, state, undo } = await viewer(async () => core());
+    select(3);
+    // A drag began before the answer came.
+    state.selection = range([0, 1], [0, 8]);
+    await settled();
+    expect(theirs).toHaveLength(1);
+    expect(applied).toEqual([]);
+    expect(state.selection).toEqual(range([0, 1], [0, 8]));
+    undo();
+  });
+
+  it('keeps EmbedPDF\'s own word without a reading or with a core that fails, asks again the next time, and is undone', async () => {
+    let reading: TextReading | null = null;
+    const { plugin, applied, theirs, select, own, undo } = await viewer(async () => reading);
+    select(3);
+    await settled();
+    expect(theirs).toHaveLength(1);
+    expect(applied).toEqual([]);
+    reading = {
+      call: async () => {
+        throw new Error('E_PARSE');
+      },
+    };
+    select(3);
+    await settled();
+    expect(theirs).toHaveLength(2);
+    expect(applied).toEqual([]);
+    // The reading is there now.
+    reading = core();
+    select(3);
+    await settled();
+    expect(theirs).toHaveLength(3);
+    expect(applied).toEqual([['doc', 0, 0, 3, 'pointer']]);
+    undo();
+    expect(plugin.selectWord).toBe(own);
+  });
+
+  it('leaves a viewer without those parts alone', () => {
+    const plugin: Record<string, unknown> = { selectWord: () => undefined };
+    const own = plugin.selectWord;
+    installWordSelection({ getPlugin: () => plugin } as unknown as PluginRegistry)();
+    expect(plugin.selectWord).toBe(own);
   });
 });
 

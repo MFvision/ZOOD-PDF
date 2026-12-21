@@ -41,6 +41,8 @@ export interface ReadingOrder {
   geometry: PdfPageGeometry;
   /** For each character of `geometry`, in its count, the character's place in PDFium's. */
   original: number[];
+  /** Where in `geometry`'s count a space was put back by the size of a gap (`WORD_GAP`): a guess, which `wordAt` checks. */
+  guessed: number[];
 }
 
 type Glyph = PdfRun['glyphs'][number];
@@ -466,6 +468,7 @@ export function inReadingOrder(geometry: PdfPageGeometry, text: string): Reading
   const sizeOf = typeSizes(runs);
   const out: PdfRun[] = [];
   const original: number[] = [];
+  const guessed: number[] = [];
   let changed = false;
   /** Adds a run's glyphs, in the given order, under the next numbers of the count. */
   const add = (run: PdfRun, offsets: readonly number[]) => {
@@ -509,6 +512,7 @@ export function inReadingOrder(geometry: PdfPageGeometry, text: string): Reading
       const gap = run.rect.x - rightEdge(after);
       if (gap > WORD_GAP * Math.max(sizeOf(run), sizeOf(after))) {
         const between = spare.shift()!;
+        guessed.push(original.length);
         add(between.run, [between.offset]);
       }
     });
@@ -516,7 +520,7 @@ export function inReadingOrder(geometry: PdfPageGeometry, text: string): Reading
     for (const left of spare) add(left.run, [left.offset]);
   }
   if (!changed || original.length !== total) return null;
-  return { geometry: { ...geometry, runs: out }, original };
+  return { geometry: { ...geometry, runs: out }, original, guessed };
 }
 
 /**
@@ -533,4 +537,123 @@ export function originalSlices(original: readonly number[], start: number, count
     else slices.push({ charIndex: index, charCount: 1 });
   }
   return slices;
+}
+
+/** What is known of a page beyond its boxes, for finding a word on it (`wordAt`). */
+export interface PageWords {
+  /** The page's characters, in the count of its geometry. */
+  chars: string;
+  /** Where in that count a space is a guess (`ReadingOrder.guessed`). */
+  guessed: ReadonlySet<number>;
+  /** The page's words as Warraq's core reads them, each as `wordKey` has it. */
+  known: ReadonlySet<string>;
+}
+
+/** Marks, the line that stretches a word, spaces, and the characters that only say a direction: none of them is a letter of a word. */
+const NOT_A_LETTER = /[\p{M}\s\u0640\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/gu;
+/** A bracket in a right-to-left line is drawn turned, and one reader can have it as drawn where the other has it as typed. */
+const TURNED: Readonly<Record<string, string>> = { ')': '(', ']': '[', '}': '{', '>': '<', '»': '«' };
+
+/**
+ * A word as its letters alone, in a fixed order: the same for a word as
+ * PDFium has its pieces and as Warraq's core reads it. The marks go (PDFium
+ * has a shadda before its letter, the core after it), a letter with a hamza
+ * and a letter in a presentation form are the letter, and the order goes: a
+ * Latin word or a number in a right-to-left line is counted here from its
+ * right end.
+ */
+export function wordKey(word: string): string {
+  return [...word.normalize('NFKD').replace(NOT_A_LETTER, '')]
+    .map((letter) => TURNED[letter] ?? letter)
+    .sort()
+    .join('');
+}
+
+/** A word is looked for among this many pieces on either side of the one clicked, and no piece of it is longer than this: past either, the click is EmbedPDF's. */
+const MAX_WORD_PIECES = 8;
+const MAX_PIECE_LETTERS = 256;
+
+const glyphsFound = new WeakMap<readonly PdfRun[], (Glyph | undefined)[]>();
+
+/** A page's glyphs by their place in the count. */
+function glyphsOf(runs: readonly PdfRun[]): (Glyph | undefined)[] {
+  const known = glyphsFound.get(runs);
+  if (known) return known;
+  const glyphs: (Glyph | undefined)[] = [];
+  for (const run of runs) {
+    if (!Number.isInteger(run.charStart) || run.charStart < 0 || run.charStart > MAX_ORDERED) continue;
+    run.glyphs.forEach((glyph, offset) => {
+      glyphs[run.charStart + offset] = glyph;
+    });
+  }
+  glyphsFound.set(runs, glyphs);
+  return glyphs;
+}
+
+/**
+ * The word character `index` is in, as its first and last character — what
+ * a double click selects — or null to leave the word to EmbedPDF.
+ *
+ * EmbedPDF's word is the letters between two spaces, and in a line counted
+ * here from the right some of those spaces are guesses, put where the boxes
+ * show a gap (`WORD_GAP`). A browser writes a dotted letter of some fonts
+ * (Noto Naskh Arabic, the Arabic of every Android phone) as two shapes, its
+ * dots and its body, under the one letter they stand for; PDFium has the
+ * dots' box for the letter and nothing for the body. Beside such a letter
+ * there is a gap inside the word: a double click on "المستندات" took
+ * "المستندا", one on "دون" took "ن" (2026-12-21). No size of gap tells
+ * those from the gaps between words — on that page the ones inside words
+ * run to a third of the type's size, and the ones between words start at a
+ * fifth, where a real space after a dotted letter was dropped by PDFium.
+ *
+ * But Warraq's core reads the words themselves. Pieces that only a guessed
+ * space parts are one word when together they are a word of the page, and
+ * of those the longest is taken: "قار", "ئ", "آ" and "خر" are "قارئ" and
+ * "آخر". A space that is in the file is never crossed.
+ */
+export function wordAt(geometry: PdfPageGeometry, index: number, page: PageWords): { from: number; to: number } | null {
+  const glyphs = glyphsOf(geometry.runs);
+  /** Where EmbedPDF's own word ends: a space, a character with no box, or nothing. */
+  const stop = (at: number) => {
+    const glyph = glyphs[at];
+    return !glyph || glyph.flags === 1 || glyph.flags === 2;
+  };
+  if (!Number.isInteger(index) || stop(index)) return null;
+  /** The letters around `at` up to a stop on either side; null when they are more than a word's. */
+  const piece = (at: number): { from: number; to: number } | null => {
+    let from = at;
+    let to = at;
+    while (!stop(from - 1) && at - from < MAX_PIECE_LETTERS) from -= 1;
+    while (!stop(to + 1) && to - at < MAX_PIECE_LETTERS) to += 1;
+    return stop(from - 1) && stop(to + 1) ? { from, to } : null;
+  };
+  const here = piece(index);
+  if (!here) return null;
+  // The pieces before it and after it that only guessed spaces part from it, nearest first.
+  const before: { from: number; to: number }[] = [];
+  for (let edge = here.from; before.length < MAX_WORD_PIECES && page.guessed.has(edge - 1) && !stop(edge - 2); ) {
+    const found = piece(edge - 2);
+    if (!found) break;
+    before.push(found);
+    edge = found.from;
+  }
+  const after: { from: number; to: number }[] = [];
+  for (let edge = here.to; after.length < MAX_WORD_PIECES && page.guessed.has(edge + 1) && !stop(edge + 2); ) {
+    const found = piece(edge + 2);
+    if (!found) break;
+    after.push(found);
+    edge = found.to;
+  }
+  if (before.length === 0 && after.length === 0) return null;
+  let best: { from: number; to: number } | null = null;
+  for (let back = 0; back <= before.length; back += 1) {
+    for (let on = 0; on <= after.length; on += 1) {
+      const from = back === 0 ? here.from : before[back - 1]!.from;
+      const to = on === 0 ? here.to : after[on - 1]!.to;
+      if (best && to - from <= best.to - best.from) continue;
+      // The guessed spaces inside are a line break or a space as PDFium has them: no letter of the key.
+      if (page.known.has(wordKey(page.chars.slice(from, to + 1)))) best = { from, to };
+    }
+  }
+  return best;
 }

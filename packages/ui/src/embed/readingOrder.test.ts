@@ -1,6 +1,6 @@
 import type { PdfPageGeometry, PdfRun } from '@embedpdf/models';
 import { describe, expect, it } from 'vitest';
-import { inReadingOrder, letterNear, lineAt, originalSlices, reachOnLine } from './readingOrder';
+import { inReadingOrder, letterNear, lineAt, originalSlices, reachOnLine, wordAt, wordKey } from './readingOrder';
 
 /**
  * A page as PDFium hands it over, written piece by piece: each piece is its
@@ -317,5 +317,75 @@ describe('the letter a pointer means', () => {
     const { geometry: latin } = page([{ text: 'Invoice 42', x: 100 }]);
     expect(letterNear(latin, { x: 400, y: 106 }, -1, true)).toMatchObject({ index: 9, beside: 'end' });
     expect(letterNear(latin, { x: 20, y: 106 }, -1, true)).toMatchObject({ index: 0, beside: 'start' });
+  });
+});
+
+describe('a double click on a word a browser wrote in pieces', () => {
+  // "قارئ آخر مثل", drawn right to left as a browser prints Noto Naskh: "ئ" and "آ" are letters PDFium has only the
+  // dots of, with a gap of 4 pt either side — the same gap inside "قارئ" and "آخر" as between the two, where the
+  // real space after "ئ" was dropped. A real space is left before "مثل".
+  const { geometry, text } = page([
+    { text: 'مثل', x: 100, rtl: true },
+    { text: '\r\n' },
+    { text: 'خر ', x: 140, rtl: true },
+    { text: '\r\n' },
+    { text: 'آ', x: 174, rtl: true },
+    { text: '\r\n' },
+    { text: 'ئ', x: 188, rtl: true },
+    { text: '\r\n' },
+    { text: 'قار', x: 202, rtl: true },
+    { text: '\r\n' },
+  ]);
+  const order = inReadingOrder(geometry, text)!;
+  const chars = read(text, order.original);
+  const words = (...known: string[]) => ({ chars, guessed: new Set(order.guessed), known: new Set(known.map(wordKey)) });
+
+  it('says which spaces of a line counted from the right are guesses', () => {
+    expect(chars.slice(0, 15)).toBe('قار\rئ\nآ\rخر \nمثل');
+    // One at each gap; the real space at 10 is not one, nor are the breaks left over at the line's end.
+    expect(order.guessed).toEqual([3, 5, 7, 11]);
+  });
+
+  it('takes the pieces that together are a word of the page, whichever piece is clicked', () => {
+    const page = words('قارئ', 'آخر', 'مثل');
+    expect(wordAt(order.geometry, 0, page)).toEqual({ from: 0, to: 4 });
+    expect(wordAt(order.geometry, 4, page)).toEqual({ from: 0, to: 4 });
+    expect(wordAt(order.geometry, 6, page)).toEqual({ from: 6, to: 9 });
+    expect(wordAt(order.geometry, 9, page)).toEqual({ from: 6, to: 9 });
+  });
+
+  it('takes the longest word the pieces make, and never crosses a space that is in the file', () => {
+    // "آ" alone is a word of the page too, and so would "آخرمثل" be: the space before "مثل" is real.
+    const page = words('قارئ', 'آ', 'آخر', 'آخرمثل', 'مثل');
+    expect(wordAt(order.geometry, 6, page)).toEqual({ from: 6, to: 9 });
+    expect(wordAt(order.geometry, 8, page)).toEqual({ from: 6, to: 9 });
+    // "مثل" has no guessed space beside it that parts it from a letter: EmbedPDF's own word is the word.
+    expect(wordAt(order.geometry, 12, page)).toBeNull();
+  });
+
+  it('leaves the word to EmbedPDF where the core knows no such word, on a space, and off the page', () => {
+    expect(wordAt(order.geometry, 0, words('آخر'))).toBeNull();
+    expect(wordAt(order.geometry, 4, words())).toBeNull();
+    const page = words('قارئ', 'آخر');
+    expect(wordAt(order.geometry, 3, page)).toBeNull();
+    expect(wordAt(order.geometry, 10, page)).toBeNull();
+    expect(wordAt(order.geometry, -1, page)).toBeNull();
+    expect(wordAt(order.geometry, 4000, page)).toBeNull();
+    expect(wordAt(order.geometry, 1.5, page)).toBeNull();
+  });
+
+  it('knows a word by its letters, however each reader has its marks, its order and its brackets', () => {
+    // PDFium has a shadda before its letter; the core after it.
+    expect(wordKey('محر\u0651ر')).toBe(wordKey('مح\u0651رر'));
+    expect(wordKey('محرّر')).toBe(wordKey('محرر'));
+    // A Latin word in a right-to-left line is counted from its right end, and a bracket as it is drawn.
+    expect(wordKey('epyTnepO،')).toBe(wordKey('OpenType،'));
+    expect(wordKey(')أ')).toBe(wordKey('(أ'));
+    // A presentation form is its letters, a stretched word the word, and what PDFium put between the pieces is nothing.
+    expect(wordKey('\uFEFB')).toBe(wordKey('لا'));
+    expect(wordKey('قار\rئ')).toBe(wordKey('قارئ'));
+    expect(wordKey('الـعـربـيـة')).toBe(wordKey('العربية'));
+    expect(wordKey('دون')).not.toBe(wordKey('دو'));
+    expect(wordKey(' \r\n')).toBe('');
   });
 });

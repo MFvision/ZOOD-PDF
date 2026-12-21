@@ -1,7 +1,8 @@
 import type { PdfPageGeometry } from '@embedpdf/models';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability } from './embedControl';
-import { letterNear, lineAt, reachOnLine } from './readingOrder';
+import { pageWords, readPageWords } from './embedText';
+import { letterNear, lineAt, reachOnLine, wordAt } from './readingOrder';
 import type { PagePoint } from './readingOrder';
 import { endSelectAll } from './selectAll';
 
@@ -144,6 +145,8 @@ export function installLineEnds(registry: PluginRegistry): () => void {
     try {
       if (typeof documentId !== 'string' || typeof page !== 'number' || !isPoint(point)) return theirs;
       const geometry = plugin.getDocumentState!(documentId).geometry?.[page];
+      // A press on the page: its words are read now, to be known by the second click of a double click (`installWordSelection`).
+      if (geometry) void readPageWords(registry, geometry);
       const found = geometry ? letterNear(geometry, point, theirs, pulling === true) : null;
       if (!found) return theirs;
       const from = anchor.get(documentId) ? pressed.get(documentId) : undefined;
@@ -208,5 +211,81 @@ export function installLineSelection(registry: PluginRegistry): () => void {
   plugin.selectLine = selectLine;
   return () => {
     if (plugin.selectLine === selectLine) plugin.selectLine = own;
+  };
+}
+
+/** EmbedPDF's selection plugin, as far as a double click goes. */
+interface WordSelecting {
+  selectWord?: (documentId: string, page: number, index: number, modeId: string) => void;
+  applyInstantSelection?: (documentId: string, page: number, from: number, to: number, modeId: string) => void;
+  getDocumentState?: (documentId: string) => { geometry?: Record<number, PdfPageGeometry | undefined>; selection?: TextRange | null };
+}
+
+const sameRange = (a: TextRange | null | undefined, b: TextRange | null | undefined) =>
+  !!a && !!b && a.start.page === b.start.page && a.start.index === b.start.index && a.end.page === b.end.page && a.end.index === b.end.index;
+
+/**
+ * A double click selects the whole word. EmbedPDF's own word ends at the
+ * nearest space, and in an Arabic line a browser printed some of those are
+ * guesses inside a word (`wordAt` in `readingOrder.ts` tells how): the word
+ * is found there instead, from the page's words as Warraq's core reads them,
+ * and EmbedPDF's stands where that finds none.
+ *
+ * The words are asked for at the first press on a page (`installLineEnds`),
+ * and are there by the second click of a hand's double click (measured: two
+ * clicks 130 ms apart selected the whole word at once). Where they are not
+ * known yet — the two clicks came faster than the answer — EmbedPDF's word
+ * is selected, and set right when they come (a tenth of a second later
+ * here), unless something else has been selected meanwhile. Returns the undo.
+ */
+export function installWordSelection(registry: PluginRegistry): () => void {
+  const plugin = registry.getPlugin('selection') as unknown as WordSelecting | null;
+  const own = plugin?.selectWord;
+  if (!plugin || typeof own !== 'function' || typeof plugin.applyInstantSelection !== 'function' || typeof plugin.getDocumentState !== 'function') {
+    return () => undefined;
+  }
+  let installed = true;
+  const selectWord: NonNullable<WordSelecting['selectWord']> = (documentId, page, index, modeId) => {
+    let geometry: PdfPageGeometry | undefined;
+    /** Selects the word the page's words give; false where they give none. */
+    const whole = (): boolean => {
+      try {
+        const words = geometry ? pageWords(geometry) : null;
+        const word = geometry && words ? wordAt(geometry, index, words) : null;
+        if (!word) return false;
+        plugin.applyInstantSelection!(documentId, page, word.from, word.to, modeId);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      geometry = plugin.getDocumentState!(documentId).geometry?.[page];
+    } catch {
+      geometry = undefined;
+    }
+    if (whole()) return;
+    own.call(plugin, documentId, page, index, modeId);
+    if (!geometry || pageWords(geometry)) return;
+    const held = geometry;
+    let taken: TextRange | null | undefined;
+    try {
+      taken = plugin.getDocumentState!(documentId).selection;
+    } catch {
+      return;
+    }
+    void readPageWords(registry, held).then(() => {
+      try {
+        const now = plugin.getDocumentState!(documentId);
+        if (installed && now.geometry?.[page] === held && sameRange(now.selection, taken)) whole();
+      } catch {
+        // The document is gone: nothing to set right.
+      }
+    });
+  };
+  plugin.selectWord = selectWord;
+  return () => {
+    installed = false;
+    if (plugin.selectWord === selectWord) plugin.selectWord = own;
   };
 }
