@@ -561,7 +561,9 @@ mod tests {
                 let (x, y) = top_middle(size, &s);
                 assert_eq!(y, s.1);
                 let (before, after) = (x - s.0, s.0 + s.2 - (x + size.0));
-                assert!((before - after).abs() <= 1.0, "{units:?} at {scale}");
+                // Whole units on the left; a screen's width in points may
+                // end in a fraction (2560 pixels at 300%).
+                assert!((before - after).abs() < 2.0, "{units:?} at {scale}");
             }
         }
     }
