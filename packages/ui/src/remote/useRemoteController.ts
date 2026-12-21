@@ -155,7 +155,16 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
         );
         const changed = reply.blobs[0];
         if (!changed) return false;
-        await services.replaceFile(changed);
+        // The pages' text is as it was: Edit text's undo history stays, with
+        // the picture placed in each file it keeps as well.
+        await services.replaceFile(changed, bytes, async (older) => {
+          const again = await services.client.callStatic<{ id: string }>(
+            'images.add',
+            { password: services.documentPassword ?? null, page: index, matrix },
+            [older, png.buffer.slice(0)],
+          );
+          return again.blobs[0] ?? null;
+        });
         return true;
       } catch {
         return false;

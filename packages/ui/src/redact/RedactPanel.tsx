@@ -263,7 +263,7 @@ function HiddenInformation() {
       // applied redaction does: what is saved next is built on it, so no
       // earlier revision comes back.
       const written = blobs[0];
-      await services.replaceFile(written.slice(0));
+      await services.replaceFile(written.slice(0), bytes);
       setReport(await inspect(written));
       setChosen(new Set());
       setDone(true);

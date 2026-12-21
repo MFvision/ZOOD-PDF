@@ -111,8 +111,14 @@ export function AttachmentsPane() {
       if (!same) throw new Error('E_EDIT: the attachment is gone');
       const { blobs } = await client.callStatic('attachments.remove', { password, key: same.key }, [bytes.slice(0)]);
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
-      // The pages' text is as it was: Edit text's undo history stays.
-      await services.replaceFile(blobs[0]);
+      // The pages' text is as it was: Edit text's undo history stays, with
+      // the attachment taken out of each file it keeps as well.
+      await services.replaceFile(blobs[0], bytes, async (older) => {
+        const then = (await list(older.slice(0))).find((a) => a.name === item.name && a.page === item.page && a.size === item.size);
+        if (!then) return older;
+        const { blobs: made } = await client.callStatic('attachments.remove', { password, key: then.key }, [older]);
+        return made[0] ?? null;
+      });
       return 'attachments.removed';
     });
 
@@ -130,10 +136,17 @@ export function AttachmentsPane() {
       const { blobs } = await client.callStatic(
         'attachments.add',
         { password, name: file.name, description: description.trim() || null },
-        [bytes, content],
+        // A copy: the core takes its buffers over, and the content is needed again below.
+        [bytes, content.slice(0)],
       );
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
-      await services.replaceFile(blobs[0]);
+      const args = { password, name: file.name, description: description.trim() || null };
+      // The pages' text is as it was: Edit text's undo history stays, with
+      // the attachment added to each file it keeps as well.
+      await services.replaceFile(blobs[0], bytes, async (older) => {
+        const { blobs: made } = await client.callStatic('attachments.add', args, [older, content.slice(0)]);
+        return made[0] ?? null;
+      });
       setDescription('');
       return 'attachments.added';
     });

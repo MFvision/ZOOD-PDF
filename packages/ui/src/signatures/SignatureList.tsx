@@ -302,7 +302,7 @@ function Validation() {
       if (!bytes) throw new Error('E_NOT_FOUND');
       if (what === 'ltv') {
         const done = await addValidation(services.client, bytes, services.documentPassword, trusted.map((c) => fromBase64(c.der)));
-        await services.replaceFile(done.bytes);
+        await services.replaceFile(done.bytes, bytes);
         const lines = [t('signatures.ltv.added', { certs: done.certs, ocsps: done.ocsps, crls: done.crls })];
         for (const u of done.unreachable) {
           lines.push(t('signatures.ltv.unreachable', { url: isolate(u.url), about: isolate(u.about), reason: t(unreachableReasonKey(u.reason)) }));
@@ -310,7 +310,7 @@ function Validation() {
         if (done.rejected > 0) lines.push(t('signatures.ltv.rejected', { count: done.rejected }));
         setOutcome(lines.join('\n'));
       } else {
-        await services.replaceFile(await timestampDocument(services.client, bytes, services.documentPassword, authority));
+        await services.replaceFile(await timestampDocument(services.client, bytes, services.documentPassword, authority), bytes);
         setOutcome(t('signatures.docTimestamp.done'));
       }
       refresh();

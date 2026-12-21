@@ -260,6 +260,12 @@ test.describe('the navigation pane: bookmarks, attachments and layers, in both v
     await expect(undo).toBeEnabled();
     await undo.click();
     await expect(first.locator('.text-layer')).not.toContainText('فقرة عدّلها الاختبار');
+    // Undo took back the text and nothing else: the attachment is still in
+    // the file. (Undo puts back the file as it was before the edit, so the
+    // attachment has to have been added to that file too.)
+    const saved = await save(page, 'attachment-after-undo');
+    const { result } = await callOn<{ attachments: { name: string }[] }>('attachments.list', saved);
+    expect(result.attachments.map((a) => a.name)).toContain('note.txt');
   });
 
   test('attachment rows sit the same way in Arabic as in English, mirrored', async ({ page, stayLocal: _ }) => {

@@ -114,6 +114,11 @@ export type AppAction =
       pageCount: number;
       pageSizes: readonly PageSize[];
       selection: number[];
+      /**
+       * The change left every page's text as it was (an attachment), and was
+       * made again to each file Edit's undo history keeps: the history stays.
+       */
+      keepEditHistory?: boolean;
     }
   | { type: 'PASSWORD_CANCELLED' }
   | { type: 'ERROR_DISMISSED' }
@@ -430,13 +435,13 @@ function reduce(state: AppState, action: AppAction): AppState {
         currentPage: Math.min(state.currentPage, Math.max(1, action.pageCount)),
         organize: { selection, revision: state.organize.revision + 1, busy: false },
         // A page change is an edit: the file must be handed back and saved. The
-        // edit history goes with it, whatever the change was: each entry is
-        // the file as it was before an edit, and putting one back would take
-        // this change out of the file too, without a word (an attachment
-        // just added, gone on Undo).
+        // edit history goes with it: each entry is the file as it was before
+        // an edit, and putting one back would take this change out of the
+        // file too, without a word. It stays only when the caller has made
+        // the same change to those files (`keepEditHistory`).
         edit: {
           ...state.edit,
-          stack: EMPTY_EDIT_STACK,
+          stack: action.keepEditHistory ? state.edit.stack : EMPTY_EDIT_STACK,
           editing: null,
           revision: state.edit.revision + 1,
         },

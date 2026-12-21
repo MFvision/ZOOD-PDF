@@ -377,9 +377,17 @@ export interface AppServices {
   /**
    * The open file, replaced by `bytes` in both views: a change made outside
    * them (Page marks, attachments, hidden information); it counts as an edit.
-   * Edit's undo history goes: its entries are the file as it was before.
+   * Edit's undo history goes, since its entries are the file as it was
+   * before, unless `again` is given.
+   * `madeFrom` is the file the new one was made from, exactly as `readFile`
+   * or `fileBytesForChange` handed it over: if the document was changed
+   * since then, the new file is refused (it throws) rather than put in
+   * place of what the person did meanwhile. `again` makes the same change
+   * to an earlier state of the file, for a change that leaves every page's
+   * text as it was (an attachment added or removed): Edit's undo history
+   * then stays, each of its files changed the same way.
    */
-  replaceFile: (bytes: ArrayBuffer) => Promise<void>;
+  replaceFile: (bytes: ArrayBuffer, madeFrom?: ArrayBuffer, again?: SameChange) => Promise<void>;
   /** The layers the view shows by choice, by id; null while it shows the file's own visibility. */
   layersShown: readonly string[] | null;
   /** Shows exactly these layers, in a copy the view draws; the file is not changed. */
@@ -501,6 +509,9 @@ type DocumentChange = Extract<
   { type: 'DOCUMENT_OPENED' | 'DOCUMENT_CLOSED' | 'DOCUMENT_RESHAPED' | 'EDIT_APPLIED' | 'EDIT_FILE_CHANGED' | 'EDIT_STEPPED' }
 >;
 
+/** The same change, made to an earlier state of the file (`replaceFile`); `null` when it cannot be. */
+export type SameChange = (older: ArrayBuffer) => Promise<ArrayBuffer | null>;
+
 /**
  * How long a reader waits for a hand-over between the engines before it
  * refuses. Long, because waiting gives the right file and the old limit
@@ -522,7 +533,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     Dispatch<Exclude<AppAction, DocumentChange>>,
   ];
   // Which copy of the document is the true one, and how new (`docTruth.ts`).
-  const truth = useRef(createDocTruth()).current;
+  const [truth] = useState(createDocTruth);
   /** A change to the document, or another in its place: counted the moment it is made. */
   const changeDocument = useCallback(
     (action: DocumentChange) => {
@@ -604,6 +615,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const wasWarraqs = useRef(false);
   /** A switch between the engines is being carried out (the effect below). */
   const switchInFlight = useRef(false);
+  /** The generation each file handed to a tool was read at (`readFile`), by the bytes themselves. */
+  const readAt = useRef(new WeakMap<ArrayBuffer, number>());
   /** The switches asked for, carried out one after the other. */
   const handOvers = useRef<Promise<void>>(Promise.resolve());
   // Organize pages: the file as it was before each change, for undo and redo.
@@ -861,6 +874,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setSaveTarget(null);
         }
         commitTabs(tabList, live);
+        // The view's count of unsaved changes was the document's that is
+        // leaving (its tab has it, above); this one starts from nothing.
+        noteEmbedEdits({ made: 0, saved: 0 });
         void documentRef.current?.free();
         documentRef.current = opened;
         setDocument(opened);
@@ -913,7 +929,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client, forgetLayerView, commitTabs, setSaveTarget, startCreate, truth, changeDocument],
+    [client, forgetLayerView, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits],
   );
 
   const unlockFile = useCallback(
@@ -985,6 +1001,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Lets go of the live document (its tab is the caller's business). */
   const releaseDocument = useCallback(() => {
     openSequence.current += 1;
+    noteEmbedEdits({ made: 0, saved: 0 });
     void documentRef.current?.free();
     documentRef.current = null;
     setDocument(null);
@@ -993,7 +1010,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setOpenedFile(null);
     forgetLayerView();
     setSaveTarget(null);
-  }, [forgetLayerView, setSaveTarget]);
+  }, [forgetLayerView, setSaveTarget, noteEmbedEdits]);
 
   /**
    * Shows tab `key`: a parked one as it was left; one brought back from the
@@ -1476,9 +1493,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         truth.changed();
         noteEmbedEdits({ ...embedEditsRef.current, made: embedEditsRef.current.made + 1 });
       },
-      onDocument: () => noteEmbedEdits({ made: 0, saved: 0 }),
+      onDocument: () => {
+        // The view counts its changes from nothing for each file it opens,
+        // and it opens the file on screen again whenever it is handed new
+        // bytes of it (a layer shown, an edit handed back). Changes it had
+        // not saved are in those bytes and still not saved: the tab keeps
+        // the mark. A stroke drawn, then a layer shown, lost "Edited".
+        // (Another file coming on screen starts from nothing in `openFile`.)
+        const edits = embedEditsRef.current;
+        const live = activeTabRef.current;
+        if (edits.made !== edits.saved && tabsRef.current.some((tab) => tab.key === live && !tab.edited)) {
+          commitTabs(
+            tabsRef.current.map((tab) => (tab.key === live ? { ...tab, edited: true } : tab)),
+            live,
+          );
+        }
+        noteEmbedEdits({ made: 0, saved: 0 });
+      },
     });
-  }, [embed, noteEmbedEdits, truth]);
+  }, [embed, noteEmbedEdits, truth, commitTabs]);
 
   useEffect(() => {
     if (embed) setKeyboard(embed, !warraqOwns, disabledCategories(isTauriHost()));
@@ -2202,19 +2235,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [client],
   );
 
-  /** Resolves once no hand-over between the engines is under way; past the limit, refuses. */
-  const handedOver = useCallback(async (): Promise<void> => {
-    const deadline = Date.now() + HANDOVER_LIMIT_MS;
-    for (;;) {
-      await truth.whenSettled(deadline - Date.now());
-      // The reducer marks a switch a moment before the effect that carries
-      // it out has opened its hand-over.
-      if (stateRef.current.switching === null || !documentRef.current) return;
-      if (Date.now() >= deadline) throw new NotCurrentError();
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-  }, [truth]);
-
   /**
    * The open document as it is on screen, from whichever holder is current,
    * with the generation it is the file of. The one way to read it: Save, the
@@ -2231,7 +2251,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       for (let attempt = 0; attempt < 3; attempt += 1) {
         // An edit still under way (an Arabic one finding its font) is part of the file.
         await changes.settled();
-        await handedOver();
+        // A switch between the engines: the effect that carries it out opens
+        // its hand-over in the same breath as the switch shows in the state.
+        await truth.whenSettled(HANDOVER_LIMIT_MS);
         const doc = documentRef.current;
         if (!doc) return null;
         let read = warraqOwnsDocument(stateRef.current) ? null : await readView(keep);
@@ -2246,14 +2268,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       throw new NotCurrentError();
     },
-    [changes, truth, handedOver, readView, withOwnLayers],
+    [changes, truth, readView, withOwnLayers],
   );
 
   /** The file as the person sees it, for what only reads it (print, export, the AI tool). */
   const currentFileBytes = useCallback(async (): Promise<ArrayBuffer | null> => (await readDocument(false))?.bytes ?? null, [readDocument]);
 
   /** The same, kept as an update of the file's own bytes: for what goes on to be the file. */
-  const readFile = useCallback(async (): Promise<ArrayBuffer | null> => (await readDocument(true))?.bytes ?? null, [readDocument]);
+  const readFile = useCallback(async (): Promise<ArrayBuffer | null> => {
+    const read = await readDocument(true);
+    // Which state of the document these are the bytes of, for `replaceFile`.
+    if (read) readAt.current.set(read.bytes, read.generation);
+    return read?.bytes ?? null;
+  }, [readDocument]);
 
   useEffect(() => {
     liveBytes.current = readFile;
@@ -2373,7 +2400,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * edit, so the file is marked changed until it is saved.
    */
   const replaceCurrentFile = useCallback(
-    async (bytes: ArrayBuffer) => {
+    async (bytes: ArrayBuffer, again?: SameChange) => {
+      // Edit's undo history is files as they were before each edit: put back
+      // as they are, they would take this change out again. With `again`
+      // each is changed the same way and the history stays; if one cannot
+      // be, the history goes, as for any other change.
+      let keepEditHistory = false;
+      if (again) {
+        try {
+          const changed = new Map<number, Uint8Array>();
+          for (const id of snapshotsIn(stateRef.current.edit.stack)) {
+            const older = fileSnapshots.current.get(id);
+            const made = older && (await again(older.slice().buffer));
+            if (!made) throw new Error('E_EDIT: the change could not be made to an earlier state');
+            changed.set(id, new Uint8Array(made));
+          }
+          for (const [id, made] of changed) fileSnapshots.current.set(id, made);
+          keepEditHistory = true;
+        } catch {
+          keepEditHistory = false;
+        }
+      }
       // With layers shown by choice, the new file is shown the same way.
       let shown = bytes;
       const visible = layersShownRef.current;
@@ -2401,6 +2448,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pageCount: opened.pageCount,
         pageSizes: opened.pageSizes,
         selection: [],
+        keepEditHistory,
       });
     },
     [client, forgetLayerView, keepLayerOwn, truth, changeDocument],
@@ -2457,12 +2505,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * (`NotCurrentError`), and what the person did meanwhile stays.
    */
   const replaceMadeFrom = useCallback(
-    async (generation: number, bytes: ArrayBuffer) => {
+    async (generation: number, bytes: ArrayBuffer, again?: SameChange) => {
       await changes.settled();
       if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();
-      await replaceCurrentFile(bytes);
+      await replaceCurrentFile(bytes, again);
     },
     [changes, truth, replaceCurrentFile],
+  );
+
+  /** `replaceFile`, for the panels: a file made from an older state of the document is refused. */
+  const replaceFile = useCallback(
+    async (bytes: ArrayBuffer, madeFrom?: ArrayBuffer, again?: SameChange) => {
+      if (!madeFrom) return replaceCurrentFile(bytes, again);
+      const generation = readAt.current.get(madeFrom);
+      if (generation === undefined) throw new NotCurrentError();
+      await replaceMadeFrom(generation, bytes, again);
+    },
+    [replaceCurrentFile, replaceMadeFrom],
   );
 
   const recognizeText = useCallback(
@@ -2892,7 +2951,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       splitDocument,
       currentFileBytes,
       fileBytesForChange,
-      replaceFile: replaceCurrentFile,
+      replaceFile,
       pendingRedactions,
       markForRedaction,
       readFile,
@@ -2983,7 +3042,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       splitDocument,
       currentFileBytes,
       fileBytesForChange,
-      replaceCurrentFile,
+      replaceFile,
       pendingRedactions,
       markForRedaction,
       readFile,

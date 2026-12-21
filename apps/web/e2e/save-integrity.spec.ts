@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Download, Page } from '@playwright/test';
-import { chooseTool, corpus, documentStatus, enterEditText, openPdf, pageBox, test, useAction } from './helpers';
+import { chooseTool, corpus, documentStatus, embedDocument, enterEditText, openPdf, pageBox, test, useAction } from './helpers';
 import { bigPdfFile, readSaved } from './bigFile';
 import type { SavedFile } from './bigFile';
 import { core, readable } from './pdfBytes';
@@ -309,6 +309,29 @@ test.describe('Save straight after a change, on a long file', () => {
     const copy = await readSaved(Buffer.from((await kept())[0]!));
     expectSecondPageGone(copy);
   });
+});
+
+/**
+ * The view reopens the file whenever it is handed new bytes, and counts its
+ * own unsaved changes from nothing for each file it opens. A stroke drawn
+ * and not saved, then a layer shown in the Layers pane (the view is handed a
+ * copy to draw): "Edited" went, and the tab would close without asking.
+ */
+test('a stroke not saved stays "Edited" when the view is handed the file again to show a layer', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/layers/layers.pdf', import.meta.url)));
+  await drawStroke(page);
+  await expect(documentStatus(page)).toContainText('Edited');
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Layers', exact: true }).click();
+  const layers = page.getByRole('complementary', { name: 'Navigation' }).getByRole('list', { name: 'Layers' });
+  const before = (await embedDocument(page)).id;
+  await layers.getByRole('checkbox', { name: 'Watermark', exact: false }).check();
+  await expect.poll(async () => (await embedDocument(page)).id).not.toBe(before);
+  await expect(documentStatus(page)).toContainText('Edited');
+  const { bytes } = await saveNow(page);
+  expect(inks(bytes), 'the stroke is in the saved file').toBeGreaterThan(0);
+  await expect(documentStatus(page)).not.toContainText('Edited');
 });
 
 /**
