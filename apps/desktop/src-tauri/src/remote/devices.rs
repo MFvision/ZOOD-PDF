@@ -38,6 +38,12 @@ impl Phone {
 pub struct Phones {
     file: Option<PathBuf>,
     list: Vec<Phone>,
+    /// Why the list may not be written: the file is there and could not be
+    /// read, so writing would replace phones this run never saw.
+    unreadable: Option<String>,
+    /// The last change is only in memory (the write failed): the interface
+    /// says so, since the phone would have to be paired again after a restart.
+    not_kept: bool,
 }
 
 fn now() -> u64 {
@@ -59,12 +65,16 @@ pub fn tidy_name(name: &str) -> String {
 }
 
 impl Phones {
-    /// The phones in `file`, or none when it is missing or unreadable.
+    /// The phones in `file`; none when there is no file yet. A file that is
+    /// there and cannot be read gives none for now and is never written over
+    /// (`save` refuses); one that is not a list of phones is set aside first
+    /// (`kept.rs`).
     pub fn load(file: &Path) -> Self {
-        let list = std::fs::read(file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Vec<Phone>>(&bytes).ok())
-            .unwrap_or_default()
+        let (list, unreadable) = match crate::kept::load_json::<Vec<Phone>>(file) {
+            Ok(list) => (list, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        let list = list
             .into_iter()
             .filter(|p| p.key().is_some())
             .take(MAX_PHONES)
@@ -72,17 +82,30 @@ impl Phones {
         Self {
             file: Some(file.to_path_buf()),
             list,
+            unreadable,
+            not_kept: false,
         }
     }
 
-    fn save(&self) {
+    /// Writes the list whole (beside the old file, then over it). A failure
+    /// is kept for `not_kept`, which the remote's status carries to the
+    /// interface: pairing happens on a connection, not in a command that
+    /// could answer with the error.
+    fn save(&mut self) {
         let Some(file) = &self.file else { return };
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        let written = match &self.unreadable {
+            Some(why) => Err(why.clone()),
+            None => crate::kept::write_json(file, &self.list),
+        };
+        if let Err(e) = &written {
+            crate::core_bridge::debug_log(format!("remote: the paired devices were not kept: {e}"));
         }
-        if let Ok(json) = serde_json::to_vec_pretty(&self.list) {
-            let _ = std::fs::write(file, json);
-        }
+        self.not_kept = written.is_err();
+    }
+
+    /// The last change could not be written to disk.
+    pub fn not_kept(&self) -> bool {
+        self.not_kept
     }
 
     pub fn list(&self) -> &[Phone] {
@@ -178,13 +201,37 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_is_no_phones() {
+    fn a_damaged_file_is_no_phones_and_is_set_aside() {
         let dir =
             std::env::temp_dir().join(format!("zood-remote-{}", super::super::seal::random_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("remote-phones.json");
         std::fs::write(&file, b"{not json").unwrap();
-        assert!(Phones::load(&file).list().is_empty());
+        let mut phones = Phones::load(&file);
+        assert!(phones.list().is_empty());
+        phones.add("a".into(), "Phone", &[1u8; 32]);
+        assert!(!phones.not_kept());
+        assert_eq!(
+            std::fs::read(crate::kept::damaged_path(&file)).unwrap(),
+            b"{not json"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_never_written_over_and_it_is_said() {
+        let dir =
+            std::env::temp_dir().join(format!("zood-remote-{}", super::super::seal::random_id()));
+        // A folder where the file should be: there, and not readable.
+        let file = dir.join("remote-phones.json");
+        std::fs::create_dir_all(&file).unwrap();
+        let mut phones = Phones::load(&file);
+        assert!(!phones.not_kept());
+        phones.add("a".into(), "Phone", &[1u8; 32]);
+        // The pairing works for now, and the status says it will not last.
+        assert_eq!(phones.list().len(), 1);
+        assert!(phones.not_kept());
+        assert!(file.is_dir());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

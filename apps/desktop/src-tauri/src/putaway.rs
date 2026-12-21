@@ -105,6 +105,18 @@ pub struct Batch {
     pub places: Vec<(String, usize)>,
     /// One of the files, to show in its folder.
     pub show: Option<String>,
+    /// Nothing was moved: the undo list cannot be written just now.
+    pub blocked: bool,
+    /// Files were moved and the undo list could not be written after all.
+    pub no_undo: bool,
+}
+
+/// Whether the undo list can be written now, tried with a file beside it.
+fn undo_can_be_kept(data: &Path) -> Result<(), String> {
+    let probe = data.join("putaway-undo.check");
+    let tried = crate::kept::write(&probe, b"[]");
+    let _ = std::fs::remove_file(&probe);
+    tried
 }
 
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
@@ -360,7 +372,19 @@ pub fn put_away<R: Runtime>(app: &AppHandle<R>, old_ones_too: bool) -> Batch {
     let mut lines = Vec::new();
     let mut batch = Batch::default();
     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M");
-    for (from, rule) in due(&seen, &settings, now, old_ones_too) {
+    let due = due(&seen, &settings, now, old_ones_too);
+    // No file is moved unless the way back can be written: files put away
+    // with no undo list were files the person could not find again.
+    if !due.is_empty() {
+        if let Err(e) = undo_can_be_kept(&data) {
+            log(&format!(
+                "put away: nothing moved, the undo list cannot be written: {e}"
+            ));
+            batch.blocked = true;
+            return batch;
+        }
+    }
+    for (from, rule) in due {
         let Some(name) = from.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
@@ -410,8 +434,12 @@ pub fn put_away<R: Runtime>(app: &AppHandle<R>, old_ones_too: bool) -> Batch {
     batch.count = steps.len();
     if batch.count > 0 {
         write_log(&data, &lines);
-        if let Ok(text) = serde_json::to_string(&steps) {
-            let _ = crate::save::write_whole(&data.join(UNDO_FILE), text.as_bytes());
+        if let Err(e) = crate::kept::write_json(&data.join(UNDO_FILE), &steps) {
+            // Checked before the first move, and failed all the same: the
+            // moves are in the log (`write_log` above), and the note says
+            // that Undo cannot bring them back.
+            log(&format!("put away: the undo list was not written: {e}"));
+            batch.no_undo = true;
         }
         log(&format!("put away {} files", batch.count));
     }
@@ -497,7 +525,7 @@ pub fn putaway_set<R: Runtime>(app: AppHandle<R>, settings: Settings) -> Result<
     };
     let dir = data.ok_or_else(|| "E_IO: no data folder".to_string())?;
     let text = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(SETTINGS_FILE), text).map_err(|e| format!("E_IO: {e}"))?;
+    crate::kept::write(&dir.join(SETTINGS_FILE), text.as_bytes())?;
     if let Ok(mut kept) = SETTINGS.lock() {
         *kept = Some(next.clone());
     }
@@ -546,6 +574,11 @@ pub async fn putaway_now<R: Runtime>(app: AppHandle<R>) -> Result<Batch, String>
     let batch = tauri::async_runtime::spawn_blocking(move || put_away(&done, true))
         .await
         .map_err(|e| format!("E_IO: {e}"))?;
+    if batch.blocked {
+        return Err(
+            "E_NOT_KEPT: the undo list cannot be written, so nothing was moved".to_string(),
+        );
+    }
     if batch.count > 0 {
         crate::sort::tell_put_away(&app, &batch);
     }

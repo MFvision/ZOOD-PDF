@@ -373,6 +373,31 @@ pub struct Status {
     pub pc_pairing: bool,
     /// A phone paired with the last code; without one no code was made yet.
     pub code_used: bool,
+    /// The last change (a pairing, a switch) is only in memory: writing it
+    /// to disk failed, so it will be as before after a restart. The
+    /// interface says so instead of showing the change as done.
+    pub not_kept: bool,
+}
+
+/// A remote setting's write failed (`Status::not_kept`); cleared by the next
+/// one that succeeds.
+static NOT_KEPT: AtomicBool = AtomicBool::new(false);
+
+/// Notes whether a remote setting reached the disk, for the status.
+fn note_kept(what: &str, written: Result<(), String>) {
+    if let Err(e) = &written {
+        core_bridge_log(format!("remote: {what} was not kept: {e}"));
+    }
+    NOT_KEPT.store(written.is_err(), Ordering::Relaxed);
+}
+
+/// A switch kept as the word "on" or "off" in a small file of its own.
+fn keep_switch(file: Option<std::path::PathBuf>, what: &str, on: bool) {
+    let written = match file {
+        Some(file) => crate::kept::write(&file, if on { b"on" } else { b"off" }),
+        None => Err("E_IO: no data directory for this app".to_string()),
+    };
+    note_kept(what, written);
 }
 
 fn phones_file<R: Runtime>(app: &AppHandle<R>) -> Option<std::path::PathBuf> {
@@ -462,6 +487,7 @@ fn status_of<R: Runtime>(shared: Option<&Shared<AppHandle<R>>>, app: &AppHandle<
             waiting: 0,
             pc_pairing: false,
             code_used: false,
+            not_kept: NOT_KEPT.load(Ordering::Relaxed),
         };
     };
     shared.status()
@@ -529,6 +555,8 @@ impl<H: Host> Shared<H> {
             waiting: shared.waiting.lock().map(|w| w.len()).unwrap_or(0),
             pc_pairing: shared.pc_pairing_open(),
             code_used: shared.code_used.load(Ordering::Relaxed),
+            not_kept: NOT_KEPT.load(Ordering::Relaxed)
+                || shared.phones.lock().is_ok_and(|p| p.not_kept()),
         }
     }
 }
@@ -658,12 +686,7 @@ fn wanted_at_launch(keep_ready: bool, paired: &Phones) -> bool {
 
 /// Remembers "Keep the remote ready" for the next launch.
 fn keep_ready_now<R: Runtime>(app: &AppHandle<R>, on: bool) {
-    if let Some(file) = ready_file(app) {
-        if let Some(folder) = file.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        let _ = std::fs::write(file, if on { "on" } else { "off" });
-    }
+    keep_switch(ready_file(app), "keep ready", on);
     let state = app.try_state::<RemoteState>();
     if let Some(shared) = state.and_then(|s| s.0.lock().ok()?.as_ref().map(|r| r.shared.clone())) {
         shared.keep_ready.store(on, Ordering::Relaxed);
@@ -835,9 +858,7 @@ pub fn remote_pc_control(app: AppHandle<Wry>, state: State<'_, RemoteState>, on:
 /// The clipboard shared with the phones, on or off; remembered for next time.
 #[tauri::command]
 pub fn remote_clipboard(app: AppHandle<Wry>, state: State<'_, RemoteState>, on: bool) -> Status {
-    if let Some(file) = clipboard_file(&app) {
-        let _ = std::fs::write(file, if on { "on" } else { "off" });
-    }
+    keep_switch(clipboard_file(&app), "the shared clipboard", on);
     let shared = running(&state);
     if let Some(shared) = &shared {
         shared
@@ -1116,10 +1137,17 @@ pub fn remote_forget(app: AppHandle<Wry>, state: State<'_, RemoteState>, device:
         shared.changed();
         return status_of(Some(&shared), &app);
     }
+    let mut status = status_of::<Wry>(None, &app);
     if let Some(file) = phones_file(&app) {
-        Phones::load(&file).forget(&device);
+        let mut phones = Phones::load(&file);
+        phones.forget(&device);
+        // Said when the phone could not be taken off the list on disk.
+        status.not_kept |= phones.not_kept();
+        if !phones.not_kept() {
+            status.remembered.retain(|p| p.id != device);
+        }
     }
-    status_of::<Wry>(None, &app)
+    status
 }
 
 /// Sends `message` to one phone, or to every connected phone.

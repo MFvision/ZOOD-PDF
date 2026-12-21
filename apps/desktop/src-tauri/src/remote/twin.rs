@@ -201,23 +201,37 @@ fn config_file<R: Runtime>(app: &AppHandle<R>) -> Option<std::path::PathBuf> {
     Some(app.path().app_data_dir().ok()?.join("remote-twin.json"))
 }
 
+/// The pairing is on disk and could not be read at launch: it is never
+/// written over in this run (`kept.rs`, "unreadable is not empty").
+static UNREADABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The last change is only in memory: `TwinStatus::not_kept` says so.
+static NOT_KEPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn load<R: Runtime>(app: &AppHandle<R>) -> Config {
-    config_file(app)
-        .and_then(|file| std::fs::read(file).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    let Some(file) = config_file(app) else {
+        return Config::default();
+    };
+    crate::kept::load_json(&file).unwrap_or_else(|e| {
+        super::core_bridge_log(format!("twin: the pairing could not be read: {e}"));
+        UNREADABLE.store(true, Ordering::Relaxed);
+        Config::default()
+    })
 }
 
+/// Writes the pairing whole. A failure is logged and kept for the status:
+/// the card then says the change will not survive a restart.
 fn save<R: Runtime>(app: &AppHandle<R>, config: &Config) {
-    let Some(file) = config_file(app) else {
-        return;
+    let written = match config_file(app) {
+        _ if UNREADABLE.load(Ordering::Relaxed) => {
+            Err("E_IO: the kept pairing could not be read, so it is not replaced".to_string())
+        }
+        Some(file) => crate::kept::write_json(&file, config),
+        None => Err("E_IO: no data directory for this app".to_string()),
     };
-    if let Some(folder) = file.parent() {
-        let _ = std::fs::create_dir_all(folder);
+    if let Err(e) = &written {
+        super::core_bridge_log(format!("twin: the pairing was not kept: {e}"));
     }
-    if let Ok(bytes) = serde_json::to_vec_pretty(config) {
-        let _ = std::fs::write(file, bytes);
-    }
+    NOT_KEPT.store(written.is_err(), Ordering::Relaxed);
 }
 
 /// What the "Two computers" card shows.
@@ -236,6 +250,9 @@ pub struct TwinStatus {
     pub state: &'static str,
     /// Pairing: the six digits to compare with the other screen.
     pub digits: Option<String>,
+    /// The last change could not be written to disk: it will be as before
+    /// after a restart.
+    pub not_kept: bool,
 }
 
 /// The link to the other computer, while it is up.
@@ -281,6 +298,7 @@ impl Twin {
             helper: config.helper.map(|h| h.pc),
             state: if config.on { state } else { "off" },
             digits: self.digits.lock().ok().and_then(|d| d.clone()),
+            not_kept: NOT_KEPT.load(Ordering::Relaxed),
         }
     }
 

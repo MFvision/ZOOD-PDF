@@ -22,6 +22,7 @@ pub mod decide;
 pub mod doc_window;
 pub mod fonts;
 pub mod geometry;
+pub mod kept;
 pub mod library;
 pub mod lnk;
 pub mod menu;

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import { reportFailure } from '../core/failures';
 import { openExternalUrl } from '../core/host-tauri';
-import { useI18n } from '../i18n/useT';
+import { I18nContext } from '../i18n/I18nProvider';
+import { translate } from '../i18n/messages';
 import { isOpenableUrl } from '../links/openLink';
 import { cellText, splitTable } from './research';
 
@@ -30,7 +31,8 @@ function siteOf(url: string): string {
  * that did nothing when pressed was all the person saw.
  */
 function AnswerLink({ url }: { url: string }) {
-  const { t } = useI18n();
+  // An answer is also drawn where no language was set up (a test, a plain render): Arabic then, the app's first language.
+  const lang = useContext(I18nContext)?.lang ?? 'ar';
   const [failed, setFailed] = useState(false);
   return (
     <>
@@ -53,7 +55,7 @@ function AnswerLink({ url }: { url: string }) {
       {failed && (
         <span className="ask-detail" role="alert">
           {' '}
-          {t('failure.linkInline')} <bdi dir="ltr">{url}</bdi>
+          {translate(lang, 'failure.linkInline')} <bdi dir="ltr">{url}</bdi>
         </span>
       )}
     </>

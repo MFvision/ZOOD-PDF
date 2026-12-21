@@ -32,6 +32,9 @@ pub const CHANGED_EVENT: &str = "shelf://changed";
 /// How many of the paths let go on the zone it could not take (folders,
 /// shortcuts that lead to no file).
 pub const MISSED_EVENT: &str = "shelf://missed";
+/// The shelf could not be written to disk: the files on it are held for now
+/// and will not be there after a restart. The zone says so.
+pub const NOT_KEPT_EVENT: &str = "shelf://not-kept";
 const FILE: &str = "shelf.json";
 /// More than a shelf can show; the oldest go first.
 const MAX_ITEMS: usize = 60;
@@ -77,9 +80,23 @@ fn file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     Some(dir.join(FILE))
 }
 
+/// The kept shelf is there and could not be read: it is not written over
+/// in this run (`kept.rs`, "unreadable is not empty").
+static UNREADABLE: AtomicBool = AtomicBool::new(false);
+
+/// Writes the shelf whole; a failure is logged and told to the zone
+/// (`NOT_KEPT_EVENT`) instead of being dropped.
 fn save<R: Runtime>(app: &AppHandle<R>, held: &[Held]) {
-    if let (Some(path), Ok(text)) = (file(app), serde_json::to_string(held)) {
-        let _ = crate::save::write_whole(&path, text.as_bytes());
+    let written = match file(app) {
+        _ if UNREADABLE.load(Ordering::Relaxed) => {
+            Err("E_IO: the kept shelf could not be read, so it is not replaced".to_string())
+        }
+        Some(path) => crate::kept::write_json(&path, held),
+        None => Err("E_IO: no data directory for this app".to_string()),
+    };
+    if let Err(e) = written {
+        log(&format!("shelf: not kept: {e}"));
+        let _ = app.emit_to(ZONE_LABEL, NOT_KEPT_EVENT, ());
     }
 }
 
@@ -89,10 +106,15 @@ fn load<R: Runtime>(app: &AppHandle<R>) {
     if LOADED.swap(true, Ordering::Relaxed) {
         return;
     }
-    let kept: Vec<Held> = file(app)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    let kept: Vec<Held> = match file(app).map(|path| crate::kept::load_json(&path)) {
+        Some(Ok(kept)) => kept,
+        Some(Err(e)) => {
+            log(&format!("shelf: could not be read: {e}"));
+            UNREADABLE.store(true, Ordering::Relaxed);
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
     let kept = present(kept);
     let scope = app.fs_scope();
     for held in &kept {

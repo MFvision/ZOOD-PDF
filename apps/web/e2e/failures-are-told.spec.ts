@@ -60,6 +60,8 @@ interface Stand {
 
 async function desktopApp(page: Page, given: Given) {
   await page.addInitScript((start) => {
+    // The desktop app opens its welcome tour on a first run: these are not first runs.
+    localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 }));
     const callbacks = new Map<number, (payload: unknown) => void>();
     const listening = new Map<string, number>();
     let next = 1;
@@ -185,13 +187,14 @@ test('My details that cannot be read are said, are never shown as empty, and are
 
   // The credential store answers again: Try again brings the stored details back.
   await failNow(page, 'profile_get', null);
-  await sheet.locator('[data-wallet="unreadable"]').getByRole('button', { name: 'Try again' }).click();
+  // By the keyboard: the button leaves the page the moment the details are read.
+  await sheet.locator('[data-wallet="unreadable"]').getByRole('button', { name: 'Try again' }).press('Enter');
   await expect(sheet.getByLabel('E-mail')).toHaveValue('sample.person@example.sa');
   await expect(notice(page, 'detailsRead')).toHaveCount(0);
 
   // A change saved now is saved on top of them, not instead of them.
   await sheet.getByLabel('E-mail').fill('new.address@example.sa');
-  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Save my details' }).click();
   await expect.poll(async () => (await callsOf(page, 'profile_set')).length).toBe(1);
   const kept = JSON.parse((await stand(page, (s) => s.profile)) ?? '{}') as { profiles: { details: Record<string, string> }[]; memory: { text: string }[] };
   expect(kept.profiles[0]?.details.email).toBe('new.address@example.sa');

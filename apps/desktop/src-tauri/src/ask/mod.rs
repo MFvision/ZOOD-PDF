@@ -353,14 +353,15 @@ pub fn ask_configure<R: Runtime>(
             return Err(format!("E_SHORTCUT: {e}"));
         }
     }
-    if let Some(path) = settings_path(&app) {
-        if let Ok(bytes) = serde_json::to_vec_pretty(&next) {
-            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
-            let _ = std::fs::write(path, bytes);
-        }
-    }
+    // The change is in force either way. Kept on disk it is also there at
+    // the next start, before the window has loaded; when that write fails
+    // the interface is told (`E_NOT_KEPT`) instead of "done".
+    let kept = match settings_path(&app) {
+        Some(path) => crate::kept::write_json(&path, &next),
+        None => Err("E_IO: no data directory for this app".to_string()),
+    };
     *settings = next;
-    Ok(())
+    kept.map_err(|e| format!("E_NOT_KEPT: {e}"))
 }
 
 /// The welcome tour's practice is on screen: the keys and the taps are the
