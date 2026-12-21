@@ -193,7 +193,7 @@ nothing more runs the moment it is picked, and a window opens only for a passwor
 size or a mark's text, **with a live preview of the pages**.
 - `quick/plan.ts`: each tool has `mode` (instant / ask / editor) and `ring`.
   - New tools: excel, powerpoint, text, split, resize, numbers, watermark, sign (opens the editor
-    at Fill & sign: `open_in_editor_at`, `startup_tool`), unlock.
+    at Fill & sign: `open_in_editor_at`, `open_requests`), unlock.
   - New batch steps `resize` (core `pages.resize`) and `unlock` (`protect.remove`).
 - `quick/runQuick.ts` is the shared runner for both the quick window and the ring.
 - `quick/QuickPreview.tsx` draws thumbnails with the core's `render_page`. They show kept or

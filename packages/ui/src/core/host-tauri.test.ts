@@ -39,7 +39,9 @@ import {
   statLibraryFile,
   stopLibraryScan,
   stopLibraryWatch,
-  takeStartupFile,
+  takeOpenRequests,
+  readOpenRequest,
+  openFailureOf,
   withoutPdfium,
   resetRing,
 } from './host-tauri';
@@ -405,33 +407,74 @@ describe('native drag and drop', () => {
   });
 });
 
-describe('startup file', () => {
-  it('opens a PDF named on the command line', async () => {
-    fakeHost({ startup_file: '/tmp/تقرير.pdf', read_file_bytes: new Uint8Array([0x25]).buffer });
-    const picked = await takeStartupFile();
-    expect(picked?.name).toBe('تقرير.pdf');
+describe('files opened from outside', () => {
+  it('takes every file that waits, oldest first, with the tool each opens at', async () => {
+    fakeHost({
+      open_requests: [
+        { path: '/tmp/تقرير.pdf', tool: null },
+        { path: 'C:\\Docs\\عقد.pdf', tool: 'fillSign' },
+      ],
+    });
+    expect(await takeOpenRequests()).toEqual([
+      { path: '/tmp/تقرير.pdf', name: 'تقرير.pdf', tool: null },
+      { path: 'C:\\Docs\\عقد.pdf', name: 'عقد.pdf', tool: 'fillSign' },
+    ]);
   });
 
-  it('is null when nothing was passed, and in a browser', async () => {
-    fakeHost({ startup_file: null });
-    expect(await takeStartupFile()).toBeNull();
+  it('is empty when nothing was passed, and in a browser', async () => {
+    fakeHost({ open_requests: [] });
+    expect(await takeOpenRequests()).toEqual([]);
     delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-    expect(await takeStartupFile()).toBeNull();
+    expect(await takeOpenRequests()).toEqual([]);
   });
 
-  it('carries where the file is, for the recent list', async () => {
-    fakeHost({ startup_file: 'C:\\Docs\\عقد.pdf', read_file_bytes: new Uint8Array([0x25]).buffer });
-    const picked = await takeStartupFile();
+  it('passes over what is not a file to open, whatever the host sent', async () => {
+    fakeHost({ open_requests: [null, { path: 7 }, { path: '' }, { path: '/a.pdf', tool: 3 }] });
+    expect(await takeOpenRequests()).toEqual([{ path: '/a.pdf', name: 'a.pdf', tool: null }]);
+    fakeHost({ open_requests: 'nonsense' });
+    expect(await takeOpenRequests()).toEqual([]);
+  });
+
+  it('reads a waiting file with where it is, for the recent list', async () => {
+    fakeHost({ read_file_bytes: new Uint8Array([0x25]).buffer });
+    const picked = await readOpenRequest({ path: 'C:\\Docs\\عقد.pdf', name: 'عقد.pdf', tool: null });
     expect(picked).toMatchObject({ name: 'عقد.pdf', path: 'C:\\Docs\\عقد.pdf' });
+    expect(picked.bytes.byteLength).toBe(1);
+  });
+
+  it('a file that cannot be read rejects with the host’s reason, told apart for the words shown', async () => {
+    fakeHost({ read_file_bytes: new Error('E_IO: C:\\a.pdf: The process cannot access the file because it is being used by another process. (os error 32)') });
+    const err = await readOpenRequest({ path: 'C:\\a.pdf', name: 'a.pdf', tool: null }).catch((e: unknown) => e);
+    expect(openFailureOf(err)).toBe('unread');
+    expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the file specified. (os error 2)'))).toBe('gone');
+    expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the path specified. (os error 3)'))).toBe('gone');
+    expect(openFailureOf(new Error('E_IO: /a.pdf: No such file or directory (os error 2)'))).toBe('gone');
+    expect(openFailureOf(new Error('E_TOO_BIG: C:\\a.pdf is larger than the 2047 MB a file may be'))).toBe('tooBig');
+    expect(openFailureOf(new Error('E_SCOPE: C:\\a.pdf was not chosen'))).toBe('unread');
+    expect(openFailureOf('E_IO: Access is denied. (os error 5)')).toBe('unread');
   });
 
   it('is announced again when a second launch hands a file over', () => {
     const calls = fakeHost();
     let asked = 0;
-    onOpenFileRequest(() => (asked += 1));
+    const stop = onOpenFileRequest(() => (asked += 1));
     expect(calls.find((c) => c.cmd === 'plugin:event|listen')?.args).toMatchObject({ event: OPEN_FILE_EVENT });
     callbacks[0]?.({ payload: null });
     expect(asked).toBe(1);
+    stop();
+  });
+
+  // Fails without the fix: a file announced while the page was not yet
+  // listening waited, unseen, until the next double-click.
+  it('asks once more when the host confirms it listens, for a file announced too early', async () => {
+    fakeHost({ 'plugin:event|listen': 9 });
+    let asked = 0;
+    const stop = onOpenFileRequest(() => (asked += 1));
+    expect(asked).toBe(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(asked).toBe(1);
+    stop();
   });
 });
 
