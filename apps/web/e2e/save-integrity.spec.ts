@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Download, Locator, Page } from '@playwright/test';
 import { chooseTool, corpus, documentStatus, embedDocument, enterEditText, openPdf, pageBox, test, useAction } from './helpers';
-import { bigPdfFile, readSaved } from './bigFile';
+import { bigPdf, bigPdfFile, readSaved, xrefChainIsSound } from './bigFile';
 import type { SavedFile } from './bigFile';
 import { core, readable } from './pdfBytes';
 
@@ -431,4 +431,26 @@ test('Edit text: replace with text that wraps, Undo, Redo: each step is the page
   await expect(first.locator('.text-layer')).toContainText('English');
   const twice = await saveNow(page);
   expect(squeezed(twice.file.text[0])).toBe(squeezed(replaced.file.text[0]));
+});
+
+/**
+ * Every file saved above is refused by `readSaved` unless it is a sound PDF.
+ * That is only worth something if a file that is not sound is refused: here
+ * the chain of cross-reference sections is cut three ways, and each is.
+ */
+test('the check on a saved file refuses one whose cross-reference chain is cut', async () => {
+  const whole = bigPdf(3);
+  const text = whole.toString('latin1');
+  const first = Number(/startxref\n(\d+)/.exec(text)?.[1]);
+  // The file's own trailer again, as an update appended to it would carry it.
+  const own = /trailer\n<< (.*) >>/.exec(text)?.[1] ?? '';
+  const update = (prev: number) =>
+    Buffer.from(`${text}xref\n0 1\n0000000000 65535 f \ntrailer\n<< ${own} /Prev ${prev} >>\nstartxref\n${text.length}\n%%EOF\n`, 'latin1');
+  expect(xrefChainIsSound(whole)).toBe(true);
+  expect(xrefChainIsSound(update(first)), 'an update that leads back to the first section').toBe(true);
+  expect(xrefChainIsSound(update(7)), 'an update that leads into the middle of the file').toBe(false);
+  expect(xrefChainIsSound(Buffer.from(text.replace(/startxref\n\d+/, 'startxref\n12'), 'latin1')), 'a last section that is not one').toBe(false);
+  expect(xrefChainIsSound(whole.subarray(0, whole.length - 30)), 'the end of the file missing').toBe(false);
+  await expect(readSaved(update(7))).rejects.toThrow('cross-reference chain is broken');
+  expect((await readSaved(update(first))).pages).toBe(3);
 });
