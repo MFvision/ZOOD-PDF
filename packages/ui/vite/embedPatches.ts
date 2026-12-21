@@ -82,6 +82,12 @@ const t = sayAll([
   'px',
 ]);
 
+/**
+ * The global Warraq's page sets to a function that stands a just-placed
+ * signature picture upright on a turned page (`src/embed/turnSelected.ts`).
+ */
+export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
+
 /** The global holding the locale dates are written in (`src/embed/embedLanguage.ts`). */
 export const LOCALE_GLOBAL = '__warraqEmbedLocale';
 
@@ -160,6 +166,41 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       replace: `{${getter('name', english)},value:"${value}"}`,
     }),
   ),
+  // The owner, 2026-12-21: "before adding my signature, it doesn't give me a
+  // tool to edit the signature angle". EmbedPDF turns its own rotate handle
+  // off for a placed signature, drawn or pictured, and on for every other
+  // stamp and ink; the handle, its snapping at the quarter turns and the
+  // rotated appearance it writes are its own, already there.
+  {
+    why: 'a placed signature (typed or a picture) can be turned, like any other stamp',
+    find: 'name:"Signature Stamp",labelKey:"signature.stamp",categories:["annotation","signature","insert"],matchScore:()=>0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!1,',
+    replace:
+      'name:"Signature Stamp",labelKey:"signature.stamp",categories:["annotation","signature","insert"],matchScore:()=>0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!0,',
+  },
+  {
+    why: 'a placed signature (drawn) can be turned, like any other ink',
+    find: 'matchScore:e=>e.type===$t.INK&&"Signature"===e.subject?20:0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!1,',
+    replace:
+      'matchScore:e=>e.type===$t.INK&&"Signature"===e.subject?20:0,interaction:{exclusive:!0,cursor:"copy",isDraggable:!0,isResizable:!0,isRotatable:!0,',
+  },
+  {
+    // On a page stored turned (/Rotate 90, a scan), EmbedPDF makes a typed or
+    // pictured signature already turned back upright, and its engine then
+    // draws the picture into the wrong box: the signature was an empty frame
+    // on the page and in the saved file (found 2026-12-21, checked in another
+    // reader). Made unturned it draws properly, so it is made that way and
+    // turned upright a moment later by the same change its handle makes.
+    why: 'a typed or pictured signature placed on a turned page was blank',
+    find: '(null==(l=c.behavior)?void 0:l.insertUpright)&&(p=nu(p,r,!1)),p=ou(p,i),n(p,{data:d.imageData}),t(null)',
+    replace:
+      'p=ou(p,i),n(p,{data:d.imageData}),(null==(l=c.behavior)?void 0:l.insertUpright)&&r&&' +
+      `setTimeout(()=>{var e;null==(e=globalThis.${UPRIGHT_GLOBAL})||e(p.id,r)},0),t(null)`,
+  },
+  {
+    why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
+    find: 'K=P&&(!d||R),V=[{id:"draw"',
+    replace: 'K=P,V=[{id:"draw"',
+  },
   ...(['Option 1', 'Option 2', 'Option 3'] as const).map(
     (english): EmbedPatch => ({
       why: 'the options a new drop-down or list field starts with',

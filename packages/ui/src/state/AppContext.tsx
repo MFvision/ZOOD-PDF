@@ -484,6 +484,8 @@ const REBASE_LIMIT = 150 * 1024 * 1024;
 
 /** EmbedPDF's ink commitDelay (800 ms) plus a margin; see `bytesFromEmbed`. */
 const INK_SETTLE_MS = 1000;
+/** The longest Save waits for EmbedPDF to finish writing marks it is already writing. */
+const COMMIT_SETTLE_MS = 10_000;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(appReducer, undefined, () =>
@@ -1574,12 +1576,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const id = provides<{ getActiveDocumentId(): string | null }>('document-manager')?.getActiveDocumentId();
     if (id) {
       const scope = provides<{
-        forDocument(documentId: string): { getActiveTool(): unknown; commit(): Task<boolean> };
+        forDocument(documentId: string): {
+          getActiveTool(): unknown;
+          commit(): Task<boolean>;
+          getState?(): { hasPendingChanges?: boolean };
+        };
       }>('annotation')?.forDocument(id);
       const tool = scope?.getActiveTool();
       const toolId = typeof tool === 'string' ? tool : (tool as { id?: string } | null)?.id;
       if (toolId && /ink/i.test(toolId)) await new Promise((resolve) => setTimeout(resolve, INK_SETTLE_MS));
       await scope?.commit().toPromise().catch(() => undefined);
+      // EmbedPDF's commit answers "done" at once when another commit is
+      // already writing (its own, a moment after a mark is placed), so a Save
+      // pressed just then wrote the file without the newest change: a
+      // signature just placed on a turned page was saved lying on its side
+      // (2026-12-21). Save waits until nothing is left to write, within a bound.
+      const pending = () => {
+        try {
+          return scope?.getState?.().hasPendingChanges === true;
+        } catch {
+          return false;
+        }
+      };
+      const until = Date.now() + COMMIT_SETTLE_MS;
+      while (pending() && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        await scope?.commit().toPromise().catch(() => undefined);
+      }
     }
     const exporter = provides<{ saveAsCopy: () => Task<ArrayBuffer> }>('export');
     if (exporter) return withArabicAppearances(await exporter.saveAsCopy().toPromise());

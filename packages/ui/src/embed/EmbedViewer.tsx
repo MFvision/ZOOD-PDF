@@ -13,6 +13,8 @@ import { applyOpenSettings, applyOpenZoom, pagePanelOpen, rememberedZoom, rememb
 import { useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
+import { rememberSignatures } from './savedSignatures';
+import { installUpright } from './turnSelected';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
 
 /**
@@ -151,6 +153,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   const seenRef = useRef(new Set<string>());
   const edgeRef = useRef<ReturnType<typeof holdReadingEdge> | null>(null);
   useEffect(() => () => edgeRef.current?.stop(), []);
+  /** Stops keeping the person's signatures (savedSignatures.ts) when the viewer goes. */
+  const signaturesRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => signaturesRef.current?.(), []);
   const shadowRef = useRef<ShadowRoot | null>(null);
   const settings = useSettings();
   const night = useNight(theme, settings.nightReading);
@@ -354,6 +359,16 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         setEmbedLanguage(registry, langRef.current);
         removeDuplicatedChrome(registry);
         watchEmbedLinks(registry);
+        // The person's own signatures, offered again: EmbedPDF forgets them
+        // with the window that drew them.
+        signaturesRef.current?.();
+        const forget = rememberSignatures(registry);
+        // And one placed on a page that is stored turned stands upright.
+        const lie = installUpright(registry);
+        signaturesRef.current = () => {
+          forget();
+          lie();
+        };
         watchZoom(registry, (zoom) => {
           if (shownRef.current) rememberZoom(shownRef.current, zoom);
         });

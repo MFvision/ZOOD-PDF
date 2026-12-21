@@ -375,6 +375,14 @@
   margin-block-start: var(--space-5);
 }
 
+/* The angle of what is selected on the page (tools/TurnSelected.tsx): a
+   button each way with the number between them, in one row. */
+.turn-selected-row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
 .tool-panel-note {
   margin: 0;
   font-size: var(--text-callout);
