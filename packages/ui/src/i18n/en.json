@@ -3802,6 +3802,7 @@
   "error.damaged": "“{name}” could not be shown: the file is damaged or incomplete (it may not have finished downloading). Download it again, or ask the sender for a new copy.",
   "error.outsideUnread": "“{name}” could not be read, so it was not opened. Another app may be holding it, or it has not finished downloading (a OneDrive file, or an email attachment). Close it in the other app, or save it to this computer first, then open it again.",
   "error.outsideGone": "“{name}” was not opened: it is no longer where it was (moved, renamed or deleted). If it was an email attachment, save it to this computer first, then open it.",
+  "error.outsideLost": "A PDF opened from Finder or Explorer could not be handed to ZOOD, so it was not opened. Open it again, or use File › Open.",
   "error.outsideBig": "“{name}” was not opened: it is larger than 2 GB, the most a file may be here.",
   "error.outsideFull": "“{name}” was not opened: too many documents are open. Close one, then open it again.",
   "combine.notPdf": "Not added, not PDF files: {names}. To include a Word file or a picture, make a PDF of it first with Create PDF.",

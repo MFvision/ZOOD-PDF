@@ -6,6 +6,15 @@
       "resources/pdfium/LICENSE",
       "resources/pdfium/VERSION",
       "resources/pdfium/licenses/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "contentTypes": ["com.adobe.pdf"],
+        "name": "PDF Document",
+        "role": "Editor",
+        "rank": "Default"
+      }
     ]
   }
 }

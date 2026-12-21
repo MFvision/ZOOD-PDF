@@ -1335,20 +1335,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (request.tool === 'print') void printFileRef.current();
     }
   }, []);
+  const lostSaid = useRef(false);
   useEffect(() => {
     const queue = (work: () => Promise<void>) => {
       outsideWork.current = outsideWork.current.then(work).catch(() => {});
     };
+    // The host could not be asked which files wait: a PDF double-clicked in
+    // Finder or Explorer then opened nothing and nothing said so (sweep of
+    // 21 December, section 4 row 5). Said once, not at every focus of the
+    // window, which asks again each time.
+    const waiting = () =>
+      takeOpenRequests().catch((): OpenRequest[] => {
+        if (!lostSaid.current && mounted.current) {
+          lostSaid.current = true;
+          dispatch({ type: 'DOCUMENT_FAILED', error: 'error.outsideLost' });
+        }
+        return [];
+      });
     const take = () =>
       queue(async () => {
         if (!mounted.current) return;
-        await openFromOutside(await takeOpenRequests().catch(() => []));
+        await openFromOutside(await waiting());
       });
     if (startedOnce.current) take();
     else {
       startedOnce.current = true;
       queue(async () => {
-        const requests = await takeOpenRequests().catch(() => []);
+        const requests = await waiting();
         let front: number | null = null;
         try {
           front = await restoreSession(requests.length === 0);
