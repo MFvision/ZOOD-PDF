@@ -208,14 +208,14 @@ img {
   margin-inline-end: auto;
   white-space: nowrap;
 }
-/* ZOOD's bilingual logo (assets/brand/logo-*.svg, from the brand guidelines):
-   the mark beside ZOOD over زود, the mark leading in each language, then PDF
+/* ZOOD's main logo (assets/brand/logo-*.svg, from the 2026 identity package):
+   the mark beside زود over ZOOD, the owner's pick of 2026-12-21, then PDF
    after a hairline. It takes the colour of the text around it. */
 .logo {
   display: block;
   flex: none;
   height: 40px;
-  aspect-ratio: 417.68 / 130;
+  aspect-ratio: 1181.524 / 409.514;
   background: currentColor;
   -webkit-mask: url('/assets/brand/logo-en.svg') center / contain no-repeat;
   mask: url('/assets/brand/logo-en.svg') center / contain no-repeat;
