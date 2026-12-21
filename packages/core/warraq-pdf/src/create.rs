@@ -204,6 +204,9 @@ pub struct TableCell {
     pub color: Option<[f32; 3]>,
     /// The face the source names for it; the table's when absent.
     pub face: Option<usize>,
+    /// It carries on the cell above it (a cell merged down the rows): no
+    /// rule is drawn between the two.
+    pub merge_up: bool,
 }
 
 /// A table: rows of cells over columns of relative widths, drawn with
@@ -520,6 +523,9 @@ struct LaidCell {
     /// Its text's size: the table's, or smaller so its longest word fits.
     size: f32,
     color: [f32; 3],
+    /// One cell with the one above it, or with the one below: no rule there.
+    open_top: bool,
+    open_bottom: bool,
 }
 
 /// The room text flows in: the page inside its margins, or a frame.
@@ -1453,12 +1459,44 @@ impl<'a> Typesetter<'a> {
                     fill: c.fill,
                     size: cell_size,
                     color: c.color.unwrap_or([0.0; 3]),
+                    open_top: c.merge_up && r > 0,
+                    open_bottom: false,
                 });
                 from += n;
             }
             laid.push(cells);
         }
-        let line_h = self.faces[0].line(size, 1.0).0;
+        // A cell merged down the rows has no rule under it: the cell of the
+        // next row that carries it on sits in the same place.
+        for r in 1..laid.len() {
+            let (above, below) = laid.split_at_mut(r);
+            for c in below[0].iter_mut().filter(|c| c.open_top) {
+                match above[r - 1]
+                    .iter_mut()
+                    .find(|a| (a.x - c.x).abs() < 0.01 && (a.width - c.width).abs() < 0.01)
+                {
+                    Some(a) => {
+                        a.open_bottom = true;
+                        c.fill = c.fill.or(a.fill);
+                    }
+                    None => c.open_top = false,
+                }
+            }
+        }
+        // The rows are as tall as the tallest line of the faces the cells
+        // are set in: a Latin table in a Latin face is not spaced for the
+        // document's Arabic one.
+        let line_h = laid
+            .iter()
+            .flatten()
+            .filter(|c| !c.lines.is_empty())
+            .map(|c| self.faces[c.face].line(size, 1.0).0)
+            .fold(0.0f32, f32::max);
+        let line_h = if line_h > 0.0 {
+            line_h
+        } else {
+            self.faces[0].line(size, 1.0).0
+        };
         let header_rows = t.header_rows.min(laid.len());
         let header_h: f32 = laid[..header_rows]
             .iter()
@@ -1566,11 +1604,32 @@ impl<'a> Typesetter<'a> {
                     styles,
                 );
             }
-            self.draw(Draw::Border {
-                rect,
-                color: [BORDER_GREY; 3],
-                width: 0.5,
-            });
+            if !c.open_top && !c.open_bottom {
+                self.draw(Draw::Border {
+                    rect,
+                    color: [BORDER_GREY; 3],
+                    width: 0.5,
+                });
+                continue;
+            }
+            // A cell merged with its neighbour above or below: its sides,
+            // and only the rule on the side that is not shared.
+            let (x0, x1, y0, y1) = (c.x, c.x + c.width, top - height, top);
+            let mut sides = vec![((x0, y0), (x0, y1)), ((x1, y0), (x1, y1))];
+            if !c.open_top {
+                sides.push(((x0, y1), (x1, y1)));
+            }
+            if !c.open_bottom {
+                sides.push(((x0, y0), (x1, y0)));
+            }
+            for (from, to) in sides {
+                self.draw(Draw::Line {
+                    from,
+                    to,
+                    width: 0.5,
+                    color: [BORDER_GREY; 3],
+                });
+            }
         }
         height
     }

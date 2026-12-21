@@ -354,6 +354,50 @@ impl<'a> PageFonts<'a> {
             .map(|(name, _)| name.to_vec())
     }
 
+    /// How many bytes of text a run shows: what it weighs in a line.
+    fn shown(&self, run: &ShowRun) -> usize {
+        let bytes = |o: &Object| match o {
+            Object::String(s, _) => s.len(),
+            _ => 0,
+        };
+        self.ops
+            .get(run.op_index)
+            .map(|op| {
+                op.operands
+                    .iter()
+                    .map(|o| match o {
+                        Object::Array(parts) => parts.iter().map(bytes).sum(),
+                        other => bytes(other),
+                    })
+                    .sum::<usize>()
+            })
+            .unwrap_or(0)
+            .max(1)
+    }
+
+    /// The font most of the text of the line in `rect` is set in: its
+    /// resource name. By the bytes shown, not the runs: a list's bullet is
+    /// a run of its own in the plain face, and a bold line after it was
+    /// said to be plain.
+    fn line_font_in(&self, rect: (f32, f32, f32, f32)) -> Option<Vec<u8>> {
+        let mut counts: Vec<(&[u8], usize)> = vec![];
+        for run in self.runs_in(rect) {
+            let weight = self.shown(run);
+            match counts
+                .iter_mut()
+                .find(|(name, _)| *name == run.font.as_slice())
+            {
+                Some((_, n)) => *n += weight,
+                None => counts.push((&run.font, weight)),
+            }
+        }
+        let most = counts.iter().map(|(_, n)| *n).max()?;
+        counts
+            .iter()
+            .find(|(_, n)| *n == most)
+            .map(|(name, _)| name.to_vec())
+    }
+
     fn font_object(&self, name: &[u8]) -> Option<&'a Object> {
         self.fonts.and_then(|f| f.get(name).ok())
     }
@@ -361,6 +405,17 @@ impl<'a> PageFonts<'a> {
     /// The face the paragraph in `rect` is set in, as the file names it.
     pub fn face_in(&mut self, rect: (f32, f32, f32, f32)) -> Option<OriginalFace> {
         let name = self.font_in(rect)?;
+        self.face_named(name)
+    }
+
+    /// The face most of the text of the line in `rect` is set in, as the
+    /// file names it (`export.lines`).
+    pub fn line_face_in(&mut self, rect: (f32, f32, f32, f32)) -> Option<OriginalFace> {
+        let name = self.line_font_in(rect)?;
+        self.face_named(name)
+    }
+
+    fn face_named(&mut self, name: Vec<u8>) -> Option<OriginalFace> {
         if let Some(face) = self.faces.get(&name) {
             return face.clone();
         }
@@ -374,6 +429,32 @@ impl<'a> PageFonts<'a> {
             .and_then(|f| face_of(&self.pdf.doc, f));
         self.faces.insert(name, face.clone());
         face
+    }
+
+    /// The size most of the text of the line in `rect` is set at, among the
+    /// runs of the font most of it uses: what a line of mixed sizes is
+    /// mostly set in.
+    pub fn line_size_in(&self, rect: (f32, f32, f32, f32)) -> Option<f32> {
+        let name = self.line_font_in(rect)?;
+        let mut counts: Vec<(f32, usize)> = vec![];
+        for run in self.runs_in(rect) {
+            if run.font != name || !(run.size.is_finite() && run.size > 0.5 && run.size < 2000.0) {
+                continue;
+            }
+            let weight = self.shown(run);
+            match counts
+                .iter_mut()
+                .find(|(size, _)| (*size - run.size).abs() < 0.05)
+            {
+                Some((_, n)) => *n += weight,
+                None => counts.push((run.size, weight)),
+            }
+        }
+        let most = counts.iter().map(|(_, n)| *n).max()?;
+        counts
+            .iter()
+            .find(|(_, n)| *n == most)
+            .map(|(size, _)| *size)
     }
 
     /// The font of the paragraph in `rect`, when new text can be set in it.

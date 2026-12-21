@@ -87,15 +87,19 @@ class Styles {
   private colors = new Map<string, number>();
   /** Fills after the two Excel reserves: a colour each. */
   private fills = new Map<string, number>();
-  /** Each cell format, as "number format id:font id:fill id:border id", in the order written; the first is the default. */
-  private xfs = new Map<string, number>([['0:0:0:0', 0]]);
+  /**
+   * Each cell format, as "number format id:font id:fill id:border id:middle", in the order written; the first is the
+   * default. `middle`: a cell merged down its rows has its text in the middle of them, as a table draws it (Excel's
+   * own default sets it at the foot, beside the last row).
+   */
+  private xfs = new Map<string, number>([['0:0:0:0:0', 0]]);
 
   index(cell: SheetCell): number {
     // A linked cell is blue and underlined (font 1), as Excel shows a link.
     let font = cell.link && cell.value.kind === 'text' ? 1 : 0;
     if (font === 0 && cell.color) font = 2 + this.id(this.colors, cell.color);
     const fill = cell.fill ? 2 + this.id(this.fills, cell.fill) : 0;
-    const key = `${this.format(cell)}:${font}:${fill}:${cell.border ? 1 : 0}`;
+    const key = `${this.format(cell)}:${font}:${fill}:${cell.border ? 1 : 0}:${(cell.rows ?? 1) > 1 ? 1 : 0}`;
     let xf = this.xfs.get(key);
     if (xf === undefined) {
       xf = this.xfs.size;
@@ -134,11 +138,11 @@ class Styles {
         : '';
     const xfs = [...this.xfs.keys()]
       .map((key) => {
-        const [id, font, fill, border] = key.split(':').map(Number) as [number, number, number, number];
-        return (
+        const [id, font, fill, border, middle] = key.split(':').map(Number) as [number, number, number, number, number];
+        const start =
           `<xf numFmtId="${id}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0"` +
-          `${id > 0 ? ' applyNumberFormat="1"' : ''}${font > 0 ? ' applyFont="1"' : ''}${fill > 0 ? ' applyFill="1"' : ''}${border > 0 ? ' applyBorder="1"' : ''}/>`
-        );
+          `${id > 0 ? ' applyNumberFormat="1"' : ''}${font > 0 ? ' applyFont="1"' : ''}${fill > 0 ? ' applyFill="1"' : ''}${border > 0 ? ' applyBorder="1"' : ''}`;
+        return middle > 0 ? `${start} applyAlignment="1"><alignment vertical="center"/></xf>` : `${start}/>`;
       })
       .join('');
     const name = xmlAttribute(XLSX_FONT);

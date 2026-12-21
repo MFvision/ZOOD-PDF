@@ -764,8 +764,9 @@ function paragraph(p: XmlElement, context: Context): Block[] {
   return blocks;
 }
 
-function cellText(tc: XmlElement, context: Context): { cell: TableCell; size?: number } {
-  const paragraphs = descendants(tc, 'p');
+/** A cell's text and look; `own`: only its own paragraphs, not those of a table inside it. */
+function cellText(tc: XmlElement, context: Context, own = false): { cell: TableCell; size?: number } {
+  const paragraphs = own ? childElements(tc, 'p') : descendants(tc, 'p');
   const pieces: string[] = [];
   let bold = 0;
   let letterCount = 0;
@@ -795,34 +796,138 @@ function cellText(tc: XmlElement, context: Context): { cell: TableCell; size?: n
   if (rtl) cell.dir = 'rtl';
   const family = mainFamily(all);
   if (family) cell.font = family;
+  // The colour most of its letters are set in: a header's white on navy stays white.
+  const colours = new Map<string, number>();
+  for (const r of all) {
+    const n = r.text.replace(/\s/g, '').length;
+    colours.set(r.color ?? '', (colours.get(r.color ?? '') ?? 0) + n);
+  }
+  const colour = [...colours].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (colour) cell.color = colour;
   const fill = hexColour(attr(firstChild(firstChild(tc, 'tcPr'), 'shd'), 'fill'));
   if (fill && fill !== '#ffffff') cell.fill = fill;
   return { cell, size };
 }
 
+/** The cells of a row, with the first cell that holds a table of its own (and the column it starts at). */
+function tableRow(tr: XmlElement, context: Context, sizes: number[]): { cells: TableCell[]; nested: { at: number; column: number; tbl: XmlElement; tc: XmlElement } | null } {
+  const cells: TableCell[] = [];
+  let nested: { at: number; column: number; tbl: XmlElement; tc: XmlElement } | null = null;
+  let column = 0;
+  for (const tc of childElements(tr, 'tc')) {
+    const tcPr = firstChild(tc, 'tcPr');
+    const span = number(attr(firstChild(tcPr, 'gridSpan'), 'val')) ?? 1;
+    const merged = firstChild(tcPr, 'vMerge');
+    // A cell that continues one above it keeps its place, empty, with no rule between them.
+    const continues = merged !== null && attr(merged, 'val') !== 'restart';
+    const inner = firstChild(tc, 'tbl');
+    if (inner && !nested && !continues) nested = { at: cells.length, column, tbl: inner, tc };
+    const { cell, size } = continues
+      ? { cell: { text: '', mergeUp: true } as TableCell, size: undefined }
+      : cellText(tc, context, inner !== null && nested?.tc === tc);
+    if (continues) {
+      const fill = hexColour(attr(firstChild(tcPr, 'shd'), 'fill'));
+      if (fill && fill !== '#ffffff') cell.fill = fill;
+    }
+    if (span > 1) cell.span = span;
+    if (size !== undefined) sizes.push(size);
+    cells.push(cell);
+    column += Math.max(1, span);
+  }
+  return { cells, nested };
+}
+
+/** The most columns a table inside a cell may add: past it, the inner table is read as the cell's lines. */
+const MAX_NESTED_COLUMNS = 12;
+
 function table(tbl: XmlElement, context: Context): TableBlock {
-  const widths = childElements(firstChild(tbl, 'tblGrid'), 'gridCol').map((col) => number(attr(col, 'w')) ?? 0);
+  let widths = childElements(firstChild(tbl, 'tblGrid'), 'gridCol').map((col) => number(attr(col, 'w')) ?? 0);
   const rows: TableCell[][] = [];
   const sizes: number[] = [];
   let headerRows = 0;
   let stillHeader = true;
+  // For each column the file's grid has, how many more it was cut into for a table inside one of its cells.
+  const extra: number[] = widths.map(() => 0);
+  const columnsOver = (from: number, span: number) => extra.slice(from, from + span).reduce((a, b) => a + b, 0);
+  /** A row's cells with their spans counted in the columns as they are now. */
+  const widened = (cells: TableCell[]): TableCell[] => {
+    let column = 0;
+    return cells.map((cell) => {
+      const span = cell.span ?? 1;
+      const more = columnsOver(column, span);
+      column += span;
+      return more > 0 ? { ...cell, span: span + more } : cell;
+    });
+  };
   for (const tr of childElements(tbl, 'tr')) {
     const isHeader = on(firstChild(firstChild(tr, 'trPr'), 'tblHeader')) === true;
     if (stillHeader && isHeader) headerRows += 1;
     else stillHeader = false;
-    const row: TableCell[] = [];
-    for (const tc of childElements(tr, 'tc')) {
-      const tcPr = firstChild(tc, 'tcPr');
-      const span = number(attr(firstChild(tcPr, 'gridSpan'), 'val')) ?? 1;
-      const merged = firstChild(tcPr, 'vMerge');
-      // A cell that continues one above it keeps its place, empty.
-      const continues = merged !== null && attr(merged, 'val') !== 'restart';
-      const { cell, size } = continues ? { cell: { text: '' } as TableCell, size: undefined } : cellText(tc, context);
-      if (span > 1) cell.span = span;
-      if (size !== undefined) sizes.push(size);
-      row.push(cell);
+    const { cells, nested } = tableRow(tr, context, sizes);
+    const inner = nested ? table(nested.tbl, context) : null;
+    const host = nested ? cells[nested.at]! : null;
+    const innerColumns = inner ? Math.max(1, ...inner.rows.map((row) => row.reduce((n, c) => n + (c.span ?? 1), 0))) : 0;
+    // A table inside a cell of one column: that column becomes the inner
+    // table's columns for the whole table, and this row its rows, the cells
+    // beside it one cell down all of them. A cell across several columns, a
+    // very wide inner table, or a second inner table with other columns in
+    // the same column is read as the cell's lines instead.
+    const cut = nested ? (extra[nested.column] ?? 0) : 0;
+    const fits =
+      nested !== null &&
+      inner !== null &&
+      host !== null &&
+      (host.span ?? 1) === 1 &&
+      innerColumns >= 2 &&
+      innerColumns <= MAX_NESTED_COLUMNS &&
+      nested.column < extra.length &&
+      (cut === 0 || cut === innerColumns - 1);
+    if (!nested || !inner || !host || !fits) {
+      if (inner && host) {
+        const lines = inner.rows.map((row) => row.map((c) => c.text.replace(/\n/g, ' ')).filter(Boolean).join('  ')).filter(Boolean);
+        host.text = [host.text, ...lines].filter(Boolean).join('\n');
+      }
+      rows.push(widened(cells));
+      continue;
     }
-    rows.push(row);
+    if (cut === 0) {
+      // The rows read so far: their cell over that column is that much wider.
+      const at = nested.column + columnsOver(0, nested.column);
+      for (const row of rows) {
+        let column = 0;
+        for (const cell of row) {
+          const span = cell.span ?? 1;
+          if (column <= at && at < column + span) {
+            cell.span = span + innerColumns - 1;
+            break;
+          }
+          column += span;
+        }
+      }
+      const total = widths[at] || 1;
+      const given = inner.widths && inner.widths.length === innerColumns ? inner.widths : new Array<number>(innerColumns).fill(1);
+      const sum = given.reduce((a, b) => a + b, 0) || 1;
+      widths = [...widths.slice(0, at), ...given.map((w) => (w / sum) * total), ...widths.slice(at + 1)];
+      extra[nested.column] = innerColumns - 1;
+    }
+    const all = widened(cells);
+    const beside = (first: boolean) => {
+      const copy = (cell: TableCell): TableCell =>
+        first ? cell : { text: '', mergeUp: true, ...(cell.span ? { span: cell.span } : {}), ...(cell.fill ? { fill: cell.fill } : {}) };
+      return { before: all.slice(0, nested.at).map(copy), after: all.slice(nested.at + 1).map(copy) };
+    };
+    let first = true;
+    const add = (middle: TableCell[]) => {
+      const { before, after } = beside(first);
+      rows.push([...before, ...middle, ...after]);
+      first = false;
+    };
+    // The cell's own lines, above its table.
+    if (host.text.trim().length > 0) add([{ ...host, span: innerColumns }]);
+    for (const innerRow of inner.rows) {
+      const have = innerRow.reduce((n, c) => n + (c.span ?? 1), 0);
+      add(have < innerColumns ? [...innerRow, { text: '', span: innerColumns - have }] : innerRow);
+    }
   }
   const block: TableBlock = { type: 'table', rows };
   if (widths.some((w) => w > 0)) block.widths = widths;

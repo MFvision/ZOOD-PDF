@@ -87,20 +87,71 @@ function luminance(color: [number, number, number], mod: number, off: number): [
   return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
 }
 
+/** The theme's faces: for headings (major) and for everything else (minor), Latin and Arabic. */
+interface ThemeFonts {
+  majorLatin?: string;
+  minorLatin?: string;
+  majorCs?: string;
+  minorCs?: string;
+}
+
 interface Theme {
   colors: Map<string, string>;
+  fonts: ThemeFonts;
 }
+
+/**
+ * A theme's fonts (`a:majorFont`, `a:minorFont`). The face for Arabic is the
+ * complex-script one (`a:cs`), and where that is empty — as in Office's own
+ * themes — the one the theme lists for the Arabic script.
+ */
+function readThemeFonts(elements: XmlElement | null): ThemeFonts {
+  const scheme = firstChild(elements, 'fontScheme');
+  const face = (kind: 'majorFont' | 'minorFont', which: 'latin' | 'cs'): string | undefined => {
+    const font = firstChild(scheme, kind);
+    const named = attr(firstChild(font, which), 'typeface')?.trim();
+    if (named) return named;
+    if (which === 'latin') return undefined;
+    const arabic = childElements(font, 'font').find((f) => attr(f, 'script') === 'Arab');
+    return attr(arabic ?? null, 'typeface')?.trim() || undefined;
+  };
+  return {
+    majorLatin: face('majorFont', 'latin'),
+    minorLatin: face('minorFont', 'latin'),
+    majorCs: face('majorFont', 'cs'),
+    minorCs: face('minorFont', 'cs'),
+  };
+}
+
+/**
+ * A typeface as a run, a list level or a table names it, the theme's
+ * references resolved: `+mj-lt` and `+mn-lt` are the theme's heading and
+ * body faces, `+mj-cs` and `+mn-cs` their Arabic ones (`ea`, East Asian,
+ * falls back on the Latin face).
+ */
+function typefaceOf(value: string | undefined, fonts: ThemeFonts): string | undefined {
+  const name = value?.trim();
+  if (!name) return undefined;
+  const reference = /^\+(mj|mn)-(lt|cs|ea)$/.exec(name);
+  if (!reference) return name;
+  const major = reference[1] === 'mj';
+  if (reference[2] === 'cs') return major ? fonts.majorCs : fonts.minorCs;
+  return major ? fonts.majorLatin : fonts.minorLatin;
+}
+
+const ARABIC_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
 function readTheme(xml: string | null): Theme {
   const colors = new Map<string, string>();
-  const scheme = firstChild(firstChild(parseXml(xml ?? ''), 'themeElements'), 'clrScheme');
+  const elements = firstChild(parseXml(xml ?? ''), 'themeElements');
+  const scheme = firstChild(elements, 'clrScheme');
   for (const entry of childElements(scheme)) {
     const srgb = firstChild(entry, 'srgbClr');
     const sys = firstChild(entry, 'sysClr');
     const value = attr(srgb, 'val') ?? attr(sys, 'lastClr');
     if (value && /^[0-9a-f]{6}$/i.test(value)) colors.set(entry.local, value.toLowerCase());
   }
-  return { colors };
+  return { colors, fonts: readThemeFonts(elements) };
 }
 
 /** The colour a fill or colour element says, as `#rrggbb`. */
@@ -133,7 +184,11 @@ function colourOf(element: XmlElement | null, theme: Theme): string | undefined 
 interface LevelStyle {
   size?: number;
   bold?: boolean;
+  italic?: boolean;
   color?: string;
+  /** The faces for Latin and for Arabic (complex script) text, theme references resolved. */
+  latin?: string;
+  cs?: string;
   bullet?: string | null;
   rtl?: boolean;
   /** DrawingML's own `algn`, turned into start or end once the paragraph's direction is known. */
@@ -151,8 +206,14 @@ function levelStyles(list: XmlElement | null, theme: Theme): LevelStyle[] {
     if (size !== undefined) style.size = size / 100;
     const b = attr(def, 'b');
     if (b !== undefined) style.bold = b === '1' || b === 'true';
+    const i = attr(def, 'i');
+    if (i !== undefined) style.italic = i === '1' || i === 'true';
     const color = colourOf(firstChild(def, 'solidFill'), theme);
     if (color) style.color = color;
+    const latin = typefaceOf(attr(firstChild(def, 'latin'), 'typeface'), theme.fonts);
+    if (latin) style.latin = latin;
+    const cs = typefaceOf(attr(firstChild(def, 'cs'), 'typeface'), theme.fonts);
+    if (cs) style.cs = cs;
     const algn = attr(pPr, 'algn');
     if (algn) style.algn = algn;
     if (firstChild(pPr, 'buNone')) style.bullet = null;
@@ -308,6 +369,8 @@ function paragraphs(
   context: SlideContext,
   levels: (level: number) => LevelStyle,
   scale: number,
+  /** The faces where neither the run nor a style names one: the theme's. */
+  fallback: { latin?: string; cs?: string } = { latin: context.theme.fonts.minorLatin, cs: context.theme.fonts.minorCs },
 ): TextBlock[] {
   const out: TextBlock[] = [];
   const numbers: number[] = [];
@@ -318,6 +381,8 @@ function paragraphs(
     const style = { ...levels(level), ...own[level] };
     const runs: TextRun[] = [];
     let size: number | undefined;
+    // How many letters each family sets: the paragraph is set in the one that sets most.
+    const families = new Map<string, number>();
     for (const child of childElements(p)) {
       if (child.local === 'br') {
         runs.push({ text: '\n' });
@@ -330,7 +395,14 @@ function paragraphs(
       const run: TextRun = { text };
       const b = attr(rPr, 'b');
       if (b === '1' || (b === undefined && style.bold)) run.bold = true;
-      if (attr(rPr, 'i') === '1') run.italic = true;
+      const i = attr(rPr, 'i');
+      if (i === '1' || (i === undefined && style.italic)) run.italic = true;
+      // Arabic letters are set in the complex-script face, the rest in the Latin one.
+      const arabic = ARABIC_LETTER.test(text);
+      const family = arabic
+        ? (typefaceOf(attr(firstChild(rPr, 'cs'), 'typeface'), context.theme.fonts) ?? style.cs ?? fallback.cs)
+        : (typefaceOf(attr(firstChild(rPr, 'latin'), 'typeface'), context.theme.fonts) ?? style.latin ?? fallback.latin);
+      if (family) families.set(family, (families.get(family) ?? 0) + text.replace(/\s/g, '').length);
       const u = attr(rPr, 'u');
       if (u !== undefined && u !== 'none') run.underline = true;
       const strike = attr(rPr, 'strike');
@@ -357,6 +429,8 @@ function paragraphs(
       spaceAfter: 2,
     };
     if (merged.length > 0) block.runs = merged;
+    const family = [...families].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (family) block.font = family;
     if (rtl) block.dir = 'rtl';
     const before = num(attr(firstChild(firstChild(pPr, 'spcBef'), 'spcPts'), 'val'));
     const after = num(attr(firstChild(firstChild(pPr, 'spcAft'), 'spcPts'), 'val'));
@@ -376,37 +450,116 @@ function paragraphs(
   return out;
 }
 
+/** PowerPoint's own table style, the one every new table gets: "Medium Style 2 – Accent 1". */
+const DEFAULT_TABLE_STYLE = '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}';
+
+/** A colour lightened as DrawingML's `tint` does: `share` of it, the rest white. */
+function tinted(color: string, share: number): string {
+  return hex(rgb(color).map((v) => v * share + 255 * (1 - share)) as [number, number, number]);
+}
+
+/** What a table's style gives a cell that says nothing itself. */
+interface TableLook {
+  fill?: string;
+  color?: string;
+  bold?: boolean;
+}
+
+/**
+ * How the table's style sets row `r` of `rows`. Only PowerPoint's default
+ * style is known here (a header in the theme's first accent with white bold
+ * text, rows banded in two tints of it); under any other style a first row
+ * marked as a header is bold, and the rest is left plain.
+ */
+function tableLook(tblPr: XmlElement | null, theme: Theme, r: number, rows: number): TableLook {
+  const flag = (name: string) => attr(tblPr, name) === '1';
+  const header = flag('firstRow') && r === 0;
+  const total = flag('lastRow') && r === rows - 1 && rows > 1;
+  const style = textOf(firstChild(tblPr, 'tableStyleId')).trim().toUpperCase();
+  const accent = theme.colors.get('accent1');
+  if (style !== DEFAULT_TABLE_STYLE || !accent) return header || total ? { bold: true } : {};
+  if (header || total) return { fill: `#${accent}`, color: `#${theme.colors.get('lt1') ?? 'ffffff'}`, bold: true };
+  const body = r - (flag('firstRow') ? 1 : 0);
+  return { fill: tinted(accent, flag('bandRow') && body % 2 === 0 ? 0.4 : 0.2) };
+}
+
 /** A table's cells, as a table block. */
 function tableOf(tbl: XmlElement, context: SlideContext): Block {
   const widths = childElements(firstChild(tbl, 'tblGrid'), 'gridCol').map((c) => (num(attr(c, 'w')) ?? 0) * EMU);
-  const header = attr(firstChild(tbl, 'tblPr'), 'firstRow') === '1';
+  const tblPr = firstChild(tbl, 'tblPr');
+  const header = attr(tblPr, 'firstRow') === '1';
+  const fonts = context.theme.fonts;
   const rows: TableCell[][] = [];
+  const families = new Map<string, number>();
   let size: number | undefined;
-  for (const tr of childElements(tbl, 'tr')) {
+  const trs = childElements(tbl, 'tr');
+  trs.forEach((tr, r) => {
+    const look = tableLook(tblPr, context.theme, r, trs.length);
     const row: TableCell[] = [];
     for (const tc of childElements(tr, 'tc')) {
       // A cell another spans across is left out; one it spans down stays, empty.
       if (attr(tc, 'hMerge') === '1') continue;
       const body = firstChild(tc, 'txBody');
-      const texts = childElements(body, 'p').map((p) =>
+      const paragraphs = childElements(body, 'p');
+      const runs = paragraphs.flatMap((p) => childElements(p).filter((c) => c.local === 'r' || c.local === 'fld'));
+      const texts = paragraphs.map((p) =>
         childElements(p)
           .filter((c) => c.local === 'r' || c.local === 'fld')
           .map((r) => textOf(firstChild(r, 't')))
           .join(''),
       );
-      size ??= num(attr(firstChild(childElements(firstChild(body, 'p'), 'r')[0] ?? null, 'rPr'), 'sz'));
-      const cell: TableCell = { text: attr(tc, 'vMerge') === '1' ? '' : texts.join('\n') };
+      const first = firstChild(runs[0] ?? null, 'rPr');
+      size ??= num(attr(first, 'sz'));
+      const mergedUp = attr(tc, 'vMerge') === '1';
+      const cell: TableCell = { text: mergedUp ? '' : texts.join('\n') };
+      if (mergedUp) cell.mergeUp = true;
       const span = num(attr(tc, 'gridSpan'));
       if (span && span > 1) cell.span = span;
-      const fill = colourOf(firstChild(firstChild(tc, 'tcPr'), 'solidFill'), context.theme);
+      const tcPr = firstChild(tc, 'tcPr');
+      const fill = firstChild(tcPr, 'noFill') ? undefined : (colourOf(firstChild(tcPr, 'solidFill'), context.theme) ?? look.fill);
       if (fill) cell.fill = fill;
-      if (/[\u0600-ۿ]/.test(cell.text)) cell.dir = 'rtl';
+      const color = colourOf(firstChild(first, 'solidFill'), context.theme) ?? look.color;
+      if (color) cell.color = color;
+      const b = attr(first, 'b');
+      if (b === '1' || (b === undefined && look.bold)) cell.bold = true;
+      const rtl = attr(firstChild(paragraphs[0] ?? null, 'pPr'), 'rtl') === '1' || /[\u0600-\u06ff]/.test(cell.text);
+      if (rtl) cell.dir = 'rtl';
+      const align = alignOf(attr(firstChild(paragraphs[0] ?? null, 'pPr'), 'algn'), rtl);
+      if (align) cell.align = align;
+      // The face most of the cell's letters are set in: Arabic in the complex-script one.
+      const own = new Map<string, number>();
+      for (const run of runs) {
+        const text = textOf(firstChild(run, 't'));
+        const rPr = firstChild(run, 'rPr');
+        const family = ARABIC_LETTER.test(text)
+          ? (typefaceOf(attr(firstChild(rPr, 'cs'), 'typeface'), fonts) ?? fonts.minorCs)
+          : (typefaceOf(attr(firstChild(rPr, 'latin'), 'typeface'), fonts) ?? fonts.minorLatin);
+        if (family) own.set(family, (own.get(family) ?? 0) + text.replace(/\s/g, '').length);
+      }
+      const family = [...own].sort((a, b) => b[1] - a[1])[0];
+      if (family) {
+        cell.font = family[0];
+        families.set(family[0], (families.get(family[0]) ?? 0) + family[1]);
+      }
       row.push(cell);
     }
     rows.push(row);
-  }
-  const rtl = attr(firstChild(tbl, 'tblPr'), 'rtl') === '1';
-  return { type: 'table', rows, widths, headerRows: header ? 1 : 0, dir: rtl ? 'rtl' : 'auto', size: size ? size / 100 : 12, spaceBefore: 0, spaceAfter: 0 };
+  });
+  const rtl = attr(tblPr, 'rtl') === '1';
+  const table: Block = {
+    type: 'table',
+    rows,
+    widths,
+    headerRows: header ? 1 : 0,
+    dir: rtl ? 'rtl' : 'auto',
+    // PowerPoint sets a table's text at 18 points where the file says nothing.
+    size: size ? size / 100 : 18,
+    spaceBefore: 0,
+    spaceAfter: 0,
+  };
+  const main = [...families].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (main) table.font = main;
+  return table;
 }
 
 /** Maps a group's child coordinates onto the slide. */
@@ -496,7 +649,10 @@ function shapes(tree: XmlElement | null, context: SlideContext): FrameBlock[] {
         // A text box that is not a placeholder has no bullets of its own.
         ...(ph ? {} : { bullet: null }),
       });
-      frame.blocks = paragraphs(body, context, levels, scale);
+      // A title is set in the theme's heading faces, everything else in its body faces.
+      const fonts = context.theme.fonts;
+      const fallback = isTitle(ph) ? { latin: fonts.majorLatin, cs: fonts.majorCs } : { latin: fonts.minorLatin, cs: fonts.minorCs };
+      frame.blocks = paragraphs(body, context, levels, scale, fallback);
     }
     if (frame.blocks.length > 0 || frame.fill || frame.line) out.push(frame);
   }

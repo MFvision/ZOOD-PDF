@@ -2,6 +2,8 @@ import { strToU8, zipSync } from 'fflate';
 import type { Zippable } from 'fflate';
 import type { TextAlignment, TextDirection, TextLink } from '../core/types';
 import type { ExportFont } from './paragraphs';
+import { wordGrid } from './docx';
+import { wordFamily } from './docxLayout';
 import { linkedPieces } from './structure';
 import type { LayoutTable } from './structure';
 import { cleanText } from './text';
@@ -24,8 +26,21 @@ const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationship
 const DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = `xmlns:a="${A}" xmlns:r="${REL}" xmlns:p="${P}"`;
 
-/** Installed with PowerPoint on Windows and macOS, with Arabic and Latin letters alike. */
+/**
+ * The theme's face, and the one for text whose file names none: installed
+ * with PowerPoint on Windows and macOS, with Arabic and Latin letters alike.
+ */
 export const PPTX_FONT = 'Arial';
+
+/**
+ * The family a text box is set in: the one the PDF names (PowerPoint sets
+ * it when the computer has it, and its own stand-in when not), spelt as
+ * Office spells it; Arial where the file names none.
+ */
+export function slideFamily(font: ExportFont | undefined): string {
+  const family = font ? wordFamily(font.family) : '';
+  return family.length > 0 ? family : PPTX_FONT;
+}
 
 /** English Metric Units: 12,700 to a point. */
 const EMU = 12_700;
@@ -55,7 +70,7 @@ export interface SlideText {
    * where it stood.
    */
   vertical?: boolean;
-  /** The face the file names for it (Word uses it; PowerPoint keeps Arial). */
+  /** The face the file names for it: its family, weight and slant. */
   font?: ExportFont;
   /** Already drawn in the page's picture: kept, but not drawn again. */
   hidden?: boolean;
@@ -72,7 +87,7 @@ export interface Slide {
   texts: SlideText[];
   /** The text was invisible on the page (a scan's text layer): it stays so. */
   hiddenText: boolean;
-  /** Tables set as tables where they were (Word); their text is not among `texts`. */
+  /** Tables set as tables where they were; their text is not among `texts`. */
   tables?: LayoutTable[];
 }
 
@@ -139,17 +154,106 @@ class SlideLinks {
   }
 }
 
-function textBox(text: SlideText, id: number, at: ReturnType<typeof placement>, hidden: boolean, links: SlideLinks): string {
-  const size = Math.round(Math.min(400, Math.max(1, text.size * at.scale)) * 100);
-  const rtl = text.direction === 'rtl';
+/** How a run looks: what its properties need. */
+interface RunLook {
+  font?: ExportFont;
+  /** Points, on the page. */
+  size: number;
+  color: string;
+  direction: TextDirection;
+}
+
+/**
+ * A run's properties (`a:rPr`, or a paragraph's `a:endParaRPr`): its size,
+ * weight, slant and colour, and the file's own family for Latin and for
+ * Arabic (complex script) letters alike, so the text is set in the face it
+ * had. The link comes after the faces, as the schema orders them.
+ */
+function runLook(look: RunLook, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string) => string {
+  // To a tenth of a point: a PDF's 43.99 is the 44 its writer set, and PowerPoint shows the number.
+  const size = Math.round(Math.min(400, Math.max(1, look.size * scale)) * 10) * 10;
   const fill = hidden
     ? '<a:solidFill><a:srgbClr val="000000"><a:alpha val="0"/></a:srgbClr></a:solidFill>'
-    : `<a:solidFill><a:srgbClr val="${/^[0-9a-f]{6}$/i.test(text.color) ? text.color.toUpperCase() : '000000'}"/></a:solidFill>`;
-  const font = xmlAttribute(PPTX_FONT);
-  // The link comes after the faces, as the schema orders a run's properties.
-  const runProperties = (tag: 'rPr' | 'endParaRPr', uri?: string) =>
-    `<a:${tag} lang="${rtl ? 'ar-SA' : 'en-US'}" sz="${size}" dirty="0">${fill}<a:latin typeface="${font}"/><a:cs typeface="${font}"/>` +
+    : `<a:solidFill><a:srgbClr val="${/^[0-9a-f]{6}$/i.test(look.color) ? look.color.toUpperCase() : '000000'}"/></a:solidFill>`;
+  const font = xmlAttribute(slideFamily(look.font));
+  const weight = `${(look.font?.weight ?? 400) >= 600 ? ' b="1"' : ''}${look.font?.italic ? ' i="1"' : ''}`;
+  return (tag, uri) =>
+    `<a:${tag} lang="${look.direction === 'rtl' ? 'ar-SA' : 'en-US'}" sz="${size}"${weight} dirty="0">${fill}<a:latin typeface="${font}"/><a:cs typeface="${font}"/>` +
     `${uri ? `<a:hlinkClick r:id="${links.id(uri)}"/>` : ''}</a:${tag}>`;
+}
+
+/** The first strong letter of `text` is a right-to-left one; null when it has none. */
+function readsRtl(text: string): boolean | null {
+  const strong = /[\p{L}]/u.exec(text);
+  return strong ? /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(strong[0]) : null;
+}
+
+const TABLE_URI = 'http://schemas.openxmlformats.org/drawingml/2006/table';
+
+/**
+ * A table where the page had it, as a PowerPoint table: its columns as wide
+ * and its rows as tall as the page drew them, cells merged across and down
+ * as they were, each cell's text in its face, size, colour, side and
+ * direction. Over the page's picture it has no rules or fills of its own
+ * (the picture draws the page's); with the text alone it draws its rules.
+ */
+function tableFrame(table: LayoutTable, id: number, at: ReturnType<typeof placement>, hidden: boolean, links: SlideLinks, bare: boolean): string {
+  const rtl = table.direction === 'rtl';
+  const columns = (rtl ? [...table.widths].reverse() : table.widths).map((w) => Math.max(1, emu(w * at.scale)));
+  const edge = (side: string) =>
+    bare && table.ruled
+      ? `<a:${side} w="6350"><a:solidFill><a:srgbClr val="7F7F7F"/></a:solidFill></a:${side}>`
+      : `<a:${side} w="0"><a:noFill/></a:${side}>`;
+  const edges = `${edge('lnL')}${edge('lnR')}${edge('lnT')}${edge('lnB')}<a:noFill/>`;
+  const margin = emu(Math.max(0, table.margin) * at.scale);
+  const empty = (attributes: string) =>
+    `<a:tc${attributes}><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr marL="${margin}" marR="${margin}" marT="0" marB="0">${edges}</a:tcPr></a:tc>`;
+  const rows = wordGrid(table).map((row, r) => {
+    const cells = row.map((cell) => {
+      const span = cell.span > 1 ? ` gridSpan="${cell.span}"` : '';
+      // The columns a wide cell covers are cells of their own, marked as merged into it.
+      const covered = Array.from({ length: cell.span - 1 }, () => empty(`${'continues' in cell ? ' vMerge="1"' : ''} hMerge="1"`)).join('');
+      if ('continues' in cell) return `${empty(`${span} vMerge="1"`)}${covered}`;
+      const look = table.looks[r]?.[table.rows[r]!.indexOf(cell.cell)] ?? null;
+      const text = cleanText(cell.cell.text).replace(/[\t\n\r]+/g, ' ').trim();
+      const cellRtl = readsRtl(text) ?? rtl;
+      const properties = runLook(
+        { font: look?.font ?? table.font, size: look?.size ?? table.size, color: look?.color ?? '000000', direction: cellRtl ? 'rtl' : 'ltr' },
+        at.scale,
+        hidden || look?.hidden === true,
+        links,
+      );
+      const pieces = linkedPieces(text, text === cell.cell.text ? cell.cell.links : undefined).filter((piece) => piece.text.length > 0);
+      const runs = pieces.map((piece) => `<a:r>${properties('rPr', piece.uri)}<a:t>${xmlText(piece.text)}</a:t></a:r>`).join('');
+      const place = look?.place.align ?? 'start';
+      const side = place === 'center' ? 'ctr' : (place === 'start') !== cellRtl ? 'l' : 'r';
+      const anchor = look?.place.valign === 'top' ? 't' : look?.place.valign === 'bottom' ? 'b' : 'ctr';
+      const down = cell.rows > 1 ? ` rowSpan="${cell.rows}"` : '';
+      // Text set against the top keeps its distance from it, as far as its line leaves room.
+      const size = look?.size ?? table.size;
+      const room = Math.max(0, (table.heights[r] ?? 0) - size * 1.2);
+      const above = anchor === 't' ? emu(Math.min(look?.place.top ?? 0, room) * at.scale) : 0;
+      return (
+        `<a:tc${down}${span}><a:txBody><a:bodyPr/><a:lstStyle/>` +
+        `<a:p><a:pPr algn="${side}" rtl="${cellRtl ? 1 : 0}"/>${runs}${properties('endParaRPr')}</a:p></a:txBody>` +
+        `<a:tcPr marL="${margin}" marR="${margin}" marT="${above}" marB="0" anchor="${anchor}">${edges}</a:tcPr></a:tc>${covered}`
+      );
+    });
+    return `<a:tr h="${Math.max(1, emu((table.heights[r] ?? 0) * at.scale))}">${cells.join('')}</a:tr>`;
+  });
+  const width = columns.reduce((a, b) => a + b, 0);
+  const height = emu(table.heights.reduce((a, b) => a + b, 0) * at.scale);
+  return (
+    `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
+    `<p:xfrm><a:off x="${coordinate(at.dx + table.left * at.scale)}" y="${coordinate(at.dy + table.top * at.scale)}"/><a:ext cx="${width}" cy="${Math.max(1, height)}"/></p:xfrm>` +
+    `<a:graphic><a:graphicData uri="${TABLE_URI}"><a:tbl><a:tblPr${rtl ? ' rtl="1"' : ''}/>` +
+    `<a:tblGrid>${columns.map((w) => `<a:gridCol w="${w}"/>`).join('')}</a:tblGrid>${rows.join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
+  );
+}
+
+function textBox(text: SlideText, id: number, at: ReturnType<typeof placement>, hidden: boolean, links: SlideLinks): string {
+  const rtl = text.direction === 'rtl';
+  const runProperties = runLook(text, at.scale, hidden, links);
   const runs = text.lines
     .map((raw, k) => {
       const line = cleanText(raw).replace(/[\t\n]+/g, ' ');
@@ -195,11 +299,15 @@ function slideXml(slide: Slide, size: { width: number; height: number }, links: 
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
     : '';
   const texts = slide.texts.map((text, k) => textBox(text, k + 3, at, slide.hiddenText || text.hidden === true, links)).join('');
+  const tables = (slide.tables ?? [])
+    .filter((table) => table.widths.length > 0 && table.rows.length > 0)
+    .map((table, k) => tableFrame(table, slide.texts.length + k + 3, at, slide.hiddenText, links, slide.picture === null))
+    .join('');
   return (
     `${DECLARATION}<p:sld ${NS}><p:cSld><p:spTree>` +
     '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
     '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' +
-    `${picture}${texts}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`
+    `${picture}${tables}${texts}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`
   );
 }
 

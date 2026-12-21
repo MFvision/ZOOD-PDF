@@ -6,7 +6,7 @@ import { buildDocx, readsRtl } from './docx';
 import { buildLayoutDocx } from './docxLayout';
 import { FILE_KINDS } from './formats';
 import type { ExportFormat, ImageFormat } from './formats';
-import { paragraphsOf, trimLine } from './paragraphs';
+import { ownType, paragraphsOf, trimLine } from './paragraphs';
 import { encodePng, zipImages } from './png';
 import { buildPptx } from './pptx';
 import type { Slide, SlideText } from './pptx';
@@ -198,6 +198,13 @@ export function inkColour(
 }
 
 /**
+ * A pixel is of the middle of a stroke when it differs at least `INK_CORE`
+ * of what the pixel `INK_STRONGEST` of the way up the differing ones does.
+ */
+const INK_CORE = 0.9;
+const INK_STRONGEST = 0.85;
+
+/**
  * The ink of `inkColour`, or null where the two drawings do not differ: the
  * text is part of the picture itself (letters a picture is painted through).
  */
@@ -212,18 +219,25 @@ export function inkOf(
   const y0 = Math.max(0, Math.floor(box.y));
   const x1 = Math.min(width, Math.ceil(box.x + box.width));
   const y1 = Math.min(height, Math.ceil(box.y + box.height));
-  const strongest: [number, number, number][] = [];
-  const faint: [number, number, number][] = [];
+  // Each differing pixel with how far it differs. A letter's edge is the
+  // ink thinned into the paper behind it, so the colour is asked of the
+  // pixels that differ most — the middle of the strokes. The mean of every
+  // differing pixel made white letters on navy a pale grey-blue, and black
+  // letters grey, the smaller the type the more. "Most" is what the
+  // strongest sixth reaches, not the single strongest pixel, so one black
+  // word does not colour a red paragraph.
+  const differing: [number, number, number, number][] = [];
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
       const p = (y * width + x) * 4;
       const difference = Math.abs(full[p]! - bare[p]!) + Math.abs(full[p + 1]! - bare[p + 1]!) + Math.abs(full[p + 2]! - bare[p + 2]!);
-      if (difference > 300) strongest.push([full[p]!, full[p + 1]!, full[p + 2]!]);
-      else if (difference > 60) faint.push([full[p]!, full[p + 1]!, full[p + 2]!]);
+      if (difference > 60) differing.push([full[p]!, full[p + 1]!, full[p + 2]!, difference]);
     }
   }
-  const ink = strongest.length >= 4 ? strongest : faint;
-  if (ink.length === 0) return null;
+  if (differing.length === 0) return null;
+  const ranked = differing.map((px) => px[3]).sort((a, b) => a - b);
+  const most = ranked[Math.min(ranked.length - 1, Math.floor(ranked.length * INK_STRONGEST))]!;
+  const ink = differing.filter((px) => px[3] >= most * INK_CORE);
   const mean = [0, 1, 2].map((c) => Math.round(ink.reduce((sum, px) => sum + px[c]!, 0) / ink.length));
   return mean.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
@@ -306,21 +320,39 @@ async function layoutPages(
       // The table's type: the size and face most of its cells are set in.
       const sized = paragraphsOf(inside, blocks);
       const sizes = inside.map((l) => l.height / 1.2).sort((a, b) => a - b);
-      const size = sized.find((p) => p.fontSize !== null)?.fontSize ?? Math.max(4, Math.min(96, sizes[Math.floor(sizes.length / 2)] ?? 10));
+      // What most of its letters are set in, by the lines' own runs.
+      const type = ownType(inside);
+      const size =
+        type.size ?? sized.find((p) => p.fontSize !== null)?.fontSize ?? Math.max(4, Math.min(96, sizes[Math.floor(sizes.length / 2)] ?? 10));
+      const font = type.font ?? sized.find((p) => p.font)?.font;
+      const sameFont = (a: typeof font, b: typeof font) => a?.family === b?.family && a?.weight === b?.weight && a?.italic === b?.italic;
       const boxes = cellBoxes(table);
       const looks = table.rows.map((row, r) =>
         row.map((cell, c) => {
           const box = boxes[r]?.[c];
           if (!cell || !box) return null;
           // Where the core found its letters; failing that, the lines in it.
+          // Its side is start or end in the direction the cell is written
+          // out in: a number has no direction of its own and takes the
+          // table's, so in a right-to-left table one against the right side
+          // is at its start (read as left-to-right it was "end", and came
+          // out against the left).
+          const direction = (readsRtl(cell.text) ?? table.direction === 'rtl') ? 'rtl' : 'ltr';
           const own: Pick<TextLineData, 'x' | 'y' | 'width' | 'height' | 'direction'>[] = cell.box
-            ? [{ x: cell.box[0], y: cell.box[1], width: cell.box[2], height: cell.box[3], direction: readsRtl(cell.text) ? 'rtl' : 'ltr' }]
-            : linesIn(inside, box);
+            ? [{ x: cell.box[0], y: cell.box[1], width: cell.box[2], height: cell.box[3], direction }]
+            : linesIn(inside, box).map((l) => ({ x: l.x, y: l.y, width: l.width, height: l.height, direction }));
           const ink = own.length > 0 ? inkAt(own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 })) : undefined;
-          return { color: ink ?? '000000', place: cellPlace(box, own), ...(ink === null ? { hidden: true } : {}) };
+          // A header's bold, a note's smaller type: the cell's own, where it is not the table's.
+          const mine = ownType(linesIn(inside, box));
+          return {
+            color: ink ?? '000000',
+            place: cellPlace(box, own),
+            ...(ink === null ? { hidden: true } : {}),
+            ...(mine.font && !sameFont(mine.font, font) ? { font: mine.font } : {}),
+            ...(mine.size !== undefined && Math.abs(mine.size - size) > 0.25 ? { size: mine.size } : {}),
+          };
         }),
       );
-      const font = sized.find((p) => p.font)?.font;
       const insets = looks.flat().flatMap((look) => (look && look.place.align !== 'center' ? [look.place.inset] : [])).sort((a, b) => a - b);
       // Half the usual inset: a cell's text a little nearer its side, rather
       // than wrapped when Word's face is a little wider than the page's.
@@ -358,7 +390,7 @@ export function blank(rgba: Uint8Array | Uint8ClampedArray): boolean {
 
 /** PowerPoint: each page a slide, its picture without text behind its paragraphs as text boxes. */
 async function exportSlides(doc: ExportableDocument, request: ExportRequest): Promise<ExportResult> {
-  const { pages, reduced } = await layoutPages(doc, request, request.slides !== 'text');
+  const { pages, reduced } = await layoutPages(doc, request, request.slides !== 'text', true);
   return { bytes: buildPptx(pages), fileName: exportFileName(request.name, 'pptx'), kind: FILE_KINDS.pptx, reduced };
 }
 
