@@ -5,7 +5,7 @@ import type { TKey } from '../i18n/messages';
 import { useT } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import type { SaveTarget } from '../state/AppContext';
-import { isNotCurrent } from '../state/docTruth';
+import { isNotCurrent, wasReplaced } from '../state/docTruth';
 import type { BrowserBroker } from './brokers';
 import { builtConfig } from './config';
 import type { ProviderId } from './config';
@@ -465,7 +465,9 @@ function CloudProviderFor({ service, children }: { service: CloudService; childr
       try {
         read = await services.readForSave();
       } catch (error) {
-        dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.saveNotReady' : 'file.saveFailed' });
+        // As Save says it (`AppContext`): another document on screen by now, one still being handed over, or a failure.
+        if (wasReplaced(error)) dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveOvertaken', name });
+        else dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.saveNotReady' : 'file.saveFailed' });
         return;
       }
       if (!read) return;

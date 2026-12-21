@@ -58,7 +58,7 @@ import { readJson, readPreferences, writePreferences } from './preferences';
 import { changesUnderWay } from './underWay';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
-import { NotCurrentError, createDocTruth, isNotCurrent, writtenIsCurrent } from './docTruth';
+import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { ReadAt } from './docTruth';
 import { getSettings } from './settings';
 import { fileKey, keepVersion, noteSaved } from '../history/versions';
@@ -2244,30 +2244,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * It waits for an edit still under way and for a hand-over between the
    * engines; it reads; and if the document changed while it read, it reads
    * again. What it hands back is the file of the generation it names, or it
-   * refuses (`NotCurrentError`): it never hands back an older file.
+   * refuses (`NotCurrentError`): it never hands back an older file, nor the
+   * file of another document than the one that was on screen when it was asked.
    */
   const readDocument = useCallback(
-    async (keep: boolean): Promise<ReadAt<ArrayBuffer> | null> => {
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        // An edit still under way (an Arabic one finding its font) is part of the file.
-        await changes.settled();
-        // A switch between the engines: the effect that carries it out opens
-        // its hand-over in the same breath as the switch shows in the state.
-        await truth.whenSettled(HANDOVER_LIMIT_MS);
-        const doc = documentRef.current;
-        if (!doc) return null;
-        let read = warraqOwnsDocument(stateRef.current) ? null : await readView(keep);
-        if (!read) {
-          const generation = truth.generation();
-          const saved = await doc.save();
-          read = { bytes: saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength), generation };
-        }
-        if (!writtenIsCurrent(truth, read.generation) || !truth.settled()) continue;
-        // Layers shown by choice are the view's, not the file's.
-        return { bytes: await withOwnLayers(read.bytes), generation: read.generation };
-      }
-      throw new NotCurrentError();
-    },
+    (keep: boolean): Promise<ReadAt<ArrayBuffer> | null> =>
+      // For the document on screen now, by its tab. Save pressed and another
+      // tab chosen while the file is still being read: a read made again
+      // would take the other tab's document, to be written under this one's
+      // name. (Seen in the code, 2026-12-21; not seen to happen.)
+      readForOne(
+        () => activeTabRef.current,
+        async () => {
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            // An edit still under way (an Arabic one finding its font) is part of the file.
+            await changes.settled();
+            // A switch between the engines: the effect that carries it out opens
+            // its hand-over in the same breath as the switch shows in the state.
+            await truth.whenSettled(HANDOVER_LIMIT_MS);
+            const doc = documentRef.current;
+            if (!doc) return null;
+            let read = warraqOwnsDocument(stateRef.current) ? null : await readView(keep);
+            if (!read) {
+              const generation = truth.generation();
+              const saved = await doc.save();
+              read = { bytes: saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength), generation };
+            }
+            if (!writtenIsCurrent(truth, read.generation) || !truth.settled()) continue;
+            // Layers shown by choice are the view's, not the file's.
+            return { bytes: await withOwnLayers(read.bytes), generation: read.generation };
+          }
+          throw new NotCurrentError();
+        },
+      ),
     [changes, truth, readView, withOwnLayers],
   );
 
@@ -2852,7 +2861,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         // Nothing was written: the file could not be read as it is on screen.
         if (isNotCurrent(error)) {
-          dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveNotReady' });
+          // Another document is on screen by now: the one not saved is named,
+          // since it is not the one the person is looking at.
+          if (wasReplaced(error)) dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveOvertaken', name });
+          else dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveNotReady' });
           return false;
         }
         const tooLarge = String(error instanceof Error ? error.message : error).includes('E_SIGNED_TOO_LARGE');

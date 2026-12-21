@@ -26,14 +26,28 @@
  *   (`NotCurrentError`) instead of writing what may be the file from before.
  */
 export class NotCurrentError extends Error {
-  constructor() {
-    super('E_NOT_CURRENT: the document is still being handed from one engine to the other');
+  /**
+   * `replaced`: the read is refused because another document is on screen
+   * than the one it was asked for (`readForOne`), not because this one is
+   * still being handed over. The person is told which of the two it was.
+   */
+  constructor(replaced = false) {
+    super(
+      replaced
+        ? 'E_NOT_CURRENT: E_REPLACED: another document is on screen than the one that was read'
+        : 'E_NOT_CURRENT: the document is still being handed from one engine to the other',
+    );
     this.name = 'NotCurrentError';
   }
 }
 
 export function isNotCurrent(error: unknown): boolean {
   return String(error instanceof Error ? error.message : error).includes('E_NOT_CURRENT');
+}
+
+/** Whether a read was refused because another document had taken the place of the one it was for. */
+export function wasReplaced(error: unknown): boolean {
+  return String(error instanceof Error ? error.message : error).includes('E_REPLACED');
 }
 
 export interface DocTruth {
@@ -121,4 +135,26 @@ export interface ReadAt<T> {
 /** Whether a write of `generation` leaves nothing unsaved: only if nothing changed since it was read. */
 export function writtenIsCurrent(truth: Pick<DocTruth, 'generation'>, generation: number): boolean {
   return truth.generation() === generation;
+}
+
+/**
+ * A read is for the document that was on screen when it was asked for.
+ *
+ * Reading takes a moment (the view finishes a stroke, the engine writes the
+ * file out, a read that the document changed under is made again), and
+ * another tab can be chosen meanwhile. What comes back then may be the other
+ * document's bytes, or this one's on their way to where the other one is
+ * saved: one file written under another's name. That was seen in the code,
+ * not seen to happen (2026-12-21): the reads of one document come back in
+ * the order they were asked for, which keeps a tab from changing under most
+ * of them, but not under one that is made again. `read`'s answer is handed
+ * on only while `onScreen()` still names the document it named when the read
+ * was asked for; otherwise the read refuses (`NotCurrentError`). No document
+ * at all (`null`) is handed on as it is.
+ */
+export async function readForOne<T>(onScreen: () => unknown, read: () => Promise<T | null>): Promise<T | null> {
+  const asked = onScreen();
+  const taken = await read();
+  if (taken !== null && onScreen() !== asked) throw new NotCurrentError(true);
+  return taken;
 }

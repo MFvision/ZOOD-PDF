@@ -481,6 +481,7 @@
   "file.save": "Save",
   "file.saveFailed": "The file could not be saved.",
   "file.saveNotReady": "Not saved: the file is still being updated after your last change. Wait a moment, then press Save again.",
+  "file.saveOvertaken": "“{name}” was not saved: another document came on screen before it could be read. Go back to it and press Save again.",
   "file.saved": "Downloaded. You'll find the file in your Downloads folder.",
   "find.close": "Close find bar",
   "find.label": "Find",

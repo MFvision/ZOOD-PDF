@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NotCurrentError, createDocTruth, isNotCurrent, writtenIsCurrent } from './docTruth';
+import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { DocTruth, ReadAt } from './docTruth';
 
 /**
@@ -191,5 +191,59 @@ describe('"Edited" is only taken off for what was written', () => {
     ]);
     expect([one, two]).toEqual(['g1', 'g1']);
     expect(edited.on).toBe(false);
+  });
+});
+
+describe('a read is for the document that was on screen when it was asked for', () => {
+  /** Two tabs, and a read that takes as long as the test lets it. */
+  function tabs() {
+    const screen = { tab: 1 as number | null };
+    let finish: (bytes: string | null) => void = () => undefined;
+    const reading = readForOne<string>(
+      () => screen.tab,
+      () =>
+        new Promise<string | null>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    return { screen, reading, finish: (bytes: string | null) => finish(bytes) };
+  }
+
+  it('hands on what was read while the same document is on screen', async () => {
+    const { reading, finish } = tabs();
+    finish('first file');
+    await expect(reading).resolves.toBe('first file');
+  });
+
+  it('refuses what comes back once another tab was chosen: it may be the other file, or go where the other is saved', async () => {
+    const { screen, reading, finish } = tabs();
+    // Save pressed in the first tab, and the second chosen while the file is still being read.
+    screen.tab = 2;
+    finish('second file');
+    const refused = await reading.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(NotCurrentError);
+    expect(isNotCurrent(refused)).toBe(true);
+    // Told apart from a hand-over that outlasted its limit: the words for the person differ.
+    expect(wasReplaced(refused)).toBe(true);
+    expect(wasReplaced(new NotCurrentError())).toBe(false);
+    expect(isNotCurrent(new NotCurrentError())).toBe(true);
+  });
+
+  it('refuses when the tab was closed and another is on screen, even with the same number of tabs open', async () => {
+    const { screen, reading, finish } = tabs();
+    screen.tab = null;
+    screen.tab = 3;
+    finish('third file');
+    await expect(reading).rejects.toBeInstanceOf(NotCurrentError);
+  });
+
+  it('hands on "no document" as it is: nothing is there to pass for another', async () => {
+    const { screen, reading, finish } = tabs();
+    screen.tab = null;
+    finish(null);
+    await expect(reading).resolves.toBeNull();
   });
 });
