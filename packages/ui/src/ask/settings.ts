@@ -528,7 +528,11 @@ export async function askReadiness(
   prefs: AskPreferences,
   memoryGiB: number | null,
 ): Promise<AskReadiness> {
-  const brainReady = prefs.enabled && (await modelReady(chosenBrain(prefs, memoryGiB)));
+  // The brain that answers now, the older one too while its newer one comes
+  // down: right after an update the newer brain is not here yet, and the
+  // keys and the microphone must keep working with the one that is.
+  const brainReady =
+    prefs.enabled && (await modelReady(await readyBrain(chosenBrain(prefs, memoryGiB), memoryGiB)));
   const voice = brainReady && (await readyEar(memoryGiB)) !== undefined;
   return { voice, taps: brainReady && prefs.taps };
 }
