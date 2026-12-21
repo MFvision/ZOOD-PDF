@@ -9,6 +9,22 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Reliability round of 2026-12-21 (PR #147, carrying #146)
+
+- The owner's eight reports (double-click open, form drop-downs, Settings layout, signature
+  kept and turned, My details learning, drop panel pointer, conversion, AI summary) are fixed
+  in #146. Pre-release desktop-v0.4.43 was built from #146's head on 2026-12-21; it is not on
+  the stable channel. Copies are in the project files (installers-0.4.43).
+- The second wave from `docs/testing/sweep-2026-12-21.md`, at the owner's request split
+  across parallel agents: D1 Save after Organize waits for the page view; D2 unreadable My
+  details are never saved over; D4 signature without initials; D5 wheel and Page Down in One
+  page at a time; D6 Edit text undo/redo restore file copies; D7 Ctrl+A selects the page's
+  text; D8 page box names the range; silent-failure rows 5 and 13 to 18 (settings that said
+  done without saving); macOS Finder opens (RunEvent::Opened, PDF document type).
+- Proven on Linux only: typecheck, lint, 1,540 interface unit tests, the desktop crate's
+  tests (with a stubbed ONNX link). Not run on Windows or macOS; the macOS-only code was
+  never compiled here; CI on #147 is the browser and Windows/Mac proof.
+
 ## What the owner has in hand (2026-12-01)
 
 | Platform | Latest | Where this comes from |
