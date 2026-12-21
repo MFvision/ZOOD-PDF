@@ -1,6 +1,9 @@
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { UPRIGHT_GLOBAL } from '../../vite/embedPatches';
+import { UPRIGHT_GLOBAL, patchEmbed } from '../../vite/embedPatches';
 import { UPRIGHT_HOOK, installUpright, normalizeAngle, seenAngle, selectedTurnable, stepAngle, storedAngle, turnSelectedTo, watchTurnable } from './turnSelected';
 
 describe('angles', () => {
@@ -175,5 +178,34 @@ describe('a page that is itself turned', () => {
     expect(updates).toHaveLength(1);
     remove();
     expect((globalThis as Record<string, unknown>)[UPRIGHT_GLOBAL]).toBeUndefined();
+  });
+});
+
+/** EmbedPDF's interface bundle as installed: the one the app is built from. */
+function embedBundle(): string {
+  const viewer = realpathSync(createRequire(import.meta.url).resolve('@embedpdf/react-pdf-viewer'));
+  const dist = join(dirname(viewer), '..', '..', 'snippet', 'dist');
+  const file = readdirSync(dist).find((name) => /^embedpdf-[A-Za-z0-9_-]+\.js$/.test(name));
+  if (!file) throw new Error(`no EmbedPDF bundle in ${dist}`);
+  return readFileSync(join(dist, file), 'utf8');
+}
+
+describe('a turn made while the last one is being written', () => {
+  // Two quick presses of Turn right saved the signature at 15°, not 30°: the
+  // batch writing the first turn marked the mark written when it finished,
+  // second turn and all (CI, 2026-12-21).
+  it('is not marked written with the batch that took the turn before it', () => {
+    const original = embedBundle();
+    // As shipped: everything the batch took is marked written, changed since or not.
+    expect(original).toContain('r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState');
+    const patched = patchEmbed(original);
+    // The batch keeps each mark as it took it, and hands that to the state.
+    expect(patched).toContain('(i.committedObjects||(i.committedObjects={}))[e]=r.object');
+    expect(patched).toContain('committedUids:a,committedObjects:n.committedObjects}');
+    // Only a mark still as it was taken is marked written; a new one changed
+    // since is left to be updated, never created twice.
+    expect(patched).toContain('r.has(e)&&!(c&&e in c&&c[e]!==t.object)?');
+    expect(patched).toContain('a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t');
+    expect(patched).not.toContain('r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState');
   });
 });
