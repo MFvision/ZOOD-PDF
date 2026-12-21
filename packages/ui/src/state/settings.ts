@@ -204,6 +204,8 @@ function typed(value: unknown, fallback: string, max: number): string {
 
 /** The longest a name and a naming pattern may be (the fields in Settings stop there). */
 export const USER_NAME_MAX = 60;
+/** More than the menus will ever hold; a bound all the same, for a damaged entry. */
+export const MENU_ITEMS_MAX = 200;
 export const OUTPUT_PATTERN_MAX = 120;
 
 /** Every entry once, in the person's order, then any the list lacks in the default order. */
@@ -289,7 +291,8 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     tabPosition: oneOf(s.tabPosition, ['top', 'toolbar', 'side', 'auto'] as const, d.tabPosition),
     pagePanel: bool(s.pagePanel, d.pagePanel),
     menuBar: oneOf(s.menuBar, ['menus', 'all', 'custom'] as const, d.menuBar),
-    menuBarItems: Array.isArray(s.menuBarItems) ? names(s.menuBarItems, 40) : d.menuBarItems,
+    // Every command there is can be ticked: the menus hold more than forty, and the forty-first once would not tick.
+    menuBarItems: Array.isArray(s.menuBarItems) ? names(s.menuBarItems, MENU_ITEMS_MAX) : d.menuBarItems,
     toolsPanel: bool(s.toolsPanel, d.toolsPanel),
     readingDirection: oneOf(s.readingDirection, ['document', 'rtl', 'ltr'] as const, d.readingDirection),
     nightReading: oneOf(s.nightReading, ['off', 'on', 'dark'] as const, d.nightReading),
