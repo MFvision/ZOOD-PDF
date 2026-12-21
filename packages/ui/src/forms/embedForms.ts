@@ -74,6 +74,23 @@ export function formScope(registry: PluginRegistry): FormScope | null {
   }
 }
 
+interface HistoryScope {
+  undo(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
+}
+
+/** The undo history of the document on screen, or null without one. */
+export function formHistory(registry: PluginRegistry): HistoryScope | null {
+  const id = activeDocument(registry);
+  if (!id) return null;
+  try {
+    return capability<{ forDocument(id: string): HistoryScope }>(registry, 'history')?.forDocument(id) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** A page on screen: its box in the window, and its size in points as shown. */
 export interface PageOnScreen {
   box: DOMRect;

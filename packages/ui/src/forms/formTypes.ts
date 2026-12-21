@@ -71,6 +71,10 @@ export interface FormFieldInfo {
   format: FormatDescription | null;
   range: { min: number | null; max: number | null } | null;
   calculate: CalculationDescription | null;
+  /** A list or drop-down's options: the value the form stores for each… */
+  options?: string[];
+  /** …and what each shows, in the same order (the same words where the form stores no other). */
+  optionLabels?: string[];
 }
 
 /** A script in the file that Warraq does not run. */
@@ -175,16 +179,64 @@ export function hasScripts(field: FormFieldInfo): boolean {
   return field.supported && Boolean(s.keystroke || s.format || s.validate || s.calculate);
 }
 
+/** What a list or drop-down shows for a value it stores: the option's own words. */
+export function optionLabel(field: FormFieldInfo, value: string): string {
+  const at = field.options?.indexOf(value) ?? -1;
+  return (at >= 0 ? field.optionLabels?.[at] : undefined) ?? value;
+}
+
 /** The fields and their current values, as `forms.recalculate` takes them. */
 export function recalcInput(model: FormModel, values: Readonly<Record<string, string>>) {
-  return model.fields.map((field) => ({
-    name: field.name,
-    value: values[field.name] ?? field.value,
-    keystroke: field.scripts.keystroke,
-    format: field.scripts.format,
-    validate: field.scripts.validate,
-    calculate: field.scripts.calculate,
-  }));
+  return model.fields.map((field) => {
+    const value = values[field.name] ?? field.value;
+    return {
+      name: field.name,
+      value,
+      keystroke: field.scripts.keystroke,
+      format: field.scripts.format,
+      validate: field.scripts.validate,
+      calculate: field.scripts.calculate,
+      // A list's own keystroke script is told which option was chosen.
+      ...(field.type === 'choice' ? { chosen: optionLabel(field, value) } : {}),
+    };
+  });
+}
+
+/**
+ * Values as EmbedPDF's view takes them. It reads a list or drop-down's value
+ * as the form stores it (FIN) but chooses an option by the words it shows
+ * (Finance): given the stored value it chose nothing, so a choice the form
+ * refused was never taken back.
+ */
+export function forView(model: FormModel, values: Readonly<Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(values)) {
+    const field = model.fields.find((f) => f.name === name);
+    out[name] = field?.type === 'choice' ? optionLabel(field, value) : value;
+  }
+  return out;
+}
+
+/** One value the form runtime set itself: a calculation's result, or a refused value taken back. */
+export interface OwnChange {
+  name: string;
+  from: string;
+  to: string;
+}
+
+/**
+ * Which of the runtime's own changes a field going to `value` takes back:
+ * its place in `own`, or -1 when the field's last own change is not undone
+ * by that. A calculated value is set after the choice that caused it, as a
+ * step of its own in the history: undoing it alone only had it calculated
+ * again, and Undo never got past it.
+ */
+export function ownChangeUndone(own: readonly OwnChange[], name: string, value: string): number {
+  for (let at = own.length - 1; at >= 0; at -= 1) {
+    const change = own[at];
+    if (change?.name === name) return change.from === value && change.to !== value ? at : -1;
+  }
+  return -1;
 }
 
 /** Only what changed: values the form holds already are not set again. */

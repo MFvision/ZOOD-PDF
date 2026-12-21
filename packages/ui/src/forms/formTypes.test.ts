@@ -5,8 +5,11 @@ import {
   changedValues,
   duplicateNames,
   formatChoiceOf,
+  forView,
   hasScripts,
   moved,
+  optionLabel,
+  ownChangeUndone,
   proposalsOf,
   recalcInput,
   rejectionKey,
@@ -149,6 +152,37 @@ describe('the form runtime', () => {
     });
     expect(input[1]?.value).toBe('');
     expect(changedValues({ total: '7', a: '7' }, { a: '7', total: '' })).toEqual({ total: '7' });
+  });
+
+  it('tells a drop-down by the value it stores, and the view by the words it shows', () => {
+    const dept = field('dept', { type: 'choice', options: ['HR', 'FIN'], optionLabels: ['Human Resources', 'Finance'] });
+    const city = field('city', { type: 'choice', options: ['Riyadh'], optionLabels: ['Riyadh'] });
+    const form: FormModel = { ...model, fields: [...model.fields, dept, city] };
+    expect(optionLabel(dept, 'FIN')).toBe('Finance');
+    expect(optionLabel(dept, 'typed in')).toBe('typed in');
+    // The core hears which option was chosen, for the list's own keystroke script.
+    const input = recalcInput(form, { dept: 'FIN', city: 'Riyadh' });
+    expect(input[2]).toMatchObject({ name: 'dept', value: 'FIN', chosen: 'Finance' });
+    expect(input[3]).toMatchObject({ name: 'city', value: 'Riyadh', chosen: 'Riyadh' });
+    expect(input[0]).not.toHaveProperty('chosen');
+    // EmbedPDF chooses an option by its words.
+    expect(forView(form, { dept: 'HR', a: '5', gone: 'x' })).toEqual({ dept: 'Human Resources', a: '5', gone: 'x' });
+  });
+
+  it('knows an undo of one of its own changes from any other change', () => {
+    const own = [
+      { name: 'label', from: '', to: 'Good' },
+      { name: 'total', from: '3', to: '5' },
+    ];
+    expect(ownChangeUndone(own, 'total', '3')).toBe(1);
+    expect(ownChangeUndone(own, 'label', '')).toBe(0);
+    // Its own change arriving, a field it never set, a value it did not come from: not an undo.
+    expect(ownChangeUndone(own, 'total', '5')).toBe(-1);
+    expect(ownChangeUndone(own, 'rate', '3')).toBe(-1);
+    expect(ownChangeUndone(own, 'label', 'Fair')).toBe(-1);
+    // Only a field's last change counts.
+    expect(ownChangeUndone([...own, { name: 'total', from: '5', to: '8' }], 'total', '3')).toBe(-1);
+    expect(ownChangeUndone([], 'total', '3')).toBe(-1);
   });
 
   it('says why a value was refused', () => {

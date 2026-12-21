@@ -1,0 +1,192 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R 21 0 R 22 0 R 25 0 R 26 0 R 33 0 R] /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R 21 0 R 22 0 R 25 0 R 29 0 R 32 0 R 33 0 R] >>
+endobj
+4 0 obj
+<< /Length 782 >>
+stream
+BT /F1 14 Tf 40 800 Td (Choices: drop-downs and lists) Tj ET
+BT /F1 8 Tf 40 766 Td (city) Tj ET
+BT /F1 8 Tf 220 766 Td (dept) Tj ET
+BT /F1 8 Tf 400 766 Td (title) Tj ET
+BT /F1 8 Tf 40 708 Td (level) Tj ET
+BT /F1 8 Tf 220 708 Td (skills) Tj ET
+BT /F1 8 Tf 400 706 Td (region) Tj ET
+BT /F1 8 Tf 40 606 Td (grade) Tj ET
+BT /F1 8 Tf 220 606 Td (band) Tj ET
+BT /F1 8 Tf 400 606 Td (nofont) Tj ET
+BT /F1 8 Tf 40 546 Td (code) Tj ET
+BT /F1 8 Tf 220 546 Td (iban) Tj ET
+BT /F1 8 Tf 400 546 Td (joined) Tj ET
+BT /F1 8 Tf 40 486 Td (fixed) Tj ET
+BT /F1 8 Tf 220 486 Td (needed) Tj ET
+BT /F1 8 Tf 400 486 Td (locked) Tj ET
+BT /F1 8 Tf 62 424 Td (agree) Tj ET
+BT /F1 8 Tf 242 424 Td (shift: Morning) Tj ET
+BT /F1 8 Tf 332 424 Td (shift: Evening) Tj ET
+BT /F1 8 Tf 40 386 Td (nationality) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (city) /Opt [(Riyadh) (Jeddah) (Dammam)] /Rect [40 740 190 762] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (dept) /Opt [[(HR) (Human Resources)] [(IT) (Information Technology)] [(FIN) (Finance)]] /Rect [220 740 370 762] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 393216 /T (title) /Opt [(Engineer) (Manager) (Analyst)] /Rect [400 740 550 762] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 0 /T (level) /Opt [(Junior) (Middle) (Senior) (Lead)] /Rect [40 640 190 704] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 2097152 /T (skills) /Opt [(Excel) (Word) (Arabic) (English)] /Rect [220 640 370 704] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (region) /Opt [[(C) <FEFF062706440648063306370649>] [(W) <FEFF06270644063A06310628064A0629>] [(E) <FEFF06270644063406310642064A0629>]] /Rect [400 680 550 702] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (grade) /Opt [(G1) (G2) (G3)] /Rect [40 580 190 602] /DA (/Helv 11 Tf 0 g)  /Parent 14 0 R >>
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /T (band) /Rect [220 580 370 602] /Parent 15 0 R >>
+endobj
+14 0 obj
+<< /T (emp) /Kids [12 0 R]  >>
+endobj
+15 0 obj
+<< /T (emp2) /Kids [13 0 R] /FT /Ch /Ff 131072 /Opt [(B1) (B2) (B3)] /DA (/Helv 11 Tf 0 g) >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (nofont) /Opt [(Day) (Night)] /Rect [400 580 550 602] /DA (/ArialMT 10 Tf 0 0 0.6 rg)  >>
+endobj
+17 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 0 /T (code) /Rect [40 520 190 542] /DA (/Helv 11 Tf 0 g) /MaxLen 4 >>
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 16777216 /T (iban) /Rect [220 520 370 542] /DA (/Helv 11 Tf 0 g) /MaxLen 6 >>
+endobj
+19 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 0 /T (joined) /Rect [400 520 550 542] /DA (/Helv 11 Tf 0 g) /AA << /K << /S /JavaScript /JS <FEFF004100460044006100740065005F004B00650079007300740072006F006B0065004500780028002200640064002F006D006D002F007900790079007900220029003B> >> /F << /S /JavaScript /JS <FEFF004100460044006100740065005F0046006F0072006D00610074004500780028002200640064002F006D006D002F007900790079007900220029003B> >> >> >>
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 1 /T (fixed) /Rect [40 460 190 482] /DA (/Helv 11 Tf 0 g) /V (Head office) /DV (Head office) >>
+endobj
+21 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 2 /T (needed) /Rect [220 460 370 482] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+22 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131073 /T (locked) /Opt [(Riyadh) (Jeddah) (Dammam)] /Rect [400 460 550 482] /DA (/Helv 11 Tf 0 g) /V (Jeddah) >>
+endobj
+23 0 obj
+<< /Length 55 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0.5 w 0.5 0.5 15 15 re S
+3 3 m 13 13 l 3 13 m 13 3 l S
+
+endstream
+endobj
+24 0 obj
+<< /Length 25 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0.5 w 0.5 0.5 15 15 re S
+
+endstream
+endobj
+25 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Btn /T (agree) /V /Off /AS /Off /Rect [40 420 56 436] /MK << /CA (8) >> /AP << /N << /Yes 23 0 R /Off 24 0 R >> >> >>
+endobj
+26 0 obj
+<< /FT /Btn /Ff 49152 /T (shift) /V /Off /Kids [29 0 R 32 0 R] >>
+endobj
+27 0 obj
+<< /Length 55 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0.5 w 0.5 0.5 15 15 re S
+3 3 m 13 13 l 3 13 m 13 3 l S
+
+endstream
+endobj
+28 0 obj
+<< /Length 25 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0.5 w 0.5 0.5 15 15 re S
+
+endstream
+endobj
+29 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /Parent 26 0 R /AS /Off /Rect [220 420 236 436] /MK << /CA (l) >> /AP << /N << /Morning 27 0 R /Off 28 0 R >> >> >>
+endobj
+30 0 obj
+<< /Length 55 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0.5 w 0.5 0.5 15 15 re S
+3 3 m 13 13 l 3 13 m 13 3 l S
+
+endstream
+endobj
+31 0 obj
+<< /Length 25 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0.5 w 0.5 0.5 15 15 re S
+
+endstream
+endobj
+32 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /Parent 26 0 R /AS /Off /Rect [310 420 326 436] /MK << /CA (l) >> /AP << /N << /Evening 30 0 R /Off 31 0 R >> >> >>
+endobj
+33 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (nationality) /Opt [<FEFF063306390648062F064A> <FEFF064506350631064A> <FEFF06230631062F0646064A>] /Rect [40 360 190 382] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+xref
+0 34
+0000000000 65535 f 
+0000000015 00000 n 
+0000000268 00000 n 
+0000000325 00000 n 
+0000000590 00000 n 
+0000001423 00000 n 
+0000001520 00000 n 
+0000001694 00000 n 
+0000001917 00000 n 
+0000002097 00000 n 
+0000002274 00000 n 
+0000002460 00000 n 
+0000002730 00000 n 
+0000002909 00000 n 
+0000003024 00000 n 
+0000003071 00000 n 
+0000003181 00000 n 
+0000003356 00000 n 
+0000003501 00000 n 
+0000003654 00000 n 
+0000004124 00000 n 
+0000004295 00000 n 
+0000004434 00000 n 
+0000004623 00000 n 
+0000004777 00000 n 
+0000004901 00000 n 
+0000005087 00000 n 
+0000005169 00000 n 
+0000005323 00000 n 
+0000005447 00000 n 
+0000005626 00000 n 
+0000005780 00000 n 
+0000005904 00000 n 
+0000006083 00000 n 
+trailer
+<< /Size 34 /Root 1 0 R >>
+startxref
+6315
+%%EOF

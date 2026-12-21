@@ -94,6 +94,14 @@ const OWN_TEXT = '/[^\\u0000-\\u00ff]/.test(String(u.current?.value??"")+String(
 /** …and whether it is written right to left (Arabic, Hebrew), so it starts at the field's right edge. */
 const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
 
+/**
+ * In a drop-down's fill view (`m` is the chosen option's words, `a` the
+ * field): whether PDFium's picture of the field shows something else — the
+ * value the form stores for the option, or nothing at all for words its
+ * field fonts cannot draw.
+ */
+const OWN_OPTION = '(!!m[0]&&(m[0]!==a.value||/[^\\u0000-\\u00ff]/.test(m[0])))';
+
 export const EMBED_PATCHES: EmbedPatch[] = [
   {
     why: 'its loading screens',
@@ -216,6 +224,48 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace:
       `visibility:c||${OWN_TEXT}?"hidden":"visible"}}),` +
       `Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c||${OWN_TEXT}?1:0,boxShadow:!c&&${OWN_TEXT}?"inset 0 0 0 1px rgba(0,0,0,.4)":"none",direction:${RTL_TEXT}?"rtl":"ltr"}`,
+  },
+  {
+    // EmbedPDF shows a drop-down as PDFium's picture of the field with an
+    // unseen list over it, and has that picture drawn from the field's value.
+    // An option that says "Finance" and stores FIN showed FIN once chosen,
+    // and an Arabic option showed nothing: PDFium's field fonts have no
+    // Arabic (the owner's HR forms, 2026-12-21: "when you select it, it does
+    // not work"). While the picture cannot be right, the list itself is
+    // shown over it, saying the words chosen in the field's own size and
+    // colour, Arabic from the right. The saved file is put right by the
+    // core (`forms.fix_appearances`).
+    why: 'a drop-down showed the stored value of the option chosen, or nothing for an Arabic one',
+    find: 'onChange:h,onBlur:i,style:{...Gf,opacity:0},children:l.map(',
+    replace:
+      `onChange:h,onBlur:i,style:${OWN_OPTION}?{...Gf,opacity:1,border:"none",colorScheme:"light",` +
+      'backgroundColor:t.color??"#FFFFFF",color:t.fontColor??"#000000",...On(t.fontFamily),' +
+      'fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*(e.scale??1),' +
+      'paddingInline:2*(e.scale??1),direction:/[\\u0590-\\u08ff]/.test(m[0])?"rtl":"ltr"}' +
+      ':{...Gf,opacity:0},children:l.map(',
+  },
+  {
+    // A list is drawn twice in its fill view: EmbedPDF's own rows, and over
+    // them PDFium's picture of the field, in another font — every word showed
+    // doubled wherever the field has no background of its own, and an Arabic
+    // row showed in one and not the other. The rows alone say it all: what is
+    // there, and what is chosen.
+    why: "a list field's options were drawn twice, one over the other",
+    find: 'onChangeField:r}),!c&&Be(Bf,{',
+    replace: 'onChangeField:r}),!1&&Be(Bf,{',
+  },
+  {
+    // EmbedPDF writes a field's value at every key, each write several steps
+    // in its engine, begun before the write of the key before had ended. On a
+    // slow or busy computer the steps ran into each other and an earlier
+    // write ended last: "123456" typed quickly stayed "12" (seen with the
+    // processor slowed eight times, 2026-12-21). Each write from a field now
+    // waits for the one before it; one that never ends is given four seconds.
+    why: 'letters typed quickly into a field were lost on a slow computer',
+    find: 'const d=Re(e=>{c&&c.setFormFieldValues(o,t,e)},[c,o,t]);',
+    replace:
+      'const d=Re(e=>{c&&(Uf.q=(Uf.q||Promise.resolve()).then(()=>new Promise(r=>{setTimeout(r,4e3);' +
+      'c.setFormFieldValues(o,t,e).wait(()=>r(),()=>r())})).catch(()=>{}))},[c,o,t]);',
   },
 ];
 
