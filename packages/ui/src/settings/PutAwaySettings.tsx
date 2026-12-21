@@ -163,7 +163,13 @@ export function PutAwaySettings() {
         label={t('putAway.now')}
         hint={note ?? t('putAway.nowNote')}
         action={t('putAway.nowAction')}
-        onClick={() => void putAwayNow().then((batch) => setNote(t('putAway.nowDone', { count: batch.count })), () => setNote(t('putAway.nowFailed')))}
+        onClick={() =>
+          void putAwayNow().then(
+            (batch) => setNote(t('putAway.nowDone', { count: batch.count })),
+            // Stopped because Undo's list could not be saved: nothing more was moved.
+            (error: unknown) => setNote(t(String(error).includes('E_PUTAWAY_UNDO') ? 'putAway.undoNotKept' : 'putAway.nowFailed')),
+          )
+        }
       />
       <ActionRow label={t('putAway.log')} hint={t('putAway.logNote')} action={t('putAway.logAction')} onClick={() => void putAwayLog()} />
     </Group>

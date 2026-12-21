@@ -573,6 +573,8 @@ export interface DropZoneState {
 export const SHELF_CHANGED_EVENT = 'shelf://changed';
 /** What of a drop the shelf could not take: how many, and the files shortcuts among them were made for that are gone. */
 export const SHELF_MISSED_EVENT = 'shelf://missed';
+/** The shelf could not be saved to the disk, so the host left it as it was (`shelf.rs`). */
+export const SHELF_NOT_KEPT_EVENT = 'shelf://not-kept';
 
 export interface ShelfMissed {
   count: number;
@@ -691,6 +693,8 @@ export interface PutAwayBatch {
   /** How many went to each rule's place: [name, count]. */
   places: [string, number][];
   show: string | null;
+  /** Why the batch stopped early (`E_PUTAWAY_UNDO`: Undo's list could not be saved, so nothing more moved). */
+  error?: string;
 }
 
 export const putAwayGet = () => invoke('putaway_get') as Promise<PutAwaySettings>;

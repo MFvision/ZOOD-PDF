@@ -31,6 +31,7 @@ import {
   DROP_ZONE_EVENT,
   SHELF_CHANGED_EVENT,
   SHELF_MISSED_EVENT,
+  SHELF_NOT_KEPT_EVENT,
   PUT_AWAY_EVENT,
   ZONE_DROPPED_EVENT,
   ZONE_HAND_EVENT,
@@ -220,6 +221,8 @@ function Zone() {
         }
       }),
       onHostEvent<number>(SHELF_CHANGED_EVENT, () => reload()),
+      // The host left the shelf as it was: say so, rather than let the files seem to vanish.
+      onHostEvent<null>(SHELF_NOT_KEPT_EVENT, () => setNote('shelf.notKept')),
       onHostEvent<ZoneHand>(ZONE_HAND_EVENT, (next) => {
         setHand(next);
         pointer.current = null;

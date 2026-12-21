@@ -75,14 +75,27 @@ impl Phones {
         }
     }
 
-    fn save(&self) {
-        let Some(file) = &self.file else { return };
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+    /// Writes the list. A list with no file (no data folder) lives only
+    /// in memory and has nothing to write.
+    fn save(&self) -> Result<(), String> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let json = serde_json::to_vec_pretty(&self.list).map_err(|e| format!("E_IO: {e}"))?;
+        crate::save::keep(file, &json)
+    }
+
+    /// `edit` the list and write it; when it cannot be written the list
+    /// goes back as it was, so a phone is never paired, or forgotten, only
+    /// until the next restart.
+    fn change(&mut self, edit: impl FnOnce(&mut Vec<Phone>)) -> Result<(), String> {
+        let before = self.list.clone();
+        edit(&mut self.list);
+        if let Err(e) = self.save() {
+            self.list = before;
+            return Err(e);
         }
-        if let Ok(json) = serde_json::to_vec_pretty(&self.list) {
-            let _ = std::fs::write(file, json);
-        }
+        Ok(())
     }
 
     pub fn list(&self) -> &[Phone] {
@@ -94,54 +107,57 @@ impl Phones {
     }
 
     /// Remembers a newly paired phone under `id` with `key`.
-    pub fn add(&mut self, id: String, name: &str, key: &SealKey) {
-        self.add_kind(id, name, key, false);
+    pub fn add(&mut self, id: String, name: &str, key: &SealKey) -> Result<(), String> {
+        self.add_kind(id, name, key, false)
     }
 
     /// Remembers a newly paired computer (`twin.rs`).
-    pub fn add_pc(&mut self, id: String, name: &str, key: &SealKey) {
-        self.add_kind(id, name, key, true);
+    pub fn add_pc(&mut self, id: String, name: &str, key: &SealKey) -> Result<(), String> {
+        self.add_kind(id, name, key, true)
     }
 
-    fn add_kind(&mut self, id: String, name: &str, key: &SealKey, pc: bool) {
-        if self.list.len() >= MAX_PHONES {
-            if let Some(oldest) = self
-                .list
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, p)| p.seen)
-                .map(|(i, _)| i)
-            {
-                self.list.remove(oldest);
+    fn add_kind(&mut self, id: String, name: &str, key: &SealKey, pc: bool) -> Result<(), String> {
+        self.change(|list| {
+            if list.len() >= MAX_PHONES {
+                if let Some(oldest) = list
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, p)| p.seen)
+                    .map(|(i, _)| i)
+                {
+                    list.remove(oldest);
+                }
             }
-        }
-        self.list.push(Phone {
-            id,
-            name: tidy_name(name),
-            key: key_to_text(key),
-            seen: now(),
-            pc,
-        });
-        self.save();
+            list.push(Phone {
+                id,
+                name: tidy_name(name),
+                key: key_to_text(key),
+                seen: now(),
+                pc,
+            });
+        })
     }
 
     /// A remembered phone connected again, perhaps under a new name.
-    pub fn touch(&mut self, id: &str, name: &str) {
-        if let Some(phone) = self.list.iter_mut().find(|p| p.id == id) {
-            phone.seen = now();
-            phone.name = tidy_name(name);
-            self.save();
+    pub fn touch(&mut self, id: &str, name: &str) -> Result<(), String> {
+        if !self.list.iter().any(|p| p.id == id) {
+            return Ok(());
         }
+        self.change(|list| {
+            if let Some(phone) = list.iter_mut().find(|p| p.id == id) {
+                phone.seen = now();
+                phone.name = tidy_name(name);
+            }
+        })
     }
 
-    pub fn forget(&mut self, id: &str) -> bool {
-        let before = self.list.len();
-        self.list.retain(|p| p.id != id);
-        let gone = self.list.len() != before;
-        if gone {
-            self.save();
+    /// Forgets a phone; whether it was remembered.
+    pub fn forget(&mut self, id: &str) -> Result<bool, String> {
+        if !self.list.iter().any(|p| p.id == id) {
+            return Ok(false);
         }
-        gone
+        self.change(|list| list.retain(|p| p.id != id))?;
+        Ok(true)
     }
 }
 
@@ -156,15 +172,38 @@ mod tests {
         let file = dir.join("remote-phones.json");
         let mut phones = Phones::load(&file);
         assert!(phones.list().is_empty());
-        phones.add("a".into(), "Mohammed's iPhone", &[1u8; 32]);
-        phones.add("b".into(), "  \u{7}\n ", &[2u8; 32]);
+        phones
+            .add("a".into(), "Mohammed's iPhone", &[1u8; 32])
+            .unwrap();
+        phones.add("b".into(), "  \u{7}\n ", &[2u8; 32]).unwrap();
         let again = Phones::load(&file);
         assert_eq!(again.list().len(), 2);
         assert_eq!(again.find("a").and_then(Phone::key), Some([1u8; 32]));
         assert_eq!(again.find("b").map(|p| p.name.as_str()), Some("Phone"));
-        assert!(phones.forget("a"));
-        assert!(!phones.forget("a"));
+        assert_eq!(phones.forget("a"), Ok(true));
+        assert_eq!(phones.forget("a"), Ok(false));
         assert_eq!(Phones::load(&file).list().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pairing_that_cannot_be_written_is_not_kept_in_memory_either() {
+        let dir =
+            std::env::temp_dir().join(format!("zood-remote-{}", super::super::seal::random_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("remote-phones.json");
+        let mut phones = Phones::load(&file);
+        phones.add("a".into(), "Phone", &[1u8; 32]).unwrap();
+        // A folder where the file should be: nothing can be written.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(phones
+            .add("b".into(), "Phone", &[2u8; 32])
+            .unwrap_err()
+            .starts_with("E_IO"));
+        assert!(phones.find("b").is_none());
+        assert!(phones.forget("a").is_err());
+        assert!(phones.find("a").is_some());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -172,7 +211,7 @@ mod tests {
     fn keeps_at_most_eight() {
         let mut phones = Phones::default();
         for i in 0..12 {
-            phones.add(format!("{i}"), "p", &[i as u8; 32]);
+            phones.add(format!("{i}"), "p", &[i as u8; 32]).unwrap();
         }
         assert_eq!(phones.list().len(), MAX_PHONES);
     }

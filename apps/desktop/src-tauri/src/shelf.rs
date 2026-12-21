@@ -32,6 +32,9 @@ pub const CHANGED_EVENT: &str = "shelf://changed";
 /// How many of the paths let go on the zone it could not take (folders,
 /// shortcuts that lead to no file).
 pub const MISSED_EVENT: &str = "shelf://missed";
+/// The shelf could not be written to the disk, so the change was undone:
+/// the zone says so rather than show files that would be gone after a restart.
+pub const NOT_KEPT_EVENT: &str = "shelf://not-kept";
 const FILE: &str = "shelf.json";
 /// More than a shelf can show; the oldest go first.
 const MAX_ITEMS: usize = 60;
@@ -77,10 +80,29 @@ fn file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     Some(dir.join(FILE))
 }
 
-fn save<R: Runtime>(app: &AppHandle<R>, held: &[Held]) {
-    if let (Some(path), Ok(text)) = (file(app), serde_json::to_string(held)) {
-        let _ = crate::save::write_whole(&path, text.as_bytes());
-    }
+fn save<R: Runtime>(app: &AppHandle<R>, held: &[Held]) -> Result<(), String> {
+    let path = file(app).ok_or_else(|| "E_IO: no app data folder".to_string())?;
+    save_to(&path, held)
+}
+
+fn save_to(path: &Path, held: &[Held]) -> Result<(), String> {
+    let text = serde_json::to_string(held).map_err(|e| format!("E_IO: {e}"))?;
+    crate::save::keep(path, text.as_bytes())
+}
+
+/// `edit` made to `all` only once the result is on the disk; otherwise
+/// `all` stays as it was, so the shelf shown is the shelf after a restart.
+fn change_kept(
+    all: &mut Vec<Held>,
+    edit: impl FnOnce(&mut Vec<Held>),
+    keep: impl FnOnce(&[Held]) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut next = all.clone();
+    edit(&mut next);
+    let next = present(next);
+    keep(&next)?;
+    *all = next;
+    Ok(())
 }
 
 /// The shelf as it was left, read once: files gone since are dropped, and
@@ -128,10 +150,10 @@ fn change<R: Runtime>(app: &AppHandle<R>, edit: impl FnOnce(&mut Vec<Held>)) -> 
     load(app);
     let count = match HELD.lock() {
         Ok(mut all) => {
-            edit(&mut all);
-            let fresh = present(std::mem::take(&mut *all));
-            *all = fresh;
-            save(app, &all);
+            if let Err(e) = change_kept(&mut all, edit, |next| save(app, next)) {
+                log(&format!("shelf not kept: {e}"));
+                let _ = app.emit_to(ZONE_LABEL, NOT_KEPT_EVENT, ());
+            }
             all.len()
         }
         Err(_) => 0,
@@ -270,7 +292,11 @@ pub fn shelf_items<R: Runtime>(app: AppHandle<R>) -> Vec<ShelfItem> {
     let fresh = present(std::mem::take(&mut *all));
     *all = fresh;
     if all.len() != before {
-        save(&app, &all);
+        // Only files gone from the disk were taken off, and the next start
+        // takes them off too, so a failed write here changes nothing.
+        if let Err(e) = save(&app, &all) {
+            log(&format!("shelf not kept: {e}"));
+        }
     }
     all.iter().map(item_of).collect()
 }
@@ -477,6 +503,45 @@ pub fn shelf_phone<R: Runtime>(app: AppHandle<R>, paths: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shelf_that_cannot_be_written_stays_as_it_was() {
+        let dir =
+            std::env::temp_dir().join(format!("zood-shelf-{}", crate::remote::seal::random_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.pdf");
+        let b = dir.join("b.pdf");
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(&b, b"b").unwrap();
+        let held = |path: &PathBuf| Held {
+            path: path.clone(),
+            made: false,
+        };
+        let mut all = vec![held(&a)];
+        // A file where the shelf's folder should be: the write fails.
+        std::fs::write(dir.join("blocked"), b"x").unwrap();
+        let blocked = dir.join("blocked").join(FILE);
+        let added = change_kept(
+            &mut all,
+            |all| all.push(held(&b)),
+            |next| save_to(&blocked, next),
+        );
+        assert!(added.unwrap_err().starts_with("E_IO"));
+        assert_eq!(all, vec![held(&a)]);
+        // Written: the change is made, and is what the file holds.
+        let file = dir.join(FILE);
+        change_kept(
+            &mut all,
+            |all| all.push(held(&b)),
+            |next| save_to(&file, next),
+        )
+        .unwrap();
+        assert_eq!(all, vec![held(&a), held(&b)]);
+        let kept: Vec<Held> =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(kept, all);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn files_go_on_the_shelf_once_newest_last_and_not_too_many() {
