@@ -1,3 +1,4 @@
+import { clearFailure, quietly, reportFailure } from '../core/failures';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { invokeHost, isTauriHost } from '../core/host-tauri';
 import { keyValueStore } from '../state/idb';
@@ -239,12 +240,14 @@ export function browserStore(): SignatureStore & { clear(): Promise<void> } {
 export function hostStore(): SignatureStore {
   return {
     load: async () => {
+      // Rejects when the credential store refuses or the file is damaged
+      // (`saved_signatures.rs`): that is not "no signatures yet".
       const json = await invokeHost('saved_signatures_get');
       if (typeof json !== 'string' || json.length === 0) return null;
       try {
         return JSON.parse(json) as unknown;
       } catch {
-        return null;
+        throw new Error('E_SIGNATURES_DAMAGED: what is kept is not a list of signatures');
       }
     },
     save: async (stored) => {
@@ -265,13 +268,22 @@ export function hostStore(): SignatureStore {
 export function withFallback(first: SignatureStore, second: SignatureStore & { clear(): Promise<void> }): SignatureStore {
   return {
     load: async () => {
+      let refused: unknown = null;
       try {
         const kept = await first.load();
         if (fromStored(kept).length > 0) return kept;
-      } catch {
-        /* the second store answers */
+      } catch (error) {
+        // The second store answers, if it has any.
+        refused = error ?? new Error('E_SIGNATURES_UNREAD');
       }
-      return second.load().catch(() => null);
+      const behind = await second.load().catch((error: unknown) => {
+        refused ??= error ?? new Error('E_SIGNATURES_UNREAD');
+        return null;
+      });
+      // Neither could be read and nothing was found: "could not read", for
+      // the caller to say, never "none kept".
+      if (refused !== null && fromStored(behind).length === 0) throw refused;
+      return behind;
     },
     save: async (stored) => {
       try {
@@ -310,14 +322,31 @@ export function keepSignatures(signature: SignatureCapability, store: SignatureS
   let applying = false;
   let loaded = false;
   let stopped = false;
-  const next = (work: () => Promise<void>): Promise<void> => {
-    queue = queue.then(work).catch(() => undefined);
+  /** One thing at a time; what fails is said (`kind`), and the next thing still runs. */
+  const next = (work: () => Promise<void>, kind: 'signaturesRead' | 'signaturesSave'): Promise<void> => {
+    queue = queue.then(work).then(
+      () => {
+        said.delete(kind);
+        clearFailure(kind);
+      },
+      (error: unknown) => {
+        // Read again each time the window comes to the front: said once,
+        // not at every look, until it has worked again.
+        if (kind === 'signaturesRead' && said.has(kind)) return;
+        said.add(kind);
+        reportFailure(kind, error, kind === 'signaturesRead' ? { retry: () => void next(pull, 'signaturesRead') } : {});
+      },
+    );
     return queue;
   };
+  const said = new Set<string>();
 
   const pull = async () => {
     if (stopped) return;
-    const kept = fromStored(await store.load().catch(() => null));
+    // Rejects when the kept signatures cannot be read: nothing is taken for
+    // "none kept", nothing is removed from the viewer, and `loaded` stays
+    // false, so nothing is written until a read has worked.
+    const kept = fromStored(await quietly(() => store.load()));
     if (stopped) return;
     const have = signature.getEntries();
     const keptIds = new Set(kept.map((entry) => entry.id));
@@ -340,13 +369,21 @@ export function keepSignatures(signature: SignatureCapability, store: SignatureS
   };
 
   const off = signature.onEntriesChange((entries) => {
-    if (applying || !loaded || stopped) return;
+    if (applying || stopped) return;
+    if (!loaded) {
+      // Made before the kept ones could be read: read first (it joins them,
+      // above). Still unreadable, it is said that this one is not kept.
+      void next(async () => {
+        await pull();
+      }, 'signaturesSave');
+      return;
+    }
     const stored = toStored(entries);
-    void next(() => store.save(stored));
+    void next(() => store.save(stored), 'signaturesSave');
   });
-  void next(pull);
+  void next(pull, 'signaturesRead');
   return {
-    refresh: () => next(pull),
+    refresh: () => next(pull, 'signaturesRead'),
     stop: () => {
       stopped = true;
       off();

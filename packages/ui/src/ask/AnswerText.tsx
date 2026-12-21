@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { reportFailure } from '../core/failures';
 import { openExternalUrl } from '../core/host-tauri';
+import { useI18n } from '../i18n/useT';
 import { isOpenableUrl } from '../links/openLink';
 import { cellText, splitTable } from './research';
 
@@ -21,6 +24,42 @@ function siteOf(url: string): string {
   }
 }
 
+/**
+ * A web address in an answer, as its site's name. When the browser cannot
+ * be opened the address itself is shown, to copy, with a word why: a link
+ * that did nothing when pressed was all the person saw.
+ */
+function AnswerLink({ url }: { url: string }) {
+  const { t } = useI18n();
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="ask-link"
+        title={url}
+        onClick={() =>
+          void openExternalUrl(url).then(
+            () => setFailed(false),
+            (error: unknown) => {
+              setFailed(true);
+              reportFailure('linkOpen', error);
+            },
+          )
+        }
+      >
+        {siteOf(url)}
+      </button>
+      {failed && (
+        <span className="ask-detail" role="alert">
+          {' '}
+          {t('failure.linkInline')} <bdi dir="ltr">{url}</bdi>
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Words with their web addresses as links. */
 function withLinks(text: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -31,15 +70,7 @@ function withLinks(text: string): ReactNode[] {
     out.push(text.slice(last, at));
     out.push(
       isOpenableUrl(url) ? (
-        <button
-          key={`${at}-${url}`}
-          type="button"
-          className="ask-link"
-          title={url}
-          onClick={() => void openExternalUrl(url).catch(() => undefined)}
-        >
-          {siteOf(url)}
-        </button>
+        <AnswerLink key={`${at}-${url}`} url={url} />
       ) : (
         url
       ),

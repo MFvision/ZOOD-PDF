@@ -37,6 +37,7 @@ import {
   takeOpenRequests,
 } from '../core/host-tauri';
 import type { OpenFailure, OpenRequest, PickedFile } from '../core/host-tauri';
+import { clearFailure, onlyLogged, orReport, reportFailure } from '../core/failures';
 import type { CoreClient, RemoteDocument } from '../core/client';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import type { PageInView } from '../embed/embedControl';
@@ -1135,9 +1136,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
       void (async () => {
-        const picked = await openRecentFile(name).catch(() => null);
-        if (picked) await openFile(toFile(picked));
-        else requestOpenFile();
+        // The picker used to open with no reason given. Now the reason is
+        // said first: the file has moved, or it is there and cannot be read.
+        try {
+          const picked = await openRecentFile(name);
+          if (picked) {
+            clearFailure('recentMoved');
+            clearFailure('recentUnread');
+            await openFile(toFile(picked));
+            return;
+          }
+          reportFailure('recentMoved');
+        } catch (error) {
+          reportFailure(openFailureOf(error) === 'gone' ? 'recentMoved' : 'recentUnread', error);
+        }
+        requestOpenFile();
       })();
     },
     [openFile, requestOpenFile],
@@ -1270,7 +1283,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const text = JSON.stringify(session);
     if (text === sessionSent.current) return;
     sessionSent.current = text;
-    void saveSession(session);
+    void saveSession(session).then((kept) => {
+      // Not kept: the same tabs are sent again at the next change or look.
+      if (!kept && sessionSent.current === text) sessionSent.current = '';
+    });
   }, []);
   useEffect(() => {
     const timer = setTimeout(writeSession, 150);
@@ -2584,8 +2600,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const path = tabsRef.current.find((one) => one.key === tab)?.path;
     const before = savedBytesRef.current;
     savedBytesRef.current = bytes.slice().buffer;
-    if (before) void keepVersion(fileKey(name, path), name, before).catch(() => undefined);
-    if (tab !== null) void noteSaved(tab, bytes).catch(() => undefined);
+    // The save itself is done. An earlier version that could not be kept is
+    // said: File › Earlier versions was simply shorter, with no word why.
+    if (before) void orReport('versionKeep', () => keepVersion(fileKey(name, path), name, before), { again: true });
+    // Only drops a recovery copy that is no longer needed; one left behind is offered once and harms nothing.
+    if (tab !== null) void noteSaved(tab, bytes).catch(onlyLogged('dropping the recovery copy after a save'));
   }, []);
 
   /** Saves the live document; true once it was written (a cancelled save panel is not a failure, but not a save either). */

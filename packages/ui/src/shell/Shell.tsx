@@ -29,6 +29,7 @@ import { UpdateBanner } from '../updates/UpdateBanner';
 import { useSettings } from '../state/settings';
 import { HistoryEffects } from '../history/HistoryEffects';
 import { useLoadFailed } from './loadFailure';
+import { FailureNotices } from './FailureNotices';
 import { VersionsDialog } from '../history/VersionsDialog';
 import { WelcomeTour } from '../tour/Tour';
 import { useLiquidGlass } from '../styles/liquidGlass';
@@ -186,6 +187,7 @@ export function Shell() {
             </button>
           </div>
         )}
+        <FailureNotices />
         <HistoryEffects />
         <FontNotice />
         <UpdateBanner />

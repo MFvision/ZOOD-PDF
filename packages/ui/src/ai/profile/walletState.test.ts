@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearFailures, currentFailures } from '../../core/failures';
+import { addFact, readWallet } from './wallet';
+
+/**
+ * D2 of the sweep of 2026-12-21: a failed read of My details was taken for
+ * "nothing saved" (`.load().catch(() => null)`), shown as empty details with
+ * no message, and the next save replaced what was stored. Each test here
+ * fails on that code.
+ */
+
+const host = vi.hoisted(() => ({
+  /** What the credential store holds, as the host's JSON. */
+  stored: null as string | null,
+  /** Reads that fail before one works; Infinity: every read fails. */
+  failReads: 0,
+  sets: [] as string[],
+  gets: 0,
+}));
+
+vi.mock('../../core/host-tauri', () => ({
+  isTauriHost: () => true,
+  invokeHost: vi.fn(async (command: string, args?: { json?: string }) => {
+    if (command === 'profile_get') {
+      host.gets += 1;
+      if (host.failReads > 0) {
+        host.failReads -= 1;
+        throw new Error('E_KEYCHAIN: the keychain is locked');
+      }
+      return host.stored;
+    }
+    if (command === 'profile_set') {
+      host.sets.push(args?.json ?? '');
+      host.stored = args?.json ?? null;
+      return null;
+    }
+    if (command === 'profile_delete') {
+      host.stored = null;
+      return null;
+    }
+    throw new Error(`unexpected ${command}`);
+  }),
+}));
+
+const { forgetWallet, loadWallet, saveWallet, resetWalletForTests, UNREADABLE } = await import('./walletState');
+
+const EMPTY = readWallet(null, 'Me');
+const KEPT = JSON.stringify({
+  ...EMPTY,
+  profiles: [{ ...EMPTY.profiles[0]!, details: { ...EMPTY.profiles[0]!.details, nameEn: 'Sample Person', phone: '0500000000' } }],
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  host.stored = KEPT;
+  host.failReads = 0;
+  host.sets = [];
+  host.gets = 0;
+  resetWalletForTests();
+  clearFailures();
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Runs `work` to its end, letting the quiet retries' waits pass. */
+async function settle<T>(work: Promise<T>): Promise<{ value?: T; error?: unknown }> {
+  const outcome = work.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  await vi.runAllTimersAsync();
+  return outcome;
+}
+
+describe('My details: unreadable is not empty', () => {
+  it('reads what is stored', async () => {
+    const { value } = await settle(loadWallet('Me'));
+    expect(value?.profiles[0]?.details.nameEn).toBe('Sample Person');
+    expect(currentFailures()).toEqual([]);
+  });
+
+  it('a read that fails once is tried again quietly, with no message', async () => {
+    host.failReads = 1;
+    const { value } = await settle(loadWallet('Me'));
+    expect(value?.profiles[0]?.details.phone).toBe('0500000000');
+    expect(host.gets).toBe(2);
+    expect(currentFailures()).toEqual([]);
+  });
+
+  it('a read that keeps failing is said, and is not an empty Wallet', async () => {
+    host.failReads = Infinity;
+    const { value, error } = await settle(loadWallet('Me'));
+    expect(value).toBeUndefined();
+    expect(String(error)).toContain(UNREADABLE);
+    expect(currentFailures().map((one) => one.key)).toEqual(['failure.detailsRead']);
+  });
+
+  it('nothing is saved over details that could not be read', async () => {
+    host.failReads = Infinity;
+    await settle(loadWallet('Me'));
+    // What the old code did next: an empty Wallet with one new note, saved.
+    const emptyPlusNote = addFact(readWallet(null, 'Me'), 'my office is on the third floor', 'chat');
+    const { error } = await settle(saveWallet(emptyPlusNote));
+    expect(String(error)).toContain(UNREADABLE);
+    expect(host.sets).toEqual([]);
+    expect(host.stored).toBe(KEPT);
+  });
+
+  it('once the store answers again, the stored details are back and saving works', async () => {
+    host.failReads = Infinity;
+    await settle(loadWallet('Me'));
+    host.failReads = 0;
+    // The notice's "Try again".
+    currentFailures()[0]?.retry?.();
+    await vi.runAllTimersAsync();
+    const { value } = await settle(loadWallet('Me'));
+    expect(value?.profiles[0]?.details.nameEn).toBe('Sample Person');
+    expect(currentFailures()).toEqual([]);
+    await settle(saveWallet(addFact(value!, 'a note', 'chat')));
+    expect(host.sets).toHaveLength(1);
+    expect(JSON.parse(host.sets[0]!).profiles[0].details.nameEn).toBe('Sample Person');
+  });
+
+  it('stored details that are not a Wallet at all are damaged, not empty', async () => {
+    host.stored = '{"half":';
+    const { error } = await settle(loadWallet('Me'));
+    expect(String(error)).toContain(UNREADABLE);
+    const { error: refused } = await settle(saveWallet(readWallet(null, 'Me')));
+    expect(String(refused)).toContain(UNREADABLE);
+    expect(host.stored).toBe('{"half":');
+  });
+
+  it('details kept by a newer version of the app are not read as an old, empty card', async () => {
+    host.stored = JSON.stringify({ v: 3, people: [{ name: 'Sample Person' }] });
+    const { error } = await settle(loadWallet('Me'));
+    expect(String(error)).toContain(UNREADABLE);
+    expect(host.sets).toEqual([]);
+  });
+
+  it('forgetting everything is the way out, and works without a read', async () => {
+    host.failReads = Infinity;
+    await settle(loadWallet('Me'));
+    await settle(forgetWallet('Me'));
+    expect(host.stored).toBeNull();
+    expect(currentFailures()).toEqual([]);
+    host.failReads = 0;
+    await settle(saveWallet(addFact(readWallet(null, 'Me'), 'a note', 'chat')));
+    expect(host.sets).toHaveLength(1);
+  });
+
+  it('nothing stored yet is an empty Wallet, and the first save is kept', async () => {
+    host.stored = null;
+    const { value } = await settle(loadWallet('Me'));
+    expect(value?.profiles).toHaveLength(1);
+    await settle(saveWallet(value!));
+    expect(host.sets).toHaveLength(1);
+  });
+});

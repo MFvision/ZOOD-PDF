@@ -1,3 +1,4 @@
+import { orReport } from '../core/failures';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
@@ -53,7 +54,8 @@ export function NaturalVoices({ onlyFirst = false }: { onlyFirst?: boolean }) {
   };
 
   const remove = async (pack: NeuralPack) => {
-    await deleteNeuralVoice(pack.id).catch(() => undefined);
+    // Still listed after Delete, with no reason: now the reason is said.
+    await orReport('voiceDelete', () => deleteNeuralVoice(pack.id));
     await reload();
   };
 

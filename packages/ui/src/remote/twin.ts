@@ -1,5 +1,6 @@
 import { invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
 import type { TKey } from '../i18n/messages';
+import { noteKept } from './host';
 
 /**
  * One mouse and keyboard for two computers
@@ -20,6 +21,8 @@ export interface TwinStatus {
   state: TwinState;
   /** While pairing: the six digits the other screen shows too. */
   digits: string | null;
+  /** The last change could not be written to disk: it will be as before after a restart. */
+  notKept?: boolean;
 }
 
 export interface FoundPc {
@@ -32,13 +35,15 @@ export const TWIN_EVENT = 'warraq://twin';
 export const twinStatus = () => invokeHost('twin_status') as Promise<TwinStatus>;
 export const findComputers = () => invokeHost('twin_find') as Promise<FoundPc[]>;
 export const pairComputer = (found: FoundPc) =>
-  invokeHost('twin_pair', { addr: found.addr, pc: found.pc }) as Promise<TwinStatus>;
+  (invokeHost('twin_pair', { addr: found.addr, pc: found.pc }) as Promise<TwinStatus>).then(noteKept);
 export const setTwin = (change: { on?: boolean; side?: TwinSide }) =>
-  invokeHost('twin_set', {
-    on: change.on ?? null,
-    side: change.side ?? null,
-  }) as Promise<TwinStatus>;
-export const forgetComputer = () => invokeHost('twin_forget') as Promise<TwinStatus>;
+  (
+    invokeHost('twin_set', {
+      on: change.on ?? null,
+      side: change.side ?? null,
+    }) as Promise<TwinStatus>
+  ).then(noteKept);
+export const forgetComputer = () => (invokeHost('twin_forget') as Promise<TwinStatus>).then(noteKept);
 /** This computer, ready for another to pair with it for three minutes. */
 export const offerComputer = () => invokeHost('twin_offer');
 

@@ -1,3 +1,4 @@
+import { clearFailure, onlyLogged, reportFailure } from '../core/failures';
 import { invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
 import type { PcMessage } from './protocol';
 
@@ -30,6 +31,19 @@ export interface RemoteStatus {
   pcPairing: boolean;
   /** A phone paired with the last code; without, none was made yet (at launch, or for a computer). */
   codeUsed: boolean;
+  /** The last change (a pairing, a switch) could not be written to disk: it will be as before after a restart. */
+  notKept?: boolean;
+}
+
+/**
+ * Says so when the host could not store the last change, and takes the
+ * notice back once one is stored: the switch used to show as on and be off
+ * again after a restart, and a phone had to be paired again, with no word.
+ */
+export function noteKept<S extends { notKept?: boolean }>(status: S): S {
+  if (status?.notKept) reportFailure('remoteKept');
+  else clearFailure('remoteKept');
+  return status;
 }
 
 export const STATUS_EVENT = 'warraq://remote-status';
@@ -43,11 +57,11 @@ export const startRemote = () => invokeHost('remote_start') as Promise<RemoteSta
 export const stopRemote = () => invokeHost('remote_stop') as Promise<RemoteStatus>;
 export const remoteStatus = () => invokeHost('remote_status') as Promise<RemoteStatus>;
 export const setPcControl = (on: boolean) => invokeHost('remote_pc_control', { on }) as Promise<RemoteStatus>;
-export const setClipboardSharing = (on: boolean) => invokeHost('remote_clipboard', { on }) as Promise<RemoteStatus>;
-export const setKeepReady = (on: boolean) => invokeHost('remote_keep_ready', { on }) as Promise<RemoteStatus>;
+export const setClipboardSharing = (on: boolean) => (invokeHost('remote_clipboard', { on }) as Promise<RemoteStatus>).then(noteKept);
+export const setKeepReady = (on: boolean) => (invokeHost('remote_keep_ready', { on }) as Promise<RemoteStatus>).then(noteKept);
 /** A file for every connected phone: it shows under "From the computer". */
 export const giveToPhone = (name: string, mime: string, data: string) => invokeHost('remote_give', { name, mime, data }) as Promise<boolean>;
-export const forgetPhone = (device: string) => invokeHost('remote_forget', { device }) as Promise<RemoteStatus>;
+export const forgetPhone = (device: string) => (invokeHost('remote_forget', { device }) as Promise<RemoteStatus>).then(noteKept);
 /** The window full screen, for Present mode: the desktop's own window, or a browser's page. */
 export function setFullscreen(on: boolean): Promise<unknown> {
   if (isTauriHost()) return invokeHost('remote_fullscreen', { on }).catch(() => false);
@@ -60,11 +74,13 @@ export function setFullscreen(on: boolean): Promise<unknown> {
 /** Sends to one phone, or every connected one. Quietly nothing when none is. */
 export function sendToPhone(message: PcMessage, peer?: number): void {
   if (!isTauriHost()) return;
-  invokeHost('remote_send', { message, peer: peer ?? null }).catch(() => undefined);
+  // Page turns and pointer moves, many a second, to a phone that may have just left: the next one carries the state.
+  invokeHost('remote_send', { message, peer: peer ?? null }).catch(onlyLogged('sending to a paired phone'));
 }
 
 export function onRemoteStatus(handle: (status: RemoteStatus) => void): () => void {
-  return onHostEvent<RemoteStatus>(STATUS_EVENT, handle);
+  // A phone pairs on its own connection, not in a command: its status is where "not stored" arrives.
+  return onHostEvent<RemoteStatus>(STATUS_EVENT, (status) => handle(noteKept(status)));
 }
 
 export function onPhoneMessage(handle: (peer: number, message: unknown) => void): () => void {

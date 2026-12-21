@@ -31,6 +31,7 @@ import {
   DROP_ZONE_EVENT,
   SHELF_CHANGED_EVENT,
   SHELF_MISSED_EVENT,
+  SHELF_NOT_KEPT_EVENT,
   PUT_AWAY_EVENT,
   ZONE_DROPPED_EVENT,
   ZONE_HAND_EVENT,
@@ -183,6 +184,8 @@ function Zone() {
   const [note, setNote] = useState<TKey | null>(null);
   /** Of the last drop, how many ZOOD could not take (folders, shortcuts to files that are gone). */
   const [missed, setMissed] = useState<ShelfMissed>({ count: 0, gone: [] });
+  /** The host could not write the shelf to disk. */
+  const [notKept, setNotKept] = useState(false);
   const missedTimer = useRef<number | undefined>(undefined);
   const [hand, setHand] = useState<ZoneHand>({ names: [], pictures: [] });
   const [hot, setHot] = useState<string | null>(null);
@@ -232,6 +235,8 @@ function Zone() {
       }),
       onHostEvent<ZoneDropped>(ZONE_DROPPED_EVENT, (dropped) => onDropped(dropped)),
       onHostEvent<PutAwayBatch>(PUT_AWAY_EVENT, (batch) => onPutAway(batch)),
+      // Said on the shelf itself, and it stays: an empty shelf after a restart had no word why.
+      onHostEvent<unknown>(SHELF_NOT_KEPT_EVENT, () => setNotKept(true)),
       onHostEvent<ShelfMissed>(SHELF_MISSED_EVENT, (next) => {
         setMissed(next);
         window.clearTimeout(missedTimer.current);
@@ -597,11 +602,13 @@ function Zone() {
               </span>
             </>
           ) : (
-            <span className={missed.count > 0 ? 'shelf-foot-words is-missed' : 'shelf-foot-words'}>
+            <span className={missed.count > 0 || notKept ? 'shelf-foot-words is-missed' : 'shelf-foot-words'} role={notKept && missed.count === 0 ? 'alert' : undefined}>
               {missed.count > 0
                 ? missed.gone[0]
                   ? t('shelf.missedGone', { count: missed.count, name: missed.gone[0] })
                   : t('shelf.missed', { count: missed.count })
+                : notKept
+                  ? t('shelf.notKept')
                 : note
                   ? t(note)
                   : items.length === 0

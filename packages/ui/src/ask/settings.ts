@@ -1,3 +1,4 @@
+import { clearFailure, reportFailure } from '../core/failures';
 import { invokeHost, isTauriHost } from '../core/host-tauri';
 import { DEVICE_MODELS, deviceModel } from '../ai/device/models';
 import type { DeviceModel } from '../ai/device/models';
@@ -548,18 +549,27 @@ export async function configureAsk(
 ): Promise<AskReadiness> {
   const brain = chosenBrain(prefs, memoryGiB);
   const { voice, taps } = await askReadiness(prefs, memoryGiB);
-  await invokeHost('ask_configure', {
-    enabled: voice,
-    shortcut: toAccelerator(prefs.shortcut),
-    sees: Boolean(brain.sees && prefs.screen),
-    taps: {
-      on: taps,
-      key: prefs.tapKey,
-      toType: prefs.oneTap !== 'off',
-      speak: prefs.oneTap === 'speak',
-    },
-    glow: prefs.glow,
-    microphone: prefs.microphone,
-  });
+  try {
+    await invokeHost('ask_configure', {
+      enabled: voice,
+      shortcut: toAccelerator(prefs.shortcut),
+      sees: Boolean(brain.sees && prefs.screen),
+      taps: {
+        on: taps,
+        key: prefs.tapKey,
+        toType: prefs.oneTap !== 'off',
+        speak: prefs.oneTap === 'speak',
+      },
+      glow: prefs.glow,
+      microphone: prefs.microphone,
+    });
+    clearFailure('settingKept');
+  } catch (error) {
+    // In force, and not written to disk (`ask_configure`): the keys work
+    // now, and that they may be as before after a restart is said, where
+    // the host used to answer "done". Anything else is the caller's.
+    if (!String(error).includes('E_NOT_KEPT')) throw error;
+    reportFailure('settingKept', error);
+  }
   return { voice, taps };
 }

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearFailures, currentFailures } from '../core/failures';
 import { MAX_SIGNATURES, fromStored, keepSignatures, toStored, withFallback } from './savedSignatures';
 import type { SignatureCapability, SignatureEntry, SignatureStore, StoredSignatures } from './savedSignatures';
 
@@ -205,5 +206,79 @@ describe('the desktop: the host first, the webview behind it', () => {
     await kept.refresh();
     expect(fromStored(host.kept).map((entry) => entry.id)).toEqual(['old', 'new']);
     expect(webview.kept).toBeNull();
+  });
+});
+
+/**
+ * The sweep of 2026-12-21: a store that could not be read was taken for
+ * "no signatures", and the next one drawn was saved as the whole list.
+ */
+describe('a store that cannot be read is not an empty one', () => {
+  beforeEach(() => {
+    clearFailures();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A store holding `a` that refuses to be read while `locked`. */
+  function lockable() {
+    const inner = disk(toStored([drawn('a')]));
+    const self = {
+      locked: true,
+      inner,
+      load: () => (self.locked ? Promise.reject(new Error('E_KEYCHAIN: locked')) : inner.load()),
+      save: (stored: StoredSignatures) => inner.save(stored),
+    };
+    return self;
+  }
+
+  it('it is said, nothing is written over it, and it is back when the store answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = lockable();
+      const viewer = plugin();
+      const kept = keepSignatures(viewer, store);
+      const first = kept.refresh();
+      await vi.runAllTimersAsync();
+      await first;
+      expect(viewer.ids()).toEqual([]);
+      expect(currentFailures().map((one) => one.kind)).toEqual(['signaturesRead']);
+      // A signature drawn now is not written as the whole list.
+      viewer.loadEntries([drawn('new')]);
+      const second = kept.refresh();
+      await vi.runAllTimersAsync();
+      await second;
+      expect(store.inner.saves).toBe(0);
+      expect(fromStored(store.inner.kept).map((entry) => entry.id)).toEqual(['a']);
+      expect(currentFailures().map((one) => one.kind)).toContain('signaturesSave');
+      // The store answers again ("Try again"): both are there, and kept.
+      store.locked = false;
+      currentFailures().find((one) => one.kind === 'signaturesRead')?.retry?.();
+      await vi.runAllTimersAsync();
+      await kept.refresh();
+      expect(viewer.ids().sort()).toEqual(['a', 'new']);
+      expect(fromStored(store.inner.kept).map((entry) => entry.id).sort()).toEqual(['a', 'new']);
+      expect(currentFailures().map((one) => one.kind)).not.toContain('signaturesRead');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a save that fails is said, not dropped', async () => {
+    const store: SignatureStore = { load: async () => null, save: () => Promise.reject(new Error('E_IO: disk full')) };
+    const viewer = plugin();
+    const kept = keepSignatures(viewer, store);
+    await kept.refresh();
+    viewer.loadEntries([drawn('a')]);
+    await kept.refresh();
+    expect(currentFailures().map((one) => one.kind)).toEqual(['signaturesSave']);
+  });
+
+  it('the desktop: a host that refuses and a webview with nothing is "could not read", not "none"', async () => {
+    const host: SignatureStore = { load: () => Promise.reject(new Error('E_SIGNATURES_DAMAGED')), save: () => Promise.reject(new Error('E_KEYCHAIN')) };
+    await expect(withFallback(host, disk()).load()).rejects.toThrow('E_SIGNATURES_DAMAGED');
+    // With some in the webview, those answer.
+    const behind = withFallback(host, disk(toStored([drawn('w')])));
+    expect(fromStored(await behind.load()).map((entry) => entry.id)).toEqual(['w']);
   });
 });

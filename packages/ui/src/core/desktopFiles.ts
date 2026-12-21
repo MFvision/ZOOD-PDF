@@ -1,3 +1,4 @@
+import { orReport } from './failures';
 import { isTauriHost, keepNativePath, pickFiles, saveFileAs } from './host-tauri';
 import type { FileFilter } from './host-tauri';
 
@@ -139,23 +140,29 @@ export function installDesktopFileBridge(): () => void {
     })();
   };
 
+  // A panel closed without a choice is not a failure (`choose` and `save`
+  // return). A panel that could not open, or a file that was not written,
+  // is said: "nothing happens" was all the person saw.
+  const chooseOrSay = (input: HTMLInputElement) => void orReport('fileChoose', () => choose(input));
+  const saveOrSay = (link: HTMLAnchorElement) => void orReport('fileSave', () => save(link));
+
   HTMLInputElement.prototype.click = function click(this: HTMLInputElement) {
     if (this.type !== 'file') return nativeInputClick.call(this);
-    void choose(this).catch(() => undefined);
+    chooseOrSay(this);
   };
   HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
     if (!this.hasAttribute('download')) return nativeLinkClick.call(this);
-    void save(this).catch(() => undefined);
+    saveOrSay(this);
   };
   // A person's click, or a label's, reaches the element without `.click()`.
   const onClick = (event: MouseEvent) => {
     const target = event.composedPath()[0];
     if (target instanceof HTMLInputElement && target.type === 'file') {
       event.preventDefault();
-      void choose(target).catch(() => undefined);
+      chooseOrSay(target);
     } else if (target instanceof Element && target.closest('a[download]')) {
       event.preventDefault();
-      void save(target.closest('a[download]') as HTMLAnchorElement).catch(() => undefined);
+      saveOrSay(target.closest('a[download]') as HTMLAnchorElement);
     }
   };
   document.addEventListener('click', onClick, true);
