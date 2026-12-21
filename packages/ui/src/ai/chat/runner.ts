@@ -114,6 +114,75 @@ export async function charsPerToken(engine: Pick<DeviceEngine, 'countTokens'>, s
 }
 
 /**
+ * How long a request that was stopped is waited for. The engine is told to
+ * stop and nearly always does within a word; but a request waiting behind
+ * another document's, or an engine that has stopped answering, would keep
+ * the chat "working" with Stop doing nothing. Past this, the chat is let go
+ * with what had been written; the engine ends the request in its own time.
+ */
+export const STOP_GRACE_MS = 1500;
+
+const STOPPED = new Error('stopped');
+
+/** `work`, or a rejection once `signal` has been aborted for `grace` milliseconds and `work` has still not ended. */
+export function untilStopped<T>(work: Promise<T>, signal: AbortSignal, grace: number = STOP_GRACE_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopped = () => {
+      timer = setTimeout(() => reject(STOPPED), grace);
+    };
+    const done = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal.removeEventListener('abort', stopped);
+    };
+    if (signal.aborted) stopped();
+    else signal.addEventListener('abort', stopped, { once: true });
+    work.then(
+      (value) => {
+        done();
+        resolve(value);
+      },
+      (error: unknown) => {
+        done();
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
+/**
+ * One request at a time reaches the model on this device. Two documents can
+ * each have a summary under way (each tab has its chat); the desktop's
+ * engine takes them in turn, and the browser's has one context and cannot
+ * write two answers at once. A request waits here for the one before it to
+ * end — and is let go at once if it is stopped while it waits. The turn
+ * passes on when the request ends, or when the chat has stopped waiting for
+ * an engine that did not answer its stop (`untilStopped`): one stuck request
+ * must not hold every later one for good.
+ */
+let line: Promise<void> = Promise.resolve();
+
+/** Waits for this request's turn: the call that ends it, or null when it was stopped before its turn came. */
+export async function turnAtEngine(signal: AbortSignal): Promise<(() => void) | null> {
+  const before = line;
+  let release: () => void = () => undefined;
+  line = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const stopped = new Promise<false>((resolve) => {
+    if (signal.aborted) resolve(false);
+    else signal.addEventListener('abort', () => resolve(false), { once: true });
+  });
+  const go = await Promise.race([before.then(() => true as const), stopped]);
+  if (!go) {
+    // Its place in the line is kept for the ones behind it: they still wait for the one before.
+    void before.then(release);
+    return null;
+  }
+  return release;
+}
+
+/**
  * The model on this device. Its budget is its window in tokens, turned into
  * characters by what this document's text costs; and every request is
  * counted before it is run, so one that would not fit comes back as "too
@@ -148,22 +217,32 @@ export async function deviceRunner(engine: DeviceEngine, options: DeviceRunnerOp
         }
       }
       let text = '';
+      const release = await turnAtEngine(signal);
+      if (!release) return { ok: false, failure: { kind: 'cancelled' } };
       try {
-        const generated = await engine.generate(
-          [
-            { role: 'system', content: prompt.system },
-            { role: 'user', content: prompt.user },
-          ],
-          {
-            maxTokens: brief ? Math.floor(reply / 2) : reply,
-            contextTokens: context,
-            signal,
-            onToken: (piece) => {
-              text += piece;
-              onText?.(text, false);
+        let over = false;
+        const generated = await untilStopped(
+          engine.generate(
+            [
+              { role: 'system', content: prompt.system },
+              { role: 'user', content: prompt.user },
+            ],
+            {
+              maxTokens: brief ? Math.floor(reply / 2) : reply,
+              contextTokens: context,
+              signal,
+              onToken: (piece) => {
+                // A word that arrives after the chat was let go belongs to no answer.
+                if (over) return;
+                text += piece;
+                onText?.(text, false);
+              },
             },
-          },
-        );
+          ),
+          signal,
+        ).finally(() => {
+          over = true;
+        });
         text = generated.text || text;
         if (text.trim().length === 0) return { ok: false, failure: { kind: 'empty' } };
         return { ok: true, answer: { text: text.trim(), cutOff: generated.cutOff } };
@@ -174,6 +253,8 @@ export async function deviceRunner(engine: DeviceEngine, options: DeviceRunnerOp
         // The host says E_TOO_LONG; llama.cpp in the browser says the request exceeds the context size.
         if (/E_TOO_LONG|exceeds? .*context|context size/i.test(message)) return { ok: false, failure: { kind: 'tooLarge' } };
         return { ok: false, failure: { kind: 'device', message } };
+      } finally {
+        release();
       }
     },
   };

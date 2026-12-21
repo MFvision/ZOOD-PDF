@@ -6,13 +6,14 @@ import type { Failure, Prompt, ProviderId } from '../providers';
 import type { Progress } from './analyze';
 import { keptOutline } from './analyze';
 import { analyzeDocument, answerTurn, carry, fitsWhole, searchQuery } from './answer';
-import type { Ask, Basis, DocumentText } from './answer';
+import type { Ask, Basis, DocumentText, NoText } from './answer';
 import { chunkPages } from './chunks';
 import { getSettings } from '../../state/settings';
 import { memoryFor } from '../profile/walletState';
 import type { Kept } from './kept';
 import { generalPrompt } from './prompts';
 import type { GeneralContext, Said } from './prompts';
+import { readablePages, unreadPages } from './readable';
 import type { Runner } from './runner';
 import { answerLibrary, answerOpen } from './across';
 import type { FileBasis, LibraryLine, Scope, SourceDoc } from './across';
@@ -43,7 +44,13 @@ export interface AssistantTurn {
   /** The answer stopped at its length limit, or was stopped, before its end. */
   cutOff: boolean;
   failure: Failure | null;
-  noText: 'document' | 'page' | null;
+  noText: NoText | null;
+  /**
+   * Pages of the document the model was given nothing of — scans, or pages
+   * whose text layer is not words: said under the answer, so a summary of
+   * part of a document never passes for one of all of it.
+   */
+  unread?: { pages: number[]; garbled: boolean } | null;
   /** What the answer was made from, said under it. */
   basis: Basis | null;
   provider: ProviderId;
@@ -97,8 +104,10 @@ export interface Known {
   whole: boolean;
   /** Its analysis, with this model, is kept. */
   analyzed: boolean;
-  /** No page of it has text. */
+  /** No page of it has text a model can read. */
   noText: boolean;
+  /** Some of its pages have a text layer that is not words (`readable.ts`). */
+  garbled: boolean;
   /** How many parts the model reads it in. */
   parts: number;
 }
@@ -116,6 +125,22 @@ export interface Conversation {
   failure: { failure: Failure; provider: ProviderId } | null;
   /** What is typed in the input and not sent yet: kept with the conversation, so it too survives a change of tool. */
   draft: string;
+}
+
+/**
+ * A conversation belongs to its tab, not to the engine's handle on the file:
+ * the handle is new every time a tab is shown again, and when Edit text or
+ * Organize hand the file between the two engines — keyed by it, a summary
+ * was gone on coming back from another tab, and one still being written
+ * went on unseen, with no Stop, holding the model. Tab keys are numbered
+ * from here so that they never meet a handle's number.
+ */
+export const TAB_CHAT = 1_000_000_000;
+
+/** The id of the open document's conversation: its tab's, or the handle's where there are no tabs. */
+export function chatIdOf(documentId: number | null, tab: number | null): number | null {
+  if (documentId === null) return null;
+  return tab === null ? documentId : TAB_CHAT + tab;
 }
 
 const EMPTY: Conversation = { turns: [], busy: false, reading: null, progress: null, review: null, known: null, notice: null, failure: null, draft: '' };
@@ -238,7 +263,7 @@ export async function readBytes(client: Env['services']['client'], bytes: ArrayB
 
 /** Some of the document's text, from its middle as well as its start: what a token of it costs is measured on this. */
 function sampleOf(doc: DocumentText): string {
-  const texts = doc.pages.filter((page) => page.text.trim().length > 0).map((page) => page.text);
+  const texts = readablePages(doc.pages).map((page) => page.text);
   if (texts.length === 0) return '';
   const first = texts[0] ?? '';
   const middle = texts[Math.floor(texts.length / 2)] ?? '';
@@ -331,13 +356,13 @@ async function prepare(documentId: number, env: Env, signal: AbortSignal): Promi
 }
 
 async function learn(documentId: number, doc: DocumentText, runner: Runner, kept: Kept): Promise<void> {
-  const pages = doc.pages.filter((page) => page.text.trim().length > 0);
+  const pages = readablePages(doc.pages);
   const whole = fitsWhole(doc, runner);
   const chunks = whole ? [] : chunkPages(pages, runner.budget);
   const analyzed = !whole && (await keptOutline(chunks, runner, kept)) !== null;
   update(documentId, (current) => ({
     ...current,
-    known: { pageCount: doc.pageCount, characters: doc.characters, whole, analyzed, noText: pages.length === 0, parts: chunks.length },
+    known: { pageCount: doc.pageCount, characters: doc.characters, whole, analyzed, noText: pages.length === 0, garbled: unreadPages(doc.pages).garbled, parts: chunks.length },
   }));
 }
 
@@ -426,7 +451,9 @@ export async function ask(documentId: number, request: Ask, env: Env): Promise<v
     }
     if (turned.ok) {
       const stopped = controller.signal.aborted;
-      patch({ text: turned.answer.text, thinking: false, cutOff: turned.answer.cutOff, basis: turned.basis, status: stopped ? 'stopped' : 'done' });
+      // A translation is of one page; every other answer is about the document, and says which pages it could not read.
+      const unread = turned.basis.kind === 'page' ? null : unreadPages(doc.pages);
+      patch({ text: turned.answer.text, thinking: false, cutOff: turned.answer.cutOff, basis: turned.basis, unread: unread && unread.pages.length > 0 ? unread : null, status: stopped ? 'stopped' : 'done' });
     } else if ('noText' in turned) {
       patch({ status: 'noText', noText: turned.noText });
     } else if (turned.failure.kind === 'cancelled') {
@@ -672,7 +699,7 @@ export async function analyzeNow(documentId: number, env: Env): Promise<void> {
     if (analyzed.ok) {
       say({ key: analyzed.made === 0 ? 'ai.chat.analysisKept' : 'ai.chat.analysisDone', params: { pages: doc.pageCount, parts: analyzed.reused + analyzed.made } });
     } else if ('noText' in analyzed) {
-      update(documentId, (current) => ({ ...current, notice: { key: 'ai.chat.noTextDocument' } }));
+      update(documentId, (current) => ({ ...current, notice: { key: analyzed.noText === 'garbled' ? 'ai.chat.noTextGarbled' : 'ai.chat.noTextDocument' } }));
     } else if (analyzed.failure.kind === 'cancelled') {
       say({ key: 'ai.chat.analysisStopped' });
     } else {
@@ -690,6 +717,24 @@ export async function analyzeNow(documentId: number, env: Env): Promise<void> {
 /** Stops whatever is being done for this document: what was written stays, marked as stopped. */
 export function stop(documentId: number): void {
   controllers.get(documentId)?.abort();
+}
+
+/**
+ * The tabs that are open now: work still going on for a tab that has been
+ * closed is stopped — nobody can see it or stop it, and it holds the model
+ * the next question needs — and its conversation goes with it.
+ */
+export function keepTabChats(tabs: readonly number[]): void {
+  const open = new Set(tabs.map((tab) => TAB_CHAT + tab));
+  let gone = false;
+  for (const id of [...conversations.keys()]) {
+    if (id < TAB_CHAT || open.has(id)) continue;
+    controllers.get(id)?.abort();
+    conversations.delete(id);
+    chatKeys.delete(id);
+    gone = true;
+  }
+  if (gone) for (const listener of listeners) listener();
 }
 
 /** Every conversation forgotten: the ones open now that are not at work, and the ones kept on this device. */

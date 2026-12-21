@@ -11,6 +11,7 @@ import { start as startReading, stop as stopReading, useReadAloud } from '../../
 import { AnswerText, spokenText } from './AnswerText';
 import type { Progress } from './analyze';
 import type { Ask, Basis } from './answer';
+import { deviceFailureNote } from '../device/failure';
 import { deviceModel, shortModelName } from '../device/models';
 import { chosenChips } from './chips';
 import { useSettings } from '../../state/settings';
@@ -40,6 +41,8 @@ interface Said {
 const numbers = new Intl.NumberFormat('en-US');
 /** Page buttons under an answer made from passages, at most: the line above them names every page. */
 const PAGES_SHOWN = 16;
+/** Pages named in the line that says which were not read, at most: the count beside them is of all. */
+const UNREAD_SHOWN = 40;
 
 export function failureNote(failure: Failure, provider: ProviderId): Note {
   switch (failure.kind) {
@@ -74,7 +77,7 @@ export function failureNote(failure: Failure, provider: ProviderId): Note {
     case 'modelMissing':
       return { key: 'ai.modelMissing' };
     case 'device':
-      return { key: 'ai.deviceFailed', params: { message: failure.message } };
+      return deviceFailureNote(failure.message);
   }
 }
 
@@ -492,7 +495,20 @@ export function ChatView(props: ChatViewProps) {
         )}
         {turn.status === 'noText' && !(turn.scope && turn.scope !== 'document') && (
           <div className="ai-turn-notice">
-            <p>{t(turn.noText === 'page' ? 'ai.chat.noTextPage' : 'ai.chat.noTextDocument')}</p>
+            <p>{t(turn.noText === 'page' ? 'ai.chat.noTextPage' : turn.noText === 'garbled' ? 'ai.chat.noTextGarbled' : 'ai.chat.noTextDocument')}</p>
+            <IconButton label={t('ai.chat.openOcr')} icon={<Icon of={ScanText} />} showLabel onClick={props.openOcr} />
+          </div>
+        )}
+        {/* Pages the model was given nothing of: a summary of part of a document says so, and offers the way to the rest. */}
+        {!working && turn.unread && turn.unread.pages.length > 0 && turn.text.length > 0 && (
+          <div className="ai-turn-notice ai-turn-unread" role="note">
+            <p>
+              {t(turn.unread.garbled ? 'ai.chat.unreadGarbled' : 'ai.chat.unreadPages', {
+                count: turn.unread.pages.length,
+                total: turn.pageCount,
+                pages: pageList(turn.unread.pages.slice(0, UNREAD_SHOWN)) + (turn.unread.pages.length > UNREAD_SHOWN ? '…' : ''),
+              })}
+            </p>
             <IconButton label={t('ai.chat.openOcr')} icon={<Icon of={ScanText} />} showLabel onClick={props.openOcr} />
           </div>
         )}
@@ -615,7 +631,7 @@ export function ChatView(props: ChatViewProps) {
     if (known.noText) {
       return (
         <div className="ai-doc">
-          <span className="ai-doc-text">{t('ai.chat.docNoText')}</span>
+          <span className="ai-doc-text">{t(known.garbled ? 'ai.chat.docGarbled' : 'ai.chat.docNoText')}</span>
           <IconButton label={t('ai.chat.openOcr')} icon={<Icon of={ScanText} />} showLabel onClick={props.openOcr} />
         </div>
       );

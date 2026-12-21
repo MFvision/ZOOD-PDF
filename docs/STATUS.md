@@ -167,8 +167,10 @@ this Mac's processor (Apple silicon), not a Windows laptop's, which will be slow
   which fixed it in the runs after.
 * An English request for five points from the Arabic statute gave five mostly right points.
 * **A document whose text layer is not readable** — the legacy-encoded law reads as
-  "W³?ÝUM0…" — is summarized as nonsense: the assistant does not yet tell unreadable text from
-  text, only no text from some.
+  "W³?ÝUM0…" — was summarized as nonsense. Since 2026-12-21 such pages are told apart
+  (`chat/readable.ts`: a quarter or more of their characters are Latin-1 marks, replacement or
+  private-use codes; 38–48% on every page of that law, under 2% on every other corpus file) and
+  are not given to the model: the chat says the text is not readable words and offers Scan & OCR.
 * Claude and a capable local model do not have these limits; the chat, the analysis and the
   review are the same for them.
 

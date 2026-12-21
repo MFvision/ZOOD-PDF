@@ -9,6 +9,7 @@ import { chunkPages, splitText } from './chunks';
 import type { Kept } from './kept';
 import { mostlyArabic, translatePrompt, turnPrompt } from './prompts';
 import type { Material, Said } from './prompts';
+import { garbled, readable, readablePages } from './readable';
 import type { Runner } from './runner';
 
 /**
@@ -54,8 +55,20 @@ export type Basis =
 export type Turned =
   | { ok: true; answer: Answer; basis: Basis }
   | { ok: false; failure: Failure }
-  /** The document, or the page asked about, has no text to read: a scan. */
-  | { ok: false; noText: 'document' | 'page' };
+  /**
+   * The document, or the page asked about, has no text to read: a scan — or
+   * (`garbled`) a text layer in an encoding the file does not explain, which
+   * reads as marks, not words. Nothing is asked of the model: a summary of
+   * no text is an invented one.
+   */
+  | { ok: false; noText: NoText };
+
+export type NoText = 'document' | 'page' | 'garbled';
+
+/** Why a document with no page to read has none: every page blank, or some with a text layer that is not words. */
+export function noTextOf(doc: DocumentText): NoText {
+  return doc.pages.some((page) => garbled(page.text)) ? 'garbled' : 'document';
+}
 
 export interface TurnOptions {
   client: Pick<CoreClient, 'callStatic'>;
@@ -112,7 +125,7 @@ const total = (history: readonly Said[]) => history.reduce((sum, said) => sum + 
 
 export async function answerTurn(doc: DocumentText, ask: Ask, history: readonly Said[], runner: Runner, options: TurnOptions): Promise<Turned> {
   const { signal, onText } = options;
-  if (doc.pages.every((page) => page.text.trim().length === 0)) return { ok: false, noText: 'document' };
+  if (!doc.pages.some((page) => readable(page.text))) return { ok: false, noText: noTextOf(doc) };
   if (ask.kind === 'translate') return translate(doc, ask, runner, options);
 
   // Tried with all its room first; a request the model counts as too large is tried again with less.
@@ -135,9 +148,10 @@ type Built = { ok: true; material: Material; basis: Basis } | { ok: false; failu
 
 async function material(doc: DocumentText, ask: Exclude<Ask, { kind: 'translate' }>, history: readonly Said[], runner: Runner, room: number, options: TurnOptions): Promise<Built> {
   const { pageCount } = doc;
-  const pages = doc.pages.filter((page) => page.text.trim().length > 0);
+  // Pages with no words, or with a text layer that is not words, are not given to the model (`readable.ts`).
+  const pages = readablePages(doc.pages);
   // Short enough to go whole: no analysis, no picking.
-  if (doc.characters + pages.length * 30 <= room) {
+  if (pages.reduce((sum, page) => sum + page.text.length, 0) + pages.length * 30 <= room) {
     return { ok: true, material: { kind: 'whole', pages, pageCount }, basis: { kind: 'whole', pageCount } };
   }
   const chunks = chunkPages(pages, runner.budget);
@@ -166,7 +180,7 @@ function tagRoom(pages: number): number {
 /** The page on screen, translated a piece at a time, each piece as the next part of one answer. */
 async function translate(doc: DocumentText, ask: Extract<Ask, { kind: 'translate' }>, runner: Runner, options: TurnOptions): Promise<Turned> {
   const page = doc.pages.find((candidate) => candidate.page === ask.page);
-  if (!page || page.text.trim().length === 0) return { ok: false, noText: 'page' };
+  if (!page || !readable(page.text)) return { ok: false, noText: 'page' };
   const to = translationTarget(page.text);
   const pieces = splitText(page.text, runner.echoBudget);
   let text = '';
@@ -202,9 +216,9 @@ export async function analyzeDocument(
   doc: DocumentText,
   runner: Runner,
   options: Pick<TurnOptions, 'kept' | 'signal' | 'onProgress'>,
-): Promise<{ ok: true; analysis: Analysis | null; reused: number; made: number } | { ok: false; failure: Failure } | { ok: false; noText: 'document' }> {
-  const pages = doc.pages.filter((page) => page.text.trim().length > 0);
-  if (pages.length === 0) return { ok: false, noText: 'document' };
+): Promise<{ ok: true; analysis: Analysis | null; reused: number; made: number } | { ok: false; failure: Failure } | { ok: false; noText: NoText }> {
+  const pages = readablePages(doc.pages);
+  if (pages.length === 0) return { ok: false, noText: noTextOf(doc) };
   const analyzed = await analyze(chunkPages(pages, runner.budget), doc.pageCount, runner, options.kept, {
     signal: options.signal,
     onProgress: (progress) => options.onProgress?.(progress),

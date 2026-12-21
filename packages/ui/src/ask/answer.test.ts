@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine } from './answer';
+import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 
 const now = new Date(2026, 10, 15, 9, 30);
 
@@ -94,5 +94,22 @@ describe('an answer in plain words', () => {
     expect(retryLine('language', 'ar')).toContain('Arabic');
     expect(retryLine('language', 'en')).toContain('English, not in Arabic');
     expect(retryLine('plain', 'en')).toBe('');
+  });
+
+  it('knows a summary of a file that was made from the screen alone, so the step can say so', () => {
+    const pdf = { app: 'ZOOD PDF', title: 'contract.pdf', text: 'Page 3 of the contract, as it shows.' };
+    const mail = { app: 'Outlook', title: 'Inbox', text: 'Ahmed asks to move the meeting to Sunday.' };
+    // A file is named, or the window is a PDF's: the summary is of the part on the screen.
+    expect(summaryOfScreenOnly('summarize this contract in five points', mail, 2400)).toBe(true);
+    expect(summaryOfScreenOnly('لخص لي هذا الملف', mail, 2400)).toBe(true);
+    expect(summaryOfScreenOnly('summarize this', pdf, 2400)).toBe(true);
+    expect(summaryOfScreenOnly('لخص هذا', { ...mail, title: 'تقرير.pdf' }, 2400)).toBe(true);
+    // More on the screen than the model was given.
+    expect(summaryOfScreenOnly('summarize this', { ...mail, text: 'word '.repeat(1000) }, 2400)).toBe(true);
+    // A short message that was all there, a question that is no summary, or no window at all.
+    expect(summaryOfScreenOnly('summarize this email', mail, 2400)).toBe(false);
+    expect(summaryOfScreenOnly('لخص هذي الرسالة', mail, 2400)).toBe(false);
+    expect(summaryOfScreenOnly('what does this contract say about the fee', pdf, 2400)).toBe(false);
+    expect(summaryOfScreenOnly('summarize the history of Rome', null, 2400)).toBe(false);
   });
 });
