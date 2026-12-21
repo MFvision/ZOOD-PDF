@@ -642,6 +642,19 @@ html[data-look="mono"] .prefs-nav-icon {
   display: none;
 }
 
+/* The row's control is a wrapping line of whatever is in it: the list takes
+   the line's whole width and no more. At its own width it ran out of the
+   card's far edge in a narrow window, its names cut off. */
+.prefs-notices {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+.prefs-notices li > span:first-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
 .prefs-notices summary {
   font-size: var(--text-callout);
   color: var(--accent);
@@ -849,7 +862,10 @@ html[data-reduce-motion="on"] .prefs-kbd.is-listening {
   flex-direction: column;
   gap: var(--space-4);
   min-inline-size: 0;
-  touch-action: none;
+
+  /* A finger on the picture's own ground still scrolls the page (the picture
+     is taller than a small window); only a tile is taken by the drag. */
+  touch-action: pan-y;
 }
 
 .board.is-dragging,
@@ -967,6 +983,9 @@ html[data-reduce-motion="on"] .prefs-kbd.is-listening {
   z-index: 10000;
   margin: 0;
   pointer-events: none;
+
+  /* Shown in the top layer (LayoutBoard.tsx), which would centre it, frame it and let it scroll. */
+  overflow: visible;
   transform: translate(-50%, -50%) scale(1.06);
   box-shadow: 0 10px 28px rgb(0 0 0 / 35%);
 }

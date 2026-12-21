@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
@@ -21,6 +21,15 @@ import { Row, Toggle } from './controls';
  *
  * The pointer is followed with pointer events on the board, not the
  * system's drag and drop, which the desktop app keeps for files.
+ *
+ * The one in hand is drawn over everything, Settings included. Settings is a
+ * modal window, which the browser draws above the rest of the page: a tile
+ * drawn in the page was hidden behind it, so the person dragged nothing they
+ * could see while the rows jumped about under the pointer (the owner,
+ * 2026-12-21: "breaking down, with lines up and down"). Near the top or
+ * bottom of the page the page scrolls under the tile, because on a small or
+ * scaled-up screen the picture is taller than the window. Escape puts the
+ * tile back and leaves Settings open.
  */
 
 /** How an item looks in a place: a big tile, a small chip, a bottom pill, a slot on the ring, a menu line, a Home section, a chat chip. */
@@ -106,6 +115,21 @@ interface Drag<T> {
   moved: boolean;
   base: Places<T>;
   shown: Places<T>;
+  /** Where the one in hand is drawn: the window the board is in, or the page. */
+  layer: HTMLElement;
+}
+
+/** How near the page's top or bottom edge the pointer starts it scrolling, and the most it moves in one frame. */
+const SCROLL_EDGE = 48;
+const SCROLL_STEP = 14;
+
+/** The nearest thing around `element` that scrolls up and down. */
+function scrollerOf(element: HTMLElement | null): HTMLElement | null {
+  for (let one = element?.parentElement ?? null; one; one = one.parentElement) {
+    const overflow = getComputedStyle(one).overflowY;
+    if ((overflow === 'auto' || overflow === 'scroll') && one.scrollHeight > one.clientHeight) return one;
+  }
+  return null;
 }
 
 export function LayoutBoard<T extends string>({
@@ -236,7 +260,8 @@ export function LayoutBoard<T extends string>({
   const grab = (event: ReactPointerEvent<HTMLElement>, item: T) => {
     if (event.button !== 0 || !board.current) return;
     board.current.setPointerCapture(event.pointerId);
-    setDrag({ item, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false, base: all, shown: all });
+    const layer = board.current.closest<HTMLElement>('dialog') ?? document.body;
+    setDrag({ item, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false, base: all, shown: all, layer });
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!drag || event.pointerId !== drag.pointer) return;
@@ -257,6 +282,78 @@ export function LayoutBoard<T extends string>({
     window.setTimeout(() => (skipClick.current = false), 0);
     if (event.type !== 'pointercancel') commit(drag.shown, drag.item);
   };
+
+  // What the page's own scrolling, a frame at a time, needs of the latest render.
+  const live = useRef({ spotAt, maxOf, drag });
+  useLayoutEffect(() => {
+    live.current = { spotAt, maxOf, drag };
+  });
+
+  const dragging = drag?.moved === true;
+  const pointerId = drag?.pointer;
+  useEffect(() => {
+    if (!dragging) return;
+    const root = board.current;
+    const scroller = scrollerOf(root);
+    let frame = 0;
+    const step = () => {
+      frame = window.requestAnimationFrame(step);
+      const held = live.current.drag;
+      if (!scroller || !held?.moved) return;
+      const box = scroller.getBoundingClientRect();
+      const above = box.top + SCROLL_EDGE - held.y;
+      const below = held.y - (box.bottom - SCROLL_EDGE);
+      const by = above > 0 ? -Math.min(SCROLL_STEP, Math.ceil(above / 3)) : below > 0 ? Math.min(SCROLL_STEP, Math.ceil(below / 3)) : 0;
+      if (by === 0) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop = before + by;
+      if (scroller.scrollTop === before) return;
+      // Another place is under the pointer now.
+      const spot = live.current.spotAt(held.x, held.y, held.item);
+      const next = spot ? placeItem(held.base, held.item, spot, live.current.maxOf) : held.shown;
+      setDrag((now) => (now?.moved && now.item === held.item && !same(next, now.shown) ? { ...now, shown: next } : now));
+    };
+    frame = window.requestAnimationFrame(step);
+    // Escape lets go of the tile where it was; the window around the board stays.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (pointerId !== undefined && root?.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
+      skipClick.current = true;
+      window.setTimeout(() => (skipClick.current = false), 0);
+      setDrag(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [dragging, pointerId]);
+
+  // The one in hand, above everything: in the browser's top layer where it has
+  // one, so no window around the board hides or clips it.
+  const ghostElement = useRef<HTMLDivElement | null>(null);
+  const showGhost = useCallback((element: HTMLDivElement | null) => {
+    ghostElement.current = element;
+    if (!element || typeof element.showPopover !== 'function') return;
+    try {
+      element.showPopover();
+    } catch {
+      /* already shown, or not allowed here: it is drawn in the window instead */
+    }
+  }, []);
+  // Its middle sits on the pointer, wherever the window it is drawn in puts its
+  // own corner (a window with a blur behind it measures from itself).
+  useLayoutEffect(() => {
+    const element = ghostElement.current;
+    if (!element || !drag?.moved) return;
+    element.style.translate = '';
+    const box = element.getBoundingClientRect();
+    const dx = drag.x - (box.left + box.width / 2);
+    const dy = drag.y - (box.top + box.height / 2);
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) element.style.translate = `${dx}px ${dy}px`;
+  });
 
   /** A tap: pick it up; on another, the two change places; on itself, put it down. */
   const tap = (item: T) => {
@@ -338,7 +435,14 @@ export function LayoutBoard<T extends string>({
   };
 
   const ghost = drag?.moved ? (
-    <div className={`board-ghost board-item board-item-${sizeOf(zoneOf(drag.shown, drag.item))}`} style={{ left: drag.x, top: drag.y }} dir={dir} aria-hidden="true">
+    <div
+      ref={showGhost}
+      popover="manual"
+      className={`board-ghost board-item board-item-${sizeOf(zoneOf(drag.shown, drag.item))}`}
+      style={{ left: drag.x, top: drag.y, right: 'auto', bottom: 'auto' }}
+      dir={dir}
+      aria-hidden="true"
+    >
       <ItemFace look={look(drag.item)} size={sizeOf(zoneOf(drag.shown, drag.item))} />
     </div>
   ) : null;
@@ -368,7 +472,7 @@ export function LayoutBoard<T extends string>({
           </span>
         </div>
       </Row>
-      {ghost && typeof document !== 'undefined' ? createPortal(ghost, document.body) : null}
+      {ghost && drag ? createPortal(ghost, drag.layer) : null}
     </>
   );
 }
