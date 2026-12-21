@@ -85,6 +85,8 @@ export interface NotRunScript {
 export interface FormModel {
   xfa: 'none' | 'static' | 'dynamic';
   order: string[];
+  /** The form's document-level scripts, which its field scripts call. */
+  documentScripts?: string[];
   fields: FormFieldInfo[];
   notRun: NotRunScript[];
 }
@@ -94,7 +96,8 @@ export type Rejection =
   | { kind: 'date'; pattern: string }
   | { kind: 'hijri'; pattern: string }
   | { kind: 'special' }
-  | { kind: 'range'; min: number | null; max: number | null };
+  | { kind: 'range'; min: number | null; max: number | null }
+  | { kind: 'script' };
 
 /** What `forms.recalculate` answers. */
 export interface RecalcOutcome {
@@ -208,6 +211,8 @@ export function rejectionKey(rejection: Rejection): TKey {
       return 'forms.rejected.special';
     case 'range':
       return 'forms.rejected.range';
+    case 'script':
+      return 'forms.rejected.script';
   }
 }
 

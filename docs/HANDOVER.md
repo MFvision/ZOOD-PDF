@@ -531,3 +531,33 @@ browser specs (nothing in the app changed). Found on the way:
   `needless_range_loop`), so the `rust` check is red on every pull request until that line
   iterates with `.iter().enumerate()`; with that change the engine's clippy passes. The
   desktop crate was not checked under 1.100.
+
+## Forms that fill themselves in, and Arabic in fields (2026-12-01)
+The owner filled HR's "Performance Discussion 2026" form: choosing a rating filled nothing,
+and saved Arabic showed as separate letters in other readers. What changed:
+
+- **A form's own scripts run** (`warraq-pdf/src/forms/interp.rs`): a bounded interpreter of a
+  subset of JavaScript, read and walked in Rust (no `eval`, no JS engine; 400,000 steps a
+  recalculation, depth and size limits). It runs calculation, validation and format scripts
+  that only work with field values, with the document-level scripts (`forms.inspect` →
+  `documentScripts`) as their library. Not run, and listed in Fill & sign as before: dates
+  (`Date`, `util`, `AFDate_*` inside custom code), keystroke scripts of the form's own, and
+  any script that uses a name nothing defines (`Program::knows_its_names`).
+- **Arabic in fields**: a field filled in a browser (unjoined Arabic in a system font that is
+  not in the file) is redrawn on the next save even when nothing else changed, unless the
+  file is signed; a field its author drew in embedded fonts is left alone. Text too long for
+  its box is made smaller (to 4 pt at most) until all of it shows; `/WarraqFit` marks a
+  drawing made this way so older, cut-off ones are redrawn once.
+- **Damaged files**: `incremental::xref_chain_is_sound` — a file whose `/Prev` chain leads
+  into other bytes (a shorter file written over a longer one by another program) is saved
+  whole instead of appended to. And `save_to_vec` no longer writes the `/Prev` of the file as
+  opened into a full rewrite (it pointed readers at an offset that held something else).
+- **Flatten form** (`forms.flatten`, a button at the top of Fill & sign): fields become part
+  of the pages; undo goes back.
+- Tests: `rating-own-scripts.pdf` (made by `tests/fixtures/forms/make_scripts.py`, no real
+  data) through the core (`tool_forms.rs`, `hostile.rs`) and the interface
+  (`prepare-form.spec.ts`). The real HR forms were used for checking only and are not in the
+  repository: they hold employees' evaluations.
+- **Still open**: redrawn fields use Amiri (a serif face), which looks different from a form
+  set in a sans face; iPhone and Android do not run a form's own scripts (no recalculation
+  there at all); Ask ZOOD has no command for Flatten form.

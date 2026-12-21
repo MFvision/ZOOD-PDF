@@ -47,6 +47,8 @@ const FLAG_COMBO: i64 = 1 << 17;
 const ANNOT_HIDDEN: i64 = 1 << 1;
 /// Auto-sized single-line text never grows past this, as in Acrobat.
 const AUTO_MAX: f32 = 12.0;
+/// Text made smaller to fit its box is never drawn below this.
+const MIN_FIT: f32 = 4.0;
 
 /// Text whose letters PDFium's standard fonts do not have: Arabic script,
 /// which also writes Persian and Urdu, and its presentation forms.
@@ -126,7 +128,20 @@ impl PdfDocument {
         font: &[u8],
         opened: &PdfDocument,
     ) -> Result<AppearanceReport> {
-        let keep = self.untouched_since(opened);
+        let unchanged = self.unchanged_since(opened);
+        let signed = opened.signature_fields().iter().any(|f| f.value.is_some());
+        // Unsigned, what is as it was opened is still redrawn when it was
+        // drawn badly — a field filled in a browser, its Arabic in a system
+        // font and letter by letter — but an appearance its author drew
+        // with fonts of its own in the file is that author's, and stays.
+        let keep = if signed {
+            unchanged
+        } else {
+            unchanged
+                .into_iter()
+                .filter(|id| self.drawn_with_own_fonts(*id))
+                .collect()
+        };
         self.redraw(font, &BTreeSet::new(), &keep)
     }
 
@@ -141,14 +156,95 @@ impl PdfDocument {
         self.redraw(font, fields, &BTreeSet::new())
     }
 
-    /// The annotations of a signed `opened` that are as they were there — the
-    /// annotation and every field above it, bar a name (`/NM`) EmbedPDF made
-    /// up. Nothing, when `opened` has no signature.
-    fn untouched_since(&self, opened: &PdfDocument) -> BTreeSet<ObjectId> {
-        let mut keep = BTreeSet::new();
-        if !opened.signature_fields().iter().any(|f| f.value.is_some()) {
-            return keep;
+    /// Whether a widget's appearance shows text in fonts the file carries:
+    /// at least one embedded, and none that is neither embedded nor one of
+    /// the standard fourteen. A browser's own drawing of Arabic — a system
+    /// font, named but not in the file — is not that.
+    fn drawn_with_own_fonts(&self, annot: ObjectId) -> bool {
+        let Some(stream) = self
+            .doc
+            .get_dictionary(annot)
+            .ok()
+            .and_then(|d| d.get(b"AP").ok())
+            .map(|ap| self.resolve(ap))
+            .and_then(|ap| ap.as_dict().ok().and_then(|d| d.get(b"N").ok().cloned()))
+            .map(|n| self.resolve(&n))
+            .and_then(|n| n.as_stream().ok().cloned())
+        else {
+            return false;
+        };
+        let fonts = stream
+            .dict
+            .get(b"Resources")
+            .ok()
+            .map(|r| self.resolve(r))
+            .and_then(|r| r.as_dict().ok().and_then(|d| d.get(b"Font").ok().cloned()))
+            .map(|f| self.resolve(&f));
+        let Some(Object::Dictionary(fonts)) = fonts else {
+            return false;
+        };
+        let embedded = |font: &Dictionary| -> bool {
+            let descriptor = |d: &Dictionary| {
+                d.get(b"FontDescriptor")
+                    .ok()
+                    .map(|fd| self.resolve(fd))
+                    .and_then(|fd| fd.as_dict().ok().cloned())
+                    .is_some_and(|fd| {
+                        fd.has(b"FontFile") || fd.has(b"FontFile2") || fd.has(b"FontFile3")
+                    })
+            };
+            if descriptor(font) {
+                return true;
+            }
+            font.get(b"DescendantFonts")
+                .ok()
+                .map(|d| self.resolve(d))
+                .and_then(|d| d.as_array().ok().and_then(|a| a.first().cloned()))
+                .map(|d| self.resolve(&d))
+                .and_then(|d| d.as_dict().ok().cloned())
+                .is_some_and(|d| descriptor(&d))
+        };
+        let mut any = false;
+        for (_, font) in fonts.iter().take(64) {
+            let Object::Dictionary(font) = self.resolve(font) else {
+                return false;
+            };
+            if embedded(&font) {
+                any = true;
+                continue;
+            }
+            let standard = font
+                .get(b"BaseFont")
+                .ok()
+                .and_then(|n| n.as_name().ok())
+                .is_some_and(|n| {
+                    [
+                        b"Helvetica".as_slice(),
+                        b"Times",
+                        b"Courier",
+                        b"Symbol",
+                        b"ZapfDingbats",
+                    ]
+                    .iter()
+                    .any(|s| n.starts_with(s))
+                });
+            if !standard {
+                return false;
+            }
         }
+        if !any {
+            return false;
+        }
+        crate::document::decoded(&stream)
+            .ok()
+            .or_else(|| Some(stream.content.clone()))
+            .is_some_and(|content| content.windows(2).any(|w| w == b"Tj" || w == b"TJ"))
+    }
+
+    /// The annotations that are as they were in `opened` — the annotation
+    /// and every field above it, bar a name (`/NM`) EmbedPDF made up.
+    fn unchanged_since(&self, opened: &PdfDocument) -> BTreeSet<ObjectId> {
+        let mut keep = BTreeSet::new();
         let bare = |doc: &PdfDocument, id: ObjectId| -> Option<Dictionary> {
             let mut d = doc.doc.get_dictionary(id).ok()?.clone();
             d.remove(b"NM");
@@ -459,7 +555,10 @@ impl PdfDocument {
             .and_then(|s| s.dict.get(b"WarraqText").ok())
             .and_then(|t| t.as_str().ok())
             .map(decode_text_string);
-        if drawn.as_deref() == Some(text.as_str()) {
+        // One drawn before text was fitted to its box (no `WarraqFit`) may
+        // have its last lines cut off: it is drawn once more.
+        let fitted = old.as_ref().is_some_and(|s| s.dict.has(b"WarraqFit"));
+        if drawn.as_deref() == Some(text.as_str()) && fitted {
             return None;
         }
         let rect = numbers(&self.resolve(dict.get(b"Rect").ok()?))?;
@@ -635,6 +734,7 @@ impl PdfDocument {
         dict.set("Resources", resources);
         // What this appearance draws, so the next pass knows it is current.
         dict.set("WarraqText", crate::signature::text_string(&job.text));
+        dict.set("WarraqFit", true);
         let mut stream = Stream::new(dict, content);
         let _ = stream.compress();
         Ok(stream)
@@ -772,7 +872,8 @@ fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
         let glyphs = shaper.shape_line(&text);
         let natural = width_at_one(&glyphs).max(0.001);
         let size = if job.size > 0.0 {
-            job.size
+            // A line longer than its box is drawn smaller, never cut off.
+            job.size.min((inner / natural).max(MIN_FIT))
         } else {
             AUTO_MAX
                 .min((h - 2.0 * PADDING) / em)
@@ -791,23 +892,42 @@ fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
         );
     }
 
-    let size = if job.size > 0.0 { job.size } else { AUTO_MAX };
-    let mut texts: Vec<String> = Vec::new();
-    for paragraph in job.text.replace('\r', "").split('\n') {
-        let mut current = String::new();
-        for word in paragraph.split(' ') {
-            let candidate = if current.is_empty() {
-                word.to_string()
-            } else {
-                format!("{current} {word}")
-            };
-            if !current.is_empty() && width_at_one(&shaper.shape_line(&candidate)) * size > inner {
-                texts.push(std::mem::replace(&mut current, word.to_string()));
-            } else {
-                current = candidate;
+    let wrap = |size: f32| -> Vec<String> {
+        let mut texts: Vec<String> = Vec::new();
+        for paragraph in job.text.replace('\r', "").split('\n') {
+            let mut current = String::new();
+            for word in paragraph.split(' ') {
+                let candidate = if current.is_empty() {
+                    word.to_string()
+                } else {
+                    format!("{current} {word}")
+                };
+                if !current.is_empty()
+                    && width_at_one(&shaper.shape_line(&candidate)) * size > inner
+                {
+                    texts.push(std::mem::replace(&mut current, word.to_string()));
+                } else {
+                    current = candidate;
+                }
             }
+            texts.push(current);
         }
-        texts.push(current);
+        texts
+    };
+    let mut size = if job.size > 0.0 { job.size } else { AUTO_MAX };
+    let mut texts = wrap(size);
+    // Text that does not fit a field's box is drawn smaller until it does
+    // (a comment's box grows instead): the last lines of a long answer were
+    // cut off below the box, in every reader. Very long text is wrapped a
+    // bounded number of times.
+    if !job.comment && job.text.len() <= 20_000 {
+        let room = (h - 2.0 * PADDING).max(1.0);
+        let mut tries = 0;
+        while texts.len() as f32 * em * size > room && size > MIN_FIT && tries < 24 {
+            size = (size - (size * 0.06).max(0.25)).max(MIN_FIT);
+            texts = wrap(size);
+            tries += 1;
+        }
     }
     let mut y = y1 - PADDING - metrics.ascent / 1000.0 * size;
     let lines = texts
@@ -1222,5 +1342,142 @@ mod tests {
         assert!(lines.len() > 1, "wrapped onto several lines: {lines:?}");
         // Its colour is the one its /DA asks for.
         assert!(ops.iter().any(|op| op.operator == "rg"));
+    }
+
+    fn rating_form() -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../../../tests/fixtures/forms/rating-own-scripts.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// A manager's long note in a notes box of fixed size: it was drawn at
+    /// the size asked for and ran out of the bottom of the box, cut off.
+    #[test]
+    fn a_long_note_is_made_smaller_until_all_of_it_shows() {
+        let mut doc = PdfDocument::open(rating_form(), None).unwrap();
+        let notes = field(&doc, "notes");
+        let note = "يُظهر الموظف التزاماً واضحاً بمواعيد التسليم وجودة العمل خلال عام 2026،                     ويتعاون مع فريق ZOOD في المشاريع المشتركة. "
+            .repeat(8);
+        doc.doc
+            .get_dictionary_mut(notes)
+            .unwrap()
+            .set("V", utf16(&note));
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        let (stream, ops) = appearance(&doc, notes);
+        assert!(stream.dict.has(b"WarraqFit"));
+        let size = ops.iter().find(|op| op.operator == "Tf").unwrap().operands[1]
+            .as_float()
+            .unwrap();
+        assert!(
+            (MIN_FIT..12.0).contains(&size),
+            "smaller than asked: {size}"
+        );
+        let bbox = numbers(stream.dict.get(b"BBox").unwrap()).unwrap();
+        let lines: Vec<f32> = ops
+            .iter()
+            .filter(|op| op.operator == "Tm")
+            .map(|op| op.operands[5].as_float().unwrap())
+            .collect();
+        assert!(lines.len() > 4, "{lines:?}");
+        for y in &lines {
+            assert!(*y >= bbox[1] && *y < bbox[3], "line at {y} inside {bbox:?}");
+        }
+        // Nothing was dropped to make it fit.
+        let letters = |s: &str| {
+            s.chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(letters(&drawn_text(&doc, &stream, &ops)), letters(&note));
+        // Drawn once, it is not drawn again.
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
+    }
+
+    #[test]
+    fn a_value_wider_than_its_one_line_box_is_made_smaller() {
+        let mut doc = PdfDocument::open(rating_form(), None).unwrap();
+        let score = field(&doc, "score_1");
+        doc.doc
+            .get_dictionary_mut(score)
+            .unwrap()
+            .set("V", utf16("أداء يفوق التوقعات بكثير هذا العام"));
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        let (stream, ops) = appearance(&doc, score);
+        let size = ops.iter().find(|op| op.operator == "Tf").unwrap().operands[1]
+            .as_float()
+            .unwrap();
+        assert!((MIN_FIT..12.0).contains(&size), "{size}");
+        let bbox = numbers(stream.dict.get(b"BBox").unwrap()).unwrap();
+        let x = ops.iter().find(|op| op.operator == "Tm").unwrap().operands[4]
+            .as_float()
+            .unwrap();
+        assert!(x >= bbox[0] && x < bbox[2], "starts inside the box: {x}");
+    }
+
+    /// A field as a browser left it — Arabic in a system font that is not
+    /// in the file — is redrawn on a save even when nothing changed since
+    /// the file was opened; one its author drew in an embedded font stays.
+    #[test]
+    fn a_browsers_drawing_is_replaced_and_the_authors_own_is_kept() {
+        let drawing = |doc: &mut PdfDocument, name: &str, embedded: bool| -> ObjectId {
+            let id = field(doc, name);
+            let mut descriptor = Dictionary::from_iter([
+                ("Type", Object::Name(b"FontDescriptor".to_vec())),
+                ("FontName", Object::Name(b"Arial".to_vec())),
+            ]);
+            if embedded {
+                let file = doc
+                    .doc
+                    .add_object(Stream::new(Dictionary::new(), b"not a real font".to_vec()));
+                descriptor.set("FontFile2", Object::Reference(file));
+            }
+            let descriptor = doc.doc.add_object(descriptor);
+            let font = doc.doc.add_object(Dictionary::from_iter([
+                ("Type", Object::Name(b"Font".to_vec())),
+                ("Subtype", Object::Name(b"TrueType".to_vec())),
+                ("BaseFont", Object::Name(b"Arial".to_vec())),
+                ("FontDescriptor", Object::Reference(descriptor)),
+            ]));
+            let resources = Dictionary::from_iter([(
+                "Font",
+                Object::Dictionary(Dictionary::from_iter([("F9", Object::Reference(font))])),
+            )]);
+            let stream = doc.doc.add_object(Stream::new(
+                Dictionary::from_iter([
+                    ("Type", Object::Name(b"XObject".to_vec())),
+                    ("Subtype", Object::Name(b"Form".to_vec())),
+                    (
+                        "BBox",
+                        vec![0.into(), 0.into(), 180.into(), 22.into()].into(),
+                    ),
+                    ("Resources", Object::Dictionary(resources)),
+                ]),
+                b"/Tx BMC BT /F9 12 Tf 2 6 Td (abc) Tj ET EMC".to_vec(),
+            ));
+            let widget = doc.doc.get_dictionary_mut(id).unwrap();
+            widget.set("V", utf16("جيد جداً"));
+            widget.set(
+                "AP",
+                Dictionary::from_iter([("N", Object::Reference(stream))]),
+            );
+            id
+        };
+        let mut doc = PdfDocument::open(rating_form(), None).unwrap();
+        let browser = drawing(&mut doc, "label_1", false);
+        let author = drawing(&mut doc, "label_2", true);
+        let as_opened = doc.save_to_vec().unwrap();
+        let opened = PdfDocument::open(as_opened.clone(), None).unwrap();
+        let mut doc = PdfDocument::open(as_opened, None).unwrap();
+        let report = doc.fix_arabic_appearances_since(AMIRI, &opened).unwrap();
+        assert_eq!(report.fields, 1);
+        let font_of = |doc: &PdfDocument, id: ObjectId| -> Vec<u8> {
+            let (_, ops) = appearance(doc, id);
+            let tf = ops.iter().find(|op| op.operator == "Tf").unwrap();
+            tf.operands[0].as_name().unwrap().to_vec()
+        };
+        assert_eq!(font_of(&doc, browser), FONT_NAME);
+        assert_eq!(font_of(&doc, author), b"F9");
     }
 }

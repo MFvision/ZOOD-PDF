@@ -294,3 +294,97 @@ fn every_labelled_file_opens_and_detects_quickly() {
         );
     }
 }
+
+/// A review form that fills itself in through its own functions, as the HR
+/// forms people are sent do (tests/fixtures/forms/make_scripts.py).
+const RATING: &str = "rating-own-scripts.pdf";
+
+fn rating_fields(values: &[(&str, &str)]) -> (Value, Value, Value) {
+    let reply = call_static("forms.inspect", "{}", vec![fixture(RATING)]).unwrap();
+    let form = json_of(&reply);
+    assert_eq!(form["notRun"], json!([]), "every script of it is run");
+    let fields: Vec<Value> = form["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| {
+            assert_eq!(field["supported"], true, "{}", field["name"]);
+            let name = field["name"].as_str().unwrap();
+            let value = values
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map_or("", |(_, v)| *v);
+            json!({
+                "name": name,
+                "value": value,
+                "calculate": field["scripts"]["calculate"],
+                "format": field["scripts"]["format"],
+                "validate": field["scripts"]["validate"],
+                "keystroke": field["scripts"]["keystroke"],
+            })
+        })
+        .collect();
+    (
+        json!(fields),
+        form["order"].clone(),
+        form["documentScripts"].clone(),
+    )
+}
+
+#[test]
+fn a_form_fills_itself_in_through_its_own_functions() {
+    // One rating chosen: its label and its score, and no total yet.
+    let (fields, order, document) = rating_fields(&[("rate_1", "4")]);
+    let args =
+        json!({ "fields": fields, "order": order, "changed": "rate_1", "document": document });
+    let reply = call_static("forms.recalculate", &args.to_string(), vec![]).unwrap();
+    let out = json_of(&reply);
+    assert_eq!(out["rejected"], Value::Null);
+    assert_eq!(out["values"]["label_1"], "جيد جداً");
+    assert_eq!(out["values"]["score_1"], "2.40");
+    assert!(out["values"].get("total").is_none(), "{out}");
+
+    // Both chosen: the total and its percentage follow.
+    let (fields, order, document) = rating_fields(&[("rate_1", "4"), ("rate_2", "5")]);
+    let args =
+        json!({ "fields": fields, "order": order, "changed": "rate_2", "document": document });
+    let out = json_of(&call_static("forms.recalculate", &args.to_string(), vec![]).unwrap());
+    assert_eq!(out["values"]["label_2"], "ممتاز");
+    assert_eq!(out["values"]["score_2"], "2.00");
+    assert_eq!(out["values"]["total"], "4.40");
+    assert_eq!(out["values"]["percent"], "88%");
+
+    // Without the document's functions the field scripts cannot run: nothing
+    // is filled, and nothing fails.
+    let args = json!({ "fields": fields, "order": order, "changed": "rate_2" });
+    let out = json_of(&call_static("forms.recalculate", &args.to_string(), vec![]).unwrap());
+    assert!(out["values"].get("total").is_none(), "{out}");
+}
+
+#[test]
+fn a_filled_form_is_flattened_into_the_page() {
+    let values = json!({ "values": [
+        { "name": "rate_1", "value": "4" },
+        { "name": "notes", "value": "ملاحظات المدير: أداء ممتاز خلال عام 2026 مع فريق ZOOD" },
+    ]});
+    let filled = call_static(
+        "forms.fill",
+        &values.to_string(),
+        vec![fixture(RATING), amiri()],
+    )
+    .unwrap();
+    let reply = call_static(
+        "forms.flatten",
+        "{}",
+        vec![filled.blobs[0].clone(), amiri()],
+    )
+    .unwrap();
+    assert!(json_of(&reply)["fields"].as_u64().unwrap() >= 2);
+    let flat = reply.blobs[0].clone();
+    let text = String::from_utf8_lossy(&flat).into_owned();
+    assert!(!text.contains("/AcroForm"), "no form is left");
+    assert!(!text.contains("/JavaScript"), "no script is left");
+    let doc = Document::open(flat, None).unwrap();
+    assert!(doc.form().fields.is_empty());
+    assert_eq!(doc.page_count(), 1);
+}

@@ -109,6 +109,8 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
           fields: recalcInput(model, values),
           order: model.order,
           changed,
+          // What the form's own field scripts call (a rating's label, a total).
+          document: model.documentScripts ?? [],
         });
         if (closed) return;
         // The person may be typing there again: what they type is not overwritten.

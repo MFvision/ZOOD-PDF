@@ -563,7 +563,7 @@
   "forms.scripts.notRun": "Scripts in this form that ZOOD PDF does not run: {n}",
   "forms.scripts.onOpen": "When the file opens",
   "forms.scripts.onPage": "Page {page}",
-  "forms.scripts.why": "ZOOD PDF runs only the standard formats, checks and calculations of form fields. Any other script is never executed; it is listed here so you know it is there.",
+  "forms.scripts.why": "ZOOD PDF runs the standard formats, checks and calculations of form fields, and a form's own calculations when all they do is work with its field values. A script that asks for anything else is never executed; it is listed here so you know it is there.",
   "forms.xfa.drop": "Remove the XFA layer",
   "forms.xfa.dropped": "The XFA layer was removed. Every reader now shows the standard form.",
   "forms.xfa.dynamic": "This is a dynamic XFA form. Its pages are drawn by an XFA engine, which ZOOD PDF does not have: what you see is what the file shows without one, and it cannot be filled here.",
@@ -3910,5 +3910,9 @@
   "ask.history.showAll": "Show the whole answer",
   "ask.history.showLess": "Show less",
   "ask.settings.brainOut": "Twice, the app closed unexpectedly or this computer restarted while {name} was working, so Ask ZOOD uses a lighter model here. To try a larger one again, choose it by name in this list.",
-  "tour.ask.remembers": "It remembers earlier conversations, so “what did we say yesterday about the budget?” works, and “remember that…” keeps a fact for later. Every request, with its answer and its files, stays in Settings › AI › Ask ZOOD › Request history."
+  "tour.ask.remembers": "It remembers earlier conversations, so “what did we say yesterday about the budget?” works, and “remember that…” keeps a fact for later. Every request, with its answer and its files, stays in Settings › AI › Ask ZOOD › Request history.",
+  "forms.flatten": "Flatten form",
+  "forms.flatten.done": "The form was flattened: what was filled in is now part of the pages and looks the same in every reader. Use Undo to go back.",
+  "forms.flatten.note": "Finished filling? Flattening makes what you wrote part of the page, so it looks the same for everyone and can no longer be edited.",
+  "forms.rejected.script": "The form did not accept that value, so the previous one was kept."
 }

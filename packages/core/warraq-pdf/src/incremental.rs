@@ -44,6 +44,103 @@ pub fn previous_xref(bytes: &[u8]) -> Option<(usize, XrefStyle)> {
     Some((n, style))
 }
 
+/// `N G obj`, as an object (here a cross-reference stream) begins.
+fn starts_an_object(bytes: &[u8]) -> bool {
+    let mut i = 0;
+    for part in 0..2 {
+        let from = i;
+        while i < bytes.len() && i - from < 10 && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == from {
+            return false;
+        }
+        let space = i;
+        while i < bytes.len() && i - space < 8 && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i == space && part == 0 {
+            return false;
+        }
+    }
+    bytes[i..].starts_with(b"obj")
+}
+
+/// Whether the cross-reference sections of `bytes` lead back to the first
+/// one: each `/Prev` (and the last `startxref`) points at a table or at a
+/// cross-reference stream's object. A file another program wrote over a
+/// longer one without cutting it short — seen from a browser's "save" —
+/// keeps the longer one's tail, whose `/Prev` points into the middle of the
+/// new file: readers rebuild it, but an update appended to it would chain
+/// onto that damage for good.
+pub fn xref_chain_is_sound(bytes: &[u8]) -> bool {
+    let Some((mut at, _)) = previous_xref(bytes) else {
+        return false;
+    };
+    let mut seen = BTreeSet::new();
+    // A file saved many times has many sections; a loop is caught by `seen`.
+    for _ in 0..4096 {
+        if !seen.insert(at) || at >= bytes.len() {
+            return false;
+        }
+        // Readers allow white space before a section; so does this.
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() && seen.len() < 64 {
+            at += 1;
+            seen.insert(at);
+        }
+        if at >= bytes.len() {
+            return false;
+        }
+        let rest = &bytes[at..];
+        let dict_end = if rest.starts_with(b"xref") {
+            // The trailer dictionary follows the table.
+            let Some(t) = rest.windows(7).take(8 << 20).position(|w| w == b"trailer") else {
+                return false;
+            };
+            let from = at + t;
+            let stop = bytes[from..]
+                .windows(9)
+                .take(1 << 16)
+                .position(|w| w == b"startxref")
+                .map_or(bytes.len().min(from + (1 << 16)), |p| from + p);
+            (from, stop)
+        } else {
+            // `N G obj << … /Type /XRef … >> stream`
+            if !starts_an_object(rest) {
+                return false;
+            }
+            let stop = rest
+                .windows(6)
+                .take(1 << 16)
+                .position(|w| w == b"stream")
+                .map_or(bytes.len().min(at + (1 << 16)), |p| at + p);
+            (at, stop)
+        };
+        let dict = &bytes[dict_end.0..dict_end.1];
+        let Some(p) = dict.windows(5).position(|w| w == b"/Prev") else {
+            return true;
+        };
+        let mut i = p + 5;
+        while i < dict.len() && dict[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let mut n: usize = 0;
+        let mut any = false;
+        while i < dict.len() && dict[i].is_ascii_digit() {
+            n = n
+                .saturating_mul(10)
+                .saturating_add((dict[i] - b'0') as usize);
+            i += 1;
+            any = true;
+        }
+        if !any {
+            return false;
+        }
+        at = n;
+    }
+    false
+}
+
 fn find_last(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).rposition(|w| w == needle)
 }
@@ -184,6 +281,13 @@ impl PdfDocument {
         }
         let (prev, style) = previous_xref(self.original_bytes())
             .ok_or_else(|| Error::Edit("no startxref in the original".into()))?;
+        if !xref_chain_is_sound(self.original_bytes()) {
+            return Err(Error::Edit(
+                "this file's cross-reference sections are damaged; \
+                 it can only be saved as a full rewrite"
+                    .into(),
+            ));
+        }
         let dirty: BTreeSet<u32> = self.dirty_ids();
         if dirty.is_empty() {
             return Ok(self.original_bytes().to_vec());
@@ -333,6 +437,81 @@ mod tests {
             previous_xref(&corpus("variant-objectstreams-xrefstream.pdf")).map(|(_, s)| s),
             Some(XrefStyle::Stream)
         );
+    }
+
+    /// Every file of the corpus that opens has sections that lead back to
+    /// the first: the check may only ever refuse a file that is damaged.
+    #[test]
+    fn the_sections_of_every_corpus_file_are_sound() {
+        let root = format!("{}/../../../tests/corpus", env!("CARGO_MANIFEST_DIR"));
+        let mut stack = vec![std::path::PathBuf::from(root)];
+        let mut checked = 0;
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "pdf") {
+                    let bytes = std::fs::read(&path).unwrap();
+                    if previous_xref(&bytes).is_none()
+                        || PdfDocument::open(bytes.clone(), None).is_err()
+                    {
+                        continue;
+                    }
+                    // Files kept for being broken are named so.
+                    let name = path.to_string_lossy().to_lowercase();
+                    if ["broken", "damaged", "corrupt", "hostile", "truncat", "fuzz"]
+                        .iter()
+                        .any(|word| name.contains(word))
+                    {
+                        continue;
+                    }
+                    assert!(xref_chain_is_sound(&bytes), "{}", path.display());
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 20, "{checked}");
+    }
+
+    /// What a browser's save did to a real form: a shorter file written over
+    /// the head of a longer one, whose tail stayed. The last section still
+    /// reads, but its `/Prev` now points into the middle of other bytes.
+    #[test]
+    fn a_file_written_over_a_longer_one_is_saved_whole_not_appended_to() {
+        let short = corpus("chrome-cairo-mixed-invoice.pdf");
+        let mut d = PdfDocument::open(short.clone(), None).unwrap();
+        set_title(&mut d, "first");
+        let once = d.save_incremental().unwrap();
+        let mut d = PdfDocument::open(once, None).unwrap();
+        set_title(&mut d, "second");
+        let long = d.save_incremental().unwrap();
+        assert!(xref_chain_is_sound(&long));
+        assert!(long.len() > short.len() + 64);
+        // Bytes in the middle of the longer file replaced: its first update's
+        // section is gone, and the last one still points back at it.
+        let mut damaged = long.clone();
+        let filler = vec![b' '; long.len() - short.len() - 64];
+        let hole = short.len()..short.len() + filler.len();
+        let second_section = previous_xref(&long).unwrap().0;
+        if hole.end > second_section {
+            // Keep the last section whole: only what it leads back to goes.
+            let end = second_section.min(hole.end);
+            damaged.splice(hole.start..end, vec![b' '; end - hole.start]);
+        } else {
+            damaged.splice(hole, filler);
+        }
+        assert_eq!(damaged.len(), long.len());
+        assert!(!xref_chain_is_sound(&damaged));
+        // It still opens (readers rebuild it), and a save rewrites it whole.
+        let Ok(mut d) = PdfDocument::open(damaged, None) else {
+            return;
+        };
+        set_title(&mut d, "third");
+        assert!(d.save_incremental().is_err());
+        let whole = d.save_to_vec().unwrap();
+        assert!(xref_chain_is_sound(&whole));
+        assert!(PdfDocument::open(whole, None).is_ok());
     }
 
     fn utf16be(text: &str) -> Vec<u8> {
