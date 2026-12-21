@@ -281,7 +281,10 @@ mod tests {
         assert_eq!(load(&file, &odd).unwrap(), None);
         // And saving over it works again, with a new key.
         store(&file, &odd, r#"{"version":2}"#).unwrap();
-        assert_eq!(load(&file, &odd).unwrap().as_deref(), Some(r#"{"version":2}"#));
+        assert_eq!(
+            load(&file, &odd).unwrap().as_deref(),
+            Some(r#"{"version":2}"#)
+        );
     }
 
     #[test]
@@ -291,7 +294,9 @@ mod tests {
             refuse: true,
             ..Cell::default()
         };
-        assert!(store(&file, &slot, "{}").unwrap_err().starts_with("E_KEYCHAIN"));
+        assert!(store(&file, &slot, "{}")
+            .unwrap_err()
+            .starts_with("E_KEYCHAIN"));
         assert!(!file.exists());
         // Nothing kept: nothing to read, and no error for it.
         assert_eq!(load(&file, &slot).unwrap(), None);

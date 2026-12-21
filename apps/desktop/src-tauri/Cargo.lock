@@ -7339,7 +7339,6 @@ dependencies = [
  "log",
  "lopdf",
  "md-5",
- "regex",
  "sha2 0.11.0",
  "skrifa 0.47.0",
  "subsetter",

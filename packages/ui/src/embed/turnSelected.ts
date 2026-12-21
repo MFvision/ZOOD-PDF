@@ -15,6 +15,10 @@ import { capability } from './embedControl';
 /** The global the patched viewer calls (`UPRIGHT_GLOBAL` in `vite/embedPatches.ts`; a test holds the two together). */
 export const UPRIGHT_HOOK = '__warraqEmbedUpright';
 
+/** How often, and how many times, a just-placed signature is looked for before it is stood upright (5 s in all). */
+const UPRIGHT_WAIT_MS = 50;
+const UPRIGHT_TRIES = 100;
+
 /** How far one press of a turn button goes, in degrees. */
 export const TURN_STEP = 15;
 
@@ -47,6 +51,8 @@ interface AnnotationObject {
 }
 interface Tracked {
   object: AnnotationObject;
+  /** 'new' until EmbedPDF has written the mark into the file, then 'synced'. */
+  commitState?: string;
 }
 interface Tool {
   interaction?: { isRotatable?: boolean | ((object: AnnotationObject) => boolean) };
@@ -161,13 +167,18 @@ export function turnSelectedTo(registry: PluginRegistry, angle: number): boolean
  * bundle cannot import from here. Returns the removal.
  */
 export function installUpright(registry: PluginRegistry): () => void {
-  const upright = (id: unknown, turns: unknown, tries = 20): void => {
+  const upright = (id: unknown, turns: unknown, tries = UPRIGHT_TRIES): void => {
     if (typeof id !== 'string' || typeof turns !== 'number' || !Number.isFinite(turns)) return;
     const found = scopeOf(registry);
-    const object = found?.scope.getAnnotationById?.(id)?.object;
-    if (found && object) turnTo(found, object, storedAngle(0, turns));
-    // Not in the viewer's state yet: it is on its way there.
-    else if (tries > 0) setTimeout(() => upright(id, turns, tries - 1), 50);
+    const tracked = found?.scope.getAnnotationById?.(id);
+    // Turned only once EmbedPDF has written the picture into the file: a turn
+    // that reached it while the picture was still being written was shown on
+    // screen and lost from the saved file, where the signature lay on its
+    // side (found 2026-12-21 by a Save pressed straight after placing).
+    const written = tracked && (tracked.commitState === undefined || tracked.commitState === 'synced');
+    if (found && tracked && (written || tries <= 0)) turnTo(found, tracked.object, storedAngle(0, turns));
+    // Not in the viewer's state or the file yet: it is on its way there.
+    else if (tries > 0) setTimeout(() => upright(id, turns, tries - 1), UPRIGHT_WAIT_MS);
   };
   const host = globalThis as Record<string, unknown>;
   host[UPRIGHT_HOOK] = upright;

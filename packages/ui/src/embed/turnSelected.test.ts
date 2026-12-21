@@ -56,7 +56,7 @@ function viewer(selected: object[], tool: object | null = null, turns = 0) {
         getSelectedAnnotations: () => selected.map((object) => ({ object })),
         getAnnotationById: (id: string) => {
           const object = selected.find((one) => (one as { id?: string }).id === id);
-          return object ? { object } : null;
+          return object ? { object, commitState: (object as { commitState?: string }).commitState } : null;
         },
         findToolForAnnotation: () => tool,
         updateAnnotation: (page: number, id: string, patch: Record<string, unknown>) => updates.push({ page, id, patch }),
@@ -153,14 +153,19 @@ describe('a page that is itself turned', () => {
 
   it('a signature picture just placed there is stood upright, once it is in the viewer', async () => {
     expect(UPRIGHT_HOOK).toBe(UPRIGHT_GLOBAL);
-    const placed = { id: 'new', type: 13, pageIndex: 0 };
     const selected: object[] = [];
     const { registry, updates } = viewer(selected, null, 1);
     const remove = installUpright(registry);
     const hook = (globalThis as Record<string, unknown>)[UPRIGHT_GLOBAL] as (id: unknown, turns: unknown) => void;
     hook('new', 1);
     expect(updates).toEqual([]);
+    // In the viewer but still being written into the file: a turn now was
+    // shown and then lost from the saved file. It waits.
+    const placed: { id: string; type: number; pageIndex: number; commitState: string } = { id: 'new', type: 13, pageIndex: 0, commitState: 'new' };
     selected.push(placed);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(updates).toEqual([]);
+    placed.commitState = 'synced';
     await new Promise((resolve) => setTimeout(resolve, 120));
     expect(updates.map((update) => [update.id, update.patch.rotation])).toEqual([['new', 270]]);
     // Nonsense from the page is ignored.
