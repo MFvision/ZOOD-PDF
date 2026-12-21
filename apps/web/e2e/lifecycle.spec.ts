@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,7 +89,9 @@ const SCAN_PICTURE = fixture('fixtures/create/scan-invoice.tiff');
 /** The made-up files, written once for the whole run. */
 const REPORT_PAGES = 120;
 const SMALL_PAGES = 12;
-const dir = mkdtempSync(join(tmpdir(), 'zood-lifecycle-'));
+// Only named here: made when the tests start and removed when they end. Made
+// as the file loads, every run and every listing of the tests left one behind.
+const dir = join(tmpdir(), `zood-lifecycle-${process.pid}`);
 const FILES = {
   /** 120 pages, Arabic, with an Arabic name. */
   report: join(dir, 'تقرير المشتريات السنوي.pdf'),
@@ -101,10 +103,15 @@ const FILES = {
 const REPORT_NAME = 'تقرير المشتريات السنوي';
 
 test.beforeAll(async () => {
+  mkdirSync(dir, { recursive: true });
   writeFileSync(FILES.report, await arabicReport(REPORT_PAGES));
   writeFileSync(FILES.small, await arabicReport(SMALL_PAGES));
   writeFileSync(FILES.memo, await englishMemo(2));
   writeFileSync(FILES.form, await leaveForm());
+});
+
+test.afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
 });
 
 /* ------------------------------------------------------------------ the app */
