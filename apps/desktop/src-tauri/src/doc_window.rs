@@ -1,7 +1,7 @@
 //! Settings › Viewing › "Open documents in: New windows": each document after
 //! the first opens in an editor window of its own (`doc-1`, `doc-2`…), made
 //! from the main window's configuration. The new window claims its file with
-//! `startup_file`, as the main window does at boot, so nothing is passed
+//! `open_requests`, as the main window does at boot, so nothing is passed
 //! through the address bar and a reload does not reopen it.
 //!
 //! Events meant for one window (a drop, the macOS menu) go to that window

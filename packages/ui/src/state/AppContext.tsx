@@ -32,10 +32,11 @@ import {
   printWebview,
   rememberRecentPath,
   savePdfFile,
-  takeStartupFile,
-  takeStartupTool,
+  openFailureOf,
+  readOpenRequest,
+  takeOpenRequests,
 } from '../core/host-tauri';
-import type { PickedFile } from '../core/host-tauri';
+import type { OpenFailure, OpenRequest, PickedFile } from '../core/host-tauri';
 import type { CoreClient, RemoteDocument } from '../core/client';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import type { PageInView } from '../embed/embedControl';
@@ -70,7 +71,7 @@ import { PLAIN_READING, recognizeFile } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
 import { requestPage, wantedPage } from '../home/pendingPage';
-import { MAX_TABS, addToGroup, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, tabOf, ungroupAll, ungroupTab } from './tabs';
+import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
 /** What Scan & OCR did. */
@@ -168,6 +169,20 @@ export interface OpenOptions {
    * that tab shows them, in place of what the file on disk holds.
    */
   recovered?: boolean;
+  /**
+   * Opened from outside the window (double-clicked in Explorer, "Open with",
+   * a second launch): the person asked for this file by name, so twelve open
+   * tabs do not turn it away with a passing note — with twelve brought back
+   * from the last run, the double-clicked file never opened at all. Only
+   * past `MAX_TABS_OUTSIDE` is it refused, in words that name it and stay.
+   */
+  outside?: boolean;
+  /**
+   * The words on screen about another file stay while this one opens: of
+   * several opened together, one could not be read, and the next one's
+   * opening wiped what said so before anyone could read it.
+   */
+  keepError?: boolean;
 }
 
 /** What the person chose when a tab with unsaved changes was about to close. */
@@ -434,6 +449,13 @@ const DispatchContext = createContext<Dispatch<AppAction> | null>(null);
 const ServicesContext = createContext<AppServices | null>(null);
 
 /** A file the desktop host read for us, in the shape the open path expects. */
+/** Why a file opened from outside could not be read, in the words shown (they name the file). */
+const OUTSIDE_FAILURES: Record<OpenFailure, TKey> = {
+  gone: 'error.outsideGone',
+  tooBig: 'error.outsideBig',
+  unread: 'error.outsideUnread',
+};
+
 function toFile(picked: PickedFile): File {
   return keepNativePath(new File([picked.bytes], picked.name, { type: typeForName(picked.name) }), picked.path);
 }
@@ -683,6 +705,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         else dispatch({ type: 'DOCUMENT_FAILED', error: 'error.notPdf' });
         return false;
       }
+      // Read before `options` is rebuilt for a tab that already holds the file.
+      const keepError = options?.keepError === true;
       // A file already open in a tab is shown there, not opened twice.
       let switching = options?.tab;
       if (switching === undefined) {
@@ -711,6 +735,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else if (getSettings().openIn === 'windows' && documentRef.current && nativePathOf(file) && (await openDocumentWindow(nativePathOf(file)!))) {
           // Settings › Viewing: a second document gets a window of its own.
           return true;
+        } else if (options?.outside) {
+          if (tabsRef.current.length >= MAX_TABS_OUTSIDE) {
+            dispatch({ type: 'DOCUMENT_FAILED', error: 'error.outsideFull', name: file.name });
+            return false;
+          }
         } else if (tabsRef.current.length >= MAX_TABS) {
           dispatch({ type: 'TOAST', key: 'tabs.full' });
           return false;
@@ -718,7 +747,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       openSequence.current += 1;
       const sequence = openSequence.current;
-      dispatch({ type: 'DOCUMENT_LOADING', name: file.name, keepError: switching !== undefined });
+      dispatch({ type: 'DOCUMENT_LOADING', name: file.name, keepError: switching !== undefined || keepError });
       try {
         // The live document, as it is now, for its tab while another shows.
         // (Not when the live tab itself takes recovered work: there is nothing to go back to.)
@@ -792,7 +821,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         forgetLayerView();
         dispatch({
           type: 'DOCUMENT_OPENED',
-          keepError: switching !== undefined,
+          keepError: switching !== undefined || keepError,
           document: {
             id: opened.id,
             name: file.name,
@@ -1172,14 +1201,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * groups, the page each was on. Only the one in front is read now (unless
    * a file opened from outside takes the front); the others when they are
    * first shown. Desktop main window only, and only with Settings › General
-   * › "When ZOOD opens: Last documents".
+   * › "When ZOOD opens: Last documents". Answers with the key of the tab that
+   * was in front, for the caller that asked for it not to be shown yet.
    */
   const restoreSession = useCallback(
-    async (openFront: boolean) => {
-      if (getSettings().startWith !== 'reopen' || !isTauriHost() || (currentWindowLabel() ?? 'main') !== 'main') return;
-      if (tabsRef.current.length > 0) return;
+    async (openFront: boolean): Promise<number | null> => {
+      if (getSettings().startWith !== 'reopen' || !isTauriHost() || (currentWindowLabel() ?? 'main') !== 'main') return null;
+      if (tabsRef.current.length > 0) return null;
       const kept = await loadSession();
-      if (!kept || kept.tabs.length === 0 || tabsRef.current.length > 0) return;
+      if (!kept || kept.tabs.length === 0 || tabsRef.current.length > 0) return null;
       const ids = new Map<number, number>();
       const restoredGroups: TabGroup[] = [];
       for (const group of kept.groups) {
@@ -1205,14 +1235,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...(group !== undefined ? { group } : {}),
         });
       }
-      if (restored.length === 0 || tabsRef.current.length > 0) return;
+      if (restored.length === 0 || tabsRef.current.length > 0) return null;
       groupsRef.current = restoredGroups;
       setGroups(restoredGroups);
       commitTabs(restored, null);
-      if (!openFront) return;
       const at = typeof kept.active === 'number' ? kept.active : 0;
       const front = restored[Math.min(Math.max(at, 0), restored.length - 1)];
-      if (front) await showTab(front.key);
+      if (!front) return null;
+      if (openFront) await showTab(front.key);
+      return front.key;
     },
     [commitTabs, showTab],
   );
@@ -1252,12 +1283,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [writeSession]);
 
-  // A file named on the command line, opened once. The host hands it over
+  // Files named on the command line, opened once. The host hands each over
   // only the first time it is asked, so a reload does not reopen it. A PDF
   // double-clicked while the app runs comes the same way, announced by the
   // host: the open window takes it rather than a second one starting. At
-  // start, the last run's tabs come back first, and the file opened from
-  // outside goes in front of them.
+  // start, the last run's tabs come back first, and the files opened from
+  // outside go in front of them.
+  //
+  // One after another, never two at once: `openFile` lets the newest open
+  // win, so of two PDFs that arrived together (three selected in Explorer,
+  // then Enter) the first was dropped half-read without a word; and a file
+  // that cannot be read says so, by name (the owner, 2026-12-21: a
+  // double-clicked PDF did not open, and nothing said why).
   const startedOnce = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -1266,41 +1303,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
     };
   }, []);
+  const openFileRef = useRef(openFile);
   useEffect(() => {
-    let cancelled = false;
-    const handle = (picked: PickedFile | null, live: () => boolean = () => !cancelled) =>
-      void (async () => {
-        if (!picked || !live()) return;
-        // A quick "Sign" opens the file at Fill & sign; "Ask ZOOD" from the drop zone, at the AI.
-        const tool = await takeStartupTool();
-        await openFile(toFile(picked));
-        if ((tool === 'fillSign' || tool === 'ai') && live()) dispatch({ type: 'SET_ACTIVE_TOOL', tool });
-        // The drop zone's Print tile: the PDF it made, straight to the print dialog.
-        if (tool === 'print' && live()) void printFileRef.current();
-      })().catch(() => {});
-    const take = () => void takeStartupFile().then(handle, () => {});
+    openFileRef.current = openFile;
+  }, [openFile]);
+  const outsideWork = useRef<Promise<void>>(Promise.resolve());
+  const openFromOutside = useCallback(async (requests: readonly OpenRequest[]) => {
+    let failed = false;
+    for (const request of requests) {
+      if (!mounted.current) return;
+      let picked: PickedFile;
+      try {
+        picked = await readOpenRequest(request);
+      } catch (err) {
+        failed = true;
+        dispatch({ type: 'DOCUMENT_FAILED', error: OUTSIDE_FAILURES[openFailureOf(err)], name: request.name });
+        continue;
+      }
+      if (!mounted.current) return;
+      // A file that is not a PDF, is damaged or needs its password says so itself.
+      const shown = await openFileRef.current(toFile(picked), undefined, { outside: true, ...(failed ? { keepError: true } : {}) });
+      if (!shown) failed = true;
+      if (!shown || !mounted.current) continue;
+      // A quick "Sign" opens the file at Fill & sign; "Ask ZOOD" from the drop zone, at the AI.
+      if (request.tool === 'fillSign' || request.tool === 'ai') dispatch({ type: 'SET_ACTIVE_TOOL', tool: request.tool });
+      // The drop zone's Print tile: the PDF it made, straight to the print dialog.
+      if (request.tool === 'print') void printFileRef.current();
+    }
+  }, []);
+  useEffect(() => {
+    const queue = (work: () => Promise<void>) => {
+      outsideWork.current = outsideWork.current.then(work).catch(() => {});
+    };
+    const take = () =>
+      queue(async () => {
+        if (!mounted.current) return;
+        await openFromOutside(await takeOpenRequests().catch(() => []));
+      });
     if (startedOnce.current) take();
     else {
       startedOnce.current = true;
-      void (async () => {
-        const picked = await takeStartupFile().catch(() => null);
+      queue(async () => {
+        const requests = await takeOpenRequests().catch(() => []);
+        let front: number | null = null;
         try {
-          await restoreSession(!picked);
+          front = await restoreSession(requests.length === 0);
         } catch {
           // A session that cannot be read back is no session: the app starts as it always did.
         } finally {
           sessionReady.current = true;
         }
-        // Not this effect's run: the start's own file must not be lost to a re-render.
-        handle(picked, () => mounted.current);
-      })();
+        await openFromOutside(requests);
+        // None of them could be shown (and none waits for its password): the
+        // tab that was in front last time shows, as if none had been asked
+        // for, under the words that say which file failed and why. The window
+        // otherwise opened on a row of tabs with nothing in any of them.
+        if (requests.length > 0 && front !== null && mounted.current && !documentRef.current && activeTabRef.current === null && !lockedFile.current) {
+          await showTab(front);
+        }
+      });
     }
-    const stop = onOpenFileRequest(take);
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, [openFile, restoreSession]);
+    return onOpenFileRequest(take);
+  }, [openFromOutside, restoreSession, showTab]);
 
   const attachEmbed = useCallback((registry: PluginRegistry) => {
     embedRef.current = registry;

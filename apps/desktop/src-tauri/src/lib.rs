@@ -6,7 +6,6 @@
 //! drag-and-drop, and commands into the natively linked `warraq-core`.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, Runtime, State, WindowEvent};
@@ -26,6 +25,7 @@ pub mod library;
 pub mod lnk;
 pub mod menu;
 pub mod neural;
+pub mod open_queue;
 pub mod packaged;
 pub mod parked;
 pub mod places;
@@ -63,8 +63,8 @@ pub const FILE_DRAG_EVENT: &str = "warraq://file-drag";
 /// Event sent when a PDF was opened from outside while the app is already
 /// running — double-clicked in Explorer, or "Open with" — so the window that
 /// is open takes it instead of a second window starting. No payload: the
-/// interface claims the file with `startup_file`, the same as at boot, so a
-/// file that arrives before the interface listens is not lost.
+/// interface claims every waiting file with `open_requests`, the same as at
+/// boot, so a file that arrives before the interface listens is not lost.
 pub const OPEN_FILE_EVENT: &str = "warraq://open-file";
 
 #[derive(Clone, Serialize)]
@@ -101,44 +101,33 @@ fn logical<R: Runtime>(window: &tauri::Window<R>, at: &tauri::PhysicalPosition<f
 /// in-app drags carry none, and get no overlay.
 static DRAGGING_FILES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A PDF named on the command line: `warraq-desktop report.pdf`, which is how
-/// Explorer opens a double-clicked PDF. It is handed to the UI once, when it
-/// boots — or, when a second launch passed it on, when `OPEN_FILE_EVENT`
-/// says so. It is also the only way to exercise the whole desktop path —
-/// window, webview, core — without a person at the screen, which is what
-/// `WARRAQ_DEBUG=1` then reports on stdout.
-struct StartupFile(Mutex<Option<String>>);
-
-/// The tool the waiting file opens at (Fill & sign, for a quick "Sign"),
-/// claimed once like the file.
-struct StartupTool(Mutex<Option<String>>);
-
-/// The first existing file among a launch's arguments (after the program's
-/// own name), a relative one taken from where that launch started. Put in the
-/// file scope: a file named on the command line is as explicit a choice as
-/// one picked in the dialog.
-fn file_in_args<R: Runtime>(
+/// Files named on the command line: `warraq-desktop report.pdf`, which is how
+/// Explorer opens a double-clicked PDF. They wait in the open queue
+/// (`open_queue.rs`) and are handed to the UI when it boots — or, when a
+/// second launch passed them on, when `OPEN_FILE_EVENT` says so. It is also
+/// the only way to exercise the whole desktop path — window, webview, core —
+/// without a person at the screen, which is what `WARRAQ_DEBUG=1` then
+/// reports on stdout.
+///
+/// Every existing file among a launch's arguments, a relative one taken from
+/// where that launch started. Put in the file scope: a file named on the
+/// command line is as explicit a choice as one picked in the dialog.
+fn files_in_args<R: Runtime>(
     app: &AppHandle<R>,
     args: impl IntoIterator<Item = std::ffi::OsString>,
     cwd: Option<&std::path::Path>,
-) -> Option<PathBuf> {
-    let path = args
-        .into_iter()
-        .skip(1)
-        .map(PathBuf::from)
-        .map(|path| match cwd {
-            Some(cwd) if path.is_relative() => cwd.join(path),
-            _ => path,
-        })
-        .find(|path| path.is_file())?;
-    if let Err(e) = app.fs_scope().allow_file(&path) {
-        eprintln!("warraq: cannot allow {}: {e}", path.display());
+) -> Vec<PathBuf> {
+    let files = open_queue::files_in_args(args, cwd, |path| path.is_file());
+    for path in &files {
+        if let Err(e) = app.fs_scope().allow_file(path) {
+            eprintln!("warraq: cannot allow {}: {e}", path.display());
+        }
     }
-    Some(path)
+    files
 }
 
 /// A second launch of the app (the person double-clicked another PDF): its
-/// file goes to the window already open, which comes to the front, and the
+/// files go to the window already open, which comes to the front, and the
 /// second process exits (tauri-plugin-single-instance).
 fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
     let cwd = PathBuf::from(cwd);
@@ -150,39 +139,67 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
         quick::request(app, request);
         return;
     }
-    let file = file_in_args(app, args.into_iter().map(Into::into), Some(&cwd));
-    core_bridge::debug_log(format!("second launch file = {file:?}"));
-    open_in_editor(app, file);
+    let files = files_in_args(app, args.into_iter().map(Into::into), Some(&cwd));
+    core_bridge::debug_log(format!("second launch files = {files:?}"));
+    ring::log(&format!(
+        "second launch: {} files for the editor",
+        files.len()
+    ));
+    // Waiting at once, in the order the launches came: three PDFs selected
+    // in Explorer are three launches a few milliseconds apart.
+    wait_for_editor(app, &files, None);
+    // The window on a thread of its own. On Windows this runs inside the
+    // message the second copy sent and waits on: building a window there
+    // (a run kept in the background has no editor window yet) can deadlock
+    // or be refused, as `quick::request` found, and the double-clicked file
+    // then opened nothing.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if quick::show_editor(&app).is_none() {
+            ring::log("second launch: the editor window could not open");
+        }
+        announce_open(&app);
+    });
+}
+
+/// Puts `files` in the open queue, for the editor window to take.
+fn wait_for_editor<R: Runtime>(app: &AppHandle<R>, files: &[PathBuf], tool: Option<&str>) {
+    let Some(queue) = app.try_state::<open_queue::OpenQueue>() else {
+        return;
+    };
+    for file in files {
+        if !queue.push(file, tool) {
+            ring::log("open: too many files waiting, one was left out");
+        }
+    }
+}
+
+/// Tells the main window that files wait for it. Always said, also to a
+/// window made a moment ago: its page asks by itself when it boots and again
+/// once it listens, so a word said too early is not a file lost (it was:
+/// the page had asked, found nothing, and was not listening yet).
+fn announce_open<R: Runtime>(app: &AppHandle<R>) {
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit_to("main", OPEN_FILE_EVENT, ());
+    }
 }
 
 /// Brings the editor to the front (opening it if this run started for a
-/// quick tool only) and hands it `file`, if any.
-fn open_in_editor<R: Runtime>(app: &AppHandle<R>, file: Option<PathBuf>) {
-    open_in_editor_at(app, file, None);
-}
-
-/// `open_in_editor`, with the editor's tool to open the file at.
+/// quick tool only, or in the background) and hands it `file`, if any, with
+/// the editor's tool to open the file at.
 pub(crate) fn open_in_editor_at<R: Runtime>(
     app: &AppHandle<R>,
     file: Option<PathBuf>,
     tool: Option<&str>,
 ) {
-    let fresh = app.get_webview_window("main").is_none();
+    // Waiting before the window is shown or made, so a window that boots
+    // this instant finds it.
+    if let Some(file) = &file {
+        wait_for_editor(app, std::slice::from_ref(file), tool);
+    }
     quick::show_editor(app);
-    let Some(file) = file else { return };
-    if let Some(slot) = app.try_state::<StartupTool>() {
-        if let Ok(mut slot) = slot.0.lock() {
-            *slot = tool.map(str::to_string);
-        }
-    }
-    if let Some(slot) = app.try_state::<StartupFile>() {
-        if let Ok(mut slot) = slot.0.lock() {
-            *slot = Some(file.to_string_lossy().into_owned());
-        }
-    }
-    // A window just made claims the file as it boots.
-    if !fresh {
-        let _ = app.emit_to("main", OPEN_FILE_EVENT, ());
+    if file.is_some() {
+        announce_open(app);
     }
 }
 
@@ -207,26 +224,29 @@ async fn quick_open_in_editor<R: Runtime>(
     Ok(())
 }
 
-/// The waiting file, consumed on the first call so a reload does not reopen it.
+/// The files waiting for the window asking, oldest first, each consumed by
+/// this call so a reload does not reopen it.
 #[tauri::command]
-fn startup_file<R: Runtime>(
+fn open_requests<R: Runtime>(
     app: AppHandle<R>,
     window: tauri::WebviewWindow<R>,
-    state: State<'_, StartupFile>,
-) -> Option<String> {
+    state: State<'_, open_queue::OpenQueue>,
+) -> Vec<open_queue::OpenRequest> {
     // A document window has a file of its own (doc_window.rs).
     if doc_window::is_doc_window(window.label()) {
-        return doc_window::take(&app, window.label());
+        return doc_window::take(&app, window.label())
+            .map(|path| open_queue::OpenRequest { path, tool: None })
+            .into_iter()
+            .collect();
     }
-    let path = state.0.lock().ok().and_then(|mut slot| slot.take());
-    core_bridge::debug_log(format!("startup file = {path:?}"));
-    path
-}
-
-/// The tool the waiting file opens at, consumed like the file.
-#[tauri::command]
-fn startup_tool(state: State<'_, StartupTool>) -> Option<String> {
-    state.0.lock().ok().and_then(|mut slot| slot.take())
+    // Only the editor takes them: a quick window or the ring asking by
+    // mistake must not swallow a file meant for it.
+    if window.label() != "main" {
+        return Vec::new();
+    }
+    let waiting = state.take_all();
+    core_bridge::debug_log(format!("open requests = {waiting:?}"));
+    waiting
 }
 
 /// A line from the interface into the `WARRAQ_DEBUG` log: what EmbedPDF did in
@@ -413,6 +433,9 @@ pub fn run() {
 
             app.manage(quick::QuickState::default());
             app.manage(sort::SortState::default());
+            // Before anything can hand the editor a file: a quick "Sign" this
+            // run started for found no queue yet, and its file was dropped.
+            app.manage(open_queue::OpenQueue::default());
             // Finder's "Quick PDF tools" service (src/shell_menu.rs).
             #[cfg(target_os = "macos")]
             {
@@ -443,20 +466,21 @@ pub fn run() {
             let startup = if let Some(request) = quick {
                 core_bridge::debug_log(format!("command line quick = {request:?}"));
                 quick::request(app.handle(), request);
-                None
+                Vec::new()
             } else if hidden {
-                None
+                Vec::new()
             } else {
                 quick::show_editor(app.handle());
-                file_in_args(app.handle(), std::env::args_os(), None)
+                files_in_args(app.handle(), std::env::args_os(), None)
             };
-            core_bridge::debug_log(format!("command line file = {startup:?}"));
+            core_bridge::debug_log(format!("command line files = {startup:?}"));
 
-            app.manage(StartupTool(Mutex::new(None)));
             app.manage(doc_window::DocWindowFiles::default());
-            app.manage(StartupFile(Mutex::new(
-                startup.map(|path| path.to_string_lossy().into_owned()),
-            )));
+            if let Some(queue) = app.try_state::<open_queue::OpenQueue>() {
+                for file in &startup {
+                    queue.push(file, None);
+                }
+            }
             Ok(())
         })
         .invoke_handler(stall::timed(tauri::generate_handler![
@@ -465,8 +489,7 @@ pub fn run() {
             open_url,
             read_file_bytes,
             save::save_file,
-            startup_file,
-            startup_tool,
+            open_requests,
             doc_window::open_document_window,
             ui_log,
             core_bridge::core_engine,
