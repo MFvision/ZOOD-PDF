@@ -13,6 +13,9 @@ import { applyOpenSettings, applyOpenZoom, pagePanelOpen, rememberedZoom, rememb
 import { useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
+import { installReadingOrder } from './embedText';
+import { installExtendSelection, installLineSelection } from './extendSelection';
+import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installUpright } from './turnSelected';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
@@ -365,9 +368,26 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const forget = rememberSignatures(registry);
         // And one placed on a page that is stored turned stands upright.
         const lie = installUpright(registry);
+        // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
+        const jumps = linkJumpsIn(registry);
+        // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
+        const reach = installExtendSelection(registry);
+        // …and a triple click takes the whole line.
+        const line = installLineSelection(registry);
+        // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
+        let order = () => undefined as void;
+        try {
+          order = installReadingOrder(registry);
+        } catch {
+          // No engine yet in this viewer: PDFium's own count stands.
+        }
         signaturesRef.current = () => {
           forget();
           lie();
+          jumps.stop();
+          reach();
+          line();
+          order();
         };
         watchZoom(registry, (zoom) => {
           if (shownRef.current) rememberZoom(shownRef.current, zoom);

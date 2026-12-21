@@ -88,6 +88,12 @@ const t = sayAll([
  */
 export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
 
+/**
+ * The method Warraq puts on the viewer's selection plugin, asked when a
+ * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
+ */
+export const EXTEND_METHOD = '__warraqExtend';
+
 /** The global holding the locale dates are written in (`src/embed/embedLanguage.ts`). */
 export const LOCALE_GLOBAL = '__warraqEmbedLocale';
 
@@ -307,6 +313,39 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace:
       'const d=Re(e=>{c&&(Uf.q=(Uf.q||Promise.resolve()).then(()=>new Promise(r=>{setTimeout(r,4e3);' +
       'c.setFormFieldValues(o,t,e).wait(()=>r(),()=>r())})).catch(()=>{}))},[c,o,t]);',
+  },
+  {
+    // A triple click selects the line. EmbedPDF takes the runs of text
+    // around the one clicked that share its height: the overlap had to be
+    // half of the two runs' joined height, so in a line of mixed letters —
+    // Arabic beside a number, a tall space beside a short letter, each a run
+    // of its own in a file a browser printed — the line ended at the first
+    // run of another height ("رة: INV-2026-0042" for the whole of "رقم
+    // الفاتورة: INV-2026-0042", found 2026-12-21). Half of the shorter run
+    // is the same line.
+    why: 'a triple click selected only part of a line of mixed Arabic and Latin',
+    find: 'function Fl(e,t,n,o){const i=Math.max(t,o)-Math.min(e,n),r=Math.max(0,Math.min(t,o)-Math.max(e,n));return 0!==i&&r/i>=.5}',
+    replace: 'function Fl(e,t,n,o){const i=Math.min(t-e,o-n),r=Math.max(0,Math.min(t,o)-Math.max(e,n));return i>0&&r/i>=.5}',
+  },
+  {
+    // Shift+click reaches the selection to the letter clicked. EmbedPDF has
+    // no such gesture: the click cleared the selection. Its handler now asks
+    // Warraq first when Shift is held on a letter, and goes on as before when
+    // there is nothing to reach from (`src/embed/extendSelection.ts`). The
+    // time of the last double click is forgotten with it (`a=0`): a
+    // Shift+click straight after one was taken for a triple click, and
+    // selected the line clicked instead.
+    why: 'Shift+click did not extend the selected text',
+    find: 'const u=Date.now();(0===a||u-a>=500)&&e.onClear(l);const h=e.getGeometry();if(!h)return;const m=Ml(h,t,n);-1!==m&&(o=m,i=t,r=!1,',
+    replace:
+      'const h=e.getGeometry(),m=h?Ml(h,t,n):-1;if(s.shiftKey&&-1!==m&&e.onExtend&&e.onExtend(m,l))return a=0,void(null==(d=e.setHasTextAnchor)||d.call(e,!0));' +
+      'const u=Date.now();(0===a||u-a>=500)&&e.onClear(l);if(!h)return;-1!==m&&(o=m,i=t,r=!1,',
+  },
+  {
+    why: 'Shift+click did not extend the selected text',
+    find: 'onLineSelect:(e,t)=>this.selectLine(n,o,e,t),setHasTextAnchor:',
+    replace:
+      `onLineSelect:(e,t)=>this.selectLine(n,o,e,t),onExtend:e=>"function"==typeof this.${EXTEND_METHOD}&&!0===this.${EXTEND_METHOD}(n,o,e),setHasTextAnchor:`,
   },
 ];
 

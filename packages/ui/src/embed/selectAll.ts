@@ -71,6 +71,8 @@ export interface SelectAll {
   selectAll(): Promise<boolean>;
   /** Whether the whole file is selected now. */
   active(): boolean;
+  /** The selection is no longer everything (it was changed from elsewhere); what is marked stays. */
+  end(): void;
   stop(): void;
 }
 
@@ -193,6 +195,9 @@ export function installSelectAll(registry: PluginRegistry): SelectAll {
       return true;
     },
     active: () => all !== null,
+    end: () => {
+      all = null;
+    },
     stop: () => {
       clearTimeout(again);
       subscriptions.forEach((unsubscribe) => unsubscribe?.());
@@ -203,6 +208,11 @@ export function installSelectAll(registry: PluginRegistry): SelectAll {
 }
 
 const installed = new WeakMap<PluginRegistry, SelectAll>();
+
+/** Ends "everything is selected" for a viewer, where it was ever asked for: the selection itself is left as it is. */
+export function endSelectAll(registry: PluginRegistry): void {
+  installed.get(registry)?.end();
+}
 
 /** Select all for a viewer, set up the first time it is asked for. */
 export function selectAllIn(registry: PluginRegistry): SelectAll {

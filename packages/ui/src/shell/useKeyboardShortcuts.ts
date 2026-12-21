@@ -8,6 +8,7 @@ import { isEditable } from './typing';
 import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { selectAllIn } from '../embed/selectAll';
+import { linkJumpsIn } from '../embed/linkJumps';
 import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
 const isZoomInKey = (event: KeyboardEvent) =>
@@ -203,6 +204,18 @@ export function useKeyboardShortcuts(): void {
             setTimeout(() => focusEmbedSearch(), 50);
           }
         }
+        return;
+      }
+      // Alt+Left and Alt+Right, as in a browser: back to where a link, a
+      // bookmark or Go to page was followed from, and on again. EmbedPDF keeps
+      // no such places, so a jump could not be undone (embed/linkJumps.ts).
+      if (event.altKey && !mod && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        if (!services.embedShowing || isEditable(event.composedPath()[0] as Element) || document.querySelector('dialog[open]')) return;
+        const jumps = linkJumpsIn(registry);
+        // Taken even with nowhere to go: Alt+Left must never leave the app for the browser's last page.
+        take();
+        if (event.key === 'ArrowLeft') jumps.back();
+        else jumps.forward();
         return;
       }
       if (!mod || event.altKey) return;

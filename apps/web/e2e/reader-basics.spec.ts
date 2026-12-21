@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { corpus, documentStatus, embedPage, openPdf, test } from './helpers';
-import { textOf } from './pdfBytes';
+import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, test } from './helpers';
+import { core, textOf } from './pdfBytes';
 
 /**
  * What every PDF reader does, proven by doing it: turning pages with the
@@ -20,6 +20,7 @@ import { textOf } from './pdfBytes';
 
 const READER = fileURLToPath(new URL('../../../tests/fixtures/reader/reader.pdf', import.meta.url));
 const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
+const INVOICE = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const HUNDRED_PAGES = corpus('generated/perf-text-100-pages.pdf');
 
 const truth = (name: string) =>
@@ -88,6 +89,65 @@ async function overPages(page: Page): Promise<{ x: number; y: number }> {
     const box = best!.getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   });
+}
+
+interface Run {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** How many letters, and the first one's place in the page's text as the view counts it. */
+  n: number;
+  start: number;
+  /** The middle of the ink of its middle letter: where a click is surely on that letter. */
+  ink: { x: number; y: number };
+}
+
+/** The runs of letters the view has on a page (spaces alone left out), in points from the page's top left corner. */
+async function runsOf(page: Page, pageIndex = 0): Promise<Run[]> {
+  return page.evaluate(async (index) => {
+    const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+    const doc = registry.getPlugin('document-manager').provides().getActiveDocument();
+    const geometry = await registry.getEngine().getPageGeometry(doc, doc.pages[index]).toPromise();
+    return geometry.runs
+      .filter((run: Any) => run.rect.width > 0 && run.rect.height > 0 && run.glyphs.some((glyph: Any) => glyph.flags === 0))
+      .map((run: Any) => {
+        const glyph = run.glyphs[Math.floor(run.glyphs.length / 2)];
+        const ink = {
+          x: (glyph.tightX ?? glyph.x) + (glyph.tightWidth ?? glyph.width) / 2,
+          y: (glyph.tightY ?? glyph.y) + (glyph.tightHeight ?? glyph.height) / 2,
+        };
+        return { x: run.rect.x, y: run.rect.y, w: run.rect.width, h: run.rect.height, n: run.glyphs.length, start: run.charStart, ink };
+      });
+  }, pageIndex);
+}
+
+/** The pages on screen, top to bottom: each one's whole picture, without the tiles drawn over it or the thumbnails. */
+async function pageBoxes(page: Page): Promise<{ x: number; y: number; width: number; height: number }[]> {
+  return page.evaluate(() => {
+    const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+    const boxes = [...root.querySelectorAll('img')]
+      .map((image) => image.getBoundingClientRect())
+      .filter((box) => box.width > 300 && box.bottom > 0 && box.top < innerHeight);
+    const inside = (a: DOMRect, b: DOMRect) => a !== b && a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    const whole = boxes.filter((box, at) => !boxes.some((other, otherAt) => inside(box, other) && (other.width * other.height > box.width * box.height || otherAt < at)));
+    return whole.sort((a, b) => a.top - b.top || a.left - b.left).map((box) => ({ x: box.x, y: box.y, width: box.width, height: box.height }));
+  });
+}
+
+/** What is selected on the pages, as EmbedPDF holds it. */
+const selectionOf = (page: Page) =>
+  page.evaluate(async () => {
+    const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+    return registry.getPlugin('selection').provides().getState().selection as { start: { page: number; index: number }; end: { page: number; index: number } } | null;
+  });
+
+/** Copies with the keyboard and gives what reached the clipboard. */
+async function copied(page: Page): Promise<string> {
+  await page.evaluate(() => navigator.clipboard.writeText(''));
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(() => clipboard(page)).not.toBe('');
+  return clipboard(page);
 }
 
 /** Opens a file and waits until its opening layout has settled. */
@@ -288,6 +348,274 @@ test.describe('going to a page', () => {
     await expect(dialog).toBeHidden();
     await expect.poll(() => embedPage(page)).toBe(5);
     await expect(documentStatus(page)).toContainText('Page 5 of 6');
+  });
+});
+
+test.describe('links and bookmarks', () => {
+  /** A place on page 1 of the made-up file, given in points from the page's top left corner. */
+  const onFirstPage = async (page: Page, x: number, y: number) => {
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    return { x: box.x + x * zoom, y: box.y + y * zoom };
+  };
+  const goToLink = (page: Page) => page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' });
+
+  test('one click follows a link to its page, and Alt+Left and Alt+Right go back and forward', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, READER);
+    const link = await onFirstPage(page, 90, 37);
+    // It used to select the link, with Delete and "Go to Link" in a bar beside it: two clicks to follow a table of contents.
+    await page.mouse.click(link.x, link.y);
+    await expect.poll(() => embedPage(page)).toBe(5);
+    await expect(goToLink(page)).toHaveCount(0);
+    await settled(page);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect.poll(() => embedPage(page)).toBe(1);
+    await expect.poll(async () => (await scrolled(page)).top).toBeLessThanOrEqual(16);
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect.poll(() => embedPage(page)).toBe(5);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect.poll(() => embedPage(page)).toBe(1);
+    // Nowhere further back: the key does nothing, and does not leave the app.
+    await page.keyboard.press('Alt+ArrowLeft');
+    await page.waitForTimeout(300);
+    expect(await embedPage(page)).toBe(1);
+    await expect(documentStatus(page)).toContainText('Page 1 of 6');
+  });
+
+  test('a link to an address asks before it opens, and Alt+click selects a link to change it', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, READER);
+    const link = await onFirstPage(page, 210, 37);
+    await page.mouse.click(link.x, link.y);
+    const question = page.getByRole('dialog', { name: 'Open this link?' });
+    await expect(question.locator('.link-address')).toHaveText('https://example.org/reader');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toBeHidden();
+    expect(await embedPage(page)).toBe(1);
+
+    await page.keyboard.down('Alt');
+    await page.mouse.click(link.x, link.y);
+    await page.keyboard.up('Alt');
+    await expect(goToLink(page)).toBeVisible();
+    await expect(question).toBeHidden();
+  });
+
+  test('a bookmark goes to its page, Go to page and the page box too, and Alt+Left returns from each', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, READER);
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'View', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Bookmarks' }).click();
+    const pane = page.locator('.pane-start');
+    await pane.getByText('الفاتورة').click();
+    await expect.poll(() => embedPage(page)).toBe(4);
+    await pane.getByText('الصفحة الأخيرة').click();
+    await expect.poll(() => embedPage(page)).toBe(6);
+    await pane.getByText('الصفحة المدوّرة').click();
+    await expect.poll(() => embedPage(page)).toBe(2);
+    await settled(page);
+
+    const box = page.getByRole('toolbar').getByLabel('Current page');
+    await box.fill('6');
+    await box.press('Enter');
+    await expect.poll(() => embedPage(page)).toBe(6);
+    await settled(page);
+    // The keyboard back on the pages, as after a click on them.
+    const at = await overPages(page);
+    await page.mouse.click(at.x, at.y);
+    // Back along the way come: 2, then 6, then 4, then where the file opened.
+    for (const expected of [2, 6, 4, 1]) {
+      await page.keyboard.press('Alt+ArrowLeft');
+      await expect.poll(() => embedPage(page), `back to ${expected}`).toBe(expected);
+    }
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect.poll(() => embedPage(page)).toBe(4);
+  });
+});
+
+test.describe('text: selecting with the mouse', () => {
+  test('a double click takes the word, a triple click the line, Shift+click reaches further, and each copies as it reads', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openSettled(page, INVOICE);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    const runs = await runsOf(page);
+    const at = (run: Run) => ({ x: box.x + (run.x + run.w / 2) * zoom, y: box.y + (run.y + run.h / 2) * zoom });
+    // The invoice's number, a Latin word and digits in an Arabic line.
+    const number = runs.find((run) => run.n > 6 && run.w > 60)!;
+    const word = at(number);
+
+    await page.mouse.dblclick(word.x, word.y);
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    // PDFium has these letters as "-2026-0042INV": copied so until the order became the core's.
+    expect(await copied(page)).toBe('INV-2026-0042');
+
+    // The third click: the whole line, not the part of it whose letters are as tall as the one clicked.
+    await page.mouse.click(word.x, word.y, { clickCount: 3 });
+    await expect.poll(async () => ((await selectionOf(page))?.end.index ?? 0) - ((await selectionOf(page))?.start.index ?? 0)).toBeGreaterThan(20);
+    expect(await copied(page)).toBe('رقم الفاتورة: INV-2026-0042');
+
+    // A click beside the text lets go of it.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 40);
+    await expect.poll(() => selectionOf(page)).toBeNull();
+
+    // The word again, then Shift+click three lines down: everything between, digits the right way round.
+    await page.waitForTimeout(600);
+    await page.mouse.dblclick(word.x, word.y);
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    const start = (await selectionOf(page))!.start.index;
+    const further = runs.find((run) => run.y > number.y + 100 && run.start > number.start + 100)!;
+    const there = { x: box.x + further.ink.x * zoom, y: box.y + further.ink.y * zoom };
+    // Straight after the double click, as the hand does it: it was taken for a triple click, and selected the line clicked.
+    await page.keyboard.down('Shift');
+    await page.mouse.click(there.x, there.y);
+    await page.keyboard.up('Shift');
+    // To the letter clicked, from where the word starts.
+    await expect.poll(async () => (await selectionOf(page))?.end.index).toBe(further.start + Math.floor(further.n / 2));
+    expect((await selectionOf(page))!.start.index).toBe(start);
+    const reached = await copied(page);
+    expect(reached.split('\n').slice(0, 3)).toEqual(['INV-2026-0042', 'التاريخ: ١٦ سبتمبر ٢٠٢٦', 'العميل: شركة زود للتقنية']);
+
+    // Shift+click before its start reaches back instead.
+    await page.keyboard.down('Shift');
+    await page.mouse.click(box.x + runs[0]!.ink.x * zoom, box.y + runs[0]!.ink.y * zoom);
+    await page.keyboard.up('Shift');
+    await expect.poll(async () => (await selectionOf(page))?.start.index).toBe(runs[0]!.start + Math.floor(runs[0]!.n / 2));
+    expect((await copied(page)).split('\n').slice(0, 2)).toEqual(['فاتورة ضريبية مبسطة', 'رقم الفاتورة: INV-2026-0042']);
+  });
+
+  test('a right click on the pages offers Copy and Select all', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openSettled(page, INVOICE);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    const number = (await runsOf(page)).find((run) => run.n > 6 && run.w > 60)!;
+    const word = { x: box.x + (number.x + number.w / 2) * zoom, y: box.y + (number.y + number.h / 2) * zoom };
+    const menu = page.getByRole('menu', { name: 'Text on the page' });
+
+    // Nothing selected: Copy is there, greyed.
+    await page.mouse.click(word.x, word.y, { button: 'right' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Copy', 'Select all']);
+    await expect(menu.getByRole('menuitem', { name: 'Copy' })).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+
+    // A word selected: the right click keeps it selected, and Copy copies it.
+    await page.mouse.dblclick(word.x, word.y);
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    await page.mouse.click(word.x, word.y, { button: 'right' });
+    expect(await selectionOf(page)).not.toBeNull();
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await menu.getByRole('menuitem', { name: 'Copy' }).click();
+    await expect.poll(() => clipboard(page)).toBe('INV-2026-0042');
+    await expect(menu).toBeHidden();
+
+    // Select all from the menu, then the menu's Copy: the page as the corpus reads it.
+    await page.mouse.click(word.x, word.y, { button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Select all' }).click();
+    await page.mouse.click(word.x, word.y, { button: 'right' });
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await menu.getByRole('menuitem', { name: 'Copy' }).click();
+    await expect.poll(() => clipboard(page)).not.toBe('');
+    const all = await clipboard(page);
+    const lines = truth('chrome-cairo-mixed-invoice').trim().split('\n');
+    expect(all.split('\n').slice(0, 4)).toEqual(lines.slice(0, 4));
+    for (const amount of ['1,200.00', '1,800.00', '3,000.00', '450.00', '3,450.00', 'Thank you for your business']) expect(all).toContain(amount);
+  });
+
+  /** The lines of a page as PDFium's runs lie: each one's left and right ends and its middle height, top to bottom, in points. */
+  const linesOf = (runs: readonly Run[]) => {
+    const lines: { left: number; right: number; y: number; letters: number }[] = [];
+    for (const run of runs) {
+      const y = run.y + run.h / 2;
+      const line = lines.find((candidate) => Math.abs(candidate.y - y) < 7);
+      if (line) {
+        line.left = Math.min(line.left, run.x);
+        line.right = Math.max(line.right, run.x + run.w);
+        line.letters += run.n;
+      } else lines.push({ left: run.x, right: run.x + run.w, y, letters: run.n });
+    }
+    return lines.sort((a, b) => a.y - b.y);
+  };
+
+  test('a drag over Arabic lines, from the right end of the first to the left end of the last, selects those lines', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    const box = await pageBox(page);
+    const zoom = await embedZoom(page);
+    // The three lines of the first paragraph, under the heading.
+    const lines = linesOf(await runsOf(page)).filter((line) => line.letters > 30);
+    const [first, , third] = lines;
+    // PDFium counts each of these lines from its left: the drag used to take
+    // the last word of the first line, the second line, and a letter of the third.
+    await page.mouse.move(box.x + (first!.right - 3) * zoom, box.y + first!.y * zoom);
+    await page.mouse.down();
+    await page.mouse.move(box.x + (third!.left + 3) * zoom, box.y + third!.y * zoom, { steps: 20 });
+    await page.mouse.up();
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    const text = await copied(page);
+    const { Document } = await core();
+    const doc = Document.open(new Uint8Array(readFileSync(THREE_PAGES)));
+    try {
+      const body = doc.extract_text(0).trim().split('\n');
+      // Line 0 is the heading; the next three are the paragraph's.
+      expect(text.split('\n').map(words)).toEqual(body.slice(1, 4).map(words));
+    } finally {
+      doc.free();
+    }
+
+    // A double click takes the whole word where the file cuts it in two pieces, and a triple click the whole line.
+    const heading = linesOf(await runsOf(page))[0]!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 40);
+    await page.waitForTimeout(600);
+    await page.mouse.dblclick(box.x + (heading.right - 12) * zoom, box.y + heading.y * zoom);
+    await expect.poll(() => selectionOf(page)).not.toBeNull();
+    expect(await copied(page)).toBe('الفصل');
+    await page.mouse.click(box.x + (heading.right - 12) * zoom, box.y + heading.y * zoom, { clickCount: 3 });
+    await expect.poll(async () => ((await selectionOf(page))?.end.index ?? 0) - ((await selectionOf(page))?.start.index ?? 0)).toBeGreaterThan(12);
+    expect(words(await copied(page))).toBe('الفصل الأول: لماذا وراق؟');
+  });
+
+  test('a drag from one page into the next copies the end of the one and the start of the other', async ({ page, context, stayLocal: _ }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    // Down until the gap between pages 1 and 2 is on screen.
+    const over = await overPages(page);
+    await page.mouse.move(over.x, over.y);
+    await page.mouse.wheel(0, 520);
+    await settled(page);
+    const boxes = await pageBoxes(page);
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+    const zoom = await embedZoom(page);
+    // From the right end of page 1's last line to the left end of page 2's first, as Arabic is read.
+    const from = linesOf(await runsOf(page, 0)).at(-1)!;
+    const to = linesOf(await runsOf(page, 1))[0]!;
+    const start = { x: boxes[0]!.x + (from.right - 3) * zoom, y: boxes[0]!.y + from.y * zoom };
+    const end = { x: boxes[1]!.x + (to.left + 3) * zoom, y: boxes[1]!.y + to.y * zoom };
+    expect(start.y).toBeGreaterThan(120);
+    expect(end.y).toBeLessThan(page.viewportSize()!.height - 20);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 25 });
+    await page.mouse.up();
+    await expect.poll(async () => (await selectionOf(page))?.end.page).toBe(1);
+    expect((await selectionOf(page))!.start.page).toBe(0);
+
+    const text = await copied(page);
+    const { Document } = await core();
+    const doc = Document.open(new Uint8Array(readFileSync(THREE_PAGES)));
+    try {
+      const pageOne = doc.extract_text(0).trim().split('\n');
+      const pageTwo = doc.extract_text(1).trim().split('\n');
+      // The last line of page 1 as the core reads it, then the first line of page 2.
+      expect(text.split('\n').map(words)).toEqual([words(pageOne.at(-1)!), words(pageTwo[0]!)]);
+    } finally {
+      doc.free();
+    }
   });
 });
 
