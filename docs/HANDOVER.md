@@ -24,6 +24,12 @@ are of those days.
 - Proven on Linux only: typecheck, lint, 1,540 interface unit tests, the desktop crate's
   tests (with a stubbed ONNX link). Not run on Windows or macOS; the macOS-only code was
   never compiled here; CI on #147 is the browser and Windows/Mac proof.
+- My details learning, CI failure `learn-details.spec.ts:225` (2026-12-21, wave4-learn): the
+  card never came because EmbedPDF's late focus effect put the cursor back into the field
+  after it was left (fixed by 04e2a1da; without that patch it failed 4 of 4 here). Under CPU
+  load a second fault showed: the view settling after Fill & sign opens scrolled the page and
+  hid "Typed before" for good with the cursor still in the empty field. It now follows the
+  field and hides only when the field leaves the view (`watchFocus`, `forms/embedForms.ts`).
 
 ## What the owner has in hand (2026-12-01)
 
