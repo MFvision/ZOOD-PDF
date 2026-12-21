@@ -15,6 +15,9 @@
                      whose own keystroke script writes into another field,
                      and a tick box and radio buttons that a sum follows
 
+  choices-list-ar.pdf  lists (not drop-downs) of Arabic options: one stored
+                     under Latin values, one of several, and a Latin list
+
 Written by hand, byte by byte, so nothing else decides what is in them:
 
   python3 tests/fixtures/forms/make_choices.py
@@ -230,6 +233,14 @@ plain.choice("nationality", COMBO, ["سعودي", "مصري", "أردني"], 40,
 (HERE / "choices-plain.pdf").write_bytes(plain.build())
 
 
+# Lists whose rows are Arabic: every row is on the page at once.
+lists = Form("Lists of Arabic options")
+lists.choice("branch_ar", 0, [("R", "الرياض"), ("J", "جدة"), ("D", "الدمام"), ("M", "مكة المكرمة")], 40, 700, h=64)
+lists.choice("langs_ar", MULTI, ["العربية", "الإنجليزية", "الفرنسية"], 220, 700, h=64)
+lists.choice("level", 0, ["Junior", "Middle", "Senior", "Lead"], 400, 700, h=64)
+(HERE / "choices-list-ar.pdf").write_bytes(lists.build())
+
+
 # What the fields of the second form call.
 LIBRARY = """var PLAN={'B':'Basic cover','S':'Silver cover','G':'Gold cover'};
 function planName(d){var f=d.getField('plan');var v=f?f.valueAsString:'';return PLAN[v]?PLAN[v]:'';}
@@ -266,4 +277,4 @@ calc.checkbox("extra.b", "20", 160, 520)
 calc.text("extras", 400, 515, w=100, flags=READ_ONLY, calculated=True,
           extra=b"/AA << /C " + script('AFSimple_Calculate("SUM", new Array("extra.a", "extra.b"));') + b" >>")
 (HERE / "choices-calc.pdf").write_bytes(calc.build())
-print("wrote choices-plain.pdf and choices-calc.pdf")
+print("wrote choices-plain.pdf, choices-list-ar.pdf and choices-calc.pdf")

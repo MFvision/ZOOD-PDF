@@ -3968,6 +3968,8 @@
   "tour.ask.remembers": "It remembers earlier conversations, so “what did we say yesterday about the budget?” works, and “remember that…” keeps a fact for later. Every request, with its answer and its files, stays in Settings › AI › Ask ZOOD › Request history.",
   "forms.flatten": "Flatten form",
   "forms.flatten.done": "The form was flattened: what was filled in is now part of the pages and looks the same in every reader. Use Undo to go back.",
+  "forms.required.one": "Saved. One required field is still empty: «{name}».",
+  "forms.required.many": "Saved. {n} required fields are still empty, the first is «{name}».",
   "forms.flatten.note": "Finished filling? Flattening makes what you wrote part of the page, so it looks the same for everyone and can no longer be edited.",
   "forms.rejected.script": "The form did not accept that value, so the previous one was kept."
 }

@@ -157,6 +157,52 @@ test.describe('drop-downs and lists', () => {
     await expect.poll(() => values(page)).toMatchObject({ dept: 'FIN' });
   });
 
+  // A list (not a drop-down) of Arabic options was right on screen and rows
+  // of nothing in every other reader after Save: PDFium draws each row in
+  // Helvetica, and only drop-downs were redrawn.
+  test('a list of Arabic options keeps its rows, and the one chosen, in the saved file', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, fixture('choices-list-ar.pdf'));
+    await chooseTool(page, 'Fill & sign');
+    await form(page).getByText('جدة', { exact: true }).click();
+    await expect.poll(() => values(page)).toMatchObject({ branch_ar: 'J' });
+    await form(page).getByText('الفرنسية', { exact: true }).click();
+    await expect.poll(() => values(page)).toMatchObject({ langs_ar: 'الفرنسية' });
+    await page.mouse.click(5, 500);
+
+    const saved = await save(page);
+    expect(await savedValues(saved.path)).toMatchObject({ branch_ar: 'J', langs_ar: 'الفرنسية' });
+    // Both lists drawn by Warraq, in a face the file carries, each with its chosen row tinted.
+    const text = readable(saved.bytes);
+    expect(text).toContain('WarraqArabic');
+    expect(text.split('/WarraqText').length - 1).toBeGreaterThanOrEqual(2);
+    expect(text.split('.6 .757 .855 rg').length - 1 + (text.split('0.6 0.757 0.855 rg').length - 1)).toBeGreaterThanOrEqual(2);
+  });
+
+  // A required field was marked and nothing more: the form was saved, and
+  // sent, with it empty. The save still happens; the word after it says so.
+  test('Save says which required field is still empty, and saves all the same', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, fixture('choices-plain.pdf'));
+    await chooseTool(page, 'Fill & sign');
+    const toast = page.locator('.toast');
+    // Nothing filled yet: reading a form is not filling it, and nothing is said.
+    await save(page);
+    await expect(toast).toHaveText(/Downloaded/);
+    await select(page, 'city').selectOption('Jeddah');
+    await expect.poll(() => values(page)).toMatchObject({ city: 'Jeddah' });
+    const first = await save(page);
+    await expect(toast).toHaveText('Saved. One required field is still empty: «needed».');
+    expect(await savedValues(first.path)).toMatchObject({ city: 'Jeddah' });
+    // Filled: the plain word again.
+    await form(page).locator('input[name="needed"]').click();
+    await page.keyboard.type('Here');
+    await page.mouse.click(5, 500);
+    await expect.poll(() => values(page)).toMatchObject({ needed: 'Here' });
+    await save(page);
+    await expect(toast).toHaveText(/Downloaded/);
+  });
+
   test('text fields keep to their length, and a date field refuses what is not a date', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openPdf(page, fixture('choices-plain.pdf'));
