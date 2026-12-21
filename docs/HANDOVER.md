@@ -84,6 +84,34 @@ wasm32 check; then the pull request's own checks on GitHub.
 - 53 of the 68 `claude/**` branches are merged, and there are 86 `release/*` branches. Deleting
   them, and the old `windows-*` and `android-*` test builds, waits on the owner's yes.
 
+## The settings proof of 2026-12-21 (the owner: "I changed settings and it broke down")
+
+Every one of the 46 settings is now driven through the real Settings window by one browser spec,
+`apps/web/e2e/settings-behaviour.spec.ts`: each value does what it says, is still there after a
+restart and in a second window, and leaves the app usable. A setting added to `state/settings.ts`
+without an entry there fails the spec's first test. The table of what is proven, and how, is
+`docs/testing/settings-proof.md`.
+
+- **What it found, now fixed with a test each:** a look and accent that flashed in after the window
+  drew; tiles of every layout picture that could not be picked up by a click or tap; Custom menu
+  buttons pushed out of the window; "Page order: right to left" that changed nothing; a tile thrown
+  well outside its row when it was moved again before its glide had ended; "As last time for that file" that forgot the zoom at every restart; page
+  layout and opening zoom ignored for any file that took over a quarter of a second to load; a
+  recent list that stayed long after a shorter one was chosen; a name longer than 60 letters and a
+  file-name pattern that emptied their fields; the To phone tile moved back up at every start; keys
+  already used by Settings accepted for another command.
+- **Stored settings:** a damaged entry is put right one value at a time, never all at once; a
+  newer version's settings are kept for it (the language and look entry too); no tile is dropped
+  from a layout.
+- **Not tried, on any system:** the installed Windows and Mac apps. Twelve settings are
+  desktop-only and are proven only as far as a script standing in for the host (the table marks
+  them). On a PC: change each, close the app, open it again, and see it in force.
+- **Found and left alone:** five things, listed under "Known, not fixed" in
+  `docs/testing/settings-proof.md`. The one that matters: "Fit width" shows the whole page in a
+  window about 1195 to 1440 px wide, the desktop app's first window (1280) among them; the cure is
+  one line but changes how every file first appears, so it waits on a full run of the browser
+  tests and the owner's yes.
+
 ## History (written 2026-10-18 to 2026-11-15; not checked again)
 
 The first line of this file used to read: "Written at the end of a very long first conversation so

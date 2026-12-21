@@ -315,6 +315,10 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 ### Settings
 
+Since this map was written, every setting has a click spec of its own: `settings-behaviour.spec.ts`
+(what each row there proves, and which are proven only against a faked desktop host, is in
+`docs/testing/settings-proof.md`). The "Proven by" cells below are as they stood before it.
+
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Settings window opens, pages, search settings | Ctrl+, | **click spec**: keyboard.spec:86, design-screenshots, support.spec:171 | Search box driven by hand today | low |
@@ -496,6 +500,8 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 Commands registered but not named anywhere in the interface source (called another way, or unused; each worth a look): none.
 
 ## Appendix B: every setting in packages/ui/src/state/settings.ts (46 keys)
+
+As it stood before `settings-behaviour.spec.ts`, which now names all 46 (`docs/testing/settings-proof.md`).
 
 Found by searching the browser specs and the unit tests for the setting's name. A name can appear in a spec for another reason, so "named in" is the most generous reading; an empty cell is certain.
 

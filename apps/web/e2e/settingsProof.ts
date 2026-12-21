@@ -1,6 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { ONE_TIME_CHANGES } from '../../../packages/ui/src/state/settings';
 import { corpus, embedTiles } from './helpers';
 
 /**
@@ -67,18 +69,21 @@ const files = () => (heldFiles ??= Object.fromEntries(DOCS.map((file, n) => [pat
  */
 export async function boot(page: Page, given: Boot): Promise<void> {
   await page.addInitScript(
-    ({ lang, theme, look, seed, storage }) => {
+    ({ lang, theme, look, seed, storage, marks }) => {
       if (localStorage.getItem('e2e.seeded')) return;
       localStorage.setItem('e2e.seeded', '1');
       localStorage.setItem('warraq.preferences', JSON.stringify({ lang, ...(theme ? { theme } : {}), ...(look ? { look } : {}) }));
       localStorage.setItem('warraq.fontLibrary', JSON.stringify({ allowed: false }));
       // A person who has seen the welcome tour (the desktop app opens it over the window the first time).
       localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 9999 }));
-      if (seed) localStorage.setItem('zood.settings', JSON.stringify(seed));
-      else localStorage.removeItem('zood.settings');
+      if (seed) {
+        localStorage.setItem('zood.settings', JSON.stringify(seed));
+        // Settings a person chose were chosen in an app already started once: its one-time changes are behind them.
+        for (const mark of marks) localStorage.setItem(mark, 'true');
+      } else localStorage.removeItem('zood.settings');
       for (const [key, value] of Object.entries(storage ?? {})) localStorage.setItem(key, JSON.stringify(value));
     },
-    { lang: given.lang ?? 'en', theme: given.theme, look: given.look, seed: given.seed, storage: given.storage },
+    { lang: given.lang ?? 'en', theme: given.theme, look: given.look, seed: given.seed, storage: given.storage, marks: ONE_TIME_CHANGES.map((one) => one.mark) },
   );
   if (given.host === 'desktop') {
     await page.addInitScript(
@@ -137,9 +142,6 @@ export async function boot(page: Page, given: Boot): Promise<void> {
                 return Promise.resolve(ring());
               case 'ring_configure':
                 keep({ ring: { ...ring(), ...args } });
-                return Promise.resolve(ring());
-              case 'ring_reset':
-                keep({ ring: {} });
                 return Promise.resolve(ring());
               case 'putaway_get':
                 return Promise.resolve(kept().putAway ?? { on: true, desktop: true, downloads: true, waitMinutes: 2, madeFollow: true, since: 0, rules: [] });
@@ -202,12 +204,19 @@ export const kept = (page: Page) => page.evaluate((key) => JSON.parse(localStora
 export const tabs = (page: Page) => page.getByRole('tablist', { name: /Open documents|المستندات المفتوحة/ }).getByRole('tab');
 
 /** Opens file `n` the way the host does: through the file input in a browser, from outside on the desktop. */
+/** The name the app shows for file `n`. */
+export const nameOf = (host: Host, n: number) => (host === 'desktop' ? `file ${n + 1}.pdf` : basename(DOCS[n]!));
+
+/**
+ * Opens file `n` and waits until it is the one on screen. (A second file
+ * picked in a browser while the first was still being read took its place:
+ * a person cannot pick that fast, a test can, so each open is waited for.)
+ */
 export async function openDoc(page: Page, host: Host, n = 0): Promise<void> {
-  const before = await tabs(page).count();
   if (host === 'desktop') await page.evaluate((path) => (window as unknown as { __arrive: (paths: string[]) => void }).__arrive([path]), pathOf(n));
   else await page.locator('input[type="file"]').first().setInputFiles(DOCS[n]!);
+  await expect(page.locator('.toolbar-title-name'), `file ${n + 1} is the one on screen`).toHaveAttribute('title', nameOf(host, n));
   await expect.poll(() => embedTiles(page), `file ${n + 1} is drawn`).toBeGreaterThan(0);
-  if (before > 0) await expect.poll(() => tabs(page).count()).toBeGreaterThanOrEqual(before);
 }
 
 /* ------------------------------------------------------- the Settings window */
@@ -272,12 +281,102 @@ export const rowsOf = (board: Locator): Promise<Rows> =>
   });
 
 /**
+ * A point of `zone` with no tile on it (its free room), for a tap there: the
+ * one farthest from every tile, where each rests and where each is drawn at
+ * this moment, so that a tap meant for the row never meets a tile. Null when
+ * the row is full edge to edge.
+ */
+const freeRoom = (zone: Locator) =>
+  zone.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const tiles = [...element.querySelectorAll<HTMLElement>('[data-board-item]')].flatMap((tile) => {
+      const left = box.left + element.clientLeft + tile.offsetLeft;
+      const top = box.top + element.clientTop + tile.offsetTop;
+      return [tile.getBoundingClientRect(), { left, top, right: left + tile.offsetWidth, bottom: top + tile.offsetHeight }];
+    });
+    const clear = (x: number, y: number) => Math.min(1e6, ...tiles.map((one) => Math.hypot(Math.max(one.left - x, 0, x - one.right), Math.max(one.top - y, 0, y - one.bottom))));
+    let best: { x: number; y: number; clear: number } | null = null;
+    for (let y = 3; y < box.height; y += 4) {
+      for (let x = 3; x < box.width; x += 4) {
+        const at = document.elementFromPoint(box.left + x, box.top + y);
+        if (!at || !element.contains(at) || at.closest('[data-board-item]')) continue;
+        const room = clear(box.left + x, box.top + y);
+        if (!best || room > best.clear) best = { x: x - element.clientLeft, y: y - element.clientTop, clear: room };
+      }
+    }
+    return best ? { x: best.x, y: best.y } : null;
+  });
+
+/**
+ * Keeps what the picture heard of late (each press, click and key, what it
+ * was on, the tile in hand and the rows just after), for the words of a
+ * failure. A tile once left the row it had just been put in, on a busy
+ * machine, and nothing said which tap had done it (2026-12-21).
+ */
+const listen = (board: Locator) =>
+  board.evaluate((root) => {
+    const w = window as unknown as { __boardHeard?: string[]; __boardPress?: string | null; __board?: Element };
+    // The picture being laid out now (Settings closed and opened again draws a new one).
+    w.__board = root;
+    if (w.__boardHeard) return;
+    const heard: string[] = (w.__boardHeard = []);
+    const short = (id: string | null | undefined) => (id ?? '-').replace(/^(tile|format|more):/, '');
+    const inHand = () => short(w.__board!.querySelector('[aria-pressed="true"]')?.getAttribute('data-board-item'));
+    const rows = () =>
+      [...w.__board!.querySelectorAll<HTMLElement>('[data-board-zone]')]
+        .filter((zone) => zone.dataset.boardZone !== 'tray')
+        .map((zone) => `${zone.dataset.boardZone}=${[...zone.querySelectorAll<HTMLElement>('[data-board-item]')].map((tile) => short(tile.dataset.boardItem)).join('+')}`)
+        .join(' ');
+    for (const type of ['pointerdown', 'pointerup', 'click', 'keydown'] as const) {
+      window.addEventListener(
+        type,
+        (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          const tile = target?.closest('[data-board-item]')?.getAttribute('data-board-item') ?? null;
+          const zone = target?.closest('[data-board-zone]')?.getAttribute('data-board-zone');
+          if (type === 'pointerdown') w.__boardPress = tile;
+          const detail = event instanceof KeyboardEvent ? ` ${event.key}` : event instanceof MouseEvent ? ` at ${Math.round(event.clientX)},${Math.round(event.clientY)}` : '';
+          heard.push(`${Math.round(performance.now())} ${type}${detail} on ${tile ? short(tile) : zone ? `the row ${zone}` : (target?.tagName ?? '?')}, in hand ${inHand()}`);
+          setTimeout(() => heard.push(`${Math.round(performance.now())}   then in hand ${inHand()}: ${rows()}`), 0);
+          if (heard.length > 240) heard.splice(0, 120);
+        },
+        true,
+      );
+    }
+  });
+
+/** The last things the picture heard, oldest first. */
+const heard = (board: Locator) => board.evaluate(() => ((window as unknown as { __boardHeard?: string[] }).__boardHeard ?? []).slice(-50).join('\n'));
+
+/**
+ * The tiles have stopped gliding to their new places. A tile on its way
+ * overshoots its place a little, so a click on a row's free room could meet
+ * one and change places with it instead (seen once on a busy machine: Print
+ * left the row it had just been put in). The tile picked up bobs for as long
+ * as it is held: that is the page's own style, not a glide.
+ */
+const tilesAtRest = (board: Locator) =>
+  expect
+    .poll(
+      () =>
+        board.evaluate(
+          (element) =>
+            element
+              .getAnimations({ subtree: true })
+              .filter((one) => !(one instanceof CSSAnimation) && !(one instanceof CSSTransition) && (one.playState === 'running' || one.pending)).length,
+        ),
+      'the tiles have stopped gliding',
+    )
+    .toBe(0);
+
+/**
  * Lays a picture out as `wanted`, row by row, the way a person does without
- * a mouse: Delete takes a tile off, a tap picks one up and a tap on a row
- * puts it at the row's end, the arrows move it along. A row is never left
- * empty on the way (the ring keeps at least one).
+ * dragging: Delete takes a tile off, a click picks one up and a click on a
+ * row's free room puts it at the row's end, the arrows move it along. A row
+ * is never left empty on the way (the ring keeps at least one).
  */
 export async function arrange(board: Locator, wanted: Rows): Promise<void> {
+  await listen(board);
   const tile = (id: string) => board.locator(`[data-board-item="${id}"]`);
   const zone = (id: string) => board.locator(`[data-board-zone="${id}"]`);
   const off = async (id: string, from: string) => {
@@ -285,23 +384,38 @@ export async function arrange(board: Locator, wanted: Rows): Promise<void> {
     await tile(id).press('Delete');
     await expect.poll(async () => (await rowsOf(board))[from], `${id} is taken off ${from}`).not.toContain(id);
   };
-  const everywhere = Object.values(wanted).flat();
   for (const [name, order] of Object.entries(wanted)) {
-    // What is in this row and belongs in none of them goes first, to leave room (one stays while the row would be empty).
-    let now = (await rowsOf(board))[name] ?? [];
-    for (const id of now.filter((one) => !everywhere.includes(one))) {
-      const left = (await rowsOf(board))[name] ?? [];
-      if (left.length > 1) await off(id, name);
-    }
+    // What is in this row and does not belong in it goes first, to leave room:
+    // a tile put in a full row takes the place of one there, which leaves
+    // the row. One stays while the row would be empty (the ring keeps at
+    // least one). The tray is what is in no row: nothing is taken off it.
+    const clear = async () => {
+      if (name === 'tray') return;
+      for (const id of ((await rowsOf(board))[name] ?? []).filter((one) => !order.includes(one))) {
+        const left = (await rowsOf(board))[name] ?? [];
+        if (left.length > 1) await off(id, name);
+      }
+    };
+    await clear();
     for (const id of order) {
-      now = (await rowsOf(board))[name] ?? [];
-      if (now.includes(id)) continue;
-      await tile(id).scrollIntoViewIfNeeded();
-      await tile(id).click();
-      await zone(name).dispatchEvent('click');
-      await expect.poll(async () => (await rowsOf(board))[name], `${id} is put in ${name}`).toContain(id);
+      const now = (await rowsOf(board))[name] ?? [];
+      if (!now.includes(id)) {
+        await tile(id).scrollIntoViewIfNeeded();
+        await tile(id).click();
+        await expect(tile(id), `${id} is picked up by a click`).toHaveAttribute('aria-pressed', 'true');
+        await zone(name).scrollIntoViewIfNeeded();
+        await tilesAtRest(board);
+        const room = await freeRoom(zone(name));
+        if (!room) throw new Error(`the row ${name} has no free room to click: ${JSON.stringify(await rowsOf(board))}`);
+        await zone(name).click({ position: room });
+        const met = await board.evaluate(() => (window as unknown as { __boardPress?: string | null }).__boardPress ?? null);
+        expect(met, `the tap on the free room of ${name} met no tile${met === null ? '' : `. The picture heard:\n${await heard(board)}`}`).toBeNull();
+        await expect.poll(async () => (await rowsOf(board))[name], `${id} is put in ${name}`).toContain(id);
+      }
+      await clear();
     }
-    for (const id of ((await rowsOf(board))[name] ?? []).filter((one) => !order.includes(one))) await off(id, name);
+    const holds = [...((await rowsOf(board))[name] ?? [])].sort();
+    expect(holds, `${name} holds what was asked for${holds.join() === [...order].sort().join() ? '' : `. The picture heard:\n${await heard(board)}`}`).toEqual([...order].sort());
     for (const [at, id] of order.entries()) {
       for (let moves = 0; moves < 40; moves += 1) {
         const where = ((await rowsOf(board))[name] ?? []).indexOf(id);
@@ -386,6 +500,12 @@ export const view = (page: Page): Promise<View> =>
       spreadReversed,
     };
   });
+
+/** Waits until nothing on the page is still changing colour or place (a look or an accent fades in over a moment). */
+export const settled = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => document.getAnimations().filter((one) => one.playState === 'running' && (one.effect?.getComputedTiming().iterations ?? 1) !== Infinity).length), { message: 'the window has settled' })
+    .toBe(0);
 
 /** A value of <html>'s data attributes ("iconSize"), or null when it is not set. */
 export const onHtml = (page: Page, name: string) => page.evaluate((key) => document.documentElement.dataset[key] ?? null, name);

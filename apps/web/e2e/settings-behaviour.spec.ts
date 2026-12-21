@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from '../../../packages/ui/src/state/settings';
 import type { AppSettings } from '../../../packages/ui/src/state/settings';
 import { embedZoom, test } from './helpers';
 import type { Boot, Control, Host, Rows } from './settingsProof';
-import { DOCS, arrange, boot, callsOf, choice, closeSettings, copiesIn, everythingKept, kept, onHtml, openDoc, openSettings, pathOf, pick, ready, row, rowsOf, styleOf, tabs, toggle, typed, usable, view, watch } from './settingsProof';
+import { DOCS, arrange, boot, callsOf, choice, closeSettings, copiesIn, everythingKept, kept, nameOf, onHtml, openDoc, openSettings, pathOf, pick, ready, row, rowsOf, settled, styleOf, tabs, toggle, typed, usable, view, watch } from './settingsProof';
 
 /**
  * Every setting does what it says, keeps its value, and never breaks the app
@@ -41,6 +41,8 @@ interface Value extends Control {
   effect: (page: Page) => Promise<void>;
   /** Something measured on screen that must differ between the values. */
   sign?: (page: Page) => Promise<string>;
+  /** The second window shows it once its Settings page is opened again (what the host keeps is read as the page opens). */
+  secondReopens?: boolean;
 }
 
 interface Proof {
@@ -64,15 +66,6 @@ const laid = (board: string, rows: Rows): Control => ({
   choose: (page) => arrange(page.locator(`.prefs-page ${board}`), rows),
   shown: async (page) => {
     for (const [name, order] of Object.entries(rows)) await expect.poll(async () => (await rowsOf(page.locator(`.prefs-page ${board}`)))[name]).toEqual(order);
-  },
-});
-
-const both = (...controls: Control[]): Control => ({
-  choose: async (page) => {
-    for (const control of controls) await control.choose(page);
-  },
-  shown: async (page) => {
-    for (const control of controls) await control.shown(page);
   },
 });
 
@@ -115,6 +108,9 @@ async function edit(page: Page) {
   await pane.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('toolbar').getByRole('status', { name: 'Document status' })).toContainText('Edited');
 }
+
+/** What the ring calls each tool of the proof: the short word that fits in a segment. */
+const RING_WORD: Record<string, string> = { rotate: 'Rotate', compress: 'Compress', ocr: 'OCR', sign: 'Sign', convert: 'Convert', protect: 'Protect' };
 
 /** The real ring window (`?ring`), with a PDF in hand: the names round it, in order. */
 async function ringShows(page: Page): Promise<string[]> {
@@ -333,7 +329,10 @@ const PROOFS: Record<Key, Proof> = {
           else expect(Object.values(ACCENT)).not.toContain(await styleOf(page, 'html', '--accent'));
         },
         // Home's place in the sidebar is marked in the accent.
-        sign: (page: Page) => styleOf(page, '.home-nav-item.is-current', 'background-color'),
+        sign: async (page: Page) => {
+          await settled(page);
+          return styleOf(page, '.home-nav-item.is-current', 'background-color');
+        },
       };
     }),
   },
@@ -461,8 +460,14 @@ const PROOFS: Record<Key, Proof> = {
         const buttons = await bar.getByRole('button').allTextContents();
         expect([...buttons].sort(), 'each ticked command is a button, and no other').toEqual([...labels(chosen)].sort());
         // Not one of them is pushed out of the window.
-        const out = await bar.getByRole('button').evaluateAll((all) => all.filter((button) => button.getBoundingClientRect().right > window.innerWidth + 1 || button.getBoundingClientRect().left < -1).length);
-        expect(out, 'buttons outside the window').toBe(0);
+        const out = await bar.getByRole('button').evaluateAll((all) =>
+          all.filter((button) => {
+            const box = button.getBoundingClientRect();
+            const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return box.right > window.innerWidth + 1 || box.left < -1 || box.top < -1 || box.bottom > window.innerHeight + 1 || !(top && (top === button || button.contains(top)));
+          }).length,
+        );
+        expect(out, 'buttons outside the window, or under something').toBe(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the window does not scroll sideways').toBe(true);
       };
       return [
@@ -522,8 +527,13 @@ const PROOFS: Record<Key, Proof> = {
             const { pages } = await view(page);
             const lefts = new Set(pages.map((one) => Math.round(one.left / 30)));
             const tops = new Set(pages.map((one) => Math.round(one.top / 60)));
-            // One page at a time: pages in a row, one to the screen. Two pages and book: a pair side by side, and (book) the cover alone above it.
-            if (value === 'single') return lefts.size >= 2 && sideBySide(pages) && tops.size === 1;
+            // One page at a time: the pages stand in one row (a tall page is drawn as two pictures, one above the other: its top is its upper one's).
+            // Two pages and book: a pair side by side, and (book) the cover alone above it.
+            if (value === 'single') {
+              const top = new Map<number, number>();
+              for (const one of pages) top.set(Math.round(one.left / 30), Math.min(top.get(Math.round(one.left / 30)) ?? Infinity, one.top));
+              return top.size >= 2 && new Set([...top.values()].map((at) => Math.round(at / 60))).size === 1;
+            }
             if (value === 'continuous') return lefts.size === 1 && pages.length >= 2;
             const firstRow = pages.filter((one) => Math.abs(one.top - Math.min(...pages.map((p) => p.top))) < 30).length;
             return sideBySide(pages) && tops.size >= 2 && firstRow === (value === 'two' ? 2 : 1);
@@ -536,8 +546,8 @@ const PROOFS: Record<Key, Proof> = {
     section: 'viewing',
     host: 'web',
     proven: 'app',
-    // Narrow enough that fitting the width is under 150% (above it the app shows the whole page instead, on purpose).
-    viewport: { width: 1150, height: 900 },
+    // Narrow enough that fitting the width is under 150 % whichever panes are open (above it the app shows the whole page instead, on purpose).
+    viewport: { width: 860, height: 900 },
     values: [
       {
         name: 'fit-page',
@@ -565,9 +575,18 @@ const PROOFS: Record<Key, Proof> = {
         ...pick('Zoom when a document opens', 'remember'),
         effect: async (page) => {
           await openDoc(page, 'web', 0);
-          for (let presses = 0; presses < 3; presses += 1) await page.getByRole('toolbar').getByRole('button', { name: 'Zoom in', exact: true }).click();
+          // The zoom a file opens at is set a moment after it is on screen: a person starts zooming after that.
+          await page.waitForTimeout(800);
+          const opened = await embedZoom(page);
+          // From the keyboard: a window this narrow has no room for the zoom buttons in its toolbar.
+          for (let presses = 0; presses < 3; presses += 1) {
+            const before = await embedZoom(page);
+            await page.keyboard.press('Control+Equal');
+            await expect.poll(() => embedZoom(page), 'Ctrl and + zooms in').toBeGreaterThan(before);
+          }
+          await expect.poll(() => embedZoom(page)).toBeGreaterThan(opened + 0.25);
           const left = await embedZoom(page);
-          await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('zood.zooms') ?? '{}') as object).length)).toBeGreaterThan(0);
+          await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('zood.zooms') ?? '{}') as Record<string, unknown>)['chrome-notonaskh-justified-3pages.pdf']), 'the zoom it was left at is kept').toBeCloseTo(left, 1);
           // The same file, opened again after the app was closed: as it was left. Another file: as it comes.
           await page.reload();
           await ready(page);
@@ -575,6 +594,11 @@ const PROOFS: Record<Key, Proof> = {
           await expect.poll(() => embedZoom(page), 'the file opens at the zoom it was left at').toBeCloseTo(left, 1);
           await openDoc(page, 'web', 1);
           await expect.poll(async () => (await view(page)).asked, 'a file never read opens fitted').toMatch(/fit-(width|page)/);
+          // Back to the first file's tab: still as it was left, and that is what is kept for it.
+          await tabs(page).first().click();
+          await expect(page.locator('.toolbar-title-name')).toHaveAttribute('title', /chrome-notonaskh/);
+          await expect.poll(() => embedZoom(page), 'its tab comes back at its own zoom').toBeCloseTo(left, 1);
+          expect(await page.evaluate(() => (JSON.parse(localStorage.getItem('zood.zooms') ?? '{}') as Record<string, unknown>)['chrome-notonaskh-justified-3pages.pdf']), 'the zoom kept for it').toBeCloseTo(left, 1);
         },
       },
       {
@@ -582,8 +606,14 @@ const PROOFS: Record<Key, Proof> = {
         stored: 'fit-width',
         ...pick('Zoom when a document opens', 'fit-width'),
         effect: async (page) => {
+          // On purpose (a photographed receipt came up at 279 %): where the width would be over 150 %, the whole page instead.
+          await page.setViewportSize({ width: 1500, height: 900 });
+          await openDoc(page, 'web', 1);
+          await expect.poll(async () => (await view(page)).asked, 'in a wide window a page is not blown up to its width').toBe('fit-page');
+          await page.setViewportSize({ width: 860, height: 900 });
           await openDoc(page, 'web', 0);
           await expect.poll(async () => (await view(page)).asked).toBe('fit-width');
+          expect(await embedZoom(page)).toBeLessThanOrEqual(1.5);
         },
         sign: async (page) => (await embedZoom(page)).toFixed(2),
       },
@@ -659,7 +689,8 @@ const PROOFS: Record<Key, Proof> = {
         ['top', 'Above the toolbar'],
       ] as const
     ).map(([value, label]) => {
-      const place = (page: Page) => page.locator('.prefs-page .tp-window').getByRole('radio', { name: label, exact: true });
+      // The three places are in the picture of the window; Auto is the switch under it.
+      const place = (page: Page) => (value === 'auto' ? page.locator('.prefs-page .tp').getByRole('switch', { name: label, exact: true }) : page.locator('.prefs-page .tp-window').getByRole('radio', { name: label, exact: true }));
       const boxes = async (page: Page) => ({ bar: (await page.locator('.tab-bar').boundingBox())!, toolbar: (await page.locator('.toolbar').boundingBox())! });
       return {
         name: value,
@@ -776,7 +807,13 @@ const PROOFS: Record<Key, Proof> = {
       effect: async (page: Page) => {
         await openDoc(page, 'web', 0);
         await expect.poll(async () => sideBySide((await view(page)).pages)).toBe(true);
-        await expect.poll(async () => (await view(page)).spreadReversed, reversed ? 'page 1 is on the right' : 'page 1 is on the left').toBe(reversed);
+        // The first two pages of the file stand side by side: which of them is on the right.
+        await expect
+          .poll(async () => {
+            const [first, second] = (await view(page)).pages;
+            return first && second && Math.abs(first.top - second.top) < 30 ? first.left > second.left : null;
+          }, { message: reversed ? 'page 1 is on the right' : 'page 1 is on the left' })
+          .toBe(reversed);
       },
     })),
   },
@@ -835,7 +872,8 @@ const PROOFS: Record<Key, Proof> = {
         ...toggle('Greeting', false),
         effect: async (page) => {
           await expect(page.locator('.home-content')).toBeVisible();
-          await expect(page.locator('.home-hero')).toHaveCount(0);
+          // The top of Home says what the app is, and greets no one.
+          await expect(page.locator('.home-hero h1')).toHaveText('PDFs, done right.');
           await expect(page.locator('.home')).not.toContainText(/Good (morning|afternoon|evening)/);
         },
       },
@@ -861,7 +899,7 @@ const PROOFS: Record<Key, Proof> = {
         choose: async (page) => {
           const field = row(page, 'Your name').locator('input.prefs-text');
           await field.fill('');
-          await field.pressSequentially('Abdulrahman '.repeat(7), { delay: 0 });
+          await field.pressSequentially('Abdulrahman '.repeat(7), { delay: 15 });
         },
         shown: (page) => expect(row(page, 'Your name').locator('input.prefs-text')).toHaveValue('Abdulrahman '.repeat(5)),
         effect: (page) => expect(page.locator('.home-hero')).toContainText(/Good \w+, Abdulrahman/),
@@ -925,14 +963,27 @@ const PROOFS: Record<Key, Proof> = {
       stored: limit,
       ...choice('How many to keep', String(limit)),
       effect: async (page: Page) => {
-        // The whole list (Recents, in the sidebar) is no longer than was asked for, at once.
+        const shown = page.locator('.home-content .recent-item:not(.dropzone)');
+        const keptList = () => page.evaluate(() => JSON.parse(localStorage.getItem('warraq.recent') ?? '[]') as string[]);
+        // The whole list (Recents, in the sidebar) is no longer than was asked for: sixty files behind the person, this many shown.
+        await page.evaluate((list) => localStorage.setItem('warraq.recent', JSON.stringify(list)), RECENT_60);
+        await page.reload();
+        await ready(page);
         await page.locator('.home-sidebar .home-nav-item', { hasText: 'Recents' }).click();
-        await expect(page.locator('.home-content .recent-item')).toHaveCount(limit);
-        // And a file opened now joins a list of that length.
+        await expect(shown).toHaveCount(limit);
+        // Another length chosen now is the length shown at once, shorter or longer, and back again: the names beyond it are kept until a file is opened.
+        const other = limit === 10 ? 20 : 10;
+        for (const length of [other, limit]) {
+          await openSettings(page, 'home');
+          await choice('How many to keep', String(length)).choose(page);
+          await closeSettings(page);
+          await expect(shown, `${length} chosen: the list shown follows at once`).toHaveCount(length);
+        }
+        expect((await keptList()).length).toBe(60);
+        // A file opened now joins the list, which is cut to that length for good.
         await openDoc(page, 'web', 0);
-        const list = await page.evaluate(() => JSON.parse(localStorage.getItem('warraq.recent') ?? '[]') as string[]);
-        expect(list.length).toBeLessThanOrEqual(Math.max(limit, 60));
-        expect(list[0]).toContain('chrome-notonaskh');
+        await expect.poll(async () => (await keptList()).length).toBe(limit);
+        expect((await keptList())[0]).toContain('chrome-notonaskh');
       },
     })),
   },
@@ -1000,12 +1051,13 @@ const PROOFS: Record<Key, Proof> = {
       ...laid(BOARD.ring, { ring: [...tools] }),
       effect: async (page: Page) => {
         await openSettings(page, 'quick');
-        const words = await page.locator(`.prefs-page ${BOARD.ring} [data-board-zone="ring"] [data-board-item]`).evaluateAll((tiles) => tiles.map((tile) => (tile.textContent ?? '').trim()));
+        // A tile on the picture's ring is its icon; its name is what it is called aloud ("Compress, Tools on the ring, 1 of 3").
+        const words = await page.locator(`.prefs-page ${BOARD.ring} [data-board-zone="ring"] [data-board-item]`).evaluateAll((tiles) => tiles.map((tile) => (tile.getAttribute('aria-label') ?? '').split(', Tools on the ring')[0]!));
+        expect(words.every((word) => word.length > 0), `each tile has a name: ${JSON.stringify(words)}`).toBe(true);
         await closeSettings(page);
         const round = await ringShows(page);
-        // The real ring: the tools chosen, in order, then its own last place (All tools).
-        expect(round.slice(0, tools.length), 'the ring shows the tools laid out, in order').toEqual(words);
-        expect(round.length).toBe(tools.length + 1);
+        // The real ring: the tools chosen, in order (by the short word the ring has room for), then its own last place.
+        expect(round, 'the ring shows the tools laid out, in order').toEqual([...tools.map((tool) => RING_WORD[tool]), 'All tools']);
       },
     })),
   },
@@ -1067,7 +1119,7 @@ const PROOFS: Record<Key, Proof> = {
         ...keys('Keyboard shortcut', 'Control+Alt+Shift+F9', 'Ctrl+Alt+Shift+F9'),
         effect: async (page) => {
           const host = await page.evaluate(() => (JSON.parse(localStorage.getItem('e2e.host') ?? '{}') as { ring?: { shortcut?: string } }).ring?.shortcut);
-          expect(host, 'the host was asked to listen for the new keys').toBe('CommandOrControl+Alt+Shift+F9');
+          expect(host, 'the host was asked to listen for the new keys').toBe('CmdOrCtrl+Alt+Shift+F9');
         },
       },
       {
@@ -1077,7 +1129,7 @@ const PROOFS: Record<Key, Proof> = {
         shown: (page) => expect(row(page, 'Keyboard shortcut').locator('kbd')).toHaveText('Ctrl+Alt+Z'),
         effect: async (page) => {
           const host = await page.evaluate(() => (JSON.parse(localStorage.getItem('e2e.host') ?? '{}') as { ring?: { shortcut?: string } }).ring?.shortcut);
-          expect(host).toBe('CommandOrControl+Alt+Z');
+          expect(host).toBe('CmdOrCtrl+Alt+Z');
         },
       },
     ],
@@ -1096,6 +1148,7 @@ const PROOFS: Record<Key, Proof> = {
       name: value,
       stored: value,
       ...choice('Ring size', label),
+      secondReopens: true,
       effect: async (page: Page) => {
         const host = await page.evaluate(() => (JSON.parse(localStorage.getItem('e2e.host') ?? '{}') as { ring?: { scale?: number } }).ring?.scale);
         expect(host, 'the host was asked to draw the ring at this size').toBe(scale);
@@ -1426,17 +1479,22 @@ const PROOFS: Record<Key, Proof> = {
         },
       },
       {
-        name: 'Settings on new keys too',
-        stored: { goto: 'Mod+Alt+G', settings: 'Mod+Alt+S' },
-        ...keys('Settings…', 'Control+Alt+s', 'Ctrl+Alt+S'),
+        name: 'the Tools panel on new keys too',
+        stored: { goto: 'Mod+Alt+G', 'right-pane': 'Mod+Alt+T' },
+        ...keys('Tools panel', 'Control+Alt+t', 'Ctrl+Alt+T'),
         effect: async (page) => {
-          await page.keyboard.press('Control+Alt+s');
-          await expect(page.locator('dialog.prefs-dialog'), 'Settings opens on its new keys').toHaveJSProperty('open', true);
+          await openDoc(page, 'web', 0);
+          const pane = page.locator('.pane-end.inspector');
+          await expect(pane).toBeVisible();
+          await page.keyboard.press('Control+Alt+t');
+          await expect(pane, 'the new keys close the panel').toHaveCount(0);
+          await page.keyboard.press('Control+Alt+t');
+          await expect(pane, 'and open it').toBeVisible();
+          // The first command keeps its own new keys.
+          await page.keyboard.press('Control+Alt+g');
+          await expect(page.getByRole('dialog', { name: /Go to page/ })).toBeVisible();
           await page.keyboard.press('Escape');
-          // And is still in the menu, for a person who forgets the keys.
-          await page.locator('.menubar .menu-button').first().click();
-          await expect(page.getByRole('menuitem', { name: /Settings/ })).toBeVisible();
-          await page.keyboard.press('Escape');
+          await expect(page.getByRole('dialog', { name: /Go to page/ })).toHaveCount(0);
         },
       },
       {
@@ -1518,7 +1576,11 @@ for (const key of Object.keys(PROOFS) as Key[]) {
         await value.choose(page);
         await expect.poll(async () => (await kept(page))[key], `${where}: kept`).toEqual(value.stored);
         await value.shown(page);
-        // (b) the second window shows it without being told.
+        // (b) the second window shows it without being told (what the host keeps, once its page is opened again).
+        if (value.secondReopens) {
+          await closeSettings(second);
+          await openSettings(second, proof.section);
+        }
         await value.shown(second);
         await closeSettings(page);
 
@@ -1547,37 +1609,63 @@ for (const key of Object.keys(PROOFS) as Key[]) {
 const LOOKS = ['concept', 'glass', 'zood', 'workbench', 'mono', 'lantern', 'garden', 'silver', 'amethyst', 'walnut', 'latte', 'terra', 'atlas'] as const;
 const PREMIUM = LOOKS.slice(5);
 
-/** Luminance contrast between a text colour and the ground behind it, as WCAG counts it. */
-const contrastOf = (page: Page, selector: string) =>
-  page.evaluate((sel) => {
-    const element = document.querySelector<HTMLElement>(sel);
-    if (!element) return -1;
-    const parse = (colour: string) => {
+/**
+ * How well words can be read where they stand: the contrast, as WCAG counts
+ * it, between their colour and what is really drawn behind them. The ground
+ * is taken from the picture of the element (the colour most of it is), since
+ * a look may paint it with a gradient or a material no one colour describes.
+ */
+async function contrastOf(page: Page, selector: string): Promise<number> {
+  const target = page.locator(selector).first();
+  if ((await target.count()) === 0) return -1;
+  await settled(page);
+  const picture = (await target.screenshot()).toString('base64');
+  return page.evaluate(
+    async ([sel, png]) => {
+      const element = document.querySelector<HTMLElement>(sel!);
+      if (!element) return -1;
+      // The words' own colour: of the first thing inside that holds words itself.
+      let holder: Element = element;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent?.trim()) {
+          holder = node.parentElement ?? element;
+          break;
+        }
+      }
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 1;
       const context = canvas.getContext('2d', { willReadFrequently: true })!;
-      context.fillStyle = colour;
+      canvas.width = canvas.height = 1;
+      context.fillStyle = getComputedStyle(holder).color;
       context.fillRect(0, 0, 1, 1);
-      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
-      return { r: r!, g: g!, b: b!, a: a! / 255 };
-    };
-    const light = ({ r, g, b }: { r: number; g: number; b: number }) => {
-      const part = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
-      return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
-    };
-    // The ground: the nearest thing behind the words that is not see-through, over the window's own.
-    let ground = { r: 255, g: 255, b: 255 };
-    const layers: { r: number; g: number; b: number; a: number }[] = [];
-    for (let up: HTMLElement | null = element; up; up = up.parentElement) {
-      const colour = parse(getComputedStyle(up).backgroundColor);
-      if (colour.a > 0) layers.push(colour);
-      if (colour.a >= 0.99) break;
-    }
-    for (const layer of layers.reverse()) ground = { r: layer.r * layer.a + ground.r * (1 - layer.a), g: layer.g * layer.a + ground.g * (1 - layer.a), b: layer.b * layer.a + ground.b * (1 - layer.a) };
-    const text = parse(getComputedStyle(element).color);
-    const [hi, lo] = [light(text), light(ground)].sort((a, b) => b - a) as [number, number];
-    return (hi + 0.05) / (lo + 0.05);
-  }, selector);
+      const [tr, tg, tb] = context.getImageData(0, 0, 1, 1).data;
+      const bytes = Uint8Array.from(atob(png!), (char) => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      context.drawImage(bitmap, 0, 0);
+      const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const seen = new Map<number, { n: number; r: number; g: number; b: number }>();
+      for (let at = 0; at < data.length; at += 4) {
+        const key = ((data[at]! >> 4) << 8) | ((data[at + 1]! >> 4) << 4) | (data[at + 2]! >> 4);
+        const one = seen.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+        one.n += 1;
+        one.r += data[at]!;
+        one.g += data[at + 1]!;
+        one.b += data[at + 2]!;
+        seen.set(key, one);
+      }
+      const most = [...seen.values()].sort((a, b) => b.n - a.n)[0]!;
+      const light = (r: number, g: number, b: number) => {
+        const part = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
+      };
+      const [hi, lo] = [light(tr!, tg!, tb!), light(most.r / most.n, most.g / most.n, most.b / most.n)].sort((a, b) => b - a) as [number, number];
+      return (hi + 0.05) / (lo + 0.05);
+    },
+    [selector, picture] as const,
+  );
+}
 
 test('language: Arabic and English each turn the whole window, are kept, and reach a second window', async ({ page, context, stayLocal: _ }) => {
   const errors = watch(page);
@@ -1634,7 +1722,7 @@ test('appearance: System, Light and Dark each colour the window, and are kept', 
       await page.emulateMedia({ colorScheme: 'light' });
       await expect.poll(() => styleOf(page, 'html', '--window-background')).toBe(grounds.get('light'));
     }
-    expect(await contrastOf(page, '.home-nav-item'), `${theme}: the sidebar's words can be read`).toBeGreaterThan(3);
+    expect(await contrastOf(page, '.home-nav-item:not(.is-current)'), `${theme}: the sidebar's words can be read`).toBeGreaterThan(3);
     await usable(page, 'web');
     expect(errors, theme).toEqual([]);
     await page.reload();
@@ -1664,12 +1752,13 @@ test('look: each of the thirteen is put on, looks like no other, is kept, and ca
     await openSettings(page, 'appearance');
     await expect(card(page), `${look}: kept`).toHaveAttribute('aria-checked', 'true');
     await closeSettings(page);
+    await settled(page);
     const sign = [await styleOf(page, 'html', '--window-background'), await styleOf(page, 'html', '--accent'), await styleOf(page, 'html', '--label'), await styleOf(page, '.home-sidebar', 'background-color'), await styleOf(page, 'body', 'font-family'), await styleOf(page, '.home-add', 'border-radius')].join(' | ');
     for (const [other, its] of seen) expect(sign, `${look} does not look like ${other}`).not.toBe(its);
     seen.set(look, sign);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      for (const selector of ['.home-nav-item', '.home-hero h1, .home-hero', '.home-cards button, .home-cards a']) {
+      for (const selector of ['.home-nav-item.is-current', '.home-nav-item:not(.is-current)', '.home-hero h1', '.home-card']) {
         expect(await contrastOf(page, selector), `${look}, ${scheme}: ${selector} can be read`).toBeGreaterThan(3);
       }
     }
@@ -1715,10 +1804,10 @@ async function hazards(page: Page): Promise<string[]> {
       }
       if (!scrolls) found.push(`a control outside the window: ${control.getAttribute('aria-label') ?? control.textContent?.slice(0, 20)}`);
     }
-    // The document has room to be read.
-    const viewer = document.querySelector('.embed-viewer, embedpdf-container');
-    if (viewer) {
-      const box = viewer.getBoundingClientRect();
+    // The document's place (its pages, or a tool's own view of them) has room to be read.
+    const place = document.querySelector('.shell main');
+    if (place && document.querySelector('.toolbar')) {
+      const box = place.getBoundingClientRect();
       if (box.width < 200 || box.height < 150) found.push(`the document is left ${Math.round(box.width)} by ${Math.round(box.height)}`);
     }
     return found;
@@ -1792,7 +1881,7 @@ for (const look of PREMIUM) {
     await boot(page, { host: 'web', theme: 'dark', look, seed: { accent: 'orange', nightReading: 'dark' } });
     expect(await onHtml(page, 'look')).toBe(look);
     expect(await onHtml(page, 'theme')).toBe('dark');
-    for (const selector of ['.home-nav-item', '.home-hero', '.home-cards button, .home-cards a']) expect(await contrastOf(page, selector), `${look}, dark: ${selector}`).toBeGreaterThan(3);
+    for (const selector of ['.home-nav-item.is-current', '.home-nav-item:not(.is-current)', '.home-hero h1', '.home-card']) expect(await contrastOf(page, selector), `${look}, dark: ${selector}`).toBeGreaterThan(3);
     await openDoc(page, 'web', 0);
     for (const selector of ['.toolbar-title', '.tab.is-live .tab-name', '.pane-end .tool-card']) expect(await contrastOf(page, selector), `${look}, dark: ${selector}`).toBeGreaterThan(3);
     await expect.poll(async () => (await view(page)).filter, 'night reading follows the dark').toContain('invert');
@@ -1806,6 +1895,283 @@ for (const look of PREMIUM) {
     expect(errors, look).toEqual([]);
   });
 }
+
+/* ------------------------------------------- what the proofs above found, each kept fixed */
+
+test('the window opens in the look, the colours and the direction the person chose: no frame of another on the way in', async ({ page, stayLocal: _ }) => {
+  const errors = watch(page);
+  // Every frame from the first, once the app has drawn anything: what <html> says then.
+  await page.addInitScript(() => {
+    const frames: Record<string, string | null>[] = [];
+    (window as unknown as { __frames: typeof frames }).__frames = frames;
+    const read = () => {
+      const html = document.documentElement;
+      const here = document.querySelector('.home-nav-item.is-current');
+      if (document.querySelector('.shell, .home')) frames.push({ look: html.dataset.look ?? null, theme: html.dataset.theme ?? null, accent: html.dataset.accent ?? null, icons: html.dataset.icons ?? null, iconSize: html.dataset.iconSize ?? null, motion: html.dataset.reduceMotion ?? null, glass: html.dataset.reduceTransparency ?? null, dir: html.dir, lang: html.lang, colour: here ? getComputedStyle(here).backgroundColor : null });
+      if (frames.length < 400) requestAnimationFrame(read);
+    };
+    requestAnimationFrame(read);
+  });
+  const chosen = { look: 'garden', theme: 'dark', accent: 'red', icons: 'plain', iconSize: 'large', motion: 'on', glass: 'on', dir: 'ltr', lang: 'en' };
+  await boot(page, { host: 'web', lang: 'en', theme: 'dark', look: 'garden', seed: { accent: 'red', icons: 'plain', iconSize: 'large', reduceMotion: 'on', reduceTransparency: 'on' } });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: unknown[] }).__frames.length), 'frames were drawn').toBeGreaterThan(20);
+  const frames = await page.evaluate(() => (window as unknown as { __frames: Record<string, string | null>[] }).__frames);
+  const other = frames.map((frame, at) => ({ frame, at })).filter(({ frame }) => Object.entries(chosen).some(([key, value]) => frame[key] !== value));
+  expect(other.slice(0, 3), `frames drawn as something else, of ${frames.length}`).toEqual([]);
+  // And the colours are the chosen ones from the first frame: Home's place in the sidebar, marked in the accent, never fades in from another.
+  const colours = [...new Set(frames.map((frame) => frame.colour).filter((colour) => colour !== null))];
+  expect(colours, 'the colours that place was drawn in, frame by frame').toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('a tile of a layout picture is picked up by a click, changes places with the next one clicked, and goes to the row clicked', async ({ page, stayLocal: _ }) => {
+  const errors = watch(page);
+  await boot(page, { host: 'web' });
+  await openSettings(page, 'home');
+  const board = page.locator(`.prefs-page ${BOARD.home}`);
+  const tile = (id: string) => board.locator(`[data-board-item="${id}"]`);
+  const zone = (id: string) => board.locator(`[data-board-zone="${id}"]`);
+  const before = await rowsOf(board);
+  const [first, second] = before.home as [string, string];
+  // A click picks it up; a click on it again puts it down where it was.
+  await tile(first).click();
+  await expect(tile(first)).toHaveAttribute('aria-pressed', 'true');
+  await tile(first).click();
+  await expect(tile(first)).toHaveAttribute('aria-pressed', 'false');
+  expect(await rowsOf(board)).toEqual(before);
+  // Picked up, then another clicked: the two change places.
+  await tile(first).click();
+  await tile(second).click();
+  await expect.poll(async () => (await rowsOf(board)).home?.slice(0, 2)).toEqual([second, first]);
+  await expect(tile(first)).toHaveAttribute('aria-pressed', 'false');
+  expect(((await kept(page)).homeSections as string[]).filter((one) => one === first || one === second), 'and that is what is kept').toEqual([second, first]);
+  // Picked up, then the tray's free room clicked: it goes there, and Home no longer shows it.
+  await tile(first).click();
+  await zone('tray').click({ position: { x: 4, y: 4 } });
+  await expect.poll(async () => (await rowsOf(board)).tray).toContain(first);
+  expect((await kept(page)).hiddenHomeSections).toContain(first);
+  // And back the same way (a click on it, then on the row's free room).
+  await arrange(board, { home: [...((await rowsOf(board)).home ?? []), first] });
+  expect((await kept(page)).hiddenHomeSections).not.toContain(first);
+  // From the keyboard it is the same thing: Enter picks up, Enter on another changes places.
+  await tile(second).focus();
+  await page.keyboard.press('Enter');
+  await expect(tile(second)).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await closeSettings(page);
+  expect(errors).toEqual([]);
+});
+
+test('a tile moved again before its glide has ended goes on from where it is drawn, never off beyond its row', async ({ page, context, stayLocal: _ }) => {
+  const errors = watch(page);
+  await boot(page, { host: 'desktop', seed: { dropAuto: false, dropBig: ['tile:web', 'tile:send'], dropSmall: ['format:docx', 'format:png', 'format:jpg'], dropPills: ['more:tools'] } });
+  await openSettings(page, 'quick');
+  const board = page.locator(`.prefs-page ${BOARD.island}`);
+  const tile = (id: string) => board.locator(`[data-board-item="${id}"]`);
+  const small = board.locator('[data-board-zone="small"]');
+  // Glides at a tenth of their speed, so that the second move falls inside the first glide however busy the machine is.
+  const browser = await context.newCDPSession(page);
+  await browser.send('Animation.enable');
+  await browser.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+  // Where Print is drawn at every frame, from the small row's corner, and when the second move came.
+  await small.evaluate((row) => {
+    const w = window as unknown as { __glide: { at: number; left: number; top: number }[]; __second: number | null };
+    w.__glide = [];
+    w.__second = null;
+    window.addEventListener('keydown', (event) => event.key === 'Delete' && (w.__second = performance.now()), true);
+    const frame = () => {
+      const print = document.querySelector('.prefs-page [data-board-item="tile:print"]');
+      if (print) {
+        const box = print.getBoundingClientRect();
+        const from = row.getBoundingClientRect();
+        w.__glide.push({ at: performance.now(), left: box.left - from.left, top: box.top - from.top });
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  // Print goes into the small row, after the three there: it glides up from under the picture.
+  await tile('tile:print').click();
+  await expect(tile('tile:print')).toHaveAttribute('aria-pressed', 'true');
+  const room = (await small.boundingBox())!;
+  await small.click({ position: { x: room.width - 14, y: room.height / 2 } });
+  await expect.poll(async () => (await rowsOf(board)).small).toEqual(['format:docx', 'format:png', 'format:jpg', 'tile:print']);
+  // At once the first of the row is taken off: Print's place is now one to the side, while it is still on its way up.
+  await tile('format:docx').focus();
+  await tile('format:docx').press('Delete');
+  await expect.poll(async () => (await rowsOf(board)).small).toEqual(['format:png', 'format:jpg', 'tile:print']);
+  await page.waitForTimeout(1200);
+  const { glide, second } = await page.evaluate(() => {
+    const w = window as unknown as { __glide: { at: number; left: number; top: number }[]; __second: number | null };
+    return { glide: w.__glide, second: w.__second };
+  });
+  expect(second, 'the second move was heard').not.toBeNull();
+  const before = glide.filter((one) => one.at < second!).at(-1);
+  const after = glide.filter((one) => one.at > second!);
+  expect(before && before.top > 20, `Print was still on its way up when the second move came (drawn ${Math.round(before?.top ?? NaN)} px under the row's top edge)`).toBe(true);
+  expect(after.length, 'frames seen after the second move').toBeGreaterThan(3);
+  // Once thrown 155 px above the row it had just been put in, to come back down into its place.
+  const highest = Math.min(...after.map((one) => one.top));
+  expect(highest, `Print is never drawn above its row (its highest was ${Math.round(highest)} px from the row's top edge)`).toBeGreaterThan(-12);
+  // And it comes to rest in the row, third along, where the layout puts it.
+  await browser.send('Animation.setPlaybackRate', { playbackRate: 1 });
+  await expect
+    .poll(async () => {
+      const print = (await tile('tile:print').boundingBox())!;
+      const jpg = (await tile('format:jpg').boundingBox())!;
+      const row = (await small.boundingBox())!;
+      return Math.abs(print.y - jpg.y) < 1 && print.x > jpg.x + jpg.width && print.y > row.y && print.y + print.height < row.y + row.height;
+    }, { message: 'Print rests in the small row, after JPG' })
+    .toBe(true);
+  expect((await kept(page)).dropSmall).toEqual(['format:png', 'format:jpg', 'tile:print']);
+  await closeSettings(page);
+  expect(errors).toEqual([]);
+});
+
+test('Settings opens again at once after it is closed, every time', async ({ page, stayLocal: _ }) => {
+  const errors = watch(page);
+  await boot(page, { host: 'web' });
+  const dialog = page.locator('dialog.prefs-dialog');
+  for (let turn = 0; turn < 6; turn += 1) {
+    await page.keyboard.press('Control+,');
+    await expect(dialog, `turn ${turn}: it opens`).toHaveJSProperty('open', true);
+    // Still open a moment later: a window opened right after it was closed once shut itself.
+    await page.waitForTimeout(250);
+    await expect(dialog, `turn ${turn}: it stays open`).toHaveJSProperty('open', true);
+    await expect(page.locator('.prefs-nav-item').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveJSProperty('open', false);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('what is typed in a Settings field is kept letter for letter, however fast it is typed', async ({ page, stayLocal: _ }) => {
+  const errors = watch(page);
+  await boot(page, { host: 'web' });
+  await openSettings(page, 'home');
+  const field = row(page, 'Your name').locator('input.prefs-text');
+  const name = 'Abdulrahman '.repeat(5).slice(0, 58);
+  const lost: string[] = [];
+  for (let turn = 0; turn < 12; turn += 1) {
+    await field.fill('');
+    await field.pressSequentially(name, { delay: 0 });
+    const got = await field.inputValue();
+    if (got !== name || (await kept(page)).userName !== name) lost.push(`${turn}: "${got}"`);
+  }
+  expect(lost, 'turns in which a letter went missing').toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('keys that already run another command are refused, whichever menu that command is in', async ({ page, stayLocal: _ }) => {
+  const errors = watch(page);
+  await boot(page, { host: 'web' });
+  await openSettings(page, 'shortcuts');
+  const save = row(page, 'Save');
+  // Open's keys, a command of this page.
+  await save.locator('.prefs-shortcut .prefs-button').click();
+  await page.keyboard.press('Control+o');
+  await expect(save.getByRole('alert'), 'it says whose they are').toContainText('Open');
+  expect((await kept(page)).shortcuts ?? {}, 'nothing is kept').toEqual({});
+  // Settings' own keys: a command of the app's menu, which this page does not list.
+  await page.keyboard.press('Control+,');
+  await expect(save.getByRole('alert')).toContainText('Settings');
+  expect((await kept(page)).shortcuts ?? {}).toEqual({});
+  await expect(save.locator('kbd')).toHaveText('Press keys…');
+  // Keys no command has are taken.
+  await page.keyboard.press('Control+Alt+y');
+  await expect(save.locator('kbd')).toHaveText('Ctrl+Alt+Y');
+  expect((await kept(page)).shortcuts).toEqual({ save: 'Mod+Alt+Y' });
+  await closeSettings(page);
+  // Settings still opens on its own keys.
+  await page.keyboard.press('Control+,');
+  await expect(page.locator('dialog.prefs-dialog')).toHaveJSProperty('open', true);
+  expect(errors).toEqual([]);
+});
+
+test('page order right to left turns the two-page views only: one page at a time and continuous stay as they are', async ({ page, stayLocal: _ }) => {
+  const errors = watch(page);
+  await boot(page, { host: 'web', seed: { pageLayout: 'continuous', readingDirection: 'ltr' } });
+  const stands = async (layout: string, direction: string) => {
+    await page.evaluate(([pageLayout, readingDirection]) => localStorage.setItem('zood.settings', JSON.stringify({ ...(JSON.parse(localStorage.getItem('zood.settings') ?? '{}') as object), pageLayout, readingDirection })), [layout, direction] as const);
+    await page.reload();
+    await ready(page);
+    await openDoc(page, 'web', 0);
+    await expect.poll(async () => (await view(page)).pages.length, `${layout}, ${direction}: pages are drawn`).toBeGreaterThan(1);
+    await page.waitForTimeout(600);
+    return (await view(page)).pages;
+  };
+  // Where the first two pages stand, side to side (how far down the view has settled is not the setting's).
+  const across = (pages: { left: number; width: number }[]) => pages.slice(0, 2).map((one) => `${Math.round(one.left / 4)}:${Math.round(one.width / 4)}`);
+  for (const layout of ['continuous', 'single'] as const) expect(across(await stands(layout, 'rtl')), `${layout}: the same either way`).toEqual(across(await stands(layout, 'ltr')));
+  // The book view (the cover alone, then pages 2 and 3 as a pair): the pair is turned, like Two pages.
+  for (const [direction, turned] of [['ltr', false], ['rtl', true]] as const) {
+    const [cover, two, three] = await stands('book', direction);
+    expect(cover && two && three && Math.abs(two.top - three.top) < 30 && two.top > cover.top + 100, `book, ${direction}: the cover, then a pair`).toBe(true);
+    expect(two!.left > three!.left, `book, ${direction}: page 2 is on the ${turned ? 'right' : 'left'}`).toBe(turned);
+  }
+  expect(errors).toEqual([]);
+});
+
+/**
+ * Makes the viewer take `ms` longer to load each document, as a large file
+ * or a busy computer does: its engine's worker is told of the file that much
+ * later. (The viewer's own library of stamps, opened at start, is not held up.)
+ */
+const slowLoads = (page: Page, ms: number) =>
+  page.addInitScript((delay) => {
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (!String(url).startsWith('blob:')) return;
+        const send = this.postMessage.bind(this) as (message: unknown, transfer?: Transferable[]) => void;
+        this.postMessage = ((message: unknown, transfer?: Transferable[]) => {
+          const call = message as { method?: string; args?: { id?: string }[] } | null;
+          if (call?.method === 'openDocumentBuffer' && String(call.args?.[0]?.id).startsWith('doc-')) setTimeout(() => send(message, transfer), delay);
+          else send(message, transfer);
+        }) as Worker['postMessage'];
+      }
+    };
+  }, ms);
+
+test('a file that takes a moment to load still opens the way Settings › Viewing says, and keeps its zoom through a restart and an edit', async ({ page, stayLocal: _ }) => {
+  const errors = watch(page);
+  await slowLoads(page, 900);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await boot(page, { host: 'web', seed: { pageLayout: 'two', openZoom: 'actual', pagePanel: true } });
+  await openDoc(page, 'web', 0);
+  // Two pages side by side at their real size, with their thumbnails: not single pages fitted to the window.
+  await expect.poll(async () => (await view(page)).spread, 'the page layout chosen').toBe('odd');
+  await expect.poll(() => embedZoom(page), 'the zoom chosen').toBe(1);
+  await expect.poll(async () => (await view(page)).thumbnails, 'the page thumbnails').toBeGreaterThan(0);
+  expect(sideBySide((await view(page)).pages), 'two pages stand side by side').toBe(true);
+
+  // The person zooms in; that is the zoom kept for the file.
+  await page.waitForTimeout(600);
+  for (let presses = 0; presses < 2; presses += 1) await page.getByRole('toolbar').getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect.poll(() => embedZoom(page)).toBeGreaterThan(1.15);
+  const left = await embedZoom(page);
+  const keptZoom = () => page.evaluate((file) => (JSON.parse(localStorage.getItem('zood.zooms') ?? '{}') as Record<string, unknown>)[file], nameOf('web', 0));
+  await expect.poll(keptZoom, 'the zoom it was left at is kept').toBeCloseTo(left, 1);
+
+  // "As last time for that file", after the app was closed: the file, as slow to load as before, opens at that zoom.
+  await openSettings(page, 'viewing');
+  await pick('Zoom when a document opens', 'remember').choose(page);
+  await closeSettings(page);
+  await page.reload();
+  await ready(page);
+  await openDoc(page, 'web', 0);
+  await expect.poll(() => embedZoom(page), 'it opens at the zoom it was left at').toBeCloseTo(left, 1);
+  await expect.poll(async () => (await view(page)).spread).toBe('odd');
+  expect(await keptZoom(), 'and that is still what is kept for it').toBeCloseTo(left, 1);
+
+  // An edit hands the viewer new bytes of the same file, loaded as slowly: the view stays as it was.
+  await edit(page);
+  await page.waitForTimeout(1600);
+  await expect.poll(() => embedZoom(page), 'the zoom stays through an edit').toBeCloseTo(left, 1);
+  expect(await keptZoom()).toBeCloseTo(left, 1);
+  expect(errors).toEqual([]);
+});
 
 /* ---------------------------------------------------------------------- reset */
 
@@ -1834,7 +2200,9 @@ const THEIRS = {
 test('Reset all settings puts every setting back exactly as it comes, and touches nothing else the person has', async ({ page, context, stayLocal: _ }) => {
   expect(Object.keys(MINE).sort(), 'a choice of the person’s own for every setting').toEqual(Object.keys(DEFAULT_SETTINGS).sort());
   const errors = watch(page);
-  await boot(page, { host: 'desktop', theme: 'dark', look: 'garden', lang: 'ar', seed: MINE, storage: THEIRS });
+  // The ring's own settings, which the desktop host keeps: all of them changed too.
+  const ring = { ring: false, background: false, scale: 1.3, shortcut: 'CommandOrControl+Alt+Shift+F9', dragKey: 'shift', dropZone: false };
+  await boot(page, { host: 'desktop', theme: 'dark', look: 'garden', lang: 'ar', seed: MINE, storage: { ...THEIRS, 'e2e.host': { ring } } });
   // The mark of the one-time move to Last documents is there from the first start, so Home stays chosen.
   await page.reload();
   await ready(page);
@@ -1843,6 +2211,9 @@ test('Reset all settings puts every setting back exactly as it comes, and touche
   const second = await context.newPage();
   await boot(second, { host: 'desktop' });
   await openDoc(page, 'desktop', 0);
+  // The file opened at its real size (the person's choice above), and that is kept for it beside what was kept already.
+  const zooms = { ...THEIRS['zood.zooms'], [nameOf('desktop', 0)]: 1 };
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('zood.zooms') ?? '{}') as unknown)).toEqual(zooms);
   await openSettings(page, 'general');
   const before = await everythingKept(page);
 
@@ -1862,14 +2233,14 @@ test('Reset all settings puts every setting back exactly as it comes, and touche
   // At once, without a restart: what the settings put on the window is gone.
   for (const name of ['icons', 'iconSize', 'accent', 'reduceTransparency', 'reduceMotion']) expect(await onHtml(page, name), name).toBeNull();
   await expect(page.locator('.shell')).toHaveAttribute('data-tabs', 'top');
-  // The ring's own settings, which the host keeps, were asked to go back too.
-  await expect.poll(async () => (await callsOf(page, 'ring_reset')).length).toBe(1);
+  // The ring's own settings, which the host keeps, go back too; whether the app stays ready is left as the person set it.
+  await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('e2e.host') ?? '{}') as { ring?: unknown }).ring)).toEqual({ ring: true, background: false, scale: 1, shortcut: 'CommandOrControl+Alt+Z', dragKey: 'any', dropZone: true });
 
   const after = await everythingKept(page);
   const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'warraq.preferences', 'e2e.host'].includes(key)));
   expect(untouched(after.storage), 'nothing else kept in the app was changed: recent files, starred, My details, signatures, counts').toEqual(untouched(before.storage));
   expect(after.databases, 'versions, recovery copies, chats and the Library are as they were').toEqual(before.databases);
-  for (const [key, value] of Object.entries(THEIRS)) expect(JSON.parse(after.storage[key] ?? 'null'), key).toEqual(value);
+  for (const [key, value] of Object.entries({ ...THEIRS, 'zood.zooms': zooms })) expect(JSON.parse(after.storage[key] ?? 'null'), key).toEqual(value);
 
   // The second window is reset with it, and a restart starts as it comes.
   await expect.poll(() => second.evaluate(() => document.documentElement.dataset.icons ?? null)).toBeNull();
@@ -1909,7 +2280,8 @@ test('the resets of one part (the drop panel, the shortcuts) put back that part 
 
 for (const [shape, value, expected] of [
   ['broken JSON', '{"iconSize":"large",', {}],
-  ['wrong kinds everywhere', JSON.stringify(Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((key, n) => [key, [null, 7, 'nonsense', [], {}, true][n % 6]]))), null],
+  // For each setting a kind it never is: a number for a list or a set of shortcuts, words for a switch or a number, a thing for a word.
+  ['wrong kinds everywhere', JSON.stringify(Object.fromEntries(Object.entries(DEFAULT_SETTINGS).map(([key, value]) => [key, Array.isArray(value) || (typeof value === 'object' && value !== null) ? 7 : typeof value === 'string' ? { a: 1 } : 'nonsense']))), null],
   ['a newer version’s object', JSON.stringify({ ...MINE, tabPosition: 'floating', pageLayout: 'grid', futureSetting: { a: 1 }, recentLimit: 500 }), { ...MINE, tabPosition: 'top', pageLayout: 'continuous', recentLimit: 20 }],
   ['an older version’s object', JSON.stringify({ icons: 'plain', pageLayout: 'two', dropBig: ['tile:web', 'tile:send', 'tile:print'], dropSmall: ['format:pdf'], dropPills: ['more:ask', 'more:phone'] }), { icons: 'plain', pageLayout: 'two', dropBig: ['tile:web', 'tile:send', 'tile:print', 'more:phone'], dropPills: ['more:ask'] }],
   ['a five-megabyte name and layouts with doubles and strangers', 'BIG', { iconSize: 'large', homeSections: ['recent', 'actions', 'starred', 'tools', 'assistant', 'clouds'] }],
