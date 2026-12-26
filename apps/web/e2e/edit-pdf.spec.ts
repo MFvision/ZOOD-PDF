@@ -383,11 +383,21 @@ test.describe('Edit PDF: pictures and links, like a drawing program, saved into 
     await openPdf(page, hostile);
     const box = await pageBox(page);
     const scale = box.width / 595.28;
+    // One click follows a link in the page view (`embed/linkJumps.ts`, since
+    // 2026-12-21), so the click itself is what is refused…
     await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
-    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     const dialog = page.getByRole('dialog', { name: 'This link is not opened' });
     await expect(dialog).toContainText('invisible characters');
     await expect(dialog.locator('.link-address')).toContainText('https://www.bank.com%E2%80%AE@oi.live/');
+    await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
+    // …and so is Go to Link, in the bar of a link picked with Alt+click.
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
+    await page.keyboard.up('Alt');
+    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
+    await expect(dialog).toContainText('invisible characters');
     await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
   });
 
@@ -408,9 +418,18 @@ test.describe('Edit PDF: pictures and links, like a drawing program, saved into 
     await openPdf(page, hostile);
     const box = await pageBox(page);
     const scale = box.width / 595.28;
+    // The click that follows a link is refused, and nothing is run…
     await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
-    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     const dialog = page.getByRole('dialog', { name: 'This link is not opened' });
+    await expect(dialog).toContainText('javascript:');
+    await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
+    // …and Go to Link, in the bar of a link picked with Alt+click, the same.
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
+    await page.keyboard.up('Alt');
+    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     await expect(dialog).toContainText('javascript:');
     await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
   });
