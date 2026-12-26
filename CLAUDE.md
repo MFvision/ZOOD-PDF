@@ -128,6 +128,7 @@ packages/ui/src/          the interface
   ai/                     the AI tool: chat, on-device model catalogue (device/models.json)
   ask/                    Ask ZOOD: island, command book, settings book, coverage test
   quick/ sort/ remote/    quick tools and ring, Sort with ZOOD, phone remote (desktop)
+  peek/                   Quick View's window (Windows: Space on a file in File Explorer)
   settings/ home/ tour/ support/ updates/ speech/ cloud/ history/ viewer/
 packages/ui/vite/         build plugins: EmbedPDF string patches, OCR models, notices, cloud ids
 apps/web/                 web host; e2e/ holds the Playwright specs and their helpers

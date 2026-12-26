@@ -104,6 +104,9 @@ pub struct RingSettings {
     /// Files dragged with no key bring ZOOD's drop zone down from the top (`sort.rs`).
     #[serde(default = "default_drop_zone", rename = "dropZone")]
     pub drop_zone: bool,
+    /// Space on a file in File Explorer shows it (`quick_view/`; Windows).
+    #[serde(default = "default_quick_view", rename = "quickView")]
+    pub quick_view: bool,
 }
 
 /// The key that, held while files are dragged, opens the ring. `Any` is
@@ -179,6 +182,10 @@ fn default_drop_zone() -> bool {
     true
 }
 
+fn default_quick_view() -> bool {
+    true
+}
+
 fn default_drag_key() -> String {
     DragKey::Any.name().to_string()
 }
@@ -192,6 +199,7 @@ impl Default for RingSettings {
             shortcut: default_shortcut(),
             drag_key: default_drag_key(),
             drop_zone: default_drop_zone(),
+            quick_view: default_quick_view(),
         }
     }
 }
@@ -214,6 +222,12 @@ fn scale() -> f64 {
 /// what the ring's shortcut opens on, and what Ask ZOOD runs a tool on.
 pub fn selected_files() -> Vec<PathBuf> {
     shortcut::parse(&shortcut::selected(shortcut::front_window()))
+}
+
+/// The files selected in the File Explorer window `front`, read the slow,
+/// long-proven way: what Quick View falls back to (`quick_view/explorer.rs`).
+pub fn selected_files_of(front: isize) -> Vec<PathBuf> {
+    shortcut::parse(&shortcut::selected(front))
 }
 
 pub fn enabled() -> bool {
@@ -304,6 +318,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, start_hidden: bool) {
     ));
     ENABLED.store(settings.ring, Ordering::Relaxed);
     crate::sort::set_zone(settings.drop_zone);
+    crate::quick_view::start(app, settings.quick_view);
     DRAG_KEY.store(
         DragKey::from_name(&settings.drag_key).code(),
         Ordering::Relaxed,
@@ -358,6 +373,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, start_hidden: bool) {
         }
         crate::sort::prepare(&handle);
         crate::ask::prepare(&handle);
+        crate::quick_view::prepare(&handle);
     });
     #[cfg(target_os = "windows")]
     windows::watch();
@@ -608,6 +624,7 @@ pub fn ring_configure<R: Runtime>(
     shortcut: Option<String>,
     drag_key: Option<String>,
     drop_zone: Option<bool>,
+    quick_view: Option<bool>,
 ) -> Result<RingSettings, String> {
     let before = load_settings(&app);
     let scale = nearest_scale(scale.unwrap_or(before.scale));
@@ -619,6 +636,7 @@ pub fn ring_configure<R: Runtime>(
         shortcut: before.shortcut.clone(),
         drag_key: key.name().to_string(),
         drop_zone: drop_zone.unwrap_or(before.drop_zone),
+        quick_view: quick_view.unwrap_or(before.quick_view),
     };
     if let Some(keys) = shortcut.filter(|keys| *keys != before.shortcut) {
         shortcut::replace(&app, &keys)?;
@@ -635,6 +653,10 @@ pub fn ring_configure<R: Runtime>(
         crate::sort::prepare(&app);
     } else {
         crate::sort::zone_off(&app);
+    }
+    crate::quick_view::set_enabled(&app, settings.quick_view);
+    if settings.quick_view {
+        crate::quick_view::prepare(&app);
     }
     BACKGROUND.store(background, Ordering::Relaxed);
     if let Some(path) = settings_path(&app) {
@@ -735,11 +757,13 @@ pub fn launch_agent(exe: &str) -> String {
 
 #[cfg(target_os = "windows")]
 mod windows {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RWIN, VK_SHIFT,
+        GetAsyncKeyState, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LBUTTON, VK_LEFT,
+        VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RBUTTON, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE,
+        VK_UP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetAncestor, GetClassNameW, GetCursorPos, GetSystemMetrics, WindowFromPoint, GA_ROOT,
@@ -747,9 +771,111 @@ mod windows {
     };
 
     use super::{drag_key, enabled, is_drag, log, send, DragKey, Gesture};
+    use crate::quick_view::{self, explorer, Seen};
 
     /// How often the mouse and the keys are looked at.
     const TICK: Duration = Duration::from_millis(15);
+    /// Space this soon after a letter or a digit is part of a name being
+    /// typed to find a file ("my report"), not a wish to look at one.
+    const TYPING: Duration = Duration::from_millis(1000);
+    /// While an arrow key is held, how often the selection is looked at.
+    const FOLLOW: Duration = Duration::from_millis(150);
+    /// The keys that move File Explorer's selection.
+    const MOVES: [u16; 8] = [
+        VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_PRIOR, VK_NEXT,
+    ];
+
+    /// What Quick View needs to remember between two looks (`quick_view/`).
+    struct Peek {
+        space: bool,
+        escape: bool,
+        moving: bool,
+        button: bool,
+        typed: Instant,
+        followed: Instant,
+        /// The last refusal logged, so a held key does not fill the log.
+        refused: String,
+    }
+
+    impl Peek {
+        fn new() -> Self {
+            let long_ago = Instant::now() - TYPING;
+            Peek {
+                space: false,
+                escape: false,
+                moving: false,
+                button: false,
+                typed: long_ago,
+                followed: long_ago,
+                refused: String::new(),
+            }
+        }
+
+        /// One look at the keys, with the mouse button as `pressed`. Space
+        /// on File Explorer's list of files shows the file; while it is
+        /// shown, the arrow keys and clicks are followed, and Esc or
+        /// another program in front closes it. No key is taken: each still
+        /// does in File Explorer what it always did.
+        fn look(&mut self, pressed: bool) {
+            let space = down(VK_SPACE);
+            let escape = down(VK_ESCAPE);
+            let moving = MOVES.iter().any(|key| down(*key));
+            let was = (self.space, self.escape, self.moving, self.button);
+            (self.space, self.escape, self.moving, self.button) = (space, escape, moving, pressed);
+            if !quick_view::enabled() {
+                return;
+            }
+            // The letters and the digits.
+            let typing = (0x30u16..=0x39).chain(0x41..=0x5A).any(down);
+            let now = Instant::now();
+            if typing {
+                self.typed = now;
+            }
+            let open = quick_view::is_open();
+            let space_pressed = space && !was.0;
+            if !open && !space_pressed {
+                return;
+            }
+            let (front, desktop) = match explorer::front() {
+                explorer::Front::Folder(window) => (window, false),
+                explorer::Front::Desktop(window) => (window, true),
+                explorer::Front::Other if open => return quick_view::saw(Seen::Away),
+                _ => return,
+            };
+            let modified = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+                .iter()
+                .any(|key| down(*key));
+            if space_pressed && !modified && !pressed && now.duration_since(self.typed) >= TYPING {
+                let (in_list, what) = explorer::in_file_list(front);
+                if in_list {
+                    quick_view::saw(Seen::Space { front, desktop });
+                } else if what != self.refused {
+                    // Never a file's name: only which kind of control had the keyboard.
+                    log(&format!(
+                        "quick view: Space left alone, the keyboard is in {what}"
+                    ));
+                    self.refused = what;
+                }
+                return;
+            }
+            if !open {
+                return;
+            }
+            if escape && !was.1 {
+                return quick_view::saw(Seen::Away);
+            }
+            // An arrow key going down or up, held, a letter typed to jump
+            // to a file, or a click let go: the selection may have moved.
+            let stepped = moving != was.2
+                || (moving && now.duration_since(self.followed) >= FOLLOW)
+                || (typing && now.duration_since(self.followed) >= FOLLOW)
+                || (!pressed && was.3);
+            if stepped {
+                self.followed = now;
+                quick_view::saw(Seen::Moved { front, desktop });
+            }
+        }
+    }
 
     /// File Explorer's windows and the desktop: a drag from these may be of files.
     pub fn holds_files(class: &str) -> bool {
@@ -821,9 +947,11 @@ mod windows {
             let mut from_files = false;
             let mut zoned = false;
             let mut last = (i32::MIN, i32::MIN);
+            let mut peek = Peek::new();
             loop {
                 std::thread::sleep(TICK);
                 let pressed = dragging_button();
+                peek.look(pressed);
                 let Some(point) = pointer() else { continue };
                 let now = (point.x, point.y);
                 match (pressed, start) {
@@ -1055,6 +1183,7 @@ mod tests {
                 shortcut: SHORTCUT.to_string(),
                 drag_key: "any".to_string(),
                 drop_zone: true,
+                quick_view: true,
             }
         );
         // A file from before the size and the shortcut reads with their defaults.
@@ -1067,6 +1196,10 @@ mod tests {
         assert!(
             read.drop_zone,
             "the drop zone is on for those who had the ring before"
+        );
+        assert!(
+            read.quick_view,
+            "Quick View is on for those who had the ring before"
         );
         assert_eq!(DragKey::from_name("shift"), DragKey::Shift);
         assert_eq!(DragKey::from_name("nonsense"), DragKey::Any);

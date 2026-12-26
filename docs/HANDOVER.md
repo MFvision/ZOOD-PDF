@@ -9,6 +9,59 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Quick View, and more kinds of file on the phones (2026-12-26, branch claude/project-thread-e73lo4)
+
+The owner asked on 2026-12-21: what Quick Look does on a Mac, on every Windows PC that has ZOOD
+PDF (most staff are on Windows), and more kinds of file than PDF on iPhone, iPad and Android.
+
+**What was written**
+
+- **Windows: Space on a file shows it.** In File Explorer or on the desktop, with a file picked,
+  Space opens a preview beside it; Space or Esc closes it; the arrow keys and the mouse move to
+  another file and the preview follows. PDFs show as pages; Word, Excel, PowerPoint, web pages,
+  Markdown, CSV and TIFF go through Create PDF in memory and show as pages; pictures, text, sound
+  and film as they are; a zip as its list of names (nothing is unpacked); anything else as a card
+  with its name, size and date. "Open in ZOOD PDF" (or "Make a PDF") is the one button.
+- **How it works** (`apps/desktop/src-tauri/src/quick_view/`, `packages/ui/src/peek/`): the
+  ring's own watcher (`ring.rs`, a look every 15 ms, no hook, no key is ever swallowed) sees
+  Space only when the file list has the keyboard (not a rename box, the search box or the
+  address bar), no modifier is held, and nobody typed a letter in the last second (typing a name
+  to jump to it). The preview window never takes the keyboard, so File Explorer keeps working
+  under it. The selection is read in-process through the shell's COM interfaces (tabs of
+  Windows 11 and the desktop included), with the older PowerShell route as the fallback. Only
+  the one file shown is let into the window's file scope. A file kept only in the cloud
+  (OneDrive) is not downloaded until the person asks. Over 200 MB a card is shown.
+- **Settings › Quick tools › Quick View** (Windows only, on by default), known to Ask ZOOD's
+  settings book; a Help article (no pictures yet); a third part, "Look with Space", with live
+  practice in the tour's quick tools chapter, announced as new on Windows only
+  (`sinceWindows` in `tour/chapters.ts`, `TOUR_VERSION` 19).
+- **Android:** the app now offers itself for Word, Excel, PowerPoint, text, web pages, CSV and
+  Markdown ("Open with" and Share); the web build already turns those into a PDF. The copied
+  file gets its ending from its type when the name has none.
+- **iPhone and iPad:** the app offers itself for Office files, text, sound and film; a file that
+  is neither a PDF nor a picture opens in Apple's own previewer inside the app
+  (`Library/OtherFiles.swift`), from a private copy that is deleted afterwards.
+
+**What was run, and where** (a Linux cloud session)
+
+- Passed: the interface's typecheck and lint; vitest for peek, i18n, tour, support, Ask ZOOD's
+  coverage and settings book, the host bridge and the CSP test; `e2e/quick-view.spec.ts`
+  (4 tests, the real engine, the host stood in) for PDF, Excel, picture, text, zip, cloud-only
+  and damaged answers, in Arabic and English.
+- Compiles, not run: the Windows code was type-checked and passed clippy for
+  `x86_64-pc-windows-gnu` in a scratch crate with the same `windows`/`windows-sys` versions;
+  the portable part of `quick_view` ran its 6 unit tests in a scratch crate. The desktop host
+  itself does not build in a cloud session.
+- **Not run at all:** Windows itself. Nobody has pressed Space in File Explorer with this. The
+  Android and iPhone changes were not built here (no SDK, no Xcode): CI on the pull request is
+  the first proof, a real phone the second.
+
+**Known limits:** it works only while ZOOD PDF is running (open, or kept ready by Settings ›
+Quick tools › "Keep the quick tools ready", which is off by default: the owner's choice to
+make); old .doc/.xls/.ppt and HEIC are a card, not a preview; the preview is scrolled with the
+mouse, not the keyboard; the Help guide has no pictures and the website's help was left alone
+until this is proven on Windows; the iPhone share extension still takes PDFs only.
+
 ## Reliability round of 2026-12-21 (PR #147, carrying #146)
 
 - The owner's eight reports (double-click open, form drop-downs, Settings layout, signature

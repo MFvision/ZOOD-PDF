@@ -1,4 +1,5 @@
 import CoreSpotlight
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -295,11 +296,13 @@ struct LibraryShell: View {
             }
             .appEnvironment()
         }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf] + OtherFiles.types) { result in
             if case let .success(url) = result {
                 library.open(url: url)
             }
         }
+        // A file that is not a PDF, shown as it is by the system's previewer.
+        .quickLookPreview(Binding(get: { library.previewing }, set: { if $0 == nil { library.endPreview() } }))
         .fileImporter(isPresented: $showingCombiner, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result {
                 library.combine(urls: urls)

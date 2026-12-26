@@ -492,6 +492,11 @@ final class LibraryModel {
     /// app) may have to be fetched first, so it is read away from the main
     /// thread and the app stays alive while it comes.
     func open(url: URL, page: Int? = nil) {
+        // A Word, Excel or PowerPoint file, text, sound or film: shown as it is.
+        guard OtherFiles.opensInEditor(url) else {
+            preview(url)
+            return
+        }
         guard !Self.isOwn(url) else {
             do {
                 show(try DocumentModel(url: url), page: page)
@@ -522,6 +527,33 @@ final class LibraryModel {
                 self.error = LocalizedStringKey(error.localizedDescription)
             }
         }
+    }
+
+    /// A file that is neither a PDF nor a picture, being shown by the
+    /// system's previewer: the copy of it in the app's temporary folder.
+    private(set) var previewing: URL?
+
+    /// Shows a file the editor does not open, as it is (`OtherFiles`). It may
+    /// have to be fetched first (iCloud, OneDrive), so it is copied away
+    /// from the main thread.
+    private func preview(_ url: URL) {
+        notice = "Opening…"
+        Task {
+            do {
+                let copy = try await Task.detached(priority: .userInitiated) { try OtherFiles.copy(url) }.value
+                endPreview()
+                previewing = copy
+            } catch {
+                self.error = LocalizedStringKey(error.localizedDescription)
+            }
+        }
+    }
+
+    /// The previewer was closed: its copy goes.
+    func endPreview() {
+        guard let copy = previewing else { return }
+        previewing = nil
+        OtherFiles.discard(copy)
     }
 
     /// A file from outside the app that is being fetched to be opened.
