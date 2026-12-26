@@ -3,10 +3,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import type { ChangeEvent, Dispatch, ReactNode } from 'react';
 import { getSharedCoreClient } from '../core/client';
@@ -56,7 +58,7 @@ import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } f
 import type { AppAction, AppState } from './appReducer';
 import { readJson, readPreferences, writePreferences } from './preferences';
 import { changesUnderWay } from './underWay';
-import { getSettings } from './settings';
+import { getSettings, subscribeSettings } from './settings';
 import { fileKey, keepVersion, noteSaved } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
 import { keepFirstPage } from '../home/recentPicture';
@@ -489,6 +491,9 @@ const COMMIT_SETTLE_MS = 10_000;
 /** How long a Save waits for the two engines to finish handing the file over. */
 const SWITCH_SETTLE_MS = 60_000;
 
+/** How many recent files the home screen shows (Settings › Home screen), as the app's state follows it. */
+const readRecentLimit = () => getSettings().recentLimit;
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(appReducer, undefined, () =>
     createInitialState(readPreferences()),
@@ -510,7 +515,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lockedFile = useRef<File | null>(null);
   const lockedOptions = useRef<OpenOptions | undefined>(undefined);
   const [openedFile, setOpenedFile] = useState<File | null>(null);
-  const [recent, setRecent] = useState<string[]>(() => readRecent());
+  const [keptRecent, setRecent] = useState<string[]>(() => readRecent());
+  // Settings › Home screen › How many to keep, at once: with 50 kept and 10
+  // chosen, the list went on showing all 50 until the next file was opened,
+  // as if the setting had done nothing (the settings proof, 2026-12-21). The
+  // names past the number stay kept until then, so choosing more again shows
+  // them again.
+  const recentLimit = useSyncExternalStore(subscribeSettings, readRecentLimit, readRecentLimit);
+  const recent = useMemo(() => (keptRecent.length > recentLimit ? keptRecent.slice(0, recentLimit) : keptRecent), [keptRecent, recentLimit]);
   // Something was marked for redaction in the open file: the home screen keeps
   // no picture of its first page until it is opened again (home/recentPicture.ts).
   const pictureBlocked = useRef(false);
@@ -648,7 +660,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [client]);
 
   // Theme: manual override lives on <html data-theme>; "system" removes it.
-  useEffect(() => {
+  // Before the window is first drawn, like the look below: put on after it,
+  // every start showed a frame or two of Liquid Glass in the system's blue and
+  // then faded into the look the person chose (the settings proof, 2026-12-21).
+  useLayoutEffect(() => {
     const root = globalThis.document.documentElement;
     if (state.theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = state.theme;
@@ -656,7 +671,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state.theme]);
 
   // The look (styles/looks.css) on <html data-look>; Liquid Glass is none.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = globalThis.document.documentElement;
     if (state.look === 'glass') delete root.dataset.look;
     else root.dataset.look = state.look;

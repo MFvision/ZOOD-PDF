@@ -109,8 +109,10 @@ html[data-icon-size] .tool-icon:not(.tool-icon-large) {
   zoom: var(--icon-scale, 1);
 }
 
-html[data-icon-size] .toolbar .lucide,
-html[data-icon-size] .home-sidebar .lucide {
+/* Not the glyph inside a tool's tile: the tile is sized above, glyph and all, and
+   sized again the glyph came out at 74% for Small and 139% for Large. */
+html[data-icon-size] .toolbar .lucide:not(.tool-icon .lucide),
+html[data-icon-size] .home-sidebar .lucide:not(.tool-icon .lucide) {
   zoom: var(--icon-scale, 1);
 }
 

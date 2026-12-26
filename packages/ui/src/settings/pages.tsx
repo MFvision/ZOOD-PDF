@@ -40,10 +40,10 @@ import type { MenuItemModel } from '../shell/menuModel';
 import { VoiceSettings } from '../speech/VoiceSettings';
 import { TabPlacePicture } from './TabPlacePicture';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
-import { BASE_LOOK_IDS, PREMIUM_LOOK_IDS } from '../state/preferences';
+import { BASE_LOOK_IDS, PREMIUM_LOOK_IDS, defaultLook } from '../state/preferences';
 import { PREMIUM_THEMES } from '../styles/premiumThemes';
 import type { ThemeMode, UiLook } from '../state/preferences';
-import { ACCENTS, HOME_SECTIONS, resetSettings, updateSettings, useSettings } from '../state/settings';
+import { ACCENTS, HOME_SECTIONS, OUTPUT_PATTERN_MAX, USER_NAME_MAX, resetSettings, updateSettings, useSettings } from '../state/settings';
 import type { Accent, AiPrompt, AppSettings, HomeSection } from '../state/settings';
 import { openTourAt } from '../tour/Tour';
 import { openSupportAt } from '../support/open';
@@ -130,6 +130,10 @@ export function GeneralPage() {
             void confirm.ask({ title: t('prefs.resetAll'), body: t('prefs.resetAllConfirm'), action: t('prefs.reset'), icon: RotateCcw }).then((yes) => {
               if (!yes) return;
               resetSettings();
+              // The appearance and the look are settings on these pages too (kept with the
+              // window's own state); the language stays, so the words do not change under the person.
+              dispatch({ type: 'SET_THEME', theme: 'system' });
+              dispatch({ type: 'SET_LOOK', look: defaultLook() });
               // The ring's own settings live with the desktop host; keeping the app ready
               // (and starting it at sign-in) stays as the person set it.
               if (desktop) void resetRing().catch(() => undefined);
@@ -464,6 +468,7 @@ export function HomePage() {
           value={settings.userName}
           placeholder={systemName || t('prefs.userNamePlaceholder')}
           dir="auto"
+          maxLength={USER_NAME_MAX}
           onChange={(userName) => set({ userName })}
         />
       </Group>
@@ -736,6 +741,8 @@ export function QuickPage() {
           hint={t('prefs.outputPatternHint', { example: `${example}.pdf` })}
           value={settings.outputPattern}
           dir="ltr"
+          maxLength={OUTPUT_PATTERN_MAX}
+          accepts={(pattern) => pattern.includes('{name}')}
           onChange={(outputPattern) => set({ outputPattern })}
         />
       </Group>
@@ -974,12 +981,17 @@ export function ShortcutsPage() {
     }
     return out;
   }, [menus]);
+  // Against every command that has keys, in whichever menu. The app's own
+  // menu is not listed here, so its keys cannot be changed, but they are taken
+  // all the same: Settings' own keys could be given to another command, and
+  // then they ran that command and no longer opened Settings (the settings
+  // proof, 2026-12-21).
   const conflictOf = useCallback(
     (id: string) => (keys: string) => {
-      const other = items.find(({ item }) => item.id !== id && item.keys === keys);
-      return other ? other.item.label : null;
+      const other = menus.flatMap((menu) => menu.items).find((item) => item.id !== id && item.keys === keys);
+      return other ? other.label : null;
     },
-    [items],
+    [menus],
   );
   return (
     <>

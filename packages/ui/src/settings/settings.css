@@ -310,6 +310,11 @@ html[data-look="mono"] .prefs-nav-icon {
 }
 
 .prefs-page select:focus-visible,
+/* Typed, but not usable yet (a naming pattern without {name}): the setting stays as it was. */
+.prefs-text[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
 .prefs-text:focus-visible {
   outline: 0;
   border-color: var(--accent);
