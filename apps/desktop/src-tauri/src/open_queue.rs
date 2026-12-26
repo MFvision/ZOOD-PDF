@@ -7,6 +7,11 @@
 //! its first taken (the owner, 2026-12-21: a double-clicked PDF did not
 //! open). Now every file waits its turn, in the order it arrived, and the
 //! window takes all that wait in one call.
+//!
+//! On a Mac a double-clicked file is not named in the arguments: the system
+//! says "open these" to the running app (`files_in_urls`), and at a cold
+//! start it may say so before the app has finished setting up: the files
+//! wait here all the same, and setup shows the editor for them.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -66,8 +71,8 @@ impl OpenQueue {
             .unwrap_or_default()
     }
 
-    /// The files waiting, without taking them (to let the page read them).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// The files waiting, without taking them (to let the page read them,
+    /// and to know at start whether the editor has anything to show).
     pub fn waiting_paths(&self) -> Vec<PathBuf> {
         self.0
             .lock()
@@ -120,7 +125,10 @@ pub fn files_in_args(
 /// link, another host's share) are passed over. `is_file` is the disk,
 /// played by the tests.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn files_in_urls(urls: &[tauri::Url], is_file: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+pub fn files_in_urls<'a>(
+    urls: impl IntoIterator<Item = &'a tauri::Url>,
+    is_file: impl Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();
     for url in urls {
         if files.len() >= MAX_ARGS {
@@ -137,6 +145,21 @@ pub fn files_in_urls(urls: &[tauri::Url], is_file: impl Fn(&Path) -> bool) -> Ve
         }
     }
     files
+}
+
+/// Does a launch that is not for a quick tool show the editor window?
+/// Started in the background (`--background`, at sign-in) it shows none,
+/// unless it was also given files: those were dropped without a word, and
+/// the app sat in the tray with nothing open.
+pub fn editor_at_start(background: bool, files: usize) -> bool {
+    !background || files > 0
+}
+
+/// Does a second launch bring the editor to the front? One with files
+/// always; one with nothing but `--background` (the sign-in start, when a
+/// copy already runs) leaves the person's screen alone.
+pub fn editor_for_second_launch(background: bool, files: usize) -> bool {
+    files > 0 || !background
 }
 
 #[cfg(test)]
@@ -333,5 +356,67 @@ mod tests {
         }
         assert!(!queue.push(Path::new("/docs/one-too-many.pdf"), None));
         assert_eq!(queue.len(), MAX_WAITING);
+    }
+
+    /// As Finder says it: one `file:` address per file, letters outside
+    /// ASCII and spaces percent-encoded.
+    #[cfg(unix)]
+    #[test]
+    fn files_the_system_asks_for_are_taken_in_order_with_arabic_names_whole() {
+        let asked = urls(&[
+            "file:///Users/me/Documents/a.pdf",
+            "file:///Users/me/%D8%A7%D9%84%D9%85%D8%B3%D8%AA%D9%86%D8%AF%D8%A7%D8%AA/%D8%B9%D9%82%D8%AF%20%D8%A7%D9%84%D8%A5%D9%8A%D8%AC%D8%A7%D8%B1%202026.pdf",
+            "file:///Users/me/Documents/c.pdf",
+        ]);
+        let found = files_in_urls(&asked, all_files);
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("/Users/me/Documents/a.pdf"),
+                PathBuf::from("/Users/me/المستندات/عقد الإيجار 2026.pdf"),
+                PathBuf::from("/Users/me/Documents/c.pdf"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn web_addresses_missing_files_and_repeats_are_passed_over() {
+        let asked = urls(&[
+            "https://example.com/a.pdf",
+            "zood://open?file=/a.pdf",
+            "file:///docs/gone.pdf",
+            "file:///docs/a.pdf",
+            "file:///docs/a.pdf",
+        ]);
+        let found = files_in_urls(&asked, |path| path != Path::new("/docs/gone.pdf"));
+        assert_eq!(found, vec![PathBuf::from("/docs/a.pdf")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_system_cannot_ask_for_files_without_end() {
+        let many: Vec<tauri::Url> = (0..MAX_ARGS + 40)
+            .map(|n| tauri::Url::parse(&format!("file:///docs/{n}.pdf")).unwrap())
+            .collect();
+        assert_eq!(files_in_urls(&many, all_files).len(), MAX_ARGS);
+    }
+
+    /// Fails with the launch as it was: `--background report.pdf` showed no
+    /// window and the file was never opened.
+    #[test]
+    fn a_background_launch_with_a_file_shows_the_editor() {
+        assert!(editor_at_start(true, 1));
+        assert!(!editor_at_start(true, 0));
+        assert!(editor_at_start(false, 0));
+        assert!(editor_at_start(false, 3));
+    }
+
+    #[test]
+    fn a_second_background_launch_without_files_leaves_the_screen_alone() {
+        assert!(!editor_for_second_launch(true, 0));
+        assert!(editor_for_second_launch(true, 1));
+        assert!(editor_for_second_launch(false, 0));
+        assert!(editor_for_second_launch(false, 2));
     }
 }

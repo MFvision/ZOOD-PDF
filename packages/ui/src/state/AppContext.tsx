@@ -37,6 +37,7 @@ import {
   openFailureOf,
   readOpenRequest,
   takeOpenRequests,
+  uiLog,
 } from '../core/host-tauri';
 import type { OpenFailure, OpenRequest, PickedFile } from '../core/host-tauri';
 import type { CoreClient, RemoteDocument } from '../core/client';
@@ -179,6 +180,12 @@ export interface OpenOptions {
    * past `MAX_TABS_OUTSIDE` is it refused, in words that name it and stay.
    */
   outside?: boolean;
+  /**
+   * The editor's tool a file from outside opens at (`fillSign`, `ai`,
+   * `print`). It goes with the file when the file gets a window of its own
+   * ("Open documents in: New windows"), and that window opens it there.
+   */
+  tool?: string | null;
   /**
    * The words on screen about another file stay while this one opens: of
    * several opened together, one could not be read, and the next one's
@@ -714,8 +721,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ACTIVE_TOOL', tool: 'create' });
   }, []);
 
+  // The last file opened went to a window of its own: what follows an open
+  // here (the tool a file from outside opens at) is that window's to do.
+  const sentToWindow = useRef(false);
   const openFile = useCallback(
     async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
+      sentToWindow.current = false;
       // By content, not by name: see `pdfFile.ts`.
       if (!(await isPdf(file))) {
         // A Word, Excel or other file Create can make a PDF of goes there,
@@ -751,8 +762,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else if (recovered) {
           // Never sent to a window of its own (that reads the file on disk),
           // and never refused for the number of tabs.
-        } else if (getSettings().openIn === 'windows' && documentRef.current && nativePathOf(file) && (await openDocumentWindow(nativePathOf(file)!))) {
+        } else if (getSettings().openIn === 'windows' && documentRef.current && nativePathOf(file) && (await openDocumentWindow(nativePathOf(file)!, options?.tool))) {
           // Settings › Viewing: a second document gets a window of its own.
+          sentToWindow.current = true;
           return true;
         } else if (options?.outside) {
           if (tabsRef.current.length >= MAX_TABS_OUTSIDE) {
@@ -1336,14 +1348,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
         picked = await readOpenRequest(request);
       } catch (err) {
         failed = true;
+        uiLog(`outside: ${request.name} could not be read: ${openFailureOf(err)}`);
         dispatch({ type: 'DOCUMENT_FAILED', error: OUTSIDE_FAILURES[openFailureOf(err)], name: request.name });
         continue;
       }
       if (!mounted.current) return;
       // A file that is not a PDF, is damaged or needs its password says so itself.
-      const shown = await openFileRef.current(toFile(picked), undefined, { outside: true, ...(failed ? { keepError: true } : {}) });
+      const shown = await openFileRef.current(toFile(picked), undefined, { outside: true, tool: request.tool, ...(failed ? { keepError: true } : {}) });
       if (!shown) failed = true;
       if (!shown || !mounted.current) continue;
+      // In a window of its own ("Open documents in: New windows"): the tool
+      // went with it. Applied here it reached the document this window
+      // shows, and a quick "Print" printed the wrong file.
+      if (sentToWindow.current) {
+        uiLog(`outside: ${request.name} opened in a window of its own`);
+        continue;
+      }
+      uiLog(`outside: ${request.name} opened in front`);
       // A quick "Sign" opens the file at Fill & sign; "Ask ZOOD" from the drop zone, at the AI.
       if (request.tool === 'fillSign' || request.tool === 'ai') dispatch({ type: 'SET_ACTIVE_TOOL', tool: request.tool });
       // The drop zone's Print tile: the PDF it made, straight to the print dialog.
@@ -2382,14 +2403,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [client, fileBytesForChange, replaceCurrentFile],
   );
 
+  const bytesForSaveRef = useRef<() => Promise<Uint8Array<ArrayBuffer> | null>>(async () => null);
   // Desktop diagnostics only (`ocr/selfCheck.ts`): once the first document
   // is open in the view, the host may ask for Scan & OCR to be run on it.
   const selfChecked = useRef(false);
   useEffect(() => {
     if (selfChecked.current || !state.document || state.switching || !embed) return;
     selfChecked.current = true;
-    void runSelfCheck({ recognizeText, client, currentFileBytes, documentPassword: passwordRef.current });
-  }, [state.document, state.switching, embed, recognizeText, client, currentFileBytes]);
+    void runSelfCheck({
+      recognizeText,
+      client,
+      currentFileBytes,
+      documentPassword: passwordRef.current,
+      replaceCurrentFile,
+      bytesForSave: () => bytesForSaveRef.current(),
+      openSaved: (path, bytes) => openFileRef.current(toFile({ name: path.split(/[\\/]/).pop() || path, bytes, path }), undefined, { outside: true }),
+    });
+  }, [state.document, state.switching, embed, recognizeText, client, currentFileBytes, replaceCurrentFile]);
 
   const transformFile = useCallback(
     async <T,>(op: string, args: object, options: { font?: boolean } = {}): Promise<{ result: T; changed: boolean }> => {
@@ -2622,6 +2652,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ? new Uint8Array(await withOwnLayers(new Uint8Array(await doc.save()).slice().buffer))
         : doc.save();
   }, [changes, bytesFromEmbed, keepOwnBytes, withOwnLayers]);
+
+  // For the desktop's own check of a save (`state/openSaveCheck.ts`), which is set up above this.
+  useEffect(() => {
+    bytesForSaveRef.current = bytesForSave;
+  }, [bytesForSave]);
 
   const claimSave = useCallback((target: SaveTarget | null) => setSaveTarget(target), [setSaveTarget]);
 

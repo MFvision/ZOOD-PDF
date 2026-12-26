@@ -41,6 +41,10 @@ interface Given {
   files: Record<string, string>;
   /** Files named on the command line of this launch. */
   waiting?: Waiting[];
+  /** The window this page is: `main` (the default) or a document window's (`doc-1`). */
+  label?: string;
+  /** Settings > Viewing > Open documents in, as the person left it. */
+  openIn?: 'tabs' | 'windows';
   /** The tabs of the last run (`session.rs`). */
   session?: { tabs: { path: string; page: number; group: null }[]; groups: []; active: number | null } | null;
 }
@@ -48,21 +52,28 @@ interface Given {
 async function desktopApp(page: Page, given: Given) {
   await page.addInitScript((start) => {
     const w = window as unknown as Record<string, unknown>;
+    if (start.openIn) localStorage.setItem('zood.settings', JSON.stringify({ openIn: start.openIn }));
+    /** The document windows the page asked the host for. */
+    const windows: { path?: string; tool?: string | null }[] = [];
+    w.__windows = windows;
     const callbacks = new Map<number, (payload: unknown) => void>();
     const listening = new Map<string, number>();
     let next = 1;
     const waiting = [...(start.waiting ?? [])];
     const files = start.files;
     const stub = {
-      metadata: { currentWindow: { label: 'main' } },
+      metadata: { currentWindow: { label: start.label ?? 'main' } },
       transformCallback: (callback: (payload: unknown) => void) => {
         const id = next++;
         callbacks.set(id, callback);
         return id;
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
-      invoke: (cmd: string, args: { path?: string; event?: string; handler?: number }) => {
+      invoke: (cmd: string, args: { path?: string; tool?: string | null; event?: string; handler?: number }) => {
         switch (cmd) {
+          case 'open_document_window':
+            windows.push({ path: args.path, tool: args.tool ?? null });
+            return Promise.resolve(`doc-${windows.length}`);
           case 'open_requests':
             return Promise.resolve(waiting.splice(0));
           case 'session_load':
@@ -102,9 +113,9 @@ async function desktopApp(page: Page, given: Given) {
     Object.defineProperty(window, '__TAURI_INTERNALS__', { get: () => (shown ? stub : undefined), configurable: true });
     const announce = () => callbacks.get(listening.get('warraq://open-file') ?? 0)?.({ event: 'warraq://open-file', payload: null });
     /** A second launch handing files over: each waits, then the window is told. */
-    w.__arrive = (paths: string[]) => {
+    w.__arrive = (paths: string[], tool: string | null = null) => {
       for (const path of paths) {
-        waiting.push({ path, tool: null });
+        waiting.push({ path, tool });
         announce();
       }
     };
@@ -218,4 +229,42 @@ test('a file announced before the window listened is opened when the window come
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(tabsOf(page)).toHaveCount(2);
   await expect(inFront(page)).toContainText('report two');
+});
+
+/**
+ * Settings > Viewing > "Open documents in: New windows" (`doc_window.rs`).
+ * A file from outside reaches the main window first; with a document open
+ * there it goes to a window of its own, and so does the tool it was to open
+ * at. That tool was applied to the main window's document instead: a quick
+ * "Sign" opened Fill & sign on the wrong file, a quick "Print" printed it.
+ */
+const windowsAsked = (page: Page) => page.evaluate(() => (window as unknown as { __windows: { path?: string; tool?: string | null }[] }).__windows);
+const toolOpen = (page: Page) => page.getByRole('button', { name: 'Back to all tools' });
+
+test('with "New windows" on, a PDF from outside gets a window of its own, and its tool goes with it', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(THREE_PAGES), [B]: base64(MIXED), [C]: base64(INVOICE) }, waiting: [{ path: A, tool: null }], openIn: 'windows' });
+  // The first document opens here: there is nothing to keep apart yet.
+  await expect(tabsOf(page)).toHaveCount(1);
+  expect(await windowsAsked(page)).toEqual([]);
+  await page.evaluate((path) => (window as unknown as { __arrive: (paths: string[], tool: string) => void }).__arrive([path], 'fillSign'), B);
+  await expect.poll(() => windowsAsked(page)).toEqual([{ path: B, tool: 'fillSign' }]);
+  await arrive(page, [C]);
+  await expect.poll(() => windowsAsked(page)).toEqual([
+    { path: B, tool: 'fillSign' },
+    { path: C, tool: null },
+  ]);
+  // This window keeps its own document, and no tool opened on it.
+  await expect(tabsOf(page)).toHaveCount(1);
+  await expect(inFront(page)).toContainText('عقد الإيجار');
+  await expect(toolOpen(page)).toHaveCount(0);
+  await expect(page.locator('.banner-error')).toHaveCount(0);
+});
+
+test('a document window opens its own file at the tool that came with it', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [B]: base64(MIXED) }, waiting: [{ path: B, tool: 'fillSign' }], label: 'doc-1', openIn: 'windows' });
+  await expect(tabsOf(page)).toHaveCount(1);
+  await expect(inFront(page)).toContainText('report two');
+  await expect(toolOpen(page)).toBeVisible();
+  // Its own file opens here, not in yet another window.
+  expect(await windowsAsked(page)).toEqual([]);
 });

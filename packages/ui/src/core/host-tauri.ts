@@ -781,11 +781,12 @@ export async function openDefaultApps(): Promise<boolean> {
 /**
  * Opens a file this run may read in an editor window of its own (Settings ›
  * Viewing › Open documents in: New windows; `src-tauri/src/doc_window.rs`).
+ * `tool` is the editor's tool a file from outside opens at there.
  */
-export async function openDocumentWindow(path: string): Promise<boolean> {
+export async function openDocumentWindow(path: string, tool?: string | null): Promise<boolean> {
   if (!internals()) return false;
   try {
-    await invoke('open_document_window', { path });
+    await invoke('open_document_window', { path, tool: tool ?? null });
     return true;
   } catch {
     return false;
@@ -1098,6 +1099,16 @@ export async function debugSelfCheck(): Promise<string | null> {
   if (!internals()) return null;
   const check = await invoke('debug_selfcheck').catch(() => null);
   return typeof check === 'string' ? check : null;
+}
+
+/**
+ * Writes the open-and-save check's file (`state/openSaveCheck.ts`) through
+ * the host's `save_file`, as Save does after its panel. The host writes only
+ * the one new file `WARRAQ_SELFCHECK` named; in an ordinary run it lets
+ * nothing through.
+ */
+export async function writeCheckFile(path: string, bytes: Uint8Array): Promise<void> {
+  await invoke('save_file', bytes, { headers: { 'x-warraq-path': encodeURIComponent(path) } });
 }
 
 /* ------------------------------------------------------------- signatures */

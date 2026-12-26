@@ -140,6 +140,9 @@ the branch `release/desktop-v<version>`. It must look like `0.2.0`, and the
   the updater key.
 - **Checks**: the Windows and Mac signatures when signing ran, the notarization, and a launch check
   on both systems: the built app is started and must still be running after 45 seconds.
+  Then the open check on both (`scripts/ci/open-check.ps1` with the installer installed,
+  `open-check.sh` with the built app): PDFs opened from outside, and a save. A failure stops the
+  release; the log and screenshots are the artifact `open-check-<platform>`.
 - **Publishes** a pre-release `desktop-v<version>`, titled "ZOOD PDF `<version>` (testing)", with
   `ZOOD-PDF-Setup-<version>.exe`, `ZOOD-PDF-<version>-mac.dmg`, `ZOOD-PDF-<version>-mac.app.tar.gz`,
   the two `.sig` files and `latest.json`. When the `STORE_PUBLISHER` variable is set it adds
@@ -175,7 +178,13 @@ measuring of the app's weight and the screenshot check.
 4. After the installer is out, so a failing test never withholds it: `cargo test --release` on
    `warraq-text`, `warraq-pdf` and `warraq-core`, then the desktop host's library tests.
 5. The phone remote's tests, with Chrome at phone size (allowed to fail).
-6. Always: writes `status.txt` (the outcome of the job and of each check, the commit, the release
+6. **The open check** (`scripts/ci/open-check.ps1`), which is not allowed to fail: it installs the
+   installer silently, reads what it registered for `.pdf`, and opens PDFs through the shell with
+   the app closed, running, in the tray and started with `--background`; three at once; an Arabic
+   name; a long path; then the app's own open, change, save and open again
+   (`WARRAQ_SELFCHECK=open-save`). It reads the app's debug log (`WARRAQ_DEBUG_LOG`). Its log and
+   screenshots go to `ci-logs` under `open-check/` (`docs/testing/regressions.md`, entry 2).
+7. Always: writes `status.txt` (the outcome of the job and of each check, the commit, the release
    tag), the last 250 lines of each log and the checks' folders to the `ci-logs` branch.
 
 Read the outcome with `git fetch origin ci-logs && git show FETCH_HEAD:status.txt`.
