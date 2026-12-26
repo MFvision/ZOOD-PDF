@@ -69,7 +69,8 @@ root `package.json`), Rust and `wasm-pack`.
 7. `pnpm --filter @warraq/extension check`: `scripts/check-manifest.mjs` on the built manifest, then
    `scripts/pack-chrome.mjs`
 8. Artifacts: `warraq-extension` (`apps/extension/dist/warraq-extension.zip`) and `warraq-web`
-   (`apps/web/dist`)
+   (`apps/web/dist`). When the click-through fails, `warraq-e2e-failures` holds each failed test's
+   `error-context.md` (the page as it stood): read it before running the test again
 
 ### `corpus`: the Arabic test files
 

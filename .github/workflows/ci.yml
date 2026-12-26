@@ -107,6 +107,19 @@ jobs:
         run: pnpm --filter @warraq/web e2e:ask
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # What a failed click-through leaves: for each failed test, the page as it
+      # stood (Playwright's error-context.md). Without it a failure seen only on
+      # these machines could not be read: one signature test failed four of the
+      # seven builds of 2026-12-21 and left the one line of its error.
+      - name: Keep what the failed click-through saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          retention-days: 7
+          name: warraq-e2e-failures
+          path: apps/web/test-results/**/error-context.md
+          if-no-files-found: ignore
       - name: Validate the extension (manifest keys + Chrome --pack-extension)
         run: pnpm --filter @warraq/extension check
       # The uploads below may not fail the job, so what they used to check
