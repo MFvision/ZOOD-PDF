@@ -234,15 +234,21 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   // one run in three). The batch now remembers each mark as it took it, and
   // a mark changed since stays to be written by the next batch, which
   // EmbedPDF starts by itself while anything is left.
+  //
+  // What it remembers is the mark's whole record, not only its shape: a mark
+  // deleted while the batch wrote its turn keeps its shape and changes only
+  // its state, so it passed for written and the deletion never reached the
+  // file. A signature turned and deleted in the same breath was still in the
+  // saved file, with "Edited" gone (`e2e/save-integrity.spec.ts`, 2026-12-26).
   {
     why: 'a mark changed while it was being written: remember what the batch took',
     find: 'if(n)switch(i.committedUids.push(e),i.isEmpty=!1,r.commitState){',
-    replace: 'if(n)switch(i.committedUids.push(e),(i.committedObjects||(i.committedObjects={}))[e]=r.object,i.isEmpty=!1,r.commitState){',
+    replace: 'if(n)switch(i.committedUids.push(e),(i.committedAs||(i.committedAs={}))[e]=r,i.isEmpty=!1,r.commitState){',
   },
   {
     why: 'a mark changed while it was being written: tell the state what the batch took',
     find: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a}}',
-    replace: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a,committedObjects:n.committedObjects}}',
+    replace: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a,committedAs:n.committedAs}}',
   },
   {
     // Marked written only when it is still what the batch wrote. A new mark
@@ -253,8 +259,8 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'case Yc:{const{documentId:n,committedUids:o}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
       'for(const[e,t]of Object.entries(i.byUid))r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
     replace:
-      'case Yc:{const{documentId:n,committedUids:o,committedObjects:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
-      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t.object)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
+      'case Yc:{const{documentId:n,committedUids:o,committedAs:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
   },
   {
     why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
