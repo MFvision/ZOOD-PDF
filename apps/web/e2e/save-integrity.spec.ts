@@ -20,8 +20,8 @@ import { core, readable } from './pdfBytes';
  * it, and those specs wait for the view before they save. Nothing here waits.
  *
  * Run against the app as it was before the fix (a build of fbf68fd0),
- * nineteen of these twenty-three cases fail, each for the bug it is here for.
- * One of the nineteen, the recovery copy, failed there in two runs of three:
+ * twenty-three of these twenty-seven cases fail, each for the bug it is here
+ * for. One of them, the recovery copy, failed there in two runs of three:
  * the copy is written on a timer, and whether the old app had the change by
  * then varied. Three were not broken (Edit text saved from inside Edit, a
  * Comment stroke, a placed signature) and are here so that the one way of
@@ -43,6 +43,8 @@ const inks = (bytes: Buffer) => readable(bytes).split(/\/Subtype\s*\/Ink\b/).len
 interface Saved {
   /** The name the file was written under. */
   name: string;
+  /** Where the test kept it. */
+  path: string;
   bytes: Buffer;
   file: SavedFile;
 }
@@ -55,7 +57,7 @@ async function taken(download: Download): Promise<Saved> {
   await download.saveAs(path);
   const bytes = readFileSync(path);
   // `readSaved` refuses a file that is not a sound PDF before it says what is in it.
-  return { name, bytes, file: await readSaved(bytes) };
+  return { name, path, bytes, file: await readSaved(bytes) };
 }
 
 /** Presses Save now — no waiting for anything first — and reads what was written. */
@@ -166,6 +168,70 @@ async function drawStroke(page: Page): Promise<void> {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.7, { steps: 15 });
   await page.mouse.up();
+}
+
+/** Fill & sign: a signature drawn, kept, and placed in the middle of page 1. Returns at once: the view writes it a moment later. */
+async function placeSignature(page: Page): Promise<void> {
+  await chooseTool(page, 'Fill & sign');
+  await control(page, 'Create a signature').click();
+  const pad = embed(page).locator('canvas[style*="touch-action"]').first();
+  await expect(pad).toBeVisible();
+  const padBox = await pad.boundingBox();
+  if (!padBox) throw new Error('no signature pad');
+  await page.mouse.move(padBox.x + 30, padBox.y + 70);
+  await page.mouse.down();
+  for (const [x, y] of [[120, 62], [210, 74], [300, 64], [370, 70]] as const) await page.mouse.move(padBox.x + x, padBox.y + y, { steps: 6 });
+  await page.mouse.up();
+  await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await control(page, 'Place signature').click();
+  const offered = embed(page).getByAltText('Signature').first();
+  await expect(offered).toBeVisible();
+  await offered.click();
+  const sheet = await pageBox(page);
+  await page.mouse.move(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.5, { steps: 4 });
+  await page.mouse.click(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.5);
+}
+
+/** The signatures the view holds on page 1, each by its angle, and whether the view still has any mark to write into its file. */
+function viewSignatures(page: Page): Promise<{ angles: number[]; writing: boolean }> {
+  return page.evaluate(async () => {
+    type Mark = { object?: { rotation?: number; subject?: string } };
+    type State = { hasPendingChanges?: boolean; pages?: Record<number, string[]>; byUid?: Record<string, Mark> };
+    type Registry = { getPlugin(id: string): { provides?: () => { getActiveDocumentId(): string; forDocument(id: string): { getState(): State } } } | null };
+    const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<Registry> }).registry;
+    const id = registry.getPlugin('document-manager')?.provides?.().getActiveDocumentId() ?? '';
+    const state = registry.getPlugin('annotation')?.provides?.().forDocument(id).getState();
+    return {
+      // Page 1 has a form field too, which is a mark of the view's like any other.
+      angles: (state?.pages?.[0] ?? [])
+        .map((uid) => state?.byUid?.[uid]?.object)
+        .filter((object) => object?.subject === 'Signature')
+        .map((object) => object?.rotation ?? 0),
+      writing: state?.hasPendingChanges === true,
+    };
+  });
+}
+
+/** The middle of page `n`'s picture in the reading view's page panel, which EmbedPDF draws in its shadow root. */
+function thumbnail(page: Page, n: number): Promise<{ x: number; y: number } | null> {
+  return page.evaluate((wanted) => {
+    const root = document.querySelector('embedpdf-container')?.shadowRoot;
+    const label = [...(root?.querySelectorAll('span') ?? [])].find(
+      (span) => span.textContent?.trim() === String(wanted) && span.parentElement?.previousElementSibling?.querySelector('img'),
+    );
+    const box = label?.parentElement?.previousElementSibling?.getBoundingClientRect();
+    return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+  }, n);
+}
+
+/** The page menu of page `n`, opened on its picture in the reading view's page panel. */
+async function panelMenu(page: Page, n: number): Promise<Locator> {
+  await expect.poll(() => thumbnail(page, n), { message: `page ${n} is in the page panel` }).not.toBeNull();
+  const at = (await thumbnail(page, n))!;
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  return menu;
 }
 
 test.describe('Save straight after a change, on a long file', () => {
@@ -287,27 +353,48 @@ test.describe('Save straight after a change, on a long file', () => {
 
   test('Fill & sign: a signature is in the file saved the moment it is placed', async ({ page, stayLocal: _ }) => {
     await openLong(page);
-    await chooseTool(page, 'Fill & sign');
-    await control(page, 'Create a signature').click();
-    const pad = embed(page).locator('canvas[style*="touch-action"]').first();
-    await expect(pad).toBeVisible();
-    const padBox = await pad.boundingBox();
-    if (!padBox) throw new Error('no signature pad');
-    await page.mouse.move(padBox.x + 30, padBox.y + 70);
-    await page.mouse.down();
-    for (const [x, y] of [[120, 62], [210, 74], [300, 64], [370, 70]] as const) await page.mouse.move(padBox.x + x, padBox.y + y, { steps: 6 });
-    await page.mouse.up();
-    await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
-    await control(page, 'Place signature').click();
-    const offered = embed(page).getByAltText('Signature').first();
-    await expect(offered).toBeVisible();
-    await offered.click();
-    const sheet = await pageBox(page);
-    await page.mouse.move(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.5, { steps: 4 });
-    await page.mouse.click(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.5);
+    await placeSignature(page);
     const { bytes, file } = await saveNow(page);
     expect(inks(bytes), 'the signature is in the saved file').toBeGreaterThan(0);
     expect(file.pages).toBe(PAGES);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+  });
+
+  // The view writes a changed mark into its file a moment after the change.
+  // One changed again in that moment was called written with the first
+  // change: the second was on screen and never in the file (2026-12-21).
+  test('Fill & sign: a signature turned twice in the same breath is saved at the angle on screen', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    await placeSignature(page);
+    const angle = pane(page).getByRole('spinbutton', { name: 'Angle, in degrees' });
+    await expect(angle).toHaveValue('0');
+    // The placing itself is written: what follows is two turns of a mark the file has.
+    await expect.poll(async () => (await viewSignatures(page)).writing).toBe(false);
+    const right = pane(page).getByRole('button', { name: 'Turn right' });
+    const [saved] = await pressAndTake(page, [right, right, saveButton(page)], 1);
+    await expect(angle).toHaveValue('30');
+    expect((await viewSignatures(page)).angles).toEqual([30]);
+    expect(saved!.file.pages).toBe(PAGES);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+
+    // Opened again, the saved file has it at that angle.
+    await page.reload();
+    await openPdf(page, saved!.path);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await expect.poll(async () => (await viewSignatures(page)).angles, { message: 'the angle in the saved file' }).toEqual([30]);
+  });
+
+  test('Fill & sign: a signature turned and deleted in the same breath is not in the saved file', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    await placeSignature(page);
+    await expect(pane(page).getByRole('spinbutton', { name: 'Angle, in degrees' })).toHaveValue('0');
+    await expect.poll(async () => (await viewSignatures(page)).writing).toBe(false);
+    const right = pane(page).getByRole('button', { name: 'Turn right' });
+    const remove = embed(page).getByRole('button', { name: 'Delete selected annotation' });
+    const [saved] = await pressAndTake(page, [right, remove, saveButton(page)], 1);
+    expect((await viewSignatures(page)).angles, 'the signature is gone from the page').toEqual([]);
+    expect(inks(saved!.bytes), 'and from the saved file').toBe(0);
+    expect(saved!.file.pages).toBe(PAGES);
     await expect(documentStatus(page)).not.toContainText('Edited');
   });
 
@@ -581,6 +668,97 @@ test.describe('Save straight after a change, on a long file', () => {
     expect(saved.file.pages).toBe(PAGES);
     await expect(tabs(page)).toHaveCount(1);
     await expect(documentStatus(page)).toContainText('of 3');
+  });
+
+  // The reading view's page panel has the page menu Organize has, and there
+  // the view holds the file, not the engine. Its changes were made to the
+  // engine's own copy, which is as old as the last hand-over, and the view
+  // was never given them: the toolbar said "Page 1 of 95 — Edited" with all
+  // 96 pages still on screen, and Save wrote the 96 and took "Edited" off.
+  test('the page panel: Delete Page and Save in the same breath: the page is gone on screen and from the saved file, and a stroke drawn before it stays', async ({
+    page,
+    stayLocal: _,
+  }) => {
+    await openLong(page);
+    await drawStroke(page);
+    await expect(documentStatus(page)).toContainText('Edited');
+    const menu = await panelMenu(page, 2);
+    const [saved] = await pressAndTake(page, [menu.getByRole('menuitem', { name: 'Delete Page' }), saveButton(page)], 1);
+    expectSecondPageGone(saved!.file);
+    // Made to the file as it was on screen, not to the engine's older copy of it.
+    expect(inks(saved!.bytes), 'the stroke is in the saved file').toBeGreaterThan(0);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES - 1}`);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+    // What is on screen is what was saved.
+    await expect.poll(async () => (await embedDocument(page)).pages).toBe(PAGES - 1);
+  });
+
+  test('the page panel: Replace Page and Insert from File put the other file\'s pages on screen and in the saved file', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    // Page 2 gives way to the three pages of another file.
+    const [replace] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (await panelMenu(page, 2)).getByRole('menuitem', { name: 'Replace Page' }).click(),
+    ]);
+    await replace.setFiles(THREE);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES + 2}`);
+    await expect.poll(async () => (await embedDocument(page)).pages).toBe(PAGES + 2);
+    // And three more after page 1.
+    const [insert] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (await panelMenu(page, 1)).getByRole('menuitem', { name: 'Insert from File' }).click(),
+    ]);
+    await insert.setFiles(THREE);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES + 5}`);
+    await expect.poll(async () => (await embedDocument(page)).pages).toBe(PAGES + 5);
+    await expect(documentStatus(page)).toContainText('Edited');
+    const { file } = await saveNow(page);
+    expect(file.pages).toBe(PAGES + 5);
+    expect(file.text[0]).toContain('Sheet 1');
+    // The inserted three, then the three that replaced "Sheet 2", then the rest.
+    for (const at of [1, 2, 3, 4, 5, 6]) expect(file.text[at]).not.toContain('Sheet');
+    expect(file.text[7]).toContain('Sheet 3');
+    expect(file.text[PAGES + 4]).toContain(`Sheet ${PAGES}`);
+    await expect(documentStatus(page)).not.toContainText('Edited');
+  });
+
+  // The engine's copy is as old as the last hand-over: a page taken out of
+  // it from the reading view came without the stroke just drawn on it.
+  test('the page panel: Extract Pages takes the page as it is on screen, with what was drawn on it', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    await drawStroke(page);
+    await expect(documentStatus(page)).toContainText('Edited');
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 100_000 }),
+      (await panelMenu(page, 1)).getByRole('menuitem', { name: 'Extract Pages' }).click(),
+    ]);
+    const extracted = await taken(download);
+    expect(extracted.file.pages).toBe(1);
+    expect(extracted.file.text[0]).toContain('Sheet 1');
+    expect(inks(extracted.bytes), 'the stroke is on the extracted page').toBeGreaterThan(0);
+    // The open file is untouched by it: still its pages, still not saved.
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await expect(documentStatus(page)).toContainText('Edited');
+  });
+
+  // The pages there were, counted from the file as it was opened: after a
+  // page was deleted, pages inserted from another file did not add up, and
+  // were refused as "That file could not be read as a PDF."
+  test('Organize: pages inserted from a file after a page was deleted are there, and in the saved file', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    await deleteSecondPageInOrganize(page);
+    await grid(page).getByRole('option', { name: 'Page 1', exact: true }).click({ button: 'right' });
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('menu').getByRole('menuitem', { name: 'Insert from File' }).click(),
+    ]);
+    await chooser.setFiles(THREE);
+    await expect(grid(page).getByRole('option')).toHaveCount(PAGES + 2);
+    const [saved] = await pressAndTake(page, [control(page, 'Done'), saveButton(page)], 1);
+    expect(saved!.file.pages).toBe(PAGES + 2);
+    expect(saved!.file.text[0]).toContain('Sheet 1');
+    for (const at of [1, 2, 3]) expect(saved!.file.text[at]).not.toContain('Sheet');
+    expect(saved!.file.text[4]).toContain('Sheet 3');
   });
 
   test('the recovery copy kept straight after a change holds the change', async ({ page, stayLocal: _ }) => {

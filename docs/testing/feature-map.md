@@ -109,7 +109,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Page navigation: next/previous, page box, Go to page | toolbar, Edit menu | **click spec**: view.spec:29 | Arabic-Indic digits, out-of-range and empty input driven by hand today | low |
 | Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92 | Actual size and the zoom list are not clicked | low |
 | Page layout: continuous / one page / two pages / book | View menu, Settings | **nothing**: ask/coverage unit only | No spec changes the layout. One page at a time: wheel and Page Down do not turn the page (sweep D5) | medium |
-| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec | none found | low |
+| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec, save-integrity.spec (Delete, Replace, Insert and Extract from this menu, looked at in the saved file) | Add Page, Rotate and Split PDF from this menu are clicked by no spec; they go the way Delete and Extract go. Until 21 December the specs looked only at the page count in the toolbar, and the menu's changes never reached the page view or the saved file | medium |
 | Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
 | Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
 | Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |

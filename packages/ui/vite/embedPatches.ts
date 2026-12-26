@@ -308,6 +308,39 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'const d=Re(e=>{c&&(Uf.q=(Uf.q||Promise.resolve()).then(()=>new Promise(r=>{setTimeout(r,4e3);' +
       'c.setFormFieldValues(o,t,e).wait(()=>r(),()=>r())})).catch(()=>{}))},[c,o,t]);',
   },
+  {
+    // EmbedPDF writes a changed mark into its file a moment after the change,
+    // and when that is done it calls every mark it sent "written". A mark
+    // changed again while it was being written — turned a second time, or
+    // deleted — was called written too, and nothing was left to write: the
+    // newer change stayed on screen and never reached the file. A signature
+    // turned twice quickly was saved at the first angle, and one turned and
+    // then deleted was still in the saved file, with "Edited" gone both times
+    // (2026-12-21; `e2e/signature-saved.spec.ts` had failed on it one run in
+    // six). What was sent now goes with the word that it was written…
+    why: 'a mark changed again while it was being written stayed changed on screen and not in the file',
+    find: 'this.dispatch((t=e,a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a}})),o.resolve(!0)',
+    replace:
+      'this.dispatch((t=e,a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a,sent:r.map(e=>[e.uid,e.ta])}})),o.resolve(!0)',
+  },
+  {
+    // …and a mark that is no longer the one sent stays to be written, which
+    // EmbedPDF's own next round does. One still "new" was made by the round
+    // that just ended, so what is left is a change to it, never a second
+    // making. One that reads "synced" was read again from the file meanwhile:
+    // there is nothing of it to write.
+    why: 'a mark changed again while it was being written stayed changed on screen and not in the file',
+    find:
+      'case Yc:{const{documentId:n,committedUids:o}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||' +
+      '"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
+    replace:
+      'case Yc:{const{documentId:n,committedUids:o,sent:w}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),c=new Map(w||[]),a={};let s=!1;' +
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)?c.has(e)&&c.get(e)!==t&&"synced"!==t.commitState?' +
+      '(a[e]="new"===t.commitState?{...t,commitState:"dirty"}:t,s=!0):' +
+      'a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||' +
+      '"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
+  },
 ];
 
 /** Applies every patch to `code`, the viewer bundle; throws when one does not match as often as it should. */

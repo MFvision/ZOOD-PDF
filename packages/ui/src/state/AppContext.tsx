@@ -611,6 +611,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const documentRef = useRef<RemoteDocument | null>(null);
   const [changes] = useState(changesUnderWay);
   const underWay = changes.track;
+  /**
+   * Page changes asked for from the reading view (`changePagesInView`), from
+   * the moment they are asked for. Such a change reads the file before it
+   * changes it, so it cannot be counted among `changes`, which that read
+   * waits for: readers wait for these as well, all but the change's own.
+   */
+  const [viewChanges] = useState(changesUnderWay);
   /** The file as it was last saved (or opened): what goes to its versions at the next save. */
   const savedBytesRef = useRef<ArrayBuffer | null>(null);
   // The EmbedPDF view's registry (ADR-0007): the document as it holds it —
@@ -725,11 +732,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const leaveDocument = useCallback(() => {
     truth.letGo();
     changes.forget();
+    viewChanges.forget();
     switchInFlight.current = false;
     syncedRevision.current = 0;
     dispatch({ type: 'SWITCH_DONE' });
     forgetOrganizeHistory();
-  }, [truth, changes, forgetOrganizeHistory]);
+  }, [truth, changes, viewChanges, forgetOrganizeHistory]);
   /**
    * Whether `doc` is still the open document, as the engine holds it. A
    * change takes the engine a moment, and the tab can be closed or left
@@ -773,7 +781,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** The session (`session.rs`) is written only once the last one was read back, or it would be lost. */
   const sessionReady = useRef(false);
   /** The live document's file as it is now, edits and marks included; set once `readFile` exists below. */
-  const liveBytes = useRef<() => Promise<ArrayBuffer | null>>(async () => null);
+  const liveBytes = useRef<(forChange?: boolean) => Promise<ArrayBuffer | null>>(async () => null);
+  /** The same for what only reads it (`currentFileBytes`), and `replaceCurrentFile`: for the page changes, which are defined before them. */
+  const shownBytes = useRef<() => Promise<ArrayBuffer | null>>(async () => null);
+  const replaceLive = useRef<(bytes: ArrayBuffer) => Promise<void>>(async () => undefined);
   // A file opened from a cloud drive is saved back to it (`cloud/`).
   const saveTarget = useRef<SaveTarget | null>(null);
   // The same, for what renders: who claims Save follows the live tab.
@@ -1240,7 +1251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Still on its way after the wait: asked about as work not saved.
       let stillWriting = false;
       if (key === activeTabRef.current) {
-        stillWriting = !(await changes.settledWithin(CLOSE_SETTLE_MS));
+        stillWriting = !(await viewChanges.settledWithin(CLOSE_SETTLE_MS)) || !(await changes.settledWithin(CLOSE_SETTLE_MS));
         await penSettled();
       }
       if (closingRef.current) return;
@@ -1281,7 +1292,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         closingRef.current = false;
       }
     },
-    [changes, penSettled, closeTabNow, openFile],
+    [changes, viewChanges, penSettled, closeTabNow, openFile],
   );
 
   const closeDocument = useCallback(() => {
@@ -2208,17 +2219,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       args: object,
       selectAfter: (pageCount: number) => number[],
       blobs: ArrayBuffer[] = [],
-      /** Whether the change did what was asked; when not, the file goes back as it was. */
-      accept?: (pageCount: number) => boolean,
+      /**
+       * Whether the change did what was asked, from the pages there are now
+       * and the pages there were; when not, the file goes back as it was.
+       */
+      accept?: (pageCount: number, had: number) => boolean,
     ) => {
       const doc = documentRef.current;
       if (!doc || stateRef.current.organize.busy) return false;
+      // The pages there are now. Not `doc.pageCount`: that is the count the
+      // file was opened with, and after a page was deleted, pages inserted
+      // from another file were counted against it and refused as "could not
+      // be read as a PDF" (2026-12-21).
+      const had = stateRef.current.document?.pageCount ?? doc.pageCount;
       dispatch({ type: 'ORGANIZE_BUSY', busy: true });
       try {
         const before = await doc.save();
         const { result } = await doc.call<PageShape>(`pages.${op}`, args, blobs);
         if (!stillOpen(doc)) return false;
-        if (accept && !accept(result.pageCount)) {
+        if (accept && !accept(result.pageCount, had)) {
           const opened = await client.open(before.slice(), passwordRef.current);
           if (!stillOpen(doc)) {
             void opened.free();
@@ -2246,15 +2265,85 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [client, changeDocument, stillOpen],
   );
+  /**
+   * A page change asked for while the view holds the file. The reading
+   * view's page panel has the page menu Organize has
+   * (`embed/EmbedPageMenu.tsx`), and there the engine's own copy is as old
+   * as the last hand-over. "Delete Page" took the page out of that copy and
+   * the view was never given the result: the toolbar said "Page 1 of 4 —
+   * Edited", the page was still on screen, and Save wrote all five pages
+   * and took "Edited" off (2026-12-21).
+   *
+   * So here the change is made as a tool makes one: to the file as it is on
+   * screen, on a copy of its own, and what comes of it takes the document's
+   * place in both holders, but only while the document is still as it was
+   * read. `change` answers whether it did what was asked.
+   */
+  const changePagesInViewNow = useCallback(
+    async (change: (copy: RemoteDocument) => Promise<boolean>): Promise<boolean> => {
+      const doc = documentRef.current;
+      if (!doc || stateRef.current.organize.busy) return false;
+      dispatch({ type: 'ORGANIZE_BUSY', busy: true });
+      let kept = false;
+      try {
+        // With what was filled in or drawn in the view, and after any change still on its way.
+        const own = await liveBytes.current(true);
+        const generation = own ? readAt.current.get(own) : undefined;
+        if (!own || generation === undefined) throw new NotCurrentError();
+        // From here it is a change under way as it is in Organize: a hand-over
+        // waits for it too.
+        kept = await underWay(
+          (async () => {
+            const copy = await client.open(own, passwordRef.current);
+            try {
+              if (!(await change(copy))) return false;
+              const made = await copy.save();
+              // Something done in the view meanwhile, or another tab chosen:
+              // this is not put in its place.
+              if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();
+              await replaceLive.current(made.buffer.slice(made.byteOffset, made.byteOffset + made.byteLength));
+              return true;
+            } finally {
+              void copy.free();
+            }
+          })(),
+        );
+      } catch (error) {
+        // Its tab closed or left meanwhile: nothing is said over the document that took its place.
+        if (!stillOpen(doc)) return false;
+        dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.notReady' : 'organize.failed' });
+      }
+      // A change that was kept has ended the busy state itself, with the new pages.
+      if (!kept && stillOpen(doc)) dispatch({ type: 'ORGANIZE_BUSY', busy: false });
+      return kept;
+    },
+    [client, truth, underWay, stillOpen],
+  );
+  // Part of the file from the moment it is asked for, like any page change:
+  // Save pressed straight after it waits, and writes the file with it.
+  const changePagesInView = useCallback(
+    (change: (copy: RemoteDocument) => Promise<boolean>) => viewChanges.track(changePagesInViewNow(change)),
+    [viewChanges, changePagesInViewNow],
+  );
   // A page change is part of the file from the moment it is asked for, as a
   // text edit is (`underWay`): Save, the recovery copy and a tab being left
   // wait for it. Delete pressed and another tab chosen at once: the tab was
   // put away as it was before the page went, and the page was back when the
   // person returned to it, with nothing to say a change had been lost
   // (2026-12-21).
+  //
+  // It is made where the file is held at that moment: by the engine in
+  // Organize pages, on the view's file anywhere else (`changePagesInView`).
   const organizePages = useCallback(
-    (...asked: Parameters<typeof organizePagesNow>) => underWay(organizePagesNow(...asked)),
-    [underWay, organizePagesNow],
+    (...asked: Parameters<typeof organizePagesNow>): Promise<boolean> => {
+      if (warraqOwnsDocument(stateRef.current)) return underWay(organizePagesNow(...asked));
+      const [op, args, , blobs, accept] = asked;
+      return changePagesInView(async (copy) => {
+        const { result } = await copy.call<PageShape>(`pages.${op}`, args, blobs);
+        return !accept || accept(result.pageCount, copy.pageCount);
+      });
+    },
+    [underWay, organizePagesNow, changePagesInView],
   );
 
   /** Undo or redo a page change: the file goes back to the bytes it had. */
@@ -2292,25 +2381,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const organizeStep = useCallback((direction: 'undo' | 'redo') => underWay(organizeStepNow(direction)), [underWay, organizeStepNow]);
 
+  /**
+   * The engine's handle on the file as it is on screen, for what takes pages
+   * out of it (Extract, Split). In Organize pages the engine holds the file,
+   * and it is its own handle. From the reading view's page menu the view
+   * holds it, and the engine's copy is as old as the last hand-over: a page
+   * extracted there came without the stroke that had just been drawn on it
+   * (2026-12-21). There the file is read as it is on screen and opened for
+   * this alone; `done` lets that copy go.
+   */
+  const pagesToRead = useCallback(async (): Promise<{ doc: RemoteDocument; done: () => void } | null> => {
+    const own = documentRef.current;
+    if (!own) return null;
+    if (warraqOwnsDocument(stateRef.current)) return { doc: own, done: () => undefined };
+    const bytes = await shownBytes.current();
+    if (!bytes) return null;
+    const copy = await client.open(bytes, passwordRef.current);
+    return { doc: copy, done: () => void copy.free() };
+  }, [client]);
+
   /** A new file of the chosen pages, saved beside the open one; the open file is untouched. */
-  const extractPages = useCallback(async (pages: number[]) => {
-    const doc = documentRef.current;
-    const name = stateRef.current.document?.name;
-    if (!doc || !name || pages.length === 0) return;
-    try {
-      const { blobs } = await doc.call<{ pageCount: number }>('pages.extract', { pages });
-      const bytes = new Uint8Array(blobs[0] ?? new ArrayBuffer(0));
-      const fileName = extractedFileName(name, pages);
-      if (isTauriHost()) {
-        if (!(await savePdfFile(bytes, fileName))) return;
-      } else {
-        downloadPdf(bytes, fileName);
+  const extractPages = useCallback(
+    async (pages: number[]) => {
+      const doc = documentRef.current;
+      const name = stateRef.current.document?.name;
+      if (!doc || !name || pages.length === 0) return;
+      try {
+        const from = await pagesToRead();
+        if (!from) return;
+        let blobs: ArrayBuffer[];
+        try {
+          ({ blobs } = await from.doc.call<{ pageCount: number }>('pages.extract', { pages }));
+        } finally {
+          from.done();
+        }
+        const bytes = new Uint8Array(blobs[0] ?? new ArrayBuffer(0));
+        const fileName = extractedFileName(name, pages);
+        if (isTauriHost()) {
+          if (!(await savePdfFile(bytes, fileName))) return;
+        } else {
+          downloadPdf(bytes, fileName);
+        }
+        dispatch({ type: 'TOAST', key: 'organize.extracted' });
+      } catch (error) {
+        // Its tab closed or left meanwhile: nothing is said over the document that took its place.
+        if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.notReady' : 'organize.failed' });
       }
-      dispatch({ type: 'TOAST', key: 'organize.extracted' });
-    } catch {
-      dispatch({ type: 'DOCUMENT_FAILED', error: 'organize.failed' });
-    }
-  }, []);
+    },
+    [pagesToRead, stillOpen],
+  );
 
   const insertPagesFromFile = useCallback(
     async (file: { name: string; bytes: ArrayBuffer }, at: number, password?: string): Promise<InsertOutcome> => {
@@ -2324,7 +2443,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
         return password ? 'wrongPassword' : 'locked';
       }
-      const before = documentRef.current?.pageCount ?? 0;
       // Every page it was counted with, or none: a damaged file counted one
       // page and brought none, and the insert still said it was done, with an
       // Undo step for nothing (break-zood, files-ui).
@@ -2333,7 +2451,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         { at, password: password ?? null },
         () => Array.from({ length: pages }, (_, k) => at + k),
         [file.bytes.slice(0)],
-        (pageCount) => pageCount === before + pages,
+        (pageCount, had) => pageCount === had + pages,
       );
       return done ? 'inserted' : 'failed';
     },
@@ -2384,34 +2502,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [client, changeDocument, stillOpen],
   );
   const replacePageFromFile = useCallback(
-    (...asked: Parameters<typeof replacePageFromFileNow>) => underWay(replacePageFromFileNow(...asked)),
-    [underWay, replacePageFromFileNow],
+    async (...asked: Parameters<typeof replacePageFromFileNow>): Promise<InsertOutcome> => {
+      if (warraqOwnsDocument(stateRef.current)) return underWay(replacePageFromFileNow(...asked));
+      // From the reading view's page menu, where the view holds the file (`changePagesInView`).
+      const [file, index, password] = asked;
+      try {
+        void (await client.open(file.bytes.slice(0), password)).free();
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
+        return password ? 'wrongPassword' : 'locked';
+      }
+      const done = await changePagesInView(async (copy) => {
+        await copy.call<PageShape>('pages.insert_file', { at: index + 1, password: password ?? null }, [file.bytes.slice(0)]);
+        await copy.call<PageShape>('pages.delete', { pages: [index] });
+        return true;
+      });
+      return done ? 'inserted' : 'failed';
+    },
+    [underWay, replacePageFromFileNow, changePagesInView, client],
   );
 
   /** Every part through `pages.extract`, then one zip: one save, whatever the host. */
-  const splitDocument = useCallback(async (parts: number[][], word: string): Promise<boolean> => {
-    const doc = documentRef.current;
-    const name = stateRef.current.document?.name;
-    if (!doc || !name || parts.length === 0) return false;
-    try {
-      const files: Record<string, Uint8Array> = {};
-      for (const part of parts) {
-        const { blobs } = await doc.call<{ pageCount: number }>('pages.extract', { pages: part });
-        files[extractedFileName(name, part)] = new Uint8Array(blobs[0] ?? new ArrayBuffer(0));
+  const splitDocument = useCallback(
+    async (parts: number[][], word: string): Promise<boolean> => {
+      const doc = documentRef.current;
+      const name = stateRef.current.document?.name;
+      if (!doc || !name || parts.length === 0) return false;
+      try {
+        const from = await pagesToRead();
+        if (!from) return false;
+        const files: Record<string, Uint8Array> = {};
+        try {
+          for (const part of parts) {
+            const { blobs } = await from.doc.call<{ pageCount: number }>('pages.extract', { pages: part });
+            files[extractedFileName(name, part)] = new Uint8Array(blobs[0] ?? new ArrayBuffer(0));
+          }
+        } finally {
+          from.done();
+        }
+        // Stored, not deflated: the parts are PDFs, already compressed inside.
+        const zip = zipSync(files, { level: 0 });
+        const saved = await saveBytes(zip, splitArchiveName(name, word), {
+          mime: 'application/zip',
+          filter: { name: 'ZIP', extensions: ['zip'] },
+        });
+        if (saved) dispatch({ type: 'TOAST', key: 'organize.splitDone' });
+        return saved;
+      } catch (error) {
+        // Its tab closed or left meanwhile: nothing is said over the document that took its place.
+        if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.notReady' : 'organize.failed' });
+        return false;
       }
-      // Stored, not deflated: the parts are PDFs, already compressed inside.
-      const zip = zipSync(files, { level: 0 });
-      const saved = await saveBytes(zip, splitArchiveName(name, word), {
-        mime: 'application/zip',
-        filter: { name: 'ZIP', extensions: ['zip'] },
-      });
-      if (saved) dispatch({ type: 'TOAST', key: 'organize.splitDone' });
-      return saved;
-    } catch {
-      dispatch({ type: 'DOCUMENT_FAILED', error: 'organize.failed' });
-      return false;
-    }
-  }, []);
+    },
+    [pagesToRead, stillOpen],
+  );
 
   /**
    * `bytes` with the layer visibility the file has itself, while the view
@@ -2449,7 +2593,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * file of another document than the one that was on screen when it was asked.
    */
   const readDocument = useCallback(
-    (keep: boolean): Promise<ReadAt<ArrayBuffer> | null> =>
+    (keep: boolean, forChange = false): Promise<ReadAt<ArrayBuffer> | null> =>
       // For the document on screen now, by its tab. Save pressed and another
       // tab chosen while the file is still being read: a read made again
       // would take the other tab's document, to be written under this one's
@@ -2458,6 +2602,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         () => activeTabRef.current,
         async () => {
           for (let attempt = 0; attempt < 3; attempt += 1) {
+            // A page change asked for from the reading view is part of the
+            // file too, though it has not been made yet: this is read after
+            // it. `forChange` is that change's own read, which it waits for.
+            if (!forChange && !(await viewChanges.settledWithin(HANDOVER_LIMIT_MS))) throw new NotCurrentError();
             // An edit still under way (an Arabic one finding its font) is part of
             // the file. One held up past the limit (a font that never arrives)
             // would keep Save waiting without a word: it is refused instead.
@@ -2481,23 +2629,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
           throw new NotCurrentError();
         },
       ),
-    [changes, truth, readView, withOwnLayers],
+    [changes, viewChanges, truth, readView, withOwnLayers],
   );
 
   /** The file as the person sees it, for what only reads it (print, export, the AI tool). */
   const currentFileBytes = useCallback(async (): Promise<ArrayBuffer | null> => (await readDocument(false))?.bytes ?? null, [readDocument]);
 
   /** The same, kept as an update of the file's own bytes: for what goes on to be the file. */
-  const readFile = useCallback(async (): Promise<ArrayBuffer | null> => {
-    const read = await readDocument(true);
-    // Which state of the document these are the bytes of, for `replaceFile`.
-    if (read) readAt.current.set(read.bytes, read.generation);
-    return read?.bytes ?? null;
-  }, [readDocument]);
+  const readFileFor = useCallback(
+    async (forChange = false): Promise<ArrayBuffer | null> => {
+      const read = await readDocument(true, forChange);
+      // Which state of the document these are the bytes of, for `replaceFile`.
+      if (read) readAt.current.set(read.bytes, read.generation);
+      return read?.bytes ?? null;
+    },
+    [readDocument],
+  );
+  // Without the argument: what a caller happens to pass must never make this one a change's own read.
+  const readFile = useCallback((): Promise<ArrayBuffer | null> => readFileFor(), [readFileFor]);
 
   useEffect(() => {
-    liveBytes.current = readFile;
-  }, [readFile]);
+    liveBytes.current = readFileFor;
+    shownBytes.current = currentFileBytes;
+  }, [readFileFor, currentFileBytes]);
 
   const copyPagesToTab = useCallback(
     async (key: number | null, pages: readonly number[]) => {
@@ -2614,6 +2768,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
    */
   const replaceCurrentFile = useCallback(
     async (bytes: ArrayBuffer, again?: SameChange) => {
+      // The document these bytes were made for. Making them ready takes a
+      // moment (below), and the tab can be closed or left meanwhile: put in
+      // then, they would be the file of the document that took its place,
+      // saved under its name. (Seen in the code, 2026-12-21; not seen to
+      // happen.) So it is asked before anything of this document's is kept.
+      const doc = documentRef.current;
       // Edit's undo history is files as they were before each edit: put back
       // as they are, they would take this change out again. With `again`
       // each is changed the same way and the history stays; if one cannot
@@ -2641,12 +2801,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const { blobs } = await client
           .callStatic('layers.show', { password: passwordRef.current ?? null, visible }, [bytes.slice(0)])
           .catch(() => ({ blobs: [] as ArrayBuffer[] }));
+        if (documentRef.current !== doc) throw new NotCurrentError(true);
         if (blobs[0]) {
           keepLayerOwn(bytes);
           shown = blobs[0];
         } else forgetLayerView();
       }
       const opened = await client.open(shown.slice(0), passwordRef.current);
+      if (documentRef.current !== doc) {
+        void opened.free();
+        throw new NotCurrentError(true);
+      }
       void documentRef.current?.free();
       documentRef.current = opened;
       setDocument(opened);
@@ -2666,6 +2831,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [client, forgetLayerView, keepLayerOwn, truth, changeDocument],
   );
+  useEffect(() => {
+    replaceLive.current = replaceCurrentFile;
+  }, [replaceCurrentFile]);
 
   /**
    * Layers are view state (the Layers pane): the view is given a copy whose
