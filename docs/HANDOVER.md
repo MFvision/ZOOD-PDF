@@ -9,6 +9,71 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
+
+Where things stand: desktop **0.4.45** has been on the stable channel since 2026-12-21
+(`DOWNLOADS` in `website/js/story.js`); the table under "What the owner has in hand" is of
+2026-12-01. Nothing in this section is released: it is one pull request against `app`.
+
+- **What it is.** Six branches of fixes written on 2026-12-21 never reached `app`: the session
+  that wrote them ran out of its allowance, and 0.4.45 was shipped from another thread. They
+  are joined here onto today's `app`, one at a time. Where 0.4.45 had already fixed the same
+  thing, the shipped fix stays and only what the branch adds is brought.
+  - Whole-job browser tests and measurements: `e2e/lifecycle.spec.ts`, `scripts/bench/`,
+    `docs/testing/benchmarks.md`, `docs/architecture-assessment.md` (rebuild or repair).
+  - Settings: every setting proven or fixed (`docs/testing/settings-proof.md`).
+  - Opening a file from outside, Windows and Mac: one decision at start-up from the queue of
+    waiting files. `scripts/ci/open-check.ps1` and `.sh` install the built app and open PDFs
+    through the shell, in `desktop-release.yml` and `desktop-windows.yml`.
+  - Failures are told: `core/failures.ts`, the guard `core/silentCatches.test.ts`, the host's
+    `kept.rs`.
+  - Reading: Arabic selection, one click follows a link, typed drop-downs, reading keys;
+    Arabic list boxes drawn by the engine (`warraq-pdf/src/appearance.rs`).
+  - Save safety: `state/docTruth.ts`, `readDocument`, `markSaved(generation)`,
+    `embed/embedWrites.ts`. 0.4.45 passed 14 of the 29 tests in `e2e/save-integrity.spec.ts`:
+    a page deleted and saved in the same breath was still in the file, "Edited" was lost
+    between tools, a change was lost when another tab was chosen at once. All 29 pass now.
+- **Found while joining, each fixed with a test that failed first:** pages from another file
+  were refused after any page was deleted or added (`lifecycle.spec.ts` c3); a signature
+  turned and deleted in the same breath stayed in the saved file; saved signatures were
+  written over a store that could not be read; My details saved while unread replaced
+  details that turned out to be readable.
+- **Run on Linux (2026-12-26):** typecheck and lint clean for the whole workspace; the
+  interface's unit suite 1,742 passed, 11 skipped; the 44 conversion checks passed. Every
+  browser spec (70 files, 524 tests): 496 passed, 25 skipped by the specs' own rules (21 are
+  the design pictures, which run only when asked for), 3 failed. All three were the tests,
+  not the app, and pass after being put right: two hostile-link tests still pressed Go to
+  Link first where one click now follows a link, and one clicked a layout tile in hand, which
+  bobs and so is never "still" for Playwright (it passed by luck on the day it was written).
+  Engine: `warraq-pdf` 306 passed; `tool_forms` and `edit_form_fields` 10 passed; fmt, clippy
+  and the wasm32 check clean. Desktop host (not changed since it was run): 366 passed and 1
+  failed (`library::tests::an_unreadable_folder…`, which cannot pass as root, the
+  container's user); `desktop_contract` 19 passed; fmt clean.
+- **A test that failed on GitHub, not here.** `signature-saved.spec.ts` "a typed signature
+  turns by the buttons alone" failed 4 of the 7 builds of 2026-12-21, the last build of `app`
+  (2dd90d54) among them, with no signature offered after a reload. The test reloaded in the
+  same instant the signature was made, before it was written (measured: kept 10 to 30 ms
+  after the press returns; in a browser slowed six to eight times the reload won 1 time in
+  6). No person closes the app that fast, so the app is left as it is and the tests wait
+  until the signature is kept (10 of 10 slowed eight times). A slow store was tried too: the
+  picker opened before the store answered still shows the signature when it does. When the
+  click-through fails on GitHub, each failed test's `error-context.md` is now kept as the
+  `warraq-e2e-failures` artifact: this failure had left one line to read.
+- **Not run anywhere:** Windows, macOS, iOS, Android. `open-check.ps1` and `open-check.sh`
+  have never run on a real machine: their first run may need fixes, and they have no
+  `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
+  code compiles only on CI.
+- **Open, not fixed:** Quit asks about unsaved work from a count an effect reports
+  (`updates/UpdateBanner.tsx`, `src-tauri/src/quit.rs`): a change made and Quit pressed in the
+  same breath may go unasked (seen in the code, not reproduced).
+- **Waits on the owner:** the repository public for the pull request's checks and a test
+  build (GitHub runs neither while it is private); a hand test of the installer on a real
+  PC; his word before a release.
+- **Owed from his ask of 2026-12-21, not started:** Quick View on Windows (Space on a file in
+  Explorer shows it; more kinds of file on the phones). The plan he asked for (rebuild or
+  fix, the Rust question) is a document in the project, drawn from
+  `docs/architecture-assessment.md`.
+
 ## Reliability round of 2026-12-21 (PR #147, carrying #146)
 
 - The owner's eight reports (double-click open, form drop-downs, Settings layout, signature

@@ -126,8 +126,10 @@ packages/core/            the Rust engine (its own cargo workspace)
   fuzz/                   cargo-fuzz targets (nightly)
   API.md                  the engine's contract: every op, its arguments and its answer
 packages/ui/src/          the interface
-  core/                   engine client, worker, desktop bridge (host-tauri.ts), mock engine
-  state/                  AppContext (documents, services), reducer, tabs, settings, preferences
+  core/                   engine client, worker, desktop bridge (host-tauri.ts), mock engine,
+                          failures.ts (how a failure is said) and the silent-catch guard
+  state/                  AppContext (documents, services), docTruth (which copy of the open
+                          file is current), reducer, tabs, settings, preferences
   shell/                  window, toolbar, tab bar, menus (menuModel.ts), keyboard shortcuts
   i18n/                   en.json and ar.json: every word the interface shows
   styles/                 tokens.css, looks.css and looks/, components.css, motion.css
@@ -150,11 +152,15 @@ apps/ios/                 SwiftUI app: PDFEditor/, WarraqCore/ (Swift wrapper), 
 website/                  the public site, help pages, and api/support (PHP relay)
 tests/corpus/arabic/      the Arabic corpus with truth text; tests/acid/ scores it
 tests/golden/ fixtures/ fonts/   reference renders, sample files, the bundled OFL faces
-scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks), support/
-                          (guide pictures and PDFs), icon/, windows/ (Store package)
+scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, and the
+                          open-a-file check of the built app), support/ (guide pictures and
+                          PDFs), icon/, windows/ (Store package), bench/ (speed and memory)
 docs/                     HANDOVER.md, STATUS.md, feature-matrix.md, architecture.md,
-                          decisions/ (ADRs), design/README.md, updates.md, cloud.md, local-ai.md,
-                          store.md, support/, backlog/ (the owner's own test notes), research/
+                          architecture-assessment.md (rebuild or repair, measured), decisions/
+                          (ADRs), design/README.md, updates.md, cloud.md, local-ai.md, store.md,
+                          support/, backlog/ (the owner's own test notes), research/, testing/
+                          (feature-map.md: every feature and its test; the sweep, regressions
+                          that came back, settings-proof.md, benchmarks.md)
 .github/workflows/        CI, releases, Windows build, iOS compile, Android, website
 ```
 
@@ -377,6 +383,10 @@ Tests:
   `./helpers`, whose `stayLocal` fixture fails any test that lets a request leave the app.
 - **Never weaken a test to get green:** no skip, no loosened assertion, no refreshed baseline
   that hides a change you did not intend.
+- **A change to how the open file is read, saved or handed between the two engines** runs
+  `e2e/save-integrity.spec.ts` and `e2e/lifecycle.spec.ts` before it is called done. They press
+  Save, another tool or another tab in the same breath as a change, which is where an older
+  copy of the file used to be written (0.4.45 passed 14 of the first one's 29 tests).
 
 Git: one branch per job from `app`; commit subjects in plain words that say what changed for
 the person ("Compress: a smaller copy is only offered for the document it was made from");
