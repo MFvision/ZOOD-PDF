@@ -185,6 +185,16 @@ export function optionLabel(field: FormFieldInfo, value: string): string {
   return (at >= 0 ? field.optionLabels?.[at] : undefined) ?? value;
 }
 
+/**
+ * What the form stores for words typed into a drop-down: an option's own
+ * value where the words are what that option shows, as EmbedPDF chooses it,
+ * and the words themselves otherwise.
+ */
+export function optionValue(field: FormFieldInfo, words: string): string {
+  const at = field.optionLabels?.indexOf(words) ?? -1;
+  return (at >= 0 ? field.options?.[at] : undefined) ?? words;
+}
+
 /** The fields and their current values, as `forms.recalculate` takes them. */
 export function recalcInput(model: FormModel, values: Readonly<Record<string, string>>) {
   return model.fields.map((field) => {

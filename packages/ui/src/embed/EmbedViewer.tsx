@@ -8,11 +8,14 @@ import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
 import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
-import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, scrollToStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
+import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
 import { getSettings, useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
+import { installReadingOrder } from './embedText';
+import { installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
+import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installSinglePageTurns } from './singlePage';
 import { installUpright } from './turnSelected';
@@ -329,7 +332,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             applyOpenSettings(registry, currentName);
             // A new zoom keeps the middle of the view: a file just opened starts at its top.
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
-            setTimeout(() => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests && scrollToStart(registry), 60);
+            holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           }
           // Once its zoom and start are set: in Arabic a page wider than the view
           // from its right edge, and the keyboard on the pages, so Page Down and
@@ -424,9 +427,30 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const forget = rememberSignatures(registry);
         // And one placed on a page that is stored turned stands upright.
         const lie = installUpright(registry);
+        // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
+        const jumps = linkJumpsIn(registry);
+        // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
+        const reach = installExtendSelection(registry);
+        // …a double click takes the whole word, and a triple click the whole line.
+        const word = installWordSelection(registry);
+        const line = installLineSelection(registry);
+        const ends = installLineEnds(registry);
+        // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
+        let order = () => undefined as void;
+        try {
+          order = installReadingOrder(registry);
+        } catch {
+          // No engine yet in this viewer: PDFium's own count stands.
+        }
         signaturesRef.current = () => {
           forget();
           lie();
+          jumps.stop();
+          reach();
+          word();
+          line();
+          ends();
+          order();
         };
         // One page at a time: the wheel and Page Down turn the page, read from the setting at each turn.
         turnsRef.current?.();

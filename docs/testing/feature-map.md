@@ -108,13 +108,14 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Page navigation: next/previous, page box, Go to page | toolbar, Edit menu | **click spec**: view.spec:29 | Arabic-Indic digits, out-of-range and empty input driven by hand today | low |
 | Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92 | Actual size and the zoom list are not clicked | low |
-| Page layout: continuous / one page / two pages / book | View menu, Settings | **nothing**: ask/coverage unit only | No spec changes the layout. One page at a time: wheel and Page Down do not turn the page (sweep D5) | medium |
+| Page layout: continuous / one page / two pages / book | View menu, Settings | **click spec**: reader-basics.spec (wheel, Page Down/Up, Space, Home/End, arrows in each layout; Arabic interface) | Sweep D5 fixed 2026-12-21. End on a file whose last page is small says the page before it | low |
+| Turn the view a quarter (the file is not changed) | the viewer's own page menu: View › Markup toolbar › Page Settings | **click spec**: reader-basics.spec "viewing: the view turned" (turn, double and triple click, the search's mark, turn back) | Not in the View menu, and no key: the viewer's own Ctrl+] and Ctrl+[ go to the next and the previous page instead. Ask ZOOD does not know it | medium |
 | Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec | none found | low |
 | Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
 | Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
 | Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |
 | Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
-| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216 | Drag and Ctrl+C works. Ctrl+A then Ctrl+C copies nothing (sweep D7) | medium |
+| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A) | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
 | Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
 | Present (full screen, keys, black-out) | toolbar, Tools menu | **click spec**: present.spec | none found | low |
 | Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
@@ -178,7 +179,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | none found | low |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
-| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms; fixed on another branch | high |
+| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (10: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
 | Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
 | Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |

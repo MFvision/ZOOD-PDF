@@ -47,6 +47,7 @@ import type { PageInView } from '../embed/embedControl';
 import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, capability, commandActive, disabledCategories, pageInView, printAllowed, runCommand, scrollToPage, setKeyboard, watch, watchActiveDocument, watchPendingRedactions, watchToggles } from '../embed/embedControl';
 import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedControl';
 import { installViewText } from '../embed/embedText';
+import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
 import { editFontName, loadEditFont } from '../edit/editFont';
 import { hostFontProviders } from '../edit/fontHosts';
@@ -2718,6 +2719,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (toDevice: boolean): Promise<boolean> => {
       const name = stateRef.current.document?.name;
       if (!documentRef.current || !name) return false;
+      // Read before the save: a form with a required field left empty is
+      // saved all the same, and the word after it says so.
+      const unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
+      const saved = (key: TKey) =>
+        dispatch(
+          unfilled.length > 0
+            ? { type: 'TOAST', key: unfilled.length === 1 ? 'forms.required.one' : 'forms.required.many', params: { n: unfilled.length, name: unfilled[0] ?? '' } }
+            : { type: 'TOAST', key },
+        );
       try {
         const bytes = await bytesForSave();
         if (!bytes) return false;
@@ -2729,7 +2739,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           afterSave(bytes, name);
           dispatch({ type: 'DOCUMENT_SAVED' });
           markLiveSaved();
-          dispatch({ type: 'TOAST', key: outcome.toast });
+          saved(outcome.toast);
           return true;
         }
         if (isTauriHost()) {
@@ -2750,7 +2760,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'DOCUMENT_SAVED' });
           markLiveSaved();
         }
-        dispatch({ type: 'TOAST', key: 'file.saved' });
+        saved('file.saved');
         return true;
       } catch (error) {
         const tooLarge = String(error instanceof Error ? error.message : error).includes('E_SIGNED_TOO_LARGE');

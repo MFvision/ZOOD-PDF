@@ -237,39 +237,34 @@ export function scrollToStart(registry: PluginRegistry): void {
   scroll.scrollToPage({ pageNumber: 1, behavior: 'instant' });
 }
 
-/** EmbedPDF's text selection, as Ctrl+A sets it (`SelectionCapability.setSelection`). */
-interface Selection {
-  setSelection(
-    range: { start: { page: number; index: number }; end: { page: number; index: number } } | null,
-    documentId?: string,
-  ): { wait(done: () => void, failed: (error: unknown) => void): void };
-}
+/** When, after its opening zoom, a file just opened is put back at its start: until its layout has settled. */
+const START_HOLDS_MS = [60, 200, 450, 900, 1400];
 
 /**
- * Ctrl+A in the page view: every word of the page on screen selected, as a
- * drag over it would, so Ctrl+C copies it — through Warraq's reader, in
- * logical Arabic order (`embedText.ts`). Before, Ctrl+A did nothing there and
- * Ctrl+C copied nothing (sweep 2026-12-21, D7). One page, not the whole file:
- * EmbedPDF reads each selected page's glyphs before it shows the selection,
- * and on a long file that was seconds of nothing on screen. The end index is
- * past any page's last glyph; EmbedPDF clamps it to the page. Returns false
- * when there is no view to select in.
+ * Keeps a file that has just opened at the top of page 1 while its opening
+ * layout settles. One `scrollToStart` 60 ms after the zoom was not enough:
+ * the thumbnails panel opening narrows the view a moment later, the zoom is
+ * fitted again around the middle of the view, and the file sat with the top
+ * of its first page cut off (seen 2026-12-21, about one open in two). It
+ * lets go at the first key, click, touch or wheel, and when `still` says the
+ * view is no longer this file's to start (another file, a page asked for).
  */
-export function selectPageText(registry: PluginRegistry): boolean {
-  const selection = capability<Selection>(registry, 'selection');
-  const page = pageInView(registry)?.page ?? capability<Scroll>(registry, 'scroll')?.getCurrentPage();
-  if (!selection || typeof page !== 'number' || page < 1) return false;
-  const index = page - 1;
-  try {
-    // A page with no text (a scan without OCR) is refused: nothing to select, nothing to say.
-    selection.setSelection({ start: { page: index, index: 0 }, end: { page: index, index: Number.MAX_SAFE_INTEGER } }).wait(
-      () => undefined,
-      () => undefined,
-    );
-    return true;
-  } catch {
-    return false;
+export function holdStart(registry: PluginRegistry, still: () => boolean): void {
+  let held = true;
+  const events = ['wheel', 'keydown', 'pointerdown', 'touchstart'] as const;
+  const release = () => {
+    held = false;
+    for (const type of events) window.removeEventListener(type, release, true);
+  };
+  for (const type of events) window.addEventListener(type, release, { capture: true, passive: true });
+  for (const wait of START_HOLDS_MS) {
+    setTimeout(() => {
+      if (!held) return;
+      if (still()) scrollToStart(registry);
+      else release();
+    }, wait);
   }
+  setTimeout(release, (START_HOLDS_MS.at(-1) ?? 0) + 50);
 }
 
 /**

@@ -63,7 +63,11 @@ export function PageInput() {
         aria-label={t('nav.pageInput')}
         aria-invalid={rangeHint > 0 || undefined}
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => {
+          setValue(event.target.value);
+          // Typing again: the hint has been read.
+          setRangeHint(0);
+        }}
         onBlur={commit}
         onKeyDown={onKeyDown}
       />

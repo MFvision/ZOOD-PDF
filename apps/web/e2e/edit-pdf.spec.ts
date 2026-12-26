@@ -228,12 +228,19 @@ test.describe('Edit PDF: pictures and links, like a drawing program, saved into 
     expect(links[1]!.to.page).toBe(2);
     close(links[1]!.rect, [100, 300, 200, 40], 2);
 
-    // In EmbedPDF's view, the same file: Go to Link on the address asks too.
+    // In EmbedPDF's view, the same file: a click on the address asks too
+    // (one click follows a link there since 2026-12-21, `embed/linkJumps.ts`)…
     await page.goto('/');
     await openPdf(page, saved);
     const box = await pageBox(page);
     const scale = box.width / 595.28;
     await page.mouse.click(box.x + 250 * scale, box.y + 180 * scale);
+    await expect(page.getByRole('dialog', { name: 'Open this link?' }).locator('.link-address')).toHaveText('https://example.org/دليل');
+    await page.getByRole('dialog', { name: 'Open this link?' }).getByRole('button', { name: 'Cancel' }).click();
+    // …and Alt+click selects the link, whose bar has Go to Link, which asks as well.
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + 250 * scale, box.y + 180 * scale);
+    await page.keyboard.up('Alt');
     await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     await expect(page.getByRole('dialog', { name: 'Open this link?' }).locator('.link-address')).toHaveText('https://example.org/دليل');
     await page.getByRole('dialog', { name: 'Open this link?' }).getByRole('button', { name: 'Cancel' }).click();
