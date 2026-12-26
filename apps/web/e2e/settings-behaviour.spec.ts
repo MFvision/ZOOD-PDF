@@ -1936,7 +1936,13 @@ test('a tile of a layout picture is picked up by a click, changes places with th
   // A click picks it up; a click on it again puts it down where it was.
   await tile(first).click();
   await expect(tile(first)).toHaveAttribute('aria-pressed', 'true');
-  await tile(first).click();
+  // A tile in hand bobs two pixels for as long as it is held (`board-held`),
+  // so it is never "still" as Playwright waits for before a click: measured,
+  // no two frames in six seconds had it in the same place. A person clicks it
+  // as it moves, and so does this. Without `force` the click only went through
+  // when it happened to come before the bob had begun: it passed on the day it
+  // was written and timed out here on 2026-12-26, twice out of twice.
+  await tile(first).click({ force: true });
   await expect(tile(first)).toHaveAttribute('aria-pressed', 'false');
   expect(await rowsOf(board)).toEqual(before);
   // Picked up, then another clicked: the two change places.
