@@ -56,9 +56,10 @@ PDF (most staff are on Windows), and more kinds of file than PDF on iPhone, iPad
   Android and iPhone changes were not built here (no SDK, no Xcode): CI on the pull request is
   the first proof, a real phone the second.
 
-**Known limits:** it works only while ZOOD PDF is running (open, or kept ready by Settings ›
-Quick tools › "Keep the quick tools ready", which is off by default: the owner's choice to
-make); old .doc/.xls/.ppt and HEIC are a card, not a preview; the preview is scrolled with the
+**Known limits:** it works only while ZOOD PDF is running. So on Windows "Keep the quick tools
+ready" (Settings › Quick tools: the app starts quietly at sign-in) is now on unless the person
+turned it off; a PC where that switch was ever saved keeps its saved choice, and a Mac is
+unchanged. It takes effect from the first time the new version is opened; old .doc/.xls/.ppt and HEIC are a card, not a preview; the preview is scrolled with the
 mouse, not the keyboard; the Help guide has no pictures and the website's help was left alone
 until this is proven on Windows; the iPhone share extension still takes PDFs only.
 

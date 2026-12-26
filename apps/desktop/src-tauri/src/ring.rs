@@ -186,6 +186,15 @@ fn default_quick_view() -> bool {
     true
 }
 
+/// Kept ready from sign-in unless the person said otherwise: on Windows,
+/// where Quick View must answer Space whether or not a window is open (the
+/// owner, 2026-12-26: a preview that works only some of the time looks
+/// broken). A choice already saved is kept; a Mac has Quick Look of its own
+/// and stays as it was.
+fn default_background() -> bool {
+    cfg!(target_os = "windows")
+}
+
 fn default_drag_key() -> String {
     DragKey::Any.name().to_string()
 }
@@ -194,7 +203,7 @@ impl Default for RingSettings {
     fn default() -> Self {
         RingSettings {
             ring: true,
-            background: false,
+            background: default_background(),
             scale: default_scale(),
             shortcut: default_shortcut(),
             drag_key: default_drag_key(),
@@ -1173,12 +1182,12 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_default_to_the_ring_on_and_no_background() {
+    fn the_settings_default_to_the_ring_on_and_kept_ready_on_windows_only() {
         assert_eq!(
             RingSettings::default(),
             RingSettings {
                 ring: true,
-                background: false,
+                background: cfg!(target_os = "windows"),
                 scale: 1.0,
                 shortcut: SHORTCUT.to_string(),
                 drag_key: "any".to_string(),
@@ -1190,6 +1199,10 @@ mod tests {
         let read: RingSettings =
             serde_json::from_str(r#"{"ring":false,"background":true}"#).unwrap();
         assert!(!read.ring && read.background);
+        // Someone who turned it off keeps it off, on every system.
+        let off: RingSettings =
+            serde_json::from_str(r#"{"ring":true,"background":false}"#).unwrap();
+        assert!(!off.background);
         assert_eq!(read.scale, 1.0);
         assert_eq!(read.shortcut, SHORTCUT);
         assert_eq!(read.drag_key, "any");
