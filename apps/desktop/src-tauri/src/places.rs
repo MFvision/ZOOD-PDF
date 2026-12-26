@@ -41,28 +41,21 @@ pub fn forget(list: &mut Vec<String>, path: &str) {
     list.retain(|kept| !Path::new(kept).starts_with(under));
 }
 
-/// Reads the list back; a missing or unreadable file is an empty list.
-pub fn load(file: &Path) -> Vec<String> {
-    std::fs::read(file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
-        .map(|mut list| {
-            list.retain(|path| path.len() <= MAX_PATH && Path::new(path).is_absolute());
-            list.truncate(LIMIT);
-            list
-        })
-        .unwrap_or_default()
+/// Reads the list back; no file yet is an empty list. A file that is there
+/// and cannot be read is an error, so that the next folder added is never
+/// written as the whole list over the ones kept; one that is not a list is
+/// set aside first (`kept.rs`).
+pub fn load(file: &Path) -> Result<Vec<String>, String> {
+    let mut list: Vec<String> = crate::kept::load_json(file)?;
+    list.retain(|path| path.len() <= MAX_PATH && Path::new(path).is_absolute());
+    list.truncate(LIMIT);
+    Ok(list)
 }
 
 /// Writes the list beside the old one and renames it over it, so a crash
 /// halfway leaves the old list whole.
-pub fn store(file: &Path, list: &[String]) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec(list).map_err(std::io::Error::other)?;
-    let temp = file.with_extension("json.writing");
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, file).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+pub fn store(file: &Path, list: &[String]) -> Result<(), String> {
+    crate::kept::write_json(file, list)
 }
 
 fn list_file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -89,7 +82,7 @@ fn restore_now<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     let scope = app.fs_scope();
-    for place in load(&file) {
+    for place in load(&file).unwrap_or_default() {
         let path = Path::new(&place);
         let allowed = if path.is_dir() {
             scope.allow_directory(path, true)
@@ -126,9 +119,9 @@ pub fn library_places_remember<R: Runtime>(
     }
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
     let target = list_file(&app)?;
-    let mut list = load(&target);
+    let mut list = load(&target)?;
     remember(&mut list, &paths);
-    store(&target, &list).map_err(|e| format!("E_IO: {}: {e}", target.display()))
+    store(&target, &list)
 }
 
 /// Forgets a place (a folder, with everything kept under it), or every place
@@ -144,12 +137,12 @@ pub fn library_places_forget<R: Runtime>(
 ) -> Result<(), String> {
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
     let target = list_file(&app)?;
-    let mut list = load(&target);
+    let mut list = load(&target)?;
     match path {
         Some(path) => forget(&mut list, &path),
         None => list.clear(),
     }
-    store(&target, &list).map_err(|e| format!("E_IO: {}: {e}", target.display()))
+    store(&target, &list)
 }
 
 #[cfg(test)]
@@ -194,7 +187,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(FILE_NAME);
         std::fs::write(&file, b"not json").unwrap();
-        assert!(load(&file).is_empty());
+        assert!(load(&file).unwrap().is_empty());
         // Absolute on every system the tests run on.
         let kept = dir.join("kept").to_string_lossy().into_owned();
         let again = dir.join("again").to_string_lossy().into_owned();
@@ -207,9 +200,9 @@ mod tests {
             serde_json::to_vec(&vec!["relative/path", long.as_str(), kept.as_str()]).unwrap(),
         )
         .unwrap();
-        assert_eq!(load(&file), vec![kept]);
+        assert_eq!(load(&file).unwrap(), vec![kept]);
         store(&file, std::slice::from_ref(&again)).unwrap();
-        assert_eq!(load(&file), vec![again]);
+        assert_eq!(load(&file).unwrap(), vec![again]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

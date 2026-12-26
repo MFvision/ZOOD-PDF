@@ -1,3 +1,4 @@
+import { orReport, quietly, reportFailure } from '../../core/failures';
 import { useSyncExternalStore } from 'react';
 import type { TKey, TParams } from '../../i18n/messages';
 import type { AppServices } from '../../state/AppContext';
@@ -163,13 +164,16 @@ let ids = 0;
  */
 const chatKeys = new Map<number, string>();
 
+/** Files whose kept conversation could not be read: nothing is written over it in this run. */
+const unreadChats = new Set<string>();
+
 function keepChat(documentId: number, turns: readonly Turn[]): void {
   const key = chatKeys.get(documentId);
-  if (!key || !getSettings().keepChats) return;
+  if (!key || !getSettings().keepChats || unreadChats.has(key)) return;
   const finished = turns.filter((turn) => turn.role !== 'assistant' || turn.status !== 'working');
-  void import('./saved')
-    .then(({ savedChats }) => (finished.length > 0 ? savedChats.put(key, finished) : savedChats.delete(key)))
-    .catch(() => undefined);
+  // "Keep chat history" is on: a conversation that was not kept is said,
+  // not found missing the next time the file is opened.
+  void orReport('chatKeep', () => import('./saved').then(({ savedChats }) => (finished.length > 0 ? savedChats.put(key, finished) : savedChats.delete(key))), { again: true });
 }
 
 /** Ties a conversation to its file, and brings back what was kept of it. */
@@ -178,7 +182,13 @@ export async function bindChat(documentId: number, key: string): Promise<void> {
   chatKeys.set(documentId, key);
   if (!getSettings().keepChats || conversationOf(documentId).turns.length > 0) return;
   const { savedChats } = await import('./saved');
-  const kept = await savedChats.get(key).catch(() => null);
+  const kept = await quietly(() => savedChats.get(key)).catch((error: unknown) => {
+    // There, and not readable now: never taken for "no conversation yet",
+    // or the first new answer would be kept over the old ones.
+    unreadChats.add(key);
+    reportFailure('chatRead', error);
+    return null;
+  });
   if (!kept || kept.length === 0 || conversationOf(documentId).turns.length > 0) return;
   ids = Math.max(ids, ...kept.map((turn) => turn.id));
   update(documentId, (current) => ({ ...current, turns: kept }));

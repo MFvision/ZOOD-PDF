@@ -1,3 +1,4 @@
+import { clearFailure, onlyLogged, quietly, reportFailure } from '../core/failures';
 import { invokeHost, isTauriHost } from '../core/host-tauri';
 import type { DocTab } from '../state/tabs';
 
@@ -19,7 +20,16 @@ let reported = 0;
 export function reportUnsaved(count: number): void {
   if (!isTauriHost() || count === reported) return;
   reported = count;
-  void invokeHost('unsaved_report', { count }).catch(() => undefined);
+  // The host's "you have unsaved work" question on quit and on "Update now"
+  // counts on this number. Not delivered, it is sent again at the next
+  // change, and while work is unsaved the person is told to save first.
+  void quietly(() => invokeHost('unsaved_report', { count })).then(
+    () => clearFailure('quitGuard'),
+    (error: unknown) => {
+      if (reported === count) reported = -1;
+      if (count > 0) reportFailure('quitGuard', error);
+    },
+  );
 }
 
 /** Documents with unsaved changes in every open window; 0 when the host cannot say. */
@@ -39,7 +49,11 @@ let reportedOpen = 0;
 export function reportOpen(count: number): void {
   if (!isTauriHost() || count === reportedOpen) return;
   reportedOpen = count;
-  void invokeHost('open_report', { count }).catch(() => undefined);
+  // Only whether Quit asks "close N documents?": nothing is lost without it. Sent again at the next change.
+  void quietly(() => invokeHost('open_report', { count })).catch((error: unknown) => {
+    if (reportedOpen === count) reportedOpen = -1;
+    onlyLogged('telling the host how many documents are open')(error);
+  });
 }
 
 /** The words the host asks in when a window with unsaved changes is about to close (`src-tauri/src/quit.rs`). */

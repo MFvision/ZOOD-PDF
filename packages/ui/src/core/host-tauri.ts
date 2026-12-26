@@ -1,4 +1,5 @@
 import type { RequestKind, RequestMap, ResultMap } from './protocol';
+import { clearFailure, onlyLogged, quietly, reportFailure } from './failures';
 import { decodeFrame, encodeFrame } from './frame';
 import type { CoreStatus, DocumentMetadata, PageSize, ParagraphData, TextLineData } from './types';
 import { parseReplaceResult } from './handlers';
@@ -312,13 +313,24 @@ export function onOpenFileRequest(handle: () => void): () => void {
  */
 export function rememberRecentPath(name: string, path: string): void {
   if (!internals()) return;
-  invoke('recent_remember', { name, path }).catch(() => undefined);
+  void quietly(() => invoke('recent_remember', { name, path })).then(
+    () => clearFailure('recentPlace'),
+    (error: unknown) => {
+      // A path the person did not choose is refused by design: nothing to say.
+      if (String(error).includes('E_SCOPE')) return;
+      // Not kept (the list could not be read or written): the recent entry
+      // will ask for the file instead of opening it, and that is said now.
+      reportFailure('recentPlace', error);
+    },
+  );
 }
 
 /** Forgets where a recent file was, or every one when `name` is absent. Never fails the caller. */
 export function forgetRecentPath(name?: string): void {
   if (!internals()) return;
-  invoke('recent_forget', { name: name ?? null }).catch(() => undefined);
+  // The name is already off the list the person sees; a path left behind
+  // in the host's file is never shown and is dropped with the next change.
+  void quietly(() => invoke('recent_forget', { name: name ?? null })).catch(onlyLogged('forgetting a recent path'));
 }
 
 /**
@@ -369,19 +381,40 @@ export interface KeptSession {
   active?: number | null;
 }
 
-/** Keeps the main window's tabs for the next start. The host leaves out a file the person did not choose. Never fails the caller. */
-export function saveSession(session: KeptSession): Promise<void> {
-  if (!internals()) return Promise.resolve();
-  return invoke('session_save', { session }).then(
-    () => undefined,
-    () => undefined,
+/**
+ * Keeps the main window's tabs for the next start. The host leaves out a
+ * file the person did not choose. Never fails the caller: a save that
+ * fails is tried again quietly, and when it keeps failing it is said once
+ * (`failure.sessionSave`) until a later save works: the tabs "not being
+ * there next time" used to be found out only at the next start. Answers
+ * whether it was kept.
+ */
+export function saveSession(session: KeptSession): Promise<boolean> {
+  if (!internals()) return Promise.resolve(true);
+  return quietly(() => invoke('session_save', { session })).then(
+    () => {
+      clearFailure('sessionSave');
+      return true;
+    },
+    (error: unknown) => {
+      reportFailure('sessionSave', error);
+      return false;
+    },
   );
 }
 
-/** The main window's tabs as they were left, with only the files still there; null in a browser or on failure. */
+/**
+ * The main window's tabs as they were left, with only the files still
+ * there; null in a browser, when none were kept, or when they could not be
+ * read, which is said (`failure.sessionRead`) instead of looking like
+ * "nothing was open".
+ */
 export async function loadSession(): Promise<KeptSession | null> {
   if (!internals()) return null;
-  const session = (await invoke('session_load').catch(() => null)) as KeptSession | null;
+  const session = (await quietly(() => invoke('session_load')).catch((error: unknown) => {
+    reportFailure('sessionRead', error);
+    return null;
+  })) as KeptSession | null;
   if (!session || !Array.isArray(session.tabs)) return null;
   return { tabs: session.tabs, groups: Array.isArray(session.groups) ? session.groups : [], active: session.active ?? null };
 }
@@ -1577,13 +1610,20 @@ export async function readLibraryFile(path: string): Promise<ArrayBuffer> {
  */
 export function rememberLibraryPlaces(paths: readonly string[]): void {
   if (!internals() || paths.length === 0) return;
-  invoke('library_places_remember', { paths }).catch(() => undefined);
+  void quietly(() => invoke('library_places_remember', { paths })).then(
+    () => clearFailure('libraryKeep'),
+    (error: unknown) => {
+      // A path the person did not choose is refused by design: nothing to say.
+      if (!String(error).includes('E_SCOPE')) reportFailure('libraryKeep', error);
+    },
+  );
 }
 
 /** Forgets a Library folder or file (a folder with what is under it), or every one when `path` is absent. Never fails the caller. */
 export function forgetLibraryPlace(path?: string): void {
   if (!internals()) return;
-  invoke('library_places_forget', { path: path ?? null }).catch(() => undefined);
+  // Already gone from the Library the person sees; the host's list only lets a file be read again.
+  void quietly(() => invoke('library_places_forget', { path: path ?? null })).catch(onlyLogged('forgetting a Library place'));
 }
 
 /** Whether a file is still there, and still what the index holds. */

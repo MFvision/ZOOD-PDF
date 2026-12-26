@@ -1,3 +1,4 @@
+import { clearFailure, onlyLogged, reportFailure } from '../core/failures';
 import type { Lang } from '../i18n/messages';
 import type { PremiumLook } from '../styles/premiumThemes';
 
@@ -38,21 +39,53 @@ function kindOf(value: unknown): string {
  * stored value, and its caller checks the value itself.
  */
 export function readJson<T>(key: string, fallback: T): T {
+  let raw: string | null | undefined;
   try {
-    const raw = globalThis.localStorage?.getItem(key);
+    raw = globalThis.localStorage?.getItem(key);
     if (!raw) return fallback;
     const value: unknown = JSON.parse(raw);
-    return fallback === null || kindOf(value) === kindOf(fallback) ? (value as T) : fallback;
+    if (fallback === null || kindOf(value) === kindOf(fallback)) return value as T;
   } catch {
-    return fallback;
+    /* set aside below */
+  }
+  // Stored, and not what was written (cut short, another shape): the
+  // fallback is used, and what was there is kept beside it before the next
+  // write replaces it. One damaged entry used to put every setting back to
+  // its default for good, with nothing left to recover from.
+  if (raw) setAside(key, raw);
+  return fallback;
+}
+
+/** Where a stored value that could not be read is kept (the latest one). */
+export const damagedKey = (key: string) => `${key}.damaged`;
+
+function setAside(key: string, raw: string): void {
+  try {
+    if (globalThis.localStorage?.getItem(damagedKey(key)) !== raw) globalThis.localStorage?.setItem(damagedKey(key), raw);
+  } catch (error) {
+    onlyLogged(`setting aside the stored ${key}`)(error);
   }
 }
 
+/** A write has failed and was said; said again only after one has worked. */
+let writeFailed = false;
+
+/**
+ * Stores `value`. When storage refuses (full, or blocked for this window)
+ * the choice holds for now and is said to be forgotten at the next start
+ * (`failure.settingKept`), once, not at every change.
+ */
 export function writeJson(key: string, value: unknown): void {
   try {
     globalThis.localStorage?.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable: preferences simply are not remembered */
+    if (writeFailed) {
+      writeFailed = false;
+      clearFailure('settingKept');
+    }
+  } catch (error) {
+    if (writeFailed) return;
+    writeFailed = true;
+    reportFailure('settingKept', error);
   }
 }
 

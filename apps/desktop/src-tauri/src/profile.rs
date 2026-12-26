@@ -138,68 +138,209 @@ impl Slots for Keychain {
     }
 }
 
-/// Takes out `parts` parts of `set`, as far as it can: a part left behind
-/// is never read (`profile` no longer points at it) and is written over by
-/// a later Wallet.
-fn remove_parts(slots: &dyn Slots, set: Set, parts: usize) {
-    for index in 1..=parts {
+/// Takes out parts `from..=to` of `set`, as far as it can: a part left
+/// behind is never read (nothing points at it) and is written over by a
+/// later Wallet.
+fn remove_parts(slots: &dyn Slots, set: Set, from: usize, to: usize) {
+    for index in from..=to {
         let _ = slots.remove(&set.part_name(index));
     }
 }
 
-/// The Wallet in `slots`, whole, or none.
-pub fn read_wallet(slots: &dyn Slots) -> Result<Option<String>, String> {
-    let Some(head) = slots.read(ENTRY)? else {
-        return Ok(None);
-    };
-    let Some((parts, set)) = parts_of(&head) else {
-        return Ok(Some(head));
-    };
-    let mut json = String::new();
-    for index in 1..=parts {
-        // A part gone missing: the Wallet cannot be read whole, so none of it is.
-        let Some(part) = slots.read(&set.part_name(index))? else {
-            return Ok(None);
-        };
-        json.push_str(&part);
-    }
-    Ok(Some(json))
+/// Where the Wallet before the last save is pointed at (or kept, when it is
+/// small): one earlier good copy, to fall back on when the current one
+/// cannot be put together (the sweep of 2026-12-21, D2).
+const PREVIOUS: &str = "profile.prev";
+
+/// The Wallet is there and cannot be put together: a part is missing, or
+/// what is kept is not a JSON object. Not "no Wallet": the interface must
+/// say so and must not save an empty one over it.
+const DAMAGED: &str = "E_PROFILE_DAMAGED";
+
+fn is_damaged(error: &str) -> bool {
+    error.starts_with(DAMAGED)
 }
 
-/// Writes a new Wallet into `slots`. Until it is all in, `profile` still
-/// points at the old one; on any failure the old Wallet is what is kept.
+/// The whole Wallet that `head` (what is kept under `profile` or
+/// `profile.prev`) is or points at. An error when the credential store
+/// refuses, and `E_PROFILE_DAMAGED` when it answers and the Wallet is not
+/// whole.
+fn whole(slots: &dyn Slots, head: &str) -> Result<String, String> {
+    let json = match parts_of(head) {
+        None => head.to_string(),
+        Some((parts, set)) => {
+            let mut json = String::new();
+            for index in 1..=parts {
+                let Some(part) = slots.read(&set.part_name(index))? else {
+                    return Err(format!("{DAMAGED}: part {index} of {parts} is missing"));
+                };
+                json.push_str(&part);
+            }
+            json
+        }
+    };
+    match serde_json::from_str::<serde_json::Value>(&json) {
+        Ok(value) if value.is_object() => Ok(json),
+        _ => Err(format!("{DAMAGED}: what is kept is not a Wallet")),
+    }
+}
+
+/// The copy from before the last save, when there is one and it is whole.
+fn previous(slots: &dyn Slots) -> Result<Option<String>, String> {
+    let Some(head) = slots.read(PREVIOUS)? else {
+        return Ok(None);
+    };
+    match whole(slots, &head) {
+        Ok(json) => Ok(Some(json)),
+        Err(e) if is_damaged(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The Wallet in `slots`, whole; `None` only when none was ever kept (or it
+/// was deleted). When the credential store refuses, that error. When the
+/// Wallet is damaged, the copy from before the last save; when that is
+/// gone too, `E_PROFILE_DAMAGED` — never "none", which the interface would
+/// show as empty details and then save over what is there.
+pub fn read_wallet(slots: &dyn Slots) -> Result<Option<String>, String> {
+    let damage = match slots.read(ENTRY)? {
+        // `profile` gone while a copy from before is still there: a save
+        // was cut off, or something else removed the entry.
+        None => return previous(slots),
+        Some(head) => match whole(slots, &head) {
+            Ok(json) => return Ok(Some(json)),
+            Err(e) if is_damaged(&e) => e,
+            Err(e) => return Err(e),
+        },
+    };
+    match previous(slots)? {
+        Some(json) => Ok(Some(json)),
+        None => Err(damage),
+    }
+}
+
+/// Writes a new Wallet into `slots`, so that at every moment — the
+/// credential store refusing a part, the app closed halfway — a whole
+/// Wallet can be read back:
+///
+/// 1. The Wallet kept now, if it is whole, becomes the copy from before
+///    (`profile.prev` points at it; its parts are not touched).
+/// 2. The new one is written where neither the current nor that copy is:
+///    in parts under the other set of names, or small enough, as `profile`
+///    itself.
+/// 3. `profile` is changed to point at it only once every part is in, and
+///    is read back; if it does not read back as written, the old one is
+///    pointed at again.
+///
+/// Nothing is written when the credential store cannot be read.
 pub fn write_wallet(slots: &dyn Slots, json: &str) -> Result<(), String> {
-    let old = slots.read(ENTRY)?.as_deref().and_then(parts_of);
-    let parts = split(json);
-    if parts.len() <= 1 {
-        slots.write(ENTRY, json)?;
+    let old_head = slots.read(ENTRY)?;
+    let old_previous = slots.read(PREVIOUS)?;
+    let old_is_whole = match &old_head {
+        None => false,
+        Some(head) => match whole(slots, head) {
+            Ok(_) => true,
+            Err(e) if is_damaged(&e) => false,
+            Err(e) => return Err(e),
+        },
+    };
+    // Step 1. A damaged Wallet never replaces the good copy from before.
+    let backup_head = if old_is_whole {
+        if old_previous != old_head {
+            slots.write(PREVIOUS, old_head.as_deref().unwrap_or_default())?;
+        }
+        old_head.clone()
     } else {
-        let set = old.map_or(Set::A, |(_, set)| set.other());
+        old_previous.clone()
+    };
+    let backup_set = backup_head
+        .as_deref()
+        .and_then(parts_of)
+        .map(|(_, set)| set);
+    // Step 2.
+    let parts = split(json);
+    let set = backup_set.map_or(Set::A, Set::other);
+    let new_head = if parts.len() <= 1 {
+        json.to_string()
+    } else {
         for (index, part) in parts.iter().enumerate() {
             if let Err(e) = slots.write(&set.part_name(index + 1), part) {
-                remove_parts(slots, set, index);
+                remove_parts(slots, set, 1, index);
                 return Err(e);
             }
         }
-        if let Err(e) = slots.write(ENTRY, &set.head(parts.len())) {
-            remove_parts(slots, set, parts.len());
-            return Err(e);
+        set.head(parts.len())
+    };
+    // Step 3.
+    let switched = slots.write(ENTRY, &new_head).and_then(|()| {
+        // Read back from the store itself, not from what was handed to it.
+        let kept = slots.read(ENTRY)?.unwrap_or_default();
+        match whole(slots, &kept) {
+            Ok(kept) if kept == json => Ok(()),
+            Ok(_) => Err(format!(
+                "{DAMAGED}: the Wallet did not read back as written"
+            )),
+            Err(e) => Err(e),
         }
+    });
+    if let Err(e) = switched {
+        // Back to the old one, which step 2 did not touch when it was whole.
+        if let (true, Some(head)) = (old_is_whole, &old_head) {
+            let _ = slots.write(ENTRY, head);
+        }
+        if parts.len() > 1 {
+            remove_parts(slots, set, 1, parts.len());
+        }
+        return Err(e);
     }
-    // The new Wallet is in: the old one's parts go.
-    if let Some((count, set)) = old {
-        remove_parts(slots, set, count);
+    // What nothing points at any more goes (it is the person's details):
+    // parts the old `profile` or the old copy pointed at, in a set the copy
+    // kept now is not in, beyond the parts of the Wallet just written.
+    for tidy in [Set::A, Set::B] {
+        if backup_set == Some(tidy) {
+            continue;
+        }
+        let used = if tidy == set && parts.len() > 1 {
+            parts.len()
+        } else {
+            0
+        };
+        let stale = [&old_head, &old_previous]
+            .into_iter()
+            .filter_map(|head| head.as_deref().and_then(parts_of))
+            .filter(|(_, in_set)| *in_set == tidy)
+            .map(|(count, _)| count)
+            .max()
+            .unwrap_or(0);
+        if stale > used {
+            remove_parts(slots, tidy, used + 1, stale);
+        }
     }
     Ok(())
 }
 
-/// Deletes the Wallet and its parts.
+/// Deletes the Wallet, the copy from before, and their parts: the person
+/// asked for everything to go. Works on a Wallet that cannot be read, too.
 pub fn delete_wallet(slots: &dyn Slots) -> Result<(), String> {
-    if let Some((parts, set)) = slots.read(ENTRY)?.as_deref().and_then(parts_of) {
-        for index in 1..=parts {
-            slots.remove(&set.part_name(index))?;
+    for name in [ENTRY, PREVIOUS] {
+        match slots
+            .read(name)
+            .map(|head| head.as_deref().and_then(parts_of))
+        {
+            Ok(Some((parts, set))) => {
+                for index in 1..=parts {
+                    slots.remove(&set.part_name(index))?;
+                }
+            }
+            Ok(None) => {}
+            // What it points at is not known: every name a part can have.
+            Err(_) => {
+                remove_parts(slots, Set::A, 1, MAX_PARTS);
+                remove_parts(slots, Set::B, 1, MAX_PARTS);
+            }
         }
     }
+    slots.remove(PREVIOUS)?;
     slots.remove(ENTRY)
 }
 
@@ -274,6 +415,10 @@ mod tests {
         kept: Mutex<HashMap<String, String>>,
         writes_left: Mutex<Option<usize>>,
         writes: AtomicUsize,
+        /// Refuses every read and write, as a locked keychain does.
+        locked: Mutex<bool>,
+        /// Takes the next write to `profile` and keeps something else.
+        garble: Mutex<bool>,
     }
 
     impl CredentialManager {
@@ -284,9 +429,18 @@ mod tests {
 
     impl Slots for CredentialManager {
         fn read(&self, name: &str) -> Result<Option<String>, String> {
+            if *self.locked.lock().unwrap() {
+                return Err("E_KEYCHAIN: locked".into());
+            }
             Ok(self.kept.lock().unwrap().get(name).cloned())
         }
         fn write(&self, name: &str, text: &str) -> Result<(), String> {
+            if *self.locked.lock().unwrap() {
+                return Err("E_KEYCHAIN: locked".into());
+            }
+            // Once: the next write to `profile` after it is set.
+            let garbled = name == ENTRY && std::mem::take(&mut *self.garble.lock().unwrap());
+            let text = if garbled { "{}" } else { text };
             if text.encode_utf16().count() * 2 > 2560 {
                 return Err("E_KEYCHAIN: too long".into());
             }
@@ -382,11 +536,125 @@ mod tests {
         assert_eq!(read_wallet(&store).unwrap().as_deref(), Some(new.as_str()));
         write_wallet(&store, r#"{"a":1}"#).unwrap();
         assert_eq!(read_wallet(&store).unwrap().as_deref(), Some(r#"{"a":1}"#));
-        // Nothing of the larger ones is left behind.
-        assert_eq!(store.kept.lock().unwrap().len(), 1);
+        // Nothing is left behind but the copy from before (`new`, in parts).
+        let left = store.kept.lock().unwrap().len();
+        assert_eq!(left, 2 + parts);
         delete_wallet(&store).unwrap();
         assert!(store.kept.lock().unwrap().is_empty());
         assert!(store.writes.load(Ordering::Relaxed) > 0);
+    }
+
+    #[test]
+    fn a_wallet_with_a_part_missing_is_damaged_not_empty() {
+        // Read as "none", the interface showed empty details and the next
+        // thing typed was saved over three months of them (D2).
+        let store = CredentialManager::default();
+        let wallet = format!(r#"{{"name":"{}"}}"#, "محمد ".repeat(900));
+        write_wallet(&store, &wallet).unwrap();
+        store.remove("profile.2").unwrap();
+        assert!(read_wallet(&store).unwrap_err().starts_with(DAMAGED));
+        // And one that is not a Wallet at all.
+        let store = CredentialManager::default();
+        store.write(ENTRY, "half a wall").unwrap();
+        assert!(read_wallet(&store).unwrap_err().starts_with(DAMAGED));
+        // None was ever kept: that, and only that, is "none".
+        assert_eq!(read_wallet(&CredentialManager::default()).unwrap(), None);
+    }
+
+    #[test]
+    fn a_store_that_refuses_is_an_error_and_nothing_is_written() {
+        let store = CredentialManager::default();
+        let wallet = format!(r#"{{"name":"{}"}}"#, "محمد ".repeat(900));
+        write_wallet(&store, &wallet).unwrap();
+        let before = store.kept.lock().unwrap().clone();
+        *store.locked.lock().unwrap() = true;
+        assert!(read_wallet(&store).unwrap_err().starts_with("E_KEYCHAIN"));
+        assert!(write_wallet(&store, r#"{"name":""}"#).is_err());
+        *store.locked.lock().unwrap() = false;
+        assert_eq!(*store.kept.lock().unwrap(), before);
+        assert_eq!(
+            read_wallet(&store).unwrap().as_deref(),
+            Some(wallet.as_str())
+        );
+    }
+
+    #[test]
+    fn the_copy_from_before_answers_when_the_wallet_is_damaged() {
+        let store = CredentialManager::default();
+        let first = format!(r#"{{"name":"{}"}}"#, "محمد ".repeat(900));
+        let second = format!(r#"{{"name":"{}"}}"#, "عبدالله ".repeat(1200));
+        write_wallet(&store, &first).unwrap();
+        write_wallet(&store, &second).unwrap();
+        // Both are whole: the newer one answers.
+        assert_eq!(
+            read_wallet(&store).unwrap().as_deref(),
+            Some(second.as_str())
+        );
+        // A part of the newer one goes missing: the one before answers.
+        let (_, set) = parts_of(&store.read(ENTRY).unwrap().unwrap()).unwrap();
+        store.remove(&set.part_name(1)).unwrap();
+        assert_eq!(
+            read_wallet(&store).unwrap().as_deref(),
+            Some(first.as_str())
+        );
+        // A save now keeps that good copy as the one before, not the damaged one.
+        let third = r#"{"name":"سارة"}"#;
+        write_wallet(&store, third).unwrap();
+        assert_eq!(read_wallet(&store).unwrap().as_deref(), Some(third));
+        store.write(ENTRY, "not a wallet").unwrap();
+        assert_eq!(
+            read_wallet(&store).unwrap().as_deref(),
+            Some(first.as_str())
+        );
+        // `profile` itself gone: the copy from before still answers.
+        store.remove(ENTRY).unwrap();
+        assert_eq!(
+            read_wallet(&store).unwrap().as_deref(),
+            Some(first.as_str())
+        );
+        // Small Wallets, one after another, keep the one before as well.
+        let store = CredentialManager::default();
+        write_wallet(&store, r#"{"a":1}"#).unwrap();
+        write_wallet(&store, r#"{"a":2}"#).unwrap();
+        store.write(ENTRY, "[").unwrap();
+        assert_eq!(read_wallet(&store).unwrap().as_deref(), Some(r#"{"a":1}"#));
+        // Deleting takes everything, the copy included.
+        delete_wallet(&store).unwrap();
+        assert!(store.kept.lock().unwrap().is_empty());
+        assert_eq!(read_wallet(&store).unwrap(), None);
+    }
+
+    #[test]
+    fn a_wallet_that_does_not_read_back_is_not_kept() {
+        // The store takes the write and gives back something else.
+        let store = CredentialManager::default();
+        write_wallet(&store, r#"{"a":1}"#).unwrap();
+        *store.garble.lock().unwrap() = true;
+        assert!(write_wallet(&store, r#"{"a":2}"#).is_err());
+        // `profile` points at the old Wallet again.
+        assert_eq!(read_wallet(&store).unwrap().as_deref(), Some(r#"{"a":1}"#));
+    }
+
+    #[test]
+    fn many_saves_of_every_size_always_read_back_and_leave_no_litter() {
+        let store = CredentialManager::default();
+        let sizes = [5usize, 900, 3, 1500, 1400, 2, 2, 700, 2000, 1];
+        let mut before: Option<String> = None;
+        for (round, size) in sizes.iter().enumerate() {
+            let json = format!(r#"{{"round":{round},"name":"{}"}}"#, "م".repeat(*size));
+            write_wallet(&store, &json).unwrap();
+            assert_eq!(read_wallet(&store).unwrap().as_deref(), Some(json.as_str()));
+            assert_eq!(previous(&store).unwrap(), before);
+            // Only the two heads and the parts they point at.
+            let pointed: usize = [ENTRY, PREVIOUS]
+                .iter()
+                .filter_map(|name| store.read(name).unwrap())
+                .map(|head| 1 + parts_of(&head).map_or(0, |(count, _)| count))
+                .sum();
+            // The two heads point at the same parts when they are equal.
+            assert!(store.kept.lock().unwrap().len() <= pointed, "round {round}");
+            before = Some(json);
+        }
     }
 
     #[test]

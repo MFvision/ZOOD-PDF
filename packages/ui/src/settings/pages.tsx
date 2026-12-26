@@ -1,3 +1,4 @@
+import { orReport } from '../core/failures';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlignLeft, Check, CircleHelp, Clock, Cloud, Languages, Lightbulb, ListChecks, Mail, RotateCcw, Sparkles, Star, Wrench, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -136,7 +137,7 @@ export function GeneralPage() {
               dispatch({ type: 'SET_LOOK', look: defaultLook() });
               // The ring's own settings live with the desktop host; keeping the app ready
               // (and starting it at sign-in) stays as the person set it.
-              if (desktop) void resetRing().catch(() => undefined);
+              if (desktop) void orReport('settingKept', () => resetRing());
             });
           }}
         />

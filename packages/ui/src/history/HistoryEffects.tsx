@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, X } from 'lucide-react';
+import { clearFailure, orReport, reportFailure } from '../core/failures';
 import { currentWindowLabel, keepNativePath } from '../core/host-tauri';
 import { Icon } from '../components/Icon';
 import { useI18n } from '../i18n/useT';
@@ -41,12 +42,26 @@ export function HistoryEffects() {
   // What the last run left behind: offered once, at start.
   useEffect(() => {
     if (!isMainWindow()) return;
-    void pendingRecoveries()
-      .then((found) => setOffers(found.filter((offer) => !offer.tab.startsWith(`${RUN}:`))))
-      .catch(() => undefined);
+    // Copies may be there and unread: said, instead of no offer and no word.
+    void orReport('recoveryRead', () => pendingRecoveries(), { again: true }).then((found) => {
+      if (found) setOffers(found.filter((offer) => !offer.tab.startsWith(`${RUN}:`)));
+    });
   }, []);
 
-  // Autosave.
+  // Autosave. When the copy cannot be kept (storage full or blocked) the
+  // person is told to save by hand: autosave that has stopped working with
+  // no word is worse than none. Said once per run of failures, not every
+  // minute, and taken back when a copy is kept again.
+  const autosaveDown = useRef(false);
+  const autosaveFailed = useCallback((error: unknown) => {
+    if (autosaveDown.current) return;
+    autosaveDown.current = true;
+    reportFailure('autosave', error);
+  }, []);
+  const autosaveWorked = useCallback(() => {
+    autosaveDown.current = false;
+    clearFailure('autosave');
+  }, []);
   useEffect(() => {
     if (!settings.autosave) return;
     const timer = setInterval(() => {
@@ -62,7 +77,11 @@ export function HistoryEffects() {
         void parked
           .arrayBuffer()
           .then((bytes) => keepRecovery(recoveryKey(tab.key), { name: tab.name, bytes, path: tab.path }))
-          .catch(() => keptParked.current.delete(parked));
+          .then(autosaveWorked, (error: unknown) => {
+            // Tried again next time round.
+            keptParked.current.delete(parked);
+            autosaveFailed(error);
+          });
       }
       if (!document || activeTab === null) return;
       const name = document.name;
@@ -77,10 +96,11 @@ export function HistoryEffects() {
         if (!bytes) return;
         if (await isSaved(activeTab, bytes)) return dropRecovery(recoveryKey(activeTab));
         await keepRecovery(recoveryKey(activeTab), { name, bytes: bytes.slice().buffer, path });
-      })().catch(() => undefined);
+        autosaveWorked();
+      })().catch(autosaveFailed);
     }, settings.autosaveMinutes * 60_000);
     return () => clearInterval(timer);
-  }, [settings.autosave, settings.autosaveMinutes]);
+  }, [settings.autosave, settings.autosaveMinutes, autosaveFailed, autosaveWorked]);
 
   // A tab closed is work the person chose to leave: its copy goes.
   const tabKeys = services.tabs.map((tab) => tab.key).join(',');

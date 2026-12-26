@@ -329,6 +329,10 @@ The desktop host (Rust, Tauri):
   called only after `isTauriHost()`. The web app must still work without it.
 - It ships on Windows and macOS: code under `#[cfg(target_os = …)]` must compile on both.
 - Files are read and written only at paths the person picked or dropped.
+- The app's own small files go through `src/kept.rs` (or `save::keep`, which the settings
+  fixed in 0.4.45 write with): a missing file is "nothing yet", an unreadable one is an error
+  (never written over), a damaged one is set aside first, and a write is atomic and returns
+  its error. A command never answers "done" for a change that is only in memory.
 - `tests/desktop_contract.rs` pins the configuration (permissions, `custom-protocol`, the
   title bar, the updater). Read it before changing `tauri*.conf.json` or `capabilities/`.
 
@@ -342,6 +346,11 @@ The interface (TypeScript, React):
   the default): a damaged or old entry once opened the app to a white page.
 - **A result belongs to the document it was made from.** Keep the document's id with it, so
   another tab never shows or saves it.
+- **No silent failures.** A failure on something the person did, or that the app keeps for
+  them, is said in words (`core/failures.ts`: `reportFailure`, `orReport`, `quietly`,
+  `onlyLogged`). A read that failed is never taken for "nothing stored": nothing is written
+  over it. `core/silentCatches.test.ts` fails a new catch that does nothing unless it is in
+  `core/silentCatches.allow.ts` with its reason.
 - CSS uses logical properties and tokens only (see Design rules).
 
 The iPhone and iPad app (Swift): Swift 6 with strict concurrency; strings in the `.xcstrings`

@@ -1,3 +1,4 @@
+import { clearFailure, onlyLogged, quietly, reportFailure } from '../core/failures';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { invokeHost, isTauriHost } from '../core/host-tauri';
 import { keyValueStore } from '../state/idb';
@@ -239,12 +240,14 @@ export function browserStore(): SignatureStore & { clear(): Promise<void> } {
 export function hostStore(): SignatureStore {
   return {
     load: async () => {
+      // Rejects when the credential store refuses or the file is damaged
+      // (`saved_signatures.rs`): that is not "no signatures yet".
       const json = await invokeHost('saved_signatures_get');
       if (typeof json !== 'string' || json.length === 0) return null;
       try {
         return JSON.parse(json) as unknown;
       } catch {
-        return null;
+        throw new Error('E_SIGNATURES_DAMAGED: what is kept is not a list of signatures');
       }
     },
     save: async (stored) => {
@@ -265,13 +268,22 @@ export function hostStore(): SignatureStore {
 export function withFallback(first: SignatureStore, second: SignatureStore & { clear(): Promise<void> }): SignatureStore {
   return {
     load: async () => {
+      let refused: unknown = null;
       try {
         const kept = await first.load();
         if (fromStored(kept).length > 0) return kept;
-      } catch {
-        /* the second store answers */
+      } catch (error) {
+        // The second store answers, if it has any.
+        refused = error ?? new Error('E_SIGNATURES_UNREAD');
       }
-      return second.load().catch(() => null);
+      const behind = await second.load().catch((error: unknown) => {
+        refused ??= error ?? new Error('E_SIGNATURES_UNREAD');
+        return null;
+      });
+      // Neither could be read and nothing was found: "could not read", for
+      // the caller to say, never "none kept".
+      if (refused !== null && fromStored(behind).length === 0) throw refused;
+      return behind;
     },
     save: async (stored) => {
       try {
@@ -398,32 +410,55 @@ export function keepSignatures(
   let known: Set<string> | null = null;
   /** The ids on screen, as of the last change the viewer told of. */
   let shown = new Set(signature.getEntries().map((entry) => entry.id));
+  /** The store could not be read when last tried: nothing is written until it can be. */
+  let unread = false;
   const next = (work: () => Promise<void>): Promise<void> => {
-    queue = queue.then(work).catch(() => undefined);
+    // What fails is said inside `sync`; the next thing still runs.
+    queue = queue.then(work).catch(onlyLogged('keeping the saved signatures in step'));
     return queue;
+  };
+  /** Said once, not at every look, until it has worked again. */
+  const said = new Set<'signaturesRead' | 'signaturesSave'>();
+  const say = (kind: 'signaturesRead' | 'signaturesSave', error: unknown, retry?: () => void) => {
+    if (said.has(kind)) return;
+    said.add(kind);
+    reportFailure(kind, error, retry ? { retry } : {});
+  };
+  const worked = (kind: 'signaturesRead' | 'signaturesSave') => {
+    said.delete(kind);
+    clearFailure(kind);
   };
 
   const sync = async () => {
     if (stopped) return;
     let read: unknown;
-    let readable = true;
     try {
-      read = await store.load();
-    } catch {
-      readable = false;
+      // Tried again quietly first: a store that is busy for a moment is not
+      // a failure to tell.
+      read = await quietly(() => store.load());
+    } catch (error) {
+      if (stopped) return;
+      // Not "none kept" (the sweep of 2026-12-21). Nothing is taken from the
+      // screen and nothing is written until a read has worked: written now,
+      // what is on screen (at a start, nothing) replaced the kept signatures.
+      unread = true;
+      say('signaturesRead', error, () => void next(sync));
+      // One on screen that the store was never seen to hold is not kept yet.
+      if (signature.getEntries().some((entry) => !(known?.has(entry.id) ?? false))) say('signaturesSave', error);
+      return;
     }
     if (stopped) return;
+    unread = false;
+    worked('signaturesRead');
     const removed = new Set(removals.list());
     const have = signature.getEntries();
     const haveIds = new Set(have.map((entry) => entry.id));
-    // A store that cannot be read says nothing about what another window did:
-    // what is on screen is kept, and nothing is taken away.
-    const kept = readable ? fromStored(read) : have;
+    const kept = fromStored(read);
     const keptIds = new Set(kept.map((entry) => entry.id));
     const base = known;
     // On screen, and removed in another window: gone from the store where it
     // was known to be, or noted in `removals` before the store had it.
-    const gone = have.filter((entry) => removed.has(entry.id) || (readable && base !== null && !keptIds.has(entry.id) && base.has(entry.id)));
+    const gone = have.filter((entry) => removed.has(entry.id) || (base !== null && !keptIds.has(entry.id) && base.has(entry.id)));
     // In the store, not on screen: another window made it, unless this one removed it.
     const missing = kept.filter((entry) => !haveIds.has(entry.id) && !removed.has(entry.id) && !(base?.has(entry.id) ?? false));
     applying = true;
@@ -438,12 +473,22 @@ export function keepSignatures(
     const result = toStored(now);
     const resultIds = new Set(result.entries.map((entry) => entry.id));
     const same = resultIds.size === keptIds.size && [...resultIds].every((id) => keptIds.has(id));
-    if (!same || !readable) await store.save(result);
+    if (!same) {
+      try {
+        await store.save(result);
+      } catch (error) {
+        // Said, not dropped: the signature is on screen and would be gone
+        // after a restart. `known` stays, so the next look tries again.
+        say('signaturesSave', error);
+        throw error;
+      }
+    }
+    worked('signaturesSave');
     known = resultIds;
     // Forgotten only once the store, read back, is without them: a store's
     // write can answer before it has landed (IndexedDB reports success
     // before its transaction commits), and a reload in that moment loses it.
-    const settled = readable ? [...removed].filter((id) => !keptIds.has(id)) : [];
+    const settled = [...removed].filter((id) => !keptIds.has(id));
     if (settled.length > 0) removals.forget(settled);
   };
 
@@ -454,7 +499,10 @@ export function keepSignatures(
     shown = ids;
     // Before anything else, and synchronously: see `Removals`.
     if (dropped.length > 0) removals.add(dropped);
-    if (known === null) return; // the first read, already queued, keeps it
+    // The first read, already queued, keeps it; unless that read failed:
+    // then the store is tried again now, and if it still cannot be read it
+    // is said that this signature is not kept.
+    if (known === null && !unread) return;
     void next(sync);
   });
   void next(sync);

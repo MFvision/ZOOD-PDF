@@ -62,29 +62,23 @@ pub fn lookup<'a>(list: &'a [RecentPath], name: &str) -> Option<&'a str> {
         .map(|entry| entry.path.as_str())
 }
 
-/// Reads the list back; a missing or unreadable file is an empty list (the
-/// interface then asks for the file, as it always did).
-pub fn load(file: &Path) -> Vec<RecentPath> {
-    std::fs::read(file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Vec<RecentPath>>(&bytes).ok())
-        .map(|mut list| {
-            list.retain(|entry| entry.name.len() <= MAX_NAME && entry.path.len() <= MAX_PATH);
-            list.truncate(LIMIT);
-            list
-        })
-        .unwrap_or_default()
+/// Reads the list back. No file yet is an empty list (the interface then
+/// asks for the file, as it always did). A file that is there and cannot be
+/// read is an error, so that `recent_remember` never writes a one-file list
+/// over the twenty that were kept (a virus scanner holding the file for a
+/// moment did exactly that); one that is not a list is set aside first
+/// (`kept.rs`).
+pub fn load(file: &Path) -> Result<Vec<RecentPath>, String> {
+    let mut list: Vec<RecentPath> = crate::kept::load_json(file)?;
+    list.retain(|entry| entry.name.len() <= MAX_NAME && entry.path.len() <= MAX_PATH);
+    list.truncate(LIMIT);
+    Ok(list)
 }
 
 /// Writes the list beside the old one and renames it over it, so a crash
 /// halfway leaves the old list whole.
-pub fn store(file: &Path, list: &[RecentPath]) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec(list).map_err(std::io::Error::other)?;
-    let temp = file.with_extension("json.writing");
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, file).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+pub fn store(file: &Path, list: &[RecentPath]) -> Result<(), String> {
+    crate::kept::write_json(file, list)
 }
 
 fn list_file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -103,6 +97,7 @@ pub fn known<R: Runtime>(app: &AppHandle<R>) -> Vec<RecentPath> {
         return Vec::new();
     };
     load(&file)
+        .unwrap_or_default()
         .into_iter()
         .filter(|entry| Path::new(&entry.path).is_file())
         .collect()
@@ -133,9 +128,9 @@ pub fn recent_remember<R: Runtime>(
     }
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
     let target = list_file(&app)?;
-    let mut list = load(&target);
+    let mut list = load(&target)?;
     remember(&mut list, name, &path);
-    store(&target, &list).map_err(|e| format!("E_IO: {}: {e}", target.display()))?;
+    store(&target, &list)?;
     // The tray's Recent files (`presence.rs`).
     crate::presence::refresh_tray(&app);
     Ok(())
@@ -155,7 +150,7 @@ pub fn recent_path<R: Runtime>(
 ) -> Result<Option<String>, String> {
     let name = checked_name(&name)?;
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
-    let list = load(&list_file(&app)?);
+    let list = load(&list_file(&app)?)?;
     let Some(path) = lookup(&list, name) else {
         return Ok(None);
     };
@@ -180,9 +175,13 @@ pub fn recent_forget<R: Runtime>(
 ) -> Result<(), String> {
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
     let target = list_file(&app)?;
-    let mut list = load(&target);
+    // "Forget them all" needs nothing read: it works on a list that cannot be.
+    let mut list = match name {
+        Some(_) => load(&target)?,
+        None => Vec::new(),
+    };
     forget(&mut list, name.as_deref());
-    store(&target, &list).map_err(|e| format!("E_IO: {}: {e}", target.display()))
+    store(&target, &list)
 }
 
 #[cfg(test)]
@@ -232,10 +231,27 @@ mod tests {
         let mut list = Vec::new();
         remember(&mut list, "تقرير.pdf", "C:\\Users\\م\\تقرير.pdf");
         store(&file, &list).unwrap();
-        assert_eq!(load(&file), list);
+        assert_eq!(load(&file).unwrap(), list);
         std::fs::write(&file, b"not json").unwrap();
-        assert!(load(&file).is_empty());
-        assert!(load(&dir.join("missing.json")).is_empty());
+        assert!(load(&file).unwrap().is_empty());
+        // What was there is kept aside, not destroyed by the next write.
+        assert_eq!(
+            std::fs::read(crate::kept::damaged_path(&file)).unwrap(),
+            b"not json"
+        );
+        assert!(load(&dir.join("missing.json")).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_an_error_not_an_empty_list() {
+        // Read as empty, the next file opened was written as the whole
+        // list, over the twenty kept.
+        let dir = std::env::temp_dir().join(format!("warraq-recent-x-{}", std::process::id()));
+        let file = dir.join(FILE_NAME);
+        // A folder where the file should be: there, and not readable.
+        std::fs::create_dir_all(&file).unwrap();
+        assert!(load(&file).unwrap_err().starts_with("E_IO"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
