@@ -45,10 +45,15 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   not the app, and pass after being put right: two hostile-link tests still pressed Go to
   Link first where one click now follows a link, and one clicked a layout tile in hand, which
   bobs and so is never "still" for Playwright (it passed by luck on the day it was written).
-  Engine: `warraq-pdf` 306 passed; `tool_forms` and `edit_form_fields` 10 passed; fmt, clippy
-  and the wasm32 check clean. Desktop host (not changed since it was run): 366 passed and 1
-  failed (`library::tests::an_unreadable_folder…`, which cannot pass as root, the
-  container's user); `desktop_contract` 19 passed; fmt clean.
+  Engine, as GitHub's `rust` job runs it: the whole workspace 676 passed, 7 ignored, none
+  failed (29 test programs); fmt, clippy on all targets and the wasm32 check clean. Desktop
+  host (not changed since it was run): 366 passed and 1 failed
+  (`library::tests::an_unreadable_folder…`, which cannot pass as root, the container's
+  user); `desktop_contract` 19 passed; fmt clean; clippy stops on two items in `ring.rs`
+  (`DragKey::from_code`, `drag_key`) that only Windows and macOS use, and is clean beside
+  them (GitHub lints the host on those two systems only). The rest of GitHub's `web` job:
+  the web host's unit tests 20 passed, the extension built and Chrome packed it, and Ask
+  ZOOD's six scripted checks (`e2e:ask`) passed.
 - **A test that failed on GitHub, not here.** `signature-saved.spec.ts` "a typed signature
   turns by the buttons alone" failed 4 of the 7 builds of 2026-12-21, the last build of `app`
   (2dd90d54) among them, with no signature offered after a reload. The test reloaded in the
@@ -59,20 +64,41 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   picker opened before the store answered still shows the signature when it does. When the
   click-through fails on GitHub, each failed test's `error-context.md` is now kept as the
   `warraq-e2e-failures` artifact: this failure had left one line to read.
-- **Not run anywhere:** Windows, macOS, iOS, Android. `open-check.ps1` and `open-check.sh`
-  have never run on a real machine: their first run may need fixes, and they have no
+- **The two open checks held five mistakes before their first run.** `open-check.ps1` and
+  `open-check.sh` were written on 2026-12-21 beside another version of the host and have
+  never run on a real machine. Run here whole and unchanged against a stand-in app
+  (2026-12-26), each failed a correct app: the Windows one read the program up to the first
+  space of the command Tauri registers without quotes (`...\Local\ZOOD`), the Mac one
+  looked for the rank "Alternate" (the released app declares "Default") and waited for
+  "opened by the system" (this host says "finder opened"), and both waited for the saved
+  file to be "opened in front", which the app says only of a file from outside. All five
+  are corrected, and `desktop_contract.rs` now holds the checks to the words the app says
+  (it fails with the scripts as they were). The run is kept: `scripts/ci/dry-run/open-checks.sh`
+  runs both checks three times each (a correct app must pass; an app that does not bring
+  the second file to the front, and one whose save fails, must fail at that step only), in
+  about two minutes, as root and as an ordinary user here, and as the new `open-checks` job
+  of `ci.yml` on every pull request. It proves the checks' own logic, not the installer,
+  the registry, the shell, Launch Services or the app.
+- **Not run anywhere:** Windows, macOS, iOS, Android. The first real run of the two open
+  checks may still need fixes in what a stand-in cannot show, and they have no
   `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
-  code compiles only on CI.
+  code compiles only on CI; it was read line by line for this branch, which proves nothing.
+  Seen while reading, left as it is: Tauri's installer registers the open command with the
+  program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
+  program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
+  would need our own copy of Tauri's installer template.
 - **Open, not fixed:** Quit asks about unsaved work from a count an effect reports
   (`updates/UpdateBanner.tsx`, `src-tauri/src/quit.rs`): a change made and Quit pressed in the
   same breath may go unasked (seen in the code, not reproduced).
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real
   PC; his word before a release.
-- **Owed from his ask of 2026-12-21, not started:** Quick View on Windows (Space on a file in
-  Explorer shows it; more kinds of file on the phones). The plan he asked for (rebuild or
-  fix, the Rust question) is a document in the project, drawn from
-  `docs/architecture-assessment.md`.
+- **From his ask of 2026-12-21, elsewhere:** Quick View on Windows (Space on a file in
+  Explorer shows it; more kinds of file on the phones) is draft pull request 150, from
+  another thread (branch `claude/project-thread-e73lo4`). It changes the same host, settings
+  and language files as this one: whichever is merged second takes the other in first. The
+  plan he asked for (rebuild or fix, the Rust question) is a document in the project, drawn
+  from `docs/architecture-assessment.md`.
 
 ## Reliability round of 2026-12-21 (PR #147, carrying #146)
 

@@ -1,0 +1,3 @@
+#!/bin/bash
+# In a dry run: there is no Launch Services to tell about the app.
+exit 0

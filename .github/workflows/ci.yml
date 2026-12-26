@@ -285,3 +285,22 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/msi/*.msi
             apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+  # (e) The open-a-file checks, tried without the app. The two scripts that
+  #     prove a double-clicked PDF opens (scripts/ci/open-check.ps1 and .sh)
+  #     run only on the Windows and Mac machines of a release or a test
+  #     build. Here their own logic runs against a stand-in app, so a mistake
+  #     in a check shows on the pull request that makes it, not as a red
+  #     release of a correct app: five were found this way on 2026-12-26,
+  #     before the checks' first real run. About two minutes; PowerShell is on
+  #     GitHub's Ubuntu machines already.
+  open-checks:
+    name: open-checks
+    runs-on: ubuntu-latest
+    # The checks wait for an app's lines: one that waits for ever must not
+    # hold a machine for six hours.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Windows and Mac open checks, against a stand-in app
+        run: scripts/ci/dry-run/open-checks.sh

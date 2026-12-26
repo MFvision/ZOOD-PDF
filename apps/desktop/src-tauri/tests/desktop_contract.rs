@@ -672,6 +672,101 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
         "ZoodPDF.Document"
     );
 
+    // The host's own lines, and the viewer's. The two checks were written
+    // beside another version of this host and joined to this one unread:
+    // the Mac one waited for "opened by the system", which this host says
+    // as "finder opened", and both waited for the saved file to be "opened
+    // in front", which is only said of a file that came from outside. Each
+    // would have failed a correct app on its first run (found on
+    // 2026-12-26 by running both against a stand-in that says these lines).
+    let mac = repo_file("scripts/ci/open-check.sh");
+    let viewer = repo_file("packages/ui/src/embed/EmbedViewer.tsx");
+    for (said, by_host, waited_for, by) in [
+        (
+            "command line files = {startup:?}",
+            &lib,
+            "'command line files = ['",
+            &windows,
+        ),
+        (
+            "second launch files = {files:?}",
+            &lib,
+            "'second launch files = ['",
+            &windows,
+        ),
+        (
+            "finder opened = {files:?}",
+            &lib,
+            "\"finder opened = [\"",
+            &mac,
+        ),
+    ] {
+        assert!(by_host.contains(said), "the host no longer says `{said}`");
+        assert!(
+            by.contains(waited_for),
+            "a check no longer waits for {waited_for}"
+        );
+    }
+    assert!(viewer.contains("uiLog(`embedpdf opened ${currentName}`)"));
+    for (script, source) in [("open-check.ps1", &windows), ("open-check.sh", &mac)] {
+        for drawn in [
+            "ui: embedpdf opened first report",
+            "ui: embedpdf opened saved by the check",
+        ] {
+            assert!(
+                source.contains(drawn),
+                "{script} no longer waits for `{drawn}`"
+            );
+        }
+        assert!(
+            !source.contains("'saved by the check.pdf')"),
+            "{script} waits for the saved file to be opened in front, which the app says only \
+             of a file from outside"
+        );
+    }
+    // The Mac check asks the bundle for the rank the configuration declares.
+    let rank = json("tauri.macos.conf.json")["bundle"]["fileAssociations"][0]["rank"]
+        .as_str()
+        .expect("a rank")
+        .to_string();
+    assert!(
+        mac.contains(&format!("'\"LSHandlerRank\" *: *\"{rank}\"'")),
+        "open-check.sh no longer looks for the rank tauri.macos.conf.json declares ({rank})"
+    );
+    // The installer (Tauri's own template) registers the program without
+    // quotes, in a folder named after the product, and the name has a space
+    // in it: read up to the first space, the program was `...\Local\ZOOD`,
+    // and every step after it watched for a program that is not there.
+    assert!(json("tauri.conf.json")["productName"]
+        .as_str()
+        .is_some_and(|name| name.contains(' ')));
+    assert!(
+        windows.contains(r"if ($command -match '^(.+?\.exe)(?=\s|$)') { return $Matches[1] }")
+            && windows.contains("$exe = ProgramOf $command"),
+        "open-check.ps1 no longer reads whole a program registered without quotes"
+    );
+    // The dry run of both checks on Linux (scripts/ci/dry-run) is worth its
+    // name only while its stand-in app says what the app says, and while
+    // every pull request runs it.
+    let stand_in = repo_file("scripts/ci/dry-run/stand-in-app.sh");
+    for said in [
+        "command line files = ",
+        "second launch files = ",
+        "finder opened = ",
+        "ui: outside: $name opened in front",
+        "ui: embedpdf opened $name",
+        "ui: selfcheck open-save: passed",
+    ] {
+        assert!(
+            stand_in.contains(said),
+            "the stand-in app no longer says `{said}`"
+        );
+    }
+    assert!(
+        repo_file(".github/workflows/ci.yml").contains("run: scripts/ci/dry-run/open-checks.sh"),
+        "ci.yml no longer tries the open checks against the stand-in app"
+    );
+
     // Wired where an installer is built, and never allowed to fail quietly.
     for (workflow, scripts) in [
         (

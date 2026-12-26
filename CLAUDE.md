@@ -152,9 +152,10 @@ apps/ios/                 SwiftUI app: PDFEditor/, WarraqCore/ (Swift wrapper), 
 website/                  the public site, help pages, and api/support (PHP relay)
 tests/corpus/arabic/      the Arabic corpus with truth text; tests/acid/ scores it
 tests/golden/ fixtures/ fonts/   reference renders, sample files, the bundled OFL faces
-scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, and the
-                          open-a-file check of the built app), support/ (guide pictures and
-                          PDFs), icon/, windows/ (Store package), bench/ (speed and memory)
+scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, the
+                          open-a-file check of the built app, and dry-run/, which tries that
+                          check on Linux against a stand-in app), support/ (guide pictures
+                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory)
 docs/                     HANDOVER.md, STATUS.md, feature-matrix.md, architecture.md,
                           architecture-assessment.md (rebuild or repair, measured), decisions/
                           (ADRs), design/README.md, updates.md, cloud.md, local-ai.md, store.md,
@@ -203,6 +204,10 @@ cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --features ff
 cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo clippy --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+# The open-a-file checks themselves, after a change to scripts/ci/open-check.* or to a line
+# the app writes to its debug log (Linux only; the Windows half needs PowerShell 7)
+scripts/ci/dry-run/open-checks.sh
 
 # Browser tests: rebuild the engine and the web app first, every time
 pnpm build:core && pnpm --filter @warraq/web build
@@ -283,6 +288,10 @@ the first time):
 CARGO_TARGET_DIR="$PWD/.tools/wasm-target" wasm-pack build packages/core/warraq-core \
   --target web --release --no-opt --out-dir ../../ui/src/core-wasm --out-name warraq_core
 ```
+
+PowerShell is not installed there either: for `scripts/ci/dry-run/open-checks.sh`, unpack
+PowerShell 7's Linux archive (MIT, from its releases on GitHub) outside the repository and
+give its path in `PWSH`, or run the Mac half alone (`open-checks.sh mac`).
 
 `verify.sh` needs zsh, so run its steps one by one. The desktop host needs WebKitGTK (the apt
 list is in `ci.yml`) and often cannot be built; there is no Xcode and no Android SDK. For those, CI on the pull request is the

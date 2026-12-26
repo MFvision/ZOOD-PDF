@@ -110,9 +110,14 @@ types="$(plutil -extract CFBundleDocumentTypes json -o - "$plist" 2>/dev/null ||
 echo "$types" > "$out/document-types.json"
 echo "$types" | grep -q 'com.adobe.pdf\|"pdf"'
 check $? "0: the bundle's Info.plist says it opens PDFs (CFBundleDocumentTypes)"
-echo "$types" | grep -q '"LSHandlerRank" *: *"Alternate"'
-check $? "0: it offers itself for PDFs without taking them from the person's own choice (rank Alternate)"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+# The rank the released app declares (tauri.macos.conf.json; 0.4.45 shipped
+# "Default"). An app the person chose for PDFs stays their choice at any
+# rank; "Owner" would claim the type itself, which is Apple's.
+echo "$types" | grep -q '"LSHandlerRank" *: *"Default"'
+check $? "0: it offers itself for PDFs as an app that opens them, not as their owner (rank Default)"
+# Launch Services' own tool. LSREGISTER names another only in the dry run on
+# Linux (scripts/ci/dry-run), where there is no Launch Services to tell.
+"${LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}" -f "$app"
 check $? "0: Launch Services took this copy of the app"
 stop_app
 
@@ -132,7 +137,7 @@ shot 1-cold
 second="$(copy_sample 'second.pdf')"
 from="$(mark)"
 open_in_app -- "$second"
-wait_said 30 "$from" "opened by the system = ["
+wait_said 30 "$from" "finder opened = ["
 check $? "2 warm: the running app heard the system's request"
 wait_said 60 "$from" "$(in_front 'second.pdf')"
 check $? "2 warm: the file is the tab in front"
@@ -190,8 +195,11 @@ check $? "6 save: opened, changed, saved, read back and opened again"
 check $? "6 save: the saved file is on the disk, and a PDF"
 ! ls -a "$folder" | grep -q '^\.zood-saving-'
 check $? "6 save: no half-written file is left beside it"
-wait_said 60 "$from" "$(in_front 'saved by the check.pdf')"
-check $? "6 save: the saved file is the tab in front"
+# The viewer's own word that it drew the saved file. The check opens that
+# file itself (state/openSaveCheck.ts), not by the door a file from Finder
+# comes through, so "opened in front" is never said for it.
+wait_said 60 "$from" "ui: embedpdf opened saved by the check"
+check $? "6 save: the saved file is the one shown"
 shot 6-save
 selfcheck=""
 unset_env WARRAQ_SELFCHECK

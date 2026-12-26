@@ -193,6 +193,17 @@ function StopApp {
     WaitFor { (Running).Count -eq 0 } 10 | Out-Null
   }
 }
+# The program a registered open command names. Tauri's installer writes it
+# without quotes, and the folder is "ZOOD PDF": cut at the first space it read
+# C:\...\Local\ZOOD, a program that is not there, and every step after it
+# watched for the wrong one (found with this function run under PowerShell on
+# Linux, 2026-12-26, before the check's first run on Windows). So: what the
+# quotes hold, or everything up to the first ".exe" that ends a word.
+function ProgramOf($command) {
+  if ($command -match '^"([^"]+)"') { return $Matches[1] }
+  if ($command -match '^(.+?\.exe)(?=\s|$)') { return $Matches[1] }
+  return ($command -split ' ')[0]
+}
 $byDoubleClick = $false
 function OpenInShell($file) {
   if ($script:byDoubleClick) {
@@ -228,7 +239,7 @@ try {
   if (-not $command) { throw 'nothing is registered to open: the other steps cannot run' }
   Write-Host "registered open command: $command"
   Check ($command -match '"%1"') 'the open command hands the file over quoted ("%1"), so a name with spaces stays whole'
-  if ($command -match '^"([^"]+)"') { $exe = $Matches[1] } else { $exe = ($command -split ' ')[0] }
+  $exe = ProgramOf $command
   if ($App) {
     $App = (Resolve-Path $App).Path
     if (-not $Installer) { Check ($exe -eq $App) "the registered program is the one given ($App)" }
@@ -345,7 +356,10 @@ try {
     Check ((Get-Item -LiteralPath $saved).Length -gt 0) '6 save: the saved file is not empty'
   }
   Check (-not (Get-ChildItem -LiteralPath $folder -Force | Where-Object { $_.Name -like '.zood-saving-*' })) '6 save: no half-written file is left beside it'
-  Check (WaitFor { Said (InFront 'saved by the check.pdf') $mark } 60) '6 save: the saved file is the tab in front'
+  # The viewer's own word that it drew the saved file. The check opens that
+  # file itself (state/openSaveCheck.ts), not by the door a double-clicked
+  # one comes through, so "opened in front" is never said for it.
+  Check (WaitFor { Said 'ui: embedpdf opened saved by the check' $mark } 60) '6 save: the saved file is the one shown'
   Shot '6-save'
   Remove-Item Env:WARRAQ_SELFCHECK -ErrorAction SilentlyContinue
 } catch {

@@ -1,0 +1,4 @@
+#!/bin/bash
+# In a dry run: there is no login session to set a name for. The check goes
+# on without it, as it does on a build machine that refuses.
+exit 1

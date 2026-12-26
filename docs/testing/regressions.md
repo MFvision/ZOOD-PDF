@@ -116,10 +116,22 @@ editor shows), `lib.rs` (`second_launch`, `open_requests`, setup), `quick.rs` (`
 | `doc_window.rs` unit tests (`cargo test --lib doc_window`) | A window other than the main one taking the queue; a document window not getting its own file and tool, or getting them twice. |
 | `apps/web/e2e/open-from-outside.spec.ts` | The file not in front of twelve restored tabs; a file arriving while the app runs; three together; an unreadable file saying nothing; with "New windows" on, the file or its tool staying in the main window. |
 | `scripts/ci/open-check.ps1`, run by `desktop-release.yml` and `desktop-windows.yml` (no continue-on-error) | On a real Windows machine, with the installer installed: the file class or its `"%1"` command not registered; a PDF opened through the shell not in front when the app is closed, running, in the tray, or started with `--background` and a file; three at once; an Arabic name; a long path; open, change, save, read back and open again (`WARRAQ_SELFCHECK=open-save`). |
-| `tests/desktop_contract.rs`, `files_opened_from_outside_are_heard_and_checked_on_real_machines` | The check unwired from a workflow or given continue-on-error; the words the check waits for no longer said by the app. |
+| `tests/desktop_contract.rs`, `files_opened_from_outside_are_heard_and_checked_on_real_machines` | The check unwired from a workflow or given continue-on-error; the words the check waits for no longer said by the app (the interface's, the host's own lines, the viewer's); the program read up to the first space of a command registered without quotes. |
 
 **What a machine cannot prove, and the check on the PC.** `open-check.ps1` has not run yet
-(written on 2026-12-21 with GitHub's builds stopped; its first run is its own test). On a
+on Windows (written on 2026-12-21 with GitHub's builds stopped). Its own logic has run: on
+2026-12-26 the script ran whole and unchanged under PowerShell 7.4 on Linux, with only the
+Windows calls stood in for (the shell, the registry, the list of programs running) and the
+app played by a script that writes the app's log lines. That run found two mistakes, each of
+which would have failed a correct app on the first real run: the program's path was read up
+to the first space (Tauri's installer registers it without quotes, in the folder `ZOOD PDF`),
+and the last step waited for the saved file to be "opened in front", which the app says only
+of a file from outside. Corrected, the script passes with a correct stand-in and fails with
+one that does not bring a file to the front or cannot save. That run is kept as one command,
+`scripts/ci/dry-run/open-checks.sh` (both checks, three stand-in apps each, about three
+minutes), and GitHub runs it on Linux for every pull request: run it after any change to a
+check, or to the words the app writes to its log. The installer, the registry, the shell and
+the app itself stay unproven until the first run on Windows. On a
 runner Windows may give `.pdf` to Edge, and the check then opens files as "Open with > ZOOD
 PDF" does rather than by a plain double-click; the log says which. Before a release, on the
 owner's PC with ZOOD PDF the default app for PDFs:
@@ -157,7 +169,16 @@ run started in the background.
 | `tests/desktop_contract.rs`, `files_opened_from_outside_are_heard_and_checked_on_real_machines` | The `Opened` handler or the wait for setup removed. |
 | `scripts/ci/open-check.sh`, run by `desktop-release.yml` on the Mac (no continue-on-error) | On a real Mac, with the built app: `open -a` with a PDF not in front when the app is closed, running or in the background; three at once; an Arabic name; open, change, save, read back and open again. |
 
-**What a machine cannot prove, and the check on the Mac.** `open-check.sh` has not run yet.
+**What a machine cannot prove, and the check on the Mac.** `open-check.sh` has not run yet
+on a Mac. Its own logic has run: on 2026-12-26 the script ran whole and unchanged on Linux,
+with `open`, `plutil`, `pgrep` and Launch Services stood in for and the app played by a
+script that writes the app's log lines. That run found three mistakes, each of which would
+have failed a correct app: it looked for the rank "Alternate" where the released app
+declares "Default", it waited for "opened by the system" where this host says "finder
+opened", and its last step waited for the saved file to be "opened in front". Corrected, it
+passes with a correct stand-in and fails with a faulty one (the same command as for Windows,
+`scripts/ci/dry-run/open-checks.sh`). Launch Services, the bundle and the app itself stay
+unproven until the first run on a Mac.
 It uses `open -a`, which is the same event Finder sends, but not Finder itself. Before a
 release, on a Mac: right-click a PDF in Finder > Open With > ZOOD PDF, once with the app
 closed and once with it open; then drag a PDF onto the Dock icon. Each time the file is the
