@@ -684,16 +684,12 @@ for (const lang of LANGS) {
     });
 
     /*
-     * DEFECT (the sweep's D1, docs/testing/sweep-2026-12-21.md): Save pressed
-     * soon after Organize > Done writes the file as it was before Organize.
-     * Steps: open the 120-page report. Organize pages. Select page 2, Delete,
-     *   Done. As soon as the toolbar says "Page 1 of 119 — Edited", press Save.
-     * Expected: the saved file has 119 pages and page 2's text is gone.
-     * Actual: the saved file still has 120 pages, and "Edited" goes away as
-     *   if the work were saved.
-     * Take `fixme` off with the fix: this is the test that fails before it.
+     * The sweep's D1 (docs/testing/sweep-2026-12-21.md): Save pressed soon
+     * after Organize > Done wrote the file as it was before Organize: still
+     * 120 pages, and "Edited" went away as if the work were saved. Fixed in
+     * 0.4.45; this is the test that failed before it.
      */
-    test.fixme('c2) a page deleted in Organize is gone from a file saved straight after Done', async ({ page, stayLocal: _ }) => {
+    test('c2) a page deleted in Organize is gone from a file saved straight after Done', async ({ page, stayLocal: _ }) => {
       const grid = page.getByRole('listbox', { name: say(lang, 'organize.grid') });
       await start(page, lang);
       await open(page, FILES.report);
@@ -712,22 +708,14 @@ for (const lang of LANGS) {
     });
 
     /*
-     * DEFECT, found by job c on 2026-12-21: in Organize, once the number of
-     * pages has changed, "Insert pages from a file" refuses a good file.
-     * Steps: open any PDF (3 pages or 120). Organize pages. Select page 2,
-     *   Delete. Select page 1, Insert pages from a file, choose a good PDF.
-     * Expected: its pages go in after page 1.
-     * Actual: "That file could not be read as a PDF." and nothing is inserted
-     *   (2 of 2 runs; the engine alone inserts it without complaint).
-     * Cause, from reading code: `insertPagesFromFile` checks the result
-     *   against `documentRef.current.pageCount`
-     *   (packages/ui/src/state/AppContext.tsx:1982), which is the count the
-     *   file was OPENED with (core/client.ts:151, readonly), not the count
-     *   now. After a delete, a blank page or an earlier insert the sum is
-     *   wrong, the insert is taken for a failure and undone.
-     * Take `fixme` off with the fix: this is the test that fails before it.
+     * Found by job c on 2026-12-21: in Organize, once the number of pages had
+     * changed, "Insert pages from a file" refused a good file ("That file
+     * could not be read as a PDF.") and nothing went in. The result was
+     * checked against the number of pages the file was OPENED with, not the
+     * number now. Fails without the fix in `insertPagesFromFile`
+     * (packages/ui/src/state/AppContext.tsx).
      */
-    test.fixme('c3) pages from another file go in after a page was deleted', async ({ page, stayLocal: _ }) => {
+    test('c3) pages from another file go in after a page was deleted', async ({ page, stayLocal: _ }) => {
       const grid = page.getByRole('listbox', { name: say(lang, 'organize.grid') });
       const tile = (n: number) => grid.getByRole('option', { name: say(lang, 'viewer.page', { page: n }), exact: true });
       await start(page, lang);

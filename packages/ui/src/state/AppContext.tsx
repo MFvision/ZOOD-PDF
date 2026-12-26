@@ -1951,16 +1951,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       args: object,
       selectAfter: (pageCount: number) => number[],
       blobs: ArrayBuffer[] = [],
-      /** Whether the change did what was asked; when not, the file goes back as it was. */
-      accept?: (pageCount: number) => boolean,
+      /**
+       * Whether the change did what was asked, from the pages after it and
+       * before it; when not, the file goes back as it was.
+       */
+      accept?: (pageCount: number, pagesBefore: number) => boolean,
     ) => {
       const doc = documentRef.current;
       if (!doc || stateRef.current.organize.busy) return false;
+      // The pages there are now, not `doc.pageCount`: that is the number the
+      // file was opened with, and stays so after a page is deleted or added.
+      const pagesBefore = stateRef.current.document?.pageCount ?? doc.pageCount;
       dispatch({ type: 'ORGANIZE_BUSY', busy: true });
       try {
         const before = await doc.save();
         const { result } = await doc.call<PageShape>(`pages.${op}`, args, blobs);
-        if (accept && !accept(result.pageCount)) {
+        if (accept && !accept(result.pageCount, pagesBefore)) {
           const opened = await client.open(before.slice(), passwordRef.current);
           void doc.free();
           documentRef.current = opened;
@@ -2043,16 +2049,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
         return password ? 'wrongPassword' : 'locked';
       }
-      const before = documentRef.current?.pageCount ?? 0;
       // Every page it was counted with, or none: a damaged file counted one
       // page and brought none, and the insert still said it was done, with an
-      // Undo step for nothing (break-zood, files-ui).
+      // Undo step for nothing (break-zood, files-ui). Counted from the pages
+      // there are now: counted from the pages the file was opened with, a
+      // good file was refused once a page had been deleted or added
+      // (lifecycle job c, 2026-12-21).
       const done = await organizePages(
         'insert_file',
         { at, password: password ?? null },
         () => Array.from({ length: pages }, (_, k) => at + k),
         [file.bytes.slice(0)],
-        (pageCount) => pageCount === before + pages,
+        (pageCount, pagesBefore) => pageCount === pagesBefore + pages,
       );
       return done ? 'inserted' : 'failed';
     },
