@@ -243,6 +243,7 @@ export function Shell() {
                   onRegistry={services.attachEmbed}
                   onError={services.viewFailed}
                   onOpened={services.embedOpened}
+                  onLoaded={services.embedLoaded}
                 />
               </div>
             )}

@@ -85,6 +85,8 @@ export interface EmbedViewerProps {
   onError?: (firstOpen: boolean) => void;
   /** EmbedPDF has opened the bytes it was given (these, by identity). */
   onOpened?: (bytes: ArrayBuffer) => void;
+  /** These bytes are loaded: from here the view's own copy of them can be read back. */
+  onLoaded?: (bytes: ArrayBuffer) => void;
 }
 
 interface DocumentManager {
@@ -151,7 +153,7 @@ function useNight(theme: EmbedViewerProps['theme'], setting: 'off' | 'on' | 'dar
   return theme === 'dark' || (theme === 'system' && systemDark);
 }
 
-export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = false, onRegistry, onError, onOpened }: EmbedViewerProps) {
+export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = false, onRegistry, onError, onOpened, onLoaded }: EmbedViewerProps) {
   const registryRef = useRef<PluginRegistry | null>(null);
   /** EmbedPDF's element: its theme is set on it, not through the config it started with. */
   const containerRef = useRef<{ setTheme(preference: EmbedViewerProps['theme']): void } | null>(null);
@@ -274,8 +276,13 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       // not read a file cut short by a download ("FPDF_LoadMemDocument failed,
       // Error Code: 3") and EmbedPDF drew that over an open tab (First Five,
       // Rami). Not awaited: the rest goes on as before for a file that loads.
+      // Loaded, and only then is its copy the one to read back: asked while
+      // it still loads, the view hands over the file from before.
       loaded = (response.task?.toPromise() ?? Promise.resolve()).then(
-        () => true,
+        () => {
+          if (openedRef.current === documentId) onLoaded?.(current);
+          return true;
+        },
         (error: unknown) => {
           if (openedRef.current !== documentId) return false;
           uiLog(`embedpdf could not load ${currentName}: ${String(error)}`);

@@ -92,7 +92,7 @@ export function OcrFixReview({ answer, layer }: { answer: string; layer: readonl
       });
       const written = await writeTextLayer(services.client, bytes, services.documentPassword, pages);
       if (!written.bytes) throw new Error('E_EDIT: nothing written');
-      await services.replaceFile(written.bytes);
+      await services.replaceFile(written.bytes, bytes);
       setNote({ key: 'ai.fix.applied', params: { count: chosen.size, pages: pages.length } });
       setChosen(new Set());
     } catch {

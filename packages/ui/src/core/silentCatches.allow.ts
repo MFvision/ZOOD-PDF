@@ -268,7 +268,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Speech that is stopped or replaced rejects by design; a real failure is shown by the Read aloud bar's own notice.",
   },
   "state/AppContext.tsx": {
-    count: 6,
+    count: 5,
     why: "Reading a tab's bytes where the fallback (the bytes already held, or the next tab) is on the next line; the queue of files opened from outside, where each file says its own failure; and committing a form field before a save, which the save then checks.",
   },
   "state/underWay.ts": {

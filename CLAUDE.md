@@ -86,6 +86,17 @@ One engine, one interface, thin hosts:
 - **How a document moves.** `state/AppContext.tsx` keeps each open document as bytes and hands
   it between EmbedPDF and the engine. EmbedPDF writes files whole, so what it saves goes
   through the engine's `file.rebase`, which appends only the changed objects to the original.
+  Two holders means one of them is behind while a change is handed over: everything that
+  reads the open file (Save, the recovery copy, print, export, a tool, a tab being left) goes
+  through `readDocument` there, which asks `state/docTruth.ts` which copy is current and
+  hands back the generation it read. Never read `documentRef` or EmbedPDF's export directly,
+  and never say "saved" except through `markSaved(generation)`. A change the engine makes is
+  part of the file from the moment it is asked for: it runs under `underWay` (Save, a tab
+  being left or closed and the hand-over wait for it), tells the state through
+  `changeDocument`, and asks `stillOpen` before it keeps what it made. The engine's own copy
+  is the file only in Organize pages and Edit text: anywhere else a change is made as a tool
+  makes one, to the file as it is on screen (`readFile`), and the result replaces the document
+  in both holders (`replaceFile`; for page changes `changePagesInView`).
 - **How the interface reaches the engine.** Always through `core/client.ts`: a Web Worker
   running the WASM in a browser, Tauri commands (`core/host-tauri.ts` to
   `src-tauri/src/core_bridge.rs`) on the desktop. A tool's work is one call: an `op` such as
