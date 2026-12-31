@@ -31,9 +31,10 @@ import { recognizeFile } from '../ocr/run';
 import type { OcrScope } from '../ocr/run';
 import { HIDDEN_KINDS } from '../redact/findings';
 import type { HiddenKind } from '../redact/findings';
-import { ALL_PAGES, choiceValid, choosePages, sanitizeChoice } from './pages';
+import { ALL_PAGES, choiceValid, choosePages, lacking, listOf, sanitizeChoice } from './pages';
 import type { PageChoice } from './pages';
 import type { PdfiumTools, ProtectSpec } from './pdfium';
+import type { LeftOut } from './run';
 
 /**
  * The batch's steps: a registry. Each step is what one of Warraq's tools
@@ -49,6 +50,8 @@ export interface BatchDoc {
   bytes: ArrayBuffer;
   /** The password it opens with now: the batch's, or the one Protect gave it. */
   password?: string;
+  /** A new file taken from one that asks for a password. Said at the end, unless Protect gave it one since (`run.ts`). */
+  bare?: true;
   /** `pdf` until a step makes something else of it (Export). */
   extension: string;
 }
@@ -67,6 +70,8 @@ export interface StepContext {
   signal: AbortSignal;
   /** How far a long step has got, said beside the file. */
   onDetail: (key: TKey, params?: TParams) => void;
+  /** Something asked for that the result does not have, said with it. */
+  onLeftOut: (what: LeftOut) => void;
   now: Date;
 }
 
@@ -277,11 +282,16 @@ const extractPages: StepDefinition<PagesStep> = {
     withDocument(context, doc, async (open) => {
       const pages = choosePages(o.pages, open.pageCount) ?? [];
       if (pages.length === 0) throw new StepError('batch.error.noPages');
+      const gone = lacking(o.pages, open.pageCount);
+      // One choice serves files of every length. (Page 7 of a file of three was left out, and the job ended as "All done".)
+      if (gone.length > 0) {
+        context.onLeftOut({ key: 'batch.leftOut.pages', params: { name: context.name, count: open.pageCount, pages: `\u2066${listOf([], gone)}\u2069` }, pages: true });
+      }
       if (pages.length === open.pageCount) return doc;
       const { blobs } = await open.call('pages.extract', { pages });
       if (!blobs[0]) throw new StepError('batch.error.failed');
       // A new file of those pages, made without the original's protection.
-      return { bytes: blobs[0], extension: 'pdf' };
+      return { bytes: blobs[0], extension: 'pdf', ...(doc.password ? { bare: true as const } : {}) };
     }),
 };
 

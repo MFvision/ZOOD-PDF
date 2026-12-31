@@ -1029,6 +1029,8 @@
   "batch.fileCount": "Files: {count}",
   "batch.files": "Files",
   "batch.intro": "Run the same steps over many PDFs, one after another. The originals are never changed.",
+  "batch.leftOut.pages": "“{name}” ends at page {count}, so these pages were not taken from it: {pages}.",
+  "batch.leftOut.password": "“{name}” asks for a password. What was taken from it opens without one.",
   "batch.needFolder": "Choose the folder the results go into.",
   "batch.neverOverwrite": "For example {example}. A file that is already there is never replaced: the result is given a number instead.",
   "batch.noFiles": "No files yet. Add files or a folder, or drop PDFs on the window.",
