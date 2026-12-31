@@ -8,7 +8,7 @@
 use serde::Deserialize;
 use warraq_pdf::create::{
     create_document, create_from_pictures, Block, BlockAlign, BlockDir, DocumentSource, FileInfo,
-    FrameAnchor, FrameBlock, ImageBlock, PageBlock, PageSetup, PaperTurn, PicturePaper,
+    FrameAnchor, FrameBlock, Furniture, ImageBlock, PageBlock, PageSetup, PaperTurn, PicturePaper,
     PictureSetup, TableBlock, TableCell, TextBlock, TextRun,
 };
 
@@ -153,6 +153,27 @@ struct Cell {
     /// One cell with the cell above it.
     #[serde(default)]
     merge_up: bool,
+    /// What it holds, in place of `text`.
+    #[serde(default)]
+    blocks: Vec<BlockArgs>,
+    /// Room in the row, with no box.
+    #[serde(default)]
+    bare: bool,
+}
+
+/// A header and a footer.
+#[derive(Deserialize)]
+struct Pair {
+    #[serde(default)]
+    header: Vec<BlockArgs>,
+    #[serde(default)]
+    footer: Vec<BlockArgs>,
+}
+
+impl Pair {
+    fn blocks(self) -> (Vec<Block>, Vec<Block>) {
+        (furniture(self.header), furniture(self.footer))
+    }
 }
 
 #[derive(Deserialize)]
@@ -264,6 +285,19 @@ enum BlockArgs {
         #[serde(default)]
         background: Option<String>,
     },
+    /// Other headers and footers from here on.
+    Section {
+        #[serde(default)]
+        header: Vec<BlockArgs>,
+        #[serde(default)]
+        footer: Vec<BlockArgs>,
+        /// In place of the others on its first page.
+        #[serde(default)]
+        first: Option<Pair>,
+        /// In place of the others on pages of an even number.
+        #[serde(default)]
+        even: Option<Pair>,
+    },
     PageBreak,
     Rule,
 }
@@ -335,6 +369,17 @@ fn colour(hex: &str) -> Option<[f32; 3]> {
             .map(|v| v as f32 / 255.0)
     };
     Some([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// What a header or footer holds: a frame may be placed on its page, and
+/// nothing starts one.
+fn furniture(list: Vec<BlockArgs>) -> Vec<Block> {
+    list.into_iter()
+        .filter_map(|b| {
+            let nested = !matches!(b, BlockArgs::Frame { .. });
+            block(b, nested)
+        })
+        .collect()
 }
 
 /// A block; `nested` for the content of a frame, where frames and pages
@@ -414,6 +459,12 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
                             color: c.color.as_deref().and_then(colour),
                             face: c.face,
                             merge_up: c.merge_up,
+                            blocks: c
+                                .blocks
+                                .into_iter()
+                                .filter_map(|b| block(b, true))
+                                .collect(),
+                            bare: c.bare,
                         })
                         .collect()
                 })
@@ -471,6 +522,17 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             page: page.setup(),
             background: background.as_deref().and_then(colour),
         }),
+        BlockArgs::Section {
+            header,
+            footer,
+            first,
+            even,
+        } if !nested => Block::Section(Furniture {
+            header: furniture(header),
+            footer: furniture(footer),
+            first: first.map(Pair::blocks),
+            even: even.map(Pair::blocks),
+        }),
         BlockArgs::PageBreak if !nested => Block::PageBreak,
         BlockArgs::Rule => Block::Rule,
         _ => return None,
@@ -498,12 +560,13 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 .iter()
                 .map(|k| blob(&blobs, *k, "a picture").map(<[u8]>::to_vec))
                 .collect::<Result<Vec<_>, _>>()?;
-            let convert = |list: Vec<BlockArgs>, nested: bool| -> Vec<Block> {
-                list.into_iter().filter_map(|b| block(b, nested)).collect()
-            };
-            let blocks = convert(a.blocks, false);
-            let header = convert(a.header, true);
-            let footer = convert(a.footer, true);
+            let blocks: Vec<Block> = a
+                .blocks
+                .into_iter()
+                .filter_map(|b| block(b, false))
+                .collect();
+            let header = furniture(a.header);
+            let footer = furniture(a.footer);
             let source = DocumentSource {
                 page: a.page.setup(),
                 blocks: &blocks,
