@@ -955,6 +955,34 @@ mod tests {
         assert!(columns >= 3, "left, middle and right borders: {columns}");
     }
 
+    /// A scan is one picture over the whole page, and says so; the interpreter
+    /// hands a picture over in its own pixels, and reading that as a square of
+    /// one point left every page without pictures (2026-12-31).
+    #[test]
+    fn a_scanned_page_says_where_its_picture_lies() {
+        let read = |path: &str| {
+            std::fs::read(format!(
+                "{}/../../../tests/{path}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap()
+        };
+        let scan = HayroDoc::open(read("fixtures/forms-scanned/ar-lines.pdf"), None).unwrap();
+        let (w, h) = scan.page_size(0).unwrap();
+        let pictures = scan.drawing(0).unwrap().pictures;
+        assert_eq!(pictures.len(), 1, "{pictures:?}");
+        for (at, want) in pictures[0].iter().zip([0.0, 0.0, w, h]) {
+            assert!((at - want).abs() < 0.5, "{pictures:?}");
+        }
+        // A picture on part of a page, where it was put.
+        let part = HayroDoc::open(read("fixtures/forms-scanned/mixed.pdf"), None).unwrap();
+        let pictures = part.drawing(0).unwrap().pictures;
+        assert_eq!(pictures.len(), 1, "{pictures:?}");
+        for (at, want) in pictures[0].iter().zip([56.0, 440.0, 540.0, 770.0]) {
+            assert!((at - want).abs() < 0.5, "{pictures:?}");
+        }
+    }
+
     #[test]
     fn a_page_of_text_alone_has_no_rules() {
         let d = HayroDoc::open(corpus("raw-amiri-cid-identity-tounicode.pdf"), None).unwrap();
