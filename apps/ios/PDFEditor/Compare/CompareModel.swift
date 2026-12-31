@@ -164,8 +164,6 @@ final class CompareModel {
                 phase = .compared
             } catch is CancellationError {
                 phase = .choosing
-            } catch let error as CoreError {
-                phase = .failed(error.message)
             } catch {
                 phase = .failed(error.localizedDescription)
             }

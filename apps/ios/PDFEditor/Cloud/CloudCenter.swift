@@ -251,7 +251,7 @@ final class CloudCenter {
             let base = link.saved.name.replacingOccurrences(of: ".pdf", with: "", options: [.caseInsensitive, .backwards])
             let copyName = String(localized: "\(base) (from iPhone).pdf")
             guard let saved = try? await cloud.saveNew(folder: link.saved.parentKey, name: copyName, bytes: bytes) else {
-                return failed(String(localized: "Someone changed this file in \(title), and your version could not be put beside it yet. It is kept on this iPhone."))
+                return failed(String(localized: "Someone changed this file in \(title), and your version could not be put beside it yet. It is kept on this device."))
             }
             took(saved, at: place, count: count)
             status = .failed(CloudError.conflict.localizedDescription)
@@ -265,7 +265,7 @@ final class CloudCenter {
             status = .failed(CloudError.notFound.localizedDescription)
             return false
         } catch CloudError.offline {
-            return failed(String(localized: "No connection. Your changes are kept on this iPhone and go to \(title) when you next open ZOOD PDF online."))
+            return failed(String(localized: "No connection. Your changes are kept on this device and go to \(title) when you next open ZOOD PDF online."))
         } catch {
             return failed(error.localizedDescription)
         }

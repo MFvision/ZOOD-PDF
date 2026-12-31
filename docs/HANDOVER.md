@@ -26,12 +26,36 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+  `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
+  uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
 - **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
   (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
+
+## iPhone and iPad: cloud copies, "Delete everything" and the scanner (2026-12-31, draft pull request 157)
+
+Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on a Mac before.
+
+- **Two cloud files of one name shared one copy** (P2). The copy's folder was named with the
+  first 60 letters of the file's key, and on a work OneDrive those name only the drive. It is a
+  hash of the whole key now (`CloudCenter.folderName`). Found by reading around it, and fixed
+  without having been seen failing: two quick saves were taken for someone else's change and left
+  a second file in the drive; opening a file again wrote the older version over a change not sent
+  yet (it is remembered now, `Link.waiting`, and sent when the app is next in front); a copy
+  forgot its drive file after an app update, because the link named iOS's own folder, which
+  moves; "saved as a copy beside it" was said when that had failed.
+- **"Delete everything" left things** (P23). It now takes every setting there is but "the welcome
+  was seen", the drawn signature, the certificates, the cloud copies and sign-ins, Sort's put-aside
+  originals, Word files and texts in My documents, unsaved work and copies made to share. The
+  question before it says so. A picture someone put in the folder with Files stays.
+- **Scanning.** Past 50 pages the app ended in book mode (P9); pages past 50, and pictures that
+  could not be read, were dropped in silence (P10): now they are counted and said. ID card mode
+  kept the first card only (P11): every card, or passport, is a page of its own.
+- Tests: `PDFEditorTests/CloudScanTests.swift`, in `ios-compile.yml`.
+- Not tried: a real OneDrive or Google Drive, a real phone's camera.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
@@ -261,6 +285,21 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   Cancel kept the letter, and with nothing changed it closed in under a tenth of a second.
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
+
+## The iPhone and iPad app in Arabic (2026-12-31, same branch)
+
+- About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
+  guides, Quick tools, Sort with ZOOD, Ask ZOOD, the AI sheet, cloud drives. Xcode does not call
+  that an error. All have it now, in the words the desktop uses.
+- `scripts/ios/check-arabic.py` fails when any text in the Swift source has no Arabic, or when the
+  Arabic takes other values than the English. It needs no Mac: the `web` job runs it on Linux, and
+  `iOS compile` runs it again over the keys the compiler itself found (`--stringsdata`).
+- What the engine refuses was shown as its own English with its code ("E_EDIT: …"). It is said in
+  words now, in both languages (`CoreError.errorDescription`); the code stays for the tests.
+- Signing's "Place" was the Arabic for "put it here"; it is its own text now ("Location", المكان).
+- Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
+- What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
+  in English.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 

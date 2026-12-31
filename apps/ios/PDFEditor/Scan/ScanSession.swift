@@ -564,7 +564,7 @@ final class ScanSession {
         // One page at a time, so only one card's drawing is held at once.
         for output in outputs() {
             let sheet = try await Task.detached(priority: .userInitiated) { () throws -> ScanExporter.Sheet in
-                guard let picture = output.picture() else { throw ScanError.pageFailed }
+                guard let picture = output.picture() else { throw ScanError.noPicture }
                 let read = languages.map { ScanSession.read(picture, languages: $0) }
                 return try ScanExporter.sheet(picture, recognition: read?.recognition, angle: read?.angle ?? 0)
             }.value
@@ -614,19 +614,15 @@ enum ScanError: Error {
     case noPages
     case noText
     case noFont
-    /// A page's picture could not be drawn or packed into the PDF.
-    case pageFailed
-    case core(String)
+    case noPicture
 
-    /// What the interface shows: the app's own message (a key of the
-    /// String Catalog), or the core's.
+    /// What the interface shows: a key of the String Catalog.
     var message: LocalizedStringKey {
         switch self {
         case .noPages: "There are no pages to save yet."
         case .noText: "No text was read."
         case .noFont: "The text layer's font is missing from the app."
-        case .pageFailed: "One of the pages could not be put in the PDF, so nothing was saved. Try again, or delete that page."
-        case let .core(message): LocalizedStringKey(message)
+        case .noPicture: "The page could not be saved as a picture."
         }
     }
 }
@@ -724,7 +720,7 @@ enum ScanExporter {
     }
 
     static func sheet(_ picture: CGImage, recognition: Recognition?, angle: Double) throws -> Sheet {
-        guard let jpeg = ScanPipeline.jpegData(picture) else { throw ScanError.pageFailed }
+        guard let jpeg = ScanPipeline.jpegData(picture) else { throw ScanError.noPicture }
         return Sheet(jpeg: jpeg, pixels: CGSize(width: picture.width, height: picture.height), recognition: recognition, angle: angle)
     }
 
@@ -744,7 +740,7 @@ enum ScanExporter {
         let createArgs = CreateArgs(paper: PaperArgs(width: Float(paper.width), height: Float(paper.height)),
                                     orientation: "auto", margin: 0, title: title, created: pdfDate(now))
         let created = try await Core.callStatic(op: "create.images", args: createArgs, blobs: sheets.map(\.jpeg))
-        guard var bytes = created.blobs.first, !bytes.isEmpty else { throw ScanError.core("create.images answered no file") }
+        guard var bytes = created.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("create.images answered no file") }
         let pageCount = created.object["pages"] as? Int ?? sheets.count
 
         var layerPages: [LayerPage] = []

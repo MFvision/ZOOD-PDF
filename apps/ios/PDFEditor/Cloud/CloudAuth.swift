@@ -119,6 +119,7 @@ enum CloudError: Error, LocalizedError, Equatable {
     /// Changes saved here have not reached the drive, so the file there is
     /// the older one.
     case unsent
+    case notOffered
     case server(String)
 
     var errorDescription: String? {
@@ -131,7 +132,8 @@ enum CloudError: Error, LocalizedError, Equatable {
         case .notFound: String(localized: "That file is no longer there.")
         case .conflict: String(localized: "Someone changed this file in the cloud since you opened it. Your version was saved as a copy beside it.")
         case .offline: String(localized: "No connection. Check the internet and try again.")
-        case .unsent: String(localized: "Your last changes to this file are on this iPhone and could not be sent yet. Check the internet and try again.")
+        case .unsent: String(localized: "Your last changes to this file are on this device and could not be sent yet. Check the internet and try again.")
+        case .notOffered: String(localized: "This drive is not offered in this version.")
         case let .server(message): String(localized: "The cloud drive answered with a problem: \(message)")
         }
     }
@@ -303,7 +305,7 @@ enum CloudAuth {
         extra: [String: String] = [:],
         authenticate: (URL) async throws -> URL
     ) async throws -> (tokens: CloudTokens, params: [String: String]) {
-        guard let server = CloudConfig.server(provider) else { throw CloudError.server("not offered in this build") }
+        guard let server = CloudConfig.server(provider) else { throw CloudError.notOffered }
         let pkce = PKCE()
         let listener = try LoopbackListener(state: pkce.state)
         let port = try await listener.start()
