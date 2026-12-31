@@ -77,6 +77,8 @@ struct FieldDescription: Equatable, Sendable {
     let label: String
     let current: String
     let page: Int
+    /// The field's own hint in the file, when it is not the label already.
+    var hint = ""
 }
 
 /// The on-device model, as the app uses it.

@@ -19,7 +19,8 @@ struct FillableField: Identifiable, Equatable, Sendable {
     var id: String { name }
 
     var description: FieldDescription {
-        FieldDescription(name: name, label: label.isEmpty ? tooltip : label, current: current, page: page + 1)
+        FieldDescription(name: name, label: label.isEmpty ? tooltip : label, current: current, page: page + 1,
+                         hint: label.isEmpty ? "" : tooltip)
     }
 }
 
@@ -143,6 +144,9 @@ enum FormAutofill {
             if let key = assignment.profileKey {
                 let value = profile.value(key)
                 guard !value.isEmpty else { continue }
+                // "Manager name", "Emergency phone": never the person's own,
+                // whatever a model says.
+                if WordListEngine.isSomebodyElses(field.description) { continue }
                 proposal = FillProposal(field: field, value: value, source: .profile(key), accepted: field.current.isEmpty)
             } else if let quote = assignment.documentQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty, quote.count <= 200,
                       documentText.contains(quote) {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onlyLogged } from '../core/failures';
 import { onAndroidFiles } from '../core/host-android';
 import { namedLikePdf } from '../state/pdfFile';
 import { useServices } from '../state/AppContext';
@@ -38,11 +39,13 @@ export function useArrivals(): { arrived: Arrival | null; putAway: () => void } 
     }
     // One at a time: each waits for the one before it to have its tab.
     queue.current = queue.current.then(async () => {
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
         const arrival = { name: file.name, size: file.size };
         setList((was) => [arrival, ...was.filter((one) => !same(one, arrival))].slice(0, MAX_ARRIVALS));
         // As a file asked for by name: a full row of tabs does not turn it away.
-        await now.current.openFiles([file], { outside: true }).catch(() => undefined);
+        // A file that cannot be read is said by `openFile` itself, and the
+        // next one, which still opens, must not take those words away.
+        await now.current.openFiles([file], { outside: true, keepError: index > 0 }).catch(onlyLogged('opening a shared file'));
       }
     });
   }, []);

@@ -28,6 +28,10 @@ are of those days.
   host. The iPhone side is checked by `ArrivalsTests` and `ArrivalsUITests` in the `iOS compile`
   workflow; see the pull request for its result. Not tried on a real iPhone, iPad or Android
   phone. The share sheet itself is not driven by a test.
+- Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
+  too: a box that names somebody else is never filled with the person's details, whichever model
+  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
+  asks (`fit.ts` on the desktop).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on

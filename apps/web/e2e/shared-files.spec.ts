@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { corpus, fieldValues, test } from './helpers';
@@ -130,6 +132,19 @@ test('a protected file has its options once its password is given', async ({ pag
   await page.locator('input[type="password"]').fill('warraq');
   await page.keyboard.press('Enter');
   await expect(bar(page)).toBeVisible();
+});
+
+test('a damaged file among those shared is said, and the others still open', async ({ page, stayLocal: _ }) => {
+  const broken = join(tmpdir(), 'shared-broken.pdf');
+  writeFileSync(broken, 'this is not a PDF at all');
+  await androidApp(page);
+  await share(page, [
+    { name: 'broken.pdf', path: broken },
+    { name: 'report.pdf', path: THREE_PAGES },
+  ]);
+  await expect(tabs(page).filter({ hasText: 'report' })).toHaveCount(1);
+  await expect(bar(page)).toBeVisible();
+  await expect(page.locator('.banner-error')).toContainText('“broken” could not be opened');
 });
 
 test('nothing of this shows in a browser', async ({ page, stayLocal: _ }) => {

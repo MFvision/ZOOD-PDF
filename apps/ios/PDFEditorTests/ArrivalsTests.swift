@@ -224,4 +224,101 @@ final class ArrivalsTests: XCTestCase {
         guard case .failed = assistant.state else { return XCTFail("\(assistant.state)") }
         model.close()
     }
+
+    /// Whose detail a label asks for: the desktop's own cases (`whose.test.ts`).
+    func testTheWordListKnowsWhoseDetailIsAskedFor() {
+        let own: [(WordListEngine.Target, [String])] = [
+            (.nameEn, [
+                "Name", "Full name:", "1. Name", "Employee name", "Applicant’s full name", "Name (as shown in passport)",
+                "Name as per ID", "NAME *", "Please print your name", "Customer name", "Name & Signature",
+            ]),
+            (.nameAr, [
+                "الاسم", "اسم الموظف", "اسم مقدم الطلب", "الاسم الرباعي", "الاسم كما في الهوية", "الاسم حسب جواز السفر",
+                "اسم العميل", "اسم المشترك", "اسم الموظف / Employee Name", "اسمك الكامل",
+            ]),
+            (.nationalId, [
+                "ID Number", "National ID / Iqama No.", "Employee national ID", "رقم الهوية / الإقامة", "رقم هوية مقدم الطلب",
+                "رقم الهوية الوطنية للموظف", "Your ID number (10 digits)",
+            ]),
+            (.phone, [
+                "Mobile number (WhatsApp)", "رقم الجوال المسجل في أبشر", "رقم جوال الموظف", "Phone no.",
+                "رقم الجوال ام الهاتف",
+            ]),
+            (.email, [
+                "Email address (official)", "Employee e-mail", "البريد الإلكتروني للموظف",
+            ]),
+            (.passportNo, [
+                "Passport No.", "رقم جواز السفر",
+            ]),
+            (.passportExpiry, [
+                "Passport expiry date", "Expiry date of passport", "تاريخ انتهاء جواز السفر", "تاريخ انتهاء الجواز",
+            ]),
+            (.birthDate, [
+                "Date of birth", "تاريخ الميلاد", "Birth date (dd/mm/yyyy)",
+            ]),
+            (.employer, [
+                "Company name", "Current employer", "Name of employer", "جهة العمل", "اسم الشركة",
+            ]),
+            (.crNumber, [
+                "Company CR number", "رقم السجل التجاري للشركة",
+            ]),
+            (.vatNumber, [
+                "Company VAT number", "الرقم الضريبي للشركة",
+            ]),
+            (.iban, [
+                "Bank account number", "رقم الحساب البنكي (الآيبان)", "IBAN No.",
+            ]),
+            (.bankHolder, [
+                "Account holder name", "اسم صاحب الحساب",
+            ]),
+            (.bankName, [
+                "Name of bank", "اسم البنك",
+            ]),
+            (.addressCity, [
+                "City", "اسم المدينة",
+            ]),
+            (.address, [
+                "Home address", "عنوان السكن العنوان", "Permanent address",
+            ]),
+            (.jobTitle, [
+                "Job title", "Position", "المسمى الوظيفي",
+            ]),
+        ]
+        for (target, labels) in own {
+            for label in labels { XCTAssertEqual(WordListEngine.read(label), .detail(target), label) }
+        }
+        let notTheirs = [
+            "Manager's email", "Direct manager phone", "Next of kin phone", "Name of person to contact",
+            "Contact person mobile", "Sponsor ID number", "Children names", "Guarantor national ID", "Dependents’ names",
+            "Previous employer", "Approved by (name)", "اسم الأم", "رقم جوال الأب", "اسم والدتك", "رقم جوال الزوجة",
+            "رقم هوية الضامن", "هاتف المشرف", "البريد الإلكتروني للمدير", "اسم ولي الأمر", "اسم صاحب العمل",
+            "رقم هوية المرافق", "جوال أقرب شخص", "جنسية الزوج", "تاريخ ميلاد الابن تاريخ الميلاد",
+            "الطرف الثاني رقم الهوية", "اسم وتوقيع المدير", "School name", "Supplier phone", "Bank address", "File name",
+            "User name", "Transaction ID number", "Order ID no", "اسم المنتج", "اسم الجهة", "City of birth",
+            "مدينة الميلاد", "بلد الميلاد", "Place of issue (passport)", "جهة إصدار الهوية", "Company phone number",
+            "Company website", "نشاط الشركة", "Bank SWIFT code", "Position applied for", "هاتف المنشأة", "First name",
+            "Last name", "Family name", "الاسم الأول", "اسم العائلة",
+        ]
+        for label in notTheirs {
+            if case let .detail(target) = WordListEngine.read(label) { XCTFail("\(label) read as \(target)") }
+        }
+        XCTAssertNil(key("Phone", name: "emergency_phone"))
+        XCTAssertNil(key("Project name", name: "name"))
+        XCTAssertNil(key("", name: "managerName"))
+        XCTAssertEqual(key("Full name", name: "topmostSubform[0].Page1[0].f1_name_x[0]"), .nameEnglish)
+        let hinted = FieldDescription(name: "Text1", label: "Name", current: "", page: 1, hint: "Manager name")
+        XCTAssertNil(WordListEngine.key(for: hinted, among: ProfileKey.allCases))
+    }
+
+    /// Whatever a model answers, another person's box is not proposed for.
+    func testAModelCannotGiveAnotherPersonsBoxTheseDetails() {
+        var profile = Profile()
+        profile.phone = "0500000000"
+        func field(_ label: String) -> FillableField {
+            FillableField(name: label, label: label, tooltip: "", current: "", page: 0, rect: .zero)
+        }
+        let fields = [field("Mobile number"), field("Emergency contact number")]
+        let said = fields.map { FieldAssignment(field: $0.name, profileKey: .phone, documentQuote: nil) }
+        XCTAssertEqual(FormAutofill.check(said, fields: fields, profile: profile, documentText: "").map(\.field.name), ["Mobile number"])
+    }
 }
