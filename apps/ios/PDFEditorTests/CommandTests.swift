@@ -85,6 +85,12 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(CommandBook.bestDocument(named: "عقد أمين", in: files(["عقد أمينة"])), "another person's")
     }
 
+    /// The name of one of the person's own files is enough for a tool.
+    func testAToolTakesAFileByItsName() {
+        XCTAssertEqual(CommandBook.match("compress Aramco offer", documents: files(["Aramco offer 2026"])), .tool(.quickTools))
+        XCTAssertNil(CommandBook.match("compress Aramco offer", documents: files(["Lease"])))
+    }
+
     private func files(_ names: [String]) -> [LocalDocument] {
         names.map { LocalDocument(url: URL(filePath: "/tmp/\($0).pdf"), name: $0, size: 1, modified: .now) }
     }

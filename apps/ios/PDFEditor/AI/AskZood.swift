@@ -50,7 +50,7 @@ final class AskZoodChat {
         guard !text.isEmpty, !working else { return }
         draft = ""
         messages.append(Message(role: .person, text: text))
-        if let command = CommandBook.match(text) {
+        if let command = CommandBook.match(text, documents: library.documents) {
             await perform(command, said: text, library: library, run: run, close: close)
             return
         }
@@ -139,87 +139,6 @@ final class AskZoodChat {
         } catch {
             messages[index].text = error.localizedDescription
         }
-    }
-}
-
-/// The commands typed words map to, in Arabic and English. A fixed book,
-/// checked before any model: "compress" always means Compress.
-enum CommandBook {
-    enum Command: Equatable {
-        case tool(LibraryTool)
-        case summarizeLast
-        case open(String)
-        case search(String)
-        case presentation
-    }
-
-    /// Lowercased, without Arabic's diacritics and with its letter variants folded.
-    static func normalize(_ text: String) -> String {
-        var s = text.lowercased()
-        s = s.unicodeScalars.filter { !(0x064B...0x065F).contains($0.value) && $0.value != 0x0640 }.map(String.init).joined()
-        for (from, to) in [("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه")] { s = s.replacingOccurrences(of: from, with: to) }
-        return s.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func has(_ said: String, _ words: [String]) -> Bool {
-        words.contains { said.contains(normalize($0)) }
-    }
-
-    private static func after(_ said: String, _ words: [String]) -> String? {
-        for word in words {
-            let w = normalize(word)
-            if said.hasPrefix(w + " ") {
-                return String(said.dropFirst(w.count + 1)).trimmingCharacters(in: CharacterSet(charactersIn: " .!?؟\"«»“”"))
-            }
-        }
-        return nil
-    }
-
-    static func match(_ text: String) -> Command? {
-        let said = normalize(text)
-        if DeckMaker.asked(text) { return .presentation }
-        if let query = after(said, ["search for", "search", "find", "look for", "ابحث عن", "ابحث", "دور على", "دور"]), !query.isEmpty {
-            return .search(query)
-        }
-        if let name = after(said, ["open", "افتح", "افتحلي", "افتح لي"]), !name.isEmpty,
-           !has(name, ["onedrive", "google drive", "ون درايف", "قوقل درايف", "جوجل درايف", "settings", "الاعدادات"]) {
-            return .open(name)
-        }
-        if has(said, ["summarize", "summary", "لخص", "ملخص", "تلخيص"]), has(said, ["last", "recent", "اخر", "الاخير"]) {
-            return .summarizeLast
-        }
-        // Questions are for the model even when they name a tool ("how do I compress?").
-        if has(said, ["how", "what", "why", "can i", "كيف", "ليش", "لماذا", "وش", "ايش", "هل"]) { return nil }
-        let table: [(LibraryTool, [String])] = [
-            // Before Scan: "merge my scans" merges.
-            (.combine, ["combine", "merge", "join", "ادمج", "دمج", "اجمع"]),
-            (.scan, ["scan", "camera", "امسح", "مسح ضوئي", "صور مستند", "سكان", "سكانر"]),
-            (.quickTools, ["compress", "smaller", "convert", "to word", "to excel", "to powerpoint", "to jpg", "to webp", "split", "unlock", "watermark", "page numbers", "rotate",
-                           "اضغط", "ضغط", "صغر", "حول", "تحويل", "قسم", "تقسيم", "افصل", "فك القفل", "علامه مائيه", "ترقيم", "تدوير"]),
-            (.sort, ["sort", "organize", "organise", "tidy", "رتب", "نظم", "ترتيب", "تنظيم"]),
-            (.cloud, ["onedrive", "one drive", "google drive", "cloud", "ون درايف", "قوقل درايف", "جوجل درايف", "السحابه"]),
-            (.batch, ["batch", "many files", "دفعه", "ملفات كثيره"]),
-            (.help, ["help", "support", "report a problem", "مساعده", "دعم", "مشكله"]),
-            (.create, ["photos to pdf", "pictures to pdf", "صور الى pdf", "من الصور"]),
-        ]
-        for (tool, words) in table where has(said, words) { return .tool(tool) }
-        return nil
-    }
-
-    /// The document whose name is closest to what was said, if any is close.
-    static func bestDocument(named name: String, in documents: [LocalDocument]) -> LocalDocument? {
-        let wanted = normalize(name)
-        guard !wanted.isEmpty else { return nil }
-        let words = wanted.split(separator: " ").map(String.init)
-        let scored = documents.map { document -> (LocalDocument, Int) in
-            let own = normalize(document.name)
-            if own == wanted { return (document, 100) }
-            var score = own.contains(wanted) ? 60 : 0
-            score += words.filter { own.contains($0) }.count * 10
-            return (document, score)
-        }
-        guard let best = scored.max(by: { $0.1 < $1.1 }), best.1 >= 10 else { return nil }
-        return best.0
     }
 }
 
