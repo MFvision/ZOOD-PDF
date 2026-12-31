@@ -55,7 +55,7 @@ SHOWS = set(
     Tab CommandMenu navigationTitle navigationSubtitle accessibilityLabel accessibilityHint accessibilityValue alert
     confirmationDialog searchable help badge LocalizedStringKey LocalizedStringResource LocalizationValue
     IntentDescription DisplayRepresentation TypeDisplayRepresentation IntentDialog configurationDisplayName
-    NSLocalizedString""".split()
+    NSLocalizedString Summary""".split()
 )
 SHOWN_LABELS = {"", "title", "prompt", "titleKey", "stringLiteral", "header", "subtitle", "dialog", "description", "message"}
 
@@ -90,7 +90,7 @@ SAME_IN_ARABIC = re.compile(
     r"Face ID|Touch ID|A\d|dpi|English|Markdown|RSA-PSS|XFA|XMP|JavaScript|PAdES|AES|RC4|bit|IBAN|QR|URL)[\W\d_]*)*$"
 )
 ARABIC = re.compile("[\u0600-\u06ff]")
-SPEC = re.compile(r"%(?:(\d+)\$)?(@|l{0,2}[diuf]|\.\d+l?f|arg)")
+SPEC = re.compile(r"%(?:(\d+)\$)?(@|l{0,2}[diuf]|\.\d+l?f|arg)|\$\{(\w+)\}")  # `${name}`: a shortcut's own values
 
 
 class Literal:
@@ -263,6 +263,9 @@ def specs(text):
     """The values a text takes, by the place each has in the English."""
     out = {}
     for i, m in enumerate(SPEC.finditer(text.replace("%%", ""))):
+        if m[3]:
+            out[m[3]] = "$"
+            continue
         out[int(m[1]) if m[1] else i + 1] = "@" if m[2] == "@" else "f" if "f" in m[2] else "d"
     return out
 
@@ -352,6 +355,8 @@ def why_not_shown(lit):
 def missing_in(sources, have):
     calls, names = own_views(sources)
     loosely = {loose(k) for k in have}
+    # A shortcut's summary keeps its values' names, so "Open %@" is no translation of it.
+    of_shortcuts = {loose(k) for k in have if "${" in k}
     out, count = [], 0
     for path, src in sorted(sources.items()):
         for lit in literals(path, src):
@@ -365,7 +370,8 @@ def missing_in(sources, have):
             if not shown:
                 continue
             count += 1
-            if lit.key.replace("%%", "%") not in loosely:
+            named = lit.callee == "Summary" and HOLE in lit.key
+            if lit.key.replace("%%", "%") not in (of_shortcuts if named else loosely):
                 out.append((path, lit.line, lit.key))
     return out, count
 
@@ -425,16 +431,18 @@ def self_test():
         error = "It did not work."
         let s = "A sentence nobody translated."
         say(arabic ? "مرحبًا بك هنا" : "Welcome to this place")
-        throw CoreError.edit("No Words here"); print("Some Log line")
+        Summary("Find \(\.$text)"); throw CoreError.edit("No Words here"); print("Some Log line")
     }
     '''
     got = {k for _, _, k in missing_in({"apps/ios/T.swift": src}, set())[0]}
     want = {"Alpha", "Beta", "Idea one", f"Shown {HOLE} of {HOLE}", "Go", "On", "Half", "Off", "Card", "Chip", "Mine", "Theirs",
+            f"Find {HOLE}",
             "It did not work.", "A sentence nobody translated."}
     assert got == want, f"missed {want - got}, wrongly reported {got - want}"
     left = missing_in({"apps/ios/T.swift": 'Text("Shown \\(count) of \\(all)")'}, {"Shown %lld of %@"})[0]
     assert not left, left
     assert specs("%1$@ in %2$lld") == specs("%@ in %lld") != specs("%2$@ in %1$lld")
+    assert loose("Find ${text}") == f"Find {HOLE}" and specs("${a} in ${b}") == specs("${b}: ${a}") != specs("${a}")
     print("The check catches what it should.")
 
 

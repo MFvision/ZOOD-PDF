@@ -156,6 +156,11 @@ struct ScanView: View {
         } message: {
             Text(session.error ?? "")
         }
+        .alert("Not everything was added", isPresented: Binding(get: { session.note != nil }, set: { if !$0 { session.note = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(session.note ?? "")
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: captures)
         .sensoryFeedback(.selection, trigger: session.mode)
         .onChange(of: auto) { _, on in
@@ -557,31 +562,55 @@ struct ScanView: View {
     }
 
     private func load(_ items: [PhotosPickerItem]) async {
-        var images: [CGImage] = []
+        var files: [Data?] = []
         for item in items.prefix(ScanSession.maxPages) {
-            if let data = try? await item.loadTransferable(type: Data.self), let image = ScanPipeline.loadImage(from: data) {
-                images.append(image)
-            }
+            files.append(try? await item.loadTransferable(type: Data.self))
         }
-        if images.isEmpty {
+        take(files, over: items.count > files.count)
+    }
+
+    private func load(_ urls: [URL]) async {
+        var files: [Data?] = []
+        for url in urls.prefix(ScanSession.maxPages) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            files.append(try? Data(contentsOf: url))
+        }
+        take(files, over: urls.count > files.count)
+    }
+
+    /// Picture files as pages of the scan, every page of a TIFF one. What
+    /// could not be read (nil: not even fetched) and what the scan has no
+    /// room for are said.
+    private func take(_ files: [Data?], over: Bool) {
+        var images: [CGImage] = []
+        var missing = 0
+        let room = retaking == nil ? ScanSession.maxPages - session.pages.count : 1
+        var over = over
+        for file in files {
+            guard images.count < room else {
+                over = true
+                break
+            }
+            let read = file.map { ScanPipeline.loadImages(from: $0) } ?? ([], 1)
+            images += read.images
+            missing += read.missing
+        }
+        if images.count > room {
+            over = true
+            images = Array(images.prefix(room))
+        }
+        if images.isEmpty, missing > 0 {
             session.error = "None of the chosen pictures could be read."
             retaking = nil
             return
         }
-        take(images, origin: .picture)
-    }
-
-    private func load(_ urls: [URL]) async {
-        var images: [CGImage] = []
-        for url in urls.prefix(ScanSession.maxPages) {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let image = ScanPipeline.loadImage(from: url) {
-                images.append(image)
-            }
+        if over, retaking == nil {
+            session.note = "A scan holds up to \(ScanSession.maxPages) pages, so the rest were not added."
+        } else if missing > 0 {
+            session.note = "\(missing) pictures could not be added."
         }
-        if images.isEmpty {
-            session.error = "None of the chosen pictures could be read."
+        guard !images.isEmpty else {
             retaking = nil
             return
         }
