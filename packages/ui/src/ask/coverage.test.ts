@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
 import { FRESH, PHRASES, SOMETHING_ELSE } from './coverage.cases';
-import { asksAboutWords, asksTheWorld } from './content';
+import { asksAboutWords, asksForText, asksTheWorld } from './content';
 import { asksSomethingElse } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { refusal, settingRefused } from './negation';
@@ -61,7 +61,7 @@ function route(words: string, list: BookEntry[]): string {
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
-  const about = asksAboutWords(words) || asksSomethingElse(words);
+  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words);
   if (!question && (about || !settingFirst(words))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));

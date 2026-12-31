@@ -30,6 +30,11 @@ const ENGLISH = new RegExp(
     // Sent to someone, or someone reached.
     String.raw`(?:send|email|e-mail|mail|forward|share|text|message|whatsapp) (?!me\b|your\b|settings\b|reports?$|usage\b|crash)\S`,
     String.raw`(?:reply|respond) (?:to|and|that)\b`,
+    String.raw`(?:tell|inform|notify) (?!me\b|us\b|zood\b|it\b|windows?\b)\S`,
+    // Mail is not ZOOD's, nor are the passwords of other accounts.
+    String.raw`(?:show|open|find|get|check|clear|delete|read)(?: me)? (?:my |the |all )*(?:(?:last|latest|recent|new|unread|old) )?(?:e-?mails?|inbox|messages|mail)\b`,
+    String.raw`(?:reset|change|recover|forgot) (?:my |the )?(?:\S+ )?password (?:for|of|to|on|in) (?!this\b|it\b|(?:the|my) (?:file|pdf|document)\b)\S`,
+    String.raw`make (?:the )?(?:font|text|words|letters) (?:of|in) (?:this|the|my) (?:e-?mail|message|letter|reply)\b`,
     String.raw`(?:call|phone|ring up|dial) (?!it\b|me\b|remote\b|control\b)\S`,
     // Put on a calendar, paid, bought.
     String.raw`(?:book|schedule|cancel) (?:a|an|the|my) \S`,
@@ -58,6 +63,9 @@ const ARABIC = new RegExp(
     String.raw`(?:حول|وجه|مرر)(?: لي)? (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رساله|بريد|محادثه)`,
     String.raw`رد (?:علي|ع) (?!ب)\S`,
     String.raw`(?:اتصل|دق|كلم|راسل) (?:ب|علي |ل)?\S`,
+    String.raw`(?:بلغ|خبر) (?!عن)\S`,
+    String.raw`(?:وريني|ورني|اعرض|افتح|طلع|امسح|احذف|اقرا)(?: لي)? (?:(?:اخر|احدث|كل) )?(?:ال)?(?:ايميل|ايميلات|ايميلاتي|بريد|بريدي|رسائل|رسايل|رسائلي)(?= |$)`,
+    String.raw`(?:غير|بدل|استرجع|نسيت) (?:كلمه|رمز|باسورد)(?: ال)?(?: ?(?:مرور|سر|سري))? (?:حق|حقت|لل|ل|مال|علي|في)\S*`,
     String.raw`(?:احجز|ادفع|سدد|اشتر|اشتري|اطلب)(?: لي)? \S`,
     String.raw`(?:افتح|افتحلي|طلع|جيب|هات)(?: لي)? (?:اخر|احدث|اول) (?:ملف|مستند|عقد|فاتوره|تقرير|شي)`,
     String.raw`(?:افتح|افتحلي|طلع|جيب|هات)(?: لي)? (?:ال)?(?:ملف|مستند|عقد|فاتوره|تقرير)(?: \S+)? ?(?:الاخير|الاخيره|السابق|السابقه|امس|حق|اللي|الي)`,

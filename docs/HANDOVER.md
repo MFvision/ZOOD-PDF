@@ -40,7 +40,9 @@ fixed, each with a test that fails on the commit before its fix.
   before each press (`ask/still.rs`, `ask/hands.rs`). `e2e/ask-stop.mjs` presses Esc at every
   step of each kind of request.
 - **A tick.** A line the model claims it did, or a request to do something that it only answers,
-  gets a cross and "nothing was sent" (`ask/checks.ts`). `e2e/ask-truth.mjs`.
+  gets a cross and "nothing was sent" (`ask/checks.ts`). `e2e/ask-truth.mjs`. The first rule was a
+  list of verbs, and the checker got past it with "fax this to the bank" and «ودّ الملف لأحمد»;
+  `ask/orders.ts` now sorts a request into words asked for, or something to be done, by its shape too.
 - **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
   `ask/coverage.cases.ts` lists what must never be one.
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
@@ -51,6 +53,8 @@ fixed, each with a test that fails on the commit before its fix.
   them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
   The model's instructions, grammar and model were not changed, so the long exams were not run.
+- **Settings' search** finds a setting by its choices and by the other names people call it ("new
+  windows"), from Ask ZOOD's settings book, when no setting's own name matches.
 - **Save by asking** was answered "done" when the person cancelled the window or the write failed.
   The command now waits for the save and says how it ended (`shell/askBridge.ts`).
 - **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in

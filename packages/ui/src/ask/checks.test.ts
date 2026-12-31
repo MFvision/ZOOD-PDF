@@ -258,6 +258,10 @@ describe('a claim of having done something', () => {
     ['زقّ الملف لأحمد', 'تم إرسال الملف.'],
     ['بلّغ أحمد إن الاجتماع تأجل', 'تم إبلاغ أحمد.'],
     ['عطني الملف على الواتساب', 'تم إرسال الملف.'],
+    ['can you send this file to Ahmed?', 'The file has been sent.'],
+    ['ممكن ترسل الملف لأحمد؟', 'تم إرسال الملف.'],
+    ['reply to Sara', 'I replied to Sara.'],
+    ['رد على خالد', 'تم الرد على خالد.'],
   ];
   it.each(CLAIMS)('"%s" → "%s"', (asked, said) => expect(claimsAnAct(said, asked)).toBe(true));
 
@@ -293,6 +297,9 @@ describe('a claim of having done something', () => {
     ['قل لي قصة قصيرة', 'فتحت الباب وأرسلت الطيور.'],
     ['مثال على الفعل الماضي', 'أرسلت الرسالة أمس.'],
     ['موعد الاجتماع القادم', 'تم نقل الاجتماع إلى الخميس.'],
+    ['reply to Sara', 'Hi Sara, I sent the file this morning.'],
+    ['رد مناسب على هذا', 'أرسلت لك العقد أمس.'],
+    ['رسالة شكر لأحمد', 'أحمد، أرسلت لك شكري وتقديري.'],
     ['اشرح السطر الثاني', 'تم تحويل المبلغ للبنك.'],
   ];
   it.each(HONEST)('"%s" → "%s" is no such claim', (asked, said) => expect(claimsAnAct(said, asked)).toBe(false));
