@@ -22,6 +22,12 @@ PDF (most staff are on Windows), and more kinds of file than PDF on iPhone, iPad
   Markdown, CSV and TIFF go through Create PDF in memory and show as pages; pictures, text, sound
   and film as they are; a zip as its list of names (nothing is unpacked); anything else as a card
   with its name, size and date. "Open in ZOOD PDF" (or "Make a PDF") is the one button.
+- **Old Office files and the rest** (added 2026-12-31, the owner: "view any type"). `.doc`,
+  `.xls` and `.ppt` of 1997 to 2003 show their words and tables, not pictures or layout
+  (`packages/ui/src/peek/legacy.ts`, written here from Microsoft's published formats; damaged
+  files are fuzzed in its test). What ZOOD cannot draw (HEIC, Photoshop, drawings) shows the
+  picture Windows itself has of it, where that PC knows the kind (`quick_view/thumbnail.rs`).
+  Still a card: RAR and 7z, Office files older than 1997, protected Office files.
 - **How it works** (`apps/desktop/src-tauri/src/quick_view/`, `packages/ui/src/peek/`): the
   ring's own watcher (`ring.rs`, a look every 15 ms, no hook, no key is ever swallowed) sees
   Space only when the file list has the keyboard (not a rename box, the search box or the
@@ -56,10 +62,15 @@ PDF (most staff are on Windows), and more kinds of file than PDF on iPhone, iPad
   Android and iPhone changes were not built here (no SDK, no Xcode): CI on the pull request is
   the first proof, a real phone the second.
 
+**The check on real Windows** (`scripts/ci/peek-check.ps1`, 2026-12-31): the Windows build now
+presses Space in File Explorer on a real desktop, goes through the kinds with the arrow keys,
+and tries renaming, searching, the desktop and the editor button. Results and pictures are in
+`peek-check/` on the `ci-logs` branch.
+
 **Known limits:** it works only while ZOOD PDF is running. So on Windows "Keep the quick tools
 ready" (Settings › Quick tools: the app starts quietly at sign-in) is now on unless the person
 turned it off; a PC where that switch was ever saved keeps its saved choice, and a Mac is
-unchanged. It takes effect from the first time the new version is opened; old .doc/.xls/.ppt and HEIC are a card, not a preview; the preview is scrolled with the
+unchanged. It takes effect from the first time the new version is opened; the preview is scrolled with the
 mouse, not the keyboard; the Help guide has no pictures and the website's help was left alone
 until this is proven on Windows; the iPhone share extension still takes PDFs only.
 

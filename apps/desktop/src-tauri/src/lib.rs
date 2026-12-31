@@ -630,6 +630,7 @@ pub fn run() {
             ring::ring_settings,
             quick_view::peek_current,
             quick_view::peek_close,
+            quick_view::peek_picture,
             quick_view::peek_open,
             sort::sort_job,
             sort::sort_look,

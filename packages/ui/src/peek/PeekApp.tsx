@@ -14,7 +14,7 @@ import { IconButton } from '../components/IconButton';
 import { ZoodMark } from '../components/ZoodMark';
 import { getSharedCoreClient } from '../core/client';
 import type { CoreClient, RemoteDocument } from '../core/client';
-import { PEEK_HIDE_EVENT, PEEK_SHOW_EVENT, onHostEvent, peekClose, peekCurrent, peekOpen, quickNote, readBatchFile, toPeekView } from '../core/host-tauri';
+import { PEEK_HIDE_EVENT, PEEK_SHOW_EVENT, onHostEvent, peekClose, peekCurrent, peekOpen, peekPicture, quickNote, readBatchFile, toPeekView } from '../core/host-tauri';
 import type { PeekView } from '../core/host-tauri';
 import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
 import { appCreateEnvironment } from '../create/environment';
@@ -27,6 +27,7 @@ import { defaultLook, readPreferences } from '../state/preferences';
 import { useSettings } from '../state/settings';
 import { MAX_SHOWN_BYTES, MAX_TEXT_LETTERS, archiveEntries, extensionOf, kindByName, mediaType, peekKind, pictureType, sizeWords } from './kind';
 import type { ArchiveEntry, PeekKind } from './kind';
+import { isContainer, legacyOfficePage } from './legacy';
 
 /**
  * Quick View's window (`src-tauri/src/quick_view/`): Space on a file in File
@@ -45,12 +46,14 @@ const MAX_PAGES = 200;
 /** The widest a page is drawn, in CSS pixels. */
 const PAGE_WIDTH = 860;
 
-type Card = 'folder' | 'online' | 'large' | 'locked' | 'unknown' | 'failed' | 'gone';
+type Card = 'folder' | 'online' | 'large' | 'locked' | 'lockedOffice' | 'unknown' | 'failed' | 'gone';
 
 type Shown =
   | { state: 'loading' }
-  | { state: 'pages'; doc: RemoteDocument; made: boolean }
-  | { state: 'picture'; url: string }
+  /** `wordsOnly`: an old Office file, shown without its pictures and layout. */
+  | { state: 'pages'; doc: RemoteDocument; made: boolean; wordsOnly?: boolean }
+  /** `ofWindows`: not the file itself but the picture Windows keeps of it. */
+  | { state: 'picture'; url: string; ofWindows?: boolean }
   | { state: 'text'; text: string; cut: boolean }
   | { state: 'media'; kind: 'video' | 'sound'; url: string }
   | { state: 'archive'; entries: ArchiveEntry[]; more: number }
@@ -85,6 +88,7 @@ const CARD_WORD: Record<Card, TKey> = {
   online: 'peek.card.online',
   large: 'peek.card.large',
   locked: 'peek.card.locked',
+  lockedOffice: 'peek.card.lockedOffice',
   unknown: 'peek.card.unknown',
   failed: 'peek.card.failed',
   gone: 'peek.card.gone',
@@ -193,6 +197,11 @@ async function load(view: PeekView, client: CoreClient, readOnline: boolean): Pr
         return { state: 'pages', doc, made: false };
       }
       case 'document': {
+        if (isContainer(bytes)) {
+          const words = new TextEncoder().encode(legacyOfficePage(bytes));
+          const made = await createPdf([{ name: 'old-office.html', bytes: words.buffer }], DEFAULT_CREATE_OPTIONS, appCreateEnvironment(client));
+          return { state: 'pages', doc: await client.open(made.bytes), made: true, wordsOnly: true };
+        }
         const made = await createPdf([{ name: view.name, bytes: buffer }], DEFAULT_CREATE_OPTIONS, appCreateEnvironment(client));
         return { state: 'pages', doc: await client.open(made.bytes), made: true };
       }
@@ -213,8 +222,20 @@ async function load(view: PeekView, client: CoreClient, readOnline: boolean): Pr
         return { state: 'card', why: 'unknown', kind };
     }
   } catch (error) {
-    return { state: 'card', why: isPasswordError(error) ? 'locked' : 'failed', kind };
+    return { state: 'card', why: isPasswordError(error) ? (kind === 'pdf' ? 'locked' : 'lockedOffice') : 'failed', kind };
   }
+}
+
+/**
+ * What `load` found, or, for a file nothing here can show (an iPhone photo,
+ * a Photoshop file, a drawing), the picture Windows makes of it with the
+ * programs this computer has: the same one File Explorer shows as its icon.
+ */
+async function loadOrPicture(view: PeekView, client: CoreClient, readOnline: boolean): Promise<Shown> {
+  const shown = await load(view, client, readOnline);
+  if (shown.state !== 'card' || (shown.why !== 'unknown' && shown.why !== 'failed')) return shown;
+  const picture = await peekPicture(view.path).catch(() => null);
+  return picture ? { state: 'picture', url: URL.createObjectURL(picture), ofWindows: true } : shown;
 }
 
 /** What a file not read yet is taken for, by its name alone. */
@@ -293,7 +314,7 @@ function PeekWindow() {
     if (!key || !file) return;
     let cancelled = false;
     let loaded: Shown | null = null;
-    void load(file, client, allowOnline).then((shown) => {
+    void loadOrPicture(file, client, allowOnline).then((shown) => {
       if (cancelled) return release(shown);
       loaded = shown;
       setResult({ key, shown });
@@ -342,9 +363,9 @@ function PeekWindow() {
   const card: { why: Card; kind: PeekKind | 'folder' } | null = shown.state === 'card' ? shown : failedMedia ? { why: 'unknown', kind } : null;
   // What ZOOD can do with it next: open a PDF, or make one of what it can turn into a PDF.
   const next: 'editor' | 'topdf' | null =
-    (shown.state === 'pages' && !shown.made) || (shown.state === 'card' && shown.why === 'locked' && shown.kind === 'pdf')
+    (shown.state === 'pages' && !shown.made) || (shown.state === 'card' && shown.why === 'locked')
       ? 'editor'
-      : (shown.state === 'pages' && shown.made) || shown.state === 'picture'
+      : (shown.state === 'pages' && shown.made && !shown.wordsOnly) || (shown.state === 'picture' && !shown.ofWindows)
         ? 'topdf'
         : null;
 
@@ -377,6 +398,8 @@ function PeekWindow() {
 
       <section className="peek-body" aria-busy={shown.state === 'loading'}>
         {shown.state === 'loading' ? <div className="peek-loading" role="status" aria-label={t('peek.loading')} /> : null}
+        {shown.state === 'pages' && shown.wordsOnly ? <p className="peek-more">{t('peek.wordsOnly')}</p> : null}
+        {shown.state === 'picture' && shown.ofWindows ? <p className="peek-more">{t('peek.windowsPicture')}</p> : null}
         {shown.state === 'pages' ? <Pages key={key} doc={shown.doc} onDrawn={() => noteShown(shown.made ? 'pages made from a document' : 'pages of a PDF')} /> : null}
         {shown.state === 'picture' ? <img className="peek-picture" src={shown.url} alt={view.name} onError={() => setResult({ key, shown: { state: 'card', why: 'unknown', kind: 'picture' } })} /> : null}
         {shown.state === 'text' ? (
@@ -414,7 +437,7 @@ function PeekWindow() {
         {card ? (
           <div className="peek-card" role="status">
             <span className="peek-card-icon" aria-hidden="true">
-              <Icon of={card.why === 'online' ? CloudDownload : card.why === 'locked' ? Lock : KIND_ICON[card.kind]} size={64} />
+              <Icon of={card.why === 'online' ? CloudDownload : card.why === 'locked' || card.why === 'lockedOffice' ? Lock : KIND_ICON[card.kind]} size={64} />
             </span>
             <strong dir="auto">{view.name}</strong>
             <p>{t(CARD_WORD[card.why], { count: view.items ?? 0 })}</p>

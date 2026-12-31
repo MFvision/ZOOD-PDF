@@ -34,6 +34,8 @@ use crate::ring::log;
 
 #[cfg(target_os = "windows")]
 pub mod explorer;
+#[cfg(target_os = "windows")]
+mod thumbnail;
 
 /// Not `quick-…`: those are the quick tools' windows (`quick.rs`).
 pub const LABEL: &str = "peek";
@@ -375,6 +377,54 @@ pub fn peek_current() -> Option<View> {
     view_of(&file, selected)
 }
 
+/// Windows' own picture of the file shown, as a BMP: what the programs on
+/// this computer can draw of a kind ZOOD cannot (an iPhone photo, a drawing).
+/// Empty where there is none, and for any file but the one shown.
+#[tauri::command(async)]
+pub fn peek_picture(path: String) -> tauri::ipc::Response {
+    let shown = shown_file().filter(|(file, _)| file.as_path() == Path::new(&path));
+    #[cfg(target_os = "windows")]
+    let picture = shown.and_then(|(file, _)| thumbnail::of(&file));
+    #[cfg(not(target_os = "windows"))]
+    let picture: Option<Vec<u8>> = shown.and(None);
+    tauri::ipc::Response::new(picture.unwrap_or_default())
+}
+
+/// A picture of `width` by `height` as a BMP file, from its pixels as
+/// Windows gives them: blue, green, red and one more byte each, the top row
+/// first. See-through parts are laid on white, as paper is.
+pub fn bmp(width: u32, height: u32, pixels: &[u8], see_through: bool) -> Option<Vec<u8>> {
+    let row = (width as usize).checked_mul(3)?.checked_add(3)? & !3;
+    let size = row.checked_mul(height as usize)?;
+    if width == 0 || height == 0 || pixels.len() < (width as usize) * (height as usize) * 4 {
+        return None;
+    }
+    let mut file = Vec::with_capacity(54 + size);
+    file.extend_from_slice(b"BM");
+    for value in [54 + size as u32, 0, 54, 40, width, height] {
+        file.extend_from_slice(&value.to_le_bytes());
+    }
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    for value in [0, size as u32, 2835, 2835, 0, 0] {
+        file.extend_from_slice(&u32::to_le_bytes(value));
+    }
+    // A BMP's rows go from the bottom up.
+    for line in pixels[..(width as usize) * (height as usize) * 4]
+        .chunks_exact(width as usize * 4)
+        .rev()
+    {
+        let start = file.len();
+        for pixel in line.as_chunks::<4>().0 {
+            // The colours come already multiplied by how solid the pixel is.
+            let white = if see_through { 255 - pixel[3] } else { 0 };
+            file.extend(pixel[..3].iter().map(|c| c.saturating_add(white)));
+        }
+        file.resize(start + row, 0);
+    }
+    Some(file)
+}
+
 /// The window's own close button.
 #[tauri::command]
 pub fn peek_close<R: Runtime>(app: AppHandle<R>) {
@@ -440,6 +490,23 @@ mod tests {
         // Nothing selected: Space closes what is open, and opens nothing.
         assert_eq!(on_space(&[], Some(&a)), Step::Close);
         assert_eq!(on_space(&[], None), Step::Nothing);
+    }
+
+    #[test]
+    fn a_picture_from_windows_becomes_a_bmp_the_page_can_draw() {
+        // Two by two: red, green / blue, nothing at all.
+        let pixels = [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0];
+        let file = bmp(2, 2, &pixels, true).unwrap();
+        assert_eq!(&file[..2], b"BM");
+        assert_eq!(file.len(), 54 + 2 * 8);
+        // The bottom row first: blue, then white where nothing was.
+        assert_eq!(&file[54..60], &[255, 0, 0, 255, 255, 255]);
+        assert_eq!(&file[62..68], &[0, 0, 255, 0, 255, 0]);
+        // Without see-through parts the fourth byte means nothing.
+        assert_eq!(&bmp(2, 2, &pixels, false).unwrap()[57..60], &[0, 0, 0]);
+        assert!(bmp(0, 2, &pixels, false).is_none());
+        assert!(bmp(3, 2, &pixels, false).is_none());
+        assert!(bmp(u32::MAX, u32::MAX, &pixels, false).is_none());
     }
 
     #[test]

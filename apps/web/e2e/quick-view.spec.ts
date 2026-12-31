@@ -41,6 +41,11 @@ const FILES: Record<string, Buffer> = {
   'C:\\Docs\\ملاحظات.txt': Buffer.from('اجتماع الأحد الساعة ٩\nRoom 4, second floor', 'utf8'),
   'C:\\Docs\\files.zip': Buffer.from(zipSync({ 'عقود/': new Uint8Array(), 'عقود/عقد ١.pdf': strToU8('one'), 'readme.txt': strToU8('hello there') })),
   'C:\\Docs\\setup.exe': Buffer.from([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xff, 0xff]),
+  'C:\\Docs\\تقرير.doc': readFileSync(fixture('fixtures/legacy/report-ar.doc')),
+  'C:\\Docs\\budget.xls': readFileSync(fixture('fixtures/legacy/budget-ar.xls')),
+  'C:\\Docs\\عرض.ppt': readFileSync(fixture('fixtures/legacy/slides-ar.ppt')),
+  // An iPhone photo no browser here can draw: only its first bytes matter.
+  'C:\\Docs\\IMG_0042.HEIC': Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic', 'latin1'), Buffer.alloc(64)]),
   'C:\\Docs\\cloud.pdf': readFileSync(INVOICE),
 };
 
@@ -93,6 +98,12 @@ async function openWindow(page: Page, lang: 'ar' | 'en', first: View | null) {
           if (cmd === 'plugin:event|listen' && args) {
             listeners.push({ event: args.event, handler: args.handler });
             return Promise.resolve(listeners.length);
+          }
+          // Windows has a picture of the photo (a 2 by 2 BMP), and of nothing else here.
+          if (cmd === 'peek_picture' && args) {
+            if (!args.path.endsWith('.HEIC')) return Promise.resolve(new ArrayBuffer(0));
+            const text = atob('Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAATCwAAEwsAAAAAAAAAAAAA/wAA////AAAAAP8A/wAAAA==');
+            return Promise.resolve(Uint8Array.from(text, (letter) => letter.charCodeAt(0)).buffer);
           }
           if (cmd === 'peek_current') return Promise.resolve(first);
           if (cmd === 'read_file_bytes' && args) {
@@ -197,6 +208,27 @@ test('the window follows the selection through every kind of file', async ({ pag
   // Closed by the host (Space, Esc, another program): the window lets go of the file.
   await page.evaluate(() => (window as unknown as { __emit: (event: string, payload: unknown) => void }).__emit('peek://hide', null));
   await expect(page.locator('.peek[data-empty="true"]')).toBeAttached();
+});
+
+test('old Office files show their words and tables, and an iPhone photo shows the picture Windows has of it', async ({ page }) => {
+  await openWindow(page, 'en', view('C:\\Docs\\تقرير.doc'));
+  for (const path of ['C:\\Docs\\تقرير.doc', 'C:\\Docs\\budget.xls', 'C:\\Docs\\عرض.ppt']) {
+    const old = view(path);
+    await show(page, old);
+    await expect(page.getByRole('heading', { name: old.name })).toBeVisible();
+    await expect(page.locator('.peek[data-kind="document"] .peek-page canvas[data-drawn]').first(), old.name).toBeVisible({ timeout: 30_000 });
+    expect(await inkOnFirstPage(page), `${old.name} has words on its first page`).toBeGreaterThan(200);
+    // It says what is missing, and does not offer a PDF that would lack it.
+    await expect(page.locator('.peek-more').first()).toContainText('An older Office file');
+    await expect(page.getByRole('button', { name: 'Make a PDF' })).toHaveCount(0);
+  }
+
+  await show(page, view('C:\\Docs\\IMG_0042.HEIC'));
+  const picture = page.locator('img.peek-picture');
+  await expect(picture).toBeVisible();
+  await expect.poll(() => picture.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(2);
+  await expect(page.locator('.peek-more')).toContainText('Windows’ own picture');
+  await expect(page.getByRole('button', { name: 'Make a PDF' })).toHaveCount(0);
 });
 
 test('a file kept in the cloud is downloaded only when asked, and the window speaks Arabic', async ({ page }) => {

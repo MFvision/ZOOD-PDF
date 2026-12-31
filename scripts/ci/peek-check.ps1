@@ -3,7 +3,7 @@
 #   1. Space on a PDF in File Explorer shows its pages, and File Explorer
 #      keeps the keyboard;
 #   2. the down arrow goes through a Word file, an Excel file, a picture, a
-#      text file and a zip, and the window follows;
+#      text file, an old Word file and a zip, and the window follows;
 #   3. Space closes it; Space again and Esc closes it; Space again and
 #      another program coming to the front closes it;
 #   4. Space typed while a file is being renamed, in the search box, or in
@@ -105,10 +105,11 @@ Copy-Item (Join-Path $Fixtures 'create/report-ar.docx') (Join-Path $folder '2 ت
 Copy-Item (Join-Path $Fixtures 'create/budget-ar.xlsx') (Join-Path $folder '3 budget.xlsx')
 Copy-Item (Join-Path $Fixtures 'create/photo-arabic.jpg') (Join-Path $folder '4 photo.jpg')
 Copy-Item (Join-Path $Fixtures 'create/notes-ar.txt') (Join-Path $folder '5 notes.txt')
+Copy-Item (Join-Path $Fixtures 'legacy/report-ar.doc') (Join-Path $folder '6 old.doc')
 $packed = Join-Path $env:RUNNER_TEMP 'peek-packed'
 New-Item -ItemType Directory -Force -Path $packed | Out-Null
 Copy-Item (Join-Path $Fixtures 'create/notes-ar.txt') (Join-Path $packed 'inside.txt')
-[System.IO.Compression.ZipFile]::CreateFromDirectory($packed, (Join-Path $folder '6 pack.zip'))
+[System.IO.Compression.ZipFile]::CreateFromDirectory($packed, (Join-Path $folder '7 pack.zip'))
 $onDesktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'zood-peek.pdf'
 Copy-Item (Join-Path $Fixtures 'layers/layers.pdf') $onDesktop
 
@@ -168,7 +169,8 @@ try {
       @('3-excel', $null, 'an Excel file'),
       @('4-picture', 'shows picture', 'a picture'),
       @('5-text', 'shows text', 'a text file'),
-      @('6-zip', 'shows archive', 'a zip'))) {
+      @('6-old-word', 'shows pages made from a document', 'an old Word file'),
+      @('7-zip', 'shows archive', 'a zip'))) {
     Mark
     Press $DOWN
     if ($next[1]) {
@@ -186,7 +188,7 @@ try {
   # 3. Each way of closing.
   Mark; Press $SPACE
   Check ((Wait-Log 'quick view: closed' 5) -ge 0) 'Space closes it'
-  Start-Sleep -Milliseconds 500; Shot '7-closed'
+  Start-Sleep -Milliseconds 500; Shot '8-closed'
   Mark; Press $SPACE
   $again = Wait-Log 'shows archive'
   Check ($again -ge 0) "Space opens it again ($again ms)"
@@ -205,15 +207,15 @@ try {
   ClickItem '5 notes.txt'
   Mark; Press $F2; Start-Sleep -Milliseconds 700
   Press $SPACE; Start-Sleep -Seconds 2
-  Shot '8-renaming'
+  Shot '9-renaming'
   Check (-not ((Since) -match 'quick view: shown')) 'Space while renaming a file opens nothing'
   Press $ESC; Start-Sleep -Milliseconds 700
-  Mark; Press 0x36; Start-Sleep -Milliseconds 150   # "6", to jump to the zip
+  Mark; Press 0x36; Start-Sleep -Milliseconds 150   # "6", to jump to the old Word file
   Press $SPACE; Start-Sleep -Seconds 2
   Check (-not ((Since) -match 'quick view: shown')) 'Space in the middle of typing a file name opens nothing'
   Mark; Press $F3; Start-Sleep -Seconds 1
   Press $SPACE; Start-Sleep -Seconds 2
-  Shot '9-searching'
+  Shot '10-searching'
   Check (-not ((Since) -match 'quick view: shown')) 'Space in the search box opens nothing'
   Press $ESC; Press $ESC; Start-Sleep -Seconds 1
 
@@ -224,7 +226,7 @@ try {
   Mark; Press $SPACE
   $took = Wait-Log 'shows pages of a PDF'
   Start-Sleep -Milliseconds 700
-  Shot '10-desktop'
+  Shot '11-desktop'
   Check ($took -ge 0) "Space on a file on the desktop shows it ($took ms; in front: $([Peek]::Front))"
 
   # 6. The window's own button, in whichever language it speaks.
@@ -244,7 +246,7 @@ try {
     Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
     Check ((Wait-Log 'quick view: opening in the editor' 5) -ge 0) 'its button opens the file in the editor'
     Start-Sleep -Seconds 8
-    Shot '11-editor'
+    Shot '12-editor'
   } else {
     Check $false 'the button "Open in ZOOD PDF" was found in the window'
   }

@@ -603,6 +603,14 @@ export function peekClose(): Promise<void> {
   return invoke('peek_close').then(() => undefined);
 }
 
+/** The picture Windows has of the file shown, for a kind ZOOD cannot draw; null where it has none. */
+export async function peekPicture(path: string): Promise<Blob | null> {
+  if (!internals()) return null;
+  const answer = await invoke('peek_picture', { path });
+  if (!(answer instanceof ArrayBuffer) || answer.byteLength === 0) return null;
+  return new Blob([answer], { type: 'image/bmp' });
+}
+
 /** The file shown, opened in the editor, or made into a PDF beside it by the quick tool. */
 export function peekOpen(how: 'editor' | 'topdf'): Promise<void> {
   return invoke('peek_open', { how }).then(() => undefined);

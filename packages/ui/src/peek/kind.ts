@@ -1,5 +1,6 @@
 import { createKind, pictureKind } from '../create/createPdf';
 import { zipEntries } from '../create/zip';
+import { isContainer } from './legacy';
 
 /**
  * Quick View: what a file is, for showing it. The name gives a first guess
@@ -22,6 +23,11 @@ export type PeekKind =
   /** Nothing here can show it: its name, size and date only. */
   | 'other';
 
+/**
+ * Office files in the container of 1997 to 2003 (`legacy.ts`). A newer one
+ * with a password is in that container too, and is told as protected.
+ */
+const OLD_OFFICE = ['doc', 'dot', 'xls', 'xlt', 'ppt', 'pps', 'pot', 'docx', 'xlsx', 'pptx'];
 const VIDEO = ['mp4', 'm4v', 'webm', 'mov', 'ogv'];
 const SOUND = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac'];
 /** The most of a file read to show it: past this only its card is shown. */
@@ -74,6 +80,7 @@ export function peekKind(name: string, bytes: Uint8Array): PeekKind {
     const made = createKind(name, bytes);
     return made === 'docx' || made === 'xlsx' || made === 'pptx' ? 'document' : 'archive';
   }
+  if (isContainer(bytes)) return OLD_OFFICE.includes(extension) ? 'document' : 'other';
   const byName = kindByName(name);
   if (byName) return byName;
   const made = createKind(name, bytes);

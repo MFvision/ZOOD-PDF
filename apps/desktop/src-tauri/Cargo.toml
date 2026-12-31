@@ -166,7 +166,9 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 # tauri and xcap; MIT OR Apache-2.0. The Store copy turns its start at
 # sign-in on and off through the package's startup task (src/packaged.rs).
 # Dropped shortcuts are read by the Shell's own IShellLinkW (src/lnk.rs).
-windows = { version = "0.61", features = ["ApplicationModel", "Foundation", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Shell"] }
+# Quick View asks the Shell for the selection and for its picture of a file
+# (src/quick_view/; Gdi for that picture's pixels).
+windows = { version = "0.61", features = ["ApplicationModel", "Foundation", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Shell"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
