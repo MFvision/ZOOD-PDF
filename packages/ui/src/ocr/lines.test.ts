@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   asksEnglish,
+  betterReading,
   betterTurned,
   SHEET_GAP,
   SHEET_LINE,
@@ -176,6 +177,13 @@ describe('English where Arabic failed', () => {
     expect(texts(mergeEnglish(arabic, english))).toEqual(['This', 'certifies', 'that', 'Mohammed', 'Alotaibi']);
   });
 
+  it('keeps an Arabic label before an English name, though the English model is sure of a word in it', () => {
+    // tests/fixtures/ocr/english.pdf cut a pixel aside; the same on an Apple-silicon Mac (2026-12-31).
+    const arabic = [w('المورد', 260, 320, 91), w('1010081177', 180, 250, 50), w('1180118', 120, 170, 59), w('تزعلل18', 60, 110, 19), w('51661', 0, 50, 78)];
+    const english = [w('Green', 0, 50, 96), w('Valley', 60, 110, 95), w('Trading', 120, 170, 95), w('Company', 180, 250, 95), w('a', 262, 270, 12), w('gall', 275, 320, 90)];
+    expect(texts(mergeEnglish(arabic, english))).toEqual(['المورد', 'Green', 'Valley', 'Trading', 'Company']);
+  });
+
   it('takes a number the English model read over the stray figures the Arabic one made of it', () => {
     // Cells of a scanned table, both readings as they came (2026-12-31, nums.pdf and names.pdf).
     const cell = (arabic: [string, number][], text: string, sure: number) =>
@@ -198,6 +206,18 @@ describe('English where Arabic failed', () => {
     expect(cell([['9م221', 55]], '22,144.29', 61)).toEqual(['22,144.29']);
     expect(cell([['9م221', 55]], '22144', 61)).toEqual(['9م221']);
     expect(cell([['مبلغ221', 55]], '22,144.29', 61)).toEqual(['مبلغ221']);
+  });
+
+  it('does not give a whole amount up for one that has lost a digit', () => {
+    const one = (text: string, sure: number) => [w(text, 0, 100, sure)];
+    expect(betterReading(one('22,144.29', 63), one('2244.29', 73))).toBe(true);
+    expect(betterReading(one('2244.29', 73), one('22,144.29', 63))).toBe(false);
+    // Surer otherwise, as before; and a longer number is not cut down to an amount.
+    expect(betterReading(one('22,144.29', 79), one('22,144.28', 60))).toBe(true);
+    expect(betterReading(one('22,144.29', 63), one('0522144290', 80))).toBe(false);
+    expect(betterReading(one('خالد', 60), one('22,144.29', 63))).toBe(false);
+    // As many stray digits, less sure.
+    expect(texts(mergeEnglish(one('2220013', 71), one('23,631.13', 75)))).toEqual(['23,631.13']);
   });
 
   it('takes the numbers alone from the English model where English was not asked for', () => {

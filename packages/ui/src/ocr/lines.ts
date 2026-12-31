@@ -438,13 +438,29 @@ function sureOf(word: LineWord): number {
  * So it stands when it is sure, or half sure and with more digits to show
  * where the other saw no letter at all («(أ ! آ)» is half surely «(1711)»);
  * a letter in the figures of a whole amount is no letter («22,144.29» came
- * back as «9م221»).
+ * back as «9م221»), and as many stray digits are not worth more than one.
  */
 function betterNumber(word: LineWord, others: readonly LineWord[]): boolean {
   const count = digits(word.text);
   if (count < 3 || !ENGLISH.test(word.text) || !NUMBER.test(word.text) || others.some(sureArabic)) return false;
   const letter = (w: LineWord) => ARABIC_LETTER.test(w.text) && !(WHOLE.test(word.text) && /\d/.test(w.text) && !ARABIC_LETTERS.test(w.text));
-  return (word.confidence >= 85 && others.every((w) => w.confidence <= word.confidence)) || (word.confidence >= 50 && !others.some(letter) && others.reduce((sum, w) => sum + digits(w.text), 0) < count);
+  return (word.confidence >= 85 && others.every((w) => w.confidence <= word.confidence)) || (word.confidence >= 50 && !others.some(letter) && others.reduce((sum, w) => sum + digits(w.text), 0) < count + (WHOLE.test(word.text) ? 1 : 0));
+}
+
+/**
+ * Whether a line read `again`, its contrast strengthened, is the better
+ * reading of it: the surer one. But a number standing alone that came out a
+ * whole amount or date once is not given up for one with fewer digits, sure
+ * or not: a thin 1 and its comma get lost («22,144.29» at 63, «2244.29» at
+ * 73), and do not come from nothing.
+ */
+export function betterReading(again: readonly LineWord[], before: readonly LineWord[]): boolean {
+  const [a, b] = [again, before].map((line) => (line.length === 1 && NUMBER.test(line[0]!.text) ? line[0]! : null));
+  if (a && b && WHOLE.test(a.text) !== WHOLE.test(b.text)) {
+    const [whole, other] = WHOLE.test(a.text) ? [a, b] : [b, a];
+    if (digits(whole.text) > digits(other.text)) return whole === a;
+  }
+  return sureness(again) > sureness(before);
 }
 
 /**
@@ -467,8 +483,9 @@ const wide = (words: readonly LineWord[]) => words.reduce((sum, word) => sum + w
 function englishLine(arabic: readonly LineWord[], english: readonly LineWord[]): boolean {
   const sure = wide(english.filter((word) => word.confidence >= 80 && ENGLISH.test(word.text) && /[A-Za-z]{2}/.test(word.text)));
   const said = english.filter((word) => !NUMBER.test(word.text));
-  // A label in Arabic before an English name («المورد Al Rajhi Trading Company») keeps its place.
-  const label = arabic.some((word) => sureArabic(word) && word.text.length >= 3 && !english.some((w) => w.confidence >= 80 && overlap(w.box, word.box) > 0));
+  // A label in Arabic before an English name («المورد Al Rajhi Trading Company») keeps its place,
+  // though the English model makes a word of it it is sure of («gall» at 82 to 90, the label at 91).
+  const label = arabic.some((word) => sureArabic(word) && word.text.length >= 3 && !english.some((w) => w.confidence >= Math.max(80, word.confidence) && overlap(w.box, word.box) > 0));
   return !label && sure > 0 && sure >= 0.6 * wide(said) && sure >= 3 * wide(arabic.filter(sureArabic));
 }
 

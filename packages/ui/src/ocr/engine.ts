@@ -7,6 +7,7 @@ import {
   PAGE_MAX_LINES,
   UPRIGHT,
   asksEnglish,
+  betterReading,
   betterTurned,
   buildSheet,
   cutOf,
@@ -455,7 +456,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
         let better = 0;
         for (const [n, k] of unsure.entries()) {
           const strong = again.filter((word) => word.line === n);
-          if (sureness(strong) <= sureness(byLine[k]!)) continue;
+          if (!betterReading(strong, byLine[k]!)) continue;
           const [, top, , bottom] = cutOf(grey, boxes[k]!)!;
           byLine[k] = strong.map((word) => ({ ...word, line: k, box: [word.box[0], top, word.box[2], bottom] }));
           better += 1;
