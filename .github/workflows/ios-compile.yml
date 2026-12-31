@@ -88,7 +88,7 @@ jobs:
             -only-testing:PDFEditorTests/LibraryTests -only-testing:PDFEditorTests/DocumentModelTests \
             -only-testing:PDFEditorTests/RemoteAddressTests \
             -only-testing:PDFEditorTests/ArrivalsTests \
-            -only-testing:PDFEditorTests/FormAutofillTests -only-testing:PDFEditorTests/FormTests \
+            -only-testing:PDFEditorTests/FormAutofillTests -only-testing:PDFEditorTests/FormLabelTests -only-testing:PDFEditorTests/FormTests \
             -only-testing:PDFEditorTests/AnnotateTests/testInkStrokesBecomeInkAnnotations \
             -only-testing:PDFEditorTests/AnnotateTests/testAMarkerStaysSeeThroughInTheFile \
             -only-testing:PDFEditorTests/RemoteFinderTests/testTheTagMatchesTheComputers \

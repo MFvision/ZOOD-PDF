@@ -19,7 +19,7 @@ struct FillableField: Identifiable, Equatable, Sendable {
     var id: String { name }
 
     var description: FieldDescription {
-        FieldDescription(name: name, label: label.isEmpty ? tooltip : label, current: current, page: page + 1)
+        FieldDescription(name: name, label: label.isEmpty ? tooltip : label, current: current, page: page + 1, tooltip: tooltip)
     }
 }
 
@@ -142,7 +142,7 @@ enum FormAutofill {
             let proposal: FillProposal
             if let key = assignment.profileKey {
                 let value = profile.value(key)
-                guard !value.isEmpty else { continue }
+                guard !value.isEmpty, asks(field, for: key) else { continue }
                 proposal = FillProposal(field: field, value: value, source: .profile(key), accepted: field.current.isEmpty)
             } else if let quote = assignment.documentQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty, quote.count <= 200,
                       documentText.contains(quote) {
@@ -156,6 +156,21 @@ enum FormAutofill {
             done.insert(field.name)
         }
         return out
+    }
+
+    /// Whether a box may take the person's own `key`. The model picks a
+    /// detail for a box by its words and does not always see whose it is:
+    /// "Manager name" was offered the person's own name (2026-12-31). A box
+    /// that names somebody else, or asks for another detail, does not take
+    /// it, whatever the model says; one whose words are not known is left to
+    /// the model, and to the person's own look at it.
+    static func asks(_ field: FillableField, for key: ProfileKey) -> Bool {
+        switch FormLabel.reading(label: field.label, tooltip: field.tooltip, name: field.name) {
+        case .unknown: true
+        case .other, .unsure: false
+        case let .mine(detail):
+            detail.kept == key || ([.nameArabic, .nameEnglish].contains(detail) && [.nameArabic, .nameEnglish].contains(key))
+        }
     }
 
     /// Writes the accepted values into the fields — through PDFKit's
