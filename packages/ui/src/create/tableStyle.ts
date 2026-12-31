@@ -70,6 +70,7 @@ interface CellStyle {
   fill?: string | null;
   color?: string;
   bold?: boolean;
+  italic?: boolean;
   edges: Partial<Record<Side, Edge>>;
 }
 
@@ -163,6 +164,8 @@ export function tableLook(tbl: XmlElement, styles: ReadonlyMap<string, XmlElemen
       if (color) look.color = color;
       const b = attr(text, 'b');
       if (b === 'on' || b === 'off') look.bold = b === 'on';
+      const i = attr(text, 'i');
+      if (i === 'on' || i === 'off') look.italic = i === 'on';
       const cell = firstChild(part, 'tcStyle');
       const own = firstChild(cell, 'fill');
       const fill = colourOf(firstChild(own, 'solidFill'), theme) ?? colourOf(firstChild(cell, 'fillRef'), theme);
