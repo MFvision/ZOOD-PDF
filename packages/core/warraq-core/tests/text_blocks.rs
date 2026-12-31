@@ -861,6 +861,71 @@ fn each_paragraph_says_what_can_be_done_with_it() {
     assert!(kept.3.is_some_and(|run| close(run, 90.0, 0.1)), "{kept:?}");
 }
 
+/// New words of several lines, or longer than the page is wide, are added in
+/// one go: as large as they were asked for, whatever is printed under them.
+#[test]
+fn several_lines_are_added_at_once_and_never_made_smaller() {
+    let set_at = |doc: &Document, para: usize| {
+        let p = doc.paragraphs(0).unwrap()[para].clone();
+        (p.text, p.font_size, p.bbox)
+    };
+    let run = |doc: &Document, para: usize| doc.paragraph_fonts(0).unwrap()[para].run;
+
+    // Right above the page's own line, and over it.
+    let mut doc = open(page(TWO_LINES));
+    let text = "First line\nSecond\n\nFourth";
+    let para = done(
+        &mut doc,
+        "text.add",
+        json!({ "page": 0, "x": 100.0, "y": 70.0, "size": 14.0, "text": text }),
+        &[CAIRO],
+    );
+    let doc = open(doc.save().unwrap());
+    let (said, size, (x, y, _, h)) = set_at(&doc, para);
+    assert_eq!(said, text);
+    assert!(close(size, 14.0, 0.05), "{size}");
+    assert!(close(x, 100.0, 1.5) && close(y, 70.0, 1.5), "{x} {y}");
+    // Three rows down from the first, 1.2 of the size each.
+    assert!(close(h, 3.0 * 16.8 + 16.8, 1.0), "{h}");
+    assert_eq!(run(&doc, para), None, "each line was ended by the person");
+    assert!(paragraph(&doc, "Hello world").0 < 4);
+
+    // Kept to a width: to the right of where it starts, or, Arabic, to the left.
+    for (text, font, edge) in [
+        ("one two three four five six seven eight", CAIRO, 0.0),
+        ("واحد اثنان ثلاثة أربعة خمسة ستة سبعة ثمانية", AMIRI, -90.0),
+    ] {
+        let mut doc = open(page(TWO_LINES));
+        let para = done(
+            &mut doc,
+            "text.add",
+            json!({ "page": 0, "x": 300.0, "y": 60.0, "size": 14.0, "text": text, "width": 90.0 }),
+            &[font],
+        );
+        let doc = open(doc.save().unwrap());
+        let (said, size, (x, y, w, h)) = set_at(&doc, para);
+        assert_eq!(said, text);
+        assert!(close(size, 14.0, 0.05), "{text}: {size}");
+        assert!(
+            x >= 300.0 + edge - 1.0 && x + w <= 390.0 + edge + 1.0 && w > 45.0,
+            "{text}: {x} {w}"
+        );
+        assert!(close(y, 60.0, 1.5) && h > 2.0 * 16.8, "{text}: {y} {h}");
+        let kept = run(&doc, para).unwrap();
+        assert!(close(kept, 90.0, 0.1), "{text}: {kept}");
+    }
+
+    let bytes = page(TWO_LINES);
+    let mut doc = open(bytes.clone());
+    for width in [0.0, -5.0] {
+        let args =
+            json!({ "page": 0, "x": 9.0, "y": 9.0, "size": 9.0, "text": "a", "width": width });
+        let refused = call(&mut doc, "text.add", args, &[CAIRO]).unwrap_err();
+        assert!(refused.starts_with("E_ARGS"), "{refused}");
+    }
+    assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
+}
+
 /// What was typed as lines of their own stays so when a letter of it is
 /// corrected later, a blank line between them too.
 #[test]
