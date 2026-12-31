@@ -16,6 +16,8 @@ import type { DocumentText } from './answer';
 import { chunkPages } from './chunks';
 import { memoryKept } from './kept';
 import { deviceRunner } from './runner';
+import ar from '../../i18n/ar.json';
+import en from '../../i18n/en.json';
 
 /**
  * The assistant with the real on-device model, by hand: the numbers in
@@ -25,6 +27,10 @@ import { deviceRunner } from './runner';
  *   WARRAQ_AI_STDIO=…/release/examples/ai_stdio WARRAQ_MODEL=…/qwen2.5-1.5b-instruct-q4_k_m.gguf \
  *     WARRAQ_AI_PDF=tests/corpus/arabic/realworld/….pdf [WARRAQ_AI_CONTEXT=8192] [WARRAQ_AI_PAGES=12] \
  *     pnpm --filter @warraq/ui exec vitest run src/ai/chat/realModel.test.ts
+ *
+ * Another model of the catalogue: WARRAQ_AI_MODEL=qwen3.5-2b beside its file.
+ * A computer without a graphics processor: WARRAQ_AI_RUNTIME=cpu. The chip
+ * pressed in the English interface: WARRAQ_AI_LANG=en.
  *
  * The engine is the desktop host's own (`Engine::generate`, llama.cpp),
  * spoken to over standard input and output instead of the webview's message
@@ -39,6 +45,10 @@ const PDF = process.env.WARRAQ_AI_PDF ?? `${root}tests/corpus/arabic/realworld/A
 const CONTEXT = Number(process.env.WARRAQ_AI_CONTEXT ?? contextTokensFor(8, false));
 const PAGES = Number(process.env.WARRAQ_AI_PAGES ?? 0);
 const QUESTION = process.env.WARRAQ_AI_QUESTION ?? 'ما الذي يقوله المستند عن التمويل؟';
+
+const MODEL_ID = process.env.WARRAQ_AI_MODEL ?? (/0\.5b/.test(MODEL ?? '') ? 'qwen2.5-0.5b' : 'qwen2.5-1.5b');
+const RUNTIME = process.env.WARRAQ_AI_RUNTIME ?? 'metal';
+const WORDS = (process.env.WARRAQ_AI_LANG === 'en' ? en : ar) as Record<string, string>;
 
 function log(line: string): void {
   console.log(line);
@@ -95,8 +105,8 @@ function stdioEngine(binary: string, model: string): { engine: DeviceEngine; pea
     return line.count;
   };
   const engine: DeviceEngine = {
-    model: deviceModel(/0\.5b/.test(model) ? 'qwen2.5-0.5b' : 'qwen2.5-1.5b'),
-    runtime: async () => 'metal',
+    model: deviceModel(MODEL_ID),
+    runtime: async () => RUNTIME,
     memoryGiB: async () => 8,
     status: async () => ({ kind: 'ready', bytes: 0 }),
     download: async () => undefined,
@@ -105,7 +115,7 @@ function stdioEngine(binary: string, model: string): { engine: DeviceEngine; pea
     generate: async (messages: readonly ChatMessage[], options: GenerateOptions): Promise<Generated> => {
       await ready;
       const prompt = await count(messages.map((message) => message.content).join('\n'));
-      write({ op: 'generate', messages, maxTokens: options.maxTokens, contextTokens: options.contextTokens ?? null });
+      write({ op: 'generate', model: MODEL_ID, messages, maxTokens: options.maxTokens, contextTokens: options.contextTokens ?? null });
       for (;;) {
         const line = await read();
         if (line.token !== undefined) options.onToken(line.token);
@@ -210,7 +220,7 @@ describe.skipIf(!STDIO || !MODEL)('the real on-device model', () => {
     try {
       const texts = doc.pages.filter((page) => page.text.trim().length > 0).map((page) => page.text);
       const sample = `${(texts[0] ?? '').slice(0, 3000)}\n${(texts[Math.floor(texts.length / 2)] ?? '').slice(0, 3000)}`;
-      const runner = await deviceRunner(host.engine, { contextTokens: CONTEXT, runtime: 'metal', sample });
+      const runner = await deviceRunner(host.engine, { contextTokens: CONTEXT, runtime: RUNTIME, sample });
       const chunks = chunkPages(doc.pages, runner.budget);
       log(`\n== chat · ${MODEL!.split('/').pop()} · window ${CONTEXT} tokens (reply ${replyTokensFor(CONTEXT)}) · ${PDF.split('/').pop()}`);
       log(`${doc.pageCount} pages, ${doc.characters} characters; budget ${runner.budget} characters a request; ${chunks.length} chunks`);
@@ -240,7 +250,7 @@ describe.skipIf(!STDIO || !MODEL)('the real on-device model', () => {
         history.push({ role: 'user', text: ask.text }, { role: 'assistant', text: turned.answer.text });
         return turned;
       };
-      const summary = await turn('summary', { kind: 'overview', text: 'لخّص هذا المستند: جملة أو جملتان عمّا هو، ثم نقاطه الرئيسية، كل نقطة مع صفحتها.' });
+      const summary = await turn('summary', { kind: 'overview', text: WORDS['ai.card.prompt.summarize']! });
       expect(summary.ok).toBe(true);
       await turn('summary again (kept)', { kind: 'overview', text: 'Summarize this document in English, in five points.' });
       await turn('question', { kind: 'question', text: QUESTION });

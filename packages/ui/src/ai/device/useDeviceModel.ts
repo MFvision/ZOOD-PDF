@@ -36,14 +36,21 @@ export async function machineMemoryGiB(): Promise<number | null> {
   return typeof memory === 'number' ? memory : null;
 }
 
+/** The model the AI tool answers with while none has been chosen. */
+export async function modelForThisComputer(memoryGiB: number | null): Promise<DeviceModel> {
+  return defaultModelFor(memoryGiB, !isTauriHost());
+}
+
 /** The model for this machine: the chosen one, else the one its memory and its host call for. */
 export function useDefaultModel(chosen: DeviceModelId | null): DeviceModel {
   const [fallback, setFallback] = useState<DeviceModel>(() => defaultModelFor(null, !isTauriHost()));
   useEffect(() => {
     let cancelled = false;
-    void machineMemoryGiB().then((memory) => {
-      if (!cancelled) setFallback(defaultModelFor(memory, !isTauriHost()));
-    });
+    void machineMemoryGiB()
+      .then(modelForThisComputer)
+      .then((model) => {
+        if (!cancelled) setFallback(model);
+      });
     return () => {
       cancelled = true;
     };
