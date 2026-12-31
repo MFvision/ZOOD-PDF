@@ -25,7 +25,7 @@ on:
         description: 'Only these tests, in place of the usual ones (several: with spaces). Screen tests run on the iPhone and the iPad'
         default: ''
       older:
-        description: 'An older commit to run the screen tests named in "only" on as well, to see since when they fail'
+        description: 'Older commits to run the screen tests named in "only" on as well (with spaces), to see since when they fail'
         default: ''
 
 concurrency:
@@ -241,26 +241,29 @@ jobs:
           grep -q "Test Case .*failed" before-test.log
       # Whether an older commit does the same on this Mac's iOS: a fault of the
       # newest change, or one that was there. It decides nothing by itself.
-      - name: The same screen tests on an older commit
+      - name: The same screen tests on older commits
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.older != '' }}
         env:
           OLDER: ${{ inputs.older }}
           ONLY: ${{ inputs.only }}
         run: |
-          git fetch --depth=1 origin "$OLDER"
-          git checkout --force FETCH_HEAD
-          (cd apps/ios && xcodegen generate --quiet)
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO build-for-testing > older-build.log 2>&1 || { grep 'error:' older-build.log | sort -u | head -40; exit 1; }
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           screen=()
           for test in $ONLY; do case "$test" in PDFEditorUITests/*) screen+=("-only-testing:$test");; esac; done
           [ ${#screen[@]} -gt 0 ] || exit 0
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${screen[@]}" \
-            test-without-building > older-test.log 2>&1 || true
-          grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" older-test.log | awk '!seen[$0]++' | cut -c1-900 | head -40 || true
+          for commit in $OLDER; do
+            echo "== $commit"
+            git fetch --depth=1 origin "$commit"
+            git checkout --force FETCH_HEAD
+            (cd apps/ios && xcodegen generate --quiet)
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+              CODE_SIGNING_ALLOWED=NO build-for-testing > older-build.log 2>&1 || { echo "it does not build here"; grep 'error:' older-build.log | sort -u | head -40; continue; }
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${screen[@]}" \
+              test-without-building > older-test.log 2>&1 || true
+            grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" older-test.log | awk '!seen[$0]++' | cut -c1-900 | head -40 || true
+          done
       # Small copies in the log itself: a cloud session can read a log but not
       # the artifact store. `base64 -d | tar xz` on the lines between the marks.
       - name: The pictures, small
