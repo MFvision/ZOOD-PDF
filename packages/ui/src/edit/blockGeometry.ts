@@ -153,6 +153,19 @@ export function widthTo(edge: number, box: ParagraphBox, direction: TextDirectio
 /** Between the words and the edge of the page, in points, when it is the edge that stops them. */
 const EDGE = 4;
 
+/** A line is not made shorter than this for the edge being near, in sizes of its letters: a name or a date stands on one. */
+const SHORT_LINE = 12;
+
+/** What two ways of adding up the same letters can differ by, in points. */
+export const HAIR = 0.01;
+
+/** What the words of a new line take by now: the longest line of them, the longest word, and the size of the letters. */
+export interface WordsTake {
+  line: number;
+  word: number;
+  size: number;
+}
+
 export interface LinePlace {
   /** Where it starts. */
   x: number;
@@ -164,19 +177,22 @@ export interface LinePlace {
 
 /**
  * Where a new line starts, and how far it may run, so that all of it stays on
- * the page: at `x`, where the person clicked, and further in only when its
- * words, `width` wide by now, would run off. Words longer than the page is
- * wide go from edge to edge, and on to a next line; a line that has just been
- * given the room it needs does not, whatever the last decimal says.
+ * the page: at `x`, where the person clicked, and at the edge of the page it
+ * goes on to a next line. So near the edge that there is no room for a short
+ * line, or for its longest word, it starts further in, by as little as that
+ * takes. (It used to move in for any line, and a long one that was typed on
+ * the blank line of a form slid back over what is printed before it.)
  */
-export function lineOnPage(x: number, width: number, direction: TextDirection, page: Extent): LinePlace {
+export function lineOnPage(x: number, words: WordsTake, direction: TextDirection, page: Extent): LinePlace {
   if (direction === 'rtl') {
-    const mirrored = lineOnPage(page.width - x, width, 'ltr', page);
+    const mirrored = lineOnPage(page.width - x, words, 'ltr', page);
     return { ...mirrored, x: page.width - mirrored.x };
   }
-  const first = Math.min(x, EDGE);
-  const start = Math.max(first, Math.min(x, page.width - EDGE - width));
-  return { x: start, most: Math.max(EDGE, page.width - EDGE - start), wraps: width > page.width - EDGE - first };
+  const needs = Math.min(words.line, Math.max(words.word, SHORT_LINE * words.size));
+  const start = Math.max(Math.min(x, EDGE), Math.min(x, page.width - EDGE - needs));
+  const most = Math.max(EDGE, page.width - EDGE - start);
+  // Just given the room it needs, a line does not go on to another, whatever the last decimal says.
+  return { x: start, most, wraps: words.line > most + HAIR };
 }
 
 /** Where a line's top is when the middle of its letters is at `y`, kept on the page: a click means the middle of what will stand there. */

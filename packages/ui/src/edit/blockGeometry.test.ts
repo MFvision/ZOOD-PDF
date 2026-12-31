@@ -234,35 +234,53 @@ describe('the tools beside a block', () => {
 });
 
 describe('a new line is kept on the page', () => {
+  /** Words of ten points: how long a line of them is, and the longest of them. */
+  const takes = (line: number, word = Math.min(line, 40)) => ({ line, word, size: 10 });
+
   it('starts where it was clicked while its words fit', () => {
-    expect(lineOnPage(100, 60, 'ltr', A4)).toEqual({ x: 100, most: A4.width - 4 - 100, wraps: false });
+    expect(lineOnPage(100, takes(60), 'ltr', A4)).toEqual({ x: 100, most: A4.width - 4 - 100, wraps: false });
     // Arabic runs to the left of the click.
-    const arabic = lineOnPage(100, 60, 'rtl', A4);
+    const arabic = lineOnPage(100, takes(60), 'rtl', A4);
     expect(arabic.x).toBeCloseTo(100);
     expect(arabic.most).toBeCloseTo(96);
     // A click hard by the edge is still where it was.
-    expect(lineOnPage(2, 60, 'ltr', A4).x).toBe(2);
+    expect(lineOnPage(2, takes(60), 'ltr', A4).x).toBe(2);
   });
 
-  it('starts further in when they would run off', () => {
-    expect(lineOnPage(560, 100, 'ltr', A4).x).toBeCloseTo(A4.width - 104);
-    expect(lineOnPage(30, 100, 'rtl', A4).x).toBeCloseTo(104);
+  it('goes on to a next line at the edge of the page, and still starts where it was clicked', () => {
+    const long = lineOnPage(300, takes(500), 'ltr', A4);
+    expect(long).toEqual({ x: 300, most: A4.width - 304, wraps: true });
+    const arabic = lineOnPage(300, takes(500), 'rtl', A4);
+    expect(arabic.x).toBeCloseTo(300);
+    expect(arabic.most).toBeCloseTo(296);
+    expect(arabic.wraps).toBe(true);
+  });
+
+  it('starts further in where there is no room for a short line, or for a long word', () => {
+    expect(lineOnPage(560, takes(100), 'ltr', A4).x).toBeCloseTo(A4.width - 104);
+    expect(lineOnPage(30, takes(100), 'rtl', A4).x).toBeCloseTo(104);
+    // Twelve letters' heights of it stand on a line, and the rest goes on to the next.
+    const long = lineOnPage(560, takes(700), 'ltr', A4);
+    expect(long.x).toBeCloseTo(A4.width - 4 - 12 * 10);
+    expect(long.wraps).toBe(true);
+    // An address without a space in it is not broken.
+    expect(lineOnPage(400, takes(350, 300), 'ltr', A4).x).toBeCloseTo(A4.width - 304);
   });
 
   it('has room for all of them on one line then, to the last decimal', () => {
     // Asked to wrap at exactly their own width, the engine measured a hair more and put the last word on a second line.
     for (let width = 1; width < A4.width - 8; width += 0.37) {
-      expect(lineOnPage(577.4, width, 'ltr', A4).wraps, `${width}`).toBe(false);
-      expect(lineOnPage(12.3, width, 'rtl', A4).wraps, `${width}`).toBe(false);
+      expect(lineOnPage(577.4, takes(width, width), 'ltr', A4).wraps, `${width}`).toBe(false);
+      expect(lineOnPage(12.3, takes(width, width), 'rtl', A4).wraps, `${width}`).toBe(false);
     }
   });
 
-  it('goes from edge to edge when they are longer than the page is wide', () => {
-    const long = lineOnPage(300, 2000, 'ltr', A4);
+  it('goes from edge to edge for a word longer than the page is wide', () => {
+    const long = lineOnPage(300, takes(2000, 2000), 'ltr', A4);
     expect(long.x).toBe(4);
     expect(long.most).toBeCloseTo(A4.width - 8);
     expect(long.wraps).toBe(true);
-    const arabic = lineOnPage(300, 2000, 'rtl', A4);
+    const arabic = lineOnPage(300, takes(2000, 2000), 'rtl', A4);
     expect(arabic.x).toBeCloseTo(A4.width - 4);
     expect(arabic.most).toBeCloseTo(A4.width - 8);
     expect(arabic.wraps).toBe(true);

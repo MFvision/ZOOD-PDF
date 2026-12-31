@@ -13,7 +13,7 @@ import type { NewText } from './textBlocks';
 import { ToolCard } from './ToolCard';
 import { TypingBox } from './TypingBox';
 import type { Typed } from './TypingBox';
-import { directionOf, fromFirstWords, typeset, useFace } from './typeset';
+import { directionOf, fromFirstWords, longestIn, typeset, useFace } from './typeset';
 import { useNow } from './useHand';
 
 /** From one line of new text to the next, in sizes of its letters. */
@@ -57,8 +57,8 @@ export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit
   const direction = text === '' ? dir : (directionOf(text) ?? 'ltr');
   const stack = editPreviewStack(fontForNewText(font, text));
   const face = useFace(stack);
-  const longest = face ? Math.max(...text.split('\n').map((line) => face.widthOf(line))) * size : 0;
-  const { x, most, wraps } = lineOnPage(at.x, longest, direction, sheet);
+  const { line, word } = face ? longestIn(text, face.widthOf) : { line: 0, word: 0 };
+  const { x, most, wraps } = lineOnPage(at.x, { line: line * size, word: word * size, size }, direction, sheet);
   const y = topAround(at.y, size, sheet);
 
   const takeKeyboard = useEffectEvent(() => typed.current?.focus());

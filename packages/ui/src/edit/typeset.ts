@@ -95,6 +95,18 @@ export function fromFirstWords(text: string): { words: string; above: number } {
   return { words: lines.slice(above).join('\n'), above };
 }
 
+/** Past this many letters only the start is measured: a page has room for far fewer, and a file can hold any number. */
+export const MAX_LETTERS = 20_000;
+
+/** How wide the longest line of `text` is, and its longest word, in what `widthOf` answers. */
+export function longestIn(text: string, widthOf: (text: string) => number): { line: number; word: number } {
+  const some = text.slice(0, MAX_LETTERS);
+  let [line, word] = [0, 0];
+  for (const one of some.split('\n')) line = Math.max(line, widthOf(one));
+  for (const one of some.split(/\s+/)) word = Math.max(word, widthOf(one));
+  return { line, word };
+}
+
 /** Letters that run right to left, and letters that run left to right; digits and signs are neither. */
 const RTL_LETTER = /[\u0590-\u05ff\u0600-\u065f\u066e-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 const LTR_LETTER = /\p{L}/u;

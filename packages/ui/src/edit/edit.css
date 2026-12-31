@@ -290,6 +290,7 @@
   inline-size: max-content;
   padding: 4px;
   font-optical-sizing: none;
+  letter-spacing: normal;
   color: var(--ink, black);
   background: var(--paper, var(--page-white));
   border-radius: var(--radius-6);
@@ -440,6 +441,34 @@
   from {
     opacity: 0;
   }
+}
+
+/* On the pages of the reading view ----------------------------------------- */
+
+/* A layer over one page, put among the viewer's own (`embed/EmbedText.tsx`).
+   Only what is in it takes the pointer: the page under it is the viewer's. */
+.embed-text {
+  z-index: 5;
+  pointer-events: none;
+}
+
+.embed-text > :where(.edit-box, .block-tools) {
+  pointer-events: auto;
+}
+
+/* Each line of a text box in a file runs its own way. */
+.embed-text :is(.typing-words, .typing-area) {
+  unicode-bidi: plaintext;
+}
+
+/* A word longer than a line is broken there by what draws the file, unless it is Arabic. */
+.add-text-editor[data-splits] :is(.typing-words, .typing-area) {
+  overflow-wrap: anywhere;
+}
+
+/* Night reading turns the page dark, and the words typed on it light. */
+embedpdf-container[data-night] .typing-area {
+  filter: invert(92%) hue-rotate(180deg);
 }
 
 .edit-panel-intro {
