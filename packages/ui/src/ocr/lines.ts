@@ -376,6 +376,7 @@ export function doubtful(word: LineWord): boolean {
 const MARKS = /[\u064B-\u065F\u0670\u0640]/g;
 /** Two Arabic letters together: a word. One alone, or letters among digits, is what Latin print is taken for. */
 const ARABIC_LETTERS = /[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FF\uFB50-\uFDFF\uFE70-\uFEFC]{2}/;
+const ARABIC_LETTER = /[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FF\uFB50-\uFDFF\uFE70-\uFEFC]/;
 const NUMBER = /^[^\p{L}\p{N}]*[0-9\u0660-\u0669\u06F0-\u06F9][0-9\u0660-\u0669\u06F0-\u06F9.,/:%\u066A-\u066C()+-]*$/u;
 /** A word in letters and digits of English, and its signs. */
 const ENGLISH = /^[\p{ASCII}\u2018\u2019\u201C\u201D\u2013\u2014\u2022\u2026\u00A9\u00AE\u20AC\u00A3]+$/u;
@@ -394,12 +395,45 @@ function sureArabic(word: LineWord): boolean {
  * into digits it is quite sure of ("certificate" came back as "6111116316",
  * "the" as "106" at 66). What it cannot do is turn it into Arabic words. So
  * a line is asked about when anything on it is neither an Arabic word it was
- * sure of nor a number it was very sure of, and when it read nothing at all.
- * A number with a hyphen is asked about too: it may be a code that has lost
- * its letters («CN-2026-0457» came back as «01-2026-0457»).
+ * sure of nor a sign, and when it read nothing at all. A number is always
+ * asked about, however sure (`betterNumber`): it may be a code that has lost its
+ * letters too («CN-2026-0457» came back as «01-2026-0457»).
  */
 export function asksEnglish(line: readonly LineWord[]): boolean {
-  return line.length === 0 || line.some((word) => doubtful(word) || !(sureArabic(word) || (word.confidence >= 88 && NUMBER.test(word.text) && !word.text.includes('-')) || !/[\p{L}\p{N}]/u.test(word.text)));
+  return line.length === 0 || line.some((word) => doubtful(word) || !(sureArabic(word) || !/[\p{L}\p{N}]/u.test(word.text)));
+}
+
+const digits = (text: string) => (text.match(/[0-9\u0660-\u0669\u06F0-\u06F9]/g) ?? []).length;
+
+/** An amount whose commas and point stand where they can: «45,93718» has lost its point. */
+const AMOUNT = /^[^\d]*\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?[^\d.,]*[.,]?$/;
+
+/** An amount to the halala, or a date: ink that is not one does not come out so by chance. */
+const WHOLE = /^(?:\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,2}\/\d{1,2}\/\d{4})$/;
+
+/**
+ * How sure a word is, once its shape is looked at too. A broken amount is
+ * worth a second look however sure the model was. A whole one is at least
+ * likely: narrow figures («45,937.18») are read right at any sureness, 0 too.
+ */
+function sureOf(word: LineWord): number {
+  if (WHOLE.test(word.text)) return Math.max(word.confidence, 60);
+  return NUMBER.test(word.text) && /\d,\d/.test(word.text) && !AMOUNT.test(word.text) ? Math.min(word.confidence, 60) : word.confidence;
+}
+
+/**
+ * Whether a number the English model read is to stand in place of `others`,
+ * what the Arabic model made of the same ink. The English one knows the digits
+ * 0 to 9 far better: of a phone number or an amount standing alone the other
+ * makes a few stray figures («0523846710» came back as «08980» at 79,
+ * «31,939.38» as «38» at 88), and a scanned column of numbers lost every one.
+ * So it stands when it is sure, or half sure and with more digits to show
+ * where the other saw no letter at all («(أ ! آ)» is half surely «(1711)»).
+ */
+function betterNumber(word: LineWord, others: readonly LineWord[]): boolean {
+  const count = digits(word.text);
+  if (count < 3 || !ENGLISH.test(word.text) || !NUMBER.test(word.text) || others.some(sureArabic)) return false;
+  return (word.confidence >= 85 && others.every((w) => w.confidence <= word.confidence)) || (word.confidence >= 50 && !others.some((w) => ARABIC_LETTER.test(w.text)) && others.reduce((sum, w) => sum + digits(w.text), 0) < count);
 }
 
 const wide = (words: readonly LineWord[]) => words.reduce((sum, word) => sum + word.box[2] - word.box[0], 0);
@@ -425,8 +459,8 @@ function englishLine(arabic: readonly LineWord[], english: readonly LineWord[]):
  * On any other line the Arabic model's reading stands, and an English word
  * read with confidence (70 or more, with a Latin letter in it) takes the
  * place of the words under it when each of them was doubtful, or had no
- * Arabic word in it and was less sure than the English one. An Arabic word the Arabic
- * model was sure of is never given up: reading a page with both models at
+ * Arabic word in it and was less sure than the English one. So does a number
+ * (`betterNumber`). An Arabic word the Arabic model was sure of is never given up: reading a page with both models at
  * once let English win there and filled Arabic pages with "gull" and "LIA".
  */
 export function mergeEnglish(arabic: readonly LineWord[], english: readonly LineWord[]): LineWord[] {
@@ -437,7 +471,7 @@ export function mergeEnglish(arabic: readonly LineWord[], english: readonly Line
     return both;
   };
   for (const word of arabic) at(word.line).arabic.push(word);
-  for (const word of english) at(word.line).english.push(word);
+  for (const word of english) at(word.line).english.push({ ...word, confidence: sureOf(word) });
   return [...byLine.entries()]
     .sort(([a], [b]) => a - b)
     .flatMap(([, both]) => (englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
@@ -450,6 +484,8 @@ function sameNumber(english: LineWord, other: LineWord): boolean {
 }
 
 function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): LineWord[] {
+  // Nothing at all came of the line in Arabic: numbers alone in a table's cell do that.
+  if (arabic.length === 0) return english.filter((word) => betterNumber(word, []));
   /** The English words that take the place of others, by the first of those they cover. */
   const placed = new Map<LineWord, LineWord[]>();
   const gone = new Set<LineWord>();
@@ -462,6 +498,7 @@ function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): L
   };
   const taken = new Set<number>();
   english.forEach((word, k) => {
+    if (betterNumber(word, under[k]!)) take(k, () => true);
     // A letter or two is what a stroke of Arabic is taken for: the English model must be very sure of it.
     const long = /[A-Za-z].*[A-Za-z]/.test(word.text) && (word.text.match(/[A-Za-z0-9]/g) ?? []).length >= 3;
     if (word.confidence < (long ? 70 : 90) || !LATIN.test(word.text)) return;
@@ -478,10 +515,14 @@ function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): L
   for (let k = english.length - 2; k >= 0; k -= 1) beside(k, k + 1);
   if (gone.size === 0) return [...arabic];
   const out: LineWord[] = [];
-  /** Consecutive English words are read from the left, on an Arabic line too. */
+  /**
+   * Consecutive English words are read from the left, on an Arabic line too.
+   * Numbers alone are not: beside Arabic words they follow its direction.
+   */
   let run: LineWord[] = [];
   const close = () => {
-    out.push(...run.sort((a, b) => a.box[0] - b.box[0]));
+    const left = gone.size === arabic.length || run.some((word) => LATIN.test(word.text));
+    out.push(...run.sort((a, b) => (left ? a.box[0] - b.box[0] : b.box[0] - a.box[0])));
     run = [];
   };
   for (const word of arabic) {

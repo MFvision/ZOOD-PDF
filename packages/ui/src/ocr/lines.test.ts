@@ -157,7 +157,10 @@ describe('English where Arabic failed', () => {
   const texts = (words: readonly LineWord[]) => words.map((x) => x.text);
 
   it('asks for English wherever a line is not plainly Arabic, however sure the Arabic model was', () => {
-    expect(asksEnglish([w('فاتورة', 60, 100, 92), w('15/03/2026', 0, 50, 93)])).toBe(false);
+    expect(asksEnglish([w('فاتورة', 60, 100, 92), w('الكهرباء', 0, 50, 93)])).toBe(false);
+    // A number is asked about however sure it was: «31,939.38» in a cell of its own came back as «38» at 88.
+    expect(asksEnglish([w('38', 0, 50, 88)])).toBe(true);
+    expect(asksEnglish([w('فاتورة', 60, 100, 92), w('15/03/2026', 0, 50, 93)])).toBe(true);
     // "Salary certificate" as the Arabic model read it, and a word it was 67 % sure of.
     expect(asksEnglish([w('1111636', 0, 40, 61), w('661111165', 50, 90, 67)])).toBe(true);
     expect(asksEnglish([w('مرحبا', 0, 40, 95), w('0017', 50, 90, 70)])).toBe(true);
@@ -170,6 +173,39 @@ describe('English where Arabic failed', () => {
     const arabic = [w('نطنق0ل', 170, 250, 0), w('003000280', 120, 168, 64), w('الا', 90, 118, 87), w('1081', 88, 118, 48), w('661111165', 42, 86, 67), w('كاط', 20, 40, 12), w('1', 0, 18, 27)];
     const english = [w('This', 0, 40, 96), w('certifies', 42, 86, 96), w('that', 88, 118, 96), w('Mohammed', 120, 168, 92), w('Alotaibi', 170, 250, 91)];
     expect(texts(mergeEnglish(arabic, english))).toEqual(['This', 'certifies', 'that', 'Mohammed', 'Alotaibi']);
+  });
+
+  it('takes a number the English model read over the stray figures the Arabic one made of it', () => {
+    // Cells of a scanned table, both readings as they came (2026-12-31, nums.pdf and names.pdf).
+    const cell = (arabic: [string, number][], text: string, sure: number) =>
+      texts(mergeEnglish(arabic.map(([said, at], k) => w(said, 80 - 20 * k, 98 - 20 * k, at)), [w(text, 0, 100, sure)]));
+    expect(cell([['08980', 79]], '0523846710', 96)).toEqual(['0523846710']);
+    expect(cell([['38', 88]], '31,939.38', 96)).toEqual(['31,939.38']);
+    expect(cell([['6', 47], ['يي', 44], ['909', 48]], '30,088.66', 96)).toEqual(['30,088.66']);
+    expect(cell([['4', 94], ['قي)0', 0]], '0521991844', 94)).toEqual(['0521991844']);
+    expect(cell([], '63,767.19', 91)).toEqual(['63,767.19']);
+    // Half sure, and more digits than the other has.
+    expect(cell([['220,9', 72]], '22,144.29', 52)).toEqual(['22,144.29']);
+    // A whole amount or date, though the model was not sure at all.
+    expect(cell([['48', 71]], '45,937.18', 0)).toEqual(['45,937.18']);
+    expect(cell([['1]1]]]]6', 0]], '11/11/2026', 20)).toEqual(['11/11/2026']);
+    // Not over a word of Arabic it was sure of, nor half sure over letters.
+    expect(cell([['ريم', 92]], '1559', 96)).toEqual(['ريم']);
+    expect(cell([['(أ', 73], ['!', 86], ['آ', 29]], '(1711)', 50)).toEqual(['(أ', '!', 'آ']);
+    expect(cell([['واب', 22]], '5,05)', 53)).toEqual(['واب']);
+  });
+
+  it('has an amount that lost its point looked at again, however sure the model was', () => {
+    const [broken] = mergeEnglish([w('98', 0, 100, 53)], [w('45,93718', 0, 100, 91)]);
+    expect(broken!.text).toBe('45,93718');
+    expect(broken!.confidence).toBeLessThan(75);
+    const [whole] = mergeEnglish([w('98', 0, 100, 53)], [w('45,937.18', 0, 100, 91)]);
+    expect(whole!.confidence).toBe(91);
+  });
+
+  it('keeps numbers in the direction of the Arabic line they stand on', () => {
+    const arabic = [w('الإجمالي', 160, 220, 95), w('0', 90, 150, 40), w('3', 10, 70, 40)];
+    expect(texts(mergeEnglish(arabic, [w('1,250', 10, 70, 95), w('2,500', 90, 150, 95)]))).toEqual(['الإجمالي', '2,500', '1,250']);
   });
 
   it('keeps an Arabic label before an English name, and the name in its own order', () => {

@@ -6,6 +6,7 @@ english.pdf   one page of English print and one line of Arabic with an English n
 turned.pdf    the same Arabic page upside down, the English one on its left side and on its right
 stamped.pdf   an English scan with "Scanned with CamScanner" as real text under it
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
+columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
 import io, os, zlib
 import numpy as np
@@ -28,6 +29,26 @@ def page(lines, ink=0, paper=255):
             d.text((W - 190, y), line, font=ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42), fill=ink, direction='rtl', anchor='ra')
         else:
             d.text((190, y), line, font=ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 37), fill=ink)
+    return im
+
+
+ROWS = [('31,939.38', '0512345670', '24/07/2026', 'ريم', 'Reem'), ('23,631.13', '0512345127', '07/01/2026', 'خالد', 'Khalid'), ('49,810.11', '0512341606', '11/11/2026', 'نورة', 'Noura'),
+        ('22,144.29', '0512395138', '09/01/2026', 'محمد', 'Mohammed'), ('45,937.18', '0512624943', '03/07/2026', 'عبدالله', 'Abdullah'), ('41,612.37', '0512515124', '28/12/2026', 'سعد', 'Saad'),
+        ('30,088.66', '0512203197', '12/05/2026', 'ريم', 'Reem'), ('69,009.68', '0512697283', '16/12/2026', 'خالد', 'Khalid'), ('40,353.00', '0512918374', '19/12/2026', 'نورة', 'Noura'), ('63,074.35', '0512199184', '27/09/2026', 'محمد', 'Mohammed')]
+
+
+def columns(name):
+    im = Image.new('L', (W, H), 255)
+    d = ImageDraw.Draw(im)
+    latin, arabic = ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 34), ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 38)
+    for k, row in enumerate(ROWS):
+        y = 260 + 110 * k
+        for x, text in zip((190, 560, 930), row):
+            d.text((x, y), text, font=latin, fill=0)
+        if name == 3:
+            d.text((W - 190, y), row[3], font=arabic, fill=0, direction='rtl', anchor='ra')
+        else:
+            d.text((1280, y), row[4], font=latin, fill=0)
     return im
 
 
@@ -85,3 +106,4 @@ write('english.pdf', [page(ENGLISH + [MIXED])])
 write('turned.pdf', [arabic.rotate(180), english.rotate(90, expand=True), english.rotate(-90, expand=True)])
 write('stamped.pdf', [english], stamp='Scanned with CamScanner')
 write('faint.pdf', [noisy(page(ENGLISH, 190, 235)), noisy(strokes())], grey=True)
+write('columns.pdf', [columns(3), columns(4)])

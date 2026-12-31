@@ -193,6 +193,16 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(tight(text[0])).toContain('GreenValleyTradingCompany');
   });
 
+  test('every number of a scanned table is read, beside Arabic names and English ones', async ({ page, stayLocal: _ }) => {
+    const { text } = await readFixture(page, 'columns');
+    const amounts = ['31,939.38', '23,631.13', '49,810.11', '22,144.29', '45,937.18', '41,612.37', '30,088.66', '69,009.68', '40,353.00', '63,074.35'];
+    const phones = ['0512345670', '0512345127', '0512341606', '0512395138', '0512624943', '0512515124', '0512203197', '0512697283', '0512918374', '0512199184'];
+    const dates = ['24/07/2026', '07/01/2026', '11/11/2026', '09/01/2026', '03/07/2026', '28/12/2026', '12/05/2026', '16/12/2026', '19/12/2026', '27/09/2026'];
+    for (const k of [0, 1]) expect([...amounts, ...phones, ...dates].filter((number) => !text[k]?.includes(number))).toEqual([]);
+    for (const name of ['خالد', 'نورة', 'محمد']) expect(text[0]).toContain(name);
+    for (const name of ['Reem', 'Khalid', 'Noura', 'Mohammed', 'Abdullah', 'Saad']) expect(text[1]).toContain(name);
+  });
+
   test('pages upside down and on their sides are read upright, the words over the print, the pages as they lay', async ({ page, stayLocal: _ }) => {
     const { bytes, text } = await readFixture(page, 'turned');
     for (const line of ARABIC) expect(tight(text[0])).toContain(tight(line));
