@@ -490,8 +490,8 @@ function ClipboardCard({ copyToPc, clip }: { copyToPc: CopyToPc; clip: PcClip | 
         </div>
       </div>
       {note && (
-        <p className={`phone-note-line ${note === 'sent' ? 'phone-note-ok' : note === 'off' || note === 'lost' ? 'phone-note-error' : ''}`} role="status">
-          {ps(({ sent: 'clipSent', sending: 'sending', off: 'clipOff', lost: 'clipLost', empty: 'clipEmpty' } as const)[note])}
+        <p className={`phone-note-line ${note === 'sent' ? 'phone-note-ok' : note === 'off' || note === 'long' || note === 'lost' ? 'phone-note-error' : ''}`} role="status">
+          {ps(({ sent: 'clipSent', sending: 'sending', off: 'clipOff', long: 'clipLong', lost: 'clipLost', empty: 'clipEmpty' } as const)[note])}
         </p>
       )}
     </section>

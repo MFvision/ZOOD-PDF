@@ -905,8 +905,8 @@ async fn connect<H: Host>(
     // another computer was holding down come up.
     if is_pc {
         shared.host.perform(input::Act::ReleaseAll);
-    } else if shared.pc_control_on() {
-        shared.host.perform(input::Act::Release);
+    } else {
+        shared.let_go(Some(peer));
     }
     let _ = sink.close().await;
     shared.changed();
@@ -1025,7 +1025,19 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
                     {
                         shared.to_peer(peer, json!({ "t": "typingHere" }));
                     }
+                    // Noted before it is done, so a switch turned off in the
+                    // same moment finds it.
+                    if !from_pc {
+                        match act {
+                            input::Act::Press => shared.holds.store(peer, Ordering::SeqCst),
+                            input::Act::Release => shared.holds.store(0, Ordering::SeqCst),
+                            _ => {}
+                        }
+                    }
                     shared.host.perform(act);
+                    if !from_pc && !shared.pc_control_on() {
+                        shared.let_go(None);
+                    }
                 }
                 // A page from before 1.0, left open on the phone while ZOOD PDF
                 // was updated here: its letters come without their text. It
@@ -1077,7 +1089,11 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
                     .store(clip.fingerprint(), Ordering::Relaxed);
                 ok = shared.host.put_clip(&clip);
             }
-            shared.to_peer(peer, json!({ "t": "clipGot", "ok": ok }));
+            let long = message
+                .get("text")
+                .and_then(Value::as_str)
+                .is_some_and(super::clip::too_long);
+            shared.to_peer(peer, json!({ "t": "clipGot", "ok": ok, "long": long }));
         }
         Some(_) => {
             shared

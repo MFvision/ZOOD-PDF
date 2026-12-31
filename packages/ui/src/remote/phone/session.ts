@@ -25,8 +25,8 @@ export interface Received {
   size: number;
 }
 
-/** `off`: the PC does not share its clipboard. */
-export type ClipResult = 'sent' | 'off' | 'lost';
+/** `off`: the PC does not share its clipboard. `long`: more text than it takes. */
+export type ClipResult = 'sent' | 'off' | 'long' | 'lost';
 /** How long the PC has to answer that. A picture takes a moment on a slow Wi-Fi. */
 const CLIP_WAIT = 15_000;
 
@@ -166,7 +166,7 @@ export class PhoneSession {
             this.takeClip(message);
             return;
           case 'clipGot':
-            this.clipAnswer?.(message.ok ? 'sent' : message.off ? 'off' : 'lost');
+            this.clipAnswer?.(message.ok ? 'sent' : message.off ? 'off' : message.long ? 'long' : 'lost');
             return;
           case 'give': {
             const bytes = fromBase64(message.data);

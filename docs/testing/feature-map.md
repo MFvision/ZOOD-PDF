@@ -427,7 +427,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Pair a phone (QR), keep ready, forget *(desktop only)* | host: remote::* | remote-desk.spec.ts (the "Allow this phone?" question, also while presenting); remote/* 79 tests; remote-phone.mjs is not in CI | desktop-windows.yml runs the ignored remote tests on Windows, windows-build branch only | high |
+| Pair a phone (QR), keep ready, forget *(desktop only)* | host: remote::* | remote-desk.spec.ts (the "Allow this phone?" question, also while presenting); remote/* 80 tests; remote-phone.mjs is not in CI | desktop-windows.yml runs the ignored remote tests on Windows, windows-build branch only | high |
 | Present from the phone, trackpad, PC control *(desktop only)* | remote | present.spec.ts, remote-desk.spec.ts (one window answers the phone, sign, turn, laser, ink); remote/desk.rs, server.rs, input.rs, keys.rs; typing: remote-typing.mjs, 23 cases of the real page through a bad Wi-Fi to the real server (run by hand: `cargo test letters_typed_on_the_phone -- --ignored`) | typing into another program is not proven on a real Windows PC | medium |
 | Send files phone to PC and back, clipboard *(desktop only)* | remote | **unit tests only**: transfer.rs 5, clip.rs 4, stream.rs 6 | none found | medium |
 | Twin PC (find, pair, offer) *(desktop only)* | remote/twin | **unit tests only**: twin.test, twin.rs 5 | none found | medium |
