@@ -766,9 +766,10 @@ function Island() {
    * The host does something for the request: pastes, presses, clicks, runs a
    * command, opens or saves. Never begun for a request that has gone; each
    * goes with a number of its own, so what the host has begun but not done
-   * yet is let go of there too (`stopActing`, `ask/still.rs`).
+   * yet is let go of there too (`stopActing`, `ask/still.rs`). Async, so a
+   * button pressed on a card already closing ends in its own `catch`.
    */
-  const act = (mine: number, command: string, args: Record<string, unknown> = {}): Promise<unknown> => {
+  const act = async (mine: number, command: string, args: Record<string, unknown> = {}): Promise<unknown> => {
     wanted(mine);
     acts.current += 1;
     setActing((count) => count + 1);

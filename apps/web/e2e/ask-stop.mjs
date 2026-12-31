@@ -275,7 +275,7 @@ const moments = {
     await page.close();
   },
   "a file tool's window that waits for the person's choices stays: what they have filled in is theirs": async () => {
-    const page = await openQuick(browser, base, { answers: { quick_job: { tool: 'split', files: [{ name: 'A.pdf', path: '/docs/A.pdf', size: 1000 }] } } });
+    const page = await openQuick(browser, base, { answers: { quick_job: { tool: 'watermark', files: [{ name: 'A.pdf', path: '/docs/A.pdf', size: 1000 }] } } });
     await page.locator('.quick-options').waitFor();
     await page.evaluate(() => globalThis.__emit('quick://stop', null));
     await page.waitForTimeout(400);
