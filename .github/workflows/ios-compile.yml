@@ -249,9 +249,9 @@ jobs:
           case "$PART" in
             iPhone) KIND=iPhone; SUITES="UnsavedWorkUITests BreakUITests ArabicScreensUITests ArrivalsUITests ScanTests ScanCameraTests AnnotateUITests FormTypingUITests EditUITests" ;;
             # Five suites were not reached on one Mac (2026-12-31).
-            "iPhone tools") KIND=iPhone; SUITES="SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests OnboardingUITests" ;;
+            "iPhone tools") KIND=iPhone; SUITES="OpensWithoutUITests LaunchTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests OnboardingUITests LibraryAuditTests" ;;
             "iPad screens") KIND=iPad; SUITES="UnsavedWorkUITests IPadDocumentUITests BreakUITests AnnotateUITests EditUITests ArabicScreensUITests" ;;
-            *) KIND=iPad; SUITES="FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests ThemeUITests" ;;
+            *) KIND=iPad; SUITES="OpensWithoutUITests LaunchTests FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests ThemeUITests LibraryAuditTests" ;;
           esac
           export KIND
           status=0

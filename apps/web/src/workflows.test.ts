@@ -92,4 +92,20 @@ describe('every workflow', () => {
     const release = workflows.find(({ name }) => name === 'desktop-release.yml')?.text ?? '';
     expect(release.split(/^ {2}build:$/m)[0]).toMatch(/^ {8}run: node scripts\/ci\/model-addresses\.mjs$/m);
   });
+
+  it('that runs every iPhone and iPad test leaves out no screen test', () => {
+    // Two suites were written and never put in its list: they ran nowhere (2026-12-31).
+    const pictures = ['PartBScreenshotTests', 'StoreScreenshotTests', 'WidgetGalleryUITests'];
+    const compile = workflows.find(({ name }) => name === 'ios-compile.yml')?.text ?? '';
+    const asked = new Set([...compile.matchAll(/SUITES="([^"]+)"/g)].flatMap((m) => (m[1] ?? '').split(' ')));
+    const folder = fileURLToPath(new URL('../../ios/PDFEditorUITests', import.meta.url));
+    const suites = readdirSync(folder)
+      .filter((name) => name.endsWith('.swift'))
+      .flatMap((name) => [...readFileSync(join(folder, name), 'utf8').matchAll(/^(?:final )?class (\w+): XCTestCase/gm)].map((m) => m[1] ?? ''));
+    expect(suites.length).toBeGreaterThan(20);
+    expect(
+      suites.filter((suite) => !asked.has(suite) && !pictures.includes(suite)),
+      'Add the suite to a SUITES list in ios-compile.yml: until then it runs nowhere.',
+    ).toEqual([]);
+  });
 });
