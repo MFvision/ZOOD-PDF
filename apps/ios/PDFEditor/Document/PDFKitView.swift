@@ -114,6 +114,7 @@ struct PDFKitView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: DocumentPDFView, context: Context) {
+        DebugLaunch.count("PDFKitView \(Int(view.bounds.width))x\(Int(view.bounds.height))")
         let coordinator = context.coordinator
         coordinator.parent = self
         host?.view = view

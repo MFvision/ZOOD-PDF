@@ -88,6 +88,7 @@ struct DocumentView: View {
     // round it, the sheets and the alerts — each its own expression. Swift 6
     // gives up type-checking one long enough to hold all of them.
     var body: some View {
+        let _ = DebugLaunch.count("DocumentView")
         toolSheets(on: alerts(on: sheets(on: chrome(on: stack))))
     }
 
@@ -354,7 +355,7 @@ struct DocumentView: View {
                 }
             }
             .animation(Motion.travel(reduceMotion: reduceMotion), value: reader.isActive)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; DebugLaunch.count("document width \(width)") }
             // Read aloud stops when the document leaves the screen — not when
             // a fold puts it on the other screen (`DocumentScreen`).
             .onAppear { screen.appeared() }

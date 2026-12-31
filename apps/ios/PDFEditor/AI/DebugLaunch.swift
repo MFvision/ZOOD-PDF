@@ -25,6 +25,36 @@ enum DebugLaunch {
         #endif
     }
 
+    /// What was drawn or measured, and how often, since the last time asked:
+    /// a screen that never settles shows up as one of these in the hundreds.
+    static func count(_ what: @autoclosure () -> String) {
+        #if DEBUG
+        if drawn.on { drawn.add(what()) }
+        #endif
+    }
+
+    #if DEBUG
+    static let drawn = Drawn()
+
+    final class Drawn: @unchecked Sendable {
+        let on = UserDefaults.standard.string(forKey: "warraqHoldups") != nil
+        private let lock = NSLock()
+        private var counts: [String: Int] = [:]
+
+        func add(_ what: String) {
+            lock.withLock { counts[what, default: 0] += 1 }
+        }
+
+        func summary() -> String {
+            lock.withLock {
+                defer { counts = [:] }
+                let most = counts.sorted { $0.value > $1.value }.prefix(14)
+                return most.isEmpty ? "" : " [" + most.map { "\($0.key) x\($0.value)" }.joined(separator: ", ") + "]"
+            }
+        }
+    }
+    #endif
+
     /// `-warraqHoldups <file>` writes down each time the screen's own thread
     /// did not answer for a quarter of a second or more: when, for how long,
     /// and how much the app computed meanwhile. A test on a slow Mac timed out
@@ -57,10 +87,14 @@ enum DebugLaunch {
                     String(format: "at %.1f s %@ %.2f s, computed %.2f s", asked.timeIntervalSince(begun), word, Date().timeIntervalSince(asked), computed() - before)
                 }
                 if answered.wait(timeout: .now() + 2) == .timedOut {
-                    try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8)
-                    while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after")) }
+                    func ask() { try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8) }
+                    ask()
+                    while answered.wait(timeout: .now() + 5) == .timedOut {
+                        write(said("still held after") + drawn.summary())
+                        ask()
+                    }
                 }
-                if Date().timeIntervalSince(asked) >= 0.25 { write(said("held")) }
+                if Date().timeIntervalSince(asked) >= 0.25 { write(said("held") + drawn.summary()) } else { _ = drawn.summary() }
                 Thread.sleep(forTimeInterval: 0.05)
             }
         }

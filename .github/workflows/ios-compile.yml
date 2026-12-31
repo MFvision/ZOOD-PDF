@@ -141,23 +141,39 @@ jobs:
               test-without-building > "test-$kind.log" 2>&1 || status=$?
             grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST|HOLDUPS" "test-$kind.log" | sort -u | head -150 || true
             [ -z "$sampler" ] || kill "$sampler" || true
+            if [ "${#kinds[@]}" = 2 ]; then
+              xcrun simctl bootstatus "$device" -b > /dev/null 2>&1 || true
+              echo "LAYOUT LOG $kind"
+              xcrun simctl spawn "$device" log show --last 12m --style compact --predicate 'process == "PDFEditor" AND (category CONTAINS[c] "layout" OR eventMessage CONTAINS[c] "layout loop" OR eventMessage CONTAINS[c] "feedback loop" OR eventMessage CONTAINS[c] "cycle detected")' 2>&1 | cut -c1-900 | head -120 || true
+            fi
             for file in sample-$kind-*.txt; do
               [ -f "$file" ] || continue
               echo "SAMPLE $file $(grep -m1 "Date/Time" "$file")"
-              # The main thread's tree, without what took under a fifth of it.
+              # The main thread's tree without what took under a twenty-fifth
+              # of it, each run of calls said by its first and last; then
+              # the app's own functions, by how often they were in it.
               python3 - "$file" <<'PY' || true
-          import re, sys
+          import collections, re, sys
           lines = open(sys.argv[1], errors="replace").read().split("Call graph:")[-1].split("Total number in stack")[0].splitlines()
-          total = shown = 0
+          total = 0; rows = []; ours = collections.Counter(); open_ = []
           for line in lines:
               m = re.match(r"^([ +!:|]*)(\d+) (.*)$", line)
               if not m: continue
-              if "Thread_" in m[3]:
+              depth, count, name = len(m[1]) // 2, int(m[2]), re.sub(r"\s+\(in ([^)]*)\).*", r" [\1]", m[3])[:190]
+              if "Thread_" in name:
                   if total: break
-                  total = int(m[2])
-              if int(m[2]) * 5 >= total and shown < 130:
-                  shown += 1
-                  print(len(m[1]) // 2, m[2], re.sub(r"\s+\(in ([^)]*)\).*", r" [\1]", m[3])[:170])
+                  total = count
+              open_ = [o for o in open_ if o[0] < depth]
+              if "[PDFEditor" in name and name not in [o[1] for o in open_]: ours[name] += count
+              open_.append((depth, name))
+              if count * 25 >= total: rows.append((depth, count, name))
+          shown = 0
+          for i, (depth, count, name) in enumerate(rows):
+              same = i and i + 1 < len(rows) and rows[i - 1][1] == count == rows[i + 1][1] and rows[i + 1][0] == depth + 1
+              if same and "[PDFEditor" not in name: continue
+              shown += 1
+              if shown <= 150: print(depth, count, name)
+          for name, count in ours.most_common(40): print("OURS", count, name)
           PY
             done
           done

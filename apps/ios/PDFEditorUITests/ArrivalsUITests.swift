@@ -31,6 +31,8 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqShare", folder.path,
             "-warraqHoldups", holdups.path,
         ]
+        // UIKit names the view that never settles.
+        app.launchArguments += ["-UIViewLayoutFeedbackLoopDebuggingThreshold", "100"]
         // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
         addTeardownBlock {
             let held = (try? String(contentsOf: holdups, encoding: .utf8)) ?? "none"

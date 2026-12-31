@@ -217,6 +217,7 @@ struct LibraryShell: View {
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
     var body: some View {
+        let _ = DebugLaunch.count("LibraryShell")
         Group {
             if sizeClass == .compact {
                 if menuStyle == .tabs {
@@ -228,7 +229,7 @@ struct LibraryShell: View {
                 regular
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; DebugLaunch.count("shell width \(width)") }
         .overlay {
             if lock.state != .unlocked {
                 LockScreen(lock: lock)
@@ -1075,6 +1076,7 @@ private struct LibraryColumn: ViewModifier {
 
     func body(content: Content) -> some View {
         let width = half.map { max($0, 280) }
+        let _ = DebugLaunch.count("LibraryColumn \(half ?? 0)")
         return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
     }
 }
@@ -1089,6 +1091,7 @@ struct PickUpPanel: View {
 
     var body: some View {
         let recents = library.recents
+        let _ = DebugLaunch.count("PickUpPanel")
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x6) {
                 // The title gives way before the button does.
