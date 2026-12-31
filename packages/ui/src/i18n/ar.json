@@ -382,6 +382,7 @@
   "edit.redo": "إعادة",
   "edit.selectAll": "تحديد الكل",
   "edit.undo": "تراجع",
+  "undo.together": "جرى التراجع عن العلامات وما عُبّئ في النموذج دفعة واحدة. «إعادة» تعيدها.",
   "editPdf.addLink": "إضافة الرابط",
   "editPdf.addLinkHere": "إضافة رابط في هذه الصفحة",
   "editPdf.addPicture": "إضافة صورة…",

@@ -14,6 +14,10 @@ interface Commands {
   resolve(id: string): { active?: boolean; disabled?: boolean };
   getAllCommands(): { id: string; categories?: string[]; shortcuts?: string[] | null }[];
   setDisabledCategories(categories: string[]): void;
+  getDisabledCategories(): string[];
+  getCommandByShortcut(keys: string): { id: string } | null;
+  /** Takes the place of a command with the same id. */
+  registerCommand(command: { id: string; action: () => void; disabled: () => boolean }): void;
   /** A command's active, disabled or visible state changed, in any document. */
   onCommandStateChanged: Hook<{ commandId: string }>;
 }
@@ -114,6 +118,32 @@ export const DESKTOP_CANNOT = ['document-print'];
 /** The EmbedPDF command categories switched off in this host. */
 export function disabledCategories(desktop: boolean): string[] {
   return desktop ? [...WARRAQ_OWNS, ...DESKTOP_CANNOT] : [...WARRAQ_OWNS];
+}
+
+export type HistoryStep = 'undo' | 'redo';
+
+/**
+ * EmbedPDF's Undo and Redo commands, made the document's: its keys while the
+ * view has the keyboard, and the buttons on its own toolbars. Its history is
+ * of what was done in the view since it was given the file, so a page turned
+ * or a form flattened left its Undo grey (2026-12-31).
+ */
+export function ownHistoryCommands(registry: PluginRegistry, history: { can(step: HistoryStep): boolean; step(step: HistoryStep): void }): void {
+  const commands = capability<Commands>(registry, 'commands');
+  for (const [step, keys] of [
+    ['undo', 'Ctrl+Z'],
+    ['redo', 'Ctrl+Y'],
+  ] as const) {
+    const own = commands?.getCommandByShortcut(keys);
+    if (own?.id !== EMBED_COMMANDS[step]) continue;
+    commands?.registerCommand({ ...own, action: () => history.step(step), disabled: () => !history.can(step) });
+  }
+}
+
+/** Has EmbedPDF ask its commands again whether they are on: it does so when something of its own changes, and this did not. */
+export function recheckCommands(registry: PluginRegistry): void {
+  const commands = capability<Commands>(registry, 'commands');
+  commands?.setDisabledCategories([...commands.getDisabledCategories()]);
 }
 
 export function runCommand(registry: PluginRegistry, id: string): void {

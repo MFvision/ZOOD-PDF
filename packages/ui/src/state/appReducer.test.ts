@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EMPTY_EDIT_STACK } from '../edit/editStack';
 import { appReducer, createInitialState, hasUnsavedEdits, PANE_MAX_WIDTH, warraqOwnsDocument } from './appReducer';
 import type { AppState, DocumentInfo } from './appReducer';
 import { MAX_ZOOM, MIN_ZOOM } from './zoom';
@@ -126,16 +127,36 @@ describe('appReducer edit state', () => {
     expect(appReducer(state, { type: 'EDIT_NOTICE_DISMISSED' }).edit.fontSubstituted).toBe(false);
   });
 
-  it('keeps the undo history through a change that leaves the text alone, not through others', () => {
+  it('keeps the undo history through a change that comes with it, not through one that knows of none', () => {
     const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
     const shape = { pageCount: 3, pageSizes: [[595, 842], [595, 842], [595, 842]] as [number, number][], selection: [] };
-    // An attachment added or removed: the paragraphs are where they were.
-    const attached = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape, keepEditHistory: true });
+    // The app put the change on the history itself.
+    const attached = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape, stack: edited.edit.stack });
     expect(attached.edit.stack.entries).toEqual([kept]);
     expect(attached.edit.revision).toBeGreaterThan(edited.edit.revision);
-    // Pages turned, text recognised, marks drawn: the history names what may have moved.
+    // Undoing past a change the history does not know of would lose that change.
     const reshaped = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape });
     expect(reshaped.edit.stack.entries).toEqual([]);
+  });
+
+  it('steps back over a page change: the pages, the grid and every page’s layer are of the file put back', () => {
+    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
+    const shape = { pageCount: 2, pageSizes: [[595, 842], [842, 595]] as [number, number][] };
+    const stepped = appReducer({ ...edited, currentPage: 3 }, { type: 'EDIT_STEPPED', stack: EMPTY_EDIT_STACK, page: 0, fontSubstituted: false, shape });
+    expect(stepped.document).toMatchObject(shape);
+    expect(stepped.currentPage).toBe(2);
+    expect(stepped.organize.revision).toBeGreaterThan(edited.organize.revision);
+    expect(stepped.edit.pageRevisions).toEqual({ 0: 1, 1: 2 });
+    expect(hasUnsavedEdits(stepped)).toBe(true);
+  });
+
+  it('keeps the history when the same document changes engines, and does not call a change of history an edit', () => {
+    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
+    const handed = appReducer(edited, { type: 'DOCUMENT_OPENED', document: edited.document!, stack: edited.edit.stack });
+    expect(handed.edit.stack.entries).toEqual([kept]);
+    const cleared = appReducer(handed, { type: 'HISTORY_SET', stack: EMPTY_EDIT_STACK });
+    expect(cleared.edit.stack.entries).toEqual([]);
+    expect(cleared.edit.revision).toBe(handed.edit.revision);
   });
 
   it('takes the name a file was saved under, and keeps its edits', () => {

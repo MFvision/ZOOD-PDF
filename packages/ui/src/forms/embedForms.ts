@@ -76,6 +76,7 @@ export function formScope(registry: PluginRegistry): FormScope | null {
 
 interface HistoryScope {
   undo(): void;
+  redo(): void;
   canUndo(): boolean;
   canRedo(): boolean;
 }

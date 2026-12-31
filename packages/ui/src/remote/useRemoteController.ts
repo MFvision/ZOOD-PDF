@@ -159,7 +159,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
         if (!changed) return false;
         // The pages' text is as it was: Edit text's undo history stays, with
         // this as its last step.
-        await services.replaceFile(changed, bytes, { textUnchanged: true });
+        await services.replaceFile(changed, bytes);
         return true;
       } catch {
         return false;

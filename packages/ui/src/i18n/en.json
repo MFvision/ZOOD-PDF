@@ -382,6 +382,7 @@
   "edit.redo": "Redo",
   "edit.selectAll": "Select all",
   "edit.undo": "Undo",
+  "undo.together": "The marks and form answers made before this were undone together. Redo brings them back.",
   "editPdf.addLink": "Add the link",
   "editPdf.addLinkHere": "Add a link on this page",
   "editPdf.addPicture": "Add a picture…",
