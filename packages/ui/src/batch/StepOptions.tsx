@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
+import { Stepper } from '../components/Stepper';
 import { COMPRESS_LEVELS } from '../compress/levels';
 import type { CompressLevel } from '../compress/levels';
 import { EXPORT_FORMATS, RESOLUTIONS } from '../export/formats';
@@ -228,15 +229,15 @@ function MarksOptions({ value, onChange, pages }: { value: MarksStep; onChange: 
           <div className="batch-row">
             <label className="field">
               <span>{t('marks.size')}</span>
-              <input className="text-input" type="number" min={6} max={400} value={form.watermarkSize} onChange={(event) => set({ watermarkSize: Number(event.target.value) || 72 })} />
+              <Stepper min={6} max={400} value={form.watermarkSize} onChange={(watermarkSize) => set({ watermarkSize })} />
             </label>
             <label className="field">
               <span>{t('marks.opacity')}</span>
-              <input className="text-input" type="number" min={5} max={100} value={form.opacity} onChange={(event) => set({ opacity: Number(event.target.value) || 30 })} />
+              <Stepper min={5} max={100} value={form.opacity} onChange={(opacity) => set({ opacity })} />
             </label>
             <label className="field">
               <span>{t('marks.rotation')}</span>
-              <input className="text-input" type="number" min={-180} max={180} value={form.rotation} onChange={(event) => set({ rotation: Number(event.target.value) || 0 })} />
+              <Stepper min={-180} max={180} value={form.rotation} onChange={(rotation) => set({ rotation })} />
             </label>
           </div>
           {positionField('watermarkPosition', true)}
@@ -277,7 +278,7 @@ function MarksOptions({ value, onChange, pages }: { value: MarksStep; onChange: 
             </label>
             <label className="field">
               <span>{t('marks.start')}</span>
-              <input className="text-input" type="number" min={0} value={form.startNumber} onChange={(event) => set({ startNumber: Number(event.target.value) || 0 })} />
+              <Stepper min={0} value={form.startNumber} onChange={(startNumber) => set({ startNumber })} />
             </label>
           </div>
           {positionField('numberPosition')}
@@ -292,11 +293,11 @@ function MarksOptions({ value, onChange, pages }: { value: MarksStep; onChange: 
             </label>
             <label className="field">
               <span>{t('marks.start')}</span>
-              <input className="text-input" type="number" min={0} value={form.batesStart} onChange={(event) => set({ batesStart: Number(event.target.value) || 0 })} />
+              <Stepper min={0} value={form.batesStart} onChange={(batesStart) => set({ batesStart })} />
             </label>
             <label className="field">
               <span>{t('marks.digits')}</span>
-              <input className="text-input" type="number" min={1} max={20} value={form.batesDigits} onChange={(event) => set({ batesDigits: Number(event.target.value) || 6 })} />
+              <Stepper min={1} max={20} value={form.batesDigits} onChange={(batesDigits) => set({ batesDigits })} />
             </label>
           </div>
           {positionField('batesPosition')}
