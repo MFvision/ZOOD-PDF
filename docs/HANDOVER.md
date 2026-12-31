@@ -9,6 +9,23 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
+
+- **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
+  until it is saved, and never takes the place of newer unsaved work in the same file (it opens
+  beside it as "… (recovered)"); Discard drops only what was offered; restoring an earlier version
+  asks first; Earlier versions keeps the file as it was, whichever tab was looked at; pages dragged
+  onto a protected document leave its password on.
+- **Files and tabs:** on the desktop, a document saved under a new name is that file from then on
+  (its tab, its next Save, Recent); a file someone else changed is read again when it is opened
+  again, or, with unsaved work in the tab, that is said; two different files of the same name and
+  size both open; tabs on a drive that is not connected stay (`src-tauri/src/drives.rs`); up to 24
+  tabs come back, not 12.
+- **Tried, and where:** `apps/web/e2e/open-save.spec.ts` (16 tests) and the save, tab, cloud and
+  recovery specs, in Chromium on Linux; the desktop ones against a stand-in host. The host's own
+  part has unit tests, run on Linux. **Not tried:** the real app on Windows or a Mac, a real network
+  share, or a mapped drive that comes back while ZOOD is open.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
