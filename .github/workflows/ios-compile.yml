@@ -30,7 +30,7 @@ jobs:
   compile:
     name: iOS app compiles
     runs-on: macos-latest
-    timeout-minutes: 75
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,65 +84,18 @@ jobs:
           fi
           grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | sort -u | head -200 || true
           exit $status
-      # Round two of 2026-12-31: does a finger on the page reach the tool in
-      # hand, on this branch and on the app as it is published (`app`)?
-      - name: A finger on the page, this branch
+      # Round two of 2026-12-31: only what round one left open. The finger on
+      # the page is being asked by the thread of PR 159.
+      - name: What round one left open
         run: |
-          xcrun simctl list runtimes | grep iOS
-          cat > pick.py <<'PY'
-          import json, re, sys
-          kind = sys.argv[1]
-          found = []
-          for runtime, devices in json.load(sys.stdin)["devices"].items():
-              version = re.search(r"iOS-(\d+)-(\d+)", runtime)
-              if version:
-                  found += [(tuple(map(int, version.groups())), d["udid"], d["name"]) for d in devices if d["name"].startswith(kind)]
-          newest = max(v for v, _, _ in found)
-          print(next(u for v, u, _ in found if v == newest))
-          PY
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           status=0
-          for kind in iPhone iPad; do
-            device=$(xcrun simctl list devices available -j | python3 pick.py "$kind")
-            xcrun simctl bootstatus "$device" -b > /dev/null
-            echo "== $kind"
-            only=(-only-testing:PDFEditorUITests/BreakUITests/testAFingerMarksThePage)
-            if [ "$kind" = iPhone ]; then
-              only+=(-only-testing:PDFEditorTests/BreakTests/testAFingerOnThePageReachesTheToolInHand
-                -only-testing:PDFEditorTests/BreakTests/testReadAloudDoesNotSkipAScannedPageSilently
-                -only-testing:PDFEditorTests/BreakTests/testReadAloudEndsQuietlyOnABlankLastPage
-                -only-testing:PDFEditorUITests/ScanTests/testBookModeSplitsASpreadIntoTwoPages
-                -only-testing:PDFEditorUITests/AnnotateUITests/testDrawingWithAFingerBecomesInk
-                -only-testing:PDFEditorUITests/EditUITests/testALineOfArabicIsAddedWhereTheFingerLands)
-            fi
-            TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
-              xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-              -destination "id=$device" "${only[@]}" \
-              test-without-building > "break-$kind.log" 2>&1 || status=$?
-            grep -E "^BREAK|Test Case .*(passed|failed)|error:|Fatal error|\*\* TEST" "break-$kind.log" | awk '!seen[$0]++' | cut -c1-1500 | head -80 || true
-          done
-          exit $status
-      - name: The same on the published app
-        if: ${{ !cancelled() }}
-        run: |
-          git worktree add -q --detach ../published origin/app
-          cp -R apps/ios/Vendor/*.xcframework ../published/apps/ios/Vendor/ 2>/dev/null || { mkdir -p ../published/apps/ios/Vendor; cp -R apps/ios/Vendor/*.xcframework ../published/apps/ios/Vendor/; }
-          cp apps/ios/PDFEditorUITests/BreakUITests.swift ../published/apps/ios/PDFEditorUITests/
-          (cd ../published/apps/ios && xcodegen generate --quiet)
-          status=0
-          xcodebuild -project ../published/apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -derivedDataPath ../published-build \
-            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            build-for-testing > build-published.log 2>&1 || status=$?
-          grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build-published.log | sort -u | head -40 || true
-          [ "$status" = 0 ] || exit "$status"
-          device=$(xcrun simctl list devices available -j | python3 pick.py iPhone)
-          TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/iPhone-published" \
-            xcodebuild -project ../published/apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -derivedDataPath ../published-build \
-            -destination "id=$device" -only-testing:PDFEditorUITests/BreakUITests/testAFingerMarksThePage \
-            -only-testing:PDFEditorUITests/AnnotateUITests/testDrawingWithAFingerBecomesInk \
-            -only-testing:PDFEditorUITests/EditUITests/testALineOfArabicIsAddedWhereTheFingerLands \
-            test-without-building > break-published.log 2>&1 || status=$?
-          echo "== the published app"
-          grep -E "^BREAK|Test Case .*(passed|failed)|error:|Fatal error|\*\* TEST" break-published.log | awk '!seen[$0]++' | cut -c1-900 | head -40 || true
+          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -destination "id=$device" \
+            -only-testing:PDFEditorTests/BreakTests/testReadAloudDoesNotSkipAScannedPageSilently \
+            -only-testing:PDFEditorTests/BreakTests/testReadAloudEndsQuietlyOnABlankLastPage \
+            -only-testing:PDFEditorUITests/ScanTests/testBookModeSplitsASpreadIntoTwoPages \
+            test-without-building > break-round-two.log 2>&1 || status=$?
+          grep -E "^BREAK|Test Case .*(passed|failed)|error:|Fatal error|\*\* TEST" break-round-two.log | awk '!seen[$0]++' | cut -c1-1500 | head -80 || true
           exit $status
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
