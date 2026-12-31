@@ -337,22 +337,72 @@ test.describe('words typed on a page are all there', () => {
   });
 
   // Two places side by side, then the two under them, from where the words start: what is typed never has
-  // its buttons over the place that comes next.
+  // its buttons over the place that comes next, whether Enter was pressed after it or not.
   for (const { name, columns, texts } of [
     { name: 'English', columns: [0.12, 0.5], texts: ['Nora', 'Riyadh', '1445', 'Sales', 'Yes', 'May'] },
     { name: 'Arabic', columns: [0.88, 0.5], texts: ['سارة', 'الرياض', 'جدة', 'مبيعات', 'نعم', 'مايو'] },
   ])
-    test(`a form in two columns is filled row by row in ${name}`, async ({ page, stayLocal: _stayLocal }) => {
-      await startTyping(page);
-      const sheet = await sheetOf(page);
-      for (const [n, text] of texts.entries()) {
-        await type(page, on(sheet, { x: columns[n % 2]!, y: 0.885 + Math.floor(n / 2) * 0.04 }), text);
-        await expect(typing(page)).toHaveValue(text);
-        await page.keyboard.press('Enter');
-        await expect(tools(page)).toBeVisible();
+    for (const enter of [true, false])
+      test(`a form in two columns is filled row by row in ${name}, ${enter ? 'with' : 'without'} Enter`, async ({ page, stayLocal: _stayLocal }) => {
+        await startTyping(page);
+        const sheet = await sheetOf(page);
+        for (const [n, text] of texts.entries()) {
+          await type(page, on(sheet, { x: columns[n % 2]!, y: 0.885 + Math.floor(n / 2) * 0.04 }), text);
+          await expect(typing(page)).toHaveValue(text);
+          if (!enter) continue;
+          await page.keyboard.press('Enter');
+          await expect(tools(page)).toBeVisible();
+        }
+        if (!enter) await page.keyboard.press('Enter');
+        await expect.poll(() => words(page)).toEqual(texts);
+      });
+
+  test('a click elsewhere puts the words down; what is typed or pasted next is there, and nothing is until then', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const [first, next, last] = [on(sheet, EMPTY), on(sheet, { x: 0.4, y: 0.9 }), on(sheet, { x: 0.4, y: 0.94 })];
+    const caret = page.locator('.typing-next');
+    await type(page, first, 'Nora');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.mouse.click(next.x, next.y);
+    // The words have their tools beside them, and the caret is where the click was.
+    await expect(tools(page)).toBeVisible();
+    await expect(typing(page)).toHaveCount(0);
+    const stands = (await caret.boundingBox())!;
+    expect(Math.abs(stands.x - next.x)).toBeLessThan(2);
+    expect(Math.abs(stands.y + stands.height / 2 - next.y)).toBeLessThan(3);
+    // Letters that are commands of the viewer: here they are letters.
+    await page.keyboard.type('hv 5');
+    await expect(typing(page)).toHaveValue('hv 5');
+    await expect(caret).toHaveCount(0);
+    await page.mouse.click(last.x, last.y);
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(typing(page)).toHaveValue('Nora');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual(['Nora', 'hv 5', 'Nora']);
+    const [, second, third] = await typedTexts(page);
+    expect(Math.abs(boxOf(sheet, second!).x - next.x)).toBeLessThan(4);
+    expect(Math.abs(boxOf(sheet, third!).x - last.x)).toBeLessThan(4);
+
+    // Gone on with something else, or let go of: a letter is not the start of another text.
+    const [dot, away] = [on(sheet, { x: 0.12, y: 0.9 }), on(sheet, { x: 0.7, y: 0.97 })];
+    for (const press of [() => tool(page, 'Larger').click(), () => page.keyboard.press('Escape')]) {
+      await type(page, dot, '.');
+      await page.mouse.click(away.x, away.y);
+      await expect(caret).toBeVisible();
+      await press();
+      await expect(caret).toHaveCount(0);
+      await page.keyboard.type('x');
+      await expect(typing(page)).toHaveCount(0);
+      if ((await tools(page).count()) === 0) {
+        const middle = centre(boxOf(sheet, (await typedTexts(page))[3]!));
+        await page.mouse.click(middle.x, middle.y);
       }
-      await expect.poll(() => words(page)).toEqual(texts);
-    });
+      await page.keyboard.press('Delete');
+      await expect.poll(() => words(page)).toEqual(['Nora', 'hv 5', 'Nora']);
+    }
+  });
 });
 
 test.describe('text typed on a page can be moved, changed and taken away', () => {
