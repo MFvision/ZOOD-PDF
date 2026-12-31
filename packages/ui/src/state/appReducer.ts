@@ -48,12 +48,20 @@ export interface EditState {
   busy: boolean;
   /** Waiting for the click that says where new text should go. */
   placing: boolean;
-  /** Where that text will start, in page points from the top-left corner. */
-  adding: { page: number; x: number; y: number } | null;
+  /** The point it was clicked at, in page points from the top-left corner: the box to type it in is open there. */
+  adding: NewTextPlace | null;
   /** Points, chosen in the panel before placing. */
   addSize: number;
   /** The face an edit is shaped with: found for each paragraph, or a bundled one chosen. */
   font: FontChoice;
+}
+
+/** A click on a page that says where new text goes. */
+export interface NewTextPlace {
+  /** 0-based. */
+  page: number;
+  x: number;
+  y: number;
 }
 
 export interface OrganizeState {
@@ -172,7 +180,15 @@ export type AppAction =
       chosen?: ChosenAround;
     }
   /** A picture or link changed, or a block of text added, moved, sized or deleted; the file before it kept as `snapshot` for undo. */
-  | { type: 'EDIT_FILE_CHANGED'; page: number; snapshot: number; bytes: number; chosen?: ChosenAround }
+  | {
+      type: 'EDIT_FILE_CHANGED';
+      page: number;
+      snapshot: number;
+      bytes: number;
+      chosen?: ChosenAround;
+      /** Where the new line that this change put on the page was typed: that box closes, and no other. */
+      added?: NewTextPlace | null;
+    }
   | {
       type: 'EDIT_STEPPED';
       stack: EditStack;
@@ -225,6 +241,12 @@ export function hasUnsavedEdits(state: AppState): boolean {
  * Records one applied change: a new revision for the document and for `page`,
  * with `chosen` the block of text it leaves chosen. Whatever was chosen before
  * is not kept by itself: its number may mean another block now.
+ *
+ * The core takes a moment over a large file, and the person goes on: a place
+ * being chosen for new text, or a box already open for it, is what they are
+ * at now, and a change asked for before that leaves it as it is. (Add text
+ * pressed with a paragraph still open was put out again by that paragraph's
+ * own change.)
  */
 function bumpRevision(
   edit: EditState,
@@ -237,10 +259,8 @@ function bumpRevision(
   return {
     ...edit,
     editing: null,
-    chosen,
+    chosen: edit.placing || edit.adding ? null : chosen,
     busy: false,
-    placing: false,
-    adding: null,
     revision: edit.revision + 1,
     pageRevisions: { ...edit.pageRevisions, [page]: (edit.pageRevisions[page] ?? 0) + 1 },
     fontSubstituted: edit.fontSubstituted || fontSubstituted,
@@ -566,14 +586,16 @@ function reduce(state: AppState, action: AppAction): AppState {
           stack: applyEdit(state.edit.stack, { page: action.entry.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
-    case 'EDIT_FILE_CHANGED':
+    case 'EDIT_FILE_CHANGED': {
+      const adding = action.added === state.edit.adding ? null : state.edit.adding;
       return {
         ...state,
         edit: {
-          ...bumpRevision(state.edit, action.page, false, undefined, false, action.chosen?.after),
+          ...bumpRevision({ ...state.edit, adding }, action.page, false, undefined, false, action.chosen?.after),
           stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
+    }
     case 'EDIT_STEPPED':
       return {
         ...state,

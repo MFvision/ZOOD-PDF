@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import type { Shift } from './blockGeometry';
-import type { BlockPicture } from './blockPicture';
 import { drawnAt, isOver } from './lift';
 import type { Lifted } from './useLifts';
 
@@ -15,8 +14,9 @@ interface CarriedBlockProps {
 
 /**
  * The words of a block off its page, as the page shows them, where the hand
- * has them; and the paper over the place they were taken from. Both are gone
- * the moment the page itself has been drawn with the words where they are.
+ * has them; and paper over the words themselves where they were taken from.
+ * Both are gone the moment the page itself has been drawn with the words
+ * where they are.
  */
 export function CarriedBlock({ lifted, drawn, scale }: CarriedBlockProps) {
   const { picture, returning } = lifted;
@@ -32,16 +32,17 @@ export function CarriedBlock({ lifted, drawn, scale }: CarriedBlockProps) {
   const how = lift.gone ? 'gone' : returning ? 'returning' : lift.held ? 'held' : 'down';
   return (
     <>
-      <div className="edit-cover" data-how={how} aria-hidden="true" style={{ ...at(lift.drawn), background: picture.paper }} />
-      <Words picture={picture} how={how} style={at(lift.by)} />
+      <OverPage className="edit-cover" canvas={picture.cover} how={how} style={at(lift.drawn)} />
+      <OverPage className="edit-words" canvas={picture.words} how={how} style={at(lift.by)} />
     </>
   );
 }
 
-function Words({ picture, how, style }: { picture: BlockPicture; how: string; style: CSSProperties }) {
+/** A canvas laid over the page. */
+function OverPage({ className, canvas, how, style }: { className: string; canvas: HTMLCanvasElement; how?: string; style: CSSProperties }) {
   const frame = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    frame.current?.replaceChildren(picture.canvas);
-  }, [picture]);
-  return <div ref={frame} className="edit-words" data-how={how} aria-hidden="true" style={style} />;
+    frame.current?.replaceChildren(canvas);
+  }, [canvas]);
+  return <div ref={frame} className={className} data-how={how} aria-hidden="true" style={style} />;
 }

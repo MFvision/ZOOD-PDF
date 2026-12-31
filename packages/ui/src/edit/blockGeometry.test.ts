@@ -3,19 +3,18 @@ import {
   alongOneAxis,
   edgePull,
   growsOnPage,
-  inkAlone,
   isDrag,
   keepOnPage,
+  lineOnPage,
   nextSize,
   nudge,
-  paperOf,
-  pieceOf,
   placeTools,
   shifted,
+  topAround,
   viewAbove,
   widthTo,
 } from './blockGeometry';
-import type { Colour, Shift } from './blockGeometry';
+import type { Shift } from './blockGeometry';
 import { pageScale } from './geometry';
 import type { ParagraphBox } from './geometry';
 
@@ -234,75 +233,34 @@ describe('the tools beside a block', () => {
   });
 });
 
-describe('the picture of a lifted block', () => {
-  const sheet = { width: 793.7, height: 1122.5 };
-  it('is cut at whole canvas pixels, so that it covers the page exactly where it came from', () => {
-    for (const dpr of [1, 1.25, 1.5, 2, 3]) {
-      const canvas = { width: Math.round(sheet.width * dpr), height: Math.round(sheet.height * dpr) };
-      const block = { x: 118.4, y: 1056.3, width: 96.2, height: 22.7 };
-      const piece = pieceOf(block, canvas, sheet, 2)!;
-      const [perX, perY] = [canvas.width / sheet.width, canvas.height / sheet.height];
-      for (const value of Object.values(piece.from)) expect(Number.isInteger(value)).toBe(true);
-      expect(piece.at.x * perX).toBeCloseTo(piece.from.x, 6);
-      expect(piece.at.y * perY).toBeCloseTo(piece.from.y, 6);
-      expect(piece.at.width * perX).toBeCloseTo(piece.from.width, 6);
-      // All of the block is in it.
-      expect(piece.at.x).toBeLessThanOrEqual(block.x);
-      expect(piece.at.x + piece.at.width).toBeGreaterThanOrEqual(block.x + block.width);
-      expect(piece.at.y).toBeLessThanOrEqual(block.y);
-      expect(piece.at.y + piece.at.height).toBeGreaterThanOrEqual(block.y + block.height);
-    }
+describe('a new line is kept on the page', () => {
+  it('starts where it was clicked while its words fit', () => {
+    expect(lineOnPage(100, 60, 'ltr', A4)).toEqual({ x: 100, most: A4.width - 4 - 100 });
+    // Arabic runs to the left of the click.
+    const arabic = lineOnPage(100, 60, 'rtl', A4);
+    expect(arabic.x).toBeCloseTo(100);
+    expect(arabic.most).toBeCloseTo(96);
+    // A click hard by the edge is still where it was.
+    expect(lineOnPage(2, 60, 'ltr', A4).x).toBe(2);
   });
 
-  it('is what there is of a block at the edge of the page, and nothing of one that is off it', () => {
-    const canvas = { width: 794, height: 1123 };
-    const piece = pieceOf({ x: -10, y: -5, width: 40, height: 20 }, canvas, sheet, 2)!;
-    expect(piece.from).toMatchObject({ x: 0, y: 0 });
-    expect(pieceOf({ x: 900, y: 10, width: 40, height: 20 }, canvas, sheet, 2)).toBeNull();
-    // A page let go of to save memory has an empty canvas.
-    expect(pieceOf({ x: 10, y: 10, width: 40, height: 20 }, { width: 0, height: 0 }, sheet, 2)).toBeNull();
+  it('starts further in when they would run off', () => {
+    expect(lineOnPage(560, 100, 'ltr', A4).x).toBeCloseTo(A4.width - 104);
+    expect(lineOnPage(30, 100, 'rtl', A4).x).toBeCloseTo(104);
   });
 
-  it('is the ink alone: laid back on its paper it is what was there, whatever the paper', () => {
-    const shades = [[255, 255, 255], [0, 0, 0], [120, 120, 120], [200, 30, 30], [250, 252, 255], [20, 40, 160]];
-    for (const paper of [[255, 255, 255], [240, 232, 210], [18, 42, 90], [0, 0, 0]] as Colour[]) {
-      const pixels = Uint8ClampedArray.from([...shades, [...paper]].flatMap(([r, g, b]) => [r!, g!, b!, 255]));
-      inkAlone(pixels, paper);
-      // The paper itself is clear.
-      expect(pixels.at(-1)).toBe(0);
-      shades.forEach((was, n) => {
-        const solid = pixels[n * 4 + 3]! / 255;
-        was.forEach((channel, c) => {
-          expect(Math.abs(pixels[n * 4 + c]! * solid + paper[c]! * (1 - solid) - channel)).toBeLessThanOrEqual(2);
-        });
-      });
-    }
+  it('goes from edge to edge when they are longer than the page is wide', () => {
+    const long = lineOnPage(300, 2000, 'ltr', A4);
+    expect(long.x).toBe(4);
+    expect(long.most).toBeCloseTo(A4.width - 8);
+    const arabic = lineOnPage(300, 2000, 'rtl', A4);
+    expect(arabic.x).toBeCloseTo(A4.width - 4);
+    expect(arabic.most).toBeCloseTo(A4.width - 8);
   });
 
-  it('a canvas that was never drawn stays clear', () => {
-    const pixels = new Uint8ClampedArray(16);
-    inkAlone(pixels, paperOf(pixels, 2, 2));
-    expect([...pixels].every((value) => value === 0)).toBe(true);
-  });
-
-  it('knows its paper by the edge, not by the letters', () => {
-    const [width, height] = [40, 12];
-    const page = (paper: readonly number[], ink: readonly number[], grain = 0) => {
-      const pixels = new Uint8ClampedArray(width * height * 4);
-      for (let i = 0; i < width * height; i += 1) {
-        const [x, y] = [i % width, Math.floor(i / width)];
-        const letter = y > 2 && y < 9 && x % 3 !== 0;
-        const colour = letter || (y === 0 && x < 5) ? ink : paper.map((c) => c - ((x * 7 + y * 3) % (grain + 1)));
-        pixels.set([...colour, 255], i * 4);
-      }
-      return paperOf(pixels, width, height);
-    };
-    expect(page([255, 255, 255], [0, 0, 0])).toEqual([255, 255, 255]);
-    // White words on a dark band.
-    expect(page([20, 40, 90], [255, 255, 255])).toEqual([20, 40, 90]);
-    // A scan's paper, with its grain.
-    const cream = page([238, 230, 210], [40, 40, 40], 5);
-    [238, 230, 210].forEach((c, n) => expect(Math.abs(cream[n]! - c)).toBeLessThanOrEqual(5));
-    expect(paperOf(new Uint8ClampedArray(0), 0, 0)).toEqual([255, 255, 255]);
+  it('has the middle of its letters at the click, and all of it on the page', () => {
+    expect(topAround(400, 20, A4)).toBe(387);
+    expect(topAround(3, 20, A4)).toBe(0);
+    expect(topAround(A4.height, 20, A4)).toBeCloseTo(A4.height - 24);
   });
 });

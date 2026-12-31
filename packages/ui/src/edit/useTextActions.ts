@@ -43,7 +43,7 @@ export function useTextActions(page: number) {
           return { para: block.index, ...more };
         },
         {
-          failed: textFailure,
+          failed: (error) => textFailure(error, op),
           chosen: ({ para }) => ({ before, after: para === undefined ? null : { page, paragraphIndex: para } }),
         },
       );

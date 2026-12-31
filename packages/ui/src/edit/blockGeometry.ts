@@ -150,6 +150,29 @@ export function widthTo(edge: number, box: ParagraphBox, direction: TextDirectio
   return Math.max(least, Math.min(most, wanted));
 }
 
+/** Between the words and the edge of the page, in points, when it is the edge that stops them. */
+const EDGE = 4;
+
+/**
+ * Where a new line starts, and how far it may run, so that all of it stays on
+ * the page: at `x`, where the person clicked, and further in only when its
+ * words, `width` wide by now, would run off. Words longer than the page is
+ * wide go from edge to edge, and on to a next line.
+ */
+export function lineOnPage(x: number, width: number, direction: TextDirection, page: Extent): { x: number; most: number } {
+  if (direction === 'rtl') {
+    const mirrored = lineOnPage(page.width - x, width, 'ltr', page);
+    return { x: page.width - mirrored.x, most: mirrored.most };
+  }
+  const start = Math.max(Math.min(x, EDGE), Math.min(x, page.width - EDGE - width));
+  return { x: start, most: Math.max(EDGE, page.width - EDGE - start) };
+}
+
+/** Where a line's top is when the middle of its letters is at `y`, kept on the page: a click means the middle of what will stand there. */
+export function topAround(y: number, size: number, page: Extent): number {
+  return Math.max(0, Math.min(y - size * 0.65, page.height - size * 1.2));
+}
+
 /* --------------------------------------------------------------- tools */
 
 /** Where the tools of a block stand: beside it, never on it while there is anywhere else. */
@@ -204,86 +227,4 @@ export function placeTools(
 /** What is left of `view` when a sheet of the app covers it from `from` down: the phone's tools panel. */
 export function viewAbove(view: ParagraphBox, from: number): ParagraphBox {
   return { ...view, height: Math.max(0, Math.min(view.height, from - view.y)) };
-}
-
-/* -------------------------------------------------------------- picture */
-
-/** A piece of the page's canvas, and where that piece lies on the page in CSS px. */
-export interface Piece {
-  /** In canvas pixels. */
-  from: { x: number; y: number; width: number; height: number };
-  /** In CSS px from the page's corner. */
-  at: ParagraphBox;
-}
-
-/**
- * The piece of a page's canvas that `block` is drawn on, `pad` px wider all
- * round so no letter's tail is cut. It is cut at whole canvas pixels: laid
- * back where it came from, it covers the page exactly, at any zoom and any
- * scaling of the screen. `null` when nothing of the block is on the canvas.
- */
-export function pieceOf(block: ParagraphBox, canvas: Extent, sheet: Extent, pad: number): Piece | null {
-  const [perX, perY] = [canvas.width / sheet.width, canvas.height / sheet.height];
-  if (!(perX > 0) || !(perY > 0) || !Number.isFinite(perX) || !Number.isFinite(perY)) return null;
-  const x0 = Math.max(0, Math.floor((block.x - pad) * perX));
-  const y0 = Math.max(0, Math.floor((block.y - pad) * perY));
-  const x1 = Math.min(canvas.width, Math.ceil((block.x + block.width + pad) * perX));
-  const y1 = Math.min(canvas.height, Math.ceil((block.y + block.height + pad) * perY));
-  if (x1 <= x0 || y1 <= y0) return null;
-  const from = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-  return { from, at: { x: x0 / perX, y: y0 / perY, width: from.width / perX, height: from.height / perY } };
-}
-
-export type Colour = readonly [red: number, green: number, blue: number];
-
-const WHITE: Colour = [255, 255, 255];
-/** Enough of an edge to know its colour by. */
-const EDGE_SAMPLES = 1200;
-
-/**
- * The colour of the paper around a block: the one most of its edge has.
- * Nearly always white; the grey of a table's heading or the cream of a scan
- * otherwise. `pixels` is RGBA, `width` by `height`.
- */
-export function paperOf(pixels: Uint8ClampedArray, width: number, height: number): Colour {
-  const edge = 2 * (width + height);
-  if (!(width > 0) || !(height > 0) || pixels.length < width * height * 4) return WHITE;
-  const step = Math.max(1, Math.floor(edge / EDGE_SAMPLES));
-  // Shades near one another count together, so the grain of a scan does not split its paper's vote.
-  const votes = new Map<number, [count: number, red: number, green: number, blue: number]>();
-  for (let n = 0; n < edge; n += step) {
-    const [x, y] =
-      n < width ? [n, 0] : n < 2 * width ? [n - width, height - 1] : n < 2 * width + height ? [0, n - 2 * width] : [width - 1, n - 2 * width - height];
-    const at = (y * width + x) * 4;
-    const [r, g, b] = [pixels[at]!, pixels[at + 1]!, pixels[at + 2]!];
-    const shade = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-    const vote = votes.get(shade) ?? [0, 0, 0, 0];
-    votes.set(shade, [vote[0] + 1, vote[1] + r, vote[2] + g, vote[3] + b]);
-  }
-  let most: readonly [number, number, number, number] = [0, 0, 0, 0];
-  for (const vote of votes.values()) if (vote[0] > most[0]) most = vote;
-  const [count, r, g, b] = most;
-  return count === 0 ? WHITE : [Math.round(r / count), Math.round(g / count), Math.round(b / count)];
-}
-
-/**
- * Leaves only the ink of a piece of a page: what has the paper's colour
- * becomes clear, and the rest as solid as it stands out from it. Laid back on
- * that paper it is what was there, to the shade; laid anywhere else, what is
- * under it shows between the letters. `pixels` is RGBA, changed where it lies.
- */
-export function inkAlone(pixels: Uint8ClampedArray, paper: Colour): void {
-  for (let i = 0; i + 3 < pixels.length; i += 4) {
-    let solid = 0;
-    for (let c = 0; c < 3; c += 1) {
-      const [was, page] = [pixels[i + c]!, paper[c]!];
-      const out = was > page ? (was - page) / (255 - page) : was < page ? (page - was) / page : 0;
-      if (out > solid) solid = out;
-    }
-    if (solid > 0) {
-      // The colour that, this solid over the paper, is the colour that was there.
-      for (let c = 0; c < 3; c += 1) pixels[i + c] = (pixels[i + c]! - paper[c]!) / solid + paper[c]!;
-    }
-    pixels[i + 3] = pixels[i + 3]! * solid;
-  }
 }

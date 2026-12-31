@@ -30,6 +30,18 @@ export interface TextRoom {
   height: number;
 }
 
+/** A line of new text, in points from the page's top-left corner. */
+export interface NewLine {
+  /** Where it starts: its left edge, or its right one when it is Arabic. */
+  x: number;
+  /** Its top. */
+  y: number;
+  size: number;
+  text: string;
+  /** How wide its lines run, when it is several of them. */
+  width?: number;
+}
+
 /** What is asked together with new words for a block, all of it one step to undo. */
 export interface WithWords {
   /** Moved by so many points. */
@@ -67,9 +79,15 @@ export function whereIs(meant: Meant, list: readonly ParagraphData[]): number | 
   return best?.index ?? null;
 }
 
-/** What is said when a block could not be changed; the engine's own word for it decides. */
-export function textFailure(error: unknown): TKey {
+/**
+ * What is said when a block could not be changed; the engine's own word for
+ * it decides, and what was asked (`op`). The words of a scan's picture stay
+ * where they are, whatever is asked; taken away they are painted over, which
+ * cannot be done where there is no one colour behind them.
+ */
+export function textFailure(error: unknown, op?: string): TKey {
   const code = (error as { code?: unknown } | null)?.code;
   const line = error instanceof Error ? error.message : '';
-  return code === 'E_PICTURE' || line.includes('E_PICTURE') ? 'edit.notMovable' : 'edit.failed';
+  if (code !== 'E_PICTURE' && !line.includes('E_PICTURE')) return 'edit.failed';
+  return op === 'text.delete' ? 'edit.notErasable' : 'edit.notMovable';
 }

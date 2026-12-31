@@ -1,72 +1,135 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
-import { useT } from '../i18n/useT';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
+import { useI18n } from '../i18n/useT';
+import { shortcutLetter } from '../shell/shortcutEcho';
+import { useAppState } from '../state/AppContext';
+import type { NewTextPlace } from '../state/appReducer';
+import { lineOnPage, topAround } from './blockGeometry';
+import type { Extent } from './blockGeometry';
+import { editPreviewStack } from './editFont';
+import { isOutside, scrollerOf } from './followPress';
+import { fontForNewText } from './fontMatch';
+import type { NewLine } from './textBlocks';
+import { ToolCard } from './ToolCard';
+import { TypingBox } from './TypingBox';
+import type { Typed } from './TypingBox';
+import { directionOf, typeset, useFace } from './typeset';
+import { useNow } from './useHand';
 
 interface AddTextEditorProps {
-  /** Where the line starts, in CSS px inside the overlay. */
-  left: number;
-  top: number;
-  /** Font size in CSS px, so the box matches what will be drawn. */
+  /** Where the page was clicked. */
+  at: NewTextPlace;
+  /** Points, as chosen in the panel. */
   size: number;
-  busy: boolean;
+  sheet: Extent;
+  /** CSS px per PDF point at the current zoom. */
+  scale: number;
+  layer: RefObject<HTMLElement | null>;
+  /** Its words are in the file, and the page is about to be drawn with them. */
+  settled: boolean;
+  /** False when they could not be put on the page. */
+  onCommit: (line: NewLine) => Promise<boolean>;
   onCancel: () => void;
-  onCommit: (text: string) => void;
 }
 
 /**
- * The box for a line of new text, at the point that was clicked.
+ * The box for new text, at the point that was clicked: the words are typed
+ * where they will stand, in the face and the size they will have. The click
+ * is the middle of the line's height and where the line starts: Arabic grows
+ * leftwards from it and Latin rightwards, as the core has it.
  *
- * It is deliberately small: this draws one line, and says so. The text grows
- * away from the chosen point — leftwards in Arabic, rightwards in Latin —
- * which is what the core does with the same coordinate.
+ * Enter puts the words on the page, and so does a press anywhere outside;
+ * Shift+Enter starts another line, and Escape drops them.
  */
-export function AddTextEditor({ left, top, size, busy, onCancel, onCommit }: AddTextEditorProps) {
-  const t = useT();
-  const [value, setValue] = useState('');
-  const input = useRef<HTMLInputElement | null>(null);
+export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit, onCancel }: AddTextEditorProps) {
+  const { t, dir } = useI18n();
+  const { font } = useAppState().edit;
+  const [text, getText, setText] = useNow('');
+  const [sent, setSent] = useState(false);
+  const still = sent || settled;
+  const root = useRef<HTMLDivElement | null>(null);
+  const typed = useRef<Typed | null>(null);
 
+  // Empty, it waits on the side the interface is read from; a number alone runs left to right.
+  const direction = text === '' ? dir : (directionOf(text) ?? 'ltr');
+  const stack = editPreviewStack(fontForNewText(font, text));
+  const face = useFace(stack);
+  const longest = face ? Math.max(...text.split('\n').map((line) => face.widthOf(line))) * size : 0;
+  const { x, most } = lineOnPage(at.x, longest, direction, sheet);
+  const y = topAround(at.y, size, sheet);
+
+  const takeKeyboard = useEffectEvent(() => typed.current?.focus());
+  useLayoutEffect(() => takeKeyboard(), []);
+
+  const commit = async () => {
+    if (still) return;
+    const words = getText().trimEnd();
+    if (words.trim() === '') return onCancel();
+    setSent(true);
+    if (layer.current) scrollerOf(layer.current)?.focus({ preventScroll: true });
+    // Several lines are set between the edges they are typed between; a little over, so that a rounding never wraps one.
+    const several = words.includes('\n') || longest > most;
+    const made = await onCommit({ x, y, size, text: words, width: several ? Math.min(most, longest * 1.002 + 0.5) : undefined });
+    if (made) return;
+    setSent(false);
+    typed.current?.focus();
+  };
+
+  const onPressOutside = useEffectEvent((event: Event) => {
+    if (isOutside(event, root.current)) void commit();
+  });
   useEffect(() => {
-    input.current?.focus();
+    const listener = (event: Event) => onPressOutside(event);
+    window.addEventListener('pointerdown', listener, true);
+    return () => window.removeEventListener('pointerdown', listener, true);
   }, []);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const mod = (event.metaKey || event.ctrlKey) && !event.altKey;
+    const typing = event.target instanceof HTMLTextAreaElement;
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       onCancel();
-    }
-    if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && typing && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (value.trim().length > 0) onCommit(value);
+      event.stopPropagation();
+      void commit();
+    } else if (mod && !event.shiftKey && ['s', 'p'].includes(shortcutLetter(event))) {
+      // Saved and printed with the words that are being typed: the key goes on to its command, which waits for them.
+      void commit();
     }
   };
 
   return (
-    <div className="add-text-editor" style={{ insetInlineStart: left, insetBlockStart: top }}>
-      <input
-        ref={input}
-        type="text"
+    <div ref={root} className="add-text-editor" onKeyDown={onKeyDown}>
+      <TypingBox
+        ref={typed}
         className="add-text-input"
-        style={{ fontSize: Math.max(12, size) }}
-        value={value}
-        disabled={busy}
-        aria-label={t('edit.addLabel')}
+        text={text}
+        onText={setText}
+        label={t('edit.addLabel')}
         placeholder={t('edit.addPlaceholder')}
-        onChange={(event) => setValue(event.target.value)}
-        onKeyDown={onKeyDown}
+        direction={direction}
+        start={x * scale}
+        top={y * scale}
+        across={sheet.width * scale}
+        least={0}
+        most={most * scale}
+        face={{ fontFamily: stack }}
+        set={typeset(size, size * 1.2, 1, face, scale)}
+        still={still}
       />
-      <div className="add-text-actions">
-        <button
-          type="button"
-          disabled={busy || value.trim().length === 0}
-          onClick={() => onCommit(value)}
-        >
-          {t('edit.apply')}
-        </button>
-        <button type="button" disabled={busy} onClick={onCancel}>
-          {t('edit.cancel')}
-        </button>
-      </div>
-      <p className="add-text-note">{t('edit.addNoUndo')}</p>
+      <ToolCard beside={() => typed.current?.box() ?? null} direction={direction} carried={null} note={null}>
+        <div className="block-tools-row" role="group" aria-label={t('edit.addLabel')}>
+          <button type="button" className="icon-btn icon-btn-labeled" onClick={() => !still && onCancel()}>
+            {t('edit.cancel')}
+          </button>
+          <button type="button" className="icon-btn icon-btn-labeled icon-btn-primary" onClick={() => void commit()}>
+            {t('edit.apply')}
+          </button>
+        </div>
+      </ToolCard>
     </div>
   );
 }

@@ -15,16 +15,26 @@ export function scrollerOf(layer: Element): HTMLElement | null {
   return layer.closest<HTMLElement>('.viewer');
 }
 
+/** What of the window can be seen, in client px: less a phone's keyboard, and less what two fingers have pushed off it. */
+function seenWindow(): ParagraphBox {
+  const seen = window.visualViewport;
+  return seen
+    ? { x: seen.offsetLeft, y: seen.offsetTop, width: seen.width, height: seen.height }
+    : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
 /** The part of the window the pages show in, in client px: the view, less a phone's tools sheet over its foot. */
 function windowOf(view: HTMLElement | null): ParagraphBox {
-  const box = view?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight);
-  const x = Math.max(0, box.left + (view?.clientLeft ?? 0));
-  const y = Math.max(0, box.top + (view?.clientTop ?? 0));
+  const whole = seenWindow();
+  if (!view) return whole;
+  const box = view.getBoundingClientRect();
+  const [left, top] = [box.left + view.clientLeft, box.top + view.clientTop];
+  const [x, y] = [Math.max(whole.x, left), Math.max(whole.y, top)];
   const seen = {
     x,
     y,
-    width: Math.max(0, Math.min(window.innerWidth, x + (view?.clientWidth ?? box.width)) - x),
-    height: Math.max(0, Math.min(window.innerHeight, y + (view?.clientHeight ?? box.height)) - y),
+    width: Math.max(0, Math.min(whole.x + whole.width, left + view.clientWidth) - x),
+    height: Math.max(0, Math.min(whole.y + whole.height, top + view.clientHeight) - y),
   };
   if (!window.matchMedia(SHEET_QUERY).matches) return seen;
   const sheet = document.querySelector<HTMLElement>('.shell-body[data-tool] .pane-end');
@@ -36,6 +46,16 @@ export function seenOn(layer: HTMLElement): ParagraphBox {
   const seen = windowOf(scrollerOf(layer));
   const corner = layer.getBoundingClientRect();
   return { ...seen, x: seen.x - corner.left, y: seen.y - corner.top };
+}
+
+/**
+ * Whether a press ends the typing in `box`: anywhere outside it, except on
+ * the face and the size beside the page, which are chosen for these words.
+ */
+export function isOutside(press: Event, box: HTMLElement | null): boolean {
+  const at = press.target;
+  if (!box || !(at instanceof Node) || box.contains(at)) return false;
+  return !(at instanceof Element && at.closest('.edit-size'));
 }
 
 export interface Carrying {

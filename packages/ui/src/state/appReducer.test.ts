@@ -288,9 +288,22 @@ describe('placing new text', () => {
     expect(state.edit.adding).toEqual({ page: 2, x: 120, y: 340 });
     expect(state.edit.placing).toBe(false);
     expect(appReducer(state, { type: 'EDIT_CANCEL' }).edit.adding).toBeNull();
-    const drawn = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1, bytes: 10 });
+    const drawn = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1, bytes: 10, added: state.edit.adding });
     expect(drawn.edit.adding).toBeNull();
     expect(drawn.edit.pageRevisions[2]).toBe(1);
+  });
+
+  it('is not put out by a change asked for before it: the core takes a moment, and the person goes on', () => {
+    const before = { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1, bytes: 10, chosen: { before: null, after: { page: 2, paragraphIndex: 4 } } } as const;
+    const placing = appReducer(withDocument(), { type: 'EDIT_PLACE', placing: true });
+    expect(appReducer(placing, before).edit).toMatchObject({ placing: true, chosen: null });
+    expect(appReducer(placing, { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false }).edit.placing).toBe(true);
+    // The line typed before this one is on the page: its own box closed long ago, and the new one stays open.
+    const first = { page: 2, x: 10, y: 10 };
+    const adding = appReducer(placing, { type: 'EDIT_ADD_AT', page: 2, x: 120, y: 340 });
+    expect(appReducer(adding, { ...before, added: first }).edit).toMatchObject({ adding: { page: 2, x: 120, y: 340 }, chosen: null });
+    // Its own line leaves the block chosen.
+    expect(appReducer(adding, { ...before, added: adding.edit.adding }).edit).toMatchObject({ adding: null, chosen: { page: 2, paragraphIndex: 4 } });
   });
 });
 

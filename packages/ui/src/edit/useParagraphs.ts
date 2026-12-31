@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RemoteDocument } from '../core/client';
 import type { ParagraphData } from '../core/types';
+import type { NewTextPlace } from '../state/appReducer';
 
 /** A page's blocks of text, and when they were read. */
 export interface PageParagraphs {
@@ -47,13 +48,18 @@ export function useParagraphs(document: RemoteDocument, index: number, revision:
   return read.of === document ? read : { list: read.list, at: NOT_READ.at };
 }
 
+/** What a person is at on a page: the text chosen, the one open, and where new text is being typed. */
+interface AtWork {
+  chosen: number | null;
+  editing: number | null;
+  adding: NewTextPlace | null;
+}
+
 /** What Edit shows over a page: its blocks, and which of them is chosen and which is open. */
-export interface ShownBlocks {
+export interface ShownBlocks extends AtWork {
   list: readonly ParagraphData[];
   /** The page's edit counter they are of. */
   at: number;
-  chosen: number | null;
-  editing: number | null;
 }
 
 /**
@@ -69,14 +75,14 @@ export interface ShownBlocks {
  */
 export function useShownBlocks(
   read: PageParagraphs,
-  { revision, drawn, chosen, editing }: { revision: number; drawn: number; chosen: number | null; editing: number | null },
+  { revision, drawn, chosen, editing, adding }: AtWork & { revision: number; drawn: number },
 ): ShownBlocks | null {
   const [shown, setShown] = useState<ShownBlocks | null>(null);
   const { list, at } = read;
   // The first list is shown as soon as it is there: a page slow to draw can be edited meanwhile.
   if (list === null || at !== revision || (shown !== null && drawn !== revision)) return shown;
-  if (shown && shown.list === list && shown.at === at && shown.chosen === chosen && shown.editing === editing) return shown;
-  const next = { list, at, chosen, editing };
+  if (shown && shown.list === list && shown.at === at && shown.chosen === chosen && shown.editing === editing && shown.adding === adding) return shown;
+  const next = { list, at, chosen, editing, adding };
   setShown(next);
   return next;
 }

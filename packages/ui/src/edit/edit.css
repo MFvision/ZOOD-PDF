@@ -64,7 +64,8 @@
   cursor: text;
 }
 
-.edit-box[data-held] {
+.edit-box[data-held],
+.edit-box[data-held]:hover {
   cursor: grabbing;
   background: transparent;
   will-change: transform;
@@ -80,7 +81,8 @@
   pointer-events: none;
 }
 
-.edit-words canvas {
+.edit-words canvas,
+.edit-cover canvas {
   display: block;
   inline-size: 100%;
   block-size: 100%;
@@ -95,8 +97,9 @@
   opacity: 0;
 }
 
-/* The place they came from. Held, a trace of them is left there: that is where
-   Escape puts them. Let go, it is bare paper, as the page is about to be. */
+/* Paper over the words where they came from, and over nothing else: a table's
+   lines stay. Held, a trace of them is left there: that is where Escape puts
+   them. Let go, it is bare paper, as the page is about to be. */
 .edit-cover {
   position: absolute;
   z-index: 1;
@@ -215,7 +218,7 @@
     transition: opacity var(--duration-quick) var(--ease-out);
   }
 
-  .block-tools-card {
+  .block-tools-card[data-arrives] {
     animation: block-tools-in var(--duration-quick) var(--ease-out) backwards;
   }
 }
@@ -253,52 +256,179 @@
   pointer-events: none;
 }
 
-.paragraph-editor {
+/* Typing on the page ------------------------------------------------------- */
+
+/* As large as the page's layer, so that what is in them is placed as the page
+   has it; only what they hold takes the pointer. */
+.paragraph-editor,
+.add-text-editor {
   position: absolute;
+  inset: 0;
   z-index: 5;
+  pointer-events: none;
 }
 
-.paragraph-editor-area {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  padding: 2px;
-  color: var(--fg);
-  background: var(--bg-panel);
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-s);
-  box-shadow: var(--shadow-2);
-  resize: none;
-
-  /* The box grows to fit what is typed; a scrollbar would only hide lines. */
-  overflow: hidden;
+.paragraph-editor > *,
+.add-text-editor > * {
+  pointer-events: auto;
 }
 
-.paragraph-editor-area:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
+/* The words on the page, out of the way of the ones being typed. */
+.paragraph-editor > .edit-cover {
+  z-index: auto;
 }
 
-.paragraph-editor-actions {
+/* `TypingBox`: as wide and as tall as its words, which lie where the page has
+   them, on its paper and in its ink whatever the look of the app. Its line is
+   a shadow and not a border: a browser rounds the width of a border, and the
+   words would move by that. The outline is for forced colours, which drop shadows. */
+.typing-box {
   position: absolute;
-  inset-block-start: calc(100% + 6px);
-  inset-inline-end: 0;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding-block: 4px;
-  padding-inline: 6px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow-2);
+  z-index: 7;
+  inline-size: max-content;
+  padding: 4px;
+  font-optical-sizing: none;
+  color: var(--ink, black);
+  background: var(--paper, var(--page-white));
+  border-radius: var(--radius-6);
+  outline: 1.5px solid transparent;
+  outline-offset: -1.5px;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
-.paragraph-editor-hint {
-  padding-inline-end: 4px;
-  font-size: 12px;
-  color: var(--fg-muted);
-  white-space: nowrap;
+.typing-box:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft);
+}
+
+/* Applied: the words are the page's by now, and look it. */
+.typing-box[data-still] {
+  box-shadow: none;
+}
+
+.typing-words,
+.typing-area {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* One empty line, never seen: where in it the letters stand is measured. */
+.typing-line {
+  position: absolute;
+  visibility: hidden;
+}
+
+.typing-line > span {
+  display: inline-block;
+}
+
+/* Never seen, it gives the box its size. `--rise` puts its baseline where the page has it. */
+.typing-words {
+  position: relative;
+  inset-block-start: var(--rise);
+  visibility: hidden;
+}
+
+/* For a moment, while it is asked which letter is under the pointer (`letterAt`). */
+.typing-words[data-asked] {
+  z-index: 1;
+  visibility: visible;
+}
+
+/* `--bleed`: a tall face reaches out of its line, and an area cuts off what is
+   outside it. It is a line taller than its words as well, out of sight: with
+   nowhere to go, it is never scrolled, and the words stay where they are. */
+.typing-area {
+  position: absolute;
+  inset-block: calc(var(--rise) - var(--bleed)) calc(0px - var(--rise) - var(--bleed) - var(--line));
+  inset-inline: 0;
+  inline-size: 100%;
+  padding-block: calc(4px + var(--bleed));
+  padding-inline: 4px;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  resize: none;
+  clip-path: inset(0 0 var(--line));
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.typing-area::placeholder {
+  color: color-mix(in srgb, var(--ink, black) 45%, transparent);
+  opacity: 1;
+}
+
+/* The end of the lines, to take hold of. */
+.typing-width {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -5px;
+  inline-size: 8px;
+  block-size: min(22px, 100%);
+  margin-block: auto;
+  cursor: ew-resize;
+  touch-action: none;
+  background: var(--accent);
+  border: 1.5px solid var(--page-white);
+  border-radius: var(--radius-6);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+.typing-width::before {
+  position: absolute;
+  inset: -6px -8px;
+  content: "";
+}
+
+.typing-width:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* How far a line may still run: the box grows into it as words are typed, and
+   it is gone when the words have reached its end. */
+.typing-room {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 100%;
+  inline-size: calc(var(--room) - 100%);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.typing-room::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -8px 0;
+  content: "";
+  border: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  border-start-end-radius: var(--radius-6);
+  border-end-end-radius: var(--radius-6);
+}
+
+@media (pointer: coarse) {
+  .typing-width::before {
+    inset: calc((22px - 44px) / 2) calc((8px - 44px) / 2);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .typing-box {
+    transition: box-shadow var(--duration-quick) var(--ease-out);
+  }
+
+  .typing-room {
+    animation: typing-room-in var(--duration-regular) var(--ease-out) backwards;
+  }
+}
+
+@keyframes typing-room-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .edit-panel-intro {
@@ -342,44 +472,6 @@
   cursor: crosshair;
   background: color-mix(in srgb, var(--accent) 6%, transparent);
   border: 1px dashed var(--accent);
-}
-
-.add-text-editor {
-  position: absolute;
-  z-index: 2;
-  display: grid;
-  gap: 6px;
-
-  /* The point that was clicked is where the text starts, so the box hangs from
-     it rather than being centred on it. */
-  min-inline-size: 220px;
-  max-inline-size: 320px;
-  padding: 8px;
-  background: var(--bg-panel);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow-m, 0 6px 20px rgb(0 0 0 / 18%));
-  transform: translateY(-100%);
-}
-
-.add-text-input {
-  inline-size: 100%;
-  padding: 6px 8px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-}
-
-.add-text-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.add-text-note {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-xs, 11px);
 }
 
 .edit-size {

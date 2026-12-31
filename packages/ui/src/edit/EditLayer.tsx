@@ -1,23 +1,30 @@
-import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, RefObject, SyntheticEvent } from 'react';
 import type { RemoteDocument } from '../core/client';
+import { onlyLogged } from '../core/failures';
 import type { ParagraphData } from '../core/types';
 import { useFormRuntime } from '../forms/FormRuntime';
 import { useT } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { AddTextEditor } from './AddTextEditor';
-import { alongOneAxis, growsOnPage, keepOnPage, nextSize, nudge } from './blockGeometry';
-import type { Extent, Shift } from './blockGeometry';
+import { BlockBox } from './BlockBox';
+import { keepOnPage, NO_SHIFT, nextSize, shifted } from './blockGeometry';
+import type { Extent } from './blockGeometry';
 import { pictureOf } from './blockPicture';
 import { BlockTools } from './BlockTools';
 import { CarriedBlock } from './CarriedBlock';
 import type { BlockRef } from './editStack';
-import { followPointer, followPress, scrollerOf } from './followPress';
+import { scrollerOf } from './followPress';
 import type { ParagraphBox } from './geometry';
 import { carried, carry, made, numberIn, placeNow, refused, setDown, takeAgain, takeAway, takeUp } from './lift';
-import type { Hold, Lift } from './lift';
+import type { Hold } from './lift';
 import { ParagraphEditor } from './ParagraphEditor';
 import { canMove, whereIs } from './textBlocks';
+import type { NewLine, WithWords } from './textBlocks';
+import { linesIn } from './typeset';
+import type { SetLine } from './typeset';
+import { useHand } from './useHand';
+import type { Carriable } from './useHand';
 import { useLifts } from './useLifts';
 import type { Lifted } from './useLifts';
 import { useParagraphs, useShownBlocks } from './useParagraphs';
@@ -35,11 +42,16 @@ interface EditLayerProps {
   drawn: number;
 }
 
-const NOWHERE: Shift = [0, 0];
+/** What the editor needs of the paragraph it opens on besides its box, found out before it opens. */
+interface Opened {
+  number: number;
+  lines: readonly SetLine[];
+  clicked: { x: number; y: number } | null;
+}
 
 /**
- * Edit mode over one page: a hit target per paragraph, and the in-place editor
- * for the one being edited.
+ * Edit mode over one page: a hit target per paragraph, the in-place editor
+ * for the one being edited, and the box for new text.
  *
  * Each target is a real `<button>`, so Tab reaches every paragraph and Enter
  * opens it without a pointer. Pressed and dragged it moves; focused, moved or
@@ -57,17 +69,21 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   const dispatch = useAppDispatch();
   const { commitParagraph, addText, changeInTurn, pageRevision } = useServices();
   const layer = useRef<HTMLDivElement | null>(null);
+  const { placing, addSize, busy } = edit;
   const revision = edit.pageRevisions[index] ?? 0;
   const here = (block: BlockRef | null) => (block?.page === index ? block.paragraphIndex : null);
+  const adding = edit.adding?.page === index ? edit.adding : null;
   const read = useParagraphs(document, index, revision);
-  const shown = useShownBlocks(read, { revision, drawn, chosen: here(edit.chosen), editing: here(edit.editing) });
+  const shown = useShownBlocks(read, { revision, drawn, chosen: here(edit.chosen), editing: here(edit.editing), adding });
   const [lifted, lifts] = useLifts(shown, drawn);
   const text = useTextActions(index);
+  const hand = useHand(layer, scale);
   const [said, setSaid] = useState('');
   /** Larger or smaller, asked for and not drawn yet: the size the tools say meanwhile. */
   const [sizing, setSizing] = useState<{ block: ParagraphData; size: number } | null>(null);
-  const { placing, adding, addSize, busy } = edit;
-  const addingHere = adding?.page === index ? adding : null;
+  const [opened, setOpened] = useState<Opened | null>(null);
+  /** The tools that come next take the place of others that are there. */
+  const [swaps, setSwaps] = useState(false);
   const [sheetWidth, sheetHeight] = document.pageSizes[index] ?? [0, 0];
   const sheet = useMemo<Extent>(() => ({ width: sheetWidth, height: sheetHeight }), [sheetWidth, sheetHeight]);
   // The form's fields on this page. A field's value is the field's, not the
@@ -81,6 +97,8 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
 
   const list = shown?.list ?? [];
   const editing = shown?.editing ?? null;
+  // Typed and applied, new text stays where it was typed until the page is drawn with it.
+  const typing = adding ?? shown?.adding ?? null;
   /** Each lifted block by its number in the list on screen. */
   const liftedAs = new Map<number, Lifted>();
   for (const one of lifted) {
@@ -89,14 +107,14 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   }
   const chosen = shown?.chosen ?? null;
   const chosenBlock = editing === null ? list.find((one) => one.index === chosen && !liftedAs.get(chosen)?.lift.gone) : undefined;
+  const held = (chosenBlock && liftedAs.get(chosenBlock.index)?.lift.held) ?? null;
 
-  /** Stops following the pointer; for the page going away, and the keyboard taking over. */
-  const following = useRef<(() => void) | null>(null);
-  useEffect(() => () => following.current?.(), []);
   /** A press of the pointer brings the focus with it: that is not someone reaching a block with the keyboard. */
   const pressing = useRef(false);
   /** The block changed under the hand that did it: the keyboard goes on from its tools. */
   const goOn = useRef(false);
+  /** The block itself is in the hand, and not its Move. */
+  const [byItself, setByItself] = useState(false);
 
   /* ------------------------------------------------- choosing and opening */
 
@@ -105,14 +123,22 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
    * changes still being made: they give blocks other numbers, and choose the
    * one they were made to when they are done.
    */
-  const aim = (what: 'open' | 'choose', block: ParagraphData | null) => {
+  const aim = (what: 'open' | 'choose', block: ParagraphData | null, clicked: Opened['clicked'] = null) => {
     const off = block && liftedAs.get(block.index);
     const meant = block && { text: block.text, box: off ? placeNow(off.lift) : block };
+    setSwaps(what === 'open' && block === chosenBlock);
     void changeInTurn(async (doc) => {
-      const number = !block || pageRevision(index) === shown?.at ? block?.index : whereIs(meant!, await doc.paragraphs(index));
-      const target = number === undefined || number === null ? null : { page: index, paragraphIndex: number };
-      if (what === 'choose') dispatch({ type: 'EDIT_CHOOSE', block: target });
-      else if (target) dispatch({ type: 'EDIT_OPEN', ...target });
+      const now = pageRevision(index) === shown?.at ? list : await doc.paragraphs(index);
+      const number = now === list ? block?.index : meant && whereIs(meant, now);
+      const target = now.find((one) => one.index === number);
+      if (what === 'choose') {
+        dispatch({ type: 'EDIT_CHOOSE', block: target ? { page: index, paragraphIndex: target.index } : null });
+        return;
+      }
+      if (!target) return;
+      const lines = target.lineCount > 1 ? await doc.text_lines(index).catch(onlyLogged('measuring the lines of a text')) : [];
+      setOpened({ number: target.index, lines: linesIn(target, lines ?? []), clicked });
+      dispatch({ type: 'EDIT_OPEN', page: index, paragraphIndex: target.index });
     });
   };
 
@@ -124,24 +150,13 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
       lifts.change(already.id, (one) => takeAgain(one, hold));
       return already.id;
     }
-    const picture = canvas.current && pictureOf(canvas.current, block, sheet, scale);
+    const others = list.filter((one) => one !== block);
+    const picture = canvas.current && pictureOf(canvas.current, block, others, sheet, scale);
     return lifts.add(takeUp(block, shown?.at ?? -1, hold), picture);
-  };
-
-  /** `by` more than where this hold began, kept on the page. */
-  const carryTo = (id: number, by: Shift): Shift => {
-    const one = lifts.get(id);
-    if (!one) return NOWHERE;
-    const start: ParagraphBox = { ...one.block, x: one.block.x + one.from[0], y: one.block.y + one.from[1] };
-    const kept = keepOnPage(by, start, sheet);
-    lifts.change(id, (was) => carry(was, kept));
-    return kept;
   };
 
   /** Let go: what this hold did is one change to the file, and one step for Undo. */
   const letGo = async (id: number) => {
-    following.current?.();
-    following.current = null;
     const one = lifts.get(id);
     if (!one?.held) return;
     const by = carried(one);
@@ -159,118 +174,70 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
     if (has === null) lifts.goBack(id, refused);
     else lifts.change(id, (was) => made(was, has));
   };
-  const putBack = (id: number) => lifts.goBack(id, (was) => ({ ...was, held: null, by: was.from }));
 
-  const inPx = (byPx: Shift, shiftKey: boolean): Shift => {
-    const by: Shift = [byPx[0] / scale, byPx[1] / scale];
-    return shiftKey ? alongOneAxis(by) : by;
-  };
-
-  /** A press on a block, or on the Move beside it, followed until it is let go. */
-  const follow = (event: PointerEvent, block: ParagraphData, holdFirst: boolean) => {
-    const page = layer.current;
-    if (!page || event.button !== 0) return;
-    let id = 0;
-    following.current = followPress(event.nativeEvent, page, {
-      holdFirst,
-      onStart: () => {
-        id = lift(block, 'hand');
-        aim('choose', block);
-      },
-      onMove: (byPx, shiftKey) => {
-        const [dx, dy] = carryTo(id, inPx(byPx, shiftKey));
-        return [dx * scale, dy * scale];
-      },
-      onEnd: () => void letGo(id),
-      onCancel: () => putBack(id),
-    });
-  };
-
-  /* ---------------------------------------------------- the chosen block */
-
-  const chosenLift = chosenBlock && liftedAs.get(chosenBlock.index);
-  const held = chosenLift?.lift.held ?? null;
-  /** Whether the block itself is in the hand, and not its Move. */
-  const [byItself, setByItself] = useState(false);
-
-  /** Move clicked and not dragged: the text follows the pointer until the next click. */
-  const carryByPointer = (event: MouseEvent, block: ParagraphData) => {
-    const page = layer.current;
-    if (!page) return;
-    const id = lift(block, 'pointer');
-    following.current = followPointer(event.nativeEvent, page, {
-      onMove: (byPx, shiftKey) => {
-        const [dx, dy] = carryTo(id, inPx(byPx, shiftKey));
-        return [dx * scale, dy * scale];
-      },
-      // Under a finger the text has nothing to follow: its middle goes where the finger came down.
-      onTap: ({ x, y }) => {
-        const one = lifts.get(id);
-        if (!one) return;
-        const now = placeNow({ ...one, by: one.from });
-        carryTo(id, [x / scale - now.x - now.width / 2, y / scale - now.y - now.height / 2]);
-      },
-      onEnd: () => void letGo(id),
-      onCancel: () => putBack(id),
-    });
-  };
-
-  const sayPlace = (id: number) => {
-    const one = lifts.get(id);
-    if (!one) return;
-    const { x, y } = placeNow(one);
+  const sayPlace = ({ x, y }: ParagraphBox) => {
     const mm = (points: number) => Math.round((points * 25.4) / 72);
     setSaid(t('edit.placeNow', { x: mm(x), y: mm(y) }));
   };
 
-  /** Move with the keyboard: the arrows carry it, Enter keeps it, Escape puts it back. */
-  const onMoveKey = (event: KeyboardEvent, block: ParagraphData) => {
-    const mod = event.ctrlKey || event.metaKey || event.altKey;
-    const already = liftedAs.get(block.index);
-    const holding = already?.lift.held ? already.id : null;
-    const by = mod ? null : nudge(event.key, event.shiftKey);
-    if (by) {
-      event.preventDefault();
-      // The pointer had it: from here on the arrows do, and Escape still puts it back where it was.
-      if (already?.lift.held === 'pointer') {
-        following.current?.();
-        following.current = null;
-        lifts.change(already.id, (one) => ({ ...one, held: 'keys' }));
-      }
-      const id = holding ?? lift(block, 'keys');
-      const now = lifts.get(id);
-      const sofar = now ? carried(now) : NOWHERE;
-      carryTo(id, [sofar[0] + by[0], sofar[1] + by[1]]);
-      sayPlace(id);
-      return;
-    }
-    if (holding === null) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      void letGo(holding);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      putBack(holding);
-      setSaid('');
-    } else if (mod) {
-      // Save, Undo and the rest are about the text where it is now.
-      void letGo(holding);
-    }
+  /** `block` as something a hand carries: off its page from the moment it is taken up. */
+  const inHand = (block: ParagraphData): Carriable => {
+    let id = liftedAs.get(block.index)?.id ?? null;
+    const now = () => (id === null ? null : lifts.get(id));
+    return {
+      held: () => now()?.held ?? null,
+      take(hold) {
+        if (id !== null && now()?.held) lifts.change(id, (one) => ({ ...one, held: hold }));
+        else id = lift(block, hold);
+      },
+      carry(by) {
+        const one = now();
+        if (id === null || !one) return NO_SHIFT;
+        const kept = keepOnPage(by, shifted(one.block, one.from), sheet);
+        lifts.change(id, (was) => carry(was, kept));
+        return kept;
+      },
+      sofar() {
+        const one = now();
+        return one ? carried(one) : NO_SHIFT;
+      },
+      from() {
+        const one = now();
+        return one ? shifted(one.block, one.from) : block;
+      },
+      keep: () => void (id !== null && letGo(id)),
+      back() {
+        if (id !== null) lifts.goBack(id, (was) => ({ ...was, held: null, by: was.from }));
+        setSaid('');
+      },
+      onStep() {
+        const one = now();
+        if (one) sayPlace(placeNow(one));
+      },
+    };
   };
+
+  /** Nothing holds it any more: for a change that is not a move. */
+  const outOfHand = (block: ParagraphData) => {
+    hand.stop();
+    return liftedAs.get(block.index)?.id ?? null;
+  };
+
+  /* ------------------------------------------- its size, and taking it away */
 
   const resize = async (block: ParagraphData, way: 1 | -1) => {
     const size = nextSize(sizing?.block === block ? sizing.size : block.fontSize, way);
     if (size === null) return;
     setSizing({ block, size });
     goOn.current = true;
-    const target = liftedAs.get(block.index)?.id;
+    const id = outOfHand(block);
     const as = takeUp(block, shown?.at ?? -1, 'hand');
-    const has = await text.resize(() => (target === undefined ? as : (lifts.get(target) ?? as)), way);
+    const has = await text.resize(() => (id === null ? as : (lifts.get(id) ?? as)), way);
     if (has === null) setSizing(null);
   };
 
   const remove = async (block: ParagraphData) => {
+    outOfHand(block);
     const id = lift(block, 'hand');
     lifts.change(id, takeAway);
     // The words are gone from under the keyboard: it goes to the page, where Undo and the arrows still work.
@@ -280,16 +247,33 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
     else lifts.change(id, (was) => made(was, has));
   };
 
+  /* ------------------------------------------------------- its words */
+
+  const apply = (block: ParagraphData, words: string, also: WithWords): Promise<boolean> => {
+    goOn.current = !also.leave;
+    setSwaps(true);
+    return commitParagraph({ page: index, paragraphIndex: block.index, before: block.text, after: words }, also);
+  };
+  const applyNew = (line: NewLine): Promise<boolean> => {
+    goOn.current = true;
+    setSwaps(true);
+    return addText(index, line);
+  };
+
+  /* ---------------------------------------------------- the keyboard */
+
   // The keyboard goes on from where the hand left off: from the tools of what
   // was just added, moved or changed, unless the person has gone elsewhere.
+  const isElsewhere = placing || edit.adding !== null || edit.editing !== null;
   useEffect(() => {
-    const move = layer.current?.querySelector<HTMLElement>('.block-tools-move');
+    if (isElsewhere) goOn.current = false;
+    const move = layer.current?.querySelector<HTMLElement>(':scope > .block-tools .block-tools-move');
     if (!goOn.current || !move) return;
     goOn.current = false;
     const active = window.document.activeElement;
     const nowhere = !active || active === window.document.body || active.matches('.viewer, .edit-box');
     if (nowhere) move.focus({ preventScroll: true });
-  }, [shown, lifted]);
+  }, [shown, lifted, isElsewhere]);
 
   // With nothing in particular focused (a page dragged on in Safari, which
   // gives a pressed button no focus), the keys are still about the chosen
@@ -307,14 +291,23 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   useEffect(() => {
     const view = layer.current && scrollerOf(layer.current);
     if (!hasChosen || !view) return;
+    // The click that ended the typing of new text can arrive when that text is
+    // already the chosen one: only a press made since then lets go of it.
+    let pressed = false;
+    const onPress = () => {
+      pressed = true;
+    };
     const onViewClick = (event: globalThis.MouseEvent) => {
-      if (!(event.target instanceof Element) || event.target.closest('.edit-box, .edit-field, .block-tools, .paragraph-editor')) return;
-      letGoOfChosen();
+      const on = event.target instanceof Element && !event.target.closest('.edit-box, .edit-field, .block-tools, .paragraph-editor');
+      if (pressed && on) letGoOfChosen();
+      pressed = false;
     };
     const onKey = (event: globalThis.KeyboardEvent) => keysFromNowhere(event);
+    view.addEventListener('pointerdown', onPress, true);
     view.addEventListener('click', onViewClick);
     window.addEventListener('keydown', onKey);
     return () => {
+      view.removeEventListener('pointerdown', onPress, true);
       view.removeEventListener('click', onViewClick);
       window.removeEventListener('keydown', onKey);
     };
@@ -334,16 +327,22 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
     pressing.current = true;
     if (!canMove(block)) return;
     setByItself(true);
-    follow(event, block, event.pointerType === 'touch' && block.index !== chosen);
+    hand.press(event, inHand(block), {
+      // Under a finger, text that is not the chosen one scrolls the page until it is held.
+      holdFirst: event.pointerType === 'touch' && block.index !== chosen,
+      onStart: () => aim('choose', block),
+    });
   };
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const block = blockAt(event);
     pressing.current = false;
-    if (block) aim('open', block);
+    if (block) aim('open', block, event.detail > 0 ? { x: event.clientX, y: event.clientY } : null);
   };
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const block = blockAt(event);
-    if (block && !pressing.current && block.index !== chosen) aim('choose', block);
+    if (!block || pressing.current || block.index === chosen) return;
+    goOn.current = false;
+    aim('choose', block);
   };
   /** Keys on the chosen block and on its tools; the arrows are Move's, and are used by then. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -355,7 +354,7 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      const box = boxOf(chosenBlock.index);
+      const box = layer.current?.querySelector<HTMLElement>(`.edit-box[data-block="${chosenBlock.index}"]`);
       aim('choose', null);
       // Its tools are about to go: the keyboard stays on the text itself, without choosing it again.
       pressing.current = true;
@@ -363,7 +362,6 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
       pressing.current = false;
     }
   };
-  const boxOf = (number: number) => layer.current?.querySelector<HTMLElement>(`.edit-box[data-block="${number}"]`) ?? null;
 
   /** Turns a click inside the overlay into page points. */
   const pointAt = (event: MouseEvent<HTMLDivElement>) => {
@@ -389,28 +387,21 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
             // Without a pointer, Enter drops the box in the middle of the page.
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
-            const box = layer.current?.getBoundingClientRect();
-            if (!box) return;
-            dispatch({
-              type: 'EDIT_ADD_AT',
-              page: index,
-              x: box.width / 2 / scale,
-              y: box.height / 2 / scale,
-            });
+            dispatch({ type: 'EDIT_ADD_AT', page: index, x: sheet.width / 2, y: sheet.height / 2 });
           }}
         />
       )}
-      {addingHere && (
+      {typing && (
         <AddTextEditor
-          left={addingHere.x * scale}
-          top={addingHere.y * scale}
-          size={addSize * scale}
-          busy={busy}
+          key={`${typing.x} ${typing.y}`}
+          at={typing}
+          size={addSize}
+          sheet={sheet}
+          scale={scale}
+          layer={layer}
+          settled={adding === null}
+          onCommit={applyNew}
           onCancel={() => dispatch({ type: 'EDIT_CANCEL' })}
-          onCommit={(words) => {
-            goOn.current = true;
-            void addText(index, addingHere.x, addingHere.y, addSize, words);
-          }}
         />
       )}
       {lifted.map((one) => (
@@ -422,32 +413,40 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
         seen.set(paragraph.text, times + 1);
         const key = `${times} ${paragraph.text}`;
         if (paragraph.index === editing) {
+          const known = opened?.number === editing ? opened : null;
           return (
             <ParagraphEditor
               key={key}
+              document={document}
+              page={index}
               paragraph={paragraph}
+              others={list}
+              lines={known?.lines ?? []}
+              clicked={known?.clicked ?? null}
+              sheet={sheet}
               scale={scale}
-              busy={busy}
+              layer={layer}
+              canvas={canvas}
+              settled={edit.editing === null}
+              arrives={!swaps}
+              onCommit={(words, also) => apply(paragraph, words, also)}
               onCancel={() => {
                 goOn.current = true;
+                setSwaps(true);
                 dispatch({ type: 'EDIT_CANCEL' });
               }}
-              onCommit={(words) => {
-                goOn.current = true;
-                void commitParagraph({
-                  page: index,
-                  paragraphIndex: paragraph.index,
-                  before: paragraph.text,
-                  after: words,
-                });
+              onDelete={() => {
+                dispatch({ type: 'EDIT_CANCEL' });
+                void remove(paragraph);
               }}
+              onPlace={sayPlace}
             />
           );
         }
         const carriedAs = liftedAs.get(paragraph.index);
         const off = carriedAs?.lift;
         if (off?.gone) return null;
-        const [dx, dy] = off?.by ?? NOWHERE;
+        const [dx, dy] = off?.by ?? NO_SHIFT;
         return (
           <Fragment key={key}>
             <BlockBox
@@ -466,21 +465,23 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
               waiting={editing !== null}
             />
             {paragraph === chosenBlock && (
-              <ChosenTools
+              <BlockTools
                 block={paragraph}
                 lift={off ?? null}
                 scale={scale}
                 sheet={sheet}
                 size={sizing?.block === paragraph ? sizing.size : paragraph.fontSize}
                 away={held === 'hand' && byItself}
+                arrives={!swaps}
                 onMovePress={(event) => {
                   setByItself(false);
-                  follow(event, paragraph, false);
+                  hand.press(event, inHand(paragraph));
                 }}
-                onMoveClick={(event) => event.detail > 0 && carryByPointer(event, paragraph)}
-                onMoveKey={(event) => onMoveKey(event, paragraph)}
+                onMoveClick={(event) => hand.follow(event, inHand(paragraph))}
+                onMoveKey={(event) => hand.key(event, inHand(paragraph))}
+                // Gone on with something else: it stays where the arrows took it.
                 onMoveBlur={() => {
-                  if (off?.held === 'keys' && chosenLift) void letGo(chosenLift.id);
+                  if (off?.held === 'keys' && carriedAs) void letGo(carriedAs.id);
                 }}
                 onResize={(way) => void resize(paragraph, way)}
                 onDelete={() => void remove(paragraph)}
@@ -513,85 +514,5 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
         {said}
       </p>
     </div>
-  );
-}
-
-interface BlockBoxProps {
-  number: number;
-  text: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  /** How far it has been carried from there, in px. */
-  dx: number;
-  dy: number;
-  chosen: boolean;
-  held: Hold | null;
-  /** On its way back to where it was. */
-  returning: boolean;
-  movable: boolean;
-  /** Another text is being edited: a press here ends that first. */
-  waiting: boolean;
-}
-
-/** A paragraph to point at. Apart, so that carrying one over a full page draws only that one again. */
-const BlockBox = memo(function BlockBox({ number, text, x, y, width, height, dx, dy, chosen, held, returning, movable, waiting }: BlockBoxProps) {
-  const t = useT();
-  return (
-    <button
-      type="button"
-      className="edit-box"
-      data-block={number}
-      data-chosen={chosen || undefined}
-      data-held={held ?? undefined}
-      data-returning={returning || undefined}
-      data-fixed={!movable || undefined}
-      // The label carries the text, so the paragraph is identifiable
-      // without sight; the number alone would not be.
-      aria-label={t('edit.openParagraph', { index: number + 1, text })}
-      title={t('edit.openParagraphShort', { index: number + 1 })}
-      aria-disabled={waiting || undefined}
-      style={{
-        insetInlineStart: x,
-        insetBlockStart: y,
-        inlineSize: width,
-        blockSize: height,
-        transform: dx !== 0 || dy !== 0 ? `translate3d(${dx}px, ${dy}px, 0)` : undefined,
-      }}
-    />
-  );
-});
-
-interface ChosenToolsProps
-  extends Pick<Parameters<typeof BlockTools>[0], 'away' | 'onMovePress' | 'onMoveClick' | 'onMoveKey' | 'onMoveBlur' | 'onResize' | 'onDelete'> {
-  block: ParagraphData;
-  lift: Lift | null;
-  scale: number;
-  sheet: Extent;
-  size: number;
-}
-
-/** The tools of `block`, told in px and in what it can do where it is. */
-function ChosenTools({ block, lift, scale, sheet, size, ...on }: ChosenToolsProps) {
-  const now = lift ? placeNow(lift) : block;
-  const larger = nextSize(size, 1);
-  const [cx, cy] = lift?.held ? carried(lift) : NOWHERE;
-  const box = useMemo(
-    () => ({ x: now.x * scale, y: now.y * scale, width: now.width * scale, height: now.height * scale }),
-    [now.x, now.y, now.width, now.height, scale],
-  );
-  return (
-    <BlockTools
-      box={box}
-      direction={block.direction}
-      size={size}
-      movable={canMove(block)}
-      smaller={nextSize(size, -1) !== null}
-      larger={larger !== null && growsOnPage(now, block.direction, larger / block.fontSize, sheet)}
-      hold={lift?.held ?? null}
-      carried={[cx * scale, cy * scale]}
-      {...on}
-    />
   );
 }

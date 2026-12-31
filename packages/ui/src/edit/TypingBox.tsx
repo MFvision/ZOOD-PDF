@@ -1,0 +1,177 @@
+import { useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
+import type { TextAlignment, TextDirection } from '../core/types';
+import type { Shift } from './blockGeometry';
+import type { ParagraphBox } from './geometry';
+import type { Typeset } from './typeset';
+
+/** From the words to the line round them, in px: as far as the line round a chosen text is. */
+const PAD = 4;
+/** So that a rounding, or the caret at the end of a line, never sends its last word to the next. */
+const SPARE = 2;
+
+/** How much wider than its words the box is, in px. */
+export const ROUND_WORDS = 2 * PAD + SPARE;
+
+/** What the box a person types in can be asked. */
+export interface Typed {
+  /** The words' own box as they are typed so far, in px on the page's layer, before any move. */
+  box: () => ParagraphBox | null;
+  /** The keyboard to the words: the caret by the letter at a place on the screen, or at their end. */
+  focus: (at?: { x: number; y: number } | null) => void;
+}
+
+interface TypingBoxProps {
+  ref: Ref<Typed>;
+  className: string;
+  text: string;
+  onText: (text: string) => void;
+  label: string;
+  describedBy?: string;
+  placeholder?: string;
+  direction: TextDirection;
+  alignment?: TextAlignment;
+  /** Where its lines start and its top, in px on the layer: the start is the right edge of Arabic. */
+  start: number;
+  top: number;
+  /** The width of the layer, in px. */
+  across: number;
+  /** The narrowest and the widest its lines may be, in px: between them it is as wide as its words. */
+  least: number;
+  most: number;
+  /** What the words are set in, as CSS has it. */
+  face: Pick<CSSProperties, 'fontFamily' | 'fontWeight' | 'fontStyle'>;
+  set: Typeset;
+  /** Carried so far, in px. */
+  by?: Shift;
+  /** On its way to the page: the words stay where they are, and nothing more is typed. */
+  still: boolean;
+  children?: ReactNode;
+}
+
+/**
+ * The box a person types in, over the page: the words lie where the page has
+ * them or will have them, in the same size, and the box grows with them. It
+ * is as wide as its longest line up to `most`, and then goes on to the next
+ * line, as the core will.
+ *
+ * A plain `<textarea>` cannot be as wide as its words, so the same words are
+ * set once more under it, unseen, and they give the box its size.
+ */
+export function TypingBox(props: TypingBoxProps) {
+  const { ref, text, placeholder, direction, alignment = 'start', start, top, across, least, most, set, by = [0, 0], still } = props;
+  const frame = useRef<HTMLDivElement | null>(null);
+  const line = useRef<HTMLDivElement | null>(null);
+  const mirror = useRef<HTMLDivElement | null>(null);
+  const area = useRef<HTMLTextAreaElement | null>(null);
+  // Beyond the end of a line; on both sides of a centred one, so that it stays centred.
+  const before = alignment === 'end' ? SPARE : alignment === 'center' ? SPARE / 2 : 0;
+
+  useImperativeHandle(ref, () => ({
+    box() {
+      const box = frame.current;
+      if (!box) return null;
+      const left = direction === 'rtl' ? SPARE - before : before;
+      return {
+        x: box.offsetLeft + PAD + left,
+        y: box.offsetTop + PAD,
+        width: box.offsetWidth - 2 * PAD - SPARE,
+        height: box.offsetHeight - 2 * PAD,
+      };
+    },
+    focus(at) {
+      const [words, typing] = [mirror.current, area.current];
+      if (!words || !typing) return;
+      typing.focus({ preventScroll: at !== null && at !== undefined });
+      const caret = (at && letterAt(words, typing, at.x, at.y)) ?? typing.value.length;
+      typing.setSelectionRange(caret, caret);
+    },
+  }), [before, direction]);
+
+  useLayoutEffect(() => {
+    const [box, sample, words, typing] = [frame.current, line.current, mirror.current, area.current];
+    if (!box || !sample?.firstElementChild || !words || !typing) return;
+    // Where in a line its letters stand is asked, not worked out: browsers
+    // round it, each its own way, and the words jumped by a px or two as they
+    // were put on the page.
+    const stands = sample.firstElementChild.getBoundingClientRect().bottom - sample.getBoundingClientRect().top;
+    box.style.setProperty('--rise', `${set.baseline - stands}px`);
+    // Should the two ever break their lines differently, no line of what is typed is cut off.
+    words.style.minBlockSize = '';
+    const has = typing.clientHeight - set.lineHeight;
+    typing.style.blockSize = '0';
+    const over = typing.scrollHeight - has;
+    typing.style.blockSize = '';
+    if (over > 1) words.style.minBlockSize = `${words.offsetHeight + over}px`;
+  });
+
+  // From the side its own lines start at: the inset of a right-to-left box is from the right of the layer.
+  const edge = (direction === 'rtl' ? across - start : start) - PAD - before;
+  return (
+    <div
+      ref={frame}
+      className="typing-box"
+      dir={direction}
+      // For both: a face can draw the same letters another way in Arabic text.
+      lang={direction === 'rtl' ? 'ar' : undefined}
+      data-still={still || undefined}
+      style={
+        {
+          insetInlineStart: edge,
+          insetBlockStart: top - PAD,
+          minInlineSize: least + SPARE + 2 * PAD,
+          maxInlineSize: most + SPARE + 2 * PAD,
+          ...props.face,
+          fontSize: set.fontSize,
+          lineHeight: `${set.lineHeight}px`,
+          textAlign: alignment,
+          transform: by[0] !== 0 || by[1] !== 0 ? `translate3d(${by[0]}px, ${by[1]}px, 0)` : undefined,
+          '--line': `${set.lineHeight}px`,
+          '--bleed': `${Math.ceil(set.bleed) + 1}px`,
+        } as CSSProperties
+      }
+    >
+      <div ref={line} className="typing-line" aria-hidden="true">
+        <span />
+      </div>
+      {/* The space without width gives an empty last line its height. */}
+      <div ref={mirror} className="typing-words" aria-hidden="true" style={{ marginInline: `${before}px ${SPARE - before}px` }}>
+        {`${text === '' ? (placeholder ?? '') : text}\u200b`}
+      </div>
+      <textarea
+        ref={area}
+        className={`typing-area ${props.className}`}
+        dir={direction}
+        aria-label={props.label}
+        aria-describedby={props.describedBy}
+        placeholder={placeholder}
+        value={text}
+        readOnly={still}
+        rows={1}
+        spellCheck={false}
+        onChange={(event) => props.onText(event.target.value)}
+      />
+      {props.children}
+    </div>
+  );
+}
+
+/**
+ * The letter of `words` at a point of the screen, as an offset into them;
+ * `null` when the point is not on them. The typing area lies over the same
+ * words set once more, and a browser tells only of what is on top: for a
+ * moment, between two drawings of the screen, that is the copy.
+ */
+function letterAt(words: HTMLElement, area: HTMLTextAreaElement, x: number, y: number): number | null {
+  words.dataset.asked = '';
+  area.style.pointerEvents = 'none';
+  try {
+    const place = document.caretPositionFromPoint?.(x, y);
+    const range = place ? null : document.caretRangeFromPoint?.(x, y);
+    const [node, offset] = place ? [place.offsetNode, place.offset] : [range?.startContainer, range?.startOffset];
+    return node && offset !== undefined && words.contains(node) ? Math.min(offset, area.value.length) : null;
+  } finally {
+    delete words.dataset.asked;
+    area.style.pointerEvents = '';
+  }
+}

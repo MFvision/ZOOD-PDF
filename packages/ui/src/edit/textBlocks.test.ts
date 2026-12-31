@@ -32,6 +32,10 @@ describe('words that cannot be moved', () => {
     expect(textFailure(new CoreClientError('E_PICTURE', 'E_PICTURE: a scan'))).toBe('edit.notMovable');
     // The desktop host hands back the engine's line alone.
     expect(textFailure(new Error('E_PICTURE: a scan'))).toBe('edit.notMovable');
+    expect(textFailure(new Error('E_PICTURE: a scan'), 'text.scale')).toBe('edit.notMovable');
+    // Taken away they are painted over, and over a photograph that cannot be done.
+    expect(textFailure(new CoreClientError('E_PICTURE', 'E_PICTURE: a photograph'), 'text.delete')).toBe('edit.notErasable');
+    expect(textFailure(new CoreClientError('E_EDIT', 'E_EDIT: no'), 'text.delete')).toBe('edit.failed');
     expect(textFailure(new CoreClientError('E_EDIT', 'E_EDIT: off the page'))).toBe('edit.failed');
     expect(textFailure('boom')).toBe('edit.failed');
     expect(textFailure(null)).toBe('edit.failed');
