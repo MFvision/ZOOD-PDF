@@ -90,7 +90,7 @@ export interface Turnable {
  * and the view's. A mark's stored angle is against the page as stored; what
  * the person sees, and types, is that plus the page's turn.
  */
-function quarterTurns(registry: PluginRegistry, pageIndex: number): number {
+export function quarterTurns(registry: PluginRegistry, pageIndex: number): number {
   const documents = capability<Documents>(registry, 'document-manager');
   const id = documents?.getActiveDocumentId();
   let turns = 0;

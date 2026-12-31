@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { activeMode, annotationTypes, corpus, embedTiles, pageBox, pendingRedactions, showWholePage, test } from './helpers';
+import { activeMode, annotationTypes, corpus, embedTiles, pageBox, pendingRedactions, showWholePage, test, typingOnPage } from './helpers';
 
 /**
  * The keys a person presses at a mark on the page (the break-tests of
@@ -69,9 +69,12 @@ async function makeAndSelect(page: Page, lang: Lang, kind: 'rectangle' | 'draw' 
   if (kind === 'highlight') await drag(page, await at(page, 0.9, 0.149), await at(page, 0.55, 0.149));
   else if (kind === 'rectangle' || kind === 'draw') await drag(page, await at(page, 0.3, 0.75), await at(page, 0.5, 0.8));
   else await page.mouse.click(...(await at(page, 0.3, 0.75)));
+  // Words are a mark once they are typed, and not before.
+  if (kind === 'textBox') {
+    await page.keyboard.type('Sara 12');
+    await page.keyboard.press('Enter');
+  }
   await expect.poll(() => annotationTypes(page)).toContain(KIND[kind]);
-  // Typed at once, over the words the box starts with.
-  if (kind === 'textBox') await page.keyboard.type('Sara 12');
   // A drawing is made a moment after its last stroke.
   await page.waitForTimeout(900);
   if ((await activeMode(page)) !== 'pointerMode') await action(page, lang, `action.${kind}`).click();
@@ -196,15 +199,15 @@ test('while words are typed on the page, Delete and Backspace are the typing’s
   await start(page, 'en', 'tool.comment');
   await take(page, 'en', 'action.textBox');
   await page.mouse.click(...(await at(page, 0.3, 0.75)));
-  await expect.poll(() => annotationTypes(page)).toContain(KIND.textBox);
-  await page.waitForTimeout(300);
+  await expect(typingOnPage(page)).toBeFocused();
   await page.keyboard.type('Sarah');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Delete');
-  await expect(embed(page).locator('[contenteditable="true"]')).toHaveText('Sar');
+  await expect(typingOnPage(page)).toHaveValue('Sar');
   await page.mouse.click(...(await at(page, 0.75, 0.9)));
-  expect(await annotationTypes(page)).toContain(KIND.textBox);
+  await expect.poll(() => annotationTypes(page)).toEqual([KIND.textBox]);
+  await expect(embed(page).getByText('Sar', { exact: true })).toBeVisible();
 });
 
 test('in the toolbar’s page box, Delete and Backspace leave the selected mark alone', async ({ page, stayLocal: _ }) => {
@@ -215,6 +218,20 @@ test('in the toolbar’s page box, Delete and Backspace leave the selected mark 
   await page.keyboard.press('Delete');
   await page.waitForTimeout(400);
   expect(await annotationTypes(page)).toContain(KIND.rectangle);
+});
+
+test('with the viewer’s Print window open, Delete and Backspace leave the selected mark behind it alone', async ({ page, stayLocal: _ }) => {
+  await start(page, 'en', 'tool.comment');
+  await makeAndSelect(page, 'en', 'rectangle');
+  const before = await annotationTypes(page);
+  await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+  await embed(page).getByRole('button', { name: 'Document Menu', exact: true }).first().click();
+  await embed(page).getByRole('menuitem', { name: 'Print' }).or(embed(page).getByRole('button', { name: 'Print', exact: true })).first().click();
+  const print = embed(page).getByRole('heading', { name: 'Print' });
+  await expect(print).toBeVisible();
+  for (const key of ['Delete', 'Backspace', 'Escape']) await page.keyboard.press(key);
+  await expect(print).toBeHidden();
+  expect(await annotationTypes(page)).toEqual(before);
 });
 
 for (const lang of ['en', 'ar'] as const) {
@@ -242,8 +259,7 @@ for (const lang of ['en', 'ar'] as const) {
       await start(page, lang, 'tool.comment');
       await take(page, lang, 'action.textBox');
       await page.mouse.click(...(await at(page, 0.3, 0.75)));
-      await expect.poll(() => annotationTypes(page)).toContain(KIND.textBox);
-      await page.waitForTimeout(300);
+      await expect(typingOnPage(page)).toBeFocused();
       await page.keyboard.type('Sara 12');
       await page.keyboard.press('Escape');
       await expect.poll(() => activeMode(page), { timeout: 5000 }).toBe('pointerMode');

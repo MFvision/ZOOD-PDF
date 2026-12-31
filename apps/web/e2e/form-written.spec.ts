@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, annotationTypes, chooseTool, corpus, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
+import { INVOICE, annotationTypes, chooseTool, corpus, openPdf, pageBox, showWholePage, test, typingOnPage, useAction } from './helpers';
 import { callOn, core } from './pdfBytes';
 
 /**
@@ -80,7 +80,7 @@ test('a ✓ typed on the page is in the saved file', async ({ page, stayLocal: _
   await showWholePage(page);
   const sheet = await pageBox(page);
   await page.mouse.click(sheet.x + sheet.width * 0.3, sheet.y + sheet.height * 0.75);
-  await expect(embed(page).locator('[contenteditable="true"]')).toBeVisible();
+  await expect(typingOnPage(page)).toBeVisible();
   await page.waitForTimeout(300);
   await page.keyboard.type('✓');
   await page.mouse.click(sheet.x + sheet.width * 0.8, sheet.y + sheet.height * 0.9);
@@ -129,7 +129,7 @@ test('Flatten makes the signature and the words typed on the page part of it, an
   await type(page, 'plain1', 'Sara');
   await page.locator('.pane-end').getByRole('button', { name: 'Type on the page', exact: true }).click();
   await page.mouse.click(sheet.x + sheet.width * 0.15, sheet.y + sheet.height * 0.65);
-  await expect(embed(page).locator('[contenteditable="true"]')).toBeVisible();
+  await expect(typingOnPage(page)).toBeVisible();
   await page.waitForTimeout(300);
   await page.keyboard.type('Riyadh');
   await page.mouse.click(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.95);
@@ -217,7 +217,7 @@ test('words typed on the page of a file with no form leave no half-made form in 
   await showWholePage(page);
   const sheet = await pageBox(page);
   await page.mouse.click(sheet.x + sheet.width * 0.4, sheet.y + sheet.height * 0.85);
-  await expect(embed(page).locator('[contenteditable="true"]')).toBeVisible();
+  await expect(typingOnPage(page)).toBeVisible();
   await page.waitForTimeout(300);
   await page.keyboard.type('Approved');
   await page.keyboard.press('Escape');

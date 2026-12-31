@@ -199,7 +199,8 @@ test('in the paragraph editor, ⌘Z undoes the typing and is handled by the page
       true,
     );
   });
-  await area.press('End');
+  // The caret is where the text was clicked, on the first of its two lines: End would stop there.
+  await area.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(field.value.length, field.value.length));
   // One key: one step of the field's history (how the browser groups keys is its own).
   await page.keyboard.type('x');
   await expect(area).toHaveValue(`${before}x`);

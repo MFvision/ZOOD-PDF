@@ -23,6 +23,9 @@ export class ParagraphInfo {
   readonly fontItalic: boolean;
   readonly fontClass: "serif" | "sans" | "unknown";
   readonly ownFont: boolean;                   // its own font can draw the text it has now (never for right-to-left text)
+  readonly movable: boolean;                   // false for a scan's words, unseen over its picture or hidden under it: the printed ones would stay behind
+  readonly added: boolean;                     // a block of its own: words that were added, changed or moved (read from the file, not remembered)
+  readonly run?: number;                       // how wide its lines run from their start edge before they wrap; none: on into the free room (`text.room`)
   free(): void;
 }
 
@@ -37,13 +40,15 @@ export class Document {
   metadata(): string;                                            // JSON: {title, author, producer, creator, pages, encrypted}
 
   // editing (Phase 2)
-  paragraphs(index: number): ParagraphInfo[];                    // device space, same coordinates as text_lines
+  paragraphs(index: number): ParagraphInfo[];                    // device space, same coordinates as text_lines; blocks (`added`) among them where they are read, the first 1000 of a page
   replace_paragraph(index: number, para: number, text: string, font: Uint8Array): string; // JSON {lines_drawn, font_substituted, shrunk, overflowed, font_size}
     // font EMPTY: redraw in the paragraph's OWN font resource by its own character codes (same size and
     //   colour, nothing embedded; font_substituted false). Only left-to-right text whose every character
     //   the document's font already has (Latin, Greek, Cyrillic, digits, punctuation — never Arabic);
     //   otherwise throws "E_OWN_FONT: …" with nothing changed, and the host calls again with a font.
     // font given: shaped and embedded as a subset (an installed, downloaded or bundled face the host chose).
+    // The same work as `text.replace` below, which also says where the paragraph is afterwards.
+  add_text(index: number, x: number, y: number, size: number, text: string, font: Uint8Array): void; // as `text.add`
   save(): Uint8Array;                                            // incremental update over the original bytes
 
   // tool operations (ADR-0008): one entry point for every tool's work
@@ -84,6 +89,12 @@ Tool operations (`warraq-core/src/tools`), all answering JSON plus bytes:
 | `images.transform` | `{page, id, matrix, clip?: [u0, v0, u1, v1]}` | `{images}`; a picture in a form may not leave the form's `/BBox` (`E_EDIT`) |
 | `images.replace` | `{page, id}` + the PNG/JPEG (fitted inside what showed) | `{images}` |
 | `images.delete` | `{page, id}` | `{images}`; the picture leaves the page's (or form's) resources too when nothing else there draws it — `images.replace` likewise for the old one |
+| `text.add` | `{page, x, y, size, text, color?: [r, g, b] (0 to 1; black without it), width?}` + a font | `{para}`: words put on the page as a block of their own, `x` the edge their lines start at (the right one for Arabic), `y` the top of the first. `\n` starts a line, an empty one keeps its row; `width` is how far a line runs before it wraps. Never made smaller, whatever is printed under them. `E_EDIT` for a place off the page, and for letters under 0.5 or over 4000 points |
+| `text.move` | `{page, para, by: [dx, dy]}` | `{para}`: the paragraph as it looks and reads, somewhere else. One of the page's own is lifted out of what clipped it and becomes a block; a block moves by its matrix alone. `E_PICTURE` when `movable` is false, `E_EDIT` when nothing of it would stay on the page |
+| `text.scale` | `{page, para, factor}` (0.2 to 5) | `{para, fontSize}`: larger or smaller about its start edge and its top, nothing laid out again; refused as `text.move` is |
+| `text.delete` | `{page, para}` | `{}`; words that are part of a picture are covered in the colour round them, `E_PICTURE` where no one colour can |
+| `text.replace` | `{page, para, text, by?: [dx, dy], width?}` + a font, or none for the paragraph's own (`E_OWN_FONT` when that cannot draw the text, as for `replace_paragraph`) | `{para, linesDrawn, fontSubstituted, shrunk, overflowed, fontSize}`. Without `width` one line runs on into the free room beside it and several keep the width they had; more lines go down into the room below, and the letters are made smaller (`shrunk`) only when that is used up. With `width` the lines are that wide and the letters keep their size, whatever they run down over (`overflowed`: off the page). `\n` starts a line |
+| `text.room` | `{page, para}` | `{width, height}`: how far a line may run from the start edge, and the paragraph from its top, before it meets other ink, a picture's edge or the margin the page's other text keeps |
 | `links.list` | `{page}` (also static) | `{links: [{id, rect: [x, y, w, h], to: {uri} \| {page} \| {}}]}`; `id` is `"n.g"`, or `"#k"` for a link written straight into `/Annots` at place `k` (changed and removed in place) |
 | `links.add` | `{page, rect, to: {uri} \| {page}}` (only `http`, `https`, `mailto`, at most 4096 bytes, nothing that hides itself — controls, bidi and other invisible format characters; see `allowed_uri`) | `{links, id}` |
 | `links.update` | `{page, id, rect?, to?}` | `{links}` |
@@ -290,6 +301,19 @@ the way the file is written; `library.save` writes the real thing. On the
 Arabic corpus the two are within a few per cent, and a test keeps them within
 a quarter of each other.
 
+**Text on a page** (`text.*`, on the open document). Places are in points from
+the top-left of the page as shown (after its crop box and `/Rotate`), y down, as
+`paragraphs` reports them. `para` is a paragraph's index there; the `para` of an
+answer is its index in a fresh reading, and any change may renumber the others.
+Words that are added, changed or moved are written after the page's own content
+as one stretch, `/WarraqText <</Id n …>> BDC q … cm … Q EMC`, so they are still
+one block when the file is opened again, here or elsewhere. Text inside a form
+XObject is changed in a copy of the form made for that one place. A call that is
+refused leaves the file exactly as it was, and every change of a page that was
+not read whole (a damaged file) is refused with `E_EDIT`: the page is written
+again from what was read of it. (`warraq-core/src/text.rs`,
+`warraq-pdf/src/blocks.rs`; `warraq-core/tests/text_blocks.rs`.)
+
 ## Blanks on a scanned form (`forms.detect`)
 
 A scanned page is one picture: no letters and no lines of its own. Where the
@@ -360,8 +384,11 @@ with none (`picture: null`), never with an error.
 
 Signing never reaches the network: the core builds a request and takes the answer; the desktop host sends it (`net_exchange`), and signs on a smart card through `pkcs11_certificates` / `pkcs11_sign`, which call `tools::signatures::sign_with` with a card-backed `warraq_sign::keys::Signer`.
 
-Errors add `E_ARGS` (arguments that do not parse), `E_UNKNOWN_OP`, and
-`E_INDEX` (a Library index that cannot be read).
+Errors add `E_ARGS` (arguments that do not parse), `E_UNKNOWN_OP`,
+`E_INDEX` (a Library index that cannot be read), and for the text of a page
+`E_OWN_FONT` (its own font cannot draw the words: call again with a font),
+`E_PICTURE` (the words are part of a picture) and `E_EDIT` (it cannot be done,
+in words for a log).
 
 Rules: every method is synchronous and pure; the host puts the module in a
 Web Worker (extension: offscreen document). Errors are `Error` objects with an
