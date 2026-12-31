@@ -253,6 +253,8 @@ function paragraphs(
   scale: number,
   /** The faces where neither the run nor a style names one: the theme's. */
   fallback: { latin?: string; cs?: string } = { latin: context.theme.fonts.minorLatin, cs: context.theme.fonts.minorCs },
+  /** Points under a paragraph that asks for none. */
+  gap = 2,
 ): TextBlock[] {
   const out: TextBlock[] = [];
   const numbers: number[] = [];
@@ -308,7 +310,7 @@ function paragraphs(
       text,
       size: ((size !== undefined ? size / 100 : style.size) ?? 18) * scale,
       align: alignOf(attr(pPr, 'algn') ?? style.algn, rtl) ?? 'start',
-      spaceAfter: 2,
+      spaceAfter: gap,
     };
     if (merged.length > 0) block.runs = merged;
     const family = [...families].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -356,9 +358,9 @@ function tableOf(tbl: XmlElement, context: SlideContext): Block {
       if (attr(tc, 'hMerge') === '1') continue;
       const style = look.cell(placeOf(r, c));
       const body = firstChild(tc, 'txBody');
-      const paragraphs = childElements(body, 'p');
-      const runs = paragraphs.flatMap((p) => childElements(p).filter((c) => c.local === 'r' || c.local === 'fld'));
-      const texts = paragraphs.map((p) =>
+      const lines = childElements(body, 'p');
+      const runs = lines.flatMap((p) => childElements(p).filter((c) => c.local === 'r' || c.local === 'fld'));
+      const texts = lines.map((p) =>
         childElements(p)
           .filter((c) => c.local === 'r' || c.local === 'fld')
           .map((r) => textOf(firstChild(r, 't')))
@@ -378,6 +380,13 @@ function tableOf(tbl: XmlElement, context: SlideContext): Block {
       if (color) cell.color = color;
       const b = attr(first, 'b');
       if (b === '1' || (b === undefined && style.bold)) cell.bold = true;
+      // One text has one look, and stands upright: words set apart keep theirs as a paragraph's do.
+      if (!mergedUp) {
+        const read = paragraphs(body, context, () => ({ bold: style.bold, italic: style.italic, color: style.color }), 1, undefined, 0);
+        const said = read.flatMap((block) => (block.runs ?? []).filter((run) => run.text.trim().length > 0));
+        const apart = said.some((run) => run.italic || run.underline || run.strike || run.link || run.bold !== said[0]!.bold || run.color !== said[0]!.color);
+        if (apart) cell.blocks = read;
+      }
       const anchor = attr(tcPr, 'anchor');
       if (anchor === 'ctr' || anchor === 'b') cell.anchor = anchor === 'ctr' ? 'middle' : 'bottom';
       if (look.ruled) {
@@ -392,9 +401,9 @@ function tableOf(tbl: XmlElement, context: SlideContext): Block {
         for (const side of ['top', 'bottom', 'start', 'end'] as const) if (sides[side]) borders[side] = sides[side];
         if (Object.keys(borders).length > 0) cell.borders = borders;
       }
-      const rtl = attr(firstChild(paragraphs[0] ?? null, 'pPr'), 'rtl') === '1' || /[\u0600-\u06ff]/.test(cell.text);
+      const rtl = attr(firstChild(lines[0] ?? null, 'pPr'), 'rtl') === '1' || /[\u0600-\u06ff]/.test(cell.text);
       if (rtl) cell.dir = 'rtl';
-      const align = alignOf(attr(firstChild(paragraphs[0] ?? null, 'pPr'), 'algn'), rtl);
+      const align = alignOf(attr(firstChild(lines[0] ?? null, 'pPr'), 'algn'), rtl);
       if (align) cell.align = align;
       // The face most of the cell's letters are set in: Arabic in the complex-script one.
       const own = new Map<string, number>();
