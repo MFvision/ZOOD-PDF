@@ -31,6 +31,22 @@ fail a check rather than add another rule. The table of every rule and what stop
   (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
   their first proof. The bubble's delayed write was compiled, not watched on a screen. The
   release's new first job runs at the next release.
+## Undo and Redo: one history for the document (2026-12-31, E1 to E6 of `docs/bugs/BUGS.md`)
+
+Undo was lost on leaving Edit or Organize pages, did nothing for pages changed in the reading view's
+panel or for Flatten, and was emptied by looking at another open file; Ctrl+Y did not redo in Edit.
+Each tool had a history of its own, dropped when the file changed hands. Now there is one, in
+`state.edit.stack`, with copies of the file in `edit/fileCopies.ts` and the background tabs'
+histories in `edit/tabHistories.ts`.
+
+- **On purpose, no Undo:** past a redaction (marked, applied, or hidden information removed), and
+  past leaving a file while layers are shown by choice.
+- **In one step:** what was drawn or filled in before Edit, Organize, a page change or another tab.
+  A short note says so when it is undone.
+- **Tried, and where:** `apps/web/e2e/undo.spec.ts` and the specs around it, in the web build on
+  Linux. Nothing was run on Windows or on a Mac.
+- **For whoever runs `lifecycle.spec.ts` in a cloud session:** set `LANG=C.UTF-8`. Its files have
+  Arabic names, and without it the browser cannot open them.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 

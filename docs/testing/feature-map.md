@@ -146,7 +146,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
-| Undo / Redo (menu, keys, in editor, in text fields) | Edit menu | **click spec**: view.spec:67,85; native-menu.spec:132-180 | Redo of a wrapped paragraph draws its last line twice (sweep D6) | medium |
+| Undo / Redo (menu, keys, in editor, in text fields) | Edit menu | **click spec**: undo.spec (24: one history through every tool and tab); view.spec:67,85; native-menu.spec:132-180 | Not run on Windows or a Mac | medium |
 
 ### Organize
 
@@ -343,7 +343,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 | ringTools, ringShortcut, ringSize *(desktop only)* | Quick tools | **unit tests only**: quick/plan.test, ring.rs 5 tests | none found | medium |
 | Drop panel layout: dropBig, dropSmall, dropPills, dropAuto *(desktop only)* | Quick tools | **unit tests only**: state/dropRows.test | Drag board never clicked; owner-reported | high |
 | output, outputFolder, outputPattern *(desktop only)* | General | **unit tests only**: quick/output.test | none found | medium |
-| undoSteps | History | **nothing** | none found | low |
+| undoSteps | History | **unit**: editStack.test (the limit); undo.spec E5 goes back past ten steps | The setting itself is not clicked in a browser | low |
 | versions kept (0 / 5 / 20) | History | **nothing** | none found | medium |
 | autosave, autosaveMinutes | History | **click spec**: recovery.spec (autosave on) | Turning it off, and the 5-minute choice, untested | medium |
 | Keyboard shortcuts editor | Keyboard shortcuts | **unit tests only**: shell/nativeMenu.test; view.spec uses defaults | Changing a shortcut is never clicked | medium |
