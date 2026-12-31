@@ -81,6 +81,19 @@ async function dragBy(page: Page, from: { x: number; y: number }, by: { x: numbe
   await page.mouse.up();
 }
 
+/**
+ * A press as a hand makes it: down, a moment, and up, `at` a place on the
+ * button in fractions of it. The test tool's own click is down and up in one
+ * breath and always in the middle, and never lost what a hand did.
+ */
+async function handPress(page: Page, button: Locator, at = { x: 0.5, y: 0.5 }): Promise<void> {
+  const box = await boxOf(button);
+  await page.mouse.move(box.x + box.width * at.x, box.y + box.height * at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(90);
+  await page.mouse.up();
+}
+
 const centre = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 
 /** The tools beside the chosen text. */
@@ -466,6 +479,91 @@ test.describe('the tools of a chosen text', () => {
     expect(await pdfiumFinds(page, 'means library')).toHaveLength(1);
     expect(await pdfiumFinds(page, 'example.sa')).toHaveLength(1);
   });
+
+  // A press moves the keyboard to the button pressed, and what was said about the keys of Move goes: the tools,
+  // smaller by that line, moved from under the pointer before the button came up. The press was lost, and the
+  // click that came of it, on the page, let go of the text (2026-12-31).
+  test('hold still under a press, wherever on a button it is, and beside words of either language', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    const [size, said] = [first.locator('.block-tools-size'), first.locator('.block-tools-note')];
+    for (const { words, at } of [
+      { words: 'Sample line', at: EMPTY },
+      { words: 'سطر للتجربة', at: { x: 0.35, y: 0.9 } },
+    ]) {
+      await addLine(page, first, words, at);
+      await expect(size).toHaveText('14');
+      const point = await pointPx(first);
+      const drawn = async () => Math.round((await onPage(first, block(first, words))).height / point / 1.2);
+      for (const [n, spot] of [{ x: 0.5, y: 0.08 }, { x: 0.5, y: 0.92 }, { x: 0.08, y: 0.5 }, { x: 0.92, y: 0.5 }].entries()) {
+        // The keyboard is on Move, and under the tools is what its keys do.
+        if (n > 0) await page.keyboard.press('Home');
+        await expect(said).toBeVisible();
+        await handPress(page, tools(first).getByRole('button', { name: 'Larger' }), spot);
+        await expect(size).toHaveText(String(16 + n * 2));
+        // On the page as well, before the next one is aimed: below a text, its tools go down with it as it grows.
+        await expect.poll(drawn).toBe(16 + n * 2);
+      }
+      await page.keyboard.press('Home');
+      await expect(said).toBeVisible();
+      await handPress(page, tools(first).getByRole('button', { name: 'Delete text' }), { x: 0.9, y: 0.1 });
+      await expect(block(first, words)).toHaveCount(0);
+    }
+  });
+
+  test('stay under the pointer for the next press while the text grows, and come beside it again once the pointer goes', async ({
+    page,
+    stayLocal: _stayLocal,
+  }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    // A line close above it: the tools are below, where the text grows to.
+    await addLine(page, first, 'Received by', { x: 0.1, y: 0.76 });
+    await addLine(page, first, 'Sample line', EMPTY);
+    const [beside, text] = [(await tools(first).boundingBox())!, await boxOf(block(first, 'Sample line'))];
+    expect(beside.y).toBeGreaterThan(text.y + text.height);
+    const spot = centre(await boxOf(tools(first).getByRole('button', { name: 'Larger' })));
+    await page.mouse.move(spot.x, spot.y);
+    for (let press = 0; press < 7; press += 1) {
+      await page.mouse.down();
+      await page.waitForTimeout(60);
+      await page.mouse.up();
+      await page.waitForTimeout(60);
+    }
+    await expect(first.locator('.block-tools-size')).toHaveText('28');
+    await expect(first.locator('.paragraph-editor-area')).toHaveCount(0);
+    await page.mouse.move(spot.x + 300, spot.y + 40, { steps: 3 });
+    await expect.poll(async () => overlap((await tools(first).boundingBox())!, await boxOf(block(first, 'Sample line')))).toBe(false);
+  });
+
+  test('leave the line above free, to be clicked next', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Received by', { x: 0.1, y: 0.76 });
+    await addLine(page, first, 'Sample line', EMPTY);
+    await expect(tools(first)).toBeVisible();
+    const above = centre(await boxOf(block(first, 'Received by')));
+    await page.mouse.click(above.x, above.y);
+    await expect(first.locator('.paragraph-editor-area')).toHaveValue('Received by');
+  });
+
+  test('a press that slides off them does nothing, and lets go of nothing', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Sample line', EMPTY);
+    const spot = centre(await boxOf(tools(first).getByRole('button', { name: 'Larger' })));
+    await page.mouse.move(spot.x, spot.y);
+    await page.mouse.down();
+    await page.mouse.move(spot.x + 90, spot.y + 130, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    await expect(first.locator('.block-tools-size')).toHaveText('14');
+    await expect(tools(first)).toBeVisible();
+  });
 });
 
 test.describe('typing on the page', () => {
@@ -740,6 +838,27 @@ test.describe('in the Arabic interface', () => {
     await expect(area).toHaveCount(0);
     await row.getByRole('button', { name: 'حذف النص' }).click();
     await expect(line).toHaveCount(0);
+  });
+
+  test('the tools hold still under a press beside Latin words as well', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await page.getByRole('menubar').getByRole('combobox', { name: 'Language' }).selectOption({ label: 'العربية' });
+    await page.getByRole('button', { name: 'إضافة نص' }).click();
+    const target = first.locator('.edit-place-target');
+    const sheet = await boxOf(target);
+    await target.click({ position: { x: sheet.width * 0.1, y: sheet.height * 0.79 } });
+    await page.getByRole('textbox', { name: 'نص جديد' }).fill('Sample line');
+    await page.keyboard.press('Enter');
+    const row = first.getByRole('toolbar', { name: 'مربع النص' });
+    await expect(first.locator('.block-tools-note')).toBeVisible();
+    await handPress(page, row.getByRole('button', { name: 'تكبير النص' }), { x: 0.1, y: 0.1 });
+    await expect(first.locator('.block-tools-size')).toHaveText('16');
+    await page.keyboard.press('Home');
+    await expect(first.locator('.block-tools-note')).toBeVisible();
+    await handPress(page, row.getByRole('button', { name: 'حذف النص' }), { x: 0.9, y: 0.9 });
+    await expect(block(first, 'Sample line')).toHaveCount(0);
   });
 });
 

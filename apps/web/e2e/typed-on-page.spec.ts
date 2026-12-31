@@ -96,6 +96,15 @@ async function dragBy(page: Page, from: Point, by: Point): Promise<void> {
   await page.mouse.up();
 }
 
+/** A press as a hand makes it: down, a moment, and up, `at` a place on the button in fractions of it. */
+async function handPress(page: Page, button: Locator, at: Point): Promise<void> {
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width * at.x, box.y + box.height * at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(90);
+  await page.mouse.up();
+}
+
 /** The tools beside the chosen text. */
 const tools = (page: Page, name = 'Text block'): Locator => page.getByRole('toolbar', { name });
 const tool = (page: Page, name: string): Locator => tools(page).getByRole('button', { name, exact: true });
@@ -448,6 +457,34 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     await typing(page).fill('');
     await page.keyboard.press('Enter');
     await expect.poll(() => words(page)).toEqual([]);
+  });
+
+  // The tools moved from under the pointer when what was said under them went, and the press was lost (2026-12-31).
+  test('its tools hold still under a press, and leave the text above it free', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const above = on(sheet, { x: EMPTY.x, y: EMPTY.y - 0.03 });
+    await type(page, above, 'Received by');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual(['Received by']);
+    await page.keyboard.press('Escape');
+    const at = on(sheet, EMPTY);
+    await type(page, at, NAME);
+    await page.keyboard.press('Enter');
+    const text = async () => (await typedTexts(page)).find((one) => one.words === NAME);
+    for (const [n, spot] of [{ x: 0.5, y: 0.08 }, { x: 0.5, y: 0.92 }, { x: 0.08, y: 0.5 }, { x: 0.92, y: 0.5 }].entries()) {
+      // The keyboard is on Move, and under the tools is what its keys do.
+      if (n > 0) await page.keyboard.press('Home');
+      await expect(page.locator('.block-tools-note')).toBeVisible();
+      await handPress(page, tool(page, 'Larger'), spot);
+      await expect.poll(async () => (await text())?.size).toBe([14, 16, 18, 20][n]);
+    }
+    // The text above it is not under them: a click opens it.
+    const first = (await typedTexts(page)).find((one) => one.words === 'Received by')!;
+    const middle = centre(boxOf(sheet, first));
+    await page.mouse.click(middle.x, middle.y);
+    await page.mouse.click(middle.x, middle.y);
+    await expect(typing(page)).toHaveValue('Received by');
   });
 
   test('its letters are made larger and smaller, and its font and colour are a press away', async ({ page, stayLocal: _stayLocal }) => {
