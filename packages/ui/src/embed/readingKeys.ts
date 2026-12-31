@@ -80,7 +80,10 @@ export function turnPage(registry: PluginRegistry, turn: Turn): boolean {
     // A later turn has its own page, and its own end to start at.
     if (lastTurn !== mine) return;
     const scroller = embedScroller();
-    if (scroller) scroller.scrollTop = turn === 'previous' ? scroller.scrollHeight : 0;
+    if (!scroller) return;
+    // Going back, a page taller than the window starts at its end; a few pixels are the strip's margin.
+    const more = scroller.scrollHeight - scroller.clientHeight;
+    scroller.scrollTop = turn === 'previous' && more > MARGIN_PX ? more : 0;
   };
   settle();
   // The view moves in the next frame and says so at the start of the one after.
