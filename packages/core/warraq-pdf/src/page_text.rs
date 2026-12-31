@@ -197,7 +197,7 @@ pub(crate) struct PageText {
     pub blocks: Vec<Block>,
 }
 
-fn resolve<'a>(doc: &'a lopdf::Document, o: &'a Object) -> &'a Object {
+pub(crate) fn resolve<'a>(doc: &'a lopdf::Document, o: &'a Object) -> &'a Object {
     match o {
         Object::Reference(id) => doc.get_object(*id).unwrap_or(o),
         other => other,

@@ -35,7 +35,7 @@ use crate::fonts::{embed_subset_font, FontSubset};
 use crate::frame::Frame;
 use crate::ops::{mark_page_objects, subset_name};
 use crate::ownfont::OwnFont;
-use crate::page_text::{At, Block, Edits, Ink, PageText, Run};
+use crate::page_text::{resolve, At, Block, Edits, Ink, PageText, Run};
 use crate::pagework::name;
 use crate::show::{show_line, ShownLine};
 use crate::text_walk::Matrix;
@@ -537,14 +537,46 @@ impl<'a> Lift<'a> {
     }
 
     /// The operators of the general graphics state a run is painted under,
-    /// those from outside the groups it is in first.
-    fn operators(&mut self, ink: &Ink) -> Result<()> {
-        if let Some(outside) = &ink.outside {
-            self.operators(outside)?;
-        }
+    /// those from outside the groups it is in first. Returns whether it is
+    /// seen through a soft mask.
+    fn operators(&mut self, ink: &Ink) -> Result<bool> {
+        let masked = match &ink.outside {
+            Some(outside) => self.operators(outside)?,
+            None => false,
+        };
         for at in &ink.general {
-            self.operator(*at)?;
+            if masked && ink.mask.is_none() {
+                self.without_mask(*at)?;
+            } else {
+                self.operator(*at)?;
+            }
         }
+        Ok(masked || ink.mask.is_some())
+    }
+
+    /// An operator from inside a group that is seen through a mask as a
+    /// whole. Drawing programs open a group with a state that says it has no
+    /// mask of its own; written again after the mask round the group, that
+    /// would take it off.
+    fn without_mask(&mut self, at: At) -> Result<()> {
+        let state = (self.page.state(&self.pdf.doc, at)).filter(|state| state.has(b"SMask"));
+        let named = self.page.op(at).and_then(|op| op.name(0));
+        let (Some(state), Some(named)) = (state, named) else {
+            return self.operator(at);
+        };
+        let key = (b"SMask".as_slice(), at.stream, named.to_vec());
+        let known = self.names.get(&key).cloned();
+        let brought = match known {
+            Some(brought) => brought,
+            None => {
+                let mut state = state.clone();
+                state.remove(b"SMask");
+                self.pdf
+                    .bring_resource(self.page_id, b"ExtGState", BROUGHT, state.into())?
+            }
+        };
+        self.text(&format!("{} gs\n", name(&brought)));
+        self.names.insert(key, brought);
         Ok(())
     }
 
@@ -561,12 +593,11 @@ impl<'a> Lift<'a> {
             let Some(state) = self.page.state(&self.pdf.doc, *at) else {
                 continue;
             };
-            let share = |key: &[u8]| {
-                (state.get(key).and_then(Object::as_float).ok()).map(|v| v.clamp(0.0, 1.0))
-            };
+            let held = |key: &[u8]| state.get(key).ok().map(|v| resolve(&self.pdf.doc, v));
+            let share = |key: &[u8]| (held(key)?.as_float().ok()).map(|v: f32| v.clamp(0.0, 1.0));
             own.fill = share(b"ca").unwrap_or(own.fill);
             own.stroke = share(b"CA").unwrap_or(own.stroke);
-            if let Ok(blend) = state.get(b"BM") {
+            if let Some(blend) = held(b"BM") {
                 let covers =
                     matches!(blend, Object::Name(n) if n == b"Normal" || n == b"Compatible");
                 own.blend = (!covers).then(|| blend.clone());
