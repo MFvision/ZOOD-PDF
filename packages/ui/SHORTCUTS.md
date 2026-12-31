@@ -18,7 +18,7 @@ the editor (`setKeyboard` in `embed/embedControl.ts`).
 | `Mod+F` | Find | EmbedPDF's search panel, with the cursor in its field and the last words selected to type over (pressed again it stays open); Warraq's find bar in Edit text. `Esc` closes it. |
 | `Mod+A` | Select all the text | Every page of the file, to copy with `Mod+C` (the first pages are shown selected; all of them are copied). In a field it is the field's own text. A click on the page ends it. |
 | `Mod+Z` | Undo the last change | EmbedPDF's history (comments, fields, redaction marks); Warraq's edit stack in Edit text. |
-| `Mod+Shift+Z` | Redo | Also `Ctrl+Y` on Windows and Linux while EmbedPDF is showing. |
+| `Mod+Shift+Z` | Redo | Also `Ctrl+Y` on Windows and Linux. |
 | `Mod+=` / `Mod++` | Zoom in | |
 | `Mod+-` | Zoom out | |
 | `Mod+0` | Fit page | |

@@ -126,6 +126,7 @@ export function ParagraphEditor({
     <div
       ref={containerRef}
       className="paragraph-editor"
+      data-unapplied={text !== paragraph.text || undefined}
       style={{
         // Padding and border sit outside the paragraph, so the text in the box
         // lines up with the text on the page rather than being squeezed inside.

@@ -68,6 +68,10 @@ export function formatCode(format: NumberFormat): string {
   if (format.date) return format.date;
   const whole = format.grouped ? '#,##0' : '0';
   const decimals = format.decimals > 0 ? `.${'0'.repeat(format.decimals)}` : '';
+  if (format.plus) {
+    const code = formatCode({ ...format, plus: false });
+    return `+${code};-${code}`;
+  }
   const number = `${whole}${decimals}${format.percent ? '%' : ''}`;
   const counted = format.unit ? `${number} "${format.unit.replace(/"/g, '')}"` : number;
   const currency = format.currency;

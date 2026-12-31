@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToGroup, groupTabs, insertAfter, moveTab, neighbourOf, nextColour, pruneGroups, stripItems, tabOf, ungroupAll, ungroupTab } from './tabs';
+import { addToGroup, driveOf, groupTabs, insertAfter, moveTab, neighbourOf, nextColour, pruneGroups, sameBytes, stripItems, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
 const tab = (key: number, patch: Partial<DocTab> = {}): DocTab => ({
@@ -38,6 +38,23 @@ describe('tabs', () => {
     expect(neighbourOf(tabs, 3)).toBe(2);
     expect(neighbourOf([tab(1)], 1)).toBeNull();
     expect(neighbourOf(tabs, 7)).toBeNull();
+  });
+});
+
+describe('files behind the tabs', () => {
+  it('says which drive a file is on', () => {
+    expect(driveOf('\\\\Server\\HR\\a.pdf')).toBe('\\\\server\\hr');
+    expect(driveOf('//server/hr/b/a.pdf')).toBe('//server/hr');
+    expect(driveOf('Z:\\forms\\a.pdf')).toBe('z:');
+    expect(driveOf('/Volumes/HR/a.pdf')).toBe('/volumes/hr');
+    expect(driveOf('/Users/one/a.pdf')).toBe('/');
+  });
+
+  it('takes two files for the same one only when every byte is', () => {
+    const file = (...bytes: number[]) => new Uint8Array(bytes).buffer;
+    expect(sameBytes(file(1, 2, 3), file(1, 2, 3))).toBe(true);
+    expect(sameBytes(file(1, 2, 3), file(1, 2, 4))).toBe(false);
+    expect(sameBytes(file(1, 2), file(1, 2, 3))).toBe(false);
   });
 });
 

@@ -86,4 +86,39 @@ describe('the view\'s unfinished writes', () => {
     writes.uninstall();
     expect(engine.setFormFieldState).toBe(before);
   });
+
+  // What the view's file is read by: untouched, it is the bytes it was given.
+  it('knows a document nothing was asked of but to be read, from one that may have changed', () => {
+    class Engine {
+      renderPage(_doc: unknown) {
+        return task();
+      }
+      getPageAnnotations(_doc: unknown) {
+        return task();
+      }
+      setFormFieldValue(_doc: unknown) {
+        return task();
+      }
+      /** A call this code has never heard of, as a later EmbedPDF may add. */
+      straightenPage(_doc: unknown) {
+        return task();
+      }
+      tidyEverything() {
+        return task();
+      }
+    }
+    const engine = new Engine();
+    const writes = watchViewWrites({ getEngine: () => engine } as unknown as PluginRegistry);
+    engine.renderPage({ id: 'a' });
+    engine.getPageAnnotations({ id: 'a' });
+    expect(writes.touched('a')).toBe(false);
+    engine.setFormFieldValue({ id: 'a' });
+    expect(writes.touched('a')).toBe(true);
+    expect(writes.touched('b')).toBe(false);
+    engine.straightenPage({ id: 'b' });
+    expect(writes.touched('b')).toBe(true);
+    expect(writes.touched('c')).toBe(false);
+    engine.tidyEverything();
+    expect(writes.touched('c')).toBe(true);
+  });
 });

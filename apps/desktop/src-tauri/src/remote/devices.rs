@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::seal::{key_from_text, key_to_text, SealKey};
 
-/// The most phones remembered; pairing one more forgets the longest unused.
+/// The most phones remembered, and the most computers; pairing one more
+/// forgets the longest unused of its own kind.
 const MAX_PHONES: usize = 8;
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -38,6 +39,9 @@ impl Phone {
 pub struct Phones {
     file: Option<PathBuf>,
     list: Vec<Phone>,
+    /// Why the file could not be read. Nothing is written over it then: the
+    /// phones in it may be fine, and only their file busy.
+    unread: Option<String>,
 }
 
 fn now() -> u64 {
@@ -59,19 +63,26 @@ pub fn tidy_name(name: &str) -> String {
 }
 
 impl Phones {
-    /// The phones in `file`, or none when it is missing or unreadable.
+    /// The phones in `file`: none when it is missing, and none when it is
+    /// damaged, which is set aside first (`kept.rs`).
     pub fn load(file: &Path) -> Self {
-        let list = std::fs::read(file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Vec<Phone>>(&bytes).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|p| p.key().is_some())
-            .take(MAX_PHONES)
-            .collect();
+        let (kept, unread) = match crate::kept::load_json::<Vec<Phone>>(file) {
+            Ok(kept) => (kept, None),
+            Err(e) => {
+                crate::core_bridge::debug_log(format!("remote: phone list not read: {e}"));
+                (Vec::new(), Some(e))
+            }
+        };
+        let mut list: Vec<Phone> = Vec::new();
+        for phone in kept.into_iter().filter(|p| p.key().is_some()) {
+            if list.iter().filter(|p| p.pc == phone.pc).count() < MAX_PHONES {
+                list.push(phone);
+            }
+        }
         Self {
             file: Some(file.to_path_buf()),
             list,
+            unread,
         }
     }
 
@@ -81,6 +92,9 @@ impl Phones {
         let Some(file) = &self.file else {
             return Ok(());
         };
+        if let Some(e) = &self.unread {
+            return Err(e.clone());
+        }
         let json = serde_json::to_vec_pretty(&self.list).map_err(|e| format!("E_IO: {e}"))?;
         crate::save::keep(file, &json)
     }
@@ -108,20 +122,41 @@ impl Phones {
 
     /// Remembers a newly paired phone under `id` with `key`.
     pub fn add(&mut self, id: String, name: &str, key: &SealKey) -> Result<(), String> {
-        self.add_kind(id, name, key, false)
+        self.add_kind(id, name, key, false, &[])
+    }
+
+    /// Remembers a phone that was paired before under one of `old`: it takes
+    /// that place, instead of pushing another phone out for each new scan.
+    pub fn add_again(
+        &mut self,
+        id: String,
+        name: &str,
+        key: &SealKey,
+        old: &[String],
+    ) -> Result<(), String> {
+        self.add_kind(id, name, key, false, old)
     }
 
     /// Remembers a newly paired computer (`twin.rs`).
     pub fn add_pc(&mut self, id: String, name: &str, key: &SealKey) -> Result<(), String> {
-        self.add_kind(id, name, key, true)
+        self.add_kind(id, name, key, true, &[])
     }
 
-    fn add_kind(&mut self, id: String, name: &str, key: &SealKey, pc: bool) -> Result<(), String> {
+    fn add_kind(
+        &mut self,
+        id: String,
+        name: &str,
+        key: &SealKey,
+        pc: bool,
+        old: &[String],
+    ) -> Result<(), String> {
         self.change(|list| {
-            if list.len() >= MAX_PHONES {
+            list.retain(|p| p.pc != pc || !old.contains(&p.id));
+            if list.iter().filter(|p| p.pc == pc).count() >= MAX_PHONES {
                 if let Some(oldest) = list
                     .iter()
                     .enumerate()
+                    .filter(|(_, p)| p.pc == pc)
                     .min_by_key(|(_, p)| p.seen)
                     .map(|(i, _)| i)
                 {
@@ -217,13 +252,45 @@ mod tests {
     }
 
     #[test]
+    fn phones_never_push_a_computer_out() {
+        let mut phones = Phones::default();
+        phones.add_pc("pc".into(), "Desk PC", &[9u8; 32]).unwrap();
+        for i in 0..12 {
+            phones.add(format!("{i}"), "p", &[i as u8; 32]).unwrap();
+        }
+        assert!(phones.find("pc").is_some());
+        assert_eq!(phones.list().len(), MAX_PHONES + 1);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_never_written_over() {
+        let dir =
+            std::env::temp_dir().join(format!("zood-remote-{}", super::super::seal::random_id()));
+        // A folder where the file should be: there, and not readable as a file.
+        let file = dir.join("remote-phones.json");
+        std::fs::create_dir_all(&file).unwrap();
+        let mut phones = Phones::load(&file);
+        std::fs::remove_dir(&file).unwrap();
+        assert!(phones.add("a".into(), "Phone", &[1u8; 32]).is_err());
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_damaged_file_is_no_phones() {
         let dir =
             std::env::temp_dir().join(format!("zood-remote-{}", super::super::seal::random_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("remote-phones.json");
         std::fs::write(&file, b"{not json").unwrap();
-        assert!(Phones::load(&file).list().is_empty());
+        let mut phones = Phones::load(&file);
+        assert!(phones.list().is_empty());
+        // Kept beside, not lost under the next pairing.
+        phones.add("a".into(), "Phone", &[1u8; 32]).unwrap();
+        assert_eq!(
+            std::fs::read(crate::kept::damaged_path(&file)).unwrap(),
+            b"{not json"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -134,6 +134,9 @@ Full detail, the keys and the signing are in [updates.md](updates.md).
 
 ### 1. `desktop-release.yml`: build
 
+Its first job, `base`, runs `scripts/ci/release-base.sh`: a commit that lacks app or engine work
+already merged into `app` is not built (merge `app` into the branch and push again).
+
 The version comes from the Run workflow form, or from the name of the tag `desktop-v<version>` or
 the branch `release/desktop-v<version>`. It must look like `0.2.0`, and the
 `TAURI_SIGNING_PRIVATE_KEY` secret must be set, or the run stops at once.

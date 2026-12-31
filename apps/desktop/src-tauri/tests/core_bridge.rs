@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use warraq_desktop_lib::core_bridge::{
-    detect_engine, encode_bitmap, metadata_json, text_lines, Registry,
+    detect_engine, encode_bitmap, metadata_json, page_sizes, text_lines, Registry,
 };
 
 const CORPUS: &str = "chrome-cairo-mixed-invoice.pdf";
@@ -81,6 +81,12 @@ fn renders_with_native_pdfium_and_reads_arabic_through_the_core_api() {
     let (width_pt, height_pt) = document.page_size(0).expect("doc_page_size");
     assert!((width_pt - 595.0).abs() <= 1.0, "width {width_pt} pt");
     assert!((height_pt - 842.0).abs() <= 1.0, "height {height_pt} pt");
+
+    // All of them in one answer, as opening a file asks (`doc_page_sizes`).
+    assert_eq!(
+        page_sizes(document).expect("doc_page_sizes"),
+        vec![[width_pt, height_pt]]
+    );
 
     // A4 at scale 1.0 is one pixel per point.
     let started = Instant::now();

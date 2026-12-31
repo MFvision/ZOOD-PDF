@@ -200,8 +200,12 @@ pub struct HayroDoc {
 }
 
 impl HayroDoc {
-    pub fn open(bytes: Vec<u8>, _password: Option<&str>) -> Result<Self, RenderError> {
-        let pdf = Pdf::new(Arc::new(bytes)).map_err(|e| {
+    pub fn open(
+        bytes: impl Into<Arc<Vec<u8>>>,
+        _password: Option<&str>,
+    ) -> Result<Self, RenderError> {
+        let bytes = bytes.into();
+        let pdf = Pdf::new(bytes).map_err(|e| {
             let msg = format!("{e:?}");
             if msg.contains("Password") || msg.contains("Decryption") {
                 RenderError::Password
@@ -221,13 +225,20 @@ impl HayroDoc {
 struct RuleDevice {
     rules: Vec<crate::Rule>,
     overflow: bool,
-    /// Middles of small filled dots: a dotted line is drawn as a row of them.
-    dots: Vec<(f64, f64, f64)>,
+    /// Small filled dots and dashes, each its middle and its size: a dotted
+    /// or dashed line is drawn as a row of them.
+    dots: Vec<(f64, f64, f64, f64)>,
     pictures: Vec<[f32; 4]>,
 }
 
 /// A filled rectangle no thicker than this is a line, not a box.
 const THIN: f64 = 3.0;
+/// A dot, or a dash's thickness, is no larger than this.
+const DOT: f64 = 3.5;
+/// A dash is no longer than this.
+const DASH: f64 = 12.0;
+/// More dots and dashes than this on a page are not looked at.
+const MAX_DOTS: usize = 40_000;
 /// Out of axis by less than this still counts as along it.
 const SLANT: f64 = 0.6;
 
@@ -261,48 +272,96 @@ impl RuleDevice {
         }
     }
 
-    /// Rows of evenly spaced small dots, as a dotted border is drawn, are
-    /// lines too.
+    /// Rows and columns of evenly spaced small dots or dashes, as a dotted
+    /// or dashed border is drawn, are lines too: Chrome fills each dot and
+    /// dash of one as a shape of its own.
     fn dotted_lines(&mut self) {
-        let mut dots = std::mem::take(&mut self.dots);
-        dots.sort_by(|a, b| {
-            ((a.1 * 2.0).round() as i64)
-                .cmp(&((b.1 * 2.0).round() as i64))
-                .then(a.0.total_cmp(&b.0))
-        });
-        let mut run: Vec<(f64, f64, f64)> = Vec::new();
-        let flush = |dev: &mut Self, run: &mut Vec<(f64, f64, f64)>| {
-            if run.len() >= 8 {
-                let y = run.iter().map(|d| d.1).sum::<f64>() / run.len() as f64;
-                dev.push(true, y, run[0].0, run[run.len() - 1].0);
-            }
-            run.clear();
-        };
-        for dot in dots {
-            let joins = run.last().is_some_and(|last| {
-                (last.1 - dot.1).abs() < 0.8
-                    && dot.0 - last.0 > 0.1
-                    && dot.0 - last.0 <= 4.0 * last.2.max(1.0)
+        let dots = std::mem::take(&mut self.dots);
+        let mut in_line = vec![false; dots.len()];
+        for horizontal in [true, false] {
+            // Where each is along the line, across it, and how long.
+            let place = |k: usize| -> (f64, f64, f64) {
+                let (x, y, w, h) = dots[k];
+                if horizontal {
+                    (x, y, w)
+                } else {
+                    (y, x, h)
+                }
+            };
+            let thick = |k: usize| if horizontal { dots[k].3 } else { dots[k].2 };
+            let mut order: Vec<usize> = (0..dots.len()).filter(|k| thick(*k) <= DOT).collect();
+            order.sort_by(|a, b| {
+                let (a, b) = (place(*a), place(*b));
+                ((a.1 * 2.0).round() as i64)
+                    .cmp(&((b.1 * 2.0).round() as i64))
+                    .then(a.0.total_cmp(&b.0))
             });
-            if !joins {
-                flush(self, &mut run);
+            let mut run: Vec<usize> = Vec::new();
+            let mut flush = |dev: &mut Self, run: &mut Vec<usize>| {
+                if run.len() >= 8 {
+                    let across = run.iter().map(|k| place(*k).1).sum::<f64>() / run.len() as f64;
+                    let (first, last) = (place(run[0]), place(run[run.len() - 1]));
+                    dev.push(
+                        horizontal,
+                        across,
+                        first.0 - first.2 / 2.0,
+                        last.0 + last.2 / 2.0,
+                    );
+                    run.iter().for_each(|k| in_line[*k] = true);
+                }
+                run.clear();
+            };
+            for k in order {
+                let dot = place(k);
+                let joins = run.last().is_some_and(|last| {
+                    let before = place(*last);
+                    let step = dot.0 - before.0;
+                    let long = before.2.max(dot.2);
+                    (before.1 - dot.1).abs() < 0.8
+                        && step > 0.1
+                        && step <= long + (3.0 * thick(*last)).max(long).max(1.0)
+                });
+                if !joins {
+                    flush(self, &mut run);
+                }
+                run.push(k);
             }
-            run.push(dot);
+            flush(self, &mut run);
         }
-        flush(self, &mut run);
+        // A dash alone is a short line.
+        for (k, (x, y, w, h)) in dots.into_iter().enumerate() {
+            if !in_line[k] {
+                self.line_or_nothing(Rect::from_center_size((x, y), (w, h)));
+            }
+        }
     }
 
-    fn filled_rect(&mut self, r: Rect) {
+    /// A filled rectangle thin enough to be a line; whether it was one.
+    fn line_or_nothing(&mut self, r: Rect) -> bool {
         let (w, h) = (r.width(), r.height());
         if h <= THIN && w > h * 3.0 {
             self.push(true, (r.y0 + r.y1) / 2.0, r.x0, r.x1);
         } else if w <= THIN && h > w * 3.0 {
             self.push(false, (r.x0 + r.x1) / 2.0, r.y0, r.y1);
-        } else if w <= 3.5 && h <= 3.5 {
-            if self.dots.len() < 20_000 {
-                let c = r.center();
-                self.dots.push((c.x, c.y, w.max(h)));
-            }
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn dot(&mut self, r: Rect) {
+        if self.dots.len() < MAX_DOTS {
+            let c = r.center();
+            self.dots.push((c.x, c.y, r.width(), r.height()));
+        }
+    }
+
+    fn filled_rect(&mut self, r: Rect) {
+        let (w, h) = (r.width(), r.height());
+        if w.min(h) <= DOT && w.max(h) <= DASH {
+            self.dot(r);
+        } else if self.line_or_nothing(r) {
+            // A thin one: a rule by itself.
         } else if w > THIN && h > THIN {
             self.push(true, r.y0, r.x0, r.x1);
             self.push(true, r.y1, r.x0, r.x1);
@@ -358,10 +417,8 @@ impl<'a> Device<'a> for RuleDevice {
                     let bounds = points
                         .iter()
                         .fold(Rect::from_points(*first, *first), |r, p| r.union_pt(*p));
-                    if bounds.width() <= 3.5 && bounds.height() <= 3.5 && dev.dots.len() < 20_000 {
-                        let c = bounds.center();
-                        dev.dots
-                            .push((c.x, c.y, bounds.width().max(bounds.height())));
+                    if bounds.width() <= DOT && bounds.height() <= DOT {
+                        dev.dot(bounds);
                     }
                 }
             } else if straight {
@@ -959,5 +1016,54 @@ mod tests {
     fn a_page_of_text_alone_has_no_rules() {
         let d = HayroDoc::open(corpus("raw-amiri-cid-identity-tounicode.pdf"), None).unwrap();
         assert!(d.drawing(0).unwrap().rules.len() < 10);
+    }
+
+    /// A page that draws `content` and nothing else.
+    fn page_of(content: &str) -> HayroDoc {
+        let objects = [
+            "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+            "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R>>"
+                .to_string(),
+            format!("<</Length {}>>stream\n{content}\nendstream", content.len()),
+        ];
+        let mut pdf = "%PDF-1.4\n".to_string();
+        let mut at = Vec::new();
+        for (k, object) in objects.iter().enumerate() {
+            at.push(pdf.len());
+            pdf += &format!("{} 0 obj\n{object}\nendobj\n", k + 1);
+        }
+        let xref = pdf.len();
+        pdf += "xref\n0 5\n0000000000 65535 f \n";
+        for a in at {
+            pdf += &format!("{a:010} 00000 n \n");
+        }
+        pdf += &format!("trailer<</Size 5/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF");
+        HayroDoc::open(pdf.into_bytes(), None).unwrap()
+    }
+
+    #[test]
+    fn dotted_and_dashed_borders_are_rules_both_ways() {
+        // As Chrome fills them: each dot and each dash a shape of its own.
+        for (long, step) in [(1.0, 2.0), (3.0, 5.0)] {
+            let mut content = String::new();
+            for k in 0..30 {
+                let along = 50.0 + k as f32 * step;
+                content += &format!("{along} 200 {long} 1 re f\n");
+                content += &format!("50 {along} 1 {long} re f\n");
+            }
+            let rules = page_of(&content).drawing(0).unwrap().rules;
+            let end = 50.0 + 29.0 * step + long;
+            let found = |horizontal: bool| -> Vec<(f32, f32)> {
+                rules
+                    .iter()
+                    .filter(|r| r.horizontal == horizontal && r.to - r.from > 20.0)
+                    .map(|r| (r.from, r.to))
+                    .collect()
+            };
+            assert_eq!(found(true), [(50.0, end)], "across, dashes of {long}");
+            // Down, from the top of a page 300 high.
+            assert_eq!(found(false), [(300.0 - end, 250.0)], "down, {long}");
+        }
     }
 }

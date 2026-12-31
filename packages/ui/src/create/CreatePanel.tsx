@@ -302,8 +302,16 @@ export function CreatePanel() {
           {t('create.tooLarge', { names: listed(tooLarge) })}
         </p>
       )}
+      {report && report.cutShort.length > 0 && (
+        <p className="export-alert" role="alert">
+          {t('create.cutShort', { names: listed(report.cutShort) })}
+        </p>
+      )}
       {report && report.missingGlyphs > 0 && <p className="export-alert">{t('create.missingGlyphs', { count: report.missingGlyphs })}</p>}
       {report && report.picturesLeftOut > 0 && <p className="export-alert">{t('create.picturesLeftOut', { count: report.picturesLeftOut })}</p>}
+      {report && report.formulasLeftOut > 0 && <p className="export-alert">{t('create.formulasLeftOut', { count: report.formulasLeftOut })}</p>}
+      {report && report.commentsLeftOut > 0 && <p className="export-alert">{t('create.commentsLeftOut', { count: report.commentsLeftOut })}</p>}
+      {report && report.embeddedLeftOut > 0 && <p className="export-alert">{t('create.embeddedLeftOut', { count: report.embeddedLeftOut })}</p>}
       {report?.truncated && <p className="export-alert">{t('create.truncated')}</p>}
       {status.kind === 'done' && status.read && (
         <p className="tool-panel-note" role="status">

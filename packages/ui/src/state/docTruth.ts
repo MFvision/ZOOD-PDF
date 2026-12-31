@@ -69,6 +69,8 @@ export interface DocTruth {
    * has loaded what it was given: then the view itself is asked.
    */
   viewBehind<T extends object>(): T | null;
+  /** The bytes the view was given and has loaded, or `null` while it is behind (or there is no document). */
+  viewHas<T extends object>(): T | null;
   /** A hand-over between the holders starts; call the answer when it is over, however it ended. */
   handOver(): () => void;
   /** No hand-over is open. */
@@ -144,6 +146,9 @@ export function createDocTruth(): DocTruth {
     },
     viewBehind<T extends object>() {
       return given !== null && given !== loaded ? (given as T) : null;
+    },
+    viewHas<T extends object>() {
+      return given !== null && given === loaded ? (given as T) : null;
     },
     handOver,
     settled: () => open.size === 0,

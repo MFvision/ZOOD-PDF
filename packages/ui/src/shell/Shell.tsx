@@ -134,6 +134,9 @@ export function Shell() {
   // The Workbench look's Home tab: the home screen over the open documents.
   const homeOver = state.view === 'viewer' && state.homeShown;
   const isViewer = state.view === 'viewer' && !homeOver;
+  // Tabs none of which could be shown (their network drive is not connected
+  // yet): over the home screen, or there is nothing to choose them again by.
+  const tabsShown = isViewer || (state.document === null && services.tabs.length > 0);
   // EmbedPDF shows the document (ADR-0007); Warraq's own viewer takes over in
   // Edit text, where its paragraph and add-text overlays are the point.
   const warraqView = isViewer && !services.embedShowing;
@@ -167,10 +170,10 @@ export function Shell() {
           </>
         ) : (
           <>
-            {isViewer && place === 'top' && <TabBar />}
+            {tabsShown && place === 'top' && <TabBar />}
             {/* The home screen has its own top bar; the macOS app keeps this strip as its title bar. */}
             {(isViewer || hasNativeMenuBar()) && <Toolbar />}
-            {isViewer && place === 'toolbar' && <TabBar />}
+            {tabsShown && place === 'toolbar' && <TabBar />}
           </>
         )}
         {warraqView && !organizing && state.find.open && <FindBar />}
@@ -212,7 +215,7 @@ export function Shell() {
         )}
         <div className="shell-body" data-tool={state.rightPane.activeTool ?? undefined}>
           {/* Down the side, as a browser's vertical tabs: the leading edge, before every pane. */}
-          {place === 'side' && (isViewer || workbench) && <TabBar vertical />}
+          {place === 'side' && (tabsShown || workbench) && <TabBar vertical />}
           {/* Workbench: the tools down the leading side, the document's panes on the trailing one. */}
           {workbench && inspector && (
             <>

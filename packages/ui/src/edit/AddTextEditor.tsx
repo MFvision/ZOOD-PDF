@@ -41,7 +41,7 @@ export function AddTextEditor({ left, top, size, busy, onCancel, onCommit }: Add
   };
 
   return (
-    <div className="add-text-editor" style={{ insetInlineStart: left, insetBlockStart: top }}>
+    <div className="add-text-editor" data-unapplied={value.trim().length > 0 || undefined} style={{ insetInlineStart: left, insetBlockStart: top }}>
       <input
         ref={input}
         type="text"

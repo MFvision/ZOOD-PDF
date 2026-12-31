@@ -43,11 +43,20 @@ const WANTED = [
   },
 ];
 
-async function files(name) {
-  const url = `https://huggingface.co/api/models/${name}/tree/main?recursive=1`;
+async function read(url) {
   const response = await fetch(url, { headers: { 'user-agent': 'zood-pdf-pin' } });
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  return (await response.json()).filter((entry) => entry.type === 'file');
+  return response.json();
+}
+
+// The repository as it is today, by its commit: the files behind `main` are
+// replaced now and then, and the app then rejects what it downloads
+// (`models.test.ts`).
+async function files(name) {
+  const { sha: revision } = await read(`https://huggingface.co/api/models/${name}`);
+  if (!/^[0-9a-f]{40}$/.test(revision ?? '')) throw new Error(`${name}: no commit named`);
+  const list = await read(`https://huggingface.co/api/models/${name}/tree/${revision}?recursive=1`);
+  return list.filter((entry) => entry.type === 'file').map((entry) => ({ ...entry, revision }));
 }
 
 function pick(list, patterns, { projector }) {
@@ -65,7 +74,7 @@ function part(name, entry) {
   const sha256 = entry.lfs?.oid ?? entry.lfs?.sha256;
   const bytes = entry.lfs?.size ?? entry.size;
   if (!/^[0-9a-f]{64}$/.test(sha256 ?? '') || !(bytes > 0)) throw new Error(`${name}/${entry.path}: no published checksum`);
-  return { file: entry.path.split('/').pop(), url: `https://huggingface.co/${name}/resolve/main/${entry.path}`, sha256, bytes };
+  return { file: entry.path.split('/').pop(), url: `https://huggingface.co/${name}/resolve/${entry.revision}/${entry.path}`, sha256, bytes };
 }
 
 const catalogue = JSON.parse(readFileSync(catalogueFile, 'utf8'));

@@ -5,10 +5,17 @@ import { Icon } from '../components/Icon';
 import { useI18n } from '../i18n/useT';
 import { INK_STYLE, strokePath } from './pictures';
 import { useRemoteView } from './store';
+import { usePresentedPage } from './usePresentedPage';
+
+/** A page that takes longer than this says it is on its way. */
+const SAY_WAIT_AFTER_MS = 600;
 
 interface PresentModeProps {
   reading: RemoteDocument | null;
+  /** The file could not be read for presenting: said on the screen, which would else stay black. */
+  unreadable: boolean;
   page: number;
+  pageCount: number;
   onTurn: (page: number) => void;
   onClose: () => void;
 }
@@ -18,15 +25,15 @@ interface PresentModeProps {
  * toolbar, no panes. The laser, the ink and the black screen come from the
  * phone remote (or the keyboard: arrows, Page Up/Down, B, Esc). The page is
  * drawn at the screen's own resolution, again whenever the window's size
- * changes.
+ * changes (`usePresentedPage`).
  */
-export function PresentMode({ reading, page, onTurn, onClose }: PresentModeProps) {
+export function PresentMode({ reading, unreadable, page, pageCount, onTurn, onClose }: PresentModeProps) {
   const { t, dir } = useI18n();
   const view = useRemoteView();
   const stage = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
-  const [drawn, setDrawn] = useState<{ width: number; height: number } | null>(null);
+  const [waited, setWaited] = useState(false);
   const [idle, setIdle] = useState(false);
 
   useEffect(() => {
@@ -59,32 +66,21 @@ export function PresentMode({ reading, page, onTurn, onClose }: PresentModeProps
   const width = size ? Math.floor(size[0] * fit) : 0;
   const height = size ? Math.floor(size[1] * fit) : 0;
 
+  const ratio = Math.min(3, window.devicePixelRatio || 1);
+  const drawn = usePresentedPage(canvas, reading, page, Math.min(6, fit * ratio));
+  const failed = unreadable || drawn.failed;
+  const waiting = !drawn.shown && !failed;
   useEffect(() => {
-    if (!reading || !size || fit <= 0) return;
-    let cancelled = false;
-    const ratio = Math.min(3, window.devicePixelRatio || 1);
-    reading
-      .render_page(page - 1, Math.min(6, fit * ratio))
-      .then((picture) => {
-        const target = canvas.current;
-        if (cancelled || !target) return;
-        target.width = picture.width;
-        target.height = picture.height;
-        target.getContext('2d')?.putImageData(new ImageData(picture.rgba, picture.width, picture.height), 0, 0);
-        setDrawn({ width: picture.width, height: picture.height });
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [reading, page, fit, size]);
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setWaited(true), SAY_WAIT_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
 
   const { scale, at } = view.zoom;
   const zoomStyle =
     scale > 1
       ? { transform: `scale(${scale})`, transformOrigin: `${(at[0] * 100).toFixed(2)}% ${(at[1] * 100).toFixed(2)}%` }
       : undefined;
-  const pageCount = reading?.pageCount ?? 0;
   const forward = dir === 'rtl' ? ChevronLeft : ChevronRight;
   const back = dir === 'rtl' ? ChevronRight : ChevronLeft;
 
@@ -92,7 +88,7 @@ export function PresentMode({ reading, page, onTurn, onClose }: PresentModeProps
     <div className={`present${idle ? ' present-idle' : ''}`} role="dialog" aria-modal="true" aria-label={t('present.label')}>
       <div className="present-stage" ref={stage}>
         <div className="present-page" style={{ width, height, ...zoomStyle }}>
-          <canvas ref={canvas} className="present-canvas" style={{ width, height, visibility: drawn ? 'visible' : 'hidden' }} aria-label={t('present.pageOf', { page, total: pageCount })} />
+          <canvas ref={canvas} className="present-canvas" style={{ width, height, visibility: drawn.shown && !failed ? 'visible' : 'hidden' }} aria-label={t('present.pageOf', { page, total: pageCount })} />
           {width > 0 && (
             <svg className="present-ink" viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true">
               {view.ink.map((stroke) => {
@@ -120,6 +116,11 @@ export function PresentMode({ reading, page, onTurn, onClose }: PresentModeProps
           )}
         </div>
       </div>
+      {(failed || (waiting && waited)) && (
+        <p className="present-note" role="status">
+          {t(failed ? 'present.failed' : 'present.waiting')}
+        </p>
+      )}
       {view.black && <div className="present-black" aria-label={t('present.black')} />}
       <div className="present-controls">
         <button type="button" className="present-btn" aria-label={t('present.previous')} disabled={page <= 1} onClick={() => onTurn(page - 1)}>

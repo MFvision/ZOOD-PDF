@@ -14,6 +14,7 @@ import { OCR_LANGUAGES } from './engine';
 import type { OcrLanguage } from './engine';
 import { readOcrOptions, writeOcrOptions } from './run';
 import type { OcrProgress, OcrScope, ReadOptions } from './run';
+import { pagesLabel } from '../marks/markSpec';
 import './ocr.css';
 import { OpenFirst } from '../tools/OpenFirst';
 
@@ -232,7 +233,9 @@ export function OcrPanel() {
       {outcome && (
         <div role="status">
           <p className="tool-panel-note">
-            {outcome.stopped
+            {outcome.pages === 0 && (outcome.changed?.length ?? 0) > 0
+              ? null
+              : outcome.stopped
               ? outcome.pages === 0
                 ? t('ocr.stoppedNothing')
                 : t('ocr.stoppedKept', { pages: outcome.pages, words: outcome.words })
@@ -244,6 +247,8 @@ export function OcrPanel() {
                     : t('ocr.nothing')
                 : t('ocr.done', { pages: outcome.pages, words: outcome.words, confidence: Math.round(outcome.confidence) })}
           </p>
+          {(outcome.changed?.length ?? 0) > 0 && <p className="export-alert">{t('ocr.changed', { pages: pagesLabel(outcome.changed ?? []) })}</p>}
+          {(outcome.unread?.length ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.unread', { pages: pagesLabel(outcome.unread ?? []) })}</p>}
           {(outcome.images ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesReplaced', { count: outcome.images ?? 0 })}</p>}
           {(outcome.imagesKept ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesKept', { count: outcome.imagesKept ?? 0 })}</p>}
         </div>

@@ -225,6 +225,56 @@ test.describe('drop-downs and lists', () => {
     expect(text.split('.6 .757 .855 rg').length - 1 + (text.split('0.6 0.757 0.855 rg').length - 1)).toBeGreaterThanOrEqual(2);
   });
 
+  // A click on a row of a several-choice list said "the rows as last drawn,
+  // and this one": a second row clicked before the first was drawn left the
+  // first out, and only the second was in the file.
+  test('two rows of a several-choice list clicked at once are both chosen, and a third click takes one back', async ({
+    page,
+    stayLocal: _,
+  }) => {
+    await page.goto('/');
+    await openPdf(page, fixture('choices-list-ar.pdf'));
+    await chooseTool(page, 'Fill & sign');
+    const row = (words: string) => form(page).getByText(words, { exact: true });
+    const chosen = () =>
+      form(page).evaluate((host) =>
+        [...(host.shadowRoot?.querySelectorAll('div') ?? [])]
+          .filter((div) => div.childElementCount === 0 && getComputedStyle(div).backgroundColor === 'rgb(0, 51, 113)')
+          .map((div) => div.textContent ?? ''),
+      );
+    // The first click opens the list for filling; its rows are then the ones clicked.
+    await row('الفرنسية').click();
+    await expect.poll(chosen).toEqual(['الفرنسية']);
+    await row('الفرنسية').click();
+    await expect.poll(chosen).toEqual([]);
+
+    // Both within one frame: nothing can be drawn in between.
+    const together = async (...rows: string[]) => {
+      const found = await Promise.all(rows.map((words) => row(words).elementHandle()));
+      await page.evaluate((all) => all.forEach((one) => (one as HTMLElement).click()), found);
+    };
+    await together('العربية', 'الإنجليزية');
+    await expect.poll(chosen).toEqual(['العربية', 'الإنجليزية']);
+    // One more, and the first taken back, in the same breath.
+    await together('الفرنسية', 'العربية');
+    await expect.poll(chosen).toEqual(['الإنجليزية', 'الفرنسية']);
+    // Later clicks go by what is on screen, not by what was asked for then.
+    await page.waitForTimeout(400);
+    await page.mouse.click(5, 500);
+    await undo(page).click();
+    await expect.poll(chosen).toEqual(['العربية', 'الإنجليزية', 'الفرنسية']);
+    await undo(page).click();
+    await expect.poll(chosen).toEqual(['العربية', 'الإنجليزية']);
+    await row('العربية').click();
+    await expect.poll(chosen).toEqual(['الإنجليزية']);
+    await row('الفرنسية').click();
+    await expect.poll(chosen).toEqual(['الإنجليزية', 'الفرنسية']);
+
+    await page.mouse.click(5, 500);
+    const saved = await save(page);
+    expect(await savedValues(saved.path)).toMatchObject({ langs_ar: 'الإنجليزية, الفرنسية' });
+  });
+
   // A drop-down the form lets the person type into (/Ff Edit) could only be
   // chosen from: EmbedPDF shows every drop-down as a list, and its engine
   // sets one by the number of an option. It is now a box to type in with its

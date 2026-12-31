@@ -168,6 +168,25 @@ describe('settings the host keeps', () => {
   });
 });
 
+describe('the ZOOD bubble (kept by the desktop)', () => {
+  it('a bubble the desktop could not keep is said; one it kept takes the notice back', async () => {
+    const desk = host({ presence_configure: 'E_IO: disk full' }, { presence_configure: { bubble: true, lang: 'ar' } });
+    const { configurePresence } = await import('../ask/presence');
+    expect(await configurePresence({ bubble: true })).toBeNull();
+    expect(await told()).toEqual(['settingKept']);
+    delete desk.failing.presence_configure;
+    expect(await configurePresence({ bubble: true })).toEqual({ bubble: true, lang: 'ar' });
+    expect(await told()).toEqual([]);
+  });
+
+  it('the tray not hearing the language is only logged: the app keeps the language itself', async () => {
+    host({ presence_configure: 'E_IO: disk full' });
+    const { configurePresence } = await import('../ask/presence');
+    expect(await configurePresence({ lang: 'en' })).toBeNull();
+    expect(await told()).toEqual([]);
+  });
+});
+
 describe('settings in this window', () => {
   function storage(initial: Record<string, string> = {}, full = false) {
     const kept = new Map(Object.entries(initial));
