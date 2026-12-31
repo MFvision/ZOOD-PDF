@@ -37,7 +37,7 @@ The list comes from the product itself, not from older documents: the tool regis
 | Nothing | 33 |
 | Desktop-only (cannot run in a browser test) | 50 |
 | Desktop-only with no click proof of any kind | 42 |
-| Rated high risk | 27 |
+| Rated high risk | 26 |
 
 The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
 the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
@@ -84,7 +84,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8 | none found | low |
 | Tab groups: name, fold, move | tab bar | **click spec**: tabs.spec:45 | none found | low |
 | Tab comes back on the page it was left on | tab bar | **click spec**: tabs.spec:111 | none found | low |
-| Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **unit tests only**: session.rs 6 tests; AppContext restore untested | Desktop only; owner-reported confusion; a session that fails to save says nothing | high |
+| Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **click spec**: open-save.spec (B2, B3), against a stand-in host; session.rs and drives.rs unit tests | Desktop only; a real network drive is untested | high |
 | Open in separate windows instead of tabs *(desktop only)* | Settings > Viewing (openIn), host doc_window | **unit tests only**: doc_window.rs 1 test | none found | medium |
 
 ### Home
@@ -133,8 +133,8 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Save on desktop: native Save panel, write beside original, atomic replace *(desktop only)* | host: save::save_file | **click spec, faked desktop host**: desktop-files.spec:177,205; save.rs 8 tests | Real disk conditions (file open in another program, read-only folder) never run on Windows | high |
 | Save a copy to this device (cloud file) | File menu | **click spec**: cloud.spec | none found | low |
 | Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **unit tests only**: quit.rs 3 tests, updates/unsaved.test | Web close prompt driven by hand today; desktop quit prompt never run | high |
-| Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (2), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
-| Versions… (earlier saves, restore) | File menu | **nothing** | No spec and no unit test for history/versions.ts; driven by hand today | high |
+| Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (2), open-save.spec (A12 to A14), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
+| Versions… (earlier saves, restore) | File menu | **click spec**: open-save.spec (A15, A16) | history/versions.ts has no unit test | medium |
 | Output place and name pattern for tool results *(desktop only)* | Settings > General; quick/output.ts | **unit tests only**: quick/output.test | none found | medium |
 
 ### Edit

@@ -6,8 +6,9 @@ import { Icon } from '../components/Icon';
 import { useI18n } from '../i18n/useT';
 import { hasUnsavedEdits } from '../state/appReducer';
 import { useAppState, useServices } from '../state/AppContext';
+import { documentStem } from '../state/saveFile';
 import { useSettings } from '../state/settings';
-import { clearRecovery, dropRecovery, isSaved, keepRecovery, pendingRecoveries, recoveryKey, RUN } from './versions';
+import { dropRecovery, isSaved, keepRecovery, pendingRecoveries, recoveryKey, RUN } from './versions';
 import type { Recovery } from './versions';
 
 /**
@@ -133,21 +134,23 @@ export function HistoryEffects() {
     // Opened as if saved, it closed without a word and the work was gone for
     // good, its copy already dropped below (break-zood, files-ui).
     // `recovered`: these bytes are shown even when the file is already open
-    // in a tab (the session brings it back as it is on disk). The copy is
-    // dropped only once it is on screen; a failed open keeps it for the next start.
-    const shown = await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
+    // in a tab (the session brings it back as it is on disk). The copy stays
+    // as that tab's own until the work is saved or its tab is closed: dropped
+    // once it was on screen, a second crash before autosave came round again
+    // took the work for good (break-test, 2026-12-31). An open that fails, or
+    // waits for a password, leaves it for the next start.
+    await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
       recent: false,
       unsaved: true,
-      recovered: true,
+      recovered: { copy: first.tab, beside: t('recovery.beside', { name: documentStem(first.name) }) },
     });
-    if (shown) await dropRecovery(first.tab);
   };
+  // Only what was offered. The store also holds the copies of the documents
+  // open now: they went with it, and a crash after that left nothing of
+  // today's work to bring back (break-test, 2026-12-31).
   const discard = async () => {
     setOffers([]);
-    await clearRecovery();
-    // Every copy went, the open documents' own too: they are kept afresh.
-    keptParked.current = new WeakSet();
-    keptState.current = null;
+    for (const offer of offers) await dropRecovery(offer.tab);
   };
   return (
     <div className="banner banner-recovery" role="alert">

@@ -125,6 +125,11 @@ test('restoring over the same file, already on screen, shows the recovered work'
   await banner.getByRole('button', { name: 'Restore' }).click();
   await expect(tabs).toHaveCount(1);
   await expect(tabs.first()).toContainText('•');
-  // And the copy is gone only now that its work is on screen.
+  // The copy stays, as this tab's own, until the work is saved: gone once it
+  // was on screen, a second crash took it for good (break-test, 2026-12-31).
+  await expect.poll(keptSize).toBe(size);
+  const download = page.waitForEvent('download');
+  await page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true }).click();
+  await download;
   await expect.poll(keptSize).toBe(0);
 });
