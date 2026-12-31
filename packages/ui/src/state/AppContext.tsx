@@ -175,10 +175,12 @@ export interface OpenOptions {
   /**
    * Work brought back after a crash (`history/HistoryEffects.tsx`): these
    * bytes are the document, even when its file is already open in a tab —
-   * that tab shows them, in place of what the file on disk holds. The key of
-   * its safety copy, which becomes the tab's own (`adoptRecovery`).
+   * that tab shows them, in place of what the file on disk holds. `copy` is
+   * the key of its safety copy, which becomes the tab's own
+   * (`adoptRecovery`). `beside` is the name it opens under in a tab of its
+   * own, when that tab has newer work not saved yet.
    */
-  recovered?: string;
+  recovered?: { copy: string; beside: string };
   /**
    * Opened from outside the window (double-clicked in Explorer, "Open with",
    * a second launch): the person asked for this file by name, so twelve open
@@ -900,6 +902,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ACTIVE_TOOL', tool: 'create' });
   }, []);
 
+  /** Whether tab `key` holds work not saved yet, what is still being written included. */
+  const unsavedIn = useCallback(
+    async (key: number): Promise<boolean> => {
+      if (key === activeTabRef.current) {
+        // Still on its way after the wait: taken as work not saved, as closing a tab does.
+        if (!(await viewChanges.settledWithin(CLOSE_SETTLE_MS)) || !(await changes.settledWithin(CLOSE_SETTLE_MS))) return true;
+        await penSettled();
+      }
+      if (key === activeTabRef.current && (hasUnsavedEdits(stateRef.current) || embedEditsRef.current.made !== embedEditsRef.current.saved)) return true;
+      return tabsRef.current.some((tab) => tab.key === key && tab.edited);
+    },
+    [changes, viewChanges, penSettled],
+  );
+
   // The last file opened went to a window of its own: what follows an open
   // here (the tool a file from outside opens at) is that window's to do.
   const sentToWindow = useRef(false);
@@ -919,12 +935,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // A file already open in a tab is shown there, not opened twice.
       let switching = options?.tab;
       if (switching === undefined) {
-        const open = tabOf(tabsRef.current, { name: file.name, size: file.size, path: nativePathOf(file) });
+        let open = tabOf(tabsRef.current, { name: file.name, size: file.size, path: nativePathOf(file) });
         // Work brought back after a crash is shown in its file's tab whatever
         // that tab holds: the session had already opened the file as it is on
         // disk, "already open" was answered, and the recovered copy was then
         // thrown away unread (launch review, 2026-11-15).
         const recovered = options?.recovered;
+        // Unless that tab has work of its own not saved yet, done since the
+        // start: it was replaced without a word (break-test, 2026-12-31).
+        // Both stay then, the older beside the newer, under a name that says
+        // which it is. It is no longer the file at that path.
+        if (open && recovered && (await unsavedIn(open.key))) {
+          file = new File([file], recovered.beside, { type: file.type });
+          open = undefined;
+        }
         if (open) {
           if (open.key === activeTabRef.current) {
             if (!recovered) return true;
@@ -1068,7 +1092,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pictureBlocked.current = false;
         // One that could not be kept again stays where it was, for the next start.
         if (options?.recovered) {
-          void adoptRecovery(options.recovered, live, { name: file.name, bytes: kept, path: nativePathOf(file) }).catch(onlyLogged('keeping the copy of work brought back'));
+          void adoptRecovery(options.recovered.copy, live, { name: file.name, bytes: kept, path: nativePathOf(file) }).catch(onlyLogged('keeping the copy of work brought back'));
         }
         // A file from a drive is listed with its drive, and pictured there
         // under the drive's own key (`cloud/`) — not among this device's.
@@ -1099,7 +1123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits],
+    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, unsavedIn],
   );
 
   const unlockFile = useCallback(

@@ -2889,6 +2889,7 @@
   "recovery.many": "{name} and {n} more have unsaved work from last time.",
   "recovery.restore": "Restore",
   "recovery.discard": "Discard",
+  "recovery.beside": "{name} (recovered).pdf",
   "versions.menu": "Versions…",
   "versions.title": "Earlier versions",
   "versions.intro": "{name} as it was before each save, the last {n}. Kept in the app on this device.",

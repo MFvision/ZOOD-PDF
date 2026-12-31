@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import { useI18n } from '../i18n/useT';
 import { hasUnsavedEdits } from '../state/appReducer';
 import { useAppState, useServices } from '../state/AppContext';
+import { documentStem } from '../state/saveFile';
 import { useSettings } from '../state/settings';
 import { dropRecovery, isSaved, keepRecovery, pendingRecoveries, recoveryKey, RUN } from './versions';
 import type { Recovery } from './versions';
@@ -128,7 +129,7 @@ export function HistoryEffects() {
     await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
       recent: false,
       unsaved: true,
-      recovered: first.tab,
+      recovered: { copy: first.tab, beside: t('recovery.beside', { name: documentStem(first.name) }) },
     });
   };
   // Only what was offered. The store also holds the copies of the documents

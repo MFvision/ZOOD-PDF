@@ -2889,6 +2889,7 @@
   "recovery.many": "في {name} و{n} غيره عمل غير محفوظ من المرة السابقة.",
   "recovery.restore": "استرجاع",
   "recovery.discard": "تجاهل",
+  "recovery.beside": "{name} (مسترجع).pdf",
   "versions.menu": "النسخ السابقة…",
   "versions.title": "النسخ السابقة",
   "versions.intro": "{name} كما كان قبل كل حفظ، آخر {n}. محفوظة داخل التطبيق على هذا الجهاز.",
