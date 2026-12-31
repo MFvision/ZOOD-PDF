@@ -235,37 +235,46 @@ export interface SplitOptions {
 
 export const DEFAULT_SPLIT: SplitOptions = { how: 'every', every: 1, ranges: '' };
 
-/** The most files one split makes. */
-export const MAX_SPLIT_PARTS = 500;
+/** The parts of a list as they were written: "1-3, 4-9" is "1-3" and "4-9". */
+const writtenParts = (ranges: string) =>
+  ranges
+    .split(/[,،]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 
-/** The pages of each new file, zero-based; null when the list does not read or nothing is left. */
+/**
+ * The pages of each new file, zero-based; null when the list does not read or
+ * nothing is left. However many files that makes: a limit here would leave
+ * pages out of every file.
+ */
 export function splitGroups(options: SplitOptions, count: number): number[][] | null {
   if (count <= 0) return null;
   const groups: number[][] = [];
   if (options.how === 'every') {
     const every = Math.max(1, Math.floor(options.every) || 1);
-    for (let from = 0; from < count && groups.length < MAX_SPLIT_PARTS; from += every) {
+    for (let from = 0; from < count; from += every) {
       groups.push(Array.from({ length: Math.min(every, count - from) }, (_, k) => from + k));
     }
   } else {
-    const parts = options.ranges
-      .split(/[,،]/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-    for (const part of parts) {
+    for (const part of writtenParts(options.ranges)) {
       const pages = choosePages({ which: 'list', list: part }, count);
       if (pages === null) return null;
       if (pages.length > 0) groups.push(pages);
-      if (groups.length >= MAX_SPLIT_PARTS) break;
     }
   }
   return groups.length > 0 ? groups : null;
 }
 
+/** The parts written that have no page in a file of `count` pages: no file is made of them, and the person is told. */
+export function emptyParts(options: SplitOptions, count: number): string[] {
+  if (options.how === 'every') return [];
+  return writtenParts(options.ranges).filter((part) => choosePages({ which: 'list', list: part }, count)?.length === 0);
+}
+
 /** Why a split's options cannot run, or null. */
 export function splitProblem(options: SplitOptions): TKey | null {
   if (options.how === 'every') return Number.isFinite(options.every) && options.every >= 1 ? null : 'quick.problem.split';
-  const parts = options.ranges.split(/[,،]/).filter((part) => part.trim());
+  const parts = writtenParts(options.ranges);
   return parts.length > 0 && parts.every((part) => parseList(part) !== null) ? null : 'quick.problem.split';
 }
 

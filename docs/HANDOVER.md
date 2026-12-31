@@ -66,7 +66,7 @@ it." Not released.
   longer say what is not so about "every page"; one more step in the Help guide, with a moving
   picture of the real window.
 - **Run on Linux:** `e2e/scissors.spec.ts`, 31 of 31. It drives the real window over the real
-  engine through a stand-in for the desktop host (`e2e/quickHost.ts`, new: nothing had ever
+  engine through a stand-in for the desktop host (`e2e/quickWindow.ts`, new: nothing had ever
   clicked in this window), runs the job and reads the pages of the file that comes out. Its first
   25 all failed on the old window. Frames while 300 and 500 pages are scrolled and swept, in
   headless Chromium with no graphics card on a busy machine: the middle one 16.7 ms; at 100% none

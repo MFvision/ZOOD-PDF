@@ -3,8 +3,8 @@ import type { Locator, Page } from '@playwright/test';
 import { bigPdf, readSaved } from './bigFile';
 import { test } from './helpers';
 import { core } from './pdfBytes';
-import { openQuick } from './quickHost';
-import type { QuickSetup } from './quickHost';
+import { openQuick } from './quickWindow';
+import type { QuickSetup } from './quickWindow';
 
 /**
  * The scissors on the quick tools ring (the owner, 2026-12-31): "when you
@@ -20,7 +20,7 @@ import type { QuickSetup } from './quickHost';
  *
  * Every made-up page is headed "Sheet N" (`bigFile.ts`), so a page's text
  * says which one it is. What is proven here is the window in a browser on
- * the app's own engine (`quickHost.ts`); the ring and the window's frame
+ * the app's own engine (`quickWindow.ts`); the ring and the window's frame
  * exist only in the desktop app.
  */
 

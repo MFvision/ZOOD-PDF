@@ -203,6 +203,11 @@ body:has(.quick) {
   color: var(--secondary-label);
 }
 
+.quick-left-out {
+  display: block;
+  color: var(--label);
+}
+
 .quick-good {
   color: var(--green);
 }

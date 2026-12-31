@@ -457,12 +457,12 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | lib | 8: core_version, debug_selfcheck, open_url, read_file_bytes, startup_file, startup_tool, ui_log, quick_open_in_editor | 0 | 8 of 8 | 2 (cloud-desktop.spec.ts, desktop-files.spec.ts) |
 | save | 1: save_file | 8 | 1 of 1 | 1 (desktop-files.spec.ts) |
 | doc_window | 1: open_document_window | 1 | 1 of 1 | none |
-| core_bridge | 15: core_engine, doc_open, doc_close, doc_page_count, doc_page_size, doc_render_page, doc_extract_text, doc_text_lines, doc_search, doc_metadata, doc_paragraphs, doc_replace_paragraph, doc_add_text, doc_save, core_call | 6 | 15 of 15 | 1 (scissors.spec.ts, through quickHost.ts: 9 of them, over the real engine) |
+| core_bridge | 15: core_engine, doc_open, doc_close, doc_page_count, doc_page_size, doc_render_page, doc_extract_text, doc_text_lines, doc_search, doc_metadata, doc_paragraphs, doc_replace_paragraph, doc_add_text, doc_save, core_call | 6 | 15 of 15 | 1 (scissors.spec.ts, through quickWindow.ts: 9 of them, over the real engine) |
 | print | 4: print_available, print_mode, print_pdf, print_webview | 1 | 4 of 4 | none |
 | signing | 3: net_exchange, pkcs11_certificates, pkcs11_sign | 9 | 3 of 3 | none |
 | cloud | 7: cloud_auth_listen, cloud_auth_wait, cloud_auth_cancel, cloud_token, cloud_has_session, cloud_forget, cloud_http | 22 | 7 of 7 | 7 (cloud-desktop.spec.ts) |
 | menu | 1: set_menu | 6 | 1 of 1 | 1 (native-menu.spec.ts) |
-| batch | 2: batch_list_folder, batch_write | 4 | 2 of 2 | 1 (scissors.spec.ts, through quickHost.ts: batch_write) |
+| batch | 2: batch_list_folder, batch_write | 4 | 2 of 2 | 1 (scissors.spec.ts, through quickWindow.ts: batch_write) |
 | library | 11: library_scan_start, library_scan_stop, library_read_file, library_stat, library_index_path, library_index_save, library_index_load, library_index_list, library_index_delete, library_watch_start, library_watch_stop | 15 | 11 of 11 | none |
 | ai | 9: ai_model_status, ai_model_download, ai_model_cancel_download, ai_model_delete, ai_runtime, ai_memory_bytes, ai_generate, ai_count_tokens, ai_cancel | 18 | 9 of 9 | 3 (askHost.mjs, ask-list.mjs) |
 | decide | 2: ai_decide, ai_decide_warm | 6 | 2 of 2 | none |
@@ -473,7 +473,7 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | places | 2: library_places_remember, library_places_forget | 4 | 2 of 2 | none |
 | updates | 4: update_check, update_install, unsaved_report, unsaved_total | 1 | 4 of 4 | none |
 | quit | 4: open_report, quit_ask_get, quit_ask_set, close_words | 3 | 4 of 4 | none |
-| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 6 | 5 of 5 | 1 (scissors.spec.ts, through quickHost.ts: quick_job, quick_close) |
+| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 6 | 5 of 5 | 1 (scissors.spec.ts, through quickWindow.ts: quick_job, quick_close) |
 | shell_menu | 2: shell_menu_set, shell_menu_state | 7 | 2 of 2 | none |
 | ring | 6: ring_pick, ring_phone, ring_take, ring_done, ring_configure, ring_settings | 5 | 6 of 6 | none |
 | sort | 16: sort_job, sort_look, sort_made, sort_apply, sort_undo, sort_close, sort_listen, sort_voice, zone_keep, zone_took, zone_act, zone_note, zone_made, zone_undo_made, zone_show_made, zone_print_made | 7 | 16 of 16 | none |

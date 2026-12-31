@@ -106,7 +106,7 @@ export function QuickPages({ tool, picks, options, onOptions, work, file, name, 
                 {t('quick.pick.none')}
               </button>
             </div>
-          ) : count > 1 ? (
+          ) : count > 1 || several ? (
             <CutEvery value={(options as SplitOptions).every} most={several ? MOST_EVERY : count - 1} onCut={(every) => onOptions(cutEvery(options, every))} />
           ) : null}
         </div>

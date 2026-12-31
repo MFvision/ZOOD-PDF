@@ -5,7 +5,7 @@ import { translate } from '../i18n/messages';
 import type { Lang, TKey, TParams } from '../i18n/messages';
 import { MAX_LIST, cutEvery, pageWork, picksOf, pointedAt, typedList, wholeChoice } from './pageWork';
 import type { PageWork } from './pageWork';
-import { MAX_SPLIT_PARTS, findQuickTool, splitGroups, windowOptions } from './plan';
+import { findQuickTool, splitGroups, windowOptions } from './plan';
 import type { SplitOptions } from './plan';
 import { choiceWords, counted, doWords } from './words';
 
@@ -120,10 +120,11 @@ describe('where a split cuts the file in view', () => {
     expect(split({ ranges: '9-' }, 8, true)).toMatchObject({ trouble: null, ready: true });
   });
 
-  it('makes no more files than it says, and shows the pages of the rest as left out', () => {
-    const long = split({ how: 'every', every: 1 }, MAX_SPLIT_PARTS + 200);
-    expect(long).toMatchObject({ made: MAX_SPLIT_PARTS, taken: MAX_SPLIT_PARTS, ready: true });
-    expect(long.fileOf!.slice(-200).every((file) => file === null)).toBe(true);
+  it('says as many files as it makes, however many, and leaves no page out', () => {
+    // A split once stopped at 500 files (BUGS.md, A2).
+    const long = split({ how: 'every', every: 1 }, 620);
+    expect(long).toMatchObject({ made: 620, taken: 620, ready: true });
+    expect(long.fileOf).toEqual(Array.from({ length: 620 }, (_, file) => file));
   });
 
   it('a cut made by hand is written in the parts, and goes on past the end for the longer files', () => {

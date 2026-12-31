@@ -42,7 +42,7 @@ async function report() {
  * has the real engine behind it.
  */
 async function scissors(page, lang) {
-  const { openQuick } = await import('../../apps/web/e2e/quickHost.ts');
+  const { openQuick } = await import('../../apps/web/e2e/quickWindow.ts');
   await openQuick(page, { tool: 'extract', lang, files: [{ name: lang === 'ar' ? 'تقرير المشروع.pdf' : 'Project report.pdf', bytes: await report() }] });
 }
 

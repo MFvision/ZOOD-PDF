@@ -59,7 +59,7 @@ holds them to it.
    (Settings › Quick tools, the ring, the phone remote) run against a stand-in
    for the native side, `scripts/support/desktop-host.mjs`; the scissors' window,
    which shows the file's own pages, against the browser specs' stand-in, which
-   has the real engine (`apps/web/e2e/quickHost.ts`). Retake them after
+   has the real engine (`apps/web/e2e/quickWindow.ts`). Retake them after
    the screens they show change:
 
    ```
