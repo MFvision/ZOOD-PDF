@@ -213,11 +213,23 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
   }
 }
 
+/** What a report counts as not in the PDF. Another count added to it does not compile until it is said here too. */
+type Counted = Exclude<{ [K in keyof CreateReport]: CreateReport[K] extends number ? K : never }[keyof CreateReport], 'pages'>;
+const SAID: Record<Counted, TKey> = {
+  missingGlyphs: 'create.missingGlyphs',
+  picturesLeftOut: 'create.picturesLeftOut',
+  formulasLeftOut: 'create.formulasLeftOut',
+  commentsLeftOut: 'create.commentsLeftOut',
+  embeddedLeftOut: 'create.embeddedLeftOut',
+};
+
 /** What a new PDF does not have of its files, as the Create panel says it. */
 function lostIn(report: CreateReport): LeftOut[] {
   const lost: LeftOut[] = [];
   if (report.truncated) lost.push({ key: 'create.truncated', pages: true });
-  if (report.picturesLeftOut > 0) lost.push({ key: 'create.picturesLeftOut', params: { count: report.picturesLeftOut } });
+  for (const what of Object.keys(SAID) as Counted[]) {
+    if (report[what] > 0) lost.push({ key: SAID[what], params: { count: report[what] } });
+  }
   return lost;
 }
 

@@ -13,7 +13,7 @@ vi.mock('../core/host-tauri', () => ({
 vi.mock('../create/environment', () => ({ appCreateEnvironment: () => ({}) }));
 vi.mock('../create/createPdf', () => ({ DEFAULT_CREATE_OPTIONS: {}, createPdf: vi.fn() }));
 
-const WHOLE: CreateReport = { pages: 1, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
+const WHOLE: CreateReport = { pages: 1, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
 
 /** Convert to PDF on `paths`, with what making the PDF reports; each file's last state. */
 async function convert(paths: string[], onePdf: boolean, report: (names: string[]) => Partial<CreateReport>): Promise<FileState[]> {
@@ -47,9 +47,17 @@ describe('the quick tools, Convert to PDF', () => {
     expect(states.map((s) => s.state)).toEqual(['done', 'failed']);
   });
 
-  it('says so when a file was cut short or lost pictures', async () => {
+  it('says so when a file was cut short or lost pictures, formulas, comments or embedded files', async () => {
     expect((await convert(['/a.csv'], false, () => ({ truncated: true })))[0]).toMatchObject({ state: 'done', leftOut: [{ key: 'create.truncated', pages: true }] });
     expect((await convert(['/a.html'], false, () => ({ picturesLeftOut: 2 })))[0]).toMatchObject({ state: 'done', leftOut: [{ key: 'create.picturesLeftOut', params: { count: 2 } }] });
+    for (const [what, key] of [
+      ['missingGlyphs', 'create.missingGlyphs'],
+      ['formulasLeftOut', 'create.formulasLeftOut'],
+      ['commentsLeftOut', 'create.commentsLeftOut'],
+      ['embeddedLeftOut', 'create.embeddedLeftOut'],
+    ] as const) {
+      expect((await convert(['/a.docx'], false, () => ({ [what]: 4 })))[0]).toMatchObject({ state: 'done', leftOut: [{ key, params: { count: 4 } }] });
+    }
     expect((await convert(['/a.csv'], false, () => ({})))[0]).toEqual({ state: 'done', output: 'a.pdf' });
   });
 });
