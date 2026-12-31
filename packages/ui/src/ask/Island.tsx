@@ -104,6 +104,8 @@ import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
 import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
+import { leftToThePerson, takesAway } from './losing';
+import { getSettings } from '../state/settings';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
 import { answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, readAgainAs, safeSite, settledAnswer, siteAsked, siteName, stillFresh } from './followUp';
@@ -469,6 +471,8 @@ type Phase =
       step: number;
       of: number;
       wait: GuideWait;
+      /** What it takes away, said before the yes (`losing.ts`). */
+      away?: string;
       /** Do it for me was asked outside ZOOD PDF: it only points there. */
       onlyPoints: boolean;
     }
@@ -2448,6 +2452,13 @@ function Island() {
     const live = beginGuide();
     const mode: Intent = said === 'show' ? 'show' : 'do';
     const talks = shouldTalk(readAskPreferences().talkBack, spoken);
+    // A choice that keeps less than now loses the rest: said, and done after a yes.
+    const away = mode === 'do' ? awayWords(step, language) : '';
+    if (away) {
+      setPhase({ kind: 'guide', mode, words, say: step.label, step: 1, of: 1, wait: 'confirm', onlyPoints: false, away });
+      aloud(`${step.label}. ${away} ${translate(language, 'ask.guide.confirmAway')}`, spoken);
+      if ((await waitFor()) === 'stop' || !live()) return true;
+    }
     setPhase({ kind: 'guide', mode, words, say: step.label, step: 1, of: 1, wait: mode === 'show' ? 'click' : 'busy', onlyPoints: false });
     if (talks && mode === 'show') void utter(step.label);
     try {
@@ -2470,6 +2481,12 @@ function Island() {
       endGuide();
       if (done.reason === 'said' && !done.ran) return true;
       const vars = { name: named.name, choice: named.choice };
+      // A button that resets, deletes or clears is only shown: what it does is said, and nothing is ticked.
+      const empties = asked && done.ran && mode === 'do' ? leftToThePerson(asked.entry.id) : null;
+      if (empties) {
+        verdict.current = answered(translate(language, 'ask.setting.yoursNote'));
+        return (sayOnly(words, translate(language, 'ask.setting.yours', { name: named.name, what: translate(language, empties) }), spoken), true);
+      }
       const say = unknown
         ? translate(language, 'ask.setting.unknown')
         : !asked
@@ -2538,6 +2555,12 @@ function Island() {
     return choice ? `${name}: ${choice}` : name;
   };
 
+  /** What a step takes away, in the language of the request; '' when nothing (`losing.ts`). */
+  const awayWords = (step: BookStep, language: 'ar' | 'en'): string => {
+    const away = takesAway(step, getSettings());
+    return away ? translate(language, away.key, away.vars) : '';
+  };
+
   /** Runs the book's steps in the editor: one by one, lit; Show me waits for each click. */
   const runBook = async (mode: Intent, words: string, steps: BookStep[], spoken: boolean) => {
     const mine = era.current;
@@ -2557,8 +2580,10 @@ function Island() {
       for (const [index, step] of steps.entries()) {
         const say = stepWords(step);
         if (mode === 'do') {
-          if (asksFirst(step)) {
-            show(say, index + 1, 'confirm');
+          const away = awayWords(step, language);
+          if (away || asksFirst(step)) {
+            if (live()) setPhase({ kind: 'guide', mode, words, say, step: index + 1, of: steps.length, wait: 'confirm', onlyPoints: false, ...(away ? { away } : {}) });
+            if (away) aloud(`${say}. ${away} ${translate(language, 'ask.guide.confirmAway')}`, spoken);
             if ((await waitFor()) === 'stop' || !live()) return;
           }
           show(say, index + 1, 'busy');
@@ -3533,6 +3558,11 @@ function Island() {
               {phase.say}
             </p>
           )}
+          {phase.away && (
+            <p className="ask-say" dir="auto">
+              {phase.away}
+            </p>
+          )}
           <p className="ask-detail">
             {phase.wait === 'click'
               ? t(phase.onlyPoints ? 'ask.guide.onlyPoints' : 'ask.guide.clickThere')
@@ -3541,7 +3571,7 @@ function Island() {
                 : phase.wait === 'busy'
                   ? t('ask.guide.clicking')
                   : phase.wait === 'confirm'
-                    ? t('ask.guide.confirm')
+                    ? t(phase.away ? 'ask.guide.confirmAway' : 'ask.guide.confirm')
                     : phase.wait === 'paused'
                       ? t('ask.guide.paused')
                       : t('ask.guide.telling')}

@@ -52,6 +52,8 @@ export interface SettingEntry {
   desktop?: boolean;
   /** Its label is not one of its names (it is also a menu command's: "Earlier versions"). */
   unnamed?: boolean;
+  /** It resets, deletes or clears: what it does, in Settings' own words. Only ever shown (`losing.ts`). */
+  empties?: TKey;
   /** Kept by the host, not in the page's state: Settings opens afresh after a change, to show it. */
   host?: boolean;
 }
@@ -370,6 +372,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'home',
     label: 'prefs.clearRecent',
     kind: 'show',
+    empties: 'prefs.clearRecentHint',
     names: ['clear recent files', 'clear the recent files', 'delete recent files', 'clear recents', 'clear history of files', 'مسح الملفات الاخيره', 'امسح الملفات الاخيره', 'احذف الملفات الاخيره', 'حذف الملفات الاخيره'],
   },
   // Quick tools
@@ -718,6 +721,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'ai',
     label: 'prefs.forgetChats',
     kind: 'show',
+    empties: 'prefs.forgetChatsHint',
     names: ['delete chat history', 'delete all chats', 'clear chats', 'clear chat history', 'forget chats', 'حذف المحادثات', 'احذف المحادثات', 'مسح المحادثات', 'امسح المحادثات', 'حذف سجل المحادثات'],
   },
   // My details
@@ -787,6 +791,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'prefs.resetAll',
     kind: 'show',
+    empties: 'prefs.resetAllHint',
     names: ['reset all settings', 'reset settings', 'factory reset', 'default settings', 'اعاده الاعدادات', 'اعاده كل الاعدادات', 'رجع الاعدادات', 'الاعدادات الافتراضيه'],
   },
   {
