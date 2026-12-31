@@ -116,6 +116,21 @@ jobs:
             grep -E "Test Case .*(passed|failed)|error:|TYPED|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
             xcrun simctl shutdown "$device" || true
           done
+          # The app died: what it was doing, from the simulator's own report.
+          if [ "$status" != 0 ]; then
+            for report in $(ls -t ~/Library/Logs/DiagnosticReports/PDFEditor*.ips 2>/dev/null | head -2); do
+              echo "== $report"
+              python3 - "$report" <<'PY' || true
+          import json, sys
+          body = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+          print(body.get("exception"), body.get("termination"), body.get("asi"))
+          for thread in body.get("threads", []):
+              if thread.get("triggered"):
+                  for frame in thread["frames"][:40]:
+                      print(" ", frame.get("symbol"), frame.get("sourceFile", ""), frame.get("sourceLine", ""))
+          PY
+            done
+          fi
           exit $status
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
