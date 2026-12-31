@@ -267,6 +267,37 @@ test('a page number selected to be typed over stays selected while the view pass
   await expect(box).toHaveValue('8');
 });
 
+/**
+ * The keys and the wheel used while a file just opened still settles and the page asked for waits:
+ * they moved page 1, and were gone when the view went to the page (page 40 on screen, not 41 or
+ * further; the fourth check, 2026-12-31). They count from the page asked for, once it is there.
+ */
+for (const [how, pageLayout, least] of [
+  ['Page Down three times', 'continuous', 41],
+  ['the wheel', 'continuous', 43],
+  ['Page Down three times', 'single', 43],
+  ['the wheel', 'single', 41],
+] as const) {
+  test(`what is pressed while a page asked for at opening is waited for counts from that page: ${how}, ${pageLayout}`, async ({ page, stayLocal: _ }) => {
+    await page.addInitScript((layout) => localStorage.setItem('zood.settings', JSON.stringify({ hiddenHomeSections: [], pageLayout: layout })), pageLayout);
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+    const box = page.getByRole('textbox', { name: 'Current page' });
+    await box.fill('40');
+    await box.press('Enter');
+    await page.mouse.click(690, 600);
+    if (how === 'the wheel') await page.mouse.wheel(0, 6000);
+    else for (let press = 0; press < 3; press += 1) await page.keyboard.press('PageDown');
+    await expect.poll(async () => Number(await box.inputValue()), { timeout: 15_000 }).toBeGreaterThanOrEqual(least);
+    await page.waitForTimeout(1500);
+    const said = Number(await box.inputValue());
+    // What is on screen, where the pages are one under another: the sideways strip has no height to measure.
+    if (pageLayout === 'continuous') expect(Math.abs((await pageOnScreen(page, 100)) - said)).toBeLessThanOrEqual(1);
+    expect(said).toBeGreaterThanOrEqual(least);
+    expect(said).toBeLessThan(50);
+  });
+}
+
 test('a page asked for in a file left at once is kept for its tab, and the other file is not moved', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
