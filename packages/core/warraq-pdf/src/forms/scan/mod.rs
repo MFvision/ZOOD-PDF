@@ -1,0 +1,514 @@
+//! What is on a page that is a picture.
+//!
+//! A scanned form has no letters and no lines of its own: it is one picture.
+//! `look` reads that picture for what `super::detect` reads of a page that
+//! draws its own: the ruled lines, the dotted leaders, the small boxes and
+//! circles, and where there is print. What of it is a place to write on is
+//! judged afterwards (`super::blanks`), with the same rules as on any page.
+//!
+//! Nothing here is learned from examples, and nothing leaves the engine: it
+//! is arithmetic over the picture's shades of grey, the same on every system.
+//!
+//! 1. How dark each point is against the paper round it (`paper::ink`).
+//! 2. How far the sheet was turned, and the page turned back (`paper`).
+//! 3. Lines across and down (`strokes`).
+//! 4. Boxes and circles to tick, then what is left: print (`shapes`).
+//!
+//! A picture can be anything, so each step has a limit, and a picture past it
+//! (a weave, dust, a hatched drawing) reads as a page with nothing on it.
+mod paper;
+mod shapes;
+mod strokes;
+
+use strokes::{Kind, Stroke};
+
+/// Pixels to a point in the picture `look` takes: 150 to the inch, at which a
+/// hair line is still a pixel wide and a page is read in a tenth of a second.
+pub const DENSITY: f32 = 150.0 / 72.0;
+/// Pixels of a picture at most: an A4 page at `DENSITY` has 2.2 million.
+pub const MAX_PIXELS: usize = 14_000_000;
+/// The shortest line across the page and down it that is kept, in points:
+/// the side of a small cell.
+pub(super) const SHORTEST_ACROSS: f32 = 12.0;
+pub(super) const SHORTEST_DOWN: f32 = 9.0;
+/// Pieces of print kept at most.
+const MAX_PRINT: usize = 40_000;
+/// The side of the squares the page's evenness is kept in, in pixels.
+const PATCH: usize = 4;
+/// How dark a box to write in can be tinted: darker is a bar, or what the
+/// sheet lies on.
+const TINTED: usize = 90;
+
+/// A page in shades of grey, 0 black to 255 white, row by row, at `DENSITY`.
+pub struct Grey<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: &'a [u8],
+}
+
+/// A line the picture shows, in points of the straightened page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Line {
+    pub horizontal: bool,
+    /// y of a line across, x of one down the page.
+    pub at: f32,
+    pub from: f32,
+    pub to: f32,
+    /// How far it moves over for each point along: a photographed page's
+    /// lines are not all level when most are.
+    pub lean: f32,
+    pub thick: f32,
+    /// The edge of a dark bar or a shaded area, which closes a cell but is
+    /// nothing to write on.
+    pub edge: bool,
+    /// Whether ink goes on right from its start, and from its end: Arabic
+    /// letters are drawn apart with a line that is no line to write on.
+    pub tied: [bool; 2],
+}
+
+/// What a picture shows. Everything is in points of the page set straight:
+/// from the top-left corner of the page as it is shown, y down, turned back
+/// about its middle by `angle`.
+#[derive(Debug, Clone, Default)]
+pub struct Seen {
+    /// Degrees counter-clockwise the page is turned.
+    pub angle: f32,
+    /// Lines, across and down.
+    pub rules: Vec<Line>,
+    /// Pieces of a line, across and down, too short to be one: a broken
+    /// line's, or dashes.
+    pub dashes: Vec<Line>,
+    /// Rows of dots or dashes, all across.
+    pub leaders: Vec<Line>,
+    /// Empty boxes to tick: `[x0, top, x1, bottom]`, and whether it is round.
+    pub ticks: Vec<([f32; 4], bool)>,
+    /// A line with short dividers standing on it, evenly apart, and how many
+    /// letters it takes.
+    pub combs: Vec<([f32; 4], usize)>,
+    /// The boxes of what is written or printed: letters, words, pictures;
+    /// the dots of letters, and what dust lies among them, after the rest.
+    pub print: Vec<[f32; 4]>,
+    /// How many of `print` are more than a dot.
+    pub solid: usize,
+    /// The usual size of the print, in points.
+    pub body: f32,
+    patches: Patches,
+}
+
+/// How dark the page is, a small square at a time.
+#[derive(Debug, Clone, Default)]
+struct Patches {
+    columns: usize,
+    dark: Vec<u8>,
+    /// Points from the page's left edge and top to the first square.
+    left: f32,
+    top: f32,
+    noise: f32,
+}
+
+impl Seen {
+    /// Whether an area is bare paper, or evenly tinted as a box to fill in
+    /// can be. A photograph, a pattern or a stamp is not.
+    pub fn even(&self, area: [f32; 4]) -> bool {
+        let (counts, total) = self.patches.counted(area);
+        if total == 0 {
+            return true;
+        }
+        let mut seen = 0;
+        let usual = counts
+            .iter()
+            .position(|n| {
+                seen += n;
+                seen * 2 >= total
+            })
+            .unwrap_or(0);
+        let near = (1.5 * self.patches.noise).max(13.0) as usize;
+        let other: u32 = counts
+            .iter()
+            .enumerate()
+            .filter(|(v, _)| v.abs_diff(usual) > near)
+            .map(|(_, n)| n)
+            .sum();
+        usual <= TINTED && other * 12 <= total
+    }
+
+    /// Whether an area is dark for the most part: what a sheet lies on.
+    pub fn dark(&self, area: [f32; 4]) -> bool {
+        let (counts, total) = self.patches.counted(area);
+        let dark: u32 = counts[TINTED + 1..].iter().sum();
+        dark * 2 > total
+    }
+}
+
+impl Patches {
+    /// How many squares of an area are how dark, and how many there are.
+    fn counted(&self, area: [f32; 4]) -> ([u32; 256], u32) {
+        let side = PATCH as f32 / DENSITY;
+        let place = |v: f32, from: f32| ((v - from) / side).max(0.0);
+        let (x0, x1) = (
+            place(area[0], self.left).ceil() as usize,
+            place(area[2], self.left).floor() as usize,
+        );
+        let (y0, y1) = (
+            place(area[1], self.top).ceil() as usize,
+            place(area[3], self.top).floor() as usize,
+        );
+        let mut counts = [0u32; 256];
+        let mut total = 0u32;
+        for y in y0..y1.min(self.dark.len() / self.columns.max(1)) {
+            let row = y * self.columns;
+            for v in self
+                .dark
+                .get(row + x0.min(self.columns)..row + x1.min(self.columns))
+                .unwrap_or(&[])
+            {
+                counts[*v as usize] += 1;
+                total += 1;
+            }
+        }
+        (counts, total)
+    }
+}
+
+/// Reads a page's picture. `None` when it is no page: no light ground, more
+/// lines or specks than a form has, or too large.
+pub fn look(grey: &Grey) -> Option<Seen> {
+    if grey.width.checked_mul(grey.height)? > MAX_PIXELS {
+        return None;
+    }
+    let mut ink = paper::ink(grey)?;
+    let level = paper::ink_level(&ink);
+    let angle = paper::turn(&ink, level);
+    // Under a sixteenth of a degree a line stays within a pixel over half
+    // the page: turning would only blur it.
+    let angle = if angle.abs() < 0.06 { 0.0 } else { angle };
+    if angle != 0.0 {
+        ink = paper::straightened(&ink, angle);
+    }
+    // Where the straightened page lies: both have the same middle.
+    let left = (grey.width as f32 - ink.w as f32) / 2.0;
+    let top = (grey.height as f32 - ink.h as f32) / 2.0;
+    let x = |px: f32| (px + left) / DENSITY;
+    let y = |px: f32| (px + top) / DENSITY;
+
+    let mut across = strokes::across(&ink, level, SHORTEST_ACROSS * DENSITY)?;
+    let mut down = strokes::across(&ink.turned_over(), level, SHORTEST_DOWN * DENSITY)?;
+    down.retain(|s| s.kind != Kind::Dotted);
+    claimed(&mut across, true);
+    claimed(&mut down, false);
+
+    let whole = shapes::blobs(&ink, level)?;
+    let ticks = shapes::ticks(&ink, level, &whole);
+    let combs = combs(&ink, level, &across);
+    shapes::wipe_ticks(&mut ink, &ticks);
+    let drawn = |s: &&Stroke| s.kind != Kind::Edge;
+    shapes::wipe_strokes(
+        &mut ink,
+        &across.iter().filter(drawn).copied().collect::<Vec<_>>(),
+        false,
+    );
+    shapes::wipe_strokes(
+        &mut ink,
+        &down.iter().filter(drawn).copied().collect::<Vec<_>>(),
+        true,
+    );
+    let left_over = shapes::blobs(&ink, level)?;
+
+    // Lines down the page were found in it turned over: their rows are its
+    // columns. A pixel's middle is half a pixel from its start.
+    let line = |s: &Stroke, horizontal: bool| {
+        let (along, over): (&dyn Fn(f32) -> f32, &dyn Fn(f32) -> f32) =
+            if horizontal { (&x, &y) } else { (&y, &x) };
+        Line {
+            horizontal,
+            at: over(s.at + 0.5),
+            from: along(s.from),
+            to: along(s.to),
+            lean: s.lean,
+            thick: s.thick / DENSITY,
+            edge: s.kind == Kind::Edge,
+            tied: s.tied,
+        }
+    };
+    let mut rules: Vec<Line> = Vec::new();
+    let mut dashes: Vec<Line> = Vec::new();
+    let mut leaders: Vec<Line> = Vec::new();
+    let found = across.iter().map(|s| (s, true));
+    for (s, horizontal) in found.chain(down.iter().map(|s| (s, false))) {
+        match s.kind {
+            Kind::Dotted => leaders.push(line(s, true)),
+            Kind::Short => dashes.push(line(s, horizontal)),
+            Kind::Ruled | Kind::Edge => rules.push(line(s, horizontal)),
+        }
+    }
+    let boxed = |x0: i32, y0: i32, x1: i32, y1: i32| {
+        [x(x0 as f32), y(y0 as f32), x(x1 as f32), y(y1 as f32)]
+    };
+    let ticks = ticks
+        .iter()
+        .map(|t| (boxed(t.x0, t.y0, t.x1, t.y1), t.round))
+        .collect();
+    let combs: Vec<([f32; 4], usize)> = combs
+        .into_iter()
+        .map(|(r, n)| ([x(r[0]), y(r[1]), x(r[2]), y(r[3])], n))
+        .collect();
+    let print = print(&left_over, &rules, &combs, grey, &boxed);
+
+    let columns = ink.w / PATCH;
+    let mut patches = Vec::with_capacity(columns * (ink.h / PATCH));
+    for rows in ink.dark.chunks_exact(ink.w * PATCH) {
+        for c in 0..columns {
+            let sum: u32 = rows
+                .chunks_exact(ink.w)
+                .flat_map(|row| &row[c * PATCH..(c + 1) * PATCH])
+                .map(|v| u32::from(*v))
+                .sum();
+            patches.push((sum / (PATCH * PATCH) as u32) as u8);
+        }
+    }
+    Some(Seen {
+        angle,
+        rules,
+        dashes,
+        leaders,
+        ticks,
+        combs,
+        print: print.boxes,
+        solid: print.solid,
+        body: print.body,
+        patches: Patches {
+            columns,
+            dark: patches,
+            left: x(0.0),
+            top: y(0.0),
+            noise: ink.noise,
+        },
+    })
+}
+
+/// Leaves out the short pieces that are no line's: a piece goes on from a
+/// line, or, across the page, is one of a row of dashes. A 1, an l and an
+/// alef are strokes too, and are print.
+fn claimed(strokes: &mut Vec<Stroke>, dashes: bool) {
+    const NEAR: f32 = 12.0 * DENSITY;
+    let all = strokes.clone();
+    let apart = |a: &Stroke, b: &Stroke| (b.from - a.to).max(a.from - b.to);
+    strokes.retain(|s| {
+        s.kind != Kind::Short || {
+            let mut row = all.iter().filter(|o| {
+                matches!(o.kind, Kind::Ruled | Kind::Short)
+                    && (o.row(s.from) - s.row(s.from)).abs() <= 2.0
+                    && o.from != s.from
+                    && apart(s, o) <= 4.0 * NEAR
+            });
+            row.clone()
+                .any(|o| o.kind == Kind::Ruled && apart(s, o) <= NEAR)
+                || (dashes && row.nth(2).is_some())
+        }
+    });
+}
+
+/// Lines with short dividers standing on them, evenly apart: one letter goes
+/// between two. In pixels, with the number of letters.
+fn combs(ink: &paper::Ink, level: u8, across: &[Stroke]) -> Vec<([f32; 4], usize)> {
+    let mut out = Vec::new();
+    let (least, most) = (8.0 * DENSITY, 30.0 * DENSITY);
+    for s in across {
+        if s.kind != Kind::Ruled || s.len() < 3.0 * least {
+            continue;
+        }
+        // How far ink rises from the line at each point of it, and just past
+        // its ends: where a divider stands on its very end, the line was
+        // found to begin after it.
+        let past = (5.0 * DENSITY) as i32;
+        let (from, to) = (s.from as i32 - past, s.to as i32 + past);
+        let start = (s.thick / 2.0 + 1.0).ceil() as i32;
+        let tallest = (12.0 * DENSITY) as i32;
+        let mut stands: Vec<(f32, f32)> = Vec::new(); // column, height
+        let mut open: Option<(i32, i32)> = None; // first column, tallest so far
+        let mut wide = false;
+        for x in from..=to + 1 {
+            // A divider may have lost a piece on the scan, its foot too.
+            let foot = s.row(x as f32).round() as i32 - start;
+            let (mut height, mut inked, mut up) = (0, 0, 0);
+            while x <= to && up < tallest && up - height <= 5 {
+                if ink.at(x, foot - up) >= level {
+                    height = up + 1;
+                    inked += 1;
+                }
+                up += 1;
+            }
+            let height = if inked * 5 >= height * 2 { height } else { 0 };
+            let standing = height >= (2.2 * DENSITY) as i32;
+            match (&mut open, standing) {
+                (None, true) => open = Some((x, height)),
+                (Some((_, h)), true) => *h = (*h).max(height),
+                (Some((first, h)), false) => {
+                    // Letters written on the line stand on it too, but are
+                    // wider; past its ends they are its label's.
+                    if x - *first <= 6 {
+                        stands.push(((*first + x - 1) as f32 / 2.0, *h as f32));
+                    } else if x > s.from as i32 && *first < s.to as i32 {
+                        wide = true;
+                    }
+                    open = None;
+                }
+                (None, false) => {}
+            }
+        }
+        if stands.len() < 3 || wide {
+            continue;
+        }
+        let mut steps: Vec<f32> = stands.windows(2).map(|p| p[1].0 - p[0].0).collect();
+        steps.sort_by(f32::total_cmp);
+        let step = steps[steps.len() / 2];
+        let mut heights: Vec<f32> = stands.iter().map(|s| s.1).collect();
+        heights.sort_by(f32::total_cmp);
+        let tall = heights[heights.len() / 2];
+        if !(least..=most).contains(&step) || tall >= tallest as f32 - 1.0 {
+            continue;
+        }
+        // Counted from a divider that keeps step with the most others.
+        let in_step = |of: f32| {
+            stands
+                .iter()
+                .filter(|(x, h)| {
+                    let at = (x - of) / step;
+                    (at - at.round()).abs() <= 0.16 && (h - tall).abs() <= 0.35 * tall + 2.0
+                })
+                .collect::<Vec<_>>()
+        };
+        let Some(even) = stands
+            .iter()
+            .map(|(x, _)| in_step(*x))
+            .max_by_key(|even| even.len())
+        else {
+            continue;
+        };
+        let (Some((first, _)), Some((last, _))) = (even.first(), even.last()) else {
+            continue;
+        };
+        // The line may go on by a letter past its last divider, on each side.
+        let more = |by: f32| if by >= 0.7 * step { step } else { 0.0 };
+        let left = first - more(first - s.from);
+        let right = last + more(s.to - last);
+        let n = ((right - left) / step).round();
+        let inner = ((last - first) / step).round() + 1.0;
+        if (4.0..=60.0).contains(&n)
+            && even.len() as f32 >= inner - (n / 6.0)
+            && even.len() * 10 >= stands.len() * 8
+            && left - s.from <= 0.3 * step
+            && s.to - right <= 0.3 * step
+        {
+            let y = s.at + 0.5;
+            let height = (1.1 * step).clamp(14.0 * DENSITY, 24.0 * DENSITY).max(tall);
+            out.push(([left, y - height, right, y], n as usize));
+        }
+    }
+    out
+}
+
+/// What `print` finds.
+struct Print {
+    /// Boxes in points, those of dots after the others.
+    boxes: Vec<[f32; 4]>,
+    solid: usize,
+    /// The usual size of the letters.
+    body: f32,
+}
+
+/// What is print among the ink that is left. Dust is not: a speck counts only
+/// beside something larger, as the dots of letters are.
+fn print(
+    blobs: &[shapes::Blob],
+    rules: &[Line],
+    combs: &[([f32; 4], usize)],
+    grey: &Grey,
+    boxed: &dyn Fn(i32, i32, i32, i32) -> [f32; 4],
+) -> Print {
+    let (width, height) = (grey.width as f32 / DENSITY, grey.height as f32 / DENSITY);
+    let mut large: Vec<[f32; 4]> = Vec::new();
+    let mut small: Vec<[f32; 4]> = Vec::new();
+    for b in blobs {
+        let r = boxed(b.x0, b.y0, b.x1, b.y1);
+        let (w, h) = (r[2] - r[0], r[3] - r[1]);
+        // The dark round a sheet that is smaller than the glass.
+        let rim = r[0] < 3.0 || r[1] < 3.0 || r[2] > width - 3.0 || r[3] > height - 3.0;
+        if rim && (w > 0.25 * width || h > 0.25 * height || w < 12.0 || h < 12.0) {
+            continue;
+        }
+        if w < 2.4 && h < 2.4 {
+            small.push(r);
+            continue;
+        }
+        // What is left along a line that was not quite straight.
+        let thin = w.min(h) <= 1.5 && w.max(h) >= 3.0 * w.min(h);
+        let along = |l: &Line| {
+            let (at, from, to) = if l.horizontal {
+                ((r[1] + r[3]) / 2.0, r[0], r[2])
+            } else {
+                ((r[0] + r[2]) / 2.0, r[1], r[3])
+            };
+            // A piece of its length, or one as thick as it is on its very
+            // course.
+            let across = if l.horizontal { h } else { w };
+            let piece = across <= l.thick + 1.0 && (at - l.at).abs() <= 1.0;
+            ((thin && l.horizontal == (w > h) && (at - l.at).abs() <= 2.5) || piece)
+                && from >= l.from - 7.0
+                && to <= l.to + 7.0
+        };
+        // The dividers of a row of letter boxes, whole or in pieces.
+        let divides = |(c, _): &([f32; 4], usize)| {
+            w <= 2.4
+                && r[0] >= c[0] - 2.0
+                && r[2] <= c[2] + 2.0
+                && r[1] >= c[1]
+                && r[3] <= c[3] + 1.0
+        };
+        if rules.iter().any(along) || combs.iter().any(divides) {
+            continue;
+        }
+        large.push(r);
+    }
+    // Where something large is within four points.
+    let side = 4.0;
+    let columns = (width / side) as usize + 3;
+    let rows = (height / side) as usize + 3;
+    let mut near = vec![false; columns * rows];
+    let cell = |v: f32| ((v / side).max(-1.0) + 1.0) as usize;
+    for r in &large {
+        for y in cell(r[1] - side)..=cell(r[3] + side).min(rows - 1) {
+            for x in cell(r[0] - side)..=cell(r[2] + side).min(columns - 1) {
+                if let Some(n) = near.get_mut(y * columns + x) {
+                    *n = true;
+                }
+            }
+        }
+    }
+    let mut heights: Vec<f32> = large
+        .iter()
+        .filter(|r| (3.0..=24.0).contains(&(r[3] - r[1])) && r[2] - r[0] < 80.0)
+        .map(|r| r[3] - r[1])
+        .collect();
+    heights.sort_by(f32::total_cmp);
+    // Most letters are a little over half their size high.
+    let body = heights
+        .get(heights.len() / 2)
+        .map_or(11.0, |h| h / 0.6)
+        .clamp(7.0, 18.0);
+    small.retain(|r| {
+        let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+        near.get(cell(cy) * columns + cell(cx))
+            .copied()
+            .unwrap_or(false)
+    });
+    large.truncate(MAX_PRINT);
+    let solid = large.len();
+    large.extend(small);
+    large.truncate(MAX_PRINT);
+    Print {
+        boxes: large,
+        solid,
+        body,
+    }
+}

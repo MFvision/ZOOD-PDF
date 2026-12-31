@@ -1,0 +1,282 @@
+//! Where a scanned form expects to be written on.
+//!
+//! `super::scan` says what a page's picture shows: lines, dots, small boxes,
+//! print. This says which of them are places to write on, the way a person
+//! sees it before reading a word: a line with a label at its start, an empty
+//! cell beside a written one, a box with words next to it. The rest (the rule
+//! under a heading, the sides of a table of figures, a frame) is not.
+//!
+//! Cells, labels, names and kinds are worked out by `super::detect`, from the
+//! picture's lines and the page's words as from any other page's. Whether
+//! something is written in a place is always read from the ink, never from
+//! the words: reading the page first gives the blanks their names, and leaves
+//! them where they were.
+//!
+//! * `boxes`: cells of tables, boxes, letter boxes, boxes to tick.
+//! * `lines`: ruled and dotted lines, and dates in three parts.
+//! * `words`: the words of a reading, set on the ink they were read from.
+mod boxes;
+mod lines;
+mod words;
+
+use std::collections::HashSet;
+
+use warraq_text::PositionedGlyph;
+
+use super::detect::{
+    below, beside, further, inside, marks_of, reads_from_right, same_place, settled, Found, Mark,
+    Proposal,
+};
+use super::scan::{Line, Seen};
+
+/// Candidates of a kind judged on one page at most; a form has some tens.
+const MAX_CANDIDATES: usize = 1500;
+
+/// A page's picture, with what the page has besides. Everything is in points
+/// of the page set straight (`Seen`).
+pub struct PicturePage<'a> {
+    pub width: f32,
+    pub height: f32,
+    pub seen: &'a Seen,
+    /// The words read off the picture, a glyph for each letter or each word:
+    /// they name, no more.
+    pub words: &'a [PositionedGlyph],
+    /// Where the page's pictures lie: nothing outside them is proposed.
+    pub pictures: &'a [[f32; 4]],
+    /// Fields the page already has.
+    pub existing: &'a [[f32; 4]],
+}
+
+/// Proposes fields for a page's picture.
+pub fn detect_in_picture(page: &PicturePage) -> Vec<Proposal> {
+    let groups = boxes::closing(page.seen);
+    let sheet = Sheet::new(page, boxes::closed(&groups, page.width, page.height));
+    let mut votes = Votes::default();
+
+    let mut found: Vec<Found> = Vec::new();
+    let mut rows = boxes::letter_boxes(&sheet);
+    let lines = lines::Lines::of(&sheet, &groups.concat(), &mut rows);
+    let in_a_row = |r: [f32; 4]| {
+        rows.iter()
+            .any(|(row, _)| inside(*row, (r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0))
+    };
+    found.extend(rows.iter().map(|(rect, n)| Found {
+        kind: "text",
+        rect: *rect,
+        source: "comb",
+        pattern: None,
+        rank: 0,
+        cell: boxes::holder(*rect, &sheet.cells),
+        comb: Some(*n),
+    }));
+    found.extend(boxes::to_tick(&sheet, &mut votes, &in_a_row));
+    found.extend(boxes::to_fill(&sheet, &mut votes, &in_a_row));
+    found.extend(lines.to_write_on(&sheet, &mut votes, &in_a_row));
+    found.retain(|f| {
+        let (x, y) = ((f.rect[0] + f.rect[2]) / 2.0, (f.rect[1] + f.rect[3]) / 2.0);
+        page.pictures.iter().any(|p| inside(*p, x, y))
+            && !page.existing.iter().any(|e| same_place(*e, f.rect))
+    });
+    let words = words::on_the_ink(page.words, &sheet);
+    let marks = marks_of(&words);
+    let rtl_page = reads_from_right(&marks).unwrap_or(votes.arabic());
+    settled(
+        found,
+        &marks,
+        &words,
+        &sheet.cells,
+        rtl_page,
+        true,
+        |_, _, _| true,
+    )
+}
+
+/// The page as it is judged: what its picture shows, and what that makes.
+struct Sheet<'a> {
+    seen: &'a Seen,
+    width: f32,
+    height: f32,
+    /// What is written or printed on it, as marks nobody has read: solid
+    /// pieces first, then the dots of letters.
+    print: Vec<Mark>,
+    solid: usize,
+    cells: Vec<[f32; 4]>,
+    /// Those of the cells that something is written in.
+    written: HashSet<[u32; 4]>,
+}
+
+impl<'a> Sheet<'a> {
+    fn new(page: &PicturePage<'a>, cells: Vec<[f32; 4]>) -> Self {
+        let seen = page.seen;
+        let mark = |r: &[f32; 4]| Mark::unread(*r, seen.body);
+        let (solid, dots) = seen.print.split_at(seen.solid.min(seen.print.len()));
+        // An alef is as straight as the side of a box, and the foot of a word
+        // as a line: those that turned out to be neither are print again.
+        let letters = seen
+            .rules
+            .iter()
+            .filter(|l| lines::is_a_letters(l) && !closes(l, &cells))
+            .map(|l| {
+                let half = (l.thick / 2.0).max(0.4);
+                if l.horizontal {
+                    [l.from, l.at - half, l.to, l.at + half]
+                } else {
+                    [l.at - half, l.from, l.at + half, l.to]
+                }
+            })
+            // The dividers of a row of letter boxes stay its own.
+            .filter(|r| {
+                let (x, y) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+                !seen
+                    .combs
+                    .iter()
+                    .any(|(c, _)| inside([c[0] - 2.0, c[1], c[2] + 2.0, c[3] + 1.0], x, y))
+            });
+        let mut print: Vec<Mark> = solid.iter().map(mark).collect();
+        print.extend(letters.map(|r| mark(&r)));
+        let solid = print.len();
+        print.extend(dots.iter().map(mark));
+        let written = cells
+            .iter()
+            .filter(|c| print[..solid].iter().any(|m| inside(**c, m.cx(), m.cy())))
+            .map(|c| c.map(f32::to_bits))
+            .collect();
+        Self {
+            seen,
+            width: page.width,
+            height: page.height,
+            print,
+            solid,
+            cells,
+            written,
+        }
+    }
+
+    /// The print that is more than a dot: a speck does not fill a cell.
+    fn solid(&self) -> &[Mark] {
+        self.print.get(..self.solid).unwrap_or(&self.print)
+    }
+
+    fn is_written(&self, cell: [f32; 4]) -> bool {
+        self.written.contains(&cell.map(f32::to_bits))
+    }
+
+    /// The label right beside a place, on one side of it.
+    fn label_beside(&self, rect: [f32; 4], side: Side, others: &[[f32; 4]]) -> Option<Label> {
+        let marks = beside(rect, side == Side::Right, &self.print, others);
+        let first = marks.first()?;
+        let from = marks.iter().map(|m| m.x0).fold(f32::MAX, f32::min);
+        let to = marks.iter().map(|m| m.x1).fold(f32::MIN, f32::max);
+        // Specks in the shadow at a page's edge are no label: nothing prints
+        // that near it.
+        if to < 18.0 || from > self.width - 18.0 {
+            return None;
+        }
+        let tall = marks
+            .iter()
+            .map(|m| m.bottom - m.top)
+            .fold(0.0f32, f32::max);
+        // Letters, and not what is left of the line itself.
+        if tall < 0.4 * self.seen.body || tall > 3.2 * self.seen.body {
+            return None;
+        }
+        // Where its nearest letters stand.
+        let foot = marks
+            .iter()
+            .take(4)
+            .map(|m| m.bottom)
+            .fold(f32::MIN, f32::max);
+        Some(Label {
+            gap: match side {
+                Side::Right => first.x0 - rect[2],
+                Side::Left => rect[0] - first.x1,
+            }
+            .max(0.0),
+            from,
+            to,
+            foot,
+        })
+    }
+
+    /// The label on a place's row further off, with nothing in between.
+    fn label_further(&self, rect: [f32; 4], side: Side, others: &[[f32; 4]]) -> Option<Label> {
+        let rightwards = side == Side::Right;
+        let nearer = further(rect, rightwards, self.solid(), others, &self.cells)?;
+        // A column of print beside it is no label: a label is short.
+        self.label_beside(nearer, side, others)
+            .filter(|label| label.to - label.from <= 170.0)
+    }
+}
+
+/// Whether a line is a side of one of the cells.
+fn closes(l: &Line, cells: &[[f32; 4]]) -> bool {
+    cells.iter().any(|c| {
+        let (sides, from, to) = if l.horizontal {
+            ([c[1], c[3]], c[0], c[2])
+        } else {
+            ([c[0], c[2]], c[1], c[3])
+        };
+        sides.iter().any(|s| (s - l.at).abs() <= 2.0) && from <= l.to && to >= l.from
+    })
+}
+
+/// On which side of their blanks the labels are: the right in Arabic, the
+/// left in English. A tick box's words come after it, on the other side.
+#[derive(Default)]
+struct Votes {
+    arabic: usize,
+    english: usize,
+}
+
+impl Votes {
+    fn label(&mut self, side: Side) {
+        match side {
+            Side::Right => self.arabic += 1,
+            Side::Left => self.english += 1,
+        }
+    }
+
+    fn arabic(&self) -> bool {
+        self.arabic >= self.english
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+/// A label found beside a place: how far it is, where it begins and ends,
+/// and the row its nearest letters stand on.
+#[derive(Debug, Clone, Copy)]
+struct Label {
+    gap: f32,
+    from: f32,
+    to: f32,
+    foot: f32,
+}
+
+/// The words centred right under a line or a box, no wider than it: what a
+/// signature line has.
+pub(super) fn captioned(rect: [f32; 4], print: &[Mark]) -> Option<[f32; 2]> {
+    let under = below(rect, print, 14.0);
+    if under.is_empty() {
+        return None;
+    }
+    let foot = under.iter().map(|m| m.bottom).fold(f32::MIN, f32::max);
+    let head = under.iter().map(|m| m.top).fold(f32::MAX, f32::min);
+    let from = under.iter().map(|m| m.x0).fold(f32::MAX, f32::min);
+    let to = under.iter().map(|m| m.x1).fold(f32::MIN, f32::max);
+    // The same row of print past the ends of the line: a paragraph that
+    // happens to run under it.
+    let runs_on = print.iter().any(|m| {
+        m.cy() > head - 1.0
+            && m.cy() < foot + 1.0
+            && ((m.x1 > rect[2] && m.x0 < to + 2.0 * m.size && m.x0 > rect[0])
+                || (m.x0 < rect[0] && m.x1 > from - 2.0 * m.size && m.x1 < rect[2]))
+    });
+    let length = rect[2] - rect[0];
+    let off = ((from + to) / 2.0 - (rect[0] + rect[2]) / 2.0).abs();
+    (!runs_on && to - from <= 1.02 * length && off <= 0.2 * length + 3.0).then_some([from, to])
+}

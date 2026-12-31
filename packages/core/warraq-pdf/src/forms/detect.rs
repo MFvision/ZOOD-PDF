@@ -23,6 +23,8 @@
 //! search for table cells stops after a fixed number of steps.
 use warraq_text::{base_direction, reconstruct_lines, Direction, PositionedGlyph};
 
+use super::blanks::captioned;
+
 /// Glyphs read on one page at most.
 const MAX_GLYPHS: usize = 20_000;
 /// Distinct line positions per axis at most, for the cell search.
@@ -65,31 +67,51 @@ pub struct Proposal {
     /// `[x0, top, x1, bottom]`.
     pub rect: [f32; 4],
     pub rtl: bool,
-    /// What it was found from: `underscores`, `dots`, `cell`, `box`, `line`, `glyph`.
+    /// What it was found from: `underscores`, `dots`, `cell`, `box`, `line`,
+    /// `glyph`, and in a picture also `circle` and `comb`.
     pub source: &'static str,
     /// A date field's pattern.
     pub pattern: Option<String>,
+    /// Whether words named it; else its name is a number in reading order.
+    pub named: bool,
+    /// For a row of letter boxes, how many there are.
+    pub comb: Option<usize>,
+    /// Whether a page's picture showed it, and not what the page draws.
+    pub in_picture: bool,
 }
 
 /// A glyph as detection sees it: its box and its text.
 #[derive(Debug, Clone)]
-struct Mark {
-    x0: f32,
-    x1: f32,
-    top: f32,
-    bottom: f32,
-    baseline: f32,
-    size: f32,
+pub(super) struct Mark {
+    pub(super) x0: f32,
+    pub(super) x1: f32,
+    pub(super) top: f32,
+    pub(super) bottom: f32,
+    pub(super) baseline: f32,
+    pub(super) size: f32,
     text: String,
     /// Index into the page's glyphs.
     index: usize,
 }
 
 impl Mark {
-    fn cx(&self) -> f32 {
+    /// Print on a picture that nobody has read yet: something is there.
+    pub(super) fn unread(rect: [f32; 4], size: f32) -> Mark {
+        Mark {
+            x0: rect[0],
+            x1: rect[2],
+            top: rect[1],
+            bottom: rect[3],
+            baseline: rect[3],
+            size,
+            text: "\u{FFFD}".into(),
+            index: usize::MAX,
+        }
+    }
+    pub(super) fn cx(&self) -> f32 {
         (self.x0 + self.x1) / 2.0
     }
-    fn cy(&self) -> f32 {
+    pub(super) fn cy(&self) -> f32 {
         (self.top + self.bottom) / 2.0
     }
 }
@@ -127,15 +149,16 @@ fn is_blank(t: &str) -> bool {
 
 /// A candidate before it is named.
 #[derive(Debug, Clone)]
-struct Found {
-    kind: &'static str,
-    rect: [f32; 4],
-    source: &'static str,
-    pattern: Option<String>,
+pub(super) struct Found {
+    pub(super) kind: &'static str,
+    pub(super) rect: [f32; 4],
+    pub(super) source: &'static str,
+    pub(super) pattern: Option<String>,
     /// For the label search: priority when two overlap (lower wins).
-    rank: u8,
+    pub(super) rank: u8,
     /// The cell or box it fills, for the cells beside and above it.
-    cell: Option<[f32; 4]>,
+    pub(super) cell: Option<[f32; 4]>,
+    pub(super) comb: Option<usize>,
 }
 
 fn overlap(a: [f32; 4], b: [f32; 4]) -> f32 {
@@ -144,17 +167,17 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> f32 {
     w * h
 }
 
-fn area(a: [f32; 4]) -> f32 {
+pub(super) fn area(a: [f32; 4]) -> f32 {
     (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0)
 }
 
-fn inside(a: [f32; 4], x: f32, y: f32) -> bool {
+pub(super) fn inside(a: [f32; 4], x: f32, y: f32) -> bool {
     x >= a[0] && x <= a[2] && y >= a[1] && y <= a[3]
 }
 
 /// Two boxes are one field's when they overlap much, or one holds the
 /// other's middle.
-fn same_place(a: [f32; 4], b: [f32; 4]) -> bool {
+pub fn same_place(a: [f32; 4], b: [f32; 4]) -> bool {
     let shared = overlap(a, b);
     let union = area(a) + area(b) - shared;
     (union > 0.0 && shared / union > 0.3)
@@ -162,10 +185,9 @@ fn same_place(a: [f32; 4], b: [f32; 4]) -> bool {
         || inside(b, (a[0] + a[2]) / 2.0, (a[1] + a[3]) / 2.0)
 }
 
-/// Proposes fields for one page.
-pub fn detect(page: &PageInput) -> Vec<Proposal> {
-    let marks: Vec<Mark> = page
-        .glyphs
+/// The page's glyphs that can be read, as marks.
+pub(super) fn marks_of(glyphs: &[PositionedGlyph]) -> Vec<Mark> {
+    glyphs
         .iter()
         .take(MAX_GLYPHS)
         .enumerate()
@@ -188,84 +210,110 @@ pub fn detect(page: &PageInput) -> Vec<Proposal> {
                 index,
             })
         })
-        .collect();
+        .collect()
+}
+
+/// Proposes fields for one page.
+pub fn detect(page: &PageInput) -> Vec<Proposal> {
+    let marks = marks_of(page.glyphs);
     let body = median(marks.iter().filter(|m| !is_blank(&m.text)).map(|m| m.size)).unwrap_or(11.0);
 
     let mut found: Vec<Found> = Vec::new();
     found.extend(box_glyphs(&marks));
     found.extend(blank_runs(&marks));
     let lines = merge_rules(page.rules);
-    let cells = cells(&lines, page);
-    found.extend(empty_cells(&cells, &marks, page));
+    let mut steps = MAX_STEPS;
+    let cells = cells(&lines, page.width, page.height, &mut steps);
+    found.extend(empty_cells(&cells, &marks));
+    // A frame round a picture; not a cell that a picture lies behind, as on
+    // a page typed over a scan.
     found.retain(|f| {
         f.cell.is_none_or(|c| {
-            !page
-                .pictures
-                .iter()
-                .any(|p| inside(c, (p[0] + p[2]) / 2.0, (p[1] + p[3]) / 2.0))
+            !page.pictures.iter().any(|p| {
+                inside(c, (p[0] + p[2]) / 2.0, (p[1] + p[3]) / 2.0)
+                    && p[2] - p[0] <= c[2] - c[0] + 4.0
+                    && p[3] - p[1] <= c[3] - c[1] + 4.0
+            })
         })
     });
     found.extend(write_on_lines(&lines, &cells, &marks, body));
+    found.retain(|f| !page.existing.iter().any(|e| same_place(*e, f.rect)));
 
+    let rtl_page = reads_from_right(&marks).unwrap_or(true);
+    settled(
+        found,
+        &marks,
+        page.glyphs,
+        &cells,
+        rtl_page,
+        false,
+        |p, origin, f| plausible(p, origin, f, page),
+    )
+}
+
+/// Whether there are more Arabic letters than Latin ones; `None` without any.
+pub(super) fn reads_from_right(marks: &[Mark]) -> Option<bool> {
+    let rtl = marks
+        .iter()
+        .filter(|m| base_direction(&m.text) == Direction::Rtl)
+        .count();
+    let ltr = marks
+        .iter()
+        .filter(|m| m.text.chars().any(|c| c.is_ascii_alphabetic()))
+        .count();
+    (rtl + ltr > 0).then_some(rtl >= ltr)
+}
+
+/// What was found, one proposal a place, named and typed after the words
+/// round it and in reading order. `in_picture`: found in a page's picture.
+pub(super) fn settled(
+    mut found: Vec<Found>,
+    marks: &[Mark],
+    glyphs: &[PositionedGlyph],
+    cells: &[[f32; 4]],
+    rtl_page: bool,
+    in_picture: bool,
+    fits: impl Fn(&Proposal, Origin, &Found) -> bool,
+) -> Vec<Proposal> {
     // One proposal per place: glyph boxes, then blanks, then cells and
-    // boxes, then lines. Nothing over a field the page already has.
+    // boxes, then lines.
     found.sort_by_key(|f| f.rank);
     let mut kept: Vec<Found> = Vec::new();
     for f in found {
-        if page.existing.iter().any(|e| same_place(*e, f.rect)) {
-            continue;
-        }
         if kept.iter().any(|k| same_place(k.rect, f.rect)) {
             continue;
         }
         kept.push(f);
     }
 
-    let rtl_page = {
-        let rtl = marks
-            .iter()
-            .filter(|m| base_direction(&m.text) == Direction::Rtl)
-            .count();
-        let ltr = marks
-            .iter()
-            .filter(|m| m.text.chars().any(|c| c.is_ascii_alphabetic()))
-            .count();
-        rtl >= ltr
-    };
     let regions: Vec<[f32; 4]> = kept.iter().map(|k| k.rect).collect();
     let named: Vec<(Proposal, Origin)> = kept
         .iter()
-        .map(|f| name(f, &marks, page.glyphs, &regions, &cells, rtl_page))
+        .map(|f| {
+            let (mut p, origin) = name(f, marks, glyphs, &regions, cells, rtl_page, in_picture);
+            p.in_picture = in_picture;
+            (p, origin)
+        })
         .collect();
     let (mut proposals, origins): (Vec<Proposal>, Vec<Origin>) = named.into_iter().unzip();
-    label_checkboxes(&mut proposals, &marks, page.glyphs, &regions);
+    label_checkboxes(&mut proposals, marks, glyphs, &regions);
     // What only looks like a field on a page that is no form: a frame at
     // the page's edge, a rule under a heading, a page number's line.
     let keep: Vec<bool> = proposals
         .iter()
         .zip(&origins)
         .zip(&kept)
-        .map(|((p, origin), f)| plausible(p, *origin, f, page))
+        .map(|((p, origin), f)| fits(p, *origin, f))
         .collect();
     let mut keep = keep.into_iter();
     proposals.retain(|_| keep.next().unwrap_or(false));
 
-    // Reading order: rows from the top, then along the row as the page reads.
-    let row = |p: &Proposal| ((p.rect[1] + p.rect[3]) / 2.0 / 8.0).round() as i64;
-    proposals.sort_by(|a, b| {
-        row(a).cmp(&row(b)).then_with(|| {
-            let (ax, bx) = (a.rect[0], b.rect[0]);
-            if rtl_page {
-                bx.total_cmp(&ax)
-            } else {
-                ax.total_cmp(&bx)
-            }
-        })
-    });
+    in_reading_order(&mut proposals, rtl_page);
     // Names nobody could find are numbered in that order.
     let mut unnamed = 0;
     for p in &mut proposals {
-        if p.name.is_empty() {
+        p.named = !p.name.is_empty();
+        if !p.named {
             unnamed += 1;
             p.name = match (p.kind, rtl_page) {
                 ("checkbox", true) => format!("خيار {unnamed}"),
@@ -276,6 +324,28 @@ pub fn detect(page: &PageInput) -> Vec<Proposal> {
         }
     }
     proposals
+}
+
+/// Rows from the top, each read from its own side.
+pub fn in_reading_order(proposals: &mut [Proposal], rtl: bool) {
+    let middle = |p: &Proposal| (p.rect[1] + p.rect[3]) / 2.0;
+    proposals.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
+    let mut start = 0;
+    while let Some(first) = proposals.get(start).map(middle) {
+        let row = proposals[start..]
+            .iter()
+            .take_while(|p| middle(p) - first <= 6.0)
+            .count()
+            .max(1);
+        proposals[start..start + row].sort_by(|a, b| {
+            if rtl {
+                b.rect[0].total_cmp(&a.rect[0])
+            } else {
+                a.rect[0].total_cmp(&b.rect[0])
+            }
+        });
+        start += row;
+    }
 }
 
 fn median(values: impl Iterator<Item = f32>) -> Option<f32> {
@@ -307,6 +377,7 @@ fn box_glyphs(marks: &[Mark]) -> Vec<Found> {
                 pattern: None,
                 rank: 0,
                 cell: None,
+                comb: None,
             }
         })
         .collect()
@@ -420,6 +491,7 @@ fn blank_runs(marks: &[Mark]) -> Vec<Found> {
             }),
             rank: 1,
             cell: None,
+            comb: None,
         });
         i = j + 1;
     }
@@ -428,7 +500,7 @@ fn blank_runs(marks: &[Mark]) -> Vec<Found> {
 
 /// Lines on one position of one axis merged where they touch.
 #[derive(Debug, Clone)]
-struct Lines {
+pub(super) struct Lines {
     /// Positions (y of horizontals, x of verticals), and the covered spans
     /// at each, sorted.
     horizontal: Vec<(f32, Vec<(f32, f32)>)>,
@@ -459,7 +531,7 @@ fn merge_axis(rules: &[&Rule]) -> Vec<(f32, Vec<(f32, f32)>)> {
     out
 }
 
-fn merge_rules(rules: &[Rule]) -> Lines {
+pub(super) fn merge_rules(rules: &[Rule]) -> Lines {
     let h: Vec<&Rule> = rules.iter().filter(|r| r.horizontal).collect();
     let v: Vec<&Rule> = rules.iter().filter(|r| !r.horizontal).collect();
     Lines {
@@ -476,7 +548,8 @@ fn covers(axis: &[(f32, Vec<(f32, f32)>)], at: f32, a: f32, b: f32) -> bool {
 }
 
 /// The smallest rectangles the lines close: table cells and drawn boxes.
-fn cells(lines: &Lines, page: &PageInput) -> Vec<[f32; 4]> {
+/// `steps` is how long it may take, and counts down.
+pub(super) fn cells(lines: &Lines, width: f32, height: f32, steps: &mut usize) -> Vec<[f32; 4]> {
     let xs: Vec<f32> = lines.vertical.iter().map(|(x, _)| *x).collect();
     let ys: Vec<f32> = lines.horizontal.iter().map(|(y, _)| *y).collect();
     if xs.len() > MAX_POSITIONS || ys.len() > MAX_POSITIONS {
@@ -484,7 +557,6 @@ fn cells(lines: &Lines, page: &PageInput) -> Vec<[f32; 4]> {
     }
     let h = &lines.horizontal;
     let v = &lines.vertical;
-    let mut steps = 0usize;
     let mut out = Vec::new();
     'corners: for (i, &x0) in xs.iter().enumerate() {
         for (j, &y0) in ys.iter().enumerate() {
@@ -492,8 +564,8 @@ fn cells(lines: &Lines, page: &PageInput) -> Vec<[f32; 4]> {
                 continue;
             }
             for &x1 in &xs[i + 1..] {
-                steps += 1;
-                if steps > MAX_STEPS {
+                *steps = steps.saturating_sub(1);
+                if *steps == 0 {
                     break 'corners;
                 }
                 if !covers(h, y0, x0, x1) {
@@ -504,7 +576,7 @@ fn cells(lines: &Lines, page: &PageInput) -> Vec<[f32; 4]> {
                 }
                 let mut closed = None;
                 for &y1 in &ys[j + 1..] {
-                    steps += 1;
+                    *steps = steps.saturating_sub(1);
                     if !covers(v, x0, y0, y1) {
                         break;
                     }
@@ -520,7 +592,7 @@ fn cells(lines: &Lines, page: &PageInput) -> Vec<[f32; 4]> {
             }
         }
     }
-    let page_area = page.width * page.height;
+    let page_area = width * height;
     out.retain(|c| {
         let (w, h) = (c[2] - c[0], c[3] - c[1]);
         w >= 6.0 && (6.0..=200.0).contains(&h) && w * h <= 0.25 * page_area
@@ -529,7 +601,7 @@ fn cells(lines: &Lines, page: &PageInput) -> Vec<[f32; 4]> {
 }
 
 /// Cells and boxes with nothing written in them.
-fn empty_cells(cells: &[[f32; 4]], marks: &[Mark], _page: &PageInput) -> Vec<Found> {
+pub(super) fn empty_cells(cells: &[[f32; 4]], marks: &[Mark]) -> Vec<Found> {
     cells
         .iter()
         .filter(|c| {
@@ -564,6 +636,7 @@ fn empty_cells(cells: &[[f32; 4]], marks: &[Mark], _page: &PageInput) -> Vec<Fou
                     pattern: None,
                     rank: 2,
                     cell: Some(*c),
+                    comb: None,
                 });
             }
             if h < 9.0 || w < 20.0 {
@@ -577,6 +650,7 @@ fn empty_cells(cells: &[[f32; 4]], marks: &[Mark], _page: &PageInput) -> Vec<Fou
                 pattern: None,
                 rank: 2,
                 cell: Some(*c),
+                comb: None,
             })
         })
         .collect()
@@ -625,6 +699,7 @@ fn write_on_lines(lines: &Lines, cells: &[[f32; 4]], marks: &[Mark], body: f32) 
                 pattern: None,
                 rank: 3,
                 cell: None,
+                comb: None,
             });
         }
     }
@@ -649,7 +724,7 @@ fn text_of(glyphs: &[PositionedGlyph], marks: &[&Mark]) -> String {
 
 /// The words beside a region on its row, going `rightwards` or leftwards,
 /// until a wide gap, another field, or `LABEL_REACH`.
-fn beside<'a>(
+pub(super) fn beside<'a>(
     region: [f32; 4],
     rightwards: bool,
     marks: &'a [Mark],
@@ -714,8 +789,89 @@ fn beside<'a>(
     taken
 }
 
+/// A region stretched along its row to the next words on it, when those are
+/// within `LABEL_REACH` and nothing stands between: a form that keeps its
+/// labels in one column and its blanks in another.
+pub(super) fn further(
+    region: [f32; 4],
+    rightwards: bool,
+    marks: &[Mark],
+    others: &[[f32; 4]],
+    cells: &[[f32; 4]],
+) -> Option<[f32; 4]> {
+    let gap = marks
+        .iter()
+        .filter(|m| {
+            let shared = m.bottom.min(region[3] + 2.0) - m.top.max(region[1] - 2.0);
+            shared > 0.5 * (m.bottom - m.top) && !is_blank(&m.text)
+        })
+        .filter_map(|m| {
+            if rightwards {
+                (m.x0 >= region[2] - 1.0).then_some(m.x0 - region[2])
+            } else {
+                (m.x1 <= region[0] + 1.0).then_some(region[0] - m.x1)
+            }
+        })
+        .fold(f32::MAX, f32::min);
+    if gap > LABEL_REACH {
+        return None;
+    }
+    let gap = (gap - 1.0).max(0.0);
+    let nearer = if rightwards {
+        [region[0], region[1], region[2] + gap, region[3]]
+    } else {
+        [region[0] - gap, region[1], region[2], region[3]]
+    };
+    let parted = others.iter().chain(cells).any(|o| {
+        let over = o[1] < region[3] - 2.0 && o[3] > region[1] + 2.0;
+        let between = if rightwards {
+            o[0] >= region[2] - 1.0 && o[0] < nearer[2]
+        } else {
+            o[2] <= region[0] + 1.0 && o[2] > nearer[0]
+        };
+        over && between && *o != region
+    });
+    (!parted).then_some(nearer)
+}
+
+/// The rest of the words that `row` is cut from: a label over a box may be
+/// wider than it.
+fn along<'a>(row: Vec<&'a Mark>, marks: &'a [Mark]) -> Vec<&'a Mark> {
+    let Some(first) = row.iter().find(|m| !is_blank(&m.text)).copied() else {
+        return row;
+    };
+    let mut line: Vec<&Mark> = marks
+        .iter()
+        .filter(|m| (m.baseline - first.baseline).abs() < 0.4 * m.size)
+        .collect();
+    line.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    let start = line
+        .iter()
+        .position(|m| m.index == first.index)
+        .unwrap_or(0);
+    let near = |a: &Mark, b: &Mark| b.x0 - a.x1 <= 1.2 * a.size.max(b.size);
+    let mut from = start;
+    while from > 0 && near(line[from - 1], line[from]) {
+        from -= 1;
+    }
+    let mut to = start;
+    while to + 1 < line.len() && near(line[to], line[to + 1]) {
+        to += 1;
+    }
+    let mut out = line.get(from..=to).unwrap_or(&[]).to_vec();
+    // And what stood over the region after a wider gap.
+    out.extend(row.into_iter().filter(|m| {
+        !line
+            .get(from..=to)
+            .unwrap_or(&[])
+            .iter()
+            .any(|o| o.index == m.index)
+    }));
+    out
+}
+
 /// The text of the nearest line above a region, over its width.
-fn above(region: [f32; 4], marks: &[Mark], reach: f32) -> Vec<&Mark> {
+pub(super) fn above(region: [f32; 4], marks: &[Mark], reach: f32) -> Vec<&Mark> {
     let candidates: Vec<&Mark> = marks
         .iter()
         .filter(|m| {
@@ -740,7 +896,7 @@ fn above(region: [f32; 4], marks: &[Mark], reach: f32) -> Vec<&Mark> {
 }
 
 /// The text of the nearest line just under a region.
-fn below(region: [f32; 4], marks: &[Mark], reach: f32) -> Vec<&Mark> {
+pub(super) fn below(region: [f32; 4], marks: &[Mark], reach: f32) -> Vec<&Mark> {
     let candidates: Vec<&Mark> = marks
         .iter()
         .filter(|m| {
@@ -835,14 +991,14 @@ fn within(r: [f32; 4], marks: &[Mark]) -> Vec<&Mark> {
     marks.iter().filter(|m| inside(r, m.cx(), m.cy())).collect()
 }
 
-fn written_in(r: [f32; 4], marks: &[Mark]) -> bool {
+pub(super) fn written_in(r: [f32; 4], marks: &[Mark]) -> bool {
     marks
         .iter()
         .any(|m| !is_blank(&m.text) && inside(r, m.cx(), m.cy()))
 }
 
 /// The cell beside `cell` in its row, on the right or the left.
-fn neighbour(cell: [f32; 4], cells: &[[f32; 4]], right: bool) -> Option<[f32; 4]> {
+pub(super) fn neighbour(cell: [f32; 4], cells: &[[f32; 4]], right: bool) -> Option<[f32; 4]> {
     cells.iter().copied().find(|c| {
         let touching = if right {
             (c[0] - cell[2]).abs() <= 3.0
@@ -855,7 +1011,7 @@ fn neighbour(cell: [f32; 4], cells: &[[f32; 4]], right: bool) -> Option<[f32; 4]
 }
 
 /// The cell right above `cell`, of the same width.
-fn cell_above(cell: [f32; 4], cells: &[[f32; 4]]) -> Option<[f32; 4]> {
+pub(super) fn cell_above(cell: [f32; 4], cells: &[[f32; 4]]) -> Option<[f32; 4]> {
     cells.iter().copied().find(|c| {
         (c[3] - cell[1]).abs() <= 3.0
             && (c[0] - cell[0]).abs() <= 3.0
@@ -885,7 +1041,7 @@ fn either_side(right: String, left: String) -> Option<(String, bool)> {
 
 /// Where a proposal's label was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Origin {
+pub(super) enum Origin {
     /// The cell beside it in a table, or its column's heading.
     Table,
     Beside,
@@ -963,6 +1119,7 @@ fn name(
     regions: &[[f32; 4]],
     cells: &[[f32; 4]],
     rtl_page: bool,
+    in_picture: bool,
 ) -> (Proposal, Origin) {
     // (label, whether its nearest words are at its logical end)
     let mut label: Option<(String, bool)> = None;
@@ -1022,6 +1179,9 @@ fn name(
                     rect: f.rect,
                     source: f.source,
                     pattern: None,
+                    named: false,
+                    comb: None,
+                    in_picture: false,
                 };
                 return (proposal, Origin::Table);
             }
@@ -1030,8 +1190,10 @@ fn name(
     if f.kind != "checkbox" {
         // A cell of a table: the label cell beside it, or its column's heading.
         if let Some(cell) = f.cell {
+            // A row's number is no label: its column's heading is.
             let text = |c: Option<[f32; 4]>| {
                 c.map(|c| text_of(glyphs, &within(c, marks)))
+                    .filter(|t| has_letters(t))
                     .unwrap_or_default()
             };
             label = either_side(
@@ -1069,7 +1231,9 @@ fn name(
                 origin = Origin::Beside;
             }
         }
-        if label.is_none() {
+        if label.is_none() && in_picture {
+            (label, origin) = around(f, marks, glyphs, regions, cells);
+        } else if label.is_none() {
             // A label over a box or a line to write on sits a line above it.
             let up = text_of(glyphs, &above(f.rect, marks, 36.0));
             let down = text_of(glyphs, &below(f.rect, marks, 18.0));
@@ -1104,7 +1268,10 @@ fn name(
             kind = "signature";
             pattern = None;
         } else if is_date(&deciding) || kind == "date" {
-            if is_hijri(&raw) {
+            // `14هـ` printed after the blank says it as well.
+            let after = |right| text_of(glyphs, &beside(f.rect, right, marks, regions));
+            if is_hijri(&raw) || (in_picture && (is_hijri(&after(true)) || is_hijri(&after(false))))
+            {
                 kind = "hijri";
                 pattern = Some("dd/mm/yyyy هـ".into());
             } else {
@@ -1133,8 +1300,49 @@ fn name(
         rect: f.rect,
         source: f.source,
         pattern,
+        named: false,
+        comb: f.comb,
+        in_picture: false,
     };
     (proposal, origin)
+}
+
+/// The label of a place in a picture that has none right beside it. A scan's
+/// form says where its labels are by how close they stand: a caption centred
+/// under a line, words right over a box, words further along the row.
+fn around(
+    f: &Found,
+    marks: &[Mark],
+    glyphs: &[PositionedGlyph],
+    regions: &[[f32; 4]],
+    cells: &[[f32; 4]],
+) -> (Option<(String, bool)>, Origin) {
+    let text = |marks: &[&Mark]| Some(text_of(glyphs, marks)).filter(|t| has_letters(t));
+    let over = |reach| text(&along(above(f.rect, marks, reach), marks));
+    let under = || captioned(f.rect, marks).and_then(|_| text(&below(f.rect, marks, 14.0)));
+    let to_write_on = matches!(f.source, "line" | "dots");
+    if let Some(label) = to_write_on.then(under).flatten() {
+        return (Some((label, false)), Origin::Below);
+    }
+    if let Some(label) = (!to_write_on).then(|| over(12.0)).flatten() {
+        return (Some((label, false)), Origin::Above);
+    }
+    let along_the_row = |right| {
+        further(f.rect, right, marks, regions, cells)
+            .map(|nearer| text_of(glyphs, &beside(nearer, right, marks, regions)))
+            .filter(|t| words(t) <= 7)
+            .unwrap_or_default()
+    };
+    if let Some(label) = either_side(along_the_row(true), along_the_row(false)) {
+        return (Some(label), Origin::Beside);
+    }
+    if let Some(label) = over(36.0) {
+        return (Some((label, false)), Origin::Above);
+    }
+    match under() {
+        Some(label) => (Some((label, false)), Origin::Below),
+        None => (None, Origin::None),
+    }
 }
 
 /// A question and its answer: `الجنس: ذكر` → (الجنس, ذكر); `Gender:` →
@@ -1178,10 +1386,18 @@ fn label_checkboxes(
         row.iter().for_each(|&j| done[j] = true);
         row.sort_by(|&a, &b| proposals[a].rect[0].total_cmp(&proposals[b].rect[0]));
         let k = row.len();
-        // The words left of the row, between its boxes, and right of it.
+        // The words left of the row, between its boxes, and right of it. What
+        // a row of boxes answers may stand in a column of its own.
+        let at_the_end = |end: [f32; 4], rightwards: bool| -> String {
+            let near = beside(end, rightwards, marks, regions);
+            let off = (near.is_empty() && k >= 2)
+                .then(|| further(end, rightwards, marks, regions, &[]))
+                .flatten()
+                .map(|end| beside(end, rightwards, marks, regions));
+            text_of(glyphs, &off.unwrap_or(near))
+        };
         let mut words: Vec<String> = Vec::with_capacity(k + 1);
-        let first = proposals[row[0]].rect;
-        words.push(text_of(glyphs, &beside(first, false, marks, regions)));
+        words.push(at_the_end(proposals[row[0]].rect, false));
         for pair in row.windows(2) {
             let (a, b) = (proposals[pair[0]].rect, proposals[pair[1]].rect);
             let (top, bottom) = (a[1].min(b[1]) - 2.0, a[3].max(b[3]) + 2.0);
@@ -1194,13 +1410,33 @@ fn label_checkboxes(
                 .collect();
             words.push(text_of(glyphs, &between));
         }
-        let last = proposals[row[k - 1]].rect;
-        words.push(text_of(glyphs, &beside(last, true, marks, regions)));
+        words.push(at_the_end(proposals[row[k - 1]].rect, true));
 
         let (left_q, left_a) = question_and_answer(&words[0]);
         let (right_q, right_a) = question_and_answer(&words[k]);
-        let rightwards = !(right_a.is_empty() && !left_a.is_empty());
-        let question = if rightwards {
+        // With words on both sides and no colon to tell, a box comes before
+        // its words: an Arabic one has them at its left.
+        let both = !left_a.is_empty() && !right_a.is_empty();
+        let open = both && left_q.is_none() && right_q.is_none();
+        let rightwards = if open {
+            !(arabic(&left_a) && arabic(&right_a))
+        } else {
+            !(right_a.is_empty() && !left_a.is_empty())
+        };
+        // What is left over before a row of boxes is what they answer:
+        // `Breakfast  [] Yes  [] No`.
+        let before = if rightwards { &left_a } else { &right_a };
+        let answers = if rightwards { &words[1..] } else { &words[..k] };
+        let asked = open
+            && k >= 2
+            && self::words(before) <= 4
+            && has_letters(before)
+            && answers
+                .iter()
+                .all(|a| !a.is_empty() && arabic(a) == arabic(before));
+        let question = if asked {
+            Some(before.clone())
+        } else if rightwards {
             right_q.or(left_q)
         } else {
             left_q.or(right_q)
@@ -1345,6 +1581,43 @@ mod tests {
             (found[1].kind, found[1].name.as_str()),
             ("checkbox", "I agree")
         );
+    }
+
+    #[test]
+    fn a_row_of_boxes_answers_the_words_before_it_with_or_without_a_colon() {
+        let names = |glyphs: &[PositionedGlyph]| -> Vec<String> {
+            detect(&page(glyphs, &[]))
+                .into_iter()
+                .map(|p| p.name)
+                .collect()
+        };
+        for asked in ["Breakfast", "Breakfast:"] {
+            let glyphs = line(&format!("{asked} ☐ Yes  ☐ No"), 50.0, 100.0);
+            assert_eq!(names(&glyphs), ["Breakfast/Yes", "Breakfast/No"], "{asked}");
+            let mut glyphs = line(asked, 50.0, 100.0);
+            glyphs.extend(line("☐ Yes  ☐ No", 190.0, 100.0));
+            assert_eq!(names(&glyphs), ["Breakfast/Yes", "Breakfast/No"], "{asked}");
+        }
+        // In Arabic each letter is left of the one before it, and so are the
+        // words after a box.
+        let from_right = |text: &str| -> Vec<PositionedGlyph> {
+            text.chars()
+                .enumerate()
+                .map(|(i, c)| glyph(&c.to_string(), 500.0 - i as f32 * 6.0, 100.0, 12.0))
+                .collect()
+        };
+        for asked in ["الإفطار", "الإفطار:"] {
+            let glyphs = from_right(&format!("{asked} ☐ نعم  ☐ لا"));
+            assert_eq!(names(&glyphs), ["الإفطار/نعم", "الإفطار/لا"], "{asked}");
+        }
+        // Words that could not be a question stay out of the names, and so
+        // does the other language of a form in two.
+        let glyphs = line("I have read all of it and ☐ agree  ☐ do not", 20.0, 100.0);
+        assert_eq!(names(&glyphs), ["agree", "do not"]);
+        let mut glyphs = line("Red ☐ ", 50.0, 100.0);
+        glyphs.extend(line("☐ ", 200.0, 100.0));
+        glyphs.extend(from_right("أحمر"));
+        assert!(!names(&glyphs).iter().any(|n| n.contains('/')));
     }
 
     #[test]
