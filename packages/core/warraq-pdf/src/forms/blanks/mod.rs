@@ -52,7 +52,8 @@ pub struct PicturePage<'a> {
 /// Proposes fields for a page's picture.
 pub fn detect_in_picture(page: &PicturePage) -> Vec<Proposal> {
     let groups = boxes::closing(page.seen);
-    let cells = boxes::closed(&groups, page.seen, page.width, page.height);
+    let mut cells = boxes::closed(&groups, page.seen, page.width, page.height);
+    cells.extend(&page.seen.dashed);
     let sheet = Sheet::new(page, cells);
     let mut votes = Votes::default();
 
@@ -76,6 +77,7 @@ pub fn detect_in_picture(page: &PicturePage) -> Vec<Proposal> {
     found.extend(boxes::to_tick(&sheet, &mut votes, &in_a_row));
     found.extend(boxes::to_fill(&sheet, &mut votes, &in_a_row));
     found.extend(boxes::under_captions(&sheet));
+    found.extend(boxes::after_colons(&sheet, &mut votes));
     found.extend(lines.to_write_on(&sheet, &mut votes, &in_a_row));
     found.retain(|f| {
         let (x, y) = ((f.rect[0] + f.rect[2]) / 2.0, (f.rect[1] + f.rect[3]) / 2.0);

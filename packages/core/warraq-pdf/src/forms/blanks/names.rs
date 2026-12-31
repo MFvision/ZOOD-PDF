@@ -241,11 +241,20 @@ fn reads_towards(right: &str, left: &str) -> bool {
 /// The words a place to write in is named after.
 pub(in crate::forms) fn called(f: &Found, page: &Page) -> Called {
     if let Some(cell) = f.cell {
-        // The room under a label that stands in the same cell.
-        if f.rect[1] > cell[1] + 3.0 {
-            let own = [cell[0], cell[1], cell[2], f.rect[1] + 1.0];
+        // The room under a label that stands in the same cell, or beside it.
+        let r = f.rect;
+        let own = if r[1] > cell[1] + 3.0 {
+            Some(([cell[0], cell[1], cell[2], r[1] + 1.0], false))
+        } else if r[0] > cell[0] + 8.0 {
+            Some(([cell[0], cell[1], r[0], cell[3]], true))
+        } else if r[2] < cell[2] - 8.0 {
+            Some(([r[2], cell[1], cell[2], cell[3]], true))
+        } else {
+            None
+        };
+        if let Some((own, at_end)) = own {
             if let Some(label) = page.words_in(own) {
-                return Called::after(label, false, Origin::Table);
+                return Called::after(label, at_end, Origin::Table);
             }
         }
         if let Some(called) = page.in_a_table(cell) {

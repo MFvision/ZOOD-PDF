@@ -552,7 +552,13 @@ pub(super) fn to_fill(
                     None => break,
                 }
             }
-            false
+            // One bar over all the columns, or words with no cells of their
+            // own over the first row.
+            let x = (at[0] + at[2]) / 2.0;
+            let bar = |c: &&[f32; 4]| (c[3] - at[1]).abs() <= 3.0 && c[0] < x && c[2] > x;
+            at != cell
+                && (cells.iter().filter(bar).any(|c| sheet.is_written(*c))
+                    || !above(at, print, 26.0).is_empty())
         };
         let nearby = || {
             // At the box's height: the figures of a chart's axis stand at its
@@ -659,8 +665,16 @@ pub(super) fn under_captions(sheet: &Sheet) -> Vec<Found> {
             && cell_above(cell, cells)
                 .is_some_and(|c| sheet.is_written(c) && caption(&c).is_none());
         let heads = !row.is_empty() && cells.iter().filter(below).any(|c| !sheet.is_written(*c));
+        // A box on its own with its label over it: what is in it is an answer.
+        let answered = || {
+            let beside = |right| neighbour(cell, cells, right);
+            beside(true).or(beside(false)).is_none()
+                && !cells.iter().any(|c| below(&c))
+                && cell_above(cell, cells).is_none()
+                && !above(cell, print, 12.0).is_empty()
+        };
         let rect = [cell[0] + 1.5, own.foot + 1.0, cell[2] - 1.5, cell[3] - 1.5];
-        if full || headed || heads || !sheet.seen.even(rect) {
+        if full || headed || heads || answered() || !sheet.seen.even(rect) {
             continue;
         }
         out.push(Found {
@@ -670,6 +684,103 @@ pub(super) fn under_captions(sheet: &Sheet) -> Vec<Found> {
             pattern: None,
             rank: 2,
             cell: Some(cell),
+            comb: None,
+        });
+    }
+    out
+}
+
+/// A cell with one label in it that ends in a colon, and the free room the
+/// label leaves beside it.
+struct Asked {
+    cell: [f32; 4],
+    room: [f32; 4],
+    /// The side of the room its label is on.
+    label: Side,
+}
+
+impl Asked {
+    /// The least room worth writing in beside a label, in points, and its
+    /// share of the cell.
+    const ROOM: f32 = 42.0;
+    const SHARE: f32 = 0.3;
+
+    fn of(cell: [f32; 4], sheet: &Sheet) -> Option<Asked> {
+        let body = sheet.seen.body;
+        let (w, h) = (cell[2] - cell[0], cell[3] - cell[1]);
+        if !(12.0..=60.0).contains(&h) {
+            return None;
+        }
+        let within = [cell[0] + 1.0, cell[1] + 1.0, cell[2] - 1.0, cell[3] - 1.0];
+        let marks: Vec<&Mark> = sheet
+            .print
+            .iter()
+            .filter(|m| inside(within, m.cx(), m.cy()))
+            .collect();
+        let from = marks.iter().map(|m| m.x0).fold(f32::MAX, f32::min);
+        let to = marks.iter().map(|m| m.x1).fold(f32::MIN, f32::max);
+        let head = marks.iter().map(|m| m.top).fold(f32::MAX, f32::min);
+        let foot = marks.iter().map(|m| m.bottom).fold(f32::MIN, f32::max);
+        let (left, right) = (from - cell[0], cell[2] - to);
+        let label = if right > left {
+            Side::Left
+        } else {
+            Side::Right
+        };
+        let room = left.max(right) - 3.0;
+        if foot - head > 1.9 * body || room < Self::ROOM.max(Self::SHARE * w) {
+            return None;
+        }
+        // Two dots, one over the other, and nothing past them.
+        let end = marks.iter().find(|m| match label {
+            Side::Left => m.x1 >= to,
+            Side::Right => m.x0 <= from,
+        })?;
+        let mut last = marks.iter().filter(|m| (m.cx() - end.cx()).abs() <= 1.3);
+        let (Some(a), Some(b), None) = (last.next(), last.next(), last.next()) else {
+            return None;
+        };
+        let small = 0.32 * body.max(9.0);
+        let dot = |m: &Mark| m.x1 - m.x0 <= small && m.bottom - m.top <= small;
+        let apart = (a.cy() - b.cy()).abs();
+        if !dot(a) || !dot(b) || !(0.2 * body..=0.75 * body).contains(&apart) {
+            return None;
+        }
+        let (top, bottom) = (cell[1] + 1.5, cell[3] - 1.5);
+        let room = match label {
+            Side::Left => [to + 3.0, top, cell[2] - 1.5, bottom],
+            Side::Right => [cell[0] + 1.5, top, from - 3.0, bottom],
+        };
+        Some(Asked { cell, room, label })
+    }
+}
+
+/// The room beside the label in cells that say `Name:` and no more. Where the
+/// next cell is empty that one is the blank, and where it is written its
+/// words are the answer.
+pub(super) fn after_colons(sheet: &Sheet, votes: &mut Votes) -> Vec<Found> {
+    let asked: Vec<Asked> = sheet
+        .cells
+        .iter()
+        .filter(|c| sheet.is_written(**c))
+        .filter_map(|c| Asked::of(*c, sheet))
+        .take(MAX_CANDIDATES)
+        .collect();
+    let mut out = Vec::new();
+    for own in &asked {
+        let next = neighbour(own.cell, &sheet.cells, own.label == Side::Left);
+        let taken = next.is_some_and(|next| !asked.iter().any(|a| a.cell == next));
+        if taken || !sheet.seen.even(own.room) {
+            continue;
+        }
+        votes.label(own.label);
+        out.push(Found {
+            kind: "text",
+            rect: own.room,
+            source: "cell",
+            pattern: None,
+            rank: 2,
+            cell: Some(own.cell),
             comb: None,
         });
     }

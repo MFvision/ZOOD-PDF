@@ -194,14 +194,18 @@ impl Plane {
                 v.iter().sum::<f32>() / v.len().max(1) as f32
             }
         };
-        // Letters stand over a line, but not over most of it.
+        // Letters stand over a line, but not over most of it; and past the
+        // other line of a double one there is paper again.
         let next = (line.thick / 4.0 + 1.5).round() as i32;
         let beside = |way: i32| {
-            let mut v: Vec<f32> = along(way * next)
-                .zip(along(way * (next + 1)))
-                .map(|(a, b)| (f32::from(a) + f32::from(b)) / 2.0)
-                .collect();
-            middle(&mut v)
+            let ground = |by: i32| {
+                let mut v: Vec<f32> = along(way * by)
+                    .zip(along(way * (by + 1)))
+                    .map(|(a, b)| (f32::from(a) + f32::from(b)) / 2.0)
+                    .collect();
+                middle(&mut v)
+            };
+            ground(next).min(ground(next + 3))
         };
         let (over, under) = (beside(-1), beside(1));
         let own = [-1, 0, 1].map(dark).into_iter().fold(0.0f32, f32::max);

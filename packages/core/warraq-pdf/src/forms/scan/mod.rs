@@ -11,12 +11,13 @@
 //!
 //! 1. How dark each point is against the paper round it (`paper::ink`).
 //! 2. How far the sheet was turned, and the page turned back (`paper`).
-//! 3. Lines across and down (`strokes`), and where shaded areas begin and end
-//!    (`shades`).
+//! 3. Lines across and down (`strokes`), boxes of dots or dashes (`dashed`),
+//!    and where shaded areas begin and end (`shades`).
 //! 4. Boxes and circles to tick, then what is left: print (`shapes`).
 //!
 //! A picture can be anything, so each step has a limit, and a picture past it
 //! (a weave, dust, a hatched drawing) reads as a page with nothing on it.
+mod dashed;
 mod paper;
 mod shades;
 mod shapes;
@@ -89,6 +90,8 @@ pub struct Seen {
     pub dashes: Vec<Line>,
     /// Rows of dots or dashes, all across.
     pub leaders: Vec<Line>,
+    /// Boxes whose sides are dots or dashes: `[x0, top, x1, bottom]`.
+    pub dashed: Vec<[f32; 4]>,
     /// Empty boxes to tick: `[x0, top, x1, bottom]`, and whether it is round.
     pub ticks: Vec<([f32; 4], bool)>,
     /// A line with short dividers standing on it, evenly apart, and how many
@@ -265,6 +268,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
     claimed(&mut across, true);
     claimed(&mut down, false);
     let edges = shades.edges(ink.noise, SHORTEST_ACROSS, SHORTEST_DOWN);
+    let (dashed, dashed_sides) = dashed::boxes(&ink, level, &across);
 
     let whole = shapes::blobs(&ink, level)?;
     let ticks = shapes::ticks(&ink, level, &whole);
@@ -272,6 +276,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
     shapes::wipe_ticks(&mut ink, &ticks);
     shapes::wipe_strokes(&mut ink, &across, false);
     shapes::wipe_strokes(&mut ink, &down, true);
+    shapes::wipe_strokes(&mut ink, &dashed_sides, true);
     let left_over = shapes::blobs(&ink, level)?;
     let slashes = shapes::slashes(&ink, level, &left_over);
 
@@ -311,6 +316,10 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         .iter()
         .map(|t| (boxed(t.x0, t.y0, t.x1, t.y1), t.round))
         .collect();
+    let dashed = dashed
+        .iter()
+        .map(|r| [x(r[0]), y(r[1]), x(r[2]), y(r[3])])
+        .collect();
     let combs: Vec<([f32; 4], usize)> = combs
         .into_iter()
         .map(|(r, n)| ([x(r[0]), y(r[1]), x(r[2]), y(r[3])], n))
@@ -340,6 +349,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         rules,
         dashes,
         leaders,
+        dashed,
         ticks,
         combs,
         print: print.boxes,
