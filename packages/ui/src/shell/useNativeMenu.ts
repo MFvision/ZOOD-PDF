@@ -43,6 +43,7 @@ export function nativeMenuSpec(menus: MenuModel[], t: T): NativeMenuSpec {
       quitOpenMany: t('native.quitOpen.many'),
       quitNow: t('native.quitOpen.quit'),
       quitNever: t('native.quitOpen.never'),
+      quitUnsure: t('native.quitUnsaved.unsure', { app }),
     },
     menus: menus.map((menu) => ({
       id: menu.id,

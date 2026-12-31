@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, test } from './helpers';
+import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
 /**
@@ -24,6 +24,8 @@ const READER = fileURLToPath(new URL('../../../tests/fixtures/reader/reader.pdf'
 const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const INVOICE = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const HUNDRED_PAGES = corpus('generated/perf-text-100-pages.pdf');
+/** Less than half as wide as a sheet of paper: fitted to the width it would be shown at three times its size. */
+const SMALL_PAGE = corpus('realworld/E_commons_tafsir_surat_alnur_pd_scan_p1-3.pdf');
 /** Opens only with its password, "warraq". */
 const LOCKED = corpus('generated/variant-encrypted-aes256.pdf');
 /** Marked letters a browser printed joined: many characters have only the small box of the mark on them. */
@@ -548,6 +550,7 @@ test.describe('text: selecting with the mouse', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/');
     await openSettled(page, INVOICE);
+    await showWholePage(page);
     const box = await pageBox(page);
     const zoom = await embedZoom(page);
     const runs = await runsOf(page);
@@ -822,10 +825,11 @@ test.describe('text: selecting with the mouse', () => {
     const boxes = await pageBoxes(page);
     expect(boxes.length).toBeGreaterThanOrEqual(2);
     const zoom = await embedZoom(page);
+    // (Its first letter is 3 points wide: 3 points in was the edge between two letters.)
     // From the right end of page 1's last line to the left end of page 2's first, as Arabic is read.
     const from = linesOf(await runsOf(page, 0)).at(-1)!;
     const to = linesOf(await runsOf(page, 1))[0]!;
-    const start = { x: boxes[0]!.x + (from.right - 3) * zoom, y: boxes[0]!.y + from.y * zoom };
+    const start = { x: boxes[0]!.x + (from.right - 1.5) * zoom, y: boxes[0]!.y + from.y * zoom };
     const end = { x: boxes[1]!.x + (to.left + 3) * zoom, y: boxes[1]!.y + to.y * zoom };
     expect(start.y).toBeGreaterThan(120);
     expect(end.y).toBeLessThan(page.viewportSize()!.height - 20);
@@ -911,6 +915,43 @@ test.describe('text: select all and copy', () => {
 });
 
 test.describe('viewing: zoom', () => {
+  // "Fit width", the choice the app comes with, opened an A4 file as the whole
+  // page in a middle-sized window, the desktop app's first one among them
+  // (1280 by 820): whether the width would blow the page up was judged on the
+  // width there was before the thumbnails took theirs.
+  // The thumbnails come later still on a slow computer.
+  for (const [width, height, slower] of [
+    [1280, 820, 1],
+    [1366, 768, 1],
+    [1400, 1000, 1],
+    [1280, 820, 6],
+  ] as const) {
+    test(`an A4 file opens as wide as its room in a window of ${width} by ${height}${slower > 1 ? ', on a slow computer too' : ''}`, async ({ page, stayLocal: _ }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/');
+      if (slower > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slower });
+      await openSettled(page, THREE_PAGES);
+      const opened = await embedZoom(page);
+      const { top, maxLeft } = await scrolled(page);
+      expect(top).toBeLessThanOrEqual(16);
+      expect(maxLeft).toBe(0);
+      // The Fit width command, pressed now, has nothing left to widen.
+      await viewMenu(page).click();
+      await page.getByRole('menu').getByText('Fit width', { exact: true }).click();
+      await page.waitForTimeout(600);
+      expect(opened).toBeCloseTo(await embedZoom(page), 2);
+    });
+  }
+
+  test('a small page is still shown whole, not blown up to the width of the window', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.goto('/');
+    await openSettled(page, SMALL_PAGE);
+    const box = await pageBox(page);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(820);
+  });
+
   test('Ctrl and the wheel zoom a step a notch and the same back, and a pinch a little at a time', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openSettled(page, READER);

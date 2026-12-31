@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Download, Locator, Page } from '@playwright/test';
-import { chooseTool, corpus, documentStatus, embedDocument, enterEditText, openPdf, pageBox, test, useAction } from './helpers';
+import { chooseTool, corpus, documentStatus, embedDocument, enterEditText, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
 import { bigPdf, bigPdfFile, readSaved, xrefChainIsSound } from './bigFile';
 import type { SavedFile } from './bigFile';
 import { core, readable } from './pdfBytes';
@@ -340,6 +340,7 @@ test.describe('Save straight after a change, on a long file', () => {
   test('Fill & sign: what was typed into a field is in the file saved while the cursor is still in it', async ({ page, stayLocal: _ }) => {
     await openLong(page);
     await chooseTool(page, 'Fill & sign');
+    await showWholePage(page);
     const box = await pageBox(page);
     const scale = box.width / 595;
     // The "note" field at the foot of page 1: 72 to 372 across, 60 to 84 up from the bottom.

@@ -66,6 +66,7 @@ import type { AppAction, AppState } from './appReducer';
 import { readJson, readPreferences, writePreferences } from './preferences';
 import type { FormChecks } from '../forms/formChecks';
 import { changesUnderWay } from './underWay';
+import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
@@ -81,7 +82,7 @@ import { zipSync } from 'fflate';
 import { findTool } from '../tools/tools';
 import { keepPolicy, mentionsSignature } from '../signatures/marker';
 import type { OcrLanguage } from '../ocr/engine';
-import { PLAIN_READING, recognizeFile } from '../ocr/run';
+import { PLAIN_READING, movedTo, readScans, writeRead } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
 import { requestPage, wantedPage } from '../home/pendingPage';
@@ -102,6 +103,10 @@ export interface OcrOutcome {
   imagesKept?: number;
   /** Pages it read, words found or not. */
   tried?: number;
+  /** Pages, zero-based, on which nothing could be read. */
+  unread?: number[];
+  /** Pages, zero-based, changed while they were being read: what was read of them is not in the file. */
+  changed?: number[];
   /** Stopped before the last page. */
   stopped?: boolean;
 }
@@ -270,6 +275,12 @@ export interface AppServices {
   dropClaimed: boolean;
   /** Opens the first PDF in a drop or picker selection. */
   openFiles: (files: ArrayLike<File>, options?: OpenOptions) => Promise<void>;
+  /**
+   * How many of this window's documents have unsaved changes, once what is
+   * still on its way has landed: for the host's question before it quits or
+   * closes the window (`updates/unsaved.ts`).
+   */
+  unsavedNow: () => Promise<number>;
   /** Closes the live tab: the next one shows, or the home screen when it was the last. Unsaved changes are asked about first. */
   closeDocument: () => void;
   /**
@@ -569,6 +580,13 @@ const INK_SETTLE_MS = 1000;
  * the close button doing nothing.
  */
 const CLOSE_SETTLE_MS = 5000;
+/**
+ * The same before Quit, which the host waits three seconds for in all
+ * (`ANSWER_LIMIT`, `quit.rs`): what has not landed by then counts as unsaved.
+ */
+const QUIT_SETTLE_MS = 2000;
+/** How long after the person's last key or click a change of theirs may still be on its way uncounted. */
+const QUIT_QUIET_MS = 3000;
 /** The longest Save waits for EmbedPDF to finish writing marks it is already writing. */
 const COMMIT_SETTLE_MS = 10_000;
 
@@ -660,6 +678,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // The EmbedPDF view's registry (ADR-0007): the document as it holds it —
   // annotations, redactions, filled fields — is read back through its engine.
   const embedRef = useRef<PluginRegistry | null>(null);
+  // The view's own writes still on their way (`embed/embedWrites.ts`).
+  const viewWrites = useRef<ViewWrites | null>(null);
   const [embed, setEmbed] = useState<PluginRegistry | null>(null);
   const [embedHistory, setEmbedHistory] = useState({ canUndo: false, canRedo: false });
   // EmbedPDF's changes to the file on screen since it opened or was saved:
@@ -1465,6 +1485,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [changes, viewChanges, penSettled, closeTabNow, openFile],
   );
 
+  // When the person last did anything in the window: a moment after a key or
+  // a click, what it changed may not have reached any of the counts yet.
+  const lastActed = useRef(0);
+  useEffect(() => {
+    const note = () => {
+      lastActed.current = Date.now();
+    };
+    const kinds = ['keydown', 'input', 'pointerup', 'click', 'drop'] as const;
+    for (const kind of kinds) window.addEventListener(kind, note, true);
+    return () => {
+      for (const kind of kinds) window.removeEventListener(kind, note, true);
+    };
+  }, []);
+  const unsavedNow = useCallback(async (): Promise<number> => {
+    const editsLive = () =>
+      documentRef.current !== null &&
+      (hasUnsavedEdits(stateRef.current) || embedEditsRef.current.made !== embedEditsRef.current.saved);
+    // Words typed in an edit box that is still open are in no count: Quit's
+    // key does not leave the box, as a click on a tab's close button does.
+    const typed = () => window.document.querySelector('[data-unapplied]') !== null;
+    let live = editsLive() || typed();
+    // Nothing done lately and nothing on its way: answered at once, with no
+    // timer (a window out of sight has its timers held back).
+    if (!live && (Date.now() - lastActed.current < QUIT_QUIET_MS || (viewWrites.current?.pending() ?? 0) > 0 || !changes.idle() || !viewChanges.idle())) {
+      const landed = await Promise.all([
+        viewChanges.settledWithin(QUIT_SETTLE_MS),
+        changes.settledWithin(QUIT_SETTLE_MS),
+        viewWrites.current?.quiet(QUIT_SETTLE_MS) ?? true,
+        penSettled().then(() => true),
+      ]);
+      live = landed.includes(false) || editsLive() || typed();
+    }
+    return unsavedHere(tabsRef.current, activeTabRef.current, live);
+  }, [changes, viewChanges, penSettled]);
+
   const closeDocument = useCallback(() => {
     const live = activeTabRef.current;
     if (live !== null) {
@@ -1805,8 +1860,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return onOpenFileRequest(take);
   }, [openFromOutside, restoreSession, showTab]);
 
-  // The view's own writes still on their way (`embed/embedWrites.ts`).
-  const viewWrites = useRef<ViewWrites | null>(null);
   const attachEmbed = useCallback((registry: PluginRegistry) => {
     viewWrites.current?.uninstall();
     viewWrites.current = watchViewWrites(registry);
@@ -3260,13 +3313,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // rewrite of them: a signature over them stays whole.
       const from = await readDocument(true);
       if (!from) throw new Error('E_NOT_FOUND: no open file');
-      const { bytes: read, ...outcome } = await recognizeFile(client, from.bytes, passwordRef.current, languages, scope, onProgress, signal, {
-        ...(options ?? PLAIN_READING),
-        keepOnStop: true,
-      });
-      if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
-      if (outcome.pages > 0) await replaceMadeFrom(from.generation, read, from.bytes);
-      return outcome;
+      const reading = { ...(options ?? PLAIN_READING), keepOnStop: true };
+      const read = await readScans(client, from.bytes, passwordRef.current, languages, scope, onProgress, signal, reading);
+      // The person goes on working while it reads. A page deleted meanwhile
+      // used to throw the whole reading away: what was read is written on
+      // the file as it is by now, each page wherever it went.
+      for (let left = 3; ; left -= 1) {
+        const now = await readDocument(true);
+        if (sequence !== openSequence.current || !documentRef.current || !now) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        const moved = now.generation === from.generation ? { read, changed: [] } : await movedTo(client, from.bytes, now.bytes, passwordRef.current, read);
+        const { bytes: written, ...outcome } = await writeRead(client, now.bytes, passwordRef.current, moved.read, true);
+        if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        try {
+          if (outcome.pages > 0) await replaceMadeFrom(now.generation, written, now.bytes);
+          return { ...outcome, changed: moved.changed };
+        } catch (error) {
+          // Changed again in the moment the words were written: once more, on what it is now.
+          if (!(error instanceof NotCurrentError) || left <= 0) throw error;
+        }
+      }
     },
     [client, readDocument, replaceMadeFrom],
   );
@@ -3709,6 +3774,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeTab,
       activateTab,
       closeTab,
+      unsavedNow,
       tabBytes,
       groups,
       groupTabs,
@@ -3804,6 +3870,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeTab,
       activateTab,
       closeTab,
+      unsavedNow,
       tabBytes,
       groups,
       groupTabs,

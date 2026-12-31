@@ -169,6 +169,10 @@ type PageReader = Pick<RemoteDocument, 'extract_text' | 'text_lines' | 'pageSize
 
 /** More letters than this and a page's own text is its text, whatever picture lies under it. */
 const LITTLE_TEXT = 200;
+/** Up to this many letters are no page of text either, when they all stand along its top and foot. */
+const EDGE_TEXT = 1_500;
+/** How much of the page's height, at its top and at its foot, is its edge. */
+const EDGE = 0.125;
 /** A page this much covered by pictures is a picture of a page. */
 const MOSTLY_PICTURE = 0.5;
 
@@ -179,12 +183,14 @@ const MOSTLY_PICTURE = 0.5;
  * A page with no text at all is a scan. So is a page mostly covered by
  * pictures with next to no text: scanning apps stamp a line («Scanned with
  * CamScanner») or a page number on every page, which used to make the whole
- * scan pass for a page that has its text.
+ * scan pass for a page that has its text. A company's name, address and terms
+ * printed small along the foot of a scan are more letters, and still not its
+ * text: that page was left unread without a word (2026-12-31).
  */
 export async function scanOf(doc: PageReader, index: number): Promise<{ own: Box[] } | null> {
   const letters = (await doc.extract_text(index)).replace(/\s+/g, '').length;
   if (letters === 0) return { own: [] };
-  if (letters > LITTLE_TEXT) return null;
+  if (letters > EDGE_TEXT) return null;
   const [width, height] = doc.pageSizes[index] ?? [612, 792];
   try {
     const { result } = await doc.call<{ images: { matrix: number[]; clip?: number[] }[] }>('images.list', { page: index });
@@ -197,8 +203,10 @@ export async function scanOf(doc: PageReader, index: number): Promise<{ own: Box
       covered += Math.max(0, across) * Math.max(0, down);
     }
     if (covered < MOSTLY_PICTURE * width * height) return null;
-    const lines = await doc.text_lines(index);
-    return { own: lines.filter((line) => line.text.trim()).map((line) => [line.x, line.y, line.x + line.width, line.y + line.height]) };
+    const lines = (await doc.text_lines(index)).filter((line) => line.text.trim());
+    const inside = (line: { y: number; height: number }) => line.y + line.height > EDGE * height && line.y < (1 - EDGE) * height;
+    if (letters > LITTLE_TEXT && lines.some(inside)) return null;
+    return { own: lines.map((line) => [line.x, line.y, line.x + line.width, line.y + line.height]) };
   } catch {
     // What lies on the page could not be told: its own text stands.
     return null;
@@ -377,6 +385,82 @@ export interface RecognizedFile {
   unread: number[];
   /** It was stopped before the last page. */
   stopped: boolean;
+  /** Pages, zero-based, that were changed while they were being read, so what was read of them was left out. */
+  changed?: number[];
+}
+
+/** Pages read, before their words are in any file. */
+export interface PagesRead {
+  pages: OcrPageWords[];
+  stopped: boolean;
+}
+
+/** The scanned pages of `bytes` read, and nothing written yet (`writeRead`). */
+export async function readScans(
+  client: Pick<CoreClient, 'open'>,
+  bytes: ArrayBuffer,
+  password: string | undefined,
+  languages: readonly OcrLanguage[],
+  scope: OcrScope,
+  onProgress: (progress: OcrProgress) => void,
+  signal?: AbortSignal,
+  options: ReadOptions = PLAIN_READING,
+  recognizer?: Recognizer,
+): Promise<PagesRead> {
+  const reading = await client.open(bytes.slice(0), password);
+  try {
+    const pages = await readPages(reading, languages, scope, onProgress, signal, options, recognizer);
+    return { pages, stopped: signal?.aborted === true };
+  } finally {
+    void reading.free();
+  }
+}
+
+/** What was read written into `bytes`, the file it was read from or, its pages moved (`movedTo`), that file as it is now. */
+export async function writeRead(
+  client: Pick<CoreClient, 'callStatic'>,
+  bytes: ArrayBuffer,
+  password: string | undefined,
+  { pages, stopped }: PagesRead,
+  keepOnStop = false,
+): Promise<RecognizedFile> {
+  const read = pages.filter((page) => page.words.length > 0);
+  const confidence = read.length ? read.reduce((sum, page) => sum + page.confidence, 0) / read.length : 0;
+  const unread = pages.filter((page) => page.words.length === 0 && !page.ownText).map((page) => page.index);
+  const tried = read.length + unread.length;
+  const nothing = { bytes, pages: 0, words: 0, skipped: 0, images: 0, imagesKept: 0, confidence, tried, unread, stopped };
+  // A stop used to throw away the pages already read and then say no page
+  // needed reading (First Five, Rami): "Stop after this page" keeps them.
+  if (read.length === 0 || (stopped && !keepOnStop)) return nothing;
+  // `writeTextLayer` hands the core a copy: the file as it was is the answer when nothing was written.
+  const written = await writeTextLayer(client, bytes, password, read);
+  return { ...written.report, bytes: written.bytes ?? bytes, confidence, tried, unread, stopped };
+}
+
+/**
+ * The pages read from `before`, where they are in `now`, the same document
+ * after what the person did while it was read. A page deleted meanwhile is
+ * left out; one that shows something else by now (turned, edited, blacked
+ * out) is too, and is in `changed`: its old words do not lie on it any more.
+ */
+export async function movedTo(
+  client: Pick<CoreClient, 'callStatic'>,
+  before: ArrayBuffer,
+  now: ArrayBuffer,
+  password: string | undefined,
+  read: PagesRead,
+): Promise<{ read: PagesRead; changed: number[] }> {
+  const { result } = await client.callStatic<{ found: [number, number][]; changed: number[] }>(
+    'ocr.find_pages',
+    { password: password ?? null, pages: read.pages.map((page) => page.index) },
+    [before.slice(0), now.slice(0)],
+  );
+  const place = new Map(result.found);
+  const pages = read.pages.flatMap((page) => {
+    const index = place.get(page.index);
+    return index === undefined ? [] : [{ ...page, index }];
+  });
+  return { read: { ...read, pages }, changed: result.changed };
 }
 
 /**
@@ -397,23 +481,6 @@ export async function recognizeFile(
   options: ReadOptions = PLAIN_READING,
   recognizer?: Recognizer,
 ): Promise<RecognizedFile> {
-  const reading = await client.open(bytes.slice(0), password);
-  let pages: OcrPageWords[];
-  try {
-    pages = await readPages(reading, languages, scope, onProgress, signal, options, recognizer);
-  } finally {
-    void reading.free();
-  }
-  const read = pages.filter((page) => page.words.length > 0);
-  const confidence = read.length ? read.reduce((sum, page) => sum + page.confidence, 0) / read.length : 0;
-  const stopped = signal?.aborted === true;
-  const unread = pages.filter((page) => page.words.length === 0 && !page.ownText).map((page) => page.index);
-  const tried = read.length + unread.length;
-  const nothing = { bytes, pages: 0, words: 0, skipped: 0, images: 0, imagesKept: 0, confidence, tried, unread, stopped };
-  // A stop used to throw away the pages already read and then say no page
-  // needed reading (First Five, Rami): "Stop after this page" keeps them.
-  if (read.length === 0 || (stopped && !options.keepOnStop)) return nothing;
-  // `writeTextLayer` hands the core a copy: the file as it was is the answer when nothing was written.
-  const written = await writeTextLayer(client, bytes, password, read);
-  return { ...written.report, bytes: written.bytes ?? bytes, confidence, tried, unread, stopped };
+  const read = await readScans(client, bytes, password, languages, scope, onProgress, signal, options, recognizer);
+  return writeRead(client, bytes, password, read, options.keepOnStop);
 }

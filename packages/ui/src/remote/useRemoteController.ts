@@ -3,7 +3,7 @@ import type { RemoteDocument } from '../core/client';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { onPhoneMessage, onRemoteStatus, remoteAvailable, remoteStatus, sendToPhone, setFullscreen } from './host';
-import { onlyLogged } from '../core/failures';
+import { onlyLogged, reportFailure } from '../core/failures';
 import { URGENCY, pageQueue } from './pageQueue';
 import { inkPng, jpegUrl, placement } from './pictures';
 import { MAX_FILE_BYTES, fromBase64, readPhoneMessage, toBase64 } from './protocol';
@@ -25,6 +25,10 @@ interface Note {
  */
 /** Picture requests kept while the reading copy opens: a strip's worth and the page, several phones. */
 const MAX_WAITING = 64;
+/** This window, among all of them: two windows count their tabs from the same number. */
+const WINDOW = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');
+/** Another tap within this long counts from the page the last one turned to, which the view may not have reached yet. */
+const TURNING_MS = 500;
 
 export function useRemoteController(): { reading: RemoteDocument | null; unreadable: boolean; page: number; pageCount: number; turnTo: (page: number) => void; present: (on: boolean) => void } {
   const state = useAppState();
@@ -37,12 +41,17 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
   const [notes, setNotes] = useState<Note[][]>([]);
   const pictures = useRef(new Map<string, string>());
   /** Pictures the phone asked for before the reading copy was open. */
-  const waiting = useRef<{ peer: number; page: number; width: number }[]>([]);
+  const waiting = useRef<{ peer: number; page: number; width: number; of?: string }[]>([]);
 
   const phonesConnected = (view.status?.phones.length ?? 0) > 0;
   const needed = state.document !== null && (view.presenting || phonesConnected);
   const fileIdentity = services.documentBytes;
-  const { client, documentPassword, readFile } = services;
+  const { client, documentPassword, readFile, activeTab } = services;
+  // The phone keeps pictures of the pages: it asks again when the file changed.
+  const [pages, setPages] = useState({ of: fileIdentity, version: 1 });
+  if (pages.of !== fileIdentity) setPages({ of: fileIdentity, version: pages.version + 1 });
+  const { version } = pages;
+  const docId = `${WINDOW}:${activeTab ?? 0}`;
 
   // The desktop says what the remote is doing; ask once at start, then listen.
   useEffect(() => {
@@ -108,7 +117,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
     return {
       t: 'state',
       doc: doc
-        ? { name: doc.name, pages: doc.pageCount, shapes: doc.pageSizes.map(([w, h]) => (h > 0 ? Math.round((w / h) * 1000) / 1000 : 0.75)) }
+        ? { id: docId, version, name: doc.name, pages: doc.pageCount, shapes: doc.pageSizes.map(([w, h]) => (h > 0 ? Math.round((w / h) * 1000) / 1000 : 0.75)) }
         : null,
       page,
       presenting: view.presenting,
@@ -116,7 +125,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
       notes: notes[page - 1] ?? [],
       rtl,
     };
-  }, [state.document, page, view.presenting, view.black, notes, rtl]);
+  }, [state.document, docId, version, page, view.presenting, view.black, notes, rtl]);
 
   // Every phone hears of each change.
   const latest = useRef(stateMessage);
@@ -127,17 +136,33 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
     if (phonesConnected) sendToPhone(stateMessage());
   }, [phonesConnected, stateMessage]);
 
+  const turned = useRef<{ to: number; at: number } | null>(null);
+  /** The page shown, or on its way: two taps in one breath are two pages. */
+  const pageNow = useCallback(() => {
+    if (turned.current && Date.now() - turned.current.at < TURNING_MS) return turned.current.to;
+    return page;
+  }, [page]);
   const turnTo = useCallback(
     (target: number) => {
       if (pageCount === 0) return;
       const next = Math.min(pageCount, Math.max(1, target));
-      if (next !== page) pageTurned();
+      if (next !== pageNow()) pageTurned();
+      turned.current = { to: next, at: Date.now() };
       if (remoteView().presenting) updateRemote({ page: next });
       services.goToPage(next);
       dispatch({ type: 'SET_CURRENT_PAGE', page: next });
     },
-    [pageCount, page, services, dispatch],
+    [pageCount, pageNow, services, dispatch],
   );
+  const turnBy = useCallback((step: number) => turnTo(pageNow() + step), [turnTo, pageNow]);
+
+  // Turned at the PC while not presenting: ink belongs to the page it was
+  // drawn on, and came up on whichever page Present then began at.
+  const inkedPage = useRef(page);
+  useEffect(() => {
+    if (inkedPage.current !== page && !view.presenting) pageTurned();
+    inkedPage.current = page;
+  }, [page, view.presenting]);
 
   const present = useCallback(
     (on: boolean) => {
@@ -188,7 +213,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
   );
 
   /** A page drawn for the phone at `width` pixels, from the cache when drawn before. */
-  const answerPicture = useCallback(async (from: RemoteDocument, peer: number, at: number, width: number) => {
+  const answerPicture = useCallback(async (from: RemoteDocument, { peer, page: at, width, of }: { peer: number; page: number; width: number; of?: string }) => {
     if (at < 1 || at > from.pageCount) return;
     const key = `${at}:${width}`;
     let url = pictures.current.get(key);
@@ -200,7 +225,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
       if (pictures.current.size > 120) pictures.current.clear();
       pictures.current.set(key, url);
     }
-    sendToPhone({ t: 'picture', page: at, width, url }, peer);
+    sendToPhone({ t: 'picture', page: at, width, url, ...(of ? { of } : {}) }, peer);
   }, []);
 
   // Pictures asked for while the reading copy was opening: the page in view first.
@@ -210,28 +235,37 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
     const current = remoteView().page ?? state.currentPage;
     asked.sort((a, b) => Math.abs(a.page - current) - Math.abs(b.page - current) || b.width - a.width);
     void (async () => {
-      for (const one of asked) await answerPicture(reading, one.peer, one.page, one.width).catch(() => undefined);
+      for (const one of asked) await answerPicture(reading, one).catch(() => undefined);
     })();
     // Only the copy opening drains the queue.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reading, answerPicture]);
 
   const handle = useCallback(
-    async (peer: number, message: PhoneMessage | { t: 'joined' | 'left' }) => {
+    async (peer: number, message: PhoneMessage | { t: 'joined' | 'left' | 'yours' | 'oldPage' }) => {
       switch (message.t) {
         case 'joined':
           sendToPhone(latest.current(), peer);
           return;
+        case 'yours':
+          // The phones look at this window from now on: every one is told what is here.
+          sendToPhone(latest.current());
+          return;
         case 'left':
+          // Its finger can no longer lift.
+          updateRemote({ laser: null });
+          return;
+        case 'oldPage':
+          reportFailure('phonePageOld', new Error('the phone page is from an older version'));
           return;
         case 'present':
           present(message.on);
           return;
         case 'next':
-          turnTo(page + 1);
+          turnBy(1);
           return;
         case 'prev':
-          turnTo(page - 1);
+          turnBy(-1);
           return;
         case 'go':
           turnTo(message.page);
@@ -262,10 +296,10 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
           // copy is open (just after Present, or a file opened), it waits
           // here rather than being lost, which left the phone's pages blank.
           if (!reading) {
-            if (waiting.current.length < MAX_WAITING) waiting.current.push({ peer, page: message.page, width: message.width });
+            if (waiting.current.length < MAX_WAITING) waiting.current.push({ ...message, peer });
             return;
           }
-          await answerPicture(reading, peer, message.page, message.width);
+          await answerPicture(reading, { ...message, peer });
           return;
         }
         case 'wantFile': {
@@ -288,6 +322,12 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
           return;
         }
         case 'sign': {
+          // Drawn over another file: another tab or window is in front by
+          // now. A signature in the wrong file is worse than none.
+          if (message.doc !== undefined && message.doc !== docId) {
+            sendToPhone({ t: 'done', what: 'sign', ok: false, why: 'otherDocument' }, peer);
+            return;
+          }
           const png = fromBase64(message.png);
           const index = message.page - 1;
           if (!png || !state.document || index < 0 || index >= state.document.pageCount) {
@@ -301,7 +341,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
         }
       }
     },
-    [present, turnTo, page, pageSize, placePicture, reading, answerPicture, services, state.document],
+    [present, turnTo, turnBy, page, docId, pageSize, placePicture, reading, answerPicture, services, state.document],
   );
 
   const handleRef = useRef(handle);
@@ -312,7 +352,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
     () =>
       onPhoneMessage((peer, raw) => {
         const kind = (raw as { t?: unknown } | null)?.t;
-        if (kind === 'joined' || kind === 'left') {
+        if (kind === 'joined' || kind === 'left' || kind === 'yours' || kind === 'oldPage') {
           void handleRef.current(peer, { t: kind });
           return;
         }
@@ -332,11 +372,16 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
   useEffect(() => {
     if (!view.presenting) return;
     const onKey = (event: KeyboardEvent) => {
+      // A question over the slides ("Allow this phone?") is answered on
+      // purpose only: the clicker still turns pages, and the keys that press
+      // a button or close a window are the question's own.
+      const asked = event.target instanceof Element && event.target.closest('dialog[open]') !== null;
+      if (asked && !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageDown', 'PageUp'].includes(event.key)) return;
       const forward = rtl ? 'ArrowLeft' : 'ArrowRight';
       const back = rtl ? 'ArrowRight' : 'ArrowLeft';
       let used = true;
-      if ([forward, 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(event.key)) turnTo(page + 1);
-      else if ([back, 'ArrowUp', 'PageUp', 'Backspace'].includes(event.key)) turnTo(page - 1);
+      if ([forward, 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(event.key)) turnBy(1);
+      else if ([back, 'ArrowUp', 'PageUp', 'Backspace'].includes(event.key)) turnBy(-1);
       else if (event.key === 'Home') turnTo(1);
       else if (event.key === 'End') turnTo(pageCount);
       else if (event.key === 'Escape') present(false);
@@ -349,7 +394,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [view.presenting, rtl, page, pageCount, turnTo, present]);
+  }, [view.presenting, rtl, pageCount, turnTo, turnBy, present]);
 
   return { reading, unreadable, page, pageCount, turnTo, present };
 }

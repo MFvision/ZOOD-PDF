@@ -933,7 +933,13 @@ function listen(host: TauriInternals, event: string, handle: (payload: never) =>
   const handler = host.transformCallback(handle);
   let stop: (() => void) | null = null;
   let cancelled = false;
-  void invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler })
+  // Listening as this window, not as `Any`: Tauri hands an `Any` listener every
+  // event, also one the host sent to another window alone (`emit_to`). With two
+  // documents in two windows, a file dropped on one opened in both, and the
+  // phone's messages reached both. What is sent to everyone still comes.
+  const label = currentWindowLabel();
+  const target = label === null ? { kind: 'Any' } : { kind: 'WebviewWindow', label };
+  void invoke('plugin:event|listen', { event, target, handler })
     .then((id) => {
       // A failed unlisten is not actionable — the window is going away — but an
       // unhandled rejection would still surface in the app.
@@ -1049,6 +1055,8 @@ export interface NativeMenuLabels {
   quitOpenMany: string;
   quitNow: string;
   quitNever: string;
+  /** Said by Quit when a window was too busy to say whether it has unsaved changes. */
+  quitUnsure: string;
 }
 
 export interface NativeMenuSpec {

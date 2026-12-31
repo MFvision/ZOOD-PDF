@@ -313,7 +313,8 @@ test.describe('one undo history for the document', () => {
     await openPdf(page, path);
     await chooseTool(page, 'Redact');
     await useAction(page, 'Mark an area');
-    const box = await pageBox(page);
+    // The page is at its place first: a drag begun while it still takes its width marks nothing.
+    const box = await wholePage(page);
     await page.mouse.move(box.x + box.width * 0.02, box.y + box.height * 0.02);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.98, box.y + box.height * 0.3, { steps: 8 });

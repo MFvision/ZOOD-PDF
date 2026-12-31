@@ -42,6 +42,8 @@ export interface PhoneContext {
   picture: (page: number, width: number) => string | undefined;
   onFile: (handle: ((message: Extract<PcMessage, { t: 'file' }>) => void) | null) => void;
   onDone: (handle: ((message: Extract<PcMessage, { t: 'done' }>) => void) | null) => void;
+  /** How many times the link came or went: an answer waited for since before is not coming. */
+  changes: number;
 }
 
 /** Picture widths asked for: one for the stage, one for the strip. */
@@ -62,7 +64,7 @@ const THUMB_WIDTH = 180;
  */
 export function PhoneApp() {
   const [session] = useState(() => new PhoneSession());
-  const { link: linkState, pcName, pcControl, pcOs, state, clip, received, catching, coming, joined, changes, typingHere } = useSyncExternalStore(session.subscribe, session.read, session.read);
+  const { link: linkState, pcName, pcControl, pcOs, state, clip, received, catching, coming, joined, changes, typingHere, typing } = useSyncExternalStore(session.subscribe, session.read, session.read);
   const [tab, setTabNow] = useState<Tab>('present');
   // Once the person picks a tab, the page no longer picks one for them.
   const picked = useRef(false);
@@ -141,6 +143,7 @@ export function PhoneApp() {
     picture,
     onFile: session.onFile,
     onDone: session.onDone,
+    changes,
   };
 
   return (
@@ -159,12 +162,13 @@ export function PhoneApp() {
       )}
       <section className="phone-body">
         {tab === 'present' && <PresentTab context={context} state={state} />}
-        {tab === 'pc' && <Trackpad send={send} enabled={pcControl} mac={pcOs === 'macos'} typingHere={typingHere} />}
-        {tab === 'send' && (
-          <SendTab send={send} sendFile={session.sendFile} clip={clip} received={received} coming={coming} pcName={pcName} incoming={fromApp}>
+        {tab === 'pc' && <Trackpad send={send} enabled={pcControl} mac={pcOs === 'macos'} typingHere={typingHere} queue={session.typing} onItsWay={typing} />}
+        {/* Kept while another tab is shown: a file on its way, and what became of it, were gone on return. */}
+        <div hidden={tab !== 'send'}>
+          <SendTab copyToPc={session.copyToPc} sendFile={session.sendFile} clip={clip} received={received} coming={coming} pcName={pcName} incoming={fromApp}>
             <Files context={context} />
           </SendTab>
-        )}
+        </div>
       </section>
       <nav className="phone-tabs" aria-label="ZOOD">
         <TabButton active={tab === 'send'} icon={<Send />} label={ps('tabSend')} onClick={() => setTab('send')} />

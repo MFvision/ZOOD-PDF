@@ -9,7 +9,7 @@ import type { Lang } from '../i18n/messages';
 import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
-import { applyOpenSettings, applyOpenZoom, applyPageLayout, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
+import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
 import { getSettings, useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
@@ -158,6 +158,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   /** The file on screen by name, and the files already shown once while the app is open. */
   const shownRef = useRef<string | null>(null);
   const seenRef = useRef(new Set<string>());
+  // Whether each file's page thumbnails were showing when it was left.
+  const panelsRef = useRef(new Map<string, boolean>());
+  // Whether they are to show in the file just opened, until its view is set:
+  // the next file, or an edit, a moment later would read them as put away.
+  const panelDueRef = useRef<boolean | null>(null);
   /**
    * The opening view still owed to the file on screen: Settings › Viewing
    * the first time it is shown, the zoom it was left at when it comes back.
@@ -252,7 +257,12 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // and whether its page thumbnails were showing.
     const same = shownRef.current === currentName;
     const keptZoom = same ? rememberedZoom(currentName) : null;
-    const keptPanel = same ? pagePanelOpen(registry) : null;
+    const panelNow = panelDueRef.current ?? pagePanelOpen(registry);
+    const keptPanel = same ? panelNow : null;
+    // Another file taking its place: EmbedPDF opens every file with the
+    // thumbnails away, so a tab come back to had lost them (2026-12-31).
+    if (!same && shownRef.current !== null && previous) panelsRef.current.set(shownRef.current, panelNow);
+    panelDueRef.current = same ? panelNow : (panelsRef.current.get(currentName) ?? getSettings().pagePanel);
     const requests = pageRequests();
     // A file coming on screen: a page asked for (a tab reopened where it was
     // left, a search hit) waits until its opening zoom is set, or the zoom
@@ -324,6 +334,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       // Closed, or new bytes opened since: that open sets the view.
       if (!isLoaded || !laidOut || openedRef.current !== documentId) return;
       const owed = owedRef.current?.name === currentName ? owedRef.current : null;
+      panelDueRef.current = null;
       // From here its zoom is the person's own: what is set below, and what they change after.
       ownZoomRef.current = documentId;
       // A view setting that fails never fails the open.
@@ -333,8 +344,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           // Once the zoom below is set (and the start, 60 ms on): a page asked
           // for can be gone to.
           setTimeout(() => shownRef.current === currentName && releasePages(), 120);
-          if (owed.again) applyOpenZoom(registry, 'remember', currentName);
-          else {
+          if (owed.again) {
+            // Its thumbnails first: the zoom fits the room they leave.
+            comeBackPanel(registry, panelsRef.current.get(currentName));
+            applyOpenZoom(registry, 'remember', currentName);
+          } else {
             applyOpenSettings(registry, currentName);
             // A new zoom keeps the middle of the view: a file just opened starts at its top.
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.

@@ -205,7 +205,10 @@ function SortWindow() {
           bytes = made[0];
         } else {
           const sources = s.files.map((i, k) => ({ name: fileName(i), bytes: blobs[k]! }));
-          bytes = (await createPdf(sources, DEFAULT_CREATE_OPTIONS, appCreateEnvironment(client))).bytes;
+          const together = await createPdf(sources, DEFAULT_CREATE_OPTIONS, appCreateEnvironment(client));
+          // The files are put away once they are one: none may be missing from it.
+          if (together.report.unreadable.length + together.report.tooLarge.length > 0) throw new Error('E_COMBINE: a file could not be read');
+          bytes = together.bytes;
         }
         const written = await write(bytes, s.name || t('sort.mergedName'));
         const next = await sortMade([written]);

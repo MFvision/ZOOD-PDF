@@ -19,9 +19,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **The base is `app`, not #149's branch,** although the work stands on #149 at `3ff0143b`: that
   branch moved on with work that has not passed, it then conflicted, and GitHub starts no checks on
   a pull request that conflicts.
-- **#152 is in without its scan-reading commits** (`674a9a5b`, `7d2093d8`, `86f1d17c`), which broke
-  numbers. They were left out by merging around them, not by reverting, so #152 can be merged
-  normally once that is right.
+- **The quick tools (#162)** put every chosen file, page and picture in what they make, or say what
+  they left out: more than 500 files, Accessibility past 2,000 pages, a saved page list, the number
+  boxes. Quick Convert to PDF says the same things as the Create panel.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
@@ -92,6 +92,38 @@ histories in `edit/tabHistories.ts`.
   only (`giveView` in `AppContext.tsx`): never call `truth.viewGiven` from an effect.
 - **For whoever runs `lifecycle.spec.ts` in a cloud session:** set `LANG=C.UTF-8`. Its files have
   Arabic names, and without it the browser cannot open them.
+## Phone typing, two windows, and "Allow this phone?" (2026-12-31)
+
+- **Typing on the phone never reached the PC (open since 0.4.24).** Cause, measured: every message
+  to the PC carries its number in a field named `s`, and the letters were in a field named `s` too,
+  so the number was written over them. A message can no longer have such a field (it does not
+  compile). Also fixed: an emoji took the letter before it when deleted; more than 50 letters could
+  not be cleared; a paste stopped at 500 letters; letters typed while the link was down were lost
+  without a word (they are now numbered, sent again, and typed once; after 60 s the phone says
+  they were lost). A phone page left open across an update loads itself again.
+- **Two document windows both obeyed the phone,** and one signature went into both files. One
+  window is the phone's now (`remote/desk.rs`: the one presenting, else the one used last), and a
+  signature names the file it was drawn on. The page also heard events meant for other windows
+  (`core/host-tauri.ts` listened to all): a dropped file or a macOS menu command could act in every
+  window. It listens as its own window now.
+- **"Allow this phone?" was not shown in Present mode** and was gone after it. It stays, and no key
+  that turns a page answers it (Esc does, with "Don't allow").
+- **Smaller phone faults, the same day:** a phone whose Wi-Fi blinked before Allow was refused, and
+  remembered with a key it never got (`server::Asking` keeps the question for it); pairing one
+  phone again and again pushed the others out; a damaged list of phones was written over; the
+  trackpad ignored slow fingers, clicked for a touch the phone took away and could leave the
+  mouse button down (`phone/pad.ts`); messages over 240 a second were dropped, the laser's end with
+  them; a sent file was gone from the list after another tab, "Sending" stayed for good, and a copy
+  was called done without the computer's answer. A click lost with the link put the next words in
+  the first box: a click keeps its place among the letters now (`phone/typing.ts`), and what
+  follows a lost one is held back and said. Half an emoji no longer cuts the phone off.
+- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (23, by hand), `remote/desk.rs`.
+  They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
+  desktop app on Linux with a phone page in Chrome.
+- **Not tried:** Windows, macOS, a real phone. Typing into other programs (Word, a browser), Enter
+  and the arrows there: nothing in ZOOD swallows them. CI types into a real Windows text box
+  (`typing_enter_and_arrows_reach_a_windows_text_box`); his own programs need his PC.
+
 ## Present showed a black screen on AI-made PDFs (2026-12-31)
 
 He pressed Present on PDFs made with AI tools, on the PC and from the phone, and got a black
@@ -190,6 +222,27 @@ committed before its fix, failing there and passing after.
   answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
   asks (`fit.ts` on the desktop).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
+## Faults left over from earlier builds (2026-12-31)
+
+Four entries of the bug list (H10, H12, H13, H14), each tried first on the branch as it was.
+
+- **No longer happen, nothing changed:** typing into a drop-down, a list's Arabic rows after
+  Save, and a session that fails to save without a word. Their tests in `form-fill.spec.ts` and
+  `failures-are-told.spec.ts` pass on the branch before this work.
+- **Two options of a list clicked quickly** are both kept (`vite/embedPatches.ts`): the second
+  click used to start from the list as it was before the first had been written.
+- **Fit width fits the width** in middle-sized windows, the desktop app's first one (1280 px)
+  among them: an A4 page there opens at 123 % and not 82 %. Where fitting would pass 150 % the
+  whole page is still shown, on purpose: at 1500 px, or with the thumbnails hidden.
+- **Quit, close and Update now ask the page about unsaved work at that moment**
+  (`src-tauri/src/quit.rs`, `updates/unsaved.ts`) in place of trusting the last count it sent.
+  Words typed in Edit text or Add text and not yet applied count too. A window that does not
+  answer in 3 seconds is said to be unchecked; it is never taken for "nothing to lose".
+- **Tried, and where:** browser tests in Chromium on Linux; the quit ones against a stand-in
+  host. The real desktop app, built on Linux: a letter typed and the window closed at once asked,
+  Cancel kept the letter, and with nothing changed it closed in under a tenth of a second.
+  **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
+  not pressed.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
@@ -345,9 +398,7 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
   program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
   would need our own copy of Tauri's installer template.
-- **Open, not fixed:** Quit asks about unsaved work from a count an effect reports
-  (`updates/UpdateBanner.tsx`, `src-tauri/src/quit.rs`): a change made and Quit pressed in the
-  same breath may go unasked (seen in the code, not reproduced).
+- **Fixed since (2026-12-31, below):** Quit pressed in the same breath as a change went unasked.
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real
   PC; his word before a release. He agreed to the switch on 2026-12-31. A cloud session
@@ -560,10 +611,8 @@ without an entry there fails the spec's first test. The table of what is proven,
   their real pages, with the files in hand scripted. The table marks each. On a PC: change each,
   close the app, open it again, and see it in force.
 - **Found and left alone:** five things, listed under "Known, not fixed" in
-  `docs/testing/settings-proof.md`. The one that matters: "Fit width" shows the whole page in a
-  window about 1195 to 1440 px wide, the desktop app's first window (1280) among them; the cure is
-  one line but changes how every file first appears, so it waits on a full run of the browser
-  tests and the owner's yes.
+  `docs/testing/settings-proof.md`. The one that mattered, "Fit width" showing the whole page
+  in a window about 1195 to 1440 px wide, is fixed since (2026-12-31, below).
 
 ## History (written 2026-10-18 to 2026-11-15; not checked again)
 
@@ -1085,10 +1134,8 @@ web build with made-up forms (`tests/fixtures/forms/make_choices.py`); what was 
 - Checked, no change needed: Tab goes to the next field in the form's order; a field's set
   length and boxes (comb) hold; a date field refuses what is not a date; a read-only field
   cannot be changed; a required one is marked `required` (nothing stops a Save without it).
-- **Still open**: a drop-down that also takes typed text (`/Ff` Edit) can only be chosen from,
-  not typed into (EmbedPDF has no control for it); a list (not a drop-down) with Arabic
-  options is right on screen but other readers show its rows empty after Save (PDFium draws
-  the saved rows); two options of a several-choice list clicked within a fraction of a second
-  can lose the first; the words of a redrawn Arabic option are in Amiri. Not tried on Windows
+- **Still open**: the words of a redrawn Arabic option are in Amiri. (Typing into a drop-down,
+  a list's Arabic rows after Save, and two options clicked quickly were listed here; all three
+  are fixed since, the last on 2026-12-31.) Not tried on Windows
   itself: a drop-down opens the system's own list there (WebView2), which a Linux session
   cannot show.

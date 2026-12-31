@@ -36,7 +36,8 @@ pub const MAX_FILE: usize = 40 * 1024 * 1024;
 const MAX_HEAD: usize = 8 * 1024;
 /// How long a phone has to say hello.
 const HELLO_WAIT: Duration = Duration::from_secs(15);
-/// The most messages a phone may send in a second; more are dropped.
+/// The most messages of a phone taken in a second; the rest wait their turn.
+/// They were dropped once, and with them the laser's end, or a mouse button's.
 const MAX_PER_SECOND: u32 = 240;
 /// The most a connection may send before its hello is admitted: the upgrade
 /// request and a hello, nowhere near a full message.
@@ -366,6 +367,147 @@ struct HelloInside {
     c: String,
     #[serde(default)]
     name: String,
+    #[serde(flatten)]
+    scan: Scan,
+}
+
+/// What a phone that scanned the code says beside its name.
+#[derive(Deserialize, Debug, Default, PartialEq)]
+pub struct Scan {
+    /// This scan's own name, made up by the page: a phone whose link was cut
+    /// while the person was being asked comes back to the same question.
+    #[serde(default)]
+    id: String,
+    /// Who it was the last time it paired here, whose place it takes.
+    #[serde(default)]
+    was: Option<String>,
+}
+
+/// "Allow this phone?", from the scan until its phone holds a key of its own.
+/// The phone may lose its link at any moment of that: before the answer, or
+/// after it with the key still on its way.
+pub struct Asking {
+    code: SealKey,
+    scan: String,
+    until: Instant,
+    /// The person's answer, once given.
+    answer: watch::Receiver<Option<bool>>,
+    /// Which of the phone's connections waits for it: the latest.
+    turn: watch::Sender<u64>,
+    /// The pairing already given to this phone, which it may not have got.
+    given: Option<String>,
+}
+
+/// How long a phone may come back to its question.
+const ASKING_LIFE: Duration = Duration::from_secs(120);
+/// How often a phone that waits for the answer hears that it still does.
+const STILL_WAITING: Duration = Duration::from_secs(10);
+
+/// One connection's wait for the person's answer.
+struct Wait {
+    answer: watch::Receiver<Option<bool>>,
+    /// The turn it has, and whose turn it is now. A computer's has none.
+    turn: Option<(u64, watch::Receiver<u64>)>,
+}
+
+impl Wait {
+    /// Asks the person, off this connection: the question outlives it.
+    fn ask(asked: std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>) -> Self {
+        let (say, answer) = watch::channel(None);
+        tokio::spawn(async move {
+            let _ = say.send(Some(asked.await));
+        });
+        Self { answer, turn: None }
+    }
+
+    async fn answered(answer: &mut watch::Receiver<Option<bool>>) -> bool {
+        answer
+            .wait_for(|answer| answer.is_some())
+            .await
+            .is_ok_and(|answer| *answer == Some(true))
+    }
+
+    async fn passed_on(turn: &mut Option<(u64, watch::Receiver<u64>)>) {
+        match turn {
+            Some((mine, now)) => {
+                let mine = *mine;
+                let _ = now.wait_for(|now| *now != mine).await;
+            }
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// The wait of a phone that scanned `code`: a new question, or the one its
+/// last connection was waiting on. `None` when the code is spent.
+fn wait_for_allow<H: Host>(
+    shared: &Shared<H>,
+    code: &SealKey,
+    name: &str,
+    scan: &Scan,
+) -> Option<Wait> {
+    let mut asking = shared.asking.lock().ok()?;
+    asking.retain(|a| a.until > Instant::now());
+    if let Some(open) = asking
+        .iter()
+        .find(|a| a.code == *code && !scan.id.is_empty() && a.scan == scan.id)
+    {
+        let mine = *open.turn.borrow() + 1;
+        open.turn.send_replace(mine);
+        return Some(Wait {
+            answer: open.answer.clone(),
+            turn: Some((mine, open.turn.subscribe())),
+        });
+    }
+    // One phone per code: the next one needs a new code.
+    if shared.code() != Some(*code) {
+        return None;
+    }
+    shared.used_code();
+    let mut wait = Wait::ask(shared.host.allow_new_phone(name));
+    let (turn, now) = watch::channel(0);
+    wait.turn = Some((0, now));
+    asking.push(Asking {
+        code: *code,
+        scan: scan.id.clone(),
+        until: Instant::now() + ASKING_LIFE,
+        answer: wait.answer.clone(),
+        turn,
+        given: None,
+    });
+    Some(wait)
+}
+
+/// Remembers a phone the person allowed, in the place it had before.
+fn keep_phone<H: Host>(
+    shared: &Shared<H>,
+    code: &SealKey,
+    device: &str,
+    name: &str,
+    key: &SealKey,
+    scan: &Scan,
+) -> Result<(), String> {
+    let busy = "E_IO: the phone list is unavailable";
+    let mut asking = shared.asking.lock().map_err(|_| busy)?;
+    let open = asking
+        .iter_mut()
+        .find(|a| a.code == *code && a.scan == scan.id);
+    let mut old: Vec<String> = scan.was.iter().cloned().collect();
+    old.extend(open.as_ref().and_then(|a| a.given.clone()));
+    shared
+        .phones
+        .lock()
+        .map_err(|_| busy)?
+        .add_again(device.to_string(), name, key, &old)?;
+    if let Some(open) = open {
+        open.given = Some(device.to_string());
+    }
+    // Its older page, if one is still connected, is let go: the page comes
+    // back with the new key, which the phone's pages share.
+    if let Ok(mut peers) = shared.peers.lock() {
+        peers.retain(|_, p| p.pc || !old.contains(&p.device));
+    }
+    Ok(())
 }
 
 /// Who a hello came from, once it has been opened.
@@ -378,7 +520,11 @@ pub enum Admitted {
         name: String,
     },
     /// A phone that scanned the code now on screen; `key` is that code's.
-    New { key: SealKey, name: String },
+    New {
+        key: SealKey,
+        name: String,
+        scan: Scan,
+    },
 }
 
 /// Opens a phone's hello against this connection's `challenge`: with the
@@ -408,6 +554,7 @@ pub fn admit(
         None => Admitted::New {
             key,
             name: inside.name,
+            scan: inside.scan,
         },
     })
 }
@@ -416,6 +563,9 @@ pub fn admit(
 fn sealed_out(key: &SealKey, seq: &mut u64, mut message: Value) -> Option<Message> {
     *seq += 1;
     let object = message.as_object_mut()?;
+    // A field of the message's own called so would be written over, as the
+    // phone's letters once were.
+    debug_assert!(!object.contains_key("s") && !object.contains_key("d"));
     object.insert("s".into(), json!(*seq));
     object.insert("d".into(), json!("c"));
     Some(Message::Binary(
@@ -511,7 +661,15 @@ async fn connect<H: Host>(
             &challenge,
             |device| shared.phones.lock().ok()?.find(device)?.key(),
             shared.code(),
-        ),
+        )
+        // A phone back while its question is open: the code pairs nobody
+        // else by now, and still opens this phone's hello.
+        .or_else(|| {
+            let codes: Vec<SealKey> = shared.asking.lock().ok()?.iter().map(|a| a.code).collect();
+            codes
+                .into_iter()
+                .find_map(|code| admit(text.as_str(), &challenge, |_| None, Some(code)))
+        }),
     };
     let Some(admitted) = admitted else {
         let _ = sink
@@ -521,22 +679,52 @@ async fn connect<H: Host>(
     };
     // A new phone waits until the person allows it on the PC: whoever
     // photographs the code still cannot pair without them.
-    if let Admitted::New { name, .. } = &admitted {
-        // One phone per code: the next one needs a new code.
-        if pairing.is_none() {
-            shared.used_code();
-        }
+    if let Admitted::New { key, name, scan } = &admitted {
+        let wait = match &pairing {
+            Some(agreed) => Some(Wait::ask(shared.host.allow_new_pc(name, &agreed.digits))),
+            None => wait_for_allow(&shared, key, name, scan),
+        };
+        let Some(Wait {
+            mut answer,
+            mut turn,
+        }) = wait
+        else {
+            let _ = sink
+                .send(Message::Text(json!({ "t": "refused" }).to_string().into()))
+                .await;
+            return;
+        };
+        // The code is spent from here on, whatever the answer: the panel
+        // stops showing it, and offers a new one.
+        shared.changed();
         let waiting = json!({ "t": "waiting" }).to_string();
-        if sink.send(Message::Text(waiting.into())).await.is_err() {
+        if sink
+            .send(Message::Text(waiting.clone().into()))
+            .await
+            .is_err()
+        {
             return;
         }
-        let asked = match &pairing {
-            Some(agreed) => shared.host.allow_new_pc(name, &agreed.digits),
-            None => shared.host.allow_new_phone(name),
-        };
-        let allowed = tokio::select! {
-            allowed = asked => allowed,
-            _ = stop.changed() => false,
+        let mut say =
+            tokio::time::interval_at(tokio::time::Instant::now() + STILL_WAITING, STILL_WAITING);
+        let allowed = loop {
+            tokio::select! {
+                // In this order: a phone that has gone is not paired by an
+                // answer that comes in the same moment.
+                biased;
+                _ = stop.changed() => break false,
+                _ = Wait::passed_on(&mut turn) => return,
+                heard = source.next() => match heard {
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                    Some(Ok(_)) => {}
+                },
+                _ = say.tick() => {
+                    if sink.send(Message::Text(waiting.clone().into())).await.is_err() {
+                        return;
+                    }
+                }
+                allowed = Wait::answered(&mut answer) => break allowed,
+            }
         };
         if !allowed {
             let denied = json!({ "t": "refused", "why": "denied" }).to_string();
@@ -563,20 +751,24 @@ async fn connect<H: Host>(
             }
             (device, key, name, None, is_pc)
         }
-        Admitted::New { key: code, name } => {
+        Admitted::New {
+            key: code,
+            name,
+            scan,
+        } => {
             let device = seal::random_id();
             let key = seal::random_key();
-            let kept = match shared.phones.lock() {
-                Ok(mut phones) if is_pc => {
-                    let kept = phones.add_pc(device.clone(), &name, &key);
-                    // One computer per "Let a computer pair".
-                    if let Ok(mut until) = shared.pc_pairing.lock() {
-                        *until = None;
-                    }
-                    kept
+            let kept = if is_pc {
+                // One computer per "Let a computer pair".
+                if let Ok(mut until) = shared.pc_pairing.lock() {
+                    *until = None;
                 }
-                Ok(mut phones) => phones.add(device.clone(), &name, &key),
-                Err(_) => Err("E_IO: the phone list is unavailable".to_string()),
+                match shared.phones.lock() {
+                    Ok(mut phones) => phones.add_pc(device.clone(), &name, &key),
+                    Err(_) => Err("E_IO: the phone list is unavailable".to_string()),
+                }
+            } else {
+                keep_phone(&shared, &code, &device, &name, &key, &scan)
             };
             // A pairing the PC could not write down would work now and be
             // gone after a restart, with the phone holding a key nobody
@@ -619,6 +811,13 @@ async fn connect<H: Host>(
         }
     }
     let mut ready = json!({ "t": "ready", "pc": super::pc_name(), "pcControl": shared.pc_control_on(), "os": std::env::consts::OS });
+    // Which page this PC serves: a phone page left open across an update of
+    // ZOOD PDF sees that it is another one, and loads it.
+    if !is_pc {
+        if let Some(page) = served_page(&shared.host) {
+            ready["page"] = json!(page);
+        }
+    }
     // Another computer moves this one's pointer by place: it needs the size.
     if is_pc {
         if let Some((width, height)) = input::screen_size() {
@@ -638,7 +837,7 @@ async fn connect<H: Host>(
         super::give_waiting(&shared);
     }
 
-    let mut window = Instant::now();
+    let mut window = tokio::time::Instant::now();
     let mut count = 0u32;
     // Pinged now and then: a phone that stops answering (its Wi-Fi gone, the
     // page asleep) is let go instead of staying in the list.
@@ -663,7 +862,11 @@ async fn connect<H: Host>(
                     break;
                 }
             }
-            incoming = source.next() => {
+            _ = tokio::time::sleep_until(window + Duration::from_secs(1)), if count >= MAX_PER_SECOND => {
+                window = tokio::time::Instant::now();
+                count = 0;
+            }
+            incoming = source.next(), if count < MAX_PER_SECOND => {
                 let Some(Ok(frame)) = incoming else { break };
                 missed = 0;
                 let bytes = match frame {
@@ -672,15 +875,19 @@ async fn connect<H: Host>(
                     _ => continue,
                 };
                 if window.elapsed() >= Duration::from_secs(1) {
-                    window = Instant::now();
+                    window = tokio::time::Instant::now();
                     count = 0;
                 }
                 count += 1;
-                if count > MAX_PER_SECOND {
-                    continue;
-                }
                 let Some(message) = opened_in(&session, &mut in_seq, &bytes) else {
-                    // Not from this phone: a connection that sends one is dropped.
+                    // Sealed by this phone, only not readable: skipped. Closing
+                    // would have the phone send it again, and be closed again.
+                    let plain = seal::open(&session, &bytes);
+                    if plain.is_some_and(|plain| serde_json::from_slice::<Value>(&plain).is_err()) {
+                        continue;
+                    }
+                    // Not from this phone, or an old one again: a connection
+                    // that sends one is dropped.
                     break;
                 };
                 handle(&shared, peer, message);
@@ -697,9 +904,9 @@ async fn connect<H: Host>(
     // A drag the phone was holding when it left is let go; keys and buttons
     // another computer was holding down come up.
     if is_pc {
-        input::perform(input::Act::ReleaseAll);
+        shared.host.perform(input::Act::ReleaseAll);
     } else if shared.pc_control_on() {
-        input::perform(input::Act::Release);
+        shared.host.perform(input::Act::Release);
     }
     let _ = sink.close().await;
     shared.changed();
@@ -725,6 +932,62 @@ fn typing_note_due() -> bool {
     true
 }
 
+/// A name for the phone page this app serves: it changes when the page does
+/// (the page names its scripts and styles by what is in them).
+fn served_page<H: Host>(host: &H) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let (bytes, _) = host.asset("remote.html")?;
+    let digest = Sha256::digest(&bytes);
+    Some(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
+}
+
+/// How far each phone page's typing has come, by the name the page gave its
+/// run of numbers. Typing that comes again after a cut link is answered and
+/// not done twice; a number that skips one is not taken, and the phone sends
+/// the missing one again.
+#[derive(Default)]
+pub struct Typed(std::collections::VecDeque<(String, u64)>);
+
+/// Runs remembered at once: a few pages, not a list that grows.
+const MAX_RUNS: usize = 32;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Turn {
+    /// The next one: do it, then answer.
+    Now,
+    /// Done before: only answer.
+    Done,
+    /// One before it is missing: neither.
+    Early,
+}
+
+impl Typed {
+    pub fn turn(&mut self, from: &str, n: u64) -> Turn {
+        if let Some((_, last)) = self.0.iter_mut().find(|(name, _)| name == from) {
+            return if n <= *last {
+                Turn::Done
+            } else if n == *last + 1 {
+                *last = n;
+                Turn::Now
+            } else {
+                Turn::Early
+            };
+        }
+        if self.0.len() >= MAX_RUNS {
+            self.0.pop_front();
+        }
+        self.0.push_back((from.into(), n));
+        Turn::Now
+    }
+}
+
+/// The number a piece of typing carries, if it is one the phone counts.
+fn typing_number(message: &Value) -> Option<(&str, u64)> {
+    let from = message.get("from")?.as_str()?;
+    let n = message.get("n")?.as_u64()?;
+    (!from.is_empty() && from.len() <= 40).then_some((from, n))
+}
+
 /// What a phone's message does: PC control here, everything about the
 /// document in the interface.
 fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
@@ -739,13 +1002,49 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
             if !from_pc && !shared.pc_control_on() {
                 return;
             }
-            if let Some(act) = input::parse(&message) {
-                // Typing while ZOOD PDF itself has the keyboard goes nowhere
-                // the person can see: the phone says so, and how to fix it.
-                if !from_pc && act.is_typing() && typing_note_due() && shared.host.front_is_ours() {
-                    shared.to_peer(peer, json!({ "t": "typingHere" }));
+            let number = typing_number(&message);
+            if let Some((from, n)) = number {
+                let turn = shared.typed.lock().map(|mut typed| typed.turn(from, n));
+                match turn {
+                    Ok(Turn::Now) => {}
+                    Ok(Turn::Done) => {
+                        shared.to_peer(peer, json!({ "t": "typed", "from": from, "n": n }));
+                        return;
+                    }
+                    Ok(Turn::Early) | Err(_) => return,
                 }
-                input::perform(act);
+            }
+            match input::parse(&message) {
+                Some(act) => {
+                    // Typing while ZOOD PDF itself has the keyboard goes nowhere
+                    // the person can see: the phone says so, and how to fix it.
+                    if !from_pc
+                        && act.is_typing()
+                        && shared.host.front_is_ours()
+                        && typing_note_due()
+                    {
+                        shared.to_peer(peer, json!({ "t": "typingHere" }));
+                    }
+                    shared.host.perform(act);
+                }
+                // A page from before 1.0, left open on the phone while ZOOD PDF
+                // was updated here: its letters come without their text. It
+                // cannot be told anything it would understand, so the PC says it.
+                None if message.get("k").and_then(Value::as_str) == Some("text")
+                    && number.is_none()
+                    && message.get("text").is_none()
+                    && typing_note_due() =>
+                {
+                    shared.host.tell(
+                        MESSAGE_EVENT,
+                        json!({ "peer": peer, "message": { "t": "oldPage" } }),
+                    );
+                }
+                None => {}
+            }
+            // Answered even when there was nothing in it to do: it is not to come again.
+            if let Some((from, n)) = number {
+                shared.to_peer(peer, json!({ "t": "typed", "from": from, "n": n }));
             }
         }
         Some("drop") => land(shared, peer, message),
@@ -768,14 +1067,17 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
         }
         Some("clip") => {
             if !shared.clipboard_on() {
+                shared.to_peer(peer, json!({ "t": "clipGot", "ok": false, "off": true }));
                 return;
             }
+            let mut ok = false;
             if let Some(clip) = super::clip::from_phone(&message) {
                 shared
                     .last_clip
                     .store(clip.fingerprint(), Ordering::Relaxed);
-                super::clip::write(&clip);
+                ok = shared.host.put_clip(&clip);
             }
+            shared.to_peer(peer, json!({ "t": "clipGot", "ok": ok }));
         }
         Some(_) => {
             shared
@@ -1032,7 +1334,8 @@ mod tests {
             admit(&hello(&code, "c1", None), "c1", remembered, Some(code)),
             Some(Admitted::New {
                 key: code,
-                name: "iPhone".into()
+                name: "iPhone".into(),
+                scan: Scan::default(),
             })
         );
         assert_eq!(

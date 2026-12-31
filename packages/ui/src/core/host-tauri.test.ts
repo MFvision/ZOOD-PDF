@@ -363,6 +363,14 @@ describe('printing', () => {
 });
 
 describe('native drag and drop', () => {
+  it('listens as its own window, so a file dropped on another window does not open here too', () => {
+    const calls = fakeHost({ 'plugin:event|listen': 4 });
+    const internals = (globalThis as unknown as { __TAURI_INTERNALS__: { metadata?: unknown } }).__TAURI_INTERNALS__;
+    internals.metadata = { currentWindow: { label: 'doc-1' } };
+    onNativeFileDrop(() => {});
+    expect(calls.find((c) => c.cmd === 'plugin:event|listen')?.args).toMatchObject({ event: FILE_DROP_EVENT, target: { kind: 'WebviewWindow', label: 'doc-1' } });
+  });
+
   it('reads every dropped path the host reports', async () => {
     const calls = fakeHost({
       'plugin:event|listen': 4,

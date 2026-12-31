@@ -25,9 +25,9 @@ describe('reading scanned pages', () => {
 });
 
 describe('a page of one picture with a stamp of text on it', () => {
-  const doc = (text: string, matrices: number[][]) => ({
+  const doc = (text: string, matrices: number[][], y = 820) => ({
     extract_text: () => Promise.resolve(text),
-    text_lines: () => Promise.resolve([{ text, x: 20, y: 820, width: 100, height: 10, direction: 'ltr' as const }]),
+    text_lines: () => Promise.resolve([{ text, x: 20, y, width: 100, height: 10, direction: 'ltr' as const }]),
     pageSizes: [[595, 842]] as [number, number][],
     call: <T>() => Promise.resolve({ result: { images: matrices.map((matrix) => ({ matrix })) } as T, blobs: [] }),
   });
@@ -39,7 +39,10 @@ describe('a page of one picture with a stamp of text on it', () => {
     // The same page written as ten strips.
     const strips = Array.from({ length: 10 }, (_, k) => [595, 0, 0, -84.2, 0, 84.2 * (k + 1)]);
     expect(await scanOf(doc('Scanned with CamScanner', strips), 0)).not.toBeNull();
-    expect(await scanOf(doc('word '.repeat(100), [whole]), 0)).toBeNull();
+    expect(await scanOf(doc('word '.repeat(100), [whole], 300), 0)).toBeNull();
+    // Small print along its foot is more letters, and still not the page's text; a book of it is.
+    expect(await scanOf(doc('word '.repeat(100), [whole]), 0)).toEqual({ own: [[20, 820, 120, 830]] });
+    expect(await scanOf(doc('word '.repeat(500), [whole]), 0)).toBeNull();
     expect(await scanOf(doc('A short letter', [[100, 0, 0, -50, 20, 60]]), 0)).toBeNull();
   });
 
