@@ -28,6 +28,20 @@ final class CommandTests: XCTestCase {
         }
     }
 
+    /// Written without the shadda, "number", "about", "department" and
+    /// "termination" are the same words as "number", "convert", "split" and
+    /// "separate" said to someone: "رقم الفاتورة" opened Quick tools.
+    func testANounThatLooksLikeACommandIsForTheModel() {
+        for request in ["رقم الفاتورة", "رقم جواز السفر", "رقم الهوية", "رقم العقد", "رقم البطاقة", "رقم الملف", "رقمه", "حول العقد", "حول هذه الفاتورة",
+                        "قسم العقود", "قسم الفواتير", "فصل العقد"] {
+            XCTAssertNil(CommandBook.match(request), "“\(request)” was taken for a command")
+        }
+        for command in ["رقّم الصفحات", "رقم الصفحات", "رقم كل الصفحات", "رقم لي الصفحات", "رقّم الملف", "ارقم الصفحات", "حوّل العقد", "حول العقد إلى وورد", "حول الفاتورة لإكسل",
+                        "حول الملف", "حول لي هذا الملف", "قسّم العقد", "قسم العقد إلى جزئين", "قسم الصفحات", "أبغى أقسم العقد", "افصل العقد", "فصل الصفحات"] {
+            XCTAssertEqual(CommandBook.match(command), .tool(.quickTools), command)
+        }
+    }
+
     func testCommandsStayCommands() {
         let commands: [(String, CommandBook.Command)] = [
             ("merge my scans", .tool(.combine)), ("ادمج الملفات", .tool(.combine)), ("رتب ملفاتي", .tool(.sort)),
