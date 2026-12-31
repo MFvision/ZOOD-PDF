@@ -95,9 +95,14 @@ export interface Desk {
   savePath: string | null;
   calls: { cmd: string; args: Record<string, unknown> }[];
   arrive: (paths: string[]) => void;
+  /** An event of the host, to everything that listens for it. */
+  emit: (event: string, payload: unknown) => void;
 }
 
-/** The desktop host, played: saves land in `files`, and a path can be changed or refused while the app runs. */
+/**
+ * The desktop host, played: saves land in `files`, and a path can be changed or refused while the app runs.
+ * A command it does not know is asked of `window.__plays`, which a spec may set before this (`addInitScript`).
+ */
 export async function desktop(page: Page, given: DeskFiles): Promise<void> {
   await page.addInitScript((start) => {
     // The welcome tour and the question about fonts, both the desktop's own, are over.
@@ -105,7 +110,10 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
     localStorage.setItem('warraq.fontLibrary', JSON.stringify({ allowed: false }));
     if (start.settings) localStorage.setItem('zood.settings', JSON.stringify(start.settings));
     const callbacks = new Map<number, (payload: unknown) => void>();
-    const listening = new Map<string, number>();
+    const listening = new Map<string, number[]>();
+    const emit = (event: string, payload: unknown) => {
+      for (const id of listening.get(event) ?? []) callbacks.get(id)?.({ event, payload });
+    };
     let next = 1;
     const files: Record<string, string> = { ...start.files };
     const waiting = (start.waiting ?? []).map((path) => ({ path, tool: null }));
@@ -116,9 +124,10 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
       arrive: (paths: string[]) => {
         for (const path of paths) {
           waiting.push({ path, tool: null });
-          callbacks.get(listening.get('warraq://open-file') ?? 0)?.({ event: 'warraq://open-file', payload: null });
+          emit('warraq://open-file', null);
         }
       },
+      emit,
     };
     const quiet = ['session_save', 'unsaved_report', 'open_report', 'close_words', 'recent_remember', 'recent_forget', 'profile_get', 'plugin:event|unlisten'];
     const stub = {
@@ -158,10 +167,12 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
             return Promise.resolve(bytes.buffer);
           }
           case 'plugin:event|listen':
-            listening.set(given.event ?? '', given.handler ?? 0);
+            listening.set(given.event ?? '', [...(listening.get(given.event ?? '') ?? []), given.handler ?? 0]);
             return Promise.resolve(next++);
-          default:
-            return Promise.reject(new Error(`not played by this stand-in: ${cmd}`));
+          default: {
+            const played = (window as unknown as { __plays?: Record<string, (args: unknown) => unknown> }).__plays?.[cmd];
+            return played ? Promise.resolve(played(args)) : Promise.reject(new Error(`not played by this stand-in: ${cmd}`));
+          }
         }
       },
     };
