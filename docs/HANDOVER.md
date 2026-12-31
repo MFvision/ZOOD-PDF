@@ -354,6 +354,10 @@ committed before its fix, failing there and passing after.
     in its old colour.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
+- **For whoever runs the tests:** `save-integrity.spec.ts` can be run with several workers now.
+  Its tests wrote to the same file names and read each other's files, which once looked like a
+  signature lost on save; each worker has files of its own. All 11 kinds of mark, changed twice
+  just before Save, are kept by a test there.
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
 
 - **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
