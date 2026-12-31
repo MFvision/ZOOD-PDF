@@ -8,7 +8,9 @@ import WarraqCore
 /// the shared container's Inbox, and every picture becomes a page of one
 /// new PDF there (the core's `create.images`); the app takes the Inbox
 /// into its own Documents folder and its Library the next time it is in
-/// front. Nothing else happens, and nothing leaves the device.
+/// front, and opens it. The extension cannot open the app itself: Apple
+/// supports that from Today and iMessage extensions only. Nothing leaves
+/// the device.
 final class ShareViewController: UIViewController {
     private let state = ShareState()
 
@@ -67,7 +69,7 @@ final class ShareState {
                 let bytes = try await PicturePDF.make(pictures)
                 // A file name is a String, so this one is localized as one.
                 let name = String(localized: "Pictures \(Date.now.formatted(date: .abbreviated, time: .shortened))")
-                try bytes.write(to: Self.freeName("\(name).pdf", in: inbox), options: .atomic)
+                try bytes.write(to: ShareInbox.freeName("\(name).pdf", in: inbox), options: .atomic)
                 saved += 1
             } catch {
                 lastError = error.localizedDescription
@@ -75,21 +77,11 @@ final class ShareState {
         }
         if saved > 0 {
             phase = .saved(count: saved)
+            await ArrivalNotice.post(title: String(localized: "Saved to ZOOD PDF"),
+                                     body: String(localized: "Tap to open what you shared."))
         } else {
             phase = .failed(lastError.map { LocalizedStringKey($0) } ?? "Nothing shared was a PDF or a picture.")
         }
-    }
-
-    nonisolated static func freeName(_ name: String, in folder: URL) -> URL {
-        var destination = folder.appending(path: name)
-        var n = 2
-        while FileManager.default.fileExists(atPath: destination.path) {
-            let base = (name as NSString).deletingPathExtension
-            let ext = (name as NSString).pathExtension
-            destination = folder.appending(path: "\(base) \(n).\(ext)")
-            n += 1
-        }
-        return destination
     }
 
     /// Copies the provider's file into the Inbox. The file the provider
@@ -102,10 +94,8 @@ final class ShareState {
                     return
                 }
                 let name = url.lastPathComponent.isEmpty ? "Document.pdf" : url.lastPathComponent
-                let destination = freeName(name, in: inbox)
                 do {
-                    try FileManager.default.copyItem(at: url, to: destination)
-                    continuation.resume(returning: .success(destination))
+                    continuation.resume(returning: .success(try ShareInbox.put(url, named: name, in: inbox)))
                 } catch {
                     continuation.resume(returning: .failure(error))
                 }
@@ -175,7 +165,7 @@ struct ShareView: View {
                         .font(.system(size: 44))
                         .foregroundStyle(.green)
                     Text("Saved to ZOOD PDF").font(.headline)
-                    Text("\(count) files saved. Find them under My documents.")
+                    Text("\(count) files saved. Open ZOOD PDF to read them.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

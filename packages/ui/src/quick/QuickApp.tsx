@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CircleAlert, CircleCheck, CircleDashed, ExternalLink, FileText, Loader2, RotateCcw, X } from 'lucide-react';
 import '../styles/tokens.css';
 import '../styles/looks.css';
@@ -12,32 +12,38 @@ import '../batch/batch.css';
 import './quick.css';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
-import { Stepper } from '../components/Stepper';
 import { getSharedCoreClient } from '../core/client';
 import { isQuickWindow, quickClose, quickJob, quickNote, quickOpenInEditor, quickOutcome, quickSettled } from '../core/host-tauri';
 import type { QuickJob } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
 import { defaultLook, readPreferences } from '../state/preferences';
+import { ALL_PAGES } from '../batch/pages';
 import type { FileState } from '../batch/run';
 import { StepOptions } from '../batch/StepOptions';
 import { findStep } from '../batch/steps';
 import type { SequenceStep } from '../batch/steps';
-import { ALL_TOOLS_ICON, findQuickTool, isPdfName, splitProblem, startingOptions, toolsFor } from './plan';
-import type { QuickTool, SplitOptions } from './plan';
-import { QuickPreview } from './QuickPreview';
+import { getSettings } from '../state/settings';
+import { goesBeside } from './output';
+import { pageWork, picksOf } from './pageWork';
+import { ALL_TOOLS_ICON, findQuickTool, isPdfName, toolsFor, windowOptions } from './plan';
+import type { QuickTool } from './plan';
+import { PagesList, QuickPages } from './QuickPages';
 import { runQuick, wantsPassword } from './runQuick';
+import { useShownFile } from './shownFile';
+import { counted, doWords } from './words';
 
 /**
  * The quick tools window: what the file manager's right-click menu and the
  * drag ring open (`src-tauri/src/quick.rs`). The files it was given and the
  * tools that fit them, or the one already picked. A tool that needs nothing
- * more runs at once; one that needs a password, pages, a paper size or a
- * mark's text shows its few options beside the first file's pages, which
- * follow the options as they change. Results go beside the originals, never
- * over a file; each can be opened in the editor. The work is the batch's
- * (`batch/steps.ts`) on the same core (`runQuick.ts`), so a quick tool does
- * exactly what the same tool does in the app.
+ * more runs at once. One that works on pages opens the document: its pages
+ * are there to choose by pointing at them, or to cut between
+ * (`QuickPages.tsx`), with what else it asks (a paper size, a mark's text)
+ * beside them. Results go beside the originals, never over a file; each can
+ * be opened in the editor. The work is the batch's (`batch/steps.ts`) on the
+ * same core (`runQuick.ts`), so a quick tool does exactly what the same tool
+ * does in the app.
  */
 
 type Phase = 'choose' | 'options' | 'running' | 'done';
@@ -53,42 +59,6 @@ const formatSize = (bytes: number, lang: string) => {
   return `${value.toLocaleString(lang === 'ar' ? 'ar' : 'en', { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`;
 };
 
-/** Split's choice: a file every so many pages, or one for each part written. */
-function SplitFields({ value, onChange }: { value: SplitOptions; onChange: (value: SplitOptions) => void }) {
-  const { t } = useI18n();
-  return (
-    <>
-      <div className="batch-choices" role="radiogroup">
-        <label className="batch-choice">
-          <input type="radio" checked={value.how === 'every'} onChange={() => onChange({ ...value, how: 'every' })} />
-          <span>{t('quick.split.every')}</span>
-        </label>
-        <label className="batch-choice">
-          <input type="radio" checked={value.how === 'ranges'} onChange={() => onChange({ ...value, how: 'ranges' })} />
-          <span>{t('quick.split.ranges')}</span>
-        </label>
-      </div>
-      {value.how === 'every' ? (
-        <label className="field">
-          <span>{t('quick.split.everyLabel')}</span>
-          <Stepper min={1} max={9999} dir="ltr" value={value.every} onChange={(every) => onChange({ ...value, every: Math.floor(every) })} />
-        </label>
-      ) : (
-        <label className="field">
-          <span>{t('quick.split.rangesLabel')}</span>
-          <input
-            className="text-input"
-            dir="ltr"
-            placeholder="1-3, 4-9, 10-"
-            value={value.ranges}
-            onChange={(event) => onChange({ ...value, ranges: event.target.value })}
-          />
-        </label>
-      )}
-    </>
-  );
-}
-
 function QuickWindow() {
   const { t, lang } = useI18n();
   const [job, setJob] = useState<QuickJob | null>(null);
@@ -96,19 +66,27 @@ function QuickWindow() {
   const [tool, setTool] = useState<QuickTool | null>(null);
   const [fromChooser, setFromChooser] = useState(false);
   const [options, setOptions] = useState<unknown>({});
+  /** The options as the tool started with them: what those still lack is no mistake yet. */
+  const [startedWith, setStartedWith] = useState<unknown>(null);
   const [onePdf, setOnePdf] = useState(false);
   const [password, setPassword] = useState('');
+  /** Counts the passwords given for the file shown: the same one may be tried twice. */
+  const [attempt, setAttempt] = useState(0);
+  /** The file whose pages are shown, by its place in the list. */
+  const [shownKey, setShownKey] = useState(0);
   const [phase, setPhase] = useState<Phase>('choose');
   const [states, setStates] = useState<Map<number, FileState>>(new Map());
   const [outputs, setOutputs] = useState<Map<number, string>>(new Map());
   const [retry, setRetry] = useState<number[]>([]);
+  /** A run came back for passwords: from then on only those are asked for, and the pages are not shown again. */
+  const [unlocking, setUnlocking] = useState(false);
   const stopper = useRef<AbortController | null>(null);
   /** Every file this window's runs have made, for whoever started it (`quickOutcome`). */
   const madeAll = useRef<string[]>([]);
   /** How each file ended, across a run and its tries again. */
   const endedAll = useRef<Map<number, FileState>>(new Map());
   const client = useMemo(() => getSharedCoreClient(), []);
-
+  const [hintId, problemId, lackingId] = [useId(), useId(), useId()];
 
   useEffect(() => {
     document.title = t('quick.title');
@@ -131,11 +109,20 @@ function QuickWindow() {
   const files = useMemo(() => job?.files ?? [], [job]);
   const fitting = useMemo(() => toolsFor(files.map((f) => f.name)), [files]);
 
+  const several = files.length > 1;
   const step: SequenceStep | null = tool?.step ? { key: 1, id: tool.step, options } : null;
-  const problem = step ? findStep(step.id)?.problem(step.options as never) ?? null : tool?.id === 'split' ? splitProblem(options as SplitOptions) : null;
   const lockedNeeded = files.some((f) => isPdfName(f.name));
-  // The pages beside a tool that asks: the first PDF's.
-  const preview = tool?.mode === 'ask' && tool.takes === 'pdf' ? (files.find((f) => isPdfName(f.name))?.path ?? null) : null;
+  // The document in the window, for a tool that asks about it.
+  const picks = tool && phase !== 'choose' && !unlocking ? picksOf(tool, options) : null;
+  const pointing = picks === 'pages' || picks === 'cuts';
+  const shownFile = picks ? files[shownKey] : undefined;
+  const file = useShownFile(client, shownFile?.path ?? null, password, { attempt, typing: picks === 'look', needed: phase === 'options' });
+  const pageCount = file.is === 'ready' ? file.doc.pageCount : 0;
+  const work = file.is === 'ready' ? pageWork(picks, options, pageCount, several) : null;
+  // What else the tool asks for. Which pages it takes is said with the pages.
+  const problem = step ? findStep(step.id)?.problem((pointing ? { ...(options as object), pages: ALL_PAGES } : options) as never) ?? null : null;
+  const asks = tool && picks !== 'cuts' && tool.id !== 'extract';
+  const ready = retry.length > 0 ? password !== '' : files.length > 0 && !problem && (!pointing || !!work?.ready);
 
   const setState = (key: number, state: FileState) => setStates((current) => new Map(current).set(key, state));
   const setOutput = (key: number, path: string) => setOutputs((current) => new Map(current).set(key, path));
@@ -185,6 +172,7 @@ function QuickWindow() {
     // A protected file: ask for its password, then run again for those files alone.
     const locked = [...finals.entries()].filter(([, state]) => wantsPassword(state)).map(([key]) => key);
     setRetry(locked);
+    if (locked.length > 0) setUnlocking(true);
     setPhase(locked.length > 0 ? 'options' : 'done');
     const ended = [...finals.values()];
     const failed = ended.filter((state) => state.state === 'failed').length;
@@ -200,6 +188,11 @@ function QuickWindow() {
     }
   };
 
+  /** What the main button does, and Enter among the pages or in their list. */
+  const go = () => {
+    if (tool && ready) void run(tool, options, retry.length > 0 ? retry : undefined);
+  };
+
   /** Runs the tool again on the files that failed, and only those. */
   const tryAgain = () => {
     const failed = [...states.entries()].filter(([, state]) => state.state === 'failed').map(([key]) => key);
@@ -208,11 +201,14 @@ function QuickWindow() {
 
   /** A tool chosen or named: the editor's own opens there; one that needs nothing runs now. */
   const start = (picked: QuickTool, chosen: boolean, list: QuickJob['files'] = files) => {
-    const starting = startingOptions(picked);
+    const starting = windowOptions(picked);
     setTool(picked);
     setOptions(starting);
+    setStartedWith(starting);
     setFromChooser(chosen);
     setRetry([]);
+    setUnlocking(false);
+    setShownKey(0);
     if (picked.mode === 'editor') {
       const first = list[0] ?? null;
       if (first) void quickOpenInEditor(first.path, picked.id).then(() => quickClose());
@@ -224,7 +220,6 @@ function QuickWindow() {
     }
     setPhase('options');
   };
-
 
   // The job, and the tool it names: started as the tool starts (at once, or with its options).
   const onJob = useEffectEvent((found: QuickJob | null) => {
@@ -290,6 +285,53 @@ function QuickWindow() {
     );
   }
 
+  /** A file's line: what it is, and how it is doing. */
+  const line = (item: QuickJob['files'][number], key: number) => (
+    <>
+      {states.has(key) ? stateIcon(states.get(key)) : <Icon of={FileText} />}
+      <span className="quick-file-name" dir="auto" title={item.path}>
+        {item.name}
+      </span>
+      <span className="quick-file-note" title={failedDetail(states.get(key))}>
+        {states.has(key) ? describe(states.get(key)) : formatSize(item.size, lang)}
+      </span>
+    </>
+  );
+
+  /** What else the tool asks for, in words of its own above it. */
+  const questions = tool ? (
+    <>
+      <p className="tool-panel-note">{t(tool.noteKey)}</p>
+      {step ? <StepOptions step={step} onChange={setOptions} pages={!pointing} /> : null}
+      {tool.id === 'topdf' && several ? (
+        <label className="batch-choice">
+          <input type="checkbox" checked={onePdf} onChange={(event) => setOnePdf(event.target.checked)} />
+          <span>{t('quick.onePdf')}</span>
+        </label>
+      ) : null}
+    </>
+  ) : null;
+
+  const passwordField = (
+    <label className="field">
+      <span>{t('quick.password')}</span>
+      <input className="text-input" type="password" autoComplete="off" autoFocus value={password} onChange={(event) => setPassword(event.target.value)} />
+    </label>
+  );
+
+  const untouched = options === startedWith;
+  const problemNote = problem ? (
+    <p id={lackingId} className={untouched ? 'tool-panel-note' : 'quick-problem'} role={untouched ? undefined : 'alert'}>
+      {t(problem)}
+    </p>
+  ) : null;
+  /** What the main button waits for, while it is off. */
+  const waitsFor = problem ? lackingId : work && !work.ready ? (work.trouble ? problemId : hintId) : undefined;
+
+  const beside = <p className="tool-panel-note">{t('quick.beside')}</p>;
+  // Under the pages, in one line, and only while it is so (Settings › Quick tools › Results).
+  const saved = goesBeside(getSettings()) ? <p className="tool-panel-note">{t('quick.besideShort')}</p> : null;
+
   return (
     <main className="quick" aria-labelledby="quick-title">
       <header className="quick-head">
@@ -297,21 +339,28 @@ function QuickWindow() {
           <IconButton label={t('quick.back')} icon={<Icon of={ArrowLeft} mirror />} onClick={() => setPhase('choose')} />
         ) : null}
         <h1 id="quick-title" className="quick-title">
-          {tool && phase !== 'choose' ? t(tool.labelKey) : t('quick.title')}
+          {tool && phase !== 'choose' ? (
+            <>
+              <Icon of={tool.icon} />
+              {t(tool.labelKey)}
+            </>
+          ) : (
+            t('quick.title')
+          )}
         </h1>
         <IconButton label={t('quick.close')} icon={<Icon of={X} />} disabled={phase === 'running'} onClick={() => void quickClose()} />
       </header>
 
-      <ul className="quick-files" aria-label={t('quick.files', { count: files.length })}>
-        {files.map((file, key) => (
-          <li key={file.path} className={states.get(key)?.state === 'failed' ? 'quick-file quick-file-failed' : 'quick-file'}>
-            {states.has(key) ? stateIcon(states.get(key)) : <Icon of={FileText} />}
-            <span className="quick-file-name" dir="auto" title={file.path}>
-              {file.name}
-            </span>
-            <span className="quick-file-note" title={failedDetail(states.get(key))}>
-              {states.has(key) ? describe(states.get(key)) : formatSize(file.size, lang)}
-            </span>
+      <ul className={picks ? 'quick-files quick-files-few' : 'quick-files'} aria-label={t('quick.files', { count: files.length })}>
+        {files.map((item, key) => (
+          <li key={item.path} className={states.get(key)?.state === 'failed' ? 'quick-file quick-file-failed' : 'quick-file'}>
+            {pointing && several && phase === 'options' ? (
+              <button type="button" className="quick-file-show" aria-current={key === shownKey || undefined} onClick={() => setShownKey(key)}>
+                {line(item, key)}
+              </button>
+            ) : (
+              line(item, key)
+            )}
             {phase === 'done' && outputs.get(key) && /\.pdf$/i.test(outputs.get(key)!) ? (
               <IconButton
                 label={t('quick.openResult')}
@@ -322,6 +371,7 @@ function QuickWindow() {
           </li>
         ))}
       </ul>
+      {pointing && several ? <p className="tool-panel-note quick-same">{t(tool?.id === 'extract' ? 'quick.pick.sameEach' : 'quick.pick.sameChoice')}</p> : null}
 
       {files.length === 0 ? <p className="quick-empty">{t('quick.noFiles')}</p> : null}
 
@@ -341,61 +391,77 @@ function QuickWindow() {
         )
       ) : null}
 
-      {phase === 'options' && tool ? (
-        <div className={preview ? 'quick-body quick-body-preview' : 'quick-body'}>
-          <section className="quick-options">
-            {retry.length > 0 ? (
-              <p className="tool-panel-note">{t('quick.lockedNote')}</p>
-            ) : (
-              <>
-                <p className="tool-panel-note">{t(tool.noteKey)}</p>
-                {step ? <StepOptions step={step} onChange={setOptions} /> : null}
-                {tool.id === 'split' ? <SplitFields value={options as SplitOptions} onChange={setOptions} /> : null}
-                {tool.id === 'topdf' && files.length > 1 ? (
-                  <label className="batch-choice">
-                    <input type="checkbox" checked={onePdf} onChange={(event) => setOnePdf(event.target.checked)} />
-                    <span>{t('quick.onePdf')}</span>
-                  </label>
-                ) : null}
-              </>
-            )}
-            {lockedNeeded && tool.id !== 'protect' ? (
-              <label className="field">
-                <span>{t('quick.password')}</span>
-                <input
-                  className="text-input"
-                  type="password"
-                  autoComplete="off"
-                  autoFocus={retry.length > 0 || tool.id === 'unlock'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-            ) : null}
-            {problem && retry.length === 0 ? (
-              <p className="quick-problem" role="alert">
-                {t(problem)}
-              </p>
-            ) : null}
-            <p className="tool-panel-note">{t('quick.beside')}</p>
+      {tool && picks ? (
+        <div className={asks ? 'quick-work quick-work-beside' : 'quick-work'}>
+          {asks ? (
+            <section className="quick-options" inert={phase !== 'options'}>
+              {questions}
+              {picks === 'look' && lockedNeeded && tool.id !== 'protect' ? passwordField : null}
+              {problemNote}
+              {pointing ? null : beside}
+            </section>
+          ) : null}
+          <section className="quick-pages">
+            <QuickPages
+              tool={tool}
+              picks={picks}
+              options={options}
+              onOptions={setOptions}
+              work={work}
+              file={file}
+              name={shownFile?.name ?? ''}
+              several={several}
+              onPassword={(given) => {
+                setPassword(given);
+                setAttempt((count) => count + 1);
+              }}
+              onEnter={go}
+              leaving={phase !== 'options'}
+              hintId={hintId}
+            />
           </section>
-          {preview ? <QuickPreview client={client} path={preview} password={password} tool={tool} options={options} /> : null}
         </div>
+      ) : null}
+
+      {phase === 'options' && tool && !picks ? (
+        <section className="quick-options">
+          {retry.length > 0 ? <p className="tool-panel-note">{t('quick.lockedNote')}</p> : questions}
+          {retry.length > 0 ? passwordField : problemNote}
+          {beside}
+        </section>
       ) : null}
 
       <footer className="quick-foot">
         {phase === 'options' ? (
-          <IconButton
-            label={t('quick.run', { count: retry.length > 0 ? retry.length : files.length })}
-            icon={tool ? <Icon of={tool.icon} /> : <Icon of={ALL_TOOLS_ICON} />}
-            showLabel
-            variant="primary"
-            disabled={(!!problem && retry.length === 0) || files.length === 0 || (retry.length > 0 && !password)}
-            onClick={() => tool && void run(tool, options, retry.length > 0 ? retry : undefined)}
-          />
+          <>
+            {work && (picks === 'pages' || picks === 'cuts') ? (
+              <PagesList picks={picks} options={options} onOptions={setOptions} onEnter={go} work={work} count={pageCount} problemId={problemId} note={saved} />
+            ) : null}
+            <IconButton
+              label={
+                retry.length > 0
+                  ? t('quick.run', { files: counted(t, lang, 'files', retry.length) })
+                  : tool && pointing && !work
+                    ? t(tool.labelKey)
+                    : tool
+                      ? doWords(tool, work, files.length, t, lang)
+                      : ''
+              }
+              icon={tool ? <Icon of={tool.icon} /> : <Icon of={ALL_TOOLS_ICON} />}
+              showLabel
+              variant="primary"
+              className="quick-do"
+              aria-describedby={retry.length > 0 ? undefined : waitsFor}
+              disabled={!ready}
+              onClick={go}
+            />
+          </>
         ) : null}
         {phase === 'running' ? (
-          <IconButton label={t('batch.stop')} icon={<Icon of={X} />} showLabel onClick={() => stopper.current?.abort()} />
+          <>
+            {pointing ? saved : null}
+            <IconButton label={t('batch.stop')} icon={<Icon of={X} />} showLabel onClick={() => stopper.current?.abort()} />
+          </>
         ) : null}
         {phase === 'done' ? (
           <>

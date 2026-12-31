@@ -1,24 +1,27 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%lld files saved. Find them under My documents." : {
+    "Tap to open what you shared." : {
+      "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "اضغط لفتح ما شاركته." } } }
+    },
+    "%lld files saved. Open ZOOD PDF to read them." : {
       "localizations" : {
         "ar" : {
           "variations" : {
             "plural" : {
-              "one" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ ملف واحد. تجده تحت «مستنداتي»." } },
-              "two" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ ملفان. تجدهما تحت «مستنداتي»." } },
-              "few" : { "stringUnit" : { "state" : "translated", "value" : "حُفظت %lld ملفات. تجدها تحت «مستنداتي»." } },
-              "many" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملفًا. تجدها تحت «مستنداتي»." } },
-              "other" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملف. تجدها تحت «مستنداتي»." } }
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "افتح محرر زود PDF لقراءته." } },
+              "two" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ ملفان. افتح محرر زود PDF لقراءتهما." } },
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "حُفظت %lld ملفات. افتح محرر زود PDF لقراءتها." } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملفًا. افتح محرر زود PDF لقراءتها." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملف. افتح محرر زود PDF لقراءتها." } }
             }
           }
         },
         "en" : {
           "variations" : {
             "plural" : {
-              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld file saved. Find it under My documents." } },
-              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld files saved. Find them under My documents." } }
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Open ZOOD PDF to read it." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld files saved. Open ZOOD PDF to read them." } }
             }
           }
         }

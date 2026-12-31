@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookmarkPlus, Check, PenLine, Wallet as WalletIcon, X } from 'lucide-react';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
@@ -10,6 +10,7 @@ import type { TKey, TParams } from '../../i18n/messages';
 import { openSettingsAt } from '../../settings/SettingsWindow';
 import { useAppDispatch, useServices } from '../../state/AppContext';
 import { readFillFields } from '../extras/formFill';
+import { onWalletFillRequest } from './fillRequest';
 import { fitted, tooLong } from './fit';
 import type { Box } from './fit';
 import { ALL_TARGETS, LIMITS, learnLabel, newDetails, profileHasDetails, proposeFill, targetWords, valueOf, withValue } from './wallet';
@@ -150,6 +151,7 @@ export function WalletFill() {
         </label>
       )}
       {!profileHasDetails(profile) && <p className="tool-panel-note">{t('wallet.fill.empty')}</p>}
+      <StartWhenAsked start={() => profileHasDetails(profile) && void start('fill')} answered={review !== null || note !== null} />
       <div className="tool-actions">
         <IconButton label={t('wallet.fill.start')} icon={<Icon of={PenLine} />} showLabel disabled={busy || !profileHasDetails(profile)} onClick={() => void start('fill')} />
         <IconButton label={t('wallet.learn.start')} icon={<Icon of={BookmarkPlus} />} showLabel disabled={busy} onClick={() => void start('learn')} />
@@ -218,4 +220,33 @@ export function WalletFill() {
       )}
     </div>
   );
+}
+
+/**
+ * Starts the fill asked for from the quick options, now that the form and the
+ * details are both here, and brings its answer into view: it is below the
+ * tool's own buttons, out of sight on a phone.
+ */
+function StartWhenAsked({ start, answered }: { start: () => void; answered: boolean }) {
+  const latest = useRef(start);
+  const here = useRef<HTMLSpanElement>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    latest.current = start;
+  });
+  useEffect(
+    () =>
+      onWalletFillRequest(() => {
+        latest.current();
+        here.current?.parentElement?.scrollIntoView({ block: 'start' });
+        asked.current = true;
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!asked.current || !answered) return;
+    here.current?.parentElement?.scrollIntoView({ block: 'start' });
+    asked.current = false;
+  }, [answered]);
+  return <span ref={here} hidden />;
 }

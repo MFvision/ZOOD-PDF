@@ -31,7 +31,8 @@ describe('Word, Excel and PowerPoint files of 1997 to 2003', () => {
   it('an Excel file gives every sheet, with numbers and dates as Excel shows them', () => {
     const page = legacyOfficePage(fixture('budget-ar.xls'));
     expect(page).toContain('<h2 dir="rtl">الميزانية</h2><table border="1" dir="rtl">');
-    expect(page).toContain('<tr><td>الرواتب</td><td>125,000.50</td><td>62.5%</td><td>2026-09-19</td></tr>');
+    // The date's own format in this file is m/d/yyyy (LibreOffice wrote it so), not the year first.
+    expect(page).toContain('<tr><td>الرواتب</td><td>125,000.50</td><td>62.5%</td><td>9/19/2026</td></tr>');
     expect(page).toContain('<td>المجموع</td><td>200,000.50</td>');
     expect(page).toContain('<h2>Summary</h2>');
   });

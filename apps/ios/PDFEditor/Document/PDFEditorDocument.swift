@@ -42,7 +42,9 @@ final class PDFEditorDocument: ReferenceFileDocument {
         } else {
             fromPicture = false
             model = MainActor.assumeIsolated {
-                DocumentModel(bytes: bytes, name: name)
+                let model = DocumentModel(bytes: bytes, name: name)
+                model.arrived = true
+                return model
             }
         }
     }

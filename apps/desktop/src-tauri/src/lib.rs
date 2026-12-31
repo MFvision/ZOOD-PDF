@@ -20,6 +20,7 @@ pub mod cloud;
 pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
+pub mod drives;
 pub mod fonts;
 pub mod geometry;
 pub mod kept;
@@ -412,7 +413,7 @@ fn read_file_bytes<R: Runtime>(
             path.display()
         ));
     }
-    if !app.fs_scope().is_allowed(&path) {
+    if !session::is_chosen(&app, &path) {
         let refused = format!(
             "E_SCOPE: {} was not chosen through the file dialog or dropped on the window",
             path.display()
@@ -431,6 +432,14 @@ fn read_file_bytes<R: Runtime>(
             Err(e) => e.clone(),
         }
     ));
+    // "No such file", for a file whose whole drive is not connected.
+    let read = read.map_err(|e| {
+        if drives::Drives::default().away(&path) {
+            format!("E_AWAY: the drive of {} is not connected", path.display())
+        } else {
+            e
+        }
+    });
     read.map(tauri::ipc::Response::new)
 }
 
