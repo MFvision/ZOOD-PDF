@@ -30,9 +30,30 @@ are of those days.
   phone. The share sheet itself is not driven by a test.
 - Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
   too: a box that names somebody else is never filled with the person's details, whichever model
-  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
-  asks (`fit.ts` on the desktop).
+  answers. A value too long for its box, and a date written as the box asks, came with PR 159
+  (below).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
+
+## Forms and marks on iPhone and iPad (2026-12-31, PR 159)
+
+Rows I1 to I5 and H11 of `docs/bugs/BUGS.md`, and two faults found on the way. Built on PR 154 and
+joined with PR 160. Each has a test committed before its fix.
+
+- **Autofill** (I1 to I5) follows the desktop's rules of PR 155: a box that names somebody else is
+  left empty (`AI/FormLabel.swift`), two boxes on one line each get their own label, a value too
+  long for its box is shown and not cut, and a date is written in the order the box asks
+  (`AI/FormBox.swift`). A date the form itself would refuse is not saved (`Forms/FormChecks.swift`).
+- **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
+  already, being the web build (`e2e/phone-forms.spec.ts`).
+- **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
+  write PDFKit's own copy of the whole file, after which the page's printed Arabic could not be
+  searched or copied. They now go in through the core's `file.annotate`, as an update. Never put
+  PDFKit's `dataRepresentation()` into the person's file.
+- **A ✓ in a field or text box** is drawn: the app passes the core more faces (`AppFonts.more`).
+- **Tried, and where:** the engine's half on Linux, the app's half in a simulator on GitHub's Mac;
+  the pull request says which runs passed. Nothing was tried on a real iPhone or iPad.
+- A pull request's run on GitHub tests the branch joined with its base, so a fault in the base's
+  newest commit shows up there as this branch's.
 
 ## Keys on marks, signatures and filled forms (2026-12-31, branch `claude/project-thread-v2rmua`)
 
@@ -52,8 +73,7 @@ committed before its fix, failing there and passing after.
   page (`e2e/learn-details.spec.ts`).
 - **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
-  next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
-  field there is as before.
+  next engine build; its ✓ came with PR 159 (above).
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
 
@@ -799,8 +819,8 @@ and saved Arabic showed as separate letters in other readers. What changed:
   (`prepare-form.spec.ts`). The real HR forms were used for checking only and are not in the
   repository: they hold employees' evaluations.
 - **Still open**: redrawn fields use Amiri (a serif face), which looks different from a form
-  set in a sans face; iPhone and Android do not run a form's own scripts (no recalculation
-  there at all); Ask ZOOD has no command for Flatten form.
+  set in a sans face; iPhone and Android do not run a form's own scripts (wrong about
+  Android, and the iPhone does since PR 159, 2026-12-31); Ask ZOOD has no command for Flatten form.
 
 ## Drop-downs and lists in forms (2026-12-21)
 The owner, filling HR forms on Windows: tick boxes work, a drop-down "when you select it, it
