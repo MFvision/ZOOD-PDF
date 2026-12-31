@@ -229,10 +229,19 @@ committed before its fix, failing there and passing after.
   through typed words has its list of fields.
 - **"Remember these for next time?"** steps aside while a signature or mark is being put on the
   page (`e2e/learn-details.spec.ts`).
+- **The seven faults of the section below** (rows J1 to J7), same branch: ticks and chosen options
+  are in exported pictures and every page our own engine draws (`shown_appearance` in the patched
+  hayro); an Arabic field name is saved as typed (`embedPatches.ts`, `rebase.rs`); a radio button
+  given another's name joins it, unasked; a page asked for in a long file is reached though the
+  view is resized on the way (`embed/journeys.ts`); Edit › Find has the cursor in the search; the
+  shortcuts sheet shows the keys the person chose; a field's first button has a name in English.
+- **Four more, found on the way**, each with its own test: letters lost when a field's properties
+  are typed quickly; a page number being typed replaced by the page on screen; a mark lost for good
+  when Undo was pressed while its deletion was being written; a field's name already in use asked
+  about, or refused, in English in the Arabic app.
 - **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
-  next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
-  field there is as before.
+  next engine build; its ✓ came with PR 159 (below).
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
@@ -412,27 +421,27 @@ joined with PR 160. Each has a test committed before its fix.
 - A pull request's run on GitHub tests the branch joined with its base, so a fault in the base's
   newest commit shows up there as this branch's.
 
-## Keys on marks, signatures and filled forms (2026-12-31, branch `claude/project-thread-v2rmua`)
+## Every feature that had no test now has one (2026-12-31, branch `claude/project-thread-cd0d5e`)
 
-Rows G1, G2, G4 and G5 of the bug list (`docs/bugs/BUGS.md`), for version 1.0. Each has a test
-committed before its fix, failing there and passing after.
+The feature map listed features nothing had ever tested. Seven new browser specs do what a person
+does, save, reopen and look at the file, in Arabic and English where words matter:
+`comment-marks`, `stamp-and-signature-kinds`, `versions`, `form-field-kinds`, `large-file`
+(420 pages, 20 MB), `help-sheets`, `kept-settings`. The rest of the list was already covered by
+`settings-behaviour`, `signature-saved` and `tools`. 50 tests: when written, 40 passed and 10
+failed, each on a proven fault. All seven faults were fixed the same day (the section above), and
+the 50 pass there. What the 10 found:
 
-- **Delete and Backspace** remove the selected mark, text box or signature; **Escape** puts the
-  drawing tool away (`embed/markKeys.ts`, `e2e/mark-keys.spec.ts`).
-- **A drawn signature** is upright on a turned page (`vite/embedPatches.ts`), as a typed or
-  picture one was already (`e2e/signature-saved.spec.ts`).
-- **Filled forms in the saved file** (`e2e/form-written.spec.ts`): Arabic digits stand one in each
-  box; ✓ and letters the form's own font lacks are drawn; Flatten takes in the signature, stamps
-  and words typed on the page, and leaves comments; radio buttons drawn one after another are one
-  question (a new one starts when the tool is put away and taken again); a file that gains a form
-  through typed words has its list of fields.
-- **"Remember these for next time?"** steps aside while a signature or mark is being put on the
-  page (`e2e/learn-details.spec.ts`).
-- **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
-  Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
-  next engine build; its ✓ came with PR 159 (above).
-- **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
-  `--fully-parallel`: its tests write to the same file names and read each other's files.
+- An Arabic field name is saved garbled (text field, check box, drop-down).
+- Two radio buttons given one name both stay chosen (Arabic and English).
+- Ticked boxes and radio buttons are missing from pages ZOOD's own engine draws (Export to pictures).
+- In English, a chosen field's first button is named by a code, `annotation.widgetEdit`.
+- The Keyboard shortcuts sheet goes on teaching the old keys after a command is given new ones.
+- Edit › Find opens the search without the cursor in it; Ctrl+F and the toolbar do put it there.
+- Opening a tool within about a second of a jump to a far page stops the jump halfway, while the
+  toolbar still names the page asked for.
+
+Seen, not judged a fault: the stamps are in English only in the Arabic app. Run on Linux, web build
+only; not on Windows, macOS or a phone.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
@@ -545,6 +554,13 @@ it." Not released.
 - **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
   only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
   in a small crate of its own with the rest of the app stood in for.
+- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
+  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
+  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
+  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
+  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
+  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
+  own Extract and Split, nor by Combine.
 - **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
 - **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
   the engine's page list loses that page while the renderer still counts and draws it, so a tool

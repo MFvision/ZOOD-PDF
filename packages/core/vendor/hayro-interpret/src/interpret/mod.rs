@@ -17,8 +17,8 @@ use crate::x_object::{
 };
 use hayro_syntax::content::TypedIter;
 use hayro_syntax::content::ops::TypedInstruction;
-use hayro_syntax::object::dict::keys::{ANNOTS, AP, F, MCID, N, OC, RECT};
-use hayro_syntax::object::{Array, Dict, Object, Rect, Stream, dict_or_stream};
+use hayro_syntax::object::dict::keys::{ANNOTS, AP, AS, F, MCID, N, OC, PARENT, RECT, V};
+use hayro_syntax::object::{Array, Dict, Name, Object, Rect, Stream, dict_or_stream};
 use hayro_syntax::page::{Page, Resources};
 use kurbo::{Affine, Point, Shape};
 use smallvec::smallvec;
@@ -168,7 +168,7 @@ pub fn interpret_annotations<'a>(
 
             if let Some(apx) = annot
                 .get::<Dict<'_>>(AP)
-                .and_then(|ap| ap.get::<Stream<'_>>(N))
+                .and_then(|ap| shown_appearance(&annot, &ap))
                 .and_then(|o| FormXObject::new(&o))
             {
                 let Some(rect) = annot.get::<Rect>(RECT) else {
@@ -225,6 +225,31 @@ pub fn interpret_annotations<'a>(
             }
         }
     }
+}
+
+/// ZOOD PDF: the picture an annotation shows now.
+///
+/// `/AP /N` is one picture, or one for each state (12.5.5): a check box has
+/// one ticked and one not, and `/AS` names the one it is in. Upstream reads
+/// the first kind only, so ticks and chosen radio buttons were missing from
+/// every page this engine draws. With no `/AS`, the field's value is the
+/// state, as PDFium has it, and "Off" when there is no picture for that.
+fn shown_appearance<'a>(annot: &Dict<'a>, ap: &Dict<'a>) -> Option<Stream<'a>> {
+    if let Some(only) = ap.get::<Stream<'_>>(N) {
+        return Some(only);
+    }
+    let states = ap.get::<Dict<'_>>(N)?;
+    if let Some(state) = annot.get::<Name<'_>>(AS) {
+        return states.get::<Stream<'_>>(state);
+    }
+    let value = annot.get::<Name<'_>>(V).or_else(|| {
+        annot
+            .get::<Dict<'_>>(PARENT)
+            .and_then(|field| field.get::<Name<'_>>(V))
+    });
+    value
+        .and_then(|value| states.get::<Stream<'_>>(value))
+        .or_else(|| states.get::<Stream<'_>>(b"Off"))
 }
 
 /// ZOOD PDF: how many content streams one top-level interpretation may run in
