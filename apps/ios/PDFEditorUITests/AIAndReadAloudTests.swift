@@ -39,6 +39,24 @@ final class AIAndReadAloudTests: XCTestCase {
         button.tap()
     }
 
+    /// Scrolls a sheet until the element can be pressed: the presentation
+    /// button (25 October) put Autofill below the half-height sheet's edge,
+    /// and a list has no row that is out of sight.
+    private func reach(_ element: XCUIElement, in ui: PartBApp) -> Bool {
+        _ = element.waitForExistence(timeout: 5)
+        for _ in 0..<5 where !(element.exists && element.isHittable) {
+            ui.app.swipeUp()
+            _ = element.waitForExistence(timeout: 2)
+        }
+        return element.exists && element.isHittable
+    }
+
+    /// What the autofill sheet shows, for a failure read in a log.
+    private func autofillSays(_ ui: PartBApp) -> String {
+        ui.app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'autofill.'"))
+            .allElementsBoundByIndex.map { "\($0.identifier): \($0.label)" }.joined(separator: " | ")
+    }
+
     // MARK: - The assistant
 
     func testSummarizesFromThePagesOwnTextAndSaysWhatItRead() throws {
@@ -68,9 +86,10 @@ final class AIAndReadAloudTests: XCTestCase {
         ui.waitForPage(containing: "الاسم")
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
-        XCTAssertTrue(autofill.waitForExistence(timeout: 10))
+        XCTAssertTrue(reach(autofill, in: ui), "the autofill button: \(ui.tree)")
         autofill.tap()
-        XCTAssertTrue(ui.app.buttons["autofill.fill"].waitForExistence(timeout: 30), "proposals are listed with a Fill button")
+        XCTAssertTrue(ui.app.descendants(matching: .any)["autofill.accept.الاسم الكامل"].firstMatch.waitForExistence(timeout: 30), "proposals are listed: \(autofillSays(ui))")
+        XCTAssertTrue(reach(ui.app.buttons["autofill.fill"], in: ui), "with a Fill button: \(autofillSays(ui))")
 
         // Three proposals, each read back exactly: the name and ID fields
         // already hold values, so they come switched off with what they
@@ -213,9 +232,11 @@ final class AIAndReadAloudTests: XCTestCase {
         }
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
-        XCTAssertTrue(autofill.waitForExistence(timeout: 10))
+        XCTAssertTrue(reach(autofill, in: ui), "the autofill button: \(ui.tree)")
         autofill.tap()
-        let fill = ui.app.buttons["autofill.fill"]
+        // A row, not the Fill button under them all: a list makes a row only
+        // when it comes into sight.
+        let fill = ui.app.switches.matching(NSPredicate(format: "identifier BEGINSWITH 'autofill.accept.'")).firstMatch
         let other = ui.app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'autofill.nothing', 'autofill.error', 'autofill.noProfile'}")).firstMatch
         XCTAssertTrue(ui.poll(timeout: 180) { fill.exists || other.exists }, ui.tree)
         if other.exists {
