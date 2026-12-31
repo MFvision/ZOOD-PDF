@@ -2,7 +2,7 @@ import { mergeRuns } from './blocks';
 import type { Block, BlockAlign, FrameBlock, ReadDocument, SourcePicture, CellBorders, TableCell, TextBlock, TextRun } from './blocks';
 import { readChart } from './chart';
 import { drawChart } from './chartDraw';
-import { ARABIC_LETTER, EMU, colourOf, hex, num, readTheme, typefaceOf } from './drawingml';
+import { ARABIC_LETTER, EMU, colourOf, num, readTheme, typefaceOf } from './drawingml';
 import type { Theme } from './drawingml';
 import { sharedLine, tableLook } from './tableStyle';
 import { attr, childElements, firstChild, parseXml, textOf } from './xml';
