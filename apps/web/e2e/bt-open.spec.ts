@@ -7,7 +7,12 @@ import { corpus, pageOnScreen } from './helpers';
 const LONG = corpus('generated/perf-text-100-pages.pdf');
 const box = (page: Page) => page.getByRole('textbox', { name: 'Current page' });
 const to = async (page: Page, n: number) => {
-  await box(page).fill(String(n));
+  // BT_TYPE=person: pressed in and typed key by key, as by hand; otherwise written at once.
+  if (process.env.BT_TYPE === 'person') {
+    await box(page).click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(String(n), { delay: 70 });
+  } else await box(page).fill(String(n));
   await box(page).press('Enter');
 };
 const next = (page: Page) => page.getByRole('button', { name: 'Next page', exact: true });
@@ -43,6 +48,8 @@ for (const [name, { file, pages, act, ends }] of Object.entries(CASES))
       await page.addInitScript(() => localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 99 })));
       await desk(page, file, 'main', undefined, false);
       await page.waitForTimeout(wait);
+      // What the box said meanwhile, for a page that is lost.
+      await page.evaluate(() => { const w = window as unknown as { __box: string[] }; w.__box = []; const t0 = performance.now(); let last = ''; setInterval(() => { const v = document.querySelector<HTMLInputElement>('.toolbar input')?.value ?? '?'; if (v !== last) w.__box.push(`${Math.round(performance.now() - t0)}:${(last = v)}`); }, 20); });
       await act(page);
       const seen: number[] = [];
       for (let i = 0; i < 9; i += 1) {
@@ -50,7 +57,7 @@ for (const [name, { file, pages, act, ends }] of Object.entries(CASES))
         seen.push(await pageOnScreen(page, pages));
       }
       const last = seen.at(-1)!;
-      const said = `on screen, each half second: ${seen.join(' ')}; the box says ${await box(page).inputValue()}`;
+      const said = `on screen, each half second: ${seen.join(' ')}; the box says ${await box(page).inputValue()}; before: ${await page.evaluate(() => (window as unknown as { __box: string[] }).__box.join(' '))}`;
       expect(typeof ends === 'number' ? last === ends : ends(last), said).toBe(true);
       expect(await box(page).inputValue(), said).toBe(String(last));
     });

@@ -71,3 +71,12 @@ Still there. R1 to R8 follow what the real model answered; the Y, P and X cases 
 - P1 to P5: 920012345, an ID number, 14/3, a number with no leading 0, zood.sa/… are pasted unseen.
 - X3, X4, X7, X8: general requests taken for a setting; "start with the first point" changes one.
 R2, R3, R5, Y3, Y5, Y7 and Y8 pass before only because a wrong setting was offered or run in their place.
+
+## Second retest of quick page turns, PR 158 at 93596d90 (2026-12-31, Linux only)
+
+- No pause between turns: 52 of 53 pass, with the phone, zoom and Present cases. By hand (`BT_TYPE=person`): 114 of 114.
+- Page 40, then 7 written at once 400 ms later: 4 of 72 end on 40 (22 of 72 at 6d170b9e). The number in the box
+  changes while the view travels, after it was selected and before the first key: "26" and "7" make "267", which is no
+  page. A person who selects the number and types inside that moment gets the same.
+- "Scrolled at once" fails before and after: turning the wheel stops the view where it is. Not counted.
+- Once in 120, Previous page did not answer a click for a minute. Not seen again in 84 tries; may be this machine.
