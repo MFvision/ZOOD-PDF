@@ -269,8 +269,21 @@ function mockRequestedByUrl(): boolean {
   }
 }
 
+/**
+ * `?core=wasm` keeps the browser's own core even where a desktop host is
+ * found: the browser tests of the desktop's small windows (Quick View) put a
+ * stand-in for the host in the page, and it has no core to answer with.
+ */
+function wasmRequestedByUrl(): boolean {
+  try {
+    return new URLSearchParams(globalThis.location?.search ?? '').get('core') === 'wasm';
+  } catch {
+    return false;
+  }
+}
+
 /** One worker per page; created lazily so StrictMode double-mounts do not leak workers. */
 export function getSharedCoreClient(): CoreClient {
-  shared ??= new CoreClient({ forceMock: mockRequestedByUrl() });
+  shared ??= new CoreClient({ forceMock: mockRequestedByUrl(), ...(wasmRequestedByUrl() ? { worker: createDefaultWorker() } : {}) });
   return shared;
 }

@@ -34,6 +34,7 @@ import { useRemoteView } from '../remote/store';
 import { LookPreview } from '../settings/LookPreview';
 import type { SectionId } from '../settings/SettingsWindow';
 import type { ChapterId } from './chapters';
+import { SpacePractice } from './peekScene';
 import { isApplePlatform } from '../shell/menuModel';
 import { useAppDispatch, useAppState } from '../state/AppContext';
 import { BASE_LOOK_IDS } from '../state/preferences';
@@ -400,18 +401,20 @@ const PRACTICE_RUN_MS = 1400;
 
 export function QuickScene({ onPractised, onSettings }: { onPractised: () => void; onSettings: (section: SectionId) => void }) {
   const { t } = useI18n();
-  const [part, setPart] = useState<'menu' | 'ring'>('menu');
+  const [part, setPart] = useState<'menu' | 'ring' | 'space'>('menu');
+  // Quick View is File Explorer's: a Mac has its own, built in.
+  const parts = isApplePlatform() ? (['menu', 'ring'] as const) : (['menu', 'ring', 'space'] as const);
   return (
     <div className="tour-scene">
       <div className="tour-choice" role="tablist" aria-label={t('tour.ch.quick')}>
-        {(['menu', 'ring'] as const).map((one) => (
+        {parts.map((one) => (
           <button key={one} type="button" role="tab" aria-selected={part === one} className="tour-choice-item" onClick={() => setPart(one)}>
-            {t(one === 'menu' ? 'tour.quick.tabMenu' : 'tour.quick.tabRing')}
+            {t(one === 'menu' ? 'tour.quick.tabMenu' : one === 'ring' ? 'tour.quick.tabRing' : 'tour.quick.tabSpace')}
           </button>
         ))}
       </div>
       <div key={part} className="tour-part">
-        {part === 'menu' ? <RightClickDemo /> : <RingPractice onPractised={onPractised} />}
+        {part === 'menu' ? <RightClickDemo /> : part === 'ring' ? <RingPractice onPractised={onPractised} /> : <SpacePractice />}
       </div>
       <button type="button" className="link-btn tour-link" onClick={() => onSettings('quick')}>
         {t('tour.quickSettings')}

@@ -1,0 +1,104 @@
+/* The tour's practice for Quick View (peekScene.tsx): Space on a file shows it. */
+
+.peek-practice {
+  min-block-size: 250px;
+}
+
+.peek-practice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 6px;
+  outline: none;
+  cursor: default;
+}
+
+.peek-practice-list:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.peek-practice-key {
+  min-inline-size: 150px;
+  min-block-size: 44px;
+  margin-block-start: var(--space-5);
+  padding-inline: var(--space-8);
+  font: inherit;
+  font-weight: 600;
+  color: var(--label);
+  background: var(--control-background);
+  border: 1px solid var(--control-border);
+  border-block-end-width: 3px;
+  border-radius: var(--radius-8);
+  cursor: pointer;
+}
+
+.peek-practice-key[aria-pressed='true'] {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.peek-practice-window {
+  position: absolute;
+  inset-block: 34px 10px;
+  inset-inline-end: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: 52%;
+  padding: var(--space-4);
+  background: var(--under-page-background);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-8);
+  box-shadow: var(--shadow-popover);
+  animation: peek-practice-in 0.16s ease-out;
+}
+
+.peek-practice-window strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.peek-practice-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  padding: var(--space-5);
+  background: var(--page-white);
+  box-shadow: var(--shadow-page);
+}
+
+.peek-practice-page i {
+  block-size: 5px;
+  border-radius: 3px;
+  background: var(--fill);
+}
+
+.peek-practice-page i:first-child {
+  inline-size: 55%;
+  block-size: 8px;
+  background: var(--accent);
+}
+
+.peek-practice-page i:last-child {
+  inline-size: 70%;
+}
+
+@keyframes peek-practice-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peek-practice-window {
+    animation: none;
+  }
+}
+
+html[data-reduce-motion='on'] .peek-practice-window {
+  animation: none;
+}

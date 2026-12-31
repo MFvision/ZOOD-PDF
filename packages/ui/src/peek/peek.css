@@ -1,0 +1,268 @@
+/* Quick View's window (PeekApp.tsx): the file selected in File Explorer, shown; not the editor. */
+
+html:has(.peek),
+body:has(.peek) {
+  block-size: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--under-page-background);
+}
+
+.peek {
+  display: flex;
+  flex-direction: column;
+  block-size: 100vh;
+  box-sizing: border-box;
+  color: var(--label);
+  font-family: var(--font-ui);
+  border: 1px solid var(--separator);
+  background: var(--under-page-background);
+}
+
+.peek-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-block-size: var(--toolbar-h);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-6) var(--space-4);
+  background: var(--window-background);
+  border-block-end: 1px solid var(--separator);
+  user-select: none;
+}
+
+.peek-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  flex: none;
+  border-radius: var(--radius-8);
+  color: var(--accent);
+  background: var(--tertiary-fill);
+  pointer-events: none;
+}
+
+.peek-name {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.peek-name h1,
+.peek-name p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: start;
+  pointer-events: none;
+}
+
+.peek-name h1 {
+  font-size: var(--text-title3);
+  font-weight: 600;
+}
+
+.peek-name p {
+  color: var(--secondary-label);
+  font-size: var(--text-callout);
+}
+
+.peek-selected {
+  margin-inline-start: var(--space-4);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-capsule);
+  color: var(--label);
+  background: var(--fill);
+}
+
+.peek-body {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-6);
+}
+
+.peek[data-state='picture'] .peek-body,
+.peek[data-state='media'] .peek-body,
+.peek[data-state='card'] .peek-body,
+.peek[data-state='loading'] .peek-body {
+  justify-content: center;
+  overflow: hidden;
+}
+
+.peek-pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  inline-size: min(100%, 860px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.peek-page {
+  inline-size: 100%;
+  background: var(--page-white);
+  box-shadow: var(--shadow-page);
+}
+
+.peek-page canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.peek-picture,
+.peek-video {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  object-fit: contain;
+  box-shadow: var(--shadow-page);
+}
+
+.peek-picture {
+  /* A see-through picture sits on white, as a page would. */
+  background: var(--page-white);
+}
+
+.peek-sound {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--secondary-label);
+}
+
+.peek-sound audio {
+  inline-size: min(80vw, 460px);
+}
+
+.peek-text {
+  inline-size: min(100%, 860px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-8);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  text-align: start;
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: var(--label);
+  background: var(--content-background);
+  box-shadow: var(--shadow-page);
+  user-select: text;
+}
+
+.peek-archive {
+  inline-size: min(100%, 720px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-4);
+  list-style: none;
+  border-radius: var(--radius-12);
+  background: var(--content-background);
+  box-shadow: var(--shadow-small);
+}
+
+.peek-archive li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-block-size: 30px;
+  padding-inline: var(--space-4);
+  font-size: var(--text-body);
+}
+
+.peek-archive li + li {
+  border-block-start: 1px solid var(--separator);
+}
+
+.peek-archive span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+
+.peek-archive small,
+.peek-more {
+  color: var(--secondary-label);
+  font-size: var(--text-callout);
+}
+
+.peek-more {
+  margin-block: var(--space-6) 0;
+  text-align: center;
+}
+
+.peek-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  max-inline-size: 440px;
+  padding: var(--space-9);
+  text-align: center;
+  border-radius: var(--radius-16);
+  background: var(--content-background);
+  box-shadow: var(--shadow-small);
+}
+
+.peek-card-icon {
+  color: var(--accent);
+}
+
+.peek-card strong {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-title2);
+}
+
+.peek-card p {
+  margin: 0;
+  color: var(--secondary-label);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+
+.peek-loading {
+  inline-size: 34px;
+  block-size: 34px;
+  border: 3px solid var(--fill);
+  border-block-start-color: var(--accent);
+  border-radius: 50%;
+  animation: peek-turn 0.9s linear infinite;
+}
+
+@keyframes peek-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peek-loading {
+    animation: none;
+  }
+}
+
+html[data-reduce-motion='on'] .peek-loading {
+  animation: none;
+}
+
+.peek-foot {
+  padding: var(--space-3) var(--space-6);
+  color: var(--secondary-label);
+  font-size: var(--text-subheadline);
+  text-align: center;
+  background: var(--window-background);
+  border-block-start: 1px solid var(--separator);
+  user-select: none;
+}

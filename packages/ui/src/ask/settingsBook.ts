@@ -390,6 +390,17 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     desktop: true,
   },
   {
+    id: 'quickView',
+    section: 'quick',
+    label: 'quick.settings.quickView',
+    kind: 'toggle',
+    names: [
+      'quick view', 'quick look', 'preview with space', 'space preview', 'space bar preview', 'preview files with space', 'show a file with space', 'file preview', 'peek',
+      'العرض السريع', 'معاينه سريعه', 'المعاينه السريعه', 'معاينه الملفات', 'معاينه بالمسافه', 'عرض الملف بالمسافه', 'مفتاح المسافه',
+    ],
+    desktop: true,
+  },
+  {
     id: 'background',
     section: 'quick',
     label: 'quick.settings.background',
@@ -1046,6 +1057,10 @@ export async function settingNow(entry: SettingEntry, setters: SettingSetters): 
       const ring = await ringSettings().catch(() => null);
       return ring ? (ring[entry.id] ? 'on' : 'off') : null;
     }
+    case 'quickView': {
+      const ring = await ringSettings().catch(() => null);
+      return ring ? (ring.quickView !== false ? 'on' : 'off') : null;
+    }
     case 'ringSize':
       return settings.ringSize;
     case 'quitAsks':
@@ -1109,6 +1124,7 @@ export async function applySetting(entry: SettingEntry, value: string, setters: 
     case 'ring':
     case 'background':
     case 'dropZone':
+    case 'quickView':
     case 'ringSize': {
       const ring = await ringSettings().catch(() => null);
       if (!ring) return false;
