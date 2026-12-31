@@ -28,7 +28,7 @@ use crate::redaction::fonts::Font;
 use crate::{PdfDocument, Result};
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId, StringFormat};
-use warraq_text::Alignment;
+use warraq_text::{typed_lines, Alignment};
 
 /// A `/ToUnicode` stream is read up to this many bytes.
 const MAX_TOUNICODE: usize = 4 << 20;
@@ -117,7 +117,8 @@ impl OwnFont {
     /// lines when it has breaks of its own.
     pub(crate) fn width(&self, text: &str) -> f32 {
         let (_, space) = self.space();
-        text.lines()
+        typed_lines(text)
+            .into_iter()
             .map(|line| {
                 let words: Vec<f32> = line
                     .split_whitespace()
@@ -133,20 +134,24 @@ impl OwnFont {
     pub(crate) fn lines(&self, text: &str, width: f32) -> Vec<Line> {
         let (_, space) = self.space();
         let mut out = vec![];
-        for line in text.lines() {
+        let mut row = 0;
+        for line in typed_lines(text) {
             let mut words: Vec<Word> = line
                 .split_whitespace()
                 .map(|word| self.word(word))
                 .collect();
             let ranges = wrap(&words, space, width);
             let last = ranges.len().saturating_sub(1);
-            for (k, range) in ranges.into_iter().enumerate() {
+            for (k, range) in ranges.iter().enumerate() {
                 let rest = words.split_off(range.len());
                 out.push(Line {
                     words: std::mem::replace(&mut words, rest),
+                    row: row + k,
                     ends: k == last,
                 });
             }
+            // A blank line has no words, and keeps its row.
+            row += ranges.len().max(1);
         }
         out
     }
@@ -165,7 +170,7 @@ impl OwnFont {
     ) -> Vec<Operation> {
         let (space, space_width) = self.space();
         let mut ops = vec![];
-        for (k, line) in lines.iter().enumerate() {
+        for line in lines {
             let gaps = line.words.len().saturating_sub(1) as f32;
             let natural: f32 = line.words.iter().map(|w| w.width).sum::<f32>() + gaps * space_width;
             let slack = ((right - left) / size - natural).max(0.0);
@@ -183,7 +188,7 @@ impl OwnFont {
                         Alignment::Center => slack / 2.0,
                         Alignment::Start | Alignment::Justify => 0.0,
                     };
-            let y = baseline - k as f32 * leading;
+            let y = baseline - line.row as f32 * leading;
             ops.push(Operation::new(
                 "Tm",
                 vec![
@@ -223,10 +228,12 @@ impl OwnFont {
     }
 }
 
-/// A line of words, and whether it is the last of what it was broken from.
+/// A line of words, the row it stands in, and whether it is the last of what
+/// it was broken from.
 pub(crate) struct Line {
     words: Vec<Word>,
-    ends: bool,
+    pub row: usize,
+    pub ends: bool,
 }
 
 fn resolve<'a>(doc: &'a lopdf::Document, o: &'a Object) -> &'a Object {

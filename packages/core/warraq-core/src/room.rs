@@ -191,8 +191,9 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         (top, h),
         size,
     );
-    // Under it, as wide as it is about to be.
-    let run = asked.across.max(right - left);
+    // Under it, as wide as it is about to be: what stands past the end of
+    // its line's own room is beside it, not under it.
+    let run = asked.across.min(width).max(right - left);
     let (from, to) = if asked.rtl {
         ((right - run).max(page.0), right)
     } else {

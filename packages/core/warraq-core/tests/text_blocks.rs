@@ -806,3 +806,453 @@ fn arabic_that_was_added_grows_to_the_left_and_moves_whole() {
         "{moved:?}"
     );
 }
+
+/// What the engine says of each paragraph: its words, whether it can be
+/// moved, whether it is a block of its own, and how wide its lines run.
+fn said(doc: &Document) -> Vec<(String, bool, bool, Option<f32>)> {
+    let paragraphs = doc.paragraphs(0).unwrap();
+    let about = doc.paragraph_fonts(0).unwrap();
+    assert_eq!(paragraphs.len(), about.len());
+    paragraphs
+        .into_iter()
+        .zip(about)
+        .map(|(p, a)| (p.text, a.movable, a.added, a.run))
+        .collect()
+}
+
+/// Three lines wrapped at some 170 points, far from everything else.
+const THREE_LINES: &str =
+    "BT /F1 12 Tf 14 TL 1 0 0 1 100 700 Tm (The first line of three that) Tj \
+     T* (were wrapped where the room) Tj T* (ended) Tj ET";
+
+#[test]
+fn each_paragraph_says_what_can_be_done_with_it() {
+    let mut doc = open(page(TWO_LINES));
+    assert_eq!(
+        said(&doc),
+        [
+            ("Hello world".into(), true, false, None),
+            ("Second line".into(), true, false, None)
+        ]
+    );
+    let para = done(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": 0, "text": "Changed" }),
+        &[CAIRO],
+    );
+    assert_eq!(said(&doc)[para], ("Changed".into(), true, true, None));
+
+    // Several lines of the page's own wrap where they did, and a block that
+    // was set to a width is kept to it.
+    let mut doc = open(page(THREE_LINES));
+    let (text, movable, added, run) = said(&doc).remove(0);
+    assert_eq!((movable, added), (true, false), "{text}");
+    let width = doc.paragraphs(0).unwrap()[0].bbox.2;
+    assert!(run.is_some_and(|run| close(run, width, 0.1)), "{run:?}");
+    let para = done(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": 0, "text": text, "width": 90.0 }),
+        &[],
+    );
+    let kept = &said(&open(doc.save().unwrap()))[para];
+    assert_eq!((kept.0.as_str(), kept.2), (text.as_str(), true));
+    assert!(kept.3.is_some_and(|run| close(run, 90.0, 0.1)), "{kept:?}");
+}
+
+/// What was typed as lines of their own stays so when a letter of it is
+/// corrected later, a blank line between them too.
+#[test]
+fn the_breaks_a_person_typed_stay_when_the_text_is_corrected() {
+    let typed = "Example Company\nKing Road\n\nRiyadh";
+    for font in [vec![CAIRO], vec![]] {
+        let mut doc = open(page(TWO_LINES));
+        let para = done(
+            &mut doc,
+            "text.add",
+            json!({ "page": 0, "x": 300.0, "y": 200.0, "size": 12.0, "text": "Example" }),
+            &[CAIRO],
+        );
+        let answer = call(
+            &mut doc,
+            "text.replace",
+            json!({ "page": 0, "para": para, "text": typed }),
+            &[CAIRO],
+        )
+        .unwrap();
+        assert_eq!(answer["linesDrawn"], 3, "{answer}");
+        let mut doc = open(doc.save().unwrap());
+        let para = answer["para"].as_u64().unwrap() as usize;
+        let was = doc.paragraphs(0).unwrap()[para].clone();
+        assert_eq!(was.text, typed);
+        assert_eq!(was.lines.len(), 3);
+        assert!(close(was.bbox.0, 300.0, 1.0) && close(was.bbox.1, 200.0, 1.0));
+        // Four rows of it, one of them blank.
+        assert!(close(was.bbox.3, 3.0 * was.leading + 14.4, 0.5), "{was:?}");
+
+        // The longest of them is made longer still: it runs on.
+        let corrected = "Example Company and Riyadh\nKing Road\n\nRiyadh";
+        let answer = call(
+            &mut doc,
+            "text.replace",
+            json!({ "page": 0, "para": para, "text": corrected }),
+            &font,
+        )
+        .unwrap();
+        assert_eq!(answer["linesDrawn"], 3, "{answer}");
+        assert_eq!(answer["shrunk"], false, "{answer}");
+        let para = answer["para"].as_u64().unwrap() as usize;
+        let now = &doc.paragraphs(0).unwrap()[para];
+        assert_eq!(now.text, corrected);
+        assert!(
+            now.bbox.2 > was.bbox.2,
+            "{:?} from {:?}",
+            now.bbox,
+            was.bbox
+        );
+        assert_eq!(said(&doc)[para].3, None, "nobody set it to a width");
+    }
+}
+
+/// A scanned page: a picture of it with bars where the words of `TWO_LINES`
+/// are, and those words again as invisible text over it. `paper` is how
+/// light the picture is at a pixel, four points a side.
+fn scanned(paper: impl Fn(usize, usize) -> u8) -> Vec<u8> {
+    let (width, height) = (150, 200);
+    let mut picture = String::new();
+    for y in 0..height {
+        for x in 0..width {
+            let inked = [(22, 16), (37, 16)].iter().any(|(top, long)| {
+                (*top..top + 3).contains(&y) && (25..25 + long).contains(&x) && x % 4 != 0
+            });
+            let v = if inked { 0 } else { paper(x, y) };
+            picture.push_str(&format!("{v:02x}"));
+        }
+    }
+    picture.push('>');
+    file(&[
+        "<</Type/Catalog/Pages 2 0 R>>".into(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]\
+         /Resources<</Font<</F1 5 0 R>>/XObject<</Im 6 0 R>>>>/Contents 4 0 R>>"
+            .into(),
+        stream(
+            "",
+            &format!("q 600 0 0 800 0 0 cm /Im Do Q 3 Tr {TWO_LINES}"),
+        ),
+        HELVETICA.into(),
+        stream(
+            &format!(
+                "/Type/XObject/Subtype/Image/Width {width}/Height {height}\
+                 /ColorSpace/DeviceGray/BitsPerComponent 8/Filter/ASCIIHexDecode"
+            ),
+            &picture,
+        ),
+    ])
+}
+
+/// The words a scan carries over its picture are not what is seen: moving
+/// them would move nothing, and says so. Deleting them covers the picture's.
+#[test]
+fn words_over_a_scans_picture_are_covered_and_not_said_to_move() {
+    let bytes = scanned(|_, _| 250);
+    let mut doc = open(bytes.clone());
+    assert_eq!(
+        said(&doc),
+        [
+            ("Hello world".into(), false, false, None),
+            ("Second line".into(), false, false, None)
+        ]
+    );
+    for (op, args) in [
+        (
+            "text.move",
+            json!({ "page": 0, "para": 0, "by": [10.0, 10.0] }),
+        ),
+        ("text.scale", json!({ "page": 0, "para": 0, "factor": 2.0 })),
+        (
+            "text.replace",
+            json!({ "page": 0, "para": 0, "text": "Changed", "by": [10.0, 10.0] }),
+        ),
+    ] {
+        let refused = call(&mut doc, op, args, &[CAIRO]).unwrap_err();
+        assert!(refused.starts_with("E_PICTURE"), "{op}: {refused}");
+    }
+    assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
+    let room = call(&mut doc, "text.room", json!({ "page": 0, "para": 0 }), &[]).unwrap();
+    assert!(room["width"].as_f64().unwrap() > 60.0, "{room}");
+
+    let (_, first) = paragraph(&doc, "Hello world");
+    let (_, second) = paragraph(&doc, "Second line");
+    let before = Picture::of(&doc, 1.0);
+    assert!(before.ink(1.0, first) > 100 && before.ink(1.0, second) > 100);
+    done(
+        &mut doc,
+        "text.delete",
+        json!({ "page": 0, "para": 0 }),
+        &[],
+    );
+    let after = Picture::of(&doc, 1.0);
+    assert_eq!(after.ink(1.0, first), 0, "the picture's words are covered");
+    assert_eq!(after.ink(1.0, second), before.ink(1.0, second));
+    assert_eq!(doc.extract_text(0).unwrap(), "Second line");
+
+    // Words that took the place of a scan's are seen, and can be moved.
+    let mut doc = open(bytes);
+    let para = done(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": 0, "text": "Changed" }),
+        &[CAIRO],
+    );
+    assert_eq!(said(&doc)[para], ("Changed".into(), true, true, None));
+    let (_, at) = paragraph(&doc, "Changed");
+    done(
+        &mut doc,
+        "text.move",
+        json!({ "page": 0, "para": para, "by": [200.0, 200.0] }),
+        &[],
+    );
+    let after = Picture::of(&doc, 1.0);
+    assert_eq!(after.ink(1.0, first), 0, "nothing is left where they were");
+    assert!(after.ink(1.0, (at.0 + 200.0, at.1 + 200.0, at.2, at.3)) > 20);
+}
+
+/// Over something no one colour can cover, a delete would leave the words in
+/// sight: it is refused rather than said to be done.
+#[test]
+fn words_in_a_picture_that_nothing_covers_are_not_said_to_be_deleted() {
+    let bytes = scanned(|x, y| if (x + y) % 2 == 0 { 255 } else { 120 });
+    let mut doc = open(bytes.clone());
+    let refused = call(
+        &mut doc,
+        "text.delete",
+        json!({ "page": 0, "para": 0 }),
+        &[],
+    )
+    .unwrap_err();
+    assert!(refused.starts_with("E_PICTURE"), "{refused}");
+    assert!(doc.save().unwrap() == bytes);
+}
+
+/// How far a line of "Hello world" may run, with something beside it.
+fn room_with(beside: &str) -> (Document, f32, f32) {
+    let mut doc = open(page(&format!("{TWO_LINES} {beside}")));
+    let (para, _) = paragraph(&doc, "Hello world");
+    let room = call(
+        &mut doc,
+        "text.room",
+        json!({ "page": 0, "para": para }),
+        &[],
+    )
+    .unwrap();
+    let side = |k: &str| room[k].as_f64().unwrap() as f32;
+    let (width, height) = (side("width"), side("height"));
+    (doc, width, height)
+}
+
+#[test]
+fn a_line_runs_on_until_it_meets_words_a_rule_a_picture_or_the_margin() {
+    let long = "Hello world and everyone in it who reads this one line to its very end and on";
+    for (beside, meets, at) in [
+        (
+            "BT /F1 12 Tf 1 0 0 1 300 700 Tm (Beside) Tj ET",
+            "words",
+            300.0,
+        ),
+        ("0 0 0 RG 1 w 250 640 m 250 760 l S", "a rule", 250.0),
+        (
+            "q 0.2 0.4 0.6 rg 280 650 150 90 re f Q",
+            "a picture's edge",
+            280.0,
+        ),
+        ("", "the page's margin", 600.0),
+    ] {
+        let (mut doc, width, _) = room_with(beside);
+        let end = 100.0 + width;
+        assert!(
+            end < at && end > at - 30.0 || meets == "the page's margin",
+            "{meets}: {end}"
+        );
+        assert!(end > 230.0 && end < 600.0 - 15.0, "{meets}: {end}");
+        let (para, _) = paragraph(&doc, "Hello world");
+        let answer = call(
+            &mut doc,
+            "text.replace",
+            json!({ "page": 0, "para": para, "text": long }),
+            &[CAIRO],
+        )
+        .unwrap();
+        let para = answer["para"].as_u64().unwrap() as usize;
+        let now = &doc.paragraphs(0).unwrap()[para];
+        assert_eq!(now.text, long, "{meets}");
+        assert!(
+            now.bbox.0 + now.bbox.2 <= end + 0.5,
+            "{meets}: {:?}",
+            now.bbox
+        );
+        assert_eq!(answer["shrunk"], false, "{meets}: {answer}");
+        // It wrapped only because the room was used up, and at that width.
+        if answer["linesDrawn"] != 1 {
+            assert!(
+                now.bbox.2 > 0.6 * width,
+                "{meets}: {:?} of {width}",
+                now.bbox
+            );
+            assert!(said(&doc)[para].3.is_some_and(|run| close(run, width, 0.5)));
+        }
+        // The second line, 60 points down, is as it was.
+        assert!(now.bbox.1 + now.bbox.3 < 150.0, "{meets}: {:?}", now.bbox);
+    }
+}
+
+/// A form's line to write on, under the words or beside them, does not stop
+/// them: that is where they are meant to go.
+#[test]
+fn a_line_to_write_on_does_not_stop_the_words() {
+    let (_, width, _) = room_with("0 0 0 RG 0.7 w 95 697 m 500 697 l S");
+    assert!(width > 380.0, "{width}");
+    let (_, width, _) =
+        room_with("BT /F1 12 Tf 1 0 0 1 190 700 Tm (..............................) Tj ET");
+    assert!(width > 200.0, "{width}");
+}
+
+/// Hemmed in on every side the letters are made smaller, and it is said.
+#[test]
+fn words_are_made_smaller_only_where_there_is_no_room_at_all() {
+    // In the next column, and in larger letters under it.
+    let words = "BT /F1 12 Tf 1 0 0 1 185 700 Tm (Beside) Tj \
+         /F1 20 Tf 1 0 0 1 100 679 Tm (Close under it) Tj ET";
+    let (mut doc, ..) = room_with(words);
+    let (para, _) = paragraph(&doc, "Hello world");
+    let answer = call(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": para, "text": "Hello world, twice" }),
+        &[CAIRO],
+    )
+    .unwrap();
+    assert_eq!(answer["shrunk"], true, "{answer}");
+}
+
+#[test]
+fn several_lines_keep_their_width_and_grow_down() {
+    let mut doc = open(page(THREE_LINES));
+    let was = doc.paragraphs(0).unwrap()[0].clone();
+    assert_eq!(was.lines.len(), 3);
+    let longer = format!("{} and then went on for a good while after that", was.text);
+    for font in [vec![], vec![CAIRO]] {
+        let answer = call(
+            &mut doc,
+            "text.replace",
+            json!({ "page": 0, "para": 0, "text": longer }),
+            &font,
+        )
+        .unwrap();
+        assert_eq!(answer["shrunk"], false, "{answer}");
+        assert!(answer["linesDrawn"].as_u64().unwrap() > 3, "{answer}");
+        let now = &doc.paragraphs(0).unwrap()[0];
+        assert_eq!(now.text, longer);
+        assert!(
+            now.bbox.2 <= was.bbox.2 + 1.0,
+            "{:?} of {:?}",
+            now.bbox,
+            was.bbox
+        );
+        assert!(close(now.bbox.0, was.bbox.0, 1.0));
+    }
+}
+
+/// Dragging the edge of a block sends the words it has with another width.
+#[test]
+fn the_same_words_are_set_to_another_width_and_moved_in_one_change() {
+    let mut doc = open(page(THREE_LINES));
+    let was = doc.paragraphs(0).unwrap()[0].clone();
+    let answer = call(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": 0, "text": was.text, "width": 400.0, "by": [20.0, 35.0] }),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(answer["linesDrawn"], 1, "{answer}");
+    assert_eq!(answer["fontSubstituted"], false, "{answer}");
+    assert_eq!(answer["fontSize"], 12.0, "{answer}");
+    let now = doc.paragraphs(0).unwrap()[0].clone();
+    assert_eq!(now.text, was.text);
+    assert!(
+        close(now.bbox.0, was.bbox.0 + 20.0, 0.5) && close(now.bbox.1, was.bbox.1 + 35.0, 0.5),
+        "{:?} from {:?}",
+        now.bbox,
+        was.bbox
+    );
+    // And it stays that wide for whatever is written in it next.
+    let answer = call(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": 0, "text": format!("{} {}", was.text, was.text) }),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(answer["linesDrawn"], 2, "{answer}");
+}
+
+#[test]
+fn a_move_off_the_page_and_numbers_that_are_none_are_refused() {
+    let bytes = page(TWO_LINES);
+    let mut doc = open(bytes.clone());
+    for (op, args) in [
+        (
+            "text.move",
+            json!({ "page": 0, "para": 0, "by": [-300.0, 0.0] }),
+        ),
+        (
+            "text.move",
+            json!({ "page": 0, "para": 0, "by": [0.0, 1.0e30] }),
+        ),
+        ("text.move", json!({ "page": 0, "para": 0, "by": [0.0] })),
+        (
+            "text.move",
+            json!({ "page": 0, "para": 9, "by": [1.0, 1.0] }),
+        ),
+        (
+            "text.move",
+            json!({ "page": 7, "para": 0, "by": [1.0, 1.0] }),
+        ),
+        ("text.scale", json!({ "page": 0, "para": 0, "factor": 0.0 })),
+        ("text.scale", json!({ "page": 0, "para": 0, "factor": 5.1 })),
+        (
+            "text.scale",
+            json!({ "page": 0, "para": 0, "factor": -1.0 }),
+        ),
+        ("text.delete", json!({ "page": 0, "para": 2 })),
+        ("text.room", json!({ "page": 0, "para": 2 })),
+        (
+            "text.add",
+            json!({ "page": 0, "x": 1.0, "y": 1.0, "size": 0.0, "text": "a" }),
+        ),
+        (
+            "text.add",
+            json!({ "page": 0, "x": 1.0, "y": 1.0, "size": 9.0, "text": " " }),
+        ),
+        (
+            "text.replace",
+            json!({ "page": 0, "para": 0, "text": "a", "width": -4.0 }),
+        ),
+        (
+            "text.replace",
+            json!({ "page": 0, "para": 0, "text": "a", "by": [9.0e9, 0.0] }),
+        ),
+    ] {
+        let said = format!("{op} {args}");
+        let blobs: &[&[u8]] = if op == "text.add" || op == "text.replace" {
+            &[CAIRO]
+        } else {
+            &[]
+        };
+        let refused = call(&mut doc, op, args, blobs).expect_err(&said);
+        assert!(refused.starts_with("E_"), "{said}: {refused}");
+    }
+    assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
+}

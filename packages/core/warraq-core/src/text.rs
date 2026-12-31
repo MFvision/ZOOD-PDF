@@ -38,7 +38,7 @@ pub struct ParagraphReplacement {
 
 /// What a paragraph of the edit view is set in, for the host that must
 /// choose a font for the text that replaces it, and what can be done with it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ParagraphFont {
     /// The face as the file names it — family, weight, slant, serif or
     /// sans — of the font most of the paragraph's runs use; `None` when the
@@ -54,6 +54,10 @@ pub struct ParagraphFont {
     /// Whether it is a block of its own: words that were added, changed or
     /// moved.
     pub added: bool,
+    /// How wide its lines run from their start edge before they wrap, in
+    /// points, when other words are set in it and no width is given; `None`
+    /// when they run on into the free room beside them (`text_room`).
+    pub run: Option<f32>,
 }
 
 /// The size a substitute face is drawn at so the paragraph's own words take
@@ -131,6 +135,7 @@ impl Document {
                             .is_some_and(|font| font.covers(&para.text)),
                     movable: !fonts.hidden(&held),
                     added: how.block.is_some(),
+                    run: how.wraps().map(|(left, right)| right - left),
                 }
             })
             .collect())
@@ -162,7 +167,7 @@ impl Document {
         self.edit_text(index)?
             .held
             .iter()
-            .position(|h| h.block.is_some_and(|b| b.id == id))
+            .position(|h| h.block.as_ref().is_some_and(|b| b.id == id))
             .ok_or_else(|| {
                 warraq_pdf::Error::Edit("the text cannot be found where it was put".into()).into()
             })
@@ -201,8 +206,9 @@ impl Document {
     /// `width` is how far the words run from their start edge before they
     /// wrap. Left out, one line grows into the free room beside it and wraps
     /// only when that is used up — corrected by three letters, a name used to
-    /// come back smaller — and several lines keep the width they had. The
-    /// letters are made smaller only when there is no room left at all.
+    /// come back smaller — and several lines keep the width they had, unless
+    /// the person ended each of them (`ParagraphFont::run`). The letters are
+    /// made smaller only when there is no room left at all.
     pub fn replace_text(
         &mut self,
         index: usize,
@@ -271,8 +277,8 @@ impl Document {
                 return Err(CoreError::Args("the width is not one".into()));
             }
             (run_from_start(width.max(least)), true)
-        } else if how.lines.len() > 1 || how.kept_edges().is_some() {
-            ((left, right), true)
+        } else if let Some(edges) = how.wraps() {
+            (edges, true)
         } else {
             // A little more than its width, so that a rounding never wraps it.
             let run = face.width(new_text) * size * 1.001 + 0.1;
@@ -433,6 +439,7 @@ impl Document {
             leading: Some(para.leading),
             alignment: Some(para.alignment),
             direction: Some(para.direction),
+            breaks: vec![],
         };
         let id = self
             .pdf_mut()

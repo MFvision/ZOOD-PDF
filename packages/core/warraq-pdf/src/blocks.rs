@@ -4,15 +4,15 @@
 //! A block is one stretch of the page's own content, outside every clip:
 //!
 //! ```text
-//! /WarraqText <</Id 3/Box[100 340]/L 14.4/A/Start/Dir/LTR>> BDC
+//! /WarraqText <</Id 3/Box[100 340]/L 14.4/A/Start/Dir/LTR/Br[0 1]>> BDC
 //! q 1 0 0 1 60 -20 cm … Q
 //! EMC
 //! ```
 //!
 //! To move it is to change its `cm`, and to let it go is to take the stretch
 //! out. Its properties keep what a later edit needs and the drawing cannot
-//! say: how wide the text was wrapped, the space between its lines, and how
-//! they were set. Being one marked sequence, it is still one block when the
+//! say: how wide the text was wrapped, the space between its lines, how they
+//! were set, and which of them the person ended. Being one marked sequence, it is still one block when the
 //! file is opened again, and its words are never read as part of the page's
 //! line they happen to stand beside.
 //!
@@ -27,7 +27,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId};
-use warraq_text::{layout_paragraph, Alignment, Direction, LayoutBox, LayoutStyle, Shaper};
+use warraq_text::{
+    layout_paragraph, typed_lines, Alignment, Direction, LayoutBox, LayoutStyle, Shaper,
+};
 
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::frame::Frame;
@@ -46,6 +48,10 @@ pub(crate) const TAG: &[u8] = b"WarraqText";
 /// ones it was written with.
 const MAX_EDGE: f32 = 1.0e5;
 const MAX_LEADING: f32 = 1.0e4;
+/// Lines whose breaks are kept, and breaks after one line: past these a page
+/// is long full.
+const MAX_LINES: usize = 10_000;
+const MAX_BREAKS: i64 = 1_000;
 /// How thick the outline of synthetic bold is, as a share of the font size.
 const SYNTHETIC_BOLD_STROKE: f32 = 0.035;
 /// What begins the name of a resource brought to the page from a form.
@@ -58,7 +64,7 @@ pub type Area = (f32, f32, f32, f32);
 
 /// How a block's text is set, as its properties keep it: what the drawing
 /// cannot say. The edges are in the block's own space (see `BlockInfo`).
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layout {
     /// The left and right edges the text is wrapped between; none for a line
     /// that runs on into whatever room there is.
@@ -67,6 +73,10 @@ pub struct Layout {
     pub leading: Option<f32>,
     pub alignment: Option<Alignment>,
     pub direction: Option<Direction>,
+    /// How many breaks the text has of its own after each line but the last:
+    /// none where a line only ran out of room, two where a blank one follows.
+    /// Empty when that is not known, or there is none.
+    pub breaks: Vec<u32>,
 }
 
 impl Layout {
@@ -96,11 +106,24 @@ impl Layout {
             Ok(b"LTR") => Some(Direction::Ltr),
             _ => None,
         };
+        let breaks = properties
+            .get(b"Br")
+            .and_then(Object::as_array)
+            .ok()
+            .filter(|b| b.len() <= MAX_LINES)
+            .and_then(|b| {
+                b.iter()
+                    .map(|n| n.as_i64().ok().filter(|n| (0..=MAX_BREAKS).contains(n)))
+                    .map(|n| n.map(|n| n as u32))
+                    .collect()
+            })
+            .unwrap_or_default();
         Layout {
             edges,
             leading,
             alignment,
             direction,
+            breaks,
         }
     }
 
@@ -126,13 +149,30 @@ impl Layout {
                 Direction::Ltr => "/Dir/LTR",
             });
         }
+        if self.breaks.iter().any(|n| *n > 0) {
+            let breaks: Vec<String> = self.breaks.iter().map(u32::to_string).collect();
+            out.push_str(&format!("/Br[{}]", breaks.join(" ")));
+        }
         out
     }
 }
 
+/// The breaks between lines, each told by its row and whether the text ends
+/// it there (`Layout::breaks`).
+fn breaks_between(lines: impl Iterator<Item = (usize, bool)>) -> Vec<u32> {
+    let lines: Vec<(usize, bool)> = lines.collect();
+    lines
+        .windows(2)
+        .map(|pair| match pair[0] {
+            (row, true) => pair[1].0.saturating_sub(row).min(MAX_BREAKS as usize) as u32,
+            _ => 0,
+        })
+        .collect()
+}
+
 /// A block of a page: its number, how it is set, and the matrix from its
 /// own space — text upright, y up — to the page as shown.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BlockInfo {
     pub id: u32,
     pub layout: Layout,
@@ -184,25 +224,26 @@ impl<'a> Face<'a> {
         })
     }
 
-    /// How wide `text` is on one line, for a size of 1.
+    /// How wide `text` is on one line, for a size of 1: the widest of its
+    /// lines when it has breaks of its own.
     pub fn width(&self, text: &str) -> f32 {
         match self {
             Face::Own(own) => own.width(text),
-            Face::Given { shaper, .. } => {
-                shaper
-                    .shape_line(text)
-                    .iter()
-                    .map(|g| g.x_advance)
-                    .sum::<f32>()
-                    / 1000.0
-            }
+            Face::Given { shaper, .. } => typed_lines(text)
+                .into_iter()
+                .map(|line| {
+                    let glyphs = shaper.shape_line(line);
+                    glyphs.iter().map(|g| g.x_advance).sum::<f32>() / 1000.0
+                })
+                .fold(0.0, f32::max),
         }
     }
 
-    /// How many lines `text` takes, wrapped at `width` for a size of 1.
+    /// How many lines `text` takes, wrapped at `width` for a size of 1, its
+    /// blank ones among them.
     pub fn lines(&self, text: &str, width: f32) -> usize {
         match self {
-            Face::Own(own) => own.lines(text, width).len(),
+            Face::Own(own) => own.lines(text, width).last().map_or(0, |l| l.row + 1),
             Face::Given { shaper, .. } => layout_paragraph(
                 shaper,
                 text,
@@ -218,7 +259,8 @@ impl<'a> Face<'a> {
                     alignment: Alignment::Start,
                 },
             )
-            .len(),
+            .last()
+            .map_or(0, |l| l.row + 1),
         }
     }
 }
@@ -793,7 +835,7 @@ impl PdfDocument {
             .iter()
             .map(|block| BlockInfo {
                 id: block.id,
-                layout: block.layout,
+                layout: block.layout.clone(),
                 to_shown: space_of(block, &frame).then(to_shown(&frame)),
             })
             .collect())
@@ -838,14 +880,14 @@ impl PdfDocument {
                     return Ok(*id);
                 }
                 let space = new_space(&frame, Matrix::IDENTITY);
-                (page.of_block(*id), *id, block.layout, space)
+                (page.of_block(*id), *id, block.layout.clone(), space)
             }
             Held::Runs(_) | Held::Box(_) => (
                 page.held(&self.doc, &frame, held),
                 fresh_id(&page),
                 // Across the page the new block's own space and the frame
                 // the layout is given in are the same.
-                *layout,
+                layout.clone(),
                 new_space(&frame, upright),
             ),
         };
@@ -964,7 +1006,8 @@ impl PdfDocument {
             edges: (x0, x1),
             baseline,
         };
-        let lines = drawn.write(&mut lift, ink.as_ref())?;
+        let written_lines = drawn.write(&mut lift, ink.as_ref())?;
+        let lines = written_lines.len();
         let mut inside = lift.out;
         inside.extend_from_slice(b"Q");
 
@@ -974,6 +1017,7 @@ impl PdfDocument {
             leading: Some(leading),
             alignment: Some(new.alignment),
             direction: Some(new.direction),
+            breaks: breaks_between(written_lines.into_iter()),
         };
         let stretch = written(id, &layout, matrix, &inside);
         let mut edits = Edits::default();
@@ -1115,8 +1159,9 @@ struct Drawn<'a, 'b> {
 }
 
 impl Drawn<'_, '_> {
-    /// Writes the words into `lift`, painted in `ink`; returns the lines.
-    fn write(&self, lift: &mut Lift<'_>, ink: Option<&Ink>) -> Result<usize> {
+    /// Writes the words into `lift`, painted in `ink`; returns the row of
+    /// each line, and whether the text ends it there.
+    fn write(&self, lift: &mut Lift<'_>, ink: Option<&Ink>) -> Result<Vec<(usize, bool)>> {
         let new = self.new;
         if let Some(ink) = ink {
             lift.general(ink)?;
@@ -1144,7 +1189,7 @@ impl Drawn<'_, '_> {
             Face::Own(own) => {
                 let lines = own.lines(new.text, (self.edges.1 - self.edges.0) / self.size);
                 if lines.is_empty() {
-                    return Ok(0);
+                    return Ok(vec![]);
                 }
                 fill(lift, false)?;
                 let font = lift.named(b"Font", own.from, &own.resource)?;
@@ -1168,7 +1213,7 @@ impl Drawn<'_, '_> {
                 );
                 lift.out.extend(encoded(ops)?);
                 lift.text("\nET\n");
-                Ok(lines.len())
+                Ok(lines.iter().map(|l| (l.row, l.ends)).collect())
             }
             Face::Given { font, shaper, bold } => {
                 let area = LayoutBox {
@@ -1186,7 +1231,7 @@ impl Drawn<'_, '_> {
                 let lines = layout_paragraph(shaper, new.text, &area, &style);
                 let glyphs: Vec<_> = lines.iter().flat_map(|l| l.glyphs.clone()).collect();
                 if glyphs.is_empty() {
-                    return Ok(0);
+                    return Ok(vec![]);
                 }
                 let subset = FontSubset::build(font, shaper, &glyphs)?;
                 let font_id = embed_subset_font(
@@ -1228,7 +1273,7 @@ impl Drawn<'_, '_> {
                 }
                 lift.out.extend(encoded(ops)?);
                 lift.text("\nET\n");
-                Ok(lines.len())
+                Ok(lines.iter().map(|l| (l.row, l.ends)).collect())
             }
         }
     }
@@ -1319,6 +1364,7 @@ mod tests {
             leading: Some(14.4),
             alignment: Some(Alignment::Justify),
             direction: Some(Direction::Rtl),
+            breaks: vec![0, 2, 1],
         };
         let read = |s: &str| {
             let parsed = Content::decode(format!("<<{s}>> BMC").as_bytes()).unwrap();
@@ -1339,6 +1385,9 @@ mod tests {
             Layout::default()
         );
         assert_eq!(read("/Box[1 2 3]/L/A"), Layout::default());
+        assert_eq!(read("/Br[0 -1]"), Layout::default());
+        assert_eq!(read("/Br[1 /Two]/Br 3"), Layout::default());
+        assert_eq!(read("/Br[1 99999]"), Layout::default());
     }
 
     #[test]

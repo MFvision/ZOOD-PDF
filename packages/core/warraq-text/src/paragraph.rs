@@ -385,6 +385,11 @@ fn paragraph_of(lines: &[TextLine], range: std::ops::Range<usize>) -> Paragraph 
 pub struct LaidOutLine {
     pub text: String,
     pub glyphs: Vec<ShapedGlyph>,
+    /// Which row it stands in, the first being 0: a blank line of the text
+    /// is no line here, and keeps its row.
+    pub row: usize,
+    /// Whether the text ends it there, or it only ran out of room.
+    pub ends: bool,
     /// Pen start in text space (the left end of the line, whatever the direction).
     pub x: f32,
     pub y: f32,
@@ -415,8 +420,10 @@ pub struct LayoutStyle {
 /// Break `text` into lines no wider than the box and place them according to the
 /// style. For an RTL paragraph the lines are pinned to the box's right edge.
 ///
-/// Breaking happens at spaces only: Arabic and Latin both break there, and the
-/// full UAX #14 line-breaking (ICU) is a later refinement, tracked in STATUS.
+/// A line ends where the text starts a new one of its own (`\n`), and where it
+/// runs out of room. Breaking for room happens at spaces only: Arabic and Latin
+/// both break there, and the full UAX #14 line-breaking (ICU) is a later
+/// refinement, tracked in STATUS.
 pub fn layout_paragraph(
     shaper: &Shaper,
     text: &str,
@@ -436,34 +443,37 @@ pub fn layout_paragraph(
         let w = g.iter().map(|g| g.x_advance).sum::<f32>() * font_size / 1000.0;
         (g, w)
     };
-    // greedy first-fit on space boundaries
-    let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
-    let mut raw_lines: Vec<String> = vec![];
-    let mut cur = String::new();
-    for w in words {
-        let candidate = if cur.is_empty() {
-            w.to_string()
-        } else {
-            format!("{cur} {w}")
-        };
-        if !cur.is_empty() && width_of(&candidate).1 > max_width {
-            raw_lines.push(std::mem::take(&mut cur));
-            cur = w.to_string();
-        } else {
-            cur = candidate;
+    // Each line, its row, and whether the text ends it there.
+    let mut raw_lines: Vec<(String, usize, bool)> = vec![];
+    let mut row = 0;
+    for typed in typed_lines(text) {
+        // greedy first-fit on space boundaries
+        let mut cur = String::new();
+        for w in typed.split(BLANKS).filter(|w| !w.is_empty()) {
+            let candidate = if cur.is_empty() {
+                w.to_string()
+            } else {
+                format!("{cur} {w}")
+            };
+            if !cur.is_empty() && width_of(&candidate).1 > max_width {
+                raw_lines.push((std::mem::take(&mut cur), row, false));
+                row += 1;
+                cur = w.to_string();
+            } else {
+                cur = candidate;
+            }
         }
+        if !cur.is_empty() {
+            raw_lines.push((cur, row, true));
+        }
+        row += 1;
     }
-    if !cur.is_empty() {
-        raw_lines.push(cur);
-    }
-    let last = raw_lines.len().saturating_sub(1);
     raw_lines
         .into_iter()
-        .enumerate()
-        .map(|(i, line)| {
+        .map(|(line, row, ends)| {
             let (glyphs, w) = width_of(&line);
             let spaces = glyphs.iter().filter(|g| g.text == " ").count();
-            let justify = alignment == Alignment::Justify && i != last && spaces > 0;
+            let justify = alignment == Alignment::Justify && !ends && spaces > 0;
             let space_stretch = if justify {
                 (max_width - w) / spaces as f32 * 1000.0 / font_size
             } else {
@@ -487,13 +497,31 @@ pub fn layout_paragraph(
             LaidOutLine {
                 text: line,
                 glyphs,
+                row,
+                ends,
                 x,
-                y: y_first + i as f32 * leading,
+                y: y_first + row as f32 * leading,
                 space_stretch,
                 width: effective,
             }
         })
         .collect()
+}
+
+/// What stands between two words of a line and may be broken at. A
+/// no-break space is not one of them.
+const BLANKS: [char; 3] = [' ', '\t', '\r'];
+
+/// The lines a text has of its own, from the first that says something to
+/// the last: what is typed into a box often ends in an empty one.
+pub fn typed_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    let blank = |line: &&str| line.trim().is_empty();
+    while lines.last().is_some_and(blank) {
+        lines.pop();
+    }
+    let first = lines.iter().take_while(|line| blank(line)).count();
+    lines.split_off(first)
 }
 
 #[cfg(test)]
@@ -688,6 +716,40 @@ mod tests {
                 .join(" "),
             text
         );
+    }
+
+    #[test]
+    fn a_line_ends_where_the_text_ends_it_and_a_blank_one_keeps_its_row() {
+        let s = Shaper::new(AMIRI).unwrap();
+        let area = LayoutBox {
+            left: 0.0,
+            right: 200.0,
+            first_baseline: 50.0,
+        };
+        let style = LayoutStyle {
+            font_size: 14.0,
+            leading: 20.0,
+            direction: Direction::Rtl,
+            alignment: Alignment::Justify,
+        };
+        let text = "\nشركة المثال\r\nطريق الملك\tالرياض\n\nالرمز\n\n";
+        let lines = layout_paragraph(&s, text, &area, &style);
+        let said: Vec<(&str, usize, f32)> = lines
+            .iter()
+            .map(|l| (l.text.as_str(), l.row, l.y))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("شركة المثال", 0, 50.0),
+                ("طريق الملك الرياض", 1, 70.0),
+                ("الرمز", 3, 110.0)
+            ]
+        );
+        // None of them was broken for room, so none is stretched to it.
+        assert!(lines.iter().all(|l| l.space_stretch == 0.0));
+        assert_eq!(typed_lines(" \n \n"), Vec::<&str>::new());
+        assert_eq!(typed_lines("one"), ["one"]);
     }
 
     #[test]

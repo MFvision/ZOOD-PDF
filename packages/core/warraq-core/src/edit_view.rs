@@ -148,6 +148,9 @@ pub(crate) struct HeldText {
     pub upright: Matrix,
     pub lines: Vec<TextLine>,
     pub bbox: Rect,
+    /// Whether the person ended each of its lines, so that none of them is
+    /// known to have run out of room.
+    pub typed: bool,
     /// What draws it.
     pub held: Held,
 }
@@ -490,6 +493,32 @@ impl HeldText {
         let (x, _, w, _) = self.bbox;
         self.kept_edges().unwrap_or((x, x + w))
     }
+
+    /// The edges its lines wrap between when other words are set in it:
+    /// those it is kept between or, where its lines ran out of room, its
+    /// own. None when they run on into the free room beside them.
+    pub fn wraps(&self) -> Option<(f32, f32)> {
+        self.kept_edges()
+            .or_else(|| (self.lines.len() > 1 && !self.typed).then(|| self.edges()))
+    }
+}
+
+/// The text of a block's lines: a space where one ran out of room, and the
+/// breaks the person made. `None` when they are not those it was drawn with.
+fn with_breaks(lines: &[TextLine], breaks: &[u32]) -> Option<String> {
+    if breaks.len() + 1 != lines.len() {
+        return None;
+    }
+    let mut out = String::new();
+    for (k, line) in lines.iter().enumerate() {
+        match k.checked_sub(1).map(|k| breaks[k]) {
+            None => {}
+            Some(0) => out.push(' '),
+            Some(n) => out.extend((0..n).map(|_| '\n')),
+        }
+        out.push_str(&line.text);
+    }
+    Some(out)
 }
 
 /// A block's letters as a line, when none of them says anything: a file whose
@@ -593,6 +622,8 @@ impl Document {
             let (lines, upright, bbox) = match turned {
                 Some((line, upright)) => {
                     let bbox = (line.x, line.y, line.width, line.height);
+                    // A turned line's own box is loose all round.
+                    para.bbox = turned_box(upright, bbox);
                     (vec![line], upright, bbox)
                 }
                 None => (lines, Matrix::IDENTITY, para.bbox),
@@ -602,6 +633,7 @@ impl Document {
                 upright,
                 lines,
                 bbox,
+                typed: false,
                 held,
             });
             out.paragraphs.push(para);
@@ -638,6 +670,12 @@ impl Document {
             if let Some(leading) = block.layout.leading {
                 para.leading = leading * scale;
             }
+            let breaks = &block.layout.breaks;
+            let said = with_breaks(&lines, breaks);
+            let typed = said.is_some() && breaks.iter().all(|n| *n > 0);
+            if let Some(said) = said {
+                para.text = said;
+            }
             para.bbox = turned_box(upright, bbox);
             for i in &mut para.lines {
                 *i += before;
@@ -648,10 +686,11 @@ impl Document {
             out.held.insert(
                 at,
                 HeldText {
-                    block: Some(*block),
+                    block: Some(block.clone()),
                     upright,
                     lines,
                     bbox,
+                    typed,
                     held: Held::Block(*id),
                 },
             );

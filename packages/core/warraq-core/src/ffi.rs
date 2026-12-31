@@ -501,10 +501,15 @@ pub unsafe extern "C" fn warraq_metadata(doc: *mut WarraqDocument) -> WarraqRepl
 
 /// `{"paragraphs":[{"index","text","x","y","width","height","direction",
 /// "alignment","fontSize","lineCount","fontFamily","fontWeight","fontItalic",
-/// "fontClass","ownFont"}]}` in device space, for hit-testing. The font
-/// fields are the face the file names for the paragraph (`fontFamily` empty
-/// when it names none, `fontClass` "serif" | "sans" | "unknown") and whether
-/// its own font can draw its text (`warraq_replace_paragraph` with no font).
+/// "fontClass","ownFont","movable","added","run"}]}` in device space, for
+/// hit-testing. The font fields are the face the file names for the
+/// paragraph (`fontFamily` empty when it names none, `fontClass` "serif" |
+/// "sans" | "unknown") and whether its own font can draw its text
+/// (`warraq_replace_paragraph` with no font). `movable` is false for the
+/// invisible text over a scan's picture, `added` true for words that were
+/// added, changed or moved here, and `run` how wide its lines run before
+/// they wrap (null: into the free room beside them). The `text.*` operations
+/// of `warraq_call` move, scale, change and delete a paragraph.
 ///
 /// # Safety
 /// `doc` is an open handle.
@@ -544,6 +549,9 @@ pub unsafe extern "C" fn warraq_paragraphs(doc: *mut WarraqDocument, index: usiz
                             "fontItalic": font.face.as_ref().is_some_and(|f| f.italic),
                             "fontClass": font.face.as_ref().map_or("unknown", |f| f.class.as_str()),
                             "ownFont": font.own_font,
+                            "movable": font.movable,
+                            "added": font.added,
+                            "run": font.run,
                         })
                     })
                     .collect();
@@ -836,6 +844,9 @@ mod tests {
         assert_eq!(first["fontItalic"], false);
         assert_eq!(first["fontClass"], "sans");
         assert_eq!(first["ownFont"], false);
+        assert_eq!(first["movable"], true);
+        assert_eq!(first["added"], false);
+        assert_eq!(first["run"], serde_json::Value::Null, "a line of one");
 
         let (picture, blobs) = ok(unsafe { warraq_render_page(doc, 0, 0.25) });
         let (w, h) = (
