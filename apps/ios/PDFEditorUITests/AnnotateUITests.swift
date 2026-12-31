@@ -173,15 +173,29 @@ final class AnnotateUITests: XCTestCase {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
             return ui.page.screenshot().pngRepresentation
         }
+        /// How wide the page's words are drawn, which is how far it is zoomed.
+        func width() -> CGFloat { ui.app.scrollViews.textViews.firstMatch.frame.width }
+        // On an iPad's simulator the first of these moved nothing even with
+        // no tool, so what works there is found first, and then used in every
+        // state: the question is whether a tool takes the zoom away.
+        let ways: [(name: String, pinch: (CGFloat) -> Void)] = [
+            ("the page", { ui.page.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
+            ("the page, fast", { ui.page.pinch(withScale: $0, velocity: $0 > 1 ? 4 : -4) }),
+            ("its scroll view", { ui.app.scrollViews.containing(.textView, identifier: nil).firstMatch.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
+            ("the words", { ui.app.scrollViews.textViews.firstMatch.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
+            ("the whole app", { ui.app.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
+        ]
+        var way = 0
         /// Whether two fingers zoom, said in the log for each state.
         func zooms(_ when: String) -> Bool {
-            let seen = looks()
-            ui.page.pinch(withScale: 2, velocity: 1.5)
+            let seen = looks(), before = width()
+            ways[way].pinch(2)
             let changed = looks() != seen
-            print("TOUCH two fingers zoom \(when): \(changed), page \(ui.page.frame)")
-            ui.page.pinch(withScale: 0.4, velocity: -1.5)
+            print("TOUCH two fingers on \(ways[way].name) zoom \(when): \(changed), words \(before) wide, then \(width()), page \(ui.page.frame)")
+            ways[way].pinch(0.4)
             return changed
         }
+        while !zooms("with no tool"), way < ways.count - 1 { way += 1 }
         let first = zooms("with no tool")
         ui.app.buttons["document.markup"].tap()
         ui.tapMarkup("markup.highlight")
