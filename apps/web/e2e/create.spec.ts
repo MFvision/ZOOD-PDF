@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { chooseTool, documentStatus, test } from './helpers';
+import { pagesOf } from './pdfBytes';
 import { damagedScan } from './quickHost';
 import { openQuick } from './quickWindow';
 
@@ -45,6 +46,25 @@ async function readBack(page: Page, n = 1): Promise<string> {
 
 test.describe('Create PDF makes a PDF of other files, here on this device', () => {
   test.setTimeout(180_000);
+
+  test('the Arabic of a made PDF is read right by Chrome’s own reader, not only by ours', async ({ page, stayLocal: _ }) => {
+    // "السلام" was found in Chrome only as "السالم" and "الشركة" in Cairo as
+    // "الرشكة": PDFium turns each character round, and one glyph held two.
+    const text = 'الشركة السلام ثلاثة لإدارة للأسف شريك مُحَمَّد';
+    await page.goto('/');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Create PDF…' }).click()]);
+    await chooser.setFiles([{ name: 'words.txt', mimeType: 'text/plain', buffer: Buffer.from(text) }]);
+    await expect(status(page)).toHaveText('Made “words.pdf”.', { timeout: 60_000 });
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 60_000 }),
+      page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+    ]);
+    const path = test.info().outputPath('words.pdf');
+    await download.saveAs(path);
+    const read = (await pagesOf(path)).map((one) => one.text).join(' ');
+    // Two harakat on one letter are the same word in either order.
+    for (const word of text.normalize('NFC').split(' ')) expect(read.normalize('NFC').split(/\s+/), read).toContain(word);
+  });
 
   test('a Word document: its Arabic reads back as typed, its landscape section is a page of its own', async ({ page, stayLocal: _ }) => {
     const made = await createFromHome(page, ['report-ar.docx']);

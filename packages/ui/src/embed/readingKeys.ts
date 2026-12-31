@@ -93,6 +93,39 @@ export function turnPage(registry: PluginRegistry, turn: Turn): boolean {
   return true;
 }
 
+/** EmbedPDF's own turns: the arrows to the side, Ctrl and a bracket, the wheel in "One page at a time". */
+const OWN_TURNS: Record<string, Turn> = { 'scroll:next-page': 'next', 'scroll:previous-page': 'previous' };
+
+interface Commands {
+  onCommandExecuted(listener: (event: { commandId: string }) => void): () => void;
+}
+
+/**
+ * EmbedPDF's own turns count from the page its view reports, which for a frame
+ * or two after one of ours is still the page before: Up to page 1 and Right at
+ * once showed page 3. So one that comes in that moment is sent to the page the
+ * person counts on. Returns the unsubscribe.
+ */
+export function followOwnTurns(registry: PluginRegistry): () => void {
+  const unsubscribe = capability<Commands>(registry, 'commands')?.onCommandExecuted(({ commandId }) => {
+    const turn = OWN_TURNS[commandId];
+    if (!turn || turning?.registry !== registry) return;
+    const from = turning.page;
+    turning = null;
+    // Where that page starts is no longer ours to say.
+    lastTurn = null;
+    try {
+      const scroll = capability<Scroll>(registry, 'scroll');
+      if (!scroll) return;
+      const page = turnTarget(from, scroll.getTotalPages(), turn) ?? from;
+      if (scroll.getCurrentPage() !== page) scroll.scrollToPage({ pageNumber: page });
+    } catch {
+      // The document closed in the same moment: there is no page to go to.
+    }
+  });
+  return () => unsubscribe?.();
+}
+
 /** How far the pages can still scroll down (positive) or up (negative), in pixels. */
 function room(scroller: HTMLElement, down: boolean): number {
   return down ? scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop : scroller.scrollTop;
@@ -127,6 +160,51 @@ export function readingKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaK
 /** One press of an arrow key, as a browser scrolls for it. */
 const LINE = 40;
 
+/** How long the pages lie still before a jump to their edge is taken as done, in milliseconds. */
+const STILL_MS = 300;
+/** What the person does next, which ends the hold below at once (a reading key goes on from it: `readOn`). */
+const NEXT_MOVES = ['keydown', 'wheel', 'pointerdown', 'touchstart'] as const;
+
+/** The place the pages are held at, while they are. */
+let held: { scroller: HTMLElement; top: () => number; done: () => void } | null = null;
+
+/**
+ * The pages at one place, their start or their end, and there it stays. A browser glides
+ * for Page Up, and on a slow computer an End pressed during that glide was
+ * lost: the pages stayed at the top (about one try in four at a sixth of the
+ * speed, 2026-12-31). Jumping there was not enough either, as what was left
+ * of the glide then carried the pages a screen back. So the place is held
+ * until the pages lie still, or the person moves on.
+ *
+ * And a Page Up in the tenth of a second after that was lost in its turn: the
+ * browser starts its glide, then drops it when our last jump reaches it (5
+ * times in 180 at a sixth of the speed). So while a place is held, the next
+ * reading key is not left to the browser: `readOn` moves the held place.
+ */
+function holdAt(scroller: HTMLElement, place: number): void {
+  held?.done();
+  const top = () => Math.min(place, scroller.scrollHeight - scroller.clientHeight);
+  const edge = () => {
+    if (Math.abs(scroller.scrollTop - top()) >= 1) scroller.scrollTop = top();
+  };
+  let still: ReturnType<typeof setTimeout> | undefined;
+  const done = () => {
+    clearTimeout(still);
+    if (held?.done === done) held = null;
+    scroller.removeEventListener('scroll', hold);
+    for (const move of NEXT_MOVES) window.removeEventListener(move, done, true);
+  };
+  const hold = () => {
+    edge();
+    clearTimeout(still);
+    still = setTimeout(done, STILL_MS);
+  };
+  scroller.addEventListener('scroll', hold, { passive: true });
+  for (const move of NEXT_MOVES) window.addEventListener(move, done, { capture: true, passive: true });
+  held = { scroller, top, done };
+  hold();
+}
+
 /**
  * Does what a reading key asks of the pages; true when it was done here (the
  * key is then taken). `onPages`: the keyboard is already on the pages'
@@ -151,12 +229,18 @@ export function readOn(registry: PluginRegistry, reading: Reading, onPages: bool
     turnPage(registry, down ? 'next' : 'previous');
     return true;
   }
-  // Up and down: the browser scrolls for a key pressed on the pages.
-  if (onPages) return false;
-  if (reading === 'start' || reading === 'end') scroller.scrollTop = down ? scroller.scrollHeight : 0;
-  else {
-    const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
-    scroller.scrollTop += down ? step : -step;
+  // Up and down: Home and End are done here wherever the keyboard is, the
+  // rest by the browser for a key pressed on the pages.
+  if (reading === 'start' || reading === 'end') {
+    holdAt(scroller, down ? Number.MAX_SAFE_INTEGER : 0);
+    return true;
   }
+  const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
+  if (held?.scroller === scroller) {
+    holdAt(scroller, Math.max(0, held.top() + (down ? step : -step)));
+    return true;
+  }
+  if (onPages) return false;
+  scroller.scrollTop += down ? step : -step;
   return true;
 }

@@ -7,7 +7,7 @@
 //! (`src/shell_menu.rs`, `packaged_menu`). This DLL only reads it. Until the
 //! app has run once there is no file, and the menu offers the quick window
 //! with every tool (`fallback`).
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -168,6 +168,37 @@ pub fn arguments(tool: Option<&str>, files: &[OsString]) -> Vec<OsString> {
     args
 }
 
+/// The longest command line one launch gets. Windows starts nothing over
+/// 32,767 characters (`CreateProcess`); the rest is room to spare.
+const MAX_LINE: usize = 30_000;
+
+/// The launches that hand `files` to `program`: one, or as many as it takes
+/// for Windows to start each. The app gathers launches for the same tool
+/// that come together into one window (`src/quick.rs`, `until_all_came`).
+pub fn launches(program: &OsStr, tool: Option<&str>, files: &[OsString]) -> Vec<Vec<OsString>> {
+    // Each argument at worst in quotes, and a space. A path has no quotes of its own.
+    let length = |text: &OsStr| text.to_string_lossy().encode_utf16().count() + 3;
+    let start = length(program)
+        + arguments(tool, &[])
+            .iter()
+            .map(|arg| length(arg))
+            .sum::<usize>();
+    let mut launches = Vec::new();
+    let (mut from, mut line) = (0, start);
+    for (at, file) in files.iter().enumerate() {
+        let more = length(file);
+        if at > from && line + more > MAX_LINE {
+            launches.push(arguments(tool, &files[from..at]));
+            (from, line) = (at, start);
+        }
+        line += more;
+    }
+    if from < files.len() {
+        launches.push(arguments(tool, &files[from..]));
+    }
+    launches
+}
+
 /// Windows language ids whose primary language is Arabic.
 pub fn is_arabic_language(lang_id: u16) -> bool {
     lang_id & 0x3ff == 0x01
@@ -189,6 +220,41 @@ mod tests {
         assert!(!menu.items[0].separator_before);
         assert!(menu.items[1].separator_before);
         assert_eq!(menu.items[1].tool, None);
+    }
+
+    /// Windows starts no program whose command line is over 32,767 characters:
+    /// about 350 files with names as long as these, and nothing would open
+    /// (worked out from the limit, not seen on a PC).
+    #[test]
+    fn very_many_files_go_in_launches_windows_can_start() {
+        let program =
+            OsString::from(r"C:\Users\Sami\AppData\Local\Microsoft\WindowsApps\zoodpdf.exe");
+        let files: Vec<OsString> = (0..2000)
+            .map(|n| {
+                OsString::from(format!(
+                    r"C:\Users\Sami\OneDrive - Najd Trading\الموارد البشرية\عقود الموظفين 2026\عقد عمل رقم {n}.pdf"
+                ))
+            })
+            .collect();
+        let launches = launches(&program, Some("combine"), &files);
+        // As `Command` writes it: each argument at worst in quotes, and a space.
+        let length = |args: &[OsString]| -> usize {
+            std::iter::once(&program)
+                .chain(args)
+                .map(|arg| arg.to_string_lossy().encode_utf16().count() + 3)
+                .sum()
+        };
+        for args in &launches {
+            assert!(length(args) < 32_767, "{} characters", length(args));
+            assert_eq!(args[..2], ["--quick", "--tool=combine"]);
+        }
+        let given: Vec<OsString> = launches.iter().flat_map(|a| a[2..].to_vec()).collect();
+        assert_eq!(given, files, "every file once, in order");
+        // A few files are one launch, as before.
+        assert_eq!(
+            super::launches(&program, None, &files[..20]),
+            vec![arguments(None, &files[..20])]
+        );
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub mod paragraph;
 pub mod search;
 pub mod shape;
 
-pub use bidi::{base_direction, visual_runs, visual_runs_in, Direction, VisualRun};
+pub use bidi::{base_direction, is_rtl_char, visual_runs, visual_runs_in, Direction, VisualRun};
 pub use extract::{
     clusters_to_logical, clusters_to_logical_mapped, lines_and_glyphs, reconstruct_lines,
     with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Turned,

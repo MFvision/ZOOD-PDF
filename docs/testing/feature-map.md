@@ -308,7 +308,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Chat about the document: stream, follow-up, Copy, Listen, New chat, Stop | AI tool | **click spec**: ai-chat.spec (6) | Scripted model, not a real one | medium |
-| Summarize a long document (reads every page) | AI tool | **click spec**: ai-chat.spec:187,348 | Scripted model; owner-reported AI summary trouble on a real PC | high |
+| Summarize a long document (reads every page) | AI tool | **click spec**: ai-chat.spec:187,348; chat.test.ts, modelForThisComputer.test.ts | Scripted model in CI. Real models read by hand 2026-12-31 (`docs/local-ai.md`, Summaries, measured); not on Windows | high |
 | Citations go to the page | AI tool | **click spec**: ai.spec:218,270 | none found | low |
 | Translate page, suggestions wrap | AI tool | **click spec**: ai.spec:105,250 | none found | low |
 | Talk in the chat: dictate, converse aloud, fill a form by its questions (desktop) | AI tool | **click spec**: talk-form.spec (10); answers.test, formTalk.test | The microphone, voice and hearing model are played; never run on Windows or a Mac | high |
@@ -347,7 +347,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 | homeSections order and hidden sections (drag board) | Home screen | **unit tests only**: settings/LayoutBoard.test | No click test of the drag board; owner-reported layout breakage (fixed on another branch) | high |
 | recentLimit, keepRecent | Home screen, History | **click spec**: settings-behaviour.spec | none found | medium |
 | sidebarTools (all / grouped) | Home screen | **unit tests only**: state/sidebarTools.test | none found | low |
-| shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7 tests | none found | medium |
+| shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7, shell-ext/menu.rs 8, quick.rs 6 tests | Very many files at once: tried on Linux with the real app, not from Explorer | medium |
 | ringTools, ringShortcut, ringSize *(desktop only)* | Quick tools | **unit tests only**: quick/plan.test, ring.rs 5 tests | none found | medium |
 | Drop panel layout: dropBig, dropSmall, dropPills, dropAuto *(desktop only)* | Quick tools | **unit tests only**: state/dropRows.test | Drag board never clicked; owner-reported | high |
 | output, outputFolder, outputPattern *(desktop only)* | General | **unit tests only**: quick/output.test | none found | medium |

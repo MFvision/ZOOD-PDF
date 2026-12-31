@@ -93,6 +93,20 @@ async function clickAt(page: Page, x: number, fromTop: number): Promise<void> {
   await page.mouse.click(box.x + x * scale, box.y + fromTop * scale);
 }
 
+/**
+ * Picks from an open list with the arrows. On a Mac the open list is the
+ * system's own menu, outside the page: the keys a test sends go to the page
+ * and never reach it, so there the option is chosen directly.
+ */
+async function pickWithKeys(page: Page, list: Locator, down: number, words: string): Promise<void> {
+  if (process.platform === 'darwin') {
+    await list.selectOption(words);
+    return;
+  }
+  for (let step = 0; step < down; step += 1) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+}
+
 test.describe('drop-downs and lists', () => {
   test('a choice shows the words chosen, is kept by Save for every reader, and Undo takes it back', async ({
     page,
@@ -104,9 +118,7 @@ test.describe('drop-downs and lists', () => {
 
     // With the keyboard, as a person opens a list and picks from it.
     await select(page, 'city').click();
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    await pickWithKeys(page, select(page, 'city'), 2, 'Jeddah');
     await expect.poll(() => values(page)).toMatchObject({ city: 'Jeddah' });
     // Words that are their own value: PDFium's picture of the field says them.
     expect(await shown(select(page, 'city'))).toMatchObject({ seen: false, words: 'Jeddah' });
@@ -302,8 +314,7 @@ test.describe('drop-downs and lists', () => {
     // (The box took the keyboard from it, and the list shut as it opened.)
     await list('job').click();
     await expect(list('job')).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    await pickWithKeys(page, list('job'), 1, 'Engineer');
     await expect.poll(() => values(page)).toMatchObject({ job: 'Engineer' });
     await expect(box('job')).toHaveValue('Engineer');
 
