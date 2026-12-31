@@ -181,6 +181,13 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     expect((await window.written()).map((file) => file.name)).toHaveLength(1);
   });
 
+  test('of several PDFs made at once, the one with blank totals is named', async ({ page, stayLocal: _ }) => {
+    const files = ['budget-ar.xlsx', 'unsaved-totals.xlsx'].map((name) => ({ name, bytes: readFileSync(fixture(name)) }));
+    await openQuick(page, { tool: 'topdf', files });
+    await page.getByRole('button', { name: /^(Convert to PDF|Run on 2 files)$/ }).click();
+    await expect(page.locator('.quick-left-out')).toContainText('unsaved-totals.xlsx: Formulas saved without a result, left blank: 1.', { timeout: 60_000 });
+  });
+
   test('a file that could not be put into the one PDF is named in the quick window', async ({ page, stayLocal: _ }) => {
     await openQuick(page, {
       tool: 'topdf',
@@ -194,6 +201,8 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     // On the file's own line, which is not ticked: the one PDF was made without it.
     await expect(page.locator('.quick-files li', { hasText: 'broken.docx' })).toContainText('Could not be read: broken.docx.', { timeout: 60_000 });
     await expect(page.locator('.quick-summary')).not.toContainText('All done');
+    await expect(page.locator('.quick-file-failed')).toHaveCount(1);
+    await expect(page.locator('.quick-summary')).toContainText('Failed: 1.');
   });
 
   test('a Word file dropped on the window is made into a PDF, and a file it cannot read is named', async ({ page, stayLocal: _ }) => {
