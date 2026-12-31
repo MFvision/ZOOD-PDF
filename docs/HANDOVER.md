@@ -104,8 +104,11 @@ so a word added there is also somebody else's with a number or a letter after it
 - A heading counts too, on ordinary forms as on scans (`forms/blankOffers.ts`, `aboutOthers`): a field
   under "Guarantor details", or after "Manager's name" on its line, is shown and never ticked.
 - A title is no heading: "Doctor visit form" or «تسجيل مراجع» near the top of a page had left the whole
-  form empty (`titleAbout`). One about a relative, a guarantor or an emergency has its values asked, but
-  for a label that names the person ("Employee name"). A bare "Guarantor" at the top still heads its part.
+  form empty (`titleAbout`). It is told from a person by its main word, the last in English and the
+  first in Arabic: "Clinic doctor" and «مدير المركز» are somebody else. A title about a relative, a
+  guarantor or an emergency has its values asked, but for a label that names the person ("Employee name").
+- The office's part ("Application received by", "For clinic use", «لاستخدام العيادة», `headsTheOffice`)
+  gets nothing, unless the title or "Personal details" stands between it and the field.
 - Talking through a form asks for such a box and does not offer the person's own detail, nor remember
   the answer as theirs (`ai/talk/formQuestions.ts`).
 - Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
