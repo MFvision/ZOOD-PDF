@@ -305,7 +305,10 @@ describe('a turn of the chat', () => {
     const doc = longDocument(12);
     const size = doc.characters + doc.pages.length * 30;
     const runner = { ...recorder(size * 2, () => 'THE SUMMARY [p. 12]'), turnBudget: Math.floor(size / 2) };
-    const turned = await answerTurn(doc, { kind: 'overview', text: 'Summarize the document.' }, [], runner, options());
+    const progress: unknown[] = [];
+    const turned = await answerTurn(doc, { kind: 'overview', text: 'Summarize the document.' }, [], runner, { ...options(), onProgress: (at) => progress.push(at) });
+    // The wait is said, as reading and not as an analysis that will be kept; and it ends with the first word.
+    expect(progress).toEqual([{ stage: 'reading', from: 1, to: 12, pageCount: 12, done: 0, total: 1, straight: true }, null]);
     expect(turned.ok && turned.basis).toEqual({ kind: 'whole', pageCount: 12 });
     expect(runner.asked).toHaveLength(1);
     for (const page of doc.pages) expect(runner.asked[0]!.prompt.user).toContain(`<page number="${page.page}">\n${page.text}\n</page>`);
