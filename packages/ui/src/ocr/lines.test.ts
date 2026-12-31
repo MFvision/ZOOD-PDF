@@ -8,12 +8,14 @@ import {
   SHEET_MARGIN,
   SHEET_MAX_PIXELS,
   buildSheet,
+  clearAgain,
   detectSize,
   detectorInput,
   doubtful,
   flattenLine,
   maybeEleven,
   mergeEnglish,
+  missesDigit,
   numbersOnly,
   readingOrder,
   regionsOf,
@@ -26,6 +28,8 @@ import {
   toPage,
   toPgm,
   turnedBack,
+  unreadLines,
+  withPoint,
 } from './lines';
 import type { Box, GreyLine, LineWord } from './lines';
 
@@ -340,12 +344,109 @@ describe('strengthenLine', () => {
   });
 });
 
+describe('a small quantity alone in a cell', () => {
+  const w = (text: string, confidence: number): LineWord => ({ text, box: [0, 0, 60, 40], confidence, line: 0 });
+  const read = (arabic: LineWord[], english: LineWord[]) => mergeEnglish(arabic, english).map((x) => x.text);
+  it('keeps the sign the Arabic model dropped, and does not take one it made up', () => {
+    expect(read([w('75', 87)], [w('7.5', 96)])).toEqual(['7.5']);
+    expect(read([w('12', 73)], [w('1/2', 93)])).toEqual(['1/2']);
+    expect(read([w('7/75', 89)], [w('75', 97)])).toEqual(['75']);
+    expect(read([w('1/2', 86)], [w('12', 93)])).toEqual(['1/2']);
+    expect(read([], [w('75', 97)])).toEqual(['75']);
+    expect(read([], [w('7', 97)])).toEqual([]);
+  });
+  it('is not given up for one without its sign on a second look', () => {
+    expect(betterReading([w('12', 95)], [w('1/2', 93)])).toBe(false);
+    expect(betterReading([w('7.5', 93)], [w('75', 95)])).toBe(true);
+  });
+});
+
+describe('the point between the digits', () => {
+  /** Digits drawn as bars 20 high standing on row 30, and dots at `dots` ([x, bottom, size]). */
+  const cell = (bars: number, dots: [number, number, number][]): GreyLine => {
+    const page: GreyLine = { width: 40 + 16 * bars, height: 44, data: new Uint8Array((40 + 16 * bars) * 44).fill(255) };
+    const ink = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y += 1) page.data.fill(0, y * page.width + x0, y * page.width + x1);
+    };
+    for (let k = 0; k < bars; k += 1) ink(10 + 16 * k, 10, 16 + 16 * k, 30);
+    for (const [x, bottom, size] of dots) ink(x, bottom - size, x + size, bottom);
+    return page;
+  };
+  const read = (page: GreyLine, text: string) => withPoint(page, { text, box: [4, 0, page.width - 4, 44], confidence: 90, line: 0 }).text;
+  it('is put back where it stands in the print', () => {
+    expect(read(cell(3, [[35, 30, 3]]), '911')).toBe('91.1');
+    expect(read(cell(3, [[19, 30, 3]]), '711')).toBe('7.11');
+    expect(read(cell(2, [[19, 30, 3]]), '3:1')).toBe('3.1');
+  });
+  it('is a stroke where the shape between the digits leans', () => {
+    /** Two digits with a stroke between them, `lean` pixels from its foot to its top. */
+    const parted = (lean: number, text: string) => {
+      const page = cell(3, []);
+      for (let y = 10; y < 30; y += 1) {
+        page.data.fill(255, y * page.width + 17, y * page.width + 41);
+        const x = 25 + Math.round((lean * (29 - y)) / 19);
+        page.data.fill(0, y * page.width + x, y * page.width + x + 3);
+      }
+      return read(page, text);
+    };
+    expect(parted(8, '12')).toBe('1/2');
+    expect(parted(8, '1/2')).toBe('1/2');
+    // Upright, it is a digit nobody read, or a rule: the number stays as it was.
+    expect(parted(0, '12')).toBe('12');
+  });
+  it('is not made of a comma, a colon, a speck elsewhere, or where the digits are not all told apart', () => {
+    expect(read(cell(3, []), '911')).toBe('911');
+    expect(read(cell(4, [[19, 35, 5]]), '1200')).toBe('1200');
+    expect(read(cell(4, [[19, 30, 3]]), '1,200')).toBe('1,200');
+    expect(read(cell(2, [[19, 30, 3], [19, 18, 3]]), '3:1')).toBe('3:1');
+    expect(read(cell(3, [[35, 18, 3]]), '911')).toBe('911');
+    expect(read(cell(3, [[3, 30, 3]]), '911')).toBe('911');
+    expect(read(cell(3, [[35, 30, 3]]), '9111')).toBe('9111');
+    expect(read(cell(3, [[35, 30, 3]]), '9-11')).toBe('9-11');
+  });
+});
+
+describe('a digit nobody read', () => {
+  const page: GreyLine = { width: 100, height: 44, data: new Uint8Array(4400).fill(255) };
+  for (const x of [10, 26, 42, 58]) for (let y = 10; y < 30; y += 1) page.data.fill(0, y * 100 + x, y * 100 + x + 6);
+  const misses = (text: string) => missesDigit(page, { text, box: [4, 0, 96, 44], confidence: 58, line: 0 });
+  it('is noticed by the shapes in the print', () => {
+    expect(misses('147')).toBe(true);
+    expect(misses('1147')).toBe(false);
+    // Digits that touch are fewer shapes, and a word is not a number.
+    expect(misses('11,475')).toBe(false);
+    expect(misses('Ro')).toBe(false);
+  });
+});
+
+it('a line of print nothing came of is noticed, a speck, a rule or a heading is not', () => {
+  const boxes: Box[] = [[0, 0, 300, 40], [0, 60, 300, 102], [0, 120, 90, 160], [0, 180, 12, 190], [0, 200, 900, 206], [0, 220, 500, 340], [0, 350, 20, 390]];
+  const words: LineWord[] = [{ text: 'المبلغ', box: [0, 0, 300, 40], confidence: 93, line: 0 }];
+  expect(unreadLines(boxes, [words, words, [], [], [], [], []])).toBe(1);
+  expect(unreadLines(boxes, [words, words, words, [], [], [], []])).toBe(0);
+  expect(unreadLines(boxes, boxes.map(() => []))).toBe(0);
+});
+
+describe('lines read again after Tesseract dropped them', () => {
+  const line = (text: string, confidence: number): LineWord[] => [{ text, box: [0, 0, 60, 40], confidence, line: 0 }];
+  const kept = (lines: LineWord[][], read: LineWord[] = []) => clearAgain(lines, read).map((l) => l.map((w) => w.text).join(' '));
+  it('are kept where they are clear, the short ones only beside print', () => {
+    expect(kept([line('غراء', 92), line('7', 96), line('لا', 84)])).toEqual(['غراء', '7', 'لا']);
+    expect(kept([line('7', 96), line('لا', 84)], line('الكمية', 90))).toEqual(['7', 'لا']);
+  });
+  it('are left out where they are dirt', () => {
+    expect(kept([line('با', 91), line('7', 96), line('.', 95), line('ىما', 66), line('10062', 62)])).toEqual(['', '', '', '', '']);
+    expect(kept([line('ب', 87), line('1', 82)], line('الكمية', 90))).toEqual(['', '']);
+  });
+});
+
 describe('a page with nothing on it but dirt', () => {
   const page = (...words: [string, number][]) => saysAnything(words.map(([text, confidence]) => ({ text, confidence })));
 
   it('says nothing, whatever its specks were read as', () => {
     expect(page()).toBe(false);
     expect(page(['.', 87], ['-', 92], ['٠', 94], ['LJ', 76], ['PS', 80], ['في', 78], ['[]', 77])).toBe(false);
+    expect(page(['لما', 64])).toBe(false);
     expect(page(['الل', 57], ['249004', 52], ['#ا\'', 44])).toBe(false);
     expect(page(['٥٥١', 98], ['٦٥', 94], ['٥١', 99], ['٠٥٠', 87], ['٠١', 93])).toBe(false);
   });

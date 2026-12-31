@@ -61,6 +61,8 @@ export interface OcrPageWords {
   angle: number;
   /** The page has a little text of its own (a scanning app's stamp): what was read there again was left out. */
   ownText?: boolean;
+  /** Arabic numbers were seen on it that were not read surely enough to be among its words. */
+  unclear?: boolean;
   /** The cleaned-up page, straightened, as PNG or JPEG, when it is to replace the scan. */
   image?: Uint8Array;
 }
@@ -309,8 +311,9 @@ export async function readPagesWith(doc: RemoteDocument, how: ReadPagesOptions):
       let words: ReadWord[];
       const first = recognizer.readAnyWay
         ? await recognizer.readAnyWay(straight?.canvas ?? canvas)
-        : { words: await recognizer.read(straight?.canvas ?? canvas), turn: 0 };
+        : { words: await recognizer.read(straight?.canvas ?? canvas), turn: 0, unclear: 0 };
       words = first.words;
+      let unclear = first.unclear ?? 0;
       if (first.turn !== 0) {
         // Upside down or on its side: turned upright, its slant measured
         // again (lines on end have none to measure), and read. The page in
@@ -327,7 +330,9 @@ export async function readPagesWith(doc: RemoteDocument, how: ReadPagesOptions):
         }
         angle = leastTurn(first.turn + level);
         straight = straighten(canvas, angle);
-        words = await recognizer.read(straight.canvas);
+        const again = await recognizer.readAnyWay?.(straight.canvas, true);
+        words = again?.words ?? (await recognizer.read(straight.canvas));
+        unclear = again?.unclear ?? 0;
       }
       const offset = straight?.offset;
       discard(straight);
@@ -343,7 +348,7 @@ export async function readPagesWith(doc: RemoteDocument, how: ReadPagesOptions):
       const confidence = words.length
         ? words.reduce((s, w) => s + w.confidence, 0) / words.length
         : 0;
-      pages.push({ index, words: kept, confidence, angle, ...(own.length > 0 ? { ownText: true } : {}), ...(image ? { image } : {}) });
+      pages.push({ index, words: kept, confidence, angle, ...(own.length > 0 ? { ownText: true } : {}), ...(unclear > 0 && kept.length > 0 ? { unclear: true } : {}), ...(image ? { image } : {}) });
     }
   } finally {
     if (!shared) await recognizer.stop();
@@ -385,6 +390,8 @@ export interface RecognizedFile {
   tried: number;
   /** The pages, zero-based, on which nothing could be read. */
   unread: number[];
+  /** The pages, zero-based, that were read but for some of their numbers. */
+  unclear: number[];
   /** It was stopped before the last page. */
   stopped: boolean;
   /** Pages, zero-based, that were changed while they were being read, so what was read of them was left out. */
@@ -429,14 +436,15 @@ export async function writeRead(
   const read = pages.filter((page) => page.words.length > 0);
   const confidence = read.length ? read.reduce((sum, page) => sum + page.confidence, 0) / read.length : 0;
   const unread = pages.filter((page) => page.words.length === 0 && !page.ownText).map((page) => page.index);
+  const unclear = read.filter((page) => page.unclear).map((page) => page.index);
   const tried = read.length + unread.length;
-  const nothing = { bytes, pages: 0, words: 0, skipped: 0, images: 0, imagesKept: 0, confidence, tried, unread, stopped };
+  const nothing = { bytes, pages: 0, words: 0, skipped: 0, images: 0, imagesKept: 0, confidence, tried, unread, unclear: [] as number[], stopped };
   // A stop used to throw away the pages already read and then say no page
   // needed reading (First Five, Rami): "Stop after this page" keeps them.
   if (read.length === 0 || (stopped && !keepOnStop)) return nothing;
   // `writeTextLayer` hands the core a copy: the file as it was is the answer when nothing was written.
   const written = await writeTextLayer(client, bytes, password, read);
-  return { ...written.report, bytes: written.bytes ?? bytes, confidence, tried, unread, stopped };
+  return { ...written.report, bytes: written.bytes ?? bytes, confidence, tried, unread, unclear, stopped };
 }
 
 /**

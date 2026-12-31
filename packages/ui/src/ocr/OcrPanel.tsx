@@ -234,6 +234,7 @@ export function OcrPanel() {
           </p>
           {(outcome.changed?.length ?? 0) > 0 && <p className="export-alert">{t('ocr.changed', { pages: pagesLabel(outcome.changed ?? []) })}</p>}
           {(outcome.unread?.length ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.unread', { pages: pagesLabel(outcome.unread ?? []) })}</p>}
+          {(outcome.unclear?.length ?? 0) > 0 && <p className="export-alert">{t('ocr.unclear', { pages: pagesLabel(outcome.unclear ?? []) })}</p>}
           {(outcome.images ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesReplaced', { count: outcome.images ?? 0 })}</p>}
           {(outcome.imagesKept ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesKept', { count: outcome.imagesKept ?? 0 })}</p>}
         </div>

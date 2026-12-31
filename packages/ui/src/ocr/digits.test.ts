@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, surest, withNumbers } from './digits';
+import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, settleAlone, surest, withNumbers } from './digits';
 import type { DigitRun } from './digits';
 import type { GreyLine, LineWord } from './lines';
 
@@ -134,6 +134,42 @@ describe('numbers in the place of what was read there', () => {
     const words = [word('الهاتف', 800, 950, 93), word('شكرا', 100, 200, 93)];
     expect(said(withNumbers(words, [run('٠٥٠١٢٣٤٥٦٧', 300, 700)], line))).toBe('الهاتف ٠٥٠١٢٣٤٥٦٧ شكرا');
     expect(withNumbers(words, [run('١', 300, 310)], line)).toEqual(words);
+  });
+});
+
+describe('letters of the same shape', () => {
+  it('give way to the number alone in a cell that was read as them', () => {
+    for (const [read, confidence, number] of [['\u200Fلا\u200E', 82, '٧'], ['الا', 87, '٧١'], ['AV', 92, '٨٧'], ['Vo', 85, '٧٥'], ['aq', 91, '٩٩']] as const)
+      expect(said(withNumbers([word(read, 300, 340, confidence)], [run(number, 300, 338, 1)], line))).toBe(number);
+  });
+  it('stay where the network is not as sure, or the word is longer than the number', () => {
+    for (const [read, confidence, number, sure] of [['OV', 84, '٥٧', 0.97], ['TV', 95, '٤٧', 1], ['Vo', 96, '٧٥', 1], ['لا', 93, '٧', 0.9], ['لا', 93, '١', 1], ['هو', 90, '٧', 1]] as const) {
+      const words = [word(read, 300, 340, confidence)];
+      expect(withNumbers(words, [run(number, 300, 338, sure)], line)).toEqual(words);
+    }
+    const words = [word('لا', 300, 400, 90)];
+    expect(withNumbers(words, [run('٧', 300, 330, 1)], line)).toEqual(words);
+  });
+});
+
+describe('numbers seen and not taken', () => {
+  const at = (number: number, x0 = 300) => ({ number, box: [x0, 60 * number, x0 + 30, 60 * number + 40] as [number, number, number, number], scale: 1 });
+  /** Cells of a page, each a run the network read in it with nothing under. */
+  const page = (cells: [string, number, number?][]) => {
+    const unsure: LineWord[] = [];
+    const byLine = cells.map(([text, sure, x0], k) => withNumbers([], [run(text, 0, 30, sure)], at(k, x0), unsure));
+    return settleAlone(byLine, unsure);
+  };
+  it('are taken where a column of numbers stands above or under them', () => {
+    const { byLine, unclear } = page([['٣', 1], ['١', 1], ['٥', 1], ['٦', 0.99]]);
+    expect(byLine.map(said)).toEqual(['٣', '١', '٥', '٦']);
+    expect(unclear).toBe(0);
+  });
+  it('are counted, not guessed, where they stand alone or the print is unclear', () => {
+    expect(page([['٣', 1], ['١', 1, 700]])).toMatchObject({ byLine: [[{ text: '٣' }], []], unclear: 1 });
+    expect(page([['٣', 1], ['١', 0.95], ['١٥٠', 0.8]])).toMatchObject({ byLine: [[{ text: '٣' }], [], []], unclear: 2 });
+    // Hardly seen at all: dirt, and nobody is troubled with it.
+    expect(page([['٣', 1], ['١', 0.6], ['٠٠', 0.4]]).unclear).toBe(0);
   });
 });
 

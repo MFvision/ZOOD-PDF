@@ -13,7 +13,7 @@ columns.pdf   a table without lines, a name, a phone number, an amount and a dat
 """
 import io, os, random, zlib
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, '../../fonts/static/')
@@ -53,6 +53,20 @@ def columns(name):
             d.text((W - 190, y), row[3], font=arabic, fill=0, direction='rtl', anchor='ra')
         else:
             d.text((1280, y), row[4], font=latin, fill=0)
+    return im
+
+
+# A list of short names and small quantities, each line of it no wider than a word or two.
+ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس']
+
+
+def listed(quantities, latin):
+    im = Image.new('L', (W, H), 255)
+    d = ImageDraw.Draw(im)
+    arabic = ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42)
+    for k, (item, quantity) in enumerate(zip(ITEMS, quantities)):
+        d.text((W - 190, 260 + 120 * k), item, font=arabic, fill=0, direction='rtl', anchor='ra')
+        d.text((400, 260 + 120 * k), quantity, font=ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 37) if latin else arabic, fill=0)
     return im
 
 
@@ -130,3 +144,9 @@ write('dirty.pdf', [ImageChops.darker(columns(3), dirty(3)), dirty(2), dirty(7),
 write('footer.pdf', [english], stamp='\n'.join(['Green Valley Garden Tools Limited, registered in the eastern district under number 4400123, capital fully paid, and all of its branches open daily',
       'Goods stay ours until they are paid for in full; claims for damage are taken within seven days of the date of delivery stated on this page',
       'Head office: 12 Orchard Road, second floor, next to the public library. Letters to the office are answered in the order they come in, mostly by post']))
+smudged = page(ARABIC)
+for y, amount, blur in ((1180, '١٥٠', 4.5), (1300, '٥٩٠', 5.5)):
+    patch = Image.new('L', (300, 90), 255)
+    ImageDraw.Draw(patch).text((40, 5), amount, font=ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42), fill=0)
+    smudged.paste(patch.filter(ImageFilter.GaussianBlur(blur)), (400, y))
+write('list.pdf', [listed(['٣', '٢', '١', '٤', '٥', '٧', '٨٧', '٦', '٩٩', '١٥٠', '٩', '٧٥'], False), listed(['3', '7.5', '1', '1/2', '75', '7', '1,200', '20', '100', '8', '400', '12'], True), smudged], grey=True)

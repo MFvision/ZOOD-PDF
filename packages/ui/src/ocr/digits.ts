@@ -48,8 +48,11 @@ const QUITE_SURE = 0.9;
  * five faces), and 4 of those dirt made on 96 pages.
  */
 const DIRT_SURE = 0.97;
-/** Another digit, or a mark with digits on both sides of it: dirt was neither, this sure. */
-const NOT_DIRT = /[٢-٤٧٨۲-۴۷۸]|[٠-٩۰-۹][٬٫،,/][٠-٩۰-۹]{2}/;
+/** Another digit, a mark with digits on both sides of it, or a percent sign: dirt was none of them, this sure. */
+const NOT_DIRT = /[٢-٤٧٨۲-۴۷۸%٪]|[٠-٩۰-۹][٬٫،,/][٠-٩۰-۹]{2}/;
+/** From here on, what is not taken is still likely a number, and the person is told to look (`settleAlone`). */
+const SEEN = 0.5;
+const SEEN_ALONE = 0.9;
 
 const DIGIT = /[٠-٩۴-۶]/;
 const DIGITS = /[٠-٩۴-۶]/g;
@@ -260,19 +263,39 @@ function inLine(words: readonly LineWord[]): LineWord[] {
   return out;
 }
 
+/** The words Tesseract makes of ٧, ٧١, ٧٥, ٨٧ and ٩٩ where nothing beside them says better. */
+const LOOKS_LIKE = /^(?:\u0627?\u0644\u0627|[AVOaqgov0-9]{2,3})$/;
+
+/**
+ * Whether a word is this number, taken for letters of the same shape. In a
+ * table's cell ٧ came back as «لا» at 80 and ٨٧ as «AV» at 92 (2026-12-31).
+ * The network tells them apart: over «لا», «إلا» and «AV» in print it saw no
+ * number at all. It is not so sure of «OV» and «TV», so letters of English
+ * have to be less than sure, and it as sure as it gets.
+ */
+function standsFor(word: LineWord, run: DigitRun, width: number): boolean {
+  const said = word.text.replace(/[\u200E\u200F]/g, '');
+  if (!LOOKS_LIKE.test(said) || !/[٢-٩]/.test(run.text) || spread(word.box) > 1.5 * width) return false;
+  return /[A-Za-z]/.test(said) ? run.sure >= 0.995 && word.confidence < 95 : run.sure >= DIGIT_ALONE_SURE;
+}
+
 /**
  * A line's words with the numbers the network was sure of in place of what
  * was read there. A word Tesseract was sure of stays, and so does a Latin
  * number where the network saw only strokes that both kinds have (١ and 1,
  * ٠ and a stop); a number nobody read is added where it stands.
  */
-export function withNumbers(words: readonly LineWord[], runs: readonly DigitRun[], line: { number: number; box: Box; scale: number }): LineWord[] {
+export function withNumbers(
+  words: readonly LineWord[],
+  runs: readonly DigitRun[],
+  line: { number: number; box: Box; scale: number },
+  unsure: LineWord[] = [],
+): LineWord[] {
   const [left, top, right, bottom] = line.box;
   let out = [...words];
   let taken = false;
   for (const run of runs) {
     const digits = run.text.match(DIGITS)?.length ?? 0;
-    if (run.sure < (digits < 2 ? DIGIT_ALONE_SURE : NOT_DIRT.test(run.text) ? DIGIT_SURE : DIRT_SURE)) continue;
     const at = (x: number) => Math.max(left, Math.min(right, left + (x - DIGIT_EDGE) / line.scale));
     const box: Box = [at(run.x0), top, at(run.x1), bottom];
     const under = out.filter((word) => shared(word.box, box) > 0.5 * Math.min(spread(word.box), spread(box)));
@@ -280,18 +303,43 @@ export function withNumbers(words: readonly LineWord[], runs: readonly DigitRun[
     if (
       under.some(
         (word) =>
+          !standsFor(word, run, spread(box)) &&
           // A word, or a longer stretch the number is only a part of.
-          sureArabic(word) ||
+          (sureArabic(word) ||
           (LETTERS.test(word.text) && (spread(word.box) > 1.5 * spread(box) || word.confidence >= 80)) ||
-          (/[0-9]/.test(word.text) && (plain ? word.confidence >= 80 : run.sure < QUITE_SURE && word.confidence >= 60)),
+          (/[0-9]/.test(word.text) && (plain ? word.confidence >= 80 : run.sure < QUITE_SURE && word.confidence >= 60))),
       )
     )
       continue;
-    // One digit nothing was read under may be a speck.
-    if (under.length === 0 && digits < 2) continue;
     const number: LineWord = { text: inReadingOrder(run.text), box, confidence: Math.round(run.sure * 100), line: line.number };
+    const print = NOT_DIRT.test(run.text);
+    // One digit nothing was read under may be a speck: a ٣ is not, a ١ may be.
+    if (run.sure < (digits < 2 ? DIGIT_ALONE_SURE : print ? DIGIT_SURE : DIRT_SURE) || (under.length === 0 && digits < 2 && !print)) {
+      if (run.sure >= (digits < 2 ? SEEN_ALONE : SEEN)) unsure.push(number);
+      continue;
+    }
     out = [...out.filter((word) => !under.includes(word)), number];
     taken = true;
   }
   return taken ? inLine(out) : out;
+}
+
+/**
+ * The numbers `withNumbers` was not sure of, once the whole page is read. A
+ * digit alone that a speck looks like (a quantity of ١) is taken where it
+ * stands in a column of Arabic numbers, as dirt seldom does; `unclear` is how
+ * many are still left out. Every digit alone in its cell used to be left out,
+ * and none was said to be (2026-12-31).
+ */
+export function settleAlone(byLine: readonly LineWord[][], unsure: readonly LineWord[]): { byLine: LineWord[][]; unclear: number } {
+  const alone = (word: LineWord) => word.text.match(DIGITS)?.length === 1 && word.confidence >= 100 * DIGIT_ALONE_SURE;
+  const column = [...byLine.flat().filter((word) => DIGIT.test(word.text) && !/[\p{L}0-9]/u.test(word.text)), ...unsure.filter(alone)];
+  const out = byLine.map((words) => [...words]);
+  let unclear = 0;
+  for (const word of unsure) {
+    const mates = column.filter((other) => other.line !== word.line && shared(other.box, word.box) >= 0.5 * spread(word.box));
+    if (alone(word) && mates.length > 0) out[word.line] = inLine([...out[word.line]!, word]);
+    else unclear += 1;
+  }
+  return { byLine: out, unclear };
 }

@@ -287,6 +287,18 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(said).toContain('No text could be read on these pages: 2–5.');
   });
 
+  test('a list of short names and small quantities is read line by line, and smudged amounts are told of', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'list');
+    // Not one of these lines used to be read, on either page, and nothing said so (2026-12-31).
+    const items = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس'];
+    const rows = (quantities: string[]) => items.map((item, k) => tight(item + quantities[k]!));
+    const lines = (t: string | undefined) => (t ?? '').split('\n').map(tight).filter(Boolean);
+    expect(lines(text[0])).toEqual(rows(['٣', '٢', '١', '٤', '٥', '٧', '٨٧', '٦', '٩٩', '١٥٠', '٩', '٧٥']));
+    expect(lines(text[1])).toEqual(rows(['3', '7.5', '1', '1/2', '75', '7', '1,200', '20', '100', '8', '400', '12']));
+    // Two smudged amounts are not guessed at, and the page is named.
+    expect(said).toContain('Some print on these pages was too unclear to read and may be missing: 3.');
+  });
+
   test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {
     const { text } = await readFixture(page, 'footer');
     for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));

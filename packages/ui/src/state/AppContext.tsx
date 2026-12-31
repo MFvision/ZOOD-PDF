@@ -101,6 +101,8 @@ export interface OcrOutcome {
   tried?: number;
   /** Pages, zero-based, on which nothing could be read. */
   unread?: number[];
+  /** Pages, zero-based, with print seen but too unclear to read. */
+  unclear?: number[];
   /** Pages, zero-based, changed while they were being read: what was read of them is not in the file. */
   changed?: number[];
   /** Stopped before the last page. */
