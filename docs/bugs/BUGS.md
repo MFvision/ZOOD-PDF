@@ -199,10 +199,10 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
-- 2026-12-31 13:20 UTC: verdicts. PR 155: A6, A7, A8, A9 PASS, A10 still open. PR 152 scan reading: C1, C2, C4 PASS, C3 sent back (unchanged), C5 not judged. New rows A25 and E6 from builders. Queue: Undo (PR 156), Excel, Word, tables, brackets (PR 152), Quick View (PR 150), shared files (PR 154).
-- 2026-12-31 13:02 UTC: PR 152 `85630908`: A1's corrected test now guards the blank scan; A24 (footer) PASS. Verdicts so far: A1, A23, A24 pass.
-- 2026-12-31 12:55 UTC: A1 PASS by click-through as well (blank before, whole after).
-- 2026-12-31 12:48 UTC: first verdict on a new builder: A23 PASS at `8f680014` (PR 155). Added text and keys on marks rerun: A4, A5, A22 (English), G1, G2 proven, 37 tests fail. The checker is now the judge for PR 150, 152, 154, 155, Present, Undo and speed.
+- 2026-12-31 12:59 UTC: verdicts. PR 155: A6, A7, A8, A9 PASS, A10 still open. PR 152 scan reading: C1, C2, C4 PASS, C3 sent back (unchanged), C5 not judged. New rows A25 and E6 from builders. Queue: Undo (PR 156), Excel, Word, tables, brackets (PR 152), Quick View (PR 150), shared files (PR 154).
+- 2026-12-31 12:52 UTC: PR 152 `85630908`: A1's corrected test now guards the blank scan; A24 (footer) PASS. Verdicts so far: A1, A23, A24 pass.
+- 2026-12-31 12:48 UTC: A1 PASS by click-through as well (blank before, whole after).
+- 2026-12-31 12:45 UTC: first verdict on a new builder: A23 PASS at `8f680014` (PR 155). Added text and keys on marks rerun: A4, A5, A22 (English), G1, G2 proven, 37 tests fail. The checker is now the judge for PR 150, 152, 154, 155, Present, Undo and speed.
 - 2026-12-31 12:42 UTC: opening, saving and recovery rerun: A11 to A17 and B1 to B4 all proven (11 tests fail, the 2 controls pass). 27 rows proven so far, 1 fix checked in the engine.
 - 2026-12-31 12:37 UTC: the owner made this list the gate for version 1.0 (every known fault, big and small, no new features). Added B6 (black screen in Present), section H (earlier builds and promises not confirmed fixed, from the project notes, the handover, the backlog and the feature map) and section Z (his own devices, last). Builders started for My details (M), Undo (U) and Present (K).
 - 2026-12-31 12:33 UTC: checker's first runs, all on Linux (web build, engine, and the desktop interface on a stand-in host). Proven: A2, A6 to A10, A23, E1 to E5 (E4 in Edit only), G1 (signature), G3, G4. Checked in the engine: A1. Not reproduced: Ctrl+Y on marks. The break-test files are still outside the repository; each builder commits the failing test of its group before its fix.
