@@ -638,10 +638,10 @@ released.
   `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
   that was forgotten, and compares the files part by part with the computer's. A file with no
   words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
-  own viewer and was not changed. On GitHub's Mac the app built with it and 79 of 82
-  tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
-  see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
-  tried on a real iPhone.
+  own viewer and was not changed. On GitHub's Mac all 14 conversion
+  tests pass on an iPhone simulator (run 53024763879); the converter's later changes (H24, H28)
+  were compared on Linux only. Charts on slides are drawn by Apple's viewer too. Not tried on a
+  real iPhone.
 - **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
   without the limits that make no sense, or left out and counted.
 - **Arabic that ZOOD writes, read by other programs** (H25, found by the checker). Chrome, Poppler
