@@ -76,6 +76,11 @@ joined with PR 160. Each has a test committed before its fix.
   left empty (`AI/FormLabel.swift`), two boxes on one line each get their own label, a value too
   long for its box is shown and not cut, and a date is written in the order the box asks
   (`AI/FormBox.swift`). A date the form itself would refuse is not saved (`Forms/FormChecks.swift`).
+- **A box about somebody ZOOD does not know** (A33) takes nothing of the person's: beside a detail,
+  every word of the label must be known (`FormLabel.read`), as on the desktop. A box under another
+  person's heading ("Guarantor details") shows the person's detail turned off, with a line saying
+  why (`AI/FormSections.swift`). Arabic digits count as digits («المتقدم ٢» is the second applicant),
+  and so does a letter after a role ("Applicant B").
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to

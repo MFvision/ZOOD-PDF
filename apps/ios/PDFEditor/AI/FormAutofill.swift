@@ -17,6 +17,10 @@ struct FillableField: Identifiable, Equatable, Sendable {
     let rect: CGRect
     /// What the box takes: how many characters, a date in which order.
     var box = FormBox()
+    /// What stands over it or before it says it is, or may be, about
+    /// somebody else (`FormSections`): a detail of the person's is shown for
+    /// it, never turned on.
+    var asked = false
 
     var id: String { name }
 
@@ -49,6 +53,13 @@ struct FillProposal: Identifiable, Equatable, Sendable {
 
     /// Longer than its box takes: shown, and never written cut.
     var tooLong: Bool { field.box.isTooLong(value) }
+
+    /// The person's own detail in a box that may be about somebody else:
+    /// theirs to turn on, once they have looked.
+    var needsALook: Bool {
+        if case .profile = source { return field.asked && !accepted }
+        return false
+    }
 
     /// Whether Fill writes it.
     var goesIn: Bool { accepted && !tooLong && !isRefused && !value.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -97,6 +108,7 @@ enum FormAutofill {
             let written = all.filter { [.text, .choice, .signature].contains($0.widgetFieldType) }
             let boxes = written.map { storedRect(fromUser: $0.bounds, in: frame) }
             let lines = pieces(of: await spannedLines(of: index, in: model), at: boxes)
+            let first = found.count
             for widget in widgets {
                 guard let name = widget.fieldName, !name.isEmpty, !seen.contains(name) else { continue }
                 if widget.isReadOnly { continue }
@@ -113,6 +125,10 @@ enum FormAutofill {
                                            current: current, page: index, rect: rect,
                                            box: FormBox.coreName(of: name, among: known).flatMap { takes[$0] } ?? FormBox(maxLength: widget.maximumLength)))
             }
+            // "Mobile" under "Guarantor details" is the guarantor's.
+            let here = found[first...].map { FormSections.Placed(id: $0.name, label: $0.label, rect: $0.rect) }
+            let others = FormSections.aboutOthers(here, lines: lines)
+            for at in first..<found.count where others.contains(found[at].name) { found[at].asked = true }
         }
         return found
     }
@@ -269,7 +285,7 @@ enum FormAutofill {
             if let key = assignment.profileKey {
                 let value = profile.value(key)
                 guard !value.isEmpty, asks(field, for: key) else { continue }
-                var accepted = field.current.isEmpty
+                var accepted = field.current.isEmpty && !field.asked
                 if key == .dateOfBirth {
                     // A Hijri box is not given the date in another calendar.
                     if field.box.hijri { continue }

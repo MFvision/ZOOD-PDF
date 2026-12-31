@@ -68,7 +68,8 @@ enum FormLabel {
     static func read(_ label: String) -> Reading {
         let key = labelKey(label)
         if key.isEmpty { return .unknown }
-        var rest = " \(key) "
+        if matches(key, oneOfSeveral) { return .other }
+        var rest = " \(key.replacingOccurrences(of: asides, with: "$1", options: .regularExpression)) "
         if otherPhrases.contains(where: { rest.contains(" \($0) ") }) { return .other }
         var found: [(detail: FormDetail, phrase: String)] = []
         for (detail, phrase) in phrases where rest.contains(" \(phrase) ") {
@@ -94,7 +95,16 @@ enum FormLabel {
         }
         if named, [.phone, .otherPhone, .email].contains(best.detail) { return .unsure }
 
-        let ofAPaper = left.contains { bare($0).contains(where: particulars.contains) }
+        // Every word is one that leaves it the person's: a name nobody here
+        // knows may be anybody's.
+        let theirs = left.allSatisfy { isPlain($0) || inContext($0) || bare($0).contains(where: particulars.contains) }
+        // «رقم السجل التجاري للشركة»: a company's numbers are asked for as the
+        // company's.
+        let ofACompany = [.crNumber, .vatNumber, .jobTitle, .employeeNo].contains(best.detail)
+            && left.allSatisfy { isPlain($0) || inContext($0) || bare($0).contains(where: companyWords.contains) }
+        if !theirs, !ofACompany { return .unsure }
+
+        let ofAPaper = left.contains { !inContext($0) && bare($0).contains(where: particulars.contains) }
         if has(.dateOfBirth) {
             // Kept as a Gregorian date: it is not the answer to a Hijri one.
             if left.contains(where: { hijri.contains(bare($0).last ?? "") }) { return .unsure }
@@ -119,8 +129,30 @@ enum FormLabel {
         return vague && !allPlain ? .unsure : .mine(best.detail)
     }
 
+    /// Whether these words name a person other than the one filling the form
+    /// in: a heading that does says whose the boxes under it are.
+    static func namesAnotherPerson(_ text: String) -> Bool {
+        let key = labelKey(text)
+        return matches(key, oneOfSeveral) || otherPhrases.contains { " \(key) ".contains(" \($0) ") }
+            || key.split(separator: " ").contains { !needsThe.contains(String($0)) && bare(String($0)).contains(where: people.contains) }
+    }
+
+    /// Whether a heading says whose or what details follow and names something
+    /// this does not know: "Nanny details", «بيانات القرطاس». What is under it
+    /// may be about them.
+    static func headsAnUnknown(_ text: String) -> Bool {
+        let key = labelKey(text)
+        guard matches(key, "(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)") else { return false }
+        var rest = " \(key) "
+        for (_, phrase) in phrases { rest = rest.replacingOccurrences(of: " \(phrase) ", with: " | ") }
+        return rest.split(separator: " ").map(String.init).contains { word in
+            word != "|" && word != "particulars" && !isPlain(word) && !inContext(word) && !bare(word).contains(where: parts.contains)
+        }
+    }
+
     /// A label as it is compared: no tashkeel or tatweel, one form of alef,
-    /// yaa and taa marbuta, lower case, words only.
+    /// yaa and taa marbuta, one of the digits («المتقدم ٢» was read as the
+    /// first applicant), lower case, words only.
     static func labelKey(_ label: String) -> String {
         var out = ""
         for scalar in label.precomposedStringWithCompatibilityMapping.lowercased().unicodeScalars.prefix(400) {
@@ -129,6 +161,8 @@ enum FormLabel {
             case 0x0622, 0x0623, 0x0625, 0x0671: out.unicodeScalars.append("ا")
             case 0x0649: out.unicodeScalars.append("ي")
             case 0x0629: out.unicodeScalars.append("ه")
+            case 0x0660...0x0669: out += String(scalar.value - 0x0660)
+            case 0x06F0...0x06F9: out += String(scalar.value - 0x06F0)
             default:
                 if CharacterSet.alphanumerics.contains(scalar) {
                     out.unicodeScalars.append(scalar)
@@ -169,7 +203,17 @@ enum FormLabel {
     /// «ام» is also "or", «اب» a month and «اخ» short: read as a relative
     /// only with «ال» before them.
     private static func isOther(_ word: String) -> Bool {
-        !["ام", "اب", "اخ", "ابو"].contains(word) && bare(word).contains(where: others.contains)
+        !needsThe.contains(word) && bare(word).contains(where: others.contains)
+    }
+
+    private static let needsThe: Set<String> = ["ام", "اب", "اخ", "ابو", "عم", "خال"]
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    private static func inContext(_ word: String) -> Bool {
+        matches(word, #"^(05)?x+$|^05\p{N}*x*$"#) || bare(word).contains(where: context.contains)
     }
 
     private static func isPlain(_ word: String) -> Bool {
@@ -180,6 +224,7 @@ enum FormLabel {
         Set(words.split(whereSeparator: \.isWhitespace).map(String.init))
     }
 
+    private static let companyWords: Set<String> = ["company", "شركه", "منشاه", "مؤسسه"]
     private static let nameWords: Set<String> = ["name", "fullname", "اسم", "اسمك"]
     private static let nameParts: Set<String> = ["first", "last", "middle", "family", "sur", "given", "second",
                                                  "الاول", "الاخير", "الاوسط", "العائله", "الثاني", "الثالث"]
@@ -188,21 +233,31 @@ enum FormLabel {
     private static let asIn = list("""
         as per in on كما حسب في وفق وفقا طبقا
         """)
-    /// People and bodies other than the person filling the form in: a detail
-    /// asked for beside one of these is theirs.
-    private static let others = list("""
+    /// People other than the one filling the form in: a detail asked for
+    /// beside one of these is theirs. «الجد» is not here: a scan's «الجوال» is
+    /// read so, and `read` leaves «جوال الجد» empty without it, as it does any
+    /// word it does not know.
+    private static let people = list("""
         manager supervisor boss director head chief father mother parent guardian spouse husband wife son daughter
         child children kid dependent dependant brother sister sibling relative kin emergency guarantor sponsor kafeel
         witness referee partner approver approved reviewer reviewed verified doctor physician nurse teacher landlord
         lessor tenant lessee buyer seller owner agent representative delegate deputy lawyer attorney officer signatory
-        companion escort heir inheritor donor supplier vendor contractor subcontractor manufacturer consultant
-        distributor school university college hospital clinic insurance insurer department branch project product item
-        party previous former last old مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن
-        ابنه ابناء اولاد طفل اطفال قريب اقارب اقرب معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد
-        شهود شريك وكيل ولي وصي وريث مستفيد معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر
-        موجر مستاجر مالك بائع مشتري مورد موردين مقاول استشاري موزع مصنع مدرسه جامعه مستشفي عياده تامين قسم اداره فرع
-        مشروع منتج صنف طرف سابق سابقه قديم قديمه
+        companion escort heir inheritor donor uncle aunt cousin nephew niece grandfather grandmother grandparent
+        grandson granddaughter grandchild stepfather stepmother fiance fiancee bride groom friend colleague coworker
+        neighbour neighbor roommate housemate flatmate classmate recipient receiver addressee payee sender beneficiary
+        nominee trustee caregiver carer nanny maid housemaid driver coapplicant coborrower cosigner cosignatory
+        introducer testator مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء
+        اولاد طفل اطفال قريب اقارب اقرب معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد شهود شريك وكيل
+        ولي وصي وريث مستفيد عم عمه خال خاله حفيد حفيده خطيب خطيبه صديق صديقه اصدقاء زميل زميله زملاء مستلم مرسل موكل
+        مورث سائق عامله خادمه مربيه حاضنه معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر
+        موجر مستاجر مالك بائع مشتري
         """)
+    /// Those people, and the bodies and things a form asks about beside them.
+    private static let others = people.union(list("""
+        supplier vendor contractor subcontractor manufacturer consultant distributor school university college hospital
+        clinic insurance insurer department branch project product item party previous former last old مورد موردين
+        مقاول استشاري موزع مصنع مدرسه جامعه مستشفي عياده تامين قسم اداره فرع مشروع منتج صنف طرف سابق سابقه قديم قديمه
+        """))
     /// The same, in more than one word.
     private static let otherPhrases = ["contact person", "person to contact", "next of kin", "صاحب العمل", "رب العمل", "رب الاسره"]
     /// Words that say a date, a place or a paper's own particulars is asked
@@ -211,6 +266,39 @@ enum FormLabel {
         expiry expiration expires expire valid validity issue issued issuance issuing date place country birth تاريخ
         انتهاء اصدار صدور مصدر صلاحيه مكان محل بلد جهه دوله ميلاد
         """)
+    /// What may stand beside a phone, an address or a date of birth and leave
+    /// it the person's own: which of theirs it is, how it is written, what it
+    /// is for. Any other word may be somebody ("Uncle mobile", «جوال الكفيل»,
+    /// a name) and no list holds everybody, so a word this does not know
+    /// leaves the box empty (2026-12-31).
+    private static let context = list("""
+        home house residence residential residing permanent current present mailing postal correspondence main primary
+        preferred active private registered registration absher whatsapp sms otp linked local international saudi
+        arabia ksa kingdom area region including incl without starting starts begins example eg xxxxxxxx dd mm yy yyyy
+        day month year gregorian ad characters character digit where can reach we contact details detail information
+        info data mobile phone telephone email mail first 1st one tel cell detailed exact live living lives stay based
+        used use receive notifications verification communication منزل منزلي سكن سكني اقامه دائم دائمه مراسلات مراسله
+        تواصل اتصال واتساب واتس ابشر مسجل مسجله مرتبط اساسي اساسيه رئيسي رئيسيه بدون مع يبدا مثال مثل ارقام خانه خانات
+        حرف يوم شهر سنه ميلادي ميلاديه محلي سعودي سعوديه مملكه منطقه خاص خاصه فعال مفعل تفصيلي تفصيل تفصيلا بيانات
+        معلومات جوال هاتف محمول بريد الكتروني نقال اول اولي لديك معك عليه استلام اشعارات رسائل لغرض ام
+        """)
+    /// Words of a heading about the person's own particulars, whatever part.
+    private static let parts = list("""
+        job work employment career bank banking education qualification medical health general basic وظيفه وظيفيه عمل
+        بنك بنكي بنكيه تعليم تعليميه مؤهل مؤهلات عامه اساسيه صحيه طبيه
+        """)
+    /// Words about a number's form that name nobody, taken out before the
+    /// rest is read.
+    private static let asides = "(^| )(country code|international code|area code|مفتاح الدوله|رمز الدوله|المفتاح الدولي)(?= |$)"
+    /// One of several who ask together: "Applicant 2", "Applicant B", «المتقدم
+    /// الثاني». The first is the person. A letter followed by another alone is
+    /// "D.O.B.", not an applicant D.
+    private static let oneOfSeveral: String = {
+        let role = "(?:applicant|borrower|passenger|traveller|traveler|member|employee|participant|guest|visitor|customer|client|student|party|person|(?:ال|لل)?(?:متقدم|متقدمه|مسافر|مسافره|موظف|موظفه|عضو|مشارك|زائر|ضيف|عميل|شخص|طالب|طرف))"
+        let another = "(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))"
+        let number = "(?:no |number |رقم )?(?:[2-9]|1[0-9]|[b-d](?! [a-z](?: |$)))"
+        return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|\(number)))(?: |$)"
+    }()
     /// What may stand beside "name", or a bare "ID number", and leave it the
     /// person's own. Those words name anything at all — a project, a file,
     /// an order — so there it is not enough that no other person is named.
@@ -265,18 +353,20 @@ enum FormLabel {
             "passport", "passport no", "passport number", "جواز", "الجواز", "رقم الجواز", "جواز السفر", "رقم جواز السفر",
         ]),
         (.nationality, [
-            "nationality", "الجنسيه", "جنسيه",
+            "nationality", "الجنسيه", "جنسيه", "جنسيتك",
         ]),
         (.dateOfBirth, [
-            "date of birth", "birth date", "birthdate", "birthday", "dob", "تاريخ الميلاد", "الميلاد",
+            "date of birth", "birth date", "birthdate", "birthday", "dob", "تاريخ الميلاد", "تاريخ ميلاد", "تاريخ ميلادك",
+            "الميلاد",
         ]),
         (.otherPhone, [
             "other phone", "alternative phone", "work phone", "هاتف العمل", "هاتف اخر",
         ]),
         (.phone, [
             "mobile", "mobile number", "mobile no", "cell", "cell phone", "contact number", "contact no", "phone",
-            "phone number", "phone no", "telephone", "tel", "جوال", "الجوال", "رقم الجوال", "هاتف", "رقم الهاتف", "الهاتف",
-            "رقم التواصل", "رقم الاتصال", "الهاتف المحمول", "رقم الهاتف المحمول", "موبايل",
+            "phone number", "phone no", "telephone", "tel", "جوال", "الجوال", "رقم الجوال", "جوالك", "رقم جوالك",
+            "رقم جوال", "هاتف", "رقم الهاتف", "الهاتف", "رقم التواصل", "رقم الاتصال", "الهاتف المحمول",
+            "رقم الهاتف المحمول", "موبايل",
         ]),
         (.email, [
             "email", "e mail", "email address", "e mail address", "mail address", "البريد", "البريد الالكتروني",
@@ -321,7 +411,7 @@ enum FormLabel {
             "additional number", "additional no", "الرقم الاضافي",
         ]),
         (.address, [
-            "address", "العنوان", "العنوان الوطني", "national address",
+            "address", "العنوان", "عنوان", "عنوانك", "العنوان الوطني", "national address",
         ]),
         (.iban, [
             "iban", "iban number", "iban no", "ايبان", "الايبان", "رقم الايبان", "رقم الايبان الدولي", "رقم الحساب البنكي",

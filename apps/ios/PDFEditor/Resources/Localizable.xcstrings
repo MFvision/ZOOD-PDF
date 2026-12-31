@@ -51,6 +51,16 @@
         }
       }
     },
+    "This box may be about somebody else. Turn it on if this is right.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد تخص هذه الخانة شخصًا آخر. فعّلها إن كانت القيمة صحيحة."
+          }
+        }
+      }
+    },
     "This form does not take this value. Change it, or press Fill to leave it out.": {
       "localizations": {
         "ar": {

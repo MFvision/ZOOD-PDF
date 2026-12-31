@@ -500,4 +500,38 @@ final class FormAutofillTests: XCTestCase {
             XCTAssertEqual(picked.map(\.value), [], label)
         }
     }
+
+    /// The desktop's cases for headings (`blankOffers.test.ts`), in both
+    /// languages: which boxes are asked about. A row is what stands on one
+    /// line, from the right in Arabic; a word with a colon has a box.
+    func testWhichBoxesAreAboutSomebodyElse() {
+        func asked(_ rows: [[String]]) -> [String] {
+            var places: [FormSections.Placed] = []
+            var lines: [TextLine] = []
+            for (row, cells) in rows.enumerated() {
+                let top = CGFloat(40 + row * 30)
+                for (column, text) in cells.enumerated() {
+                    let rtl = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+                    let left = CGFloat(rtl ? 400 - column * 180 : 40 + column * 180), wide = CGFloat(text.count * 5)
+                    lines.append(TestLines.line(text, x: Float(rtl ? left + 170 - wide : left), y: Float(top), width: Float(wide), height: 12, rtl: rtl))
+                    guard text.hasSuffix(":") else { continue }
+                    let box = rtl ? CGRect(x: left, y: top, width: 166 - wide, height: 15) : CGRect(x: left + wide + 4, y: top, width: 166 - wide, height: 15)
+                    places.append(FormSections.Placed(id: "\(row).\(column)", label: text, rect: box))
+                }
+            }
+            return FormSections.aboutOthers(places, lines: lines).sorted()
+        }
+        XCTAssertEqual(asked([["استمارة تسجيل"], ["الاسم الكامل:"], ["رقم الجوال:", "تاريخ الميلاد:"]]), [])
+        XCTAssertEqual(asked([["Email:"], ["In an emergency we call"], ["Name:", "Relationship:", "Telephone:"], ["About you"], ["ID number:"]]), ["2.0", "2.1", "2.2"])
+        XCTAssertEqual(asked([["الاسم:"], ["بيانات ولي الأمر"], ["الاسم الكامل:"], ["رقم الجوال:"]]), ["2.0", "3.0"])
+        XCTAssertEqual(asked([["اسم المدير المباشر:", "رقم الجوال:"], ["البريد الإلكتروني:"]]), ["0.1", "1.0"])
+        XCTAssertEqual(asked([["Student name:"], ["Signed by a parent or guardian"]]), ["0.0"])
+        XCTAssertEqual(asked([["اسم الطالب:"], ["رقم الجوال:"]]), [])
+        for heading in ["بيانات القرطاس", "Zorgle details", "Second applicant", "بيانات الكفيل", "Guarantor details", "Details of uncle", "بيانات المتقدم الثاني", "بيانات المتقدم ٢"] {
+            XCTAssertEqual(asked([[heading], ["Mobile:"]]), ["1.0"], heading)
+        }
+        for heading in ["Contact details", "البيانات الشخصية", "Applicant details", "First applicant", "بيانات الموظف", "Employment details", "Section 2", "القسم 2"] {
+            XCTAssertEqual(asked([[heading], ["Mobile:"]]), [], heading)
+        }
+    }
 }

@@ -373,6 +373,11 @@ private struct ProposalRow: View {
                     .font(TextStyle.caption)
                     .foregroundStyle(Surface.secondaryLabel)
                     .accessibilityIdentifier("autofill.refused.\(proposal.field.name)")
+            } else if proposal.needsALook {
+                Text("This box may be about somebody else. Turn it on if this is right.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.asked.\(proposal.field.name)")
             }
         }
         .padding(.vertical, Space.x1)
