@@ -1,5 +1,6 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { headFor, letGoOnceSent } from '../home/pendingPage';
+import { headFor, letGoOnceSent, setOnItsWay } from '../home/pendingPage';
+import { turnAgain } from './earlyMoves';
 import { capability } from './embedControl';
 
 /**
@@ -30,6 +31,8 @@ import { capability } from './embedControl';
 const REST_MS = 400;
 /** The first movement may take longer: the pages on the way are being drawn. */
 const START_MS = 1500;
+/** The keys and turns kept for the page asked for: more than a hand makes in the moment it takes to be there. */
+const MOST_KEPT = 200;
 /** How many times a page not on screen when the view is at rest is gone to again. */
 const MOST_AGAIN = 3;
 /** The keys that move the view: pressed, the person is going somewhere else. */
@@ -96,9 +99,12 @@ export function installJourneys(registry: PluginRegistry): () => void {
   /** The page last asked for, until the person moves the view: the one to name while it is seen as well as any. */
   let asked: { page: number; documentId: string } | null = null;
   let again = 0;
+  /** The keys pressed and the wheel turned before the page asked for was on screen: done once it is. */
+  let kept: (() => void)[] = [];
   let rest: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
     going = null;
+    kept = [];
     window.removeEventListener('wheel', onWheelUnderWay, underWay);
     headFor(null);
     clearTimeout(rest);
@@ -165,13 +171,34 @@ export function installJourneys(registry: PluginRegistry): () => void {
     moved();
     return false;
   };
+  const keep = (move: () => void) => {
+    if (kept.length < MOST_KEPT) kept.push(move);
+  };
+  const onItsWay = (move: () => void) => {
+    if (!movedOn()) return false;
+    keep(move);
+    return true;
+  };
+  setOnItsWay(onItsWay);
   // On the way only, since a listener that may refuse the wheel makes scrolling
   // wait for it: the turn that ends the way is taken in, or the browser goes on
   // scrolling from where the view was.
   const onWheelUnderWay = (event: WheelEvent) => {
     // Ctrl or Cmd with the wheel zooms.
     if (event.ctrlKey || event.metaKey) return;
-    if (movedOn() && event.cancelable) event.preventDefault();
+    const wasGoing = going !== null;
+    const short = movedOn();
+    if (!event.cancelable) return;
+    if (short) {
+      event.preventDefault();
+      keep(() => turnAgain(event));
+    } else if (wasGoing && event.deltaY) {
+      // The browser's glide to the page may still have some way to go. The turn
+      // moved the view on from it, and the rest of the glide took that back
+      // (row G16, 2026-12-31): the turn is made here, which ends the glide.
+      event.preventDefault();
+      turnAgain(event);
+    }
   };
   const underWay = { capture: true, passive: false };
   const restIn = (wait: number) => {
@@ -213,7 +240,13 @@ export function installJourneys(registry: PluginRegistry): () => void {
 
   const subscriptions = [
     viewport?.onScrollChange?.((event) => {
-      if (going?.documentId === event.documentId) restIn(REST_MS);
+      if (going?.documentId !== event.documentId) return;
+      restIn(REST_MS);
+      if (kept.length === 0 || offScreen(metricsOf(event.documentId), going.to.pageNumber)) return;
+      const moves = kept;
+      kept = [];
+      // Once EmbedPDF has told everyone of this scroll; a file closed by then has no pages to move.
+      setTimeout(() => moves.forEach((move) => move()));
     }),
     zoom?.onZoomChange?.((event) => {
       if (going?.documentId !== event.documentId) return;
@@ -253,6 +286,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
   window.addEventListener('keydown', onKey, listen);
   return () => {
     stop();
+    setOnItsWay(null);
     if (plugin.scrollToPage === travelling) plugin.scrollToPage = original;
     if (computeMetrics && getMetrics) Object.assign(plugin, { computeMetrics, getMetrics });
     subscriptions.forEach((unsubscribe) => unsubscribe?.());
