@@ -4,6 +4,7 @@ import { Ban, Check, PenLine, Sparkles, X } from 'lucide-react';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
+import { watchHandOnPage } from '../../embed/markKeys';
 import { formScope, pagesOnScreen, viewportBox, watchCommits, watchFocus, watchView } from '../../forms/embedForms';
 import { useFormRuntime } from '../../forms/FormRuntime';
 import type { FormModel } from '../../forms/formTypes';
@@ -290,11 +291,24 @@ export function LearnCard() {
     }
   };
 
+  // The card lay over the foot of the page, where a form is signed, and took
+  // the click that was to put the signature there. It steps aside while the
+  // person's hand is on the page, keeps its lines, and comes back after.
+  const [handOnPage, setHandOnPage] = useState(false);
+  useEffect(() => {
+    if (!embedRegistry || !embedShowing) return;
+    const stop = watchHandOnPage(embedRegistry, setHandOnPage);
+    return () => {
+      stop();
+      setHandOnPage(false);
+    };
+  }, [embedRegistry, embedShowing]);
+
   const host = typeof document === 'undefined' ? null : document.querySelector<HTMLElement>('.shell-main');
   if (!host || !wallet || !profile) return null;
   const here = (id: number | null) => id === null || (id === documentId && embedShowing);
-  const showOffer = offer && here(offer.document) ? offer : null;
-  const showAsking = !showOffer && asking && here(asking.document) ? asking : null;
+  const showOffer = !handOnPage && offer && here(offer.document) ? offer : null;
+  const showAsking = !handOnPage && !showOffer && asking && here(asking.document) ? asking : null;
   const showDone = !showOffer && !showAsking && done && here(done.document) ? done : null;
   const offerCount = showOffer?.lines.filter((line) => line.chosen).length ?? 0;
   const askCount = showAsking?.lines.filter((line) => line.chosen).length ?? 0;

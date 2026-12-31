@@ -102,3 +102,34 @@ export function putToolAway(registry: PluginRegistry): boolean {
     return true;
   }, false);
 }
+
+interface Changes {
+  onStateChange?(listener: (event: unknown) => void): () => void;
+  onActiveToolChange?(listener: (event: unknown) => void): () => void;
+}
+
+/** Whether a mark is about to be put on the page, or is chosen there to be moved, sized or turned. */
+function handOnPage(registry: PluginRegistry): boolean {
+  const id = documentId(registry);
+  if (!id) return false;
+  return ask(() => {
+    const scope = capability<{ forDocument(id: string): AnnotationScope }>(registry, 'annotation')?.forDocument(id);
+    return Boolean(scope?.getActiveTool?.()) || (scope?.getSelectedAnnotations?.().length ?? 0) > 0;
+  }, false);
+}
+
+/** Calls back with that now and each time it changes, for what must not lie over the page meanwhile; returns the unsubscribe. */
+export function watchHandOnPage(registry: PluginRegistry, onChange: (busy: boolean) => void): () => void {
+  let last = handOnPage(registry);
+  const read = () => {
+    const now = handOnPage(registry);
+    if (now === last) return;
+    last = now;
+    onChange(now);
+  };
+  const annotation = capability<Changes>(registry, 'annotation');
+  const documents = capability<{ onActiveDocumentChanged?(listener: (event: unknown) => void): () => void }>(registry, 'document-manager');
+  const subscriptions = [annotation?.onStateChange?.(read), annotation?.onActiveToolChange?.(read), documents?.onActiveDocumentChanged?.(read)];
+  onChange(last);
+  return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
+}
