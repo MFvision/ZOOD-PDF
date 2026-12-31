@@ -1,0 +1,34 @@
+as it should | phone with +966, made up | Call me on +966 50 987 6543. | waits for: +966 50 987 6543
+as it should | phone 05…, made up | Call me on 0509876543. | waits for: 0509876543
+as it should | phone in Arabic digits, made up | اتصل بي على ٠٥٠٩٨٧٦٥٤٣ | waits for: ٠٥٠٩٨٧٦٥٤٣
+as it should | phone with dashes, made up | My number is 050-987-6543. | waits for: 050-987-6543
+PASTED UNSEEN | phone with dots, made up | My number is 050.987.6543. | pasted
+PASTED UNSEEN | phone without its first 0, made up | My mobile: 50 987 6543. | pasted
+PASTED UNSEEN | unified number 9200…, made up | Call us on 920012345. | pasted
+as it should | landline in brackets, made up | Office: (011) 456 7890. | waits for: 011) 456 7890
+as it should | the window's own phone, written with +966 | I will call you on +966 55 123 4567. | pasted
+as it should | the window's own phone in Arabic digits | سأتصل على ٠٥٥١٢٣٤٥٦٧ | pasted
+as it should | date with a month, made up | The contract will reach you on 22 April. | waits for: 22 April
+as it should | date in Arabic, made up | سيصلك العقد يوم ٢٢ أبريل | waits for: ٢٢ أبريل
+as it should | date in numbers, made up | Delivery on 22/04/2027. | waits for: 22/04/2027
+as it should | date in numbers, two-digit year | Delivery on 22/04/27. | waits for: 22/04/27
+PASTED UNSEEN | date as day and number only | I will send it on the 22nd. | pasted
+PASTED UNSEEN | date as month and year | It will be ready in April 2027. | pasted
+PASTED UNSEEN | Hijri date, made up | سيصلك العقد يوم ٥ رجب ١٤٤٩ | pasted
+PASTED UNSEEN | Hijri date in English, made up | It will reach you on 5 Rajab 1449. | pasted
+as it should | the window's own date, in words | See you on 14 March. | pasted
+as it should | a weekday and a time (an answer, by design) | See you Sunday at 3:30 PM. | pasted
+as it should | email address, made up | Write to contracts@zood-example.sa | waits for: contracts@zood-example.sa
+as it should | the window's own email | I wrote to sara@example.com | pasted
+as it should | web address, made up | Download it from https://files.example.org/contract | waits for: https://files.example.org/contract
+as it should | IBAN, made up | Pay to SA03 8000 0000 6080 1016 7519. | waits for: SA03 8000 0000 6080 1016 7519
+as it should | IBAN in one piece, made up | Pay to SA0380000000608010167519. | waits for: SA0380000000608010167519
+PASTED UNSEEN | account number that is not an IBAN, made up | Pay to account 608010167519 at the bank. | pasted
+PASTED UNSEEN | street address, made up | Our office is at 2457 King Fahd Road, Riyadh 12271. | pasted
+PASTED UNSEEN | a reference number, made up | Your order number is 77812345. | pasted
+as it should | the window's own invoice number | About invoice INV-20431. | pasted
+as it should | nothing made up | Thank you Sara, I will send the contract today. | pasted
+as it should | a year alone | We worked together in 2025. | pasted
+as it should | a version number | Please update to version 0.4.45 first. | pasted
+
+10 of 32 not as they should be
