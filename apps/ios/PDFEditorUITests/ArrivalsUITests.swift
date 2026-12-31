@@ -91,13 +91,40 @@ final class ArrivalsUITests: XCTestCase {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "seen on the iPad alone")
         continueAfterFailure = true
         for language in ["ar", "en"] {
-            for change in ["none", "late", "openlate", "steady", "pane", "stay", "strip", "nopath"] {
+            for change in ["columns", "both", "old", "columns", "both", "openlate", "columns", "both"] {
                 let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: language, trying: change)
                 // Nothing is asked of the app: a question to it takes its time too.
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 22))
                 app.terminate()
             }
         }
+    }
+
+    /// The Library's columns after the document is put away, the sidebar
+    /// opened, and the iPad turned and turned back.
+    func testTheColumnsAfterADocument() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "seen on the iPad alone")
+        continueAfterFailure = true
+        let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", trying: "both")
+        XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 90))
+        shot("columns-document")
+        app.buttons["document.close"].firstMatch.tap()
+        XCTAssertTrue(element(app, "library.home").waitForExistence(timeout: 20))
+        shot("columns-library")
+        print("HOLDUPS buttons: \(app.navigationBars.buttons.allElementsBoundByIndex.prefix(12).map { "\($0.identifier)|\($0.label)" })")
+        app.navigationBars.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'sidebar' OR label CONTAINS[c] 'sidebar'")).firstMatch.tap()
+        XCTAssertTrue(element(app, "sidebar.recents").waitForExistence(timeout: 20))
+        shot("columns-sidebar")
+        element(app, "sidebar.recents").tap()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+        shot("columns-recents")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        shot("columns-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        shot("columns-upright-again")
+        app.terminate()
     }
 
     func testSeveralSharedFilesAreAtTheTopOfHome() throws {

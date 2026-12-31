@@ -213,6 +213,18 @@ struct LibraryShell: View {
     static let halfBelow: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
+
+    /// The columns that fit a window this wide. On a book-width screen a
+    /// document opened takes the whole screen, and the Library comes back
+    /// when it is closed; the sidebar stays behind its button. Asking for all
+    /// three there, and leaving it to iPadOS to put the sidebar away, had
+    /// the two undo each other's layout: an iPad held upright did not answer
+    /// for up to 80 seconds as a shared file opened (2026-12-31).
+    private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
+        if width >= Self.bookBreakpoint { return .all }
+        return library.opened != nil ? .detailOnly : .doubleColumn
+    }
+
     /// The two halves of a book: the Library up to the fold.
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
@@ -225,11 +237,18 @@ struct LibraryShell: View {
                 } else {
                     compact
                 }
-            } else {
+            } else if width > 0 || DebugLaunch.trying("old") {
                 regular
+            } else {
+                // Measured first: the columns are right from the start (`columns(for:)`).
+                Color.clear
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; DebugLaunch.count("shell width \(width)") }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
+            if width == 0, !DebugLaunch.trying("old") { columnVisibility = columns(for: measured) }
+            width = measured
+            DebugLaunch.count("shell width \(measured)")
+        }
         .overlay {
             if lock.state != .unlocked {
                 LockScreen(lock: lock)
@@ -519,9 +538,10 @@ struct LibraryShell: View {
 
     private func arrange() {
         guard bookWidth else { return }
-        if DebugLaunch.trying("stay"), library.opened != nil { return }
         DebugLaunch.count("arranged, open \(library.opened != nil)")
-        if library.opened != nil {
+        if !DebugLaunch.trying("old") {
+            columnVisibility = columns(for: width)
+        } else if library.opened != nil {
             columnVisibility = .detailOnly
         } else {
             // Wider than halves, iPadOS itself puts the sidebar away when

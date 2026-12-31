@@ -76,7 +76,7 @@ struct DocumentView: View {
     /// The phone's arrangement: a compact size class (iPhone, iPhone Duo
     /// folded), or a pane too narrow for an inspector beside the pages (the
     /// document on one half of an unfolded iPhone Duo, the Library on the other).
-    private var compact: Bool { sizeClass == .compact || (width > (DebugLaunch.trying("steady") ? 300 : 0) && width < 520) }
+    private var compact: Bool { sizeClass == .compact || (width > (DebugLaunch.trying("both") ? 240 : 0) && width < 520) }
 
     /// The layout the pages are drawn in: Book (two pages side by side, one
     /// each side of the fold) wants a wide screen, and is Continuous elsewhere.
@@ -116,7 +116,7 @@ struct DocumentView: View {
 
     /// Over a file that just came in, until it is put away or a tool is open.
     private var showsQuickOptions: Bool {
-        !DebugLaunch.trying("strip") && model.arrived && model.isReady && !screen.quickOptionsClosed && !editing && !markup && !readerMode
+        model.arrived && model.isReady && !screen.quickOptionsClosed && !editing && !markup && !readerMode
             && placingSignature == nil && tools?.redacting != true && tools?.preparing != true
     }
 

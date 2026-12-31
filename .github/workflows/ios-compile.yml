@@ -136,7 +136,8 @@ jobs:
                 done ) &
               sampler=$!
             fi
-            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+            TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
+              xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
               -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${tests[@]}" \
               test-without-building > "test-$kind.log" 2>&1 || status=$?
             grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST|HOLDUPS" "test-$kind.log" | sort -u | head -150 || true
