@@ -2,6 +2,8 @@ import { PAGE_COUNT, PAGE_NUMBER, blockText, withRuns } from './blocks';
 import type {
   Block,
   BlockAlign,
+  BorderLine,
+  CellBorders,
   FrameBlock,
   Furniture,
   ImageBlock,
@@ -24,7 +26,8 @@ import { hasPart, partText, pictureMime, readParts, relsPath, resolvePart } from
  * shading; within them bold, italic, underline, strike-through, colour and
  * links; headings kept with what follows them; numbered and bulleted lists
  * with their markers counted as Word counts them; tables with their column
- * widths, merged cells, shading and repeated header rows; pictures (PNG,
+ * widths, merged cells, shading, repeated header rows and the borders they
+ * have, their own or their style's (none, where neither gives any); pictures (PNG,
  * JPEG, GIF, BMP, WebP, TIFF) at their size, in the text or in a cell; page
  * breaks and sections of another page size; and each section's headers and
  * footers — the first page's own, the even pages' — with page numbers.
@@ -40,8 +43,9 @@ import { hasPart, partText, pictureMime, readParts, relsPath, resolvePart } from
  * so it reads as Word shows it; Wingdings and Symbol characters become the
  * Unicode signs they draw (☐, ☑, ✓, •).
  *
- * Not read: comments, columns, and files embedded whole (`w:altChunk`).
- * Charts and SmartArt are counted with the pictures left out.
+ * Not read: columns; and comments and files embedded whole (`w:altChunk`),
+ * which are counted. Charts and SmartArt are counted with the pictures left
+ * out; SmartArt's words are kept, after its paragraph.
  * Tracked insertions are kept and deletions left out, as the document reads
  * now.
  */
@@ -96,6 +100,18 @@ interface Style {
   name: string;
   basedOn?: string;
   props: Props;
+  /** A table style's borders and cells, and what it says of some of them (`firstRow`, `band1Horz`…). */
+  table?: { borders: Edges; cell: CellLook; rowBand?: number; columnBand?: number; where: Map<string, CellLook> };
+}
+
+/** Borders as a table gives them; `null` where it says there is none. */
+type Edges = Partial<Record<'top' | 'bottom' | 'start' | 'end' | 'insideH' | 'insideV', BorderLine | null>>;
+
+/** What a table style gives cells: their borders, shade, and how their text is set. */
+interface CellLook {
+  borders: Edges;
+  fill?: string;
+  props: Props;
 }
 
 interface Level {
@@ -111,6 +127,8 @@ interface Context {
   styles: Map<string, Style>;
   defaults: Props;
   defaultParagraph?: string;
+  defaultTable?: string;
+  tableStyles: Map<string, TableLook>;
   numbering: Map<string, { levels: Map<number, Level>; starts: Map<number, number> }>;
   counters: Map<string, number[]>;
   /** The part being read (the body, a header), and its relationships. */
@@ -294,7 +312,47 @@ function merge(a: Props, b: Props): Props {
   return out;
 }
 
-function readStyles(xml: string | null): Pick<Context, 'styles' | 'defaults' | 'defaultParagraph'> {
+/** The widest border Word draws, in points. */
+const MAX_BORDER = 6;
+
+/** `w:tblBorders` or `w:tcBorders`: a side it does not name is not in the answer. */
+function readEdges(element: XmlElement | null): Edges {
+  const out: Edges = {};
+  for (const node of childElements(element)) {
+    // `left` is the side the table starts on, in either direction.
+    const side = { left: 'start', right: 'end' }[node.local] ?? node.local;
+    if (!['top', 'bottom', 'start', 'end', 'insideH', 'insideV'].includes(side)) continue;
+    const kind = attr(node, 'val') ?? 'none';
+    out[side as keyof Edges] = ['nil', 'none'].includes(kind)
+      ? null
+      : {
+          color: hexColour(attr(node, 'color')) ?? '#000000',
+          // Eighths of a point.
+          width: Math.max(0.25, Math.min(MAX_BORDER, (number(attr(node, 'sz')) ?? 4) / 8)),
+        };
+  }
+  return out;
+}
+
+/** The shade a cell is given: undefined for none said, `null` for "no shade". */
+function shadeOf(tcPr: XmlElement | null): string | null | undefined {
+  const shd = firstChild(tcPr, 'shd');
+  if (!shd) return undefined;
+  const fill = hexColour(attr(shd, 'fill'));
+  return fill && fill !== '#ffffff' ? fill : null;
+}
+
+/** What a table style, or one of its conditions, gives cells. */
+const cellLook = (element: XmlElement): CellLook => {
+  const tcPr = firstChild(element, 'tcPr');
+  return {
+    borders: { ...readEdges(firstChild(firstChild(element, 'tblPr'), 'tblBorders')), ...readEdges(firstChild(tcPr, 'tcBorders')) },
+    fill: shadeOf(tcPr) ?? undefined,
+    props: merge(paragraphProps(firstChild(element, 'pPr')), runProps(firstChild(element, 'rPr'))),
+  };
+};
+
+function readStyles(xml: string | null): Pick<Context, 'styles' | 'defaults' | 'defaultParagraph' | 'defaultTable' | 'tableStyles'> {
   const styles = new Map<string, Style>();
   const root = xml ? parseXml(xml) : null;
   let defaults: Props = {};
@@ -306,18 +364,33 @@ function readStyles(xml: string | null): Pick<Context, 'styles' | 'defaults' | '
     );
   }
   let defaultParagraph: string | undefined;
+  let defaultTable: string | undefined;
   for (const style of childElements(root, 'style')) {
     const id = attr(style, 'styleId');
     if (!id) continue;
     const type = attr(style, 'type') ?? 'paragraph';
-    if (type === 'paragraph' && ['1', 'true', 'on'].includes(attr(style, 'default') ?? '')) defaultParagraph = id;
+    const usual = ['1', 'true', 'on'].includes(attr(style, 'default') ?? '');
+    if (type === 'paragraph' && usual) defaultParagraph = id;
+    if (type === 'table' && usual) defaultTable = id;
+    const tblPr = firstChild(style, 'tblPr');
     styles.set(id, {
       name: (attr(firstChild(style, 'name'), 'val') ?? id).toLowerCase(),
       basedOn: attr(firstChild(style, 'basedOn'), 'val'),
       props: merge(paragraphProps(firstChild(style, 'pPr')), runProps(firstChild(style, 'rPr'))),
+      ...(type === 'table'
+        ? {
+            table: {
+              borders: readEdges(firstChild(tblPr, 'tblBorders')),
+              cell: { ...cellLook(style), borders: readEdges(firstChild(firstChild(style, 'tcPr'), 'tcBorders')) },
+              rowBand: number(attr(firstChild(tblPr, 'tblStyleRowBandSize'), 'val')),
+              columnBand: number(attr(firstChild(tblPr, 'tblStyleColBandSize'), 'val')),
+              where: new Map(childElements(style, 'tblStylePr').map((c) => [attr(c, 'type') ?? '', cellLook(c)])),
+            },
+          }
+        : {}),
     });
   }
-  return { styles, defaults, defaultParagraph };
+  return { styles, defaults, defaultParagraph, defaultTable, tableStyles: new Map() };
 }
 
 /** A style's properties with everything it is based on, oldest first. */
@@ -335,6 +408,133 @@ function styleProps(context: Context, id: string | undefined, paragraph = true):
   return {
     props: chain.reduce((acc, style) => merge(acc, style.props), {} as Props),
     name: chain[chain.length - 1]?.name ?? '',
+  };
+}
+
+/** A table style with everything it is based on. */
+interface TableLook {
+  borders: Edges;
+  cell: CellLook;
+  rowBand: number;
+  columnBand: number;
+  where: Map<string, CellLook>;
+}
+
+const over = (a: CellLook | undefined, b: CellLook): CellLook =>
+  a ? { borders: { ...a.borders, ...b.borders }, fill: b.fill ?? a.fill, props: merge(a.props, b.props) } : b;
+
+function tableLook(context: Context, id: string | undefined): TableLook {
+  const name = id ?? context.defaultTable ?? '';
+  const known = context.tableStyles.get(name);
+  if (known) return known;
+  const chain: Style[] = [];
+  const seen = new Set<string>();
+  for (let next: string | undefined = name; next && !seen.has(next) && chain.length < 32; ) {
+    seen.add(next);
+    const style = context.styles.get(next);
+    if (!style) break;
+    chain.unshift(style);
+    next = style.basedOn;
+  }
+  const look: TableLook = { borders: {}, cell: { borders: {}, props: {} }, rowBand: 1, columnBand: 1, where: new Map() };
+  for (const { table: own, props } of chain) {
+    if (!own) continue;
+    look.borders = { ...look.borders, ...own.borders };
+    look.cell = over(look.cell, { ...own.cell, props });
+    look.rowBand = Math.max(1, own.rowBand ?? look.rowBand);
+    look.columnBand = Math.max(1, own.columnBand ?? look.columnBand);
+    for (const [where, cell] of own.where) look.where.set(where, over(look.where.get(where), cell));
+  }
+  context.tableStyles.set(name, look);
+  return look;
+}
+
+/** Where a cell is in its table: rows and columns counted from 0. */
+interface Place {
+  row: number;
+  rows: number;
+  column: number;
+  /** The column after its last. */
+  end: number;
+  first: boolean;
+  last: boolean;
+}
+
+/** The borders and look of each cell of a table: its own over its row's, the table's and the style's. */
+function tableCells(tbl: XmlElement, context: Context) {
+  const tblPr = firstChild(tbl, 'tblPr');
+  const look = tableLook(context, attr(firstChild(tblPr, 'tblStyle'), 'val'));
+  const own = readEdges(firstChild(tblPr, 'tblBorders'));
+  // Which of the style's conditions the table asks for: by name, or as bits (`w:val`).
+  const wanted = firstChild(tblPr, 'tblLook');
+  const bits = parseInt(attr(wanted, 'val') ?? '', 16) || 0;
+  const asks = (name: string, bit: number) => (attr(wanted, name) === undefined ? (bits & bit) !== 0 : on(wanted, name) === true);
+  const asked = {
+    firstRow: asks('firstRow', 0x20),
+    lastRow: asks('lastRow', 0x40),
+    firstCol: asks('firstColumn', 0x80),
+    lastCol: asks('lastColumn', 0x100),
+    rowBands: !asks('noHBand', 0x200),
+    columnBands: !asks('noVBand', 0x400),
+  };
+  /** A region's borders as they fall on a cell at its edges, or inside it. */
+  const falling = (edges: Edges, top: boolean, bottom: boolean, start: boolean, end: boolean): Edges => {
+    const out: Edges = {};
+    const set = (side: 'top' | 'bottom' | 'start' | 'end', line: BorderLine | null | undefined) => {
+      if (line !== undefined) out[side] = line;
+    };
+    set('top', top ? edges.top : edges.insideH);
+    set('bottom', bottom ? edges.bottom : edges.insideH);
+    set('start', start ? edges.start : edges.insideV);
+    set('end', end ? edges.end : edges.insideV);
+    return out;
+  };
+  return (place: Place, tr: XmlElement, tcPr: XmlElement | null): { borders?: CellBorders; fill?: string; props: Props } => {
+    const { row, rows, column, end, first, last } = place;
+    const outer = (edges: Edges) => falling(edges, row === 0, row === rows - 1, first, last);
+    let cell: CellLook = { ...look.cell, borders: { ...outer(look.borders), ...outer(look.cell.borders) } };
+    const apply = (where: string, top: boolean, bottom: boolean, start: boolean, ending: boolean) => {
+      const found = look.where.get(where);
+      if (found) cell = over(cell, { ...found, borders: falling(found.borders, top, bottom, start, ending) });
+    };
+    const [isFirstRow, isLastRow] = [asked.firstRow && row === 0, asked.lastRow && row === rows - 1];
+    const [isFirstColumn, isLastColumn] = [asked.firstCol && first, asked.lastCol && last];
+    apply('wholeTable', row === 0, row === rows - 1, first, last);
+    if (asked.columnBands && !isFirstColumn && !isLastColumn) {
+      const k = column - (asked.firstCol ? 1 : 0);
+      const at = k % look.columnBand;
+      apply(Math.floor(k / look.columnBand) % 2 === 0 ? 'band1Vert' : 'band2Vert', row === 0, row === rows - 1, at === 0, at + end - column >= look.columnBand || last);
+    }
+    if (asked.rowBands && !isFirstRow && !isLastRow) {
+      const k = row - (asked.firstRow ? 1 : 0);
+      const at = k % look.rowBand;
+      apply(Math.floor(k / look.rowBand) % 2 === 0 ? 'band1Horz' : 'band2Horz', at === 0, at === look.rowBand - 1 || row === rows - 1, first, last);
+    }
+    if (isFirstColumn) apply('firstCol', row === 0, row === rows - 1, true, true);
+    if (isLastColumn) apply('lastCol', row === 0, row === rows - 1, true, true);
+    if (isFirstRow) apply('firstRow', true, true, first, last);
+    if (isLastRow) apply('lastRow', true, true, first, last);
+    if (isFirstRow && isFirstColumn) apply('nwCell', true, true, true, true);
+    if (isFirstRow && isLastColumn) apply('neCell', true, true, true, true);
+    if (isLastRow && isFirstColumn) apply('swCell', true, true, true, true);
+    if (isLastRow && isLastColumn) apply('seCell', true, true, true, true);
+    const edges: Edges = {
+      ...cell.borders,
+      ...outer(own),
+      ...outer(readEdges(firstChild(firstChild(tr, 'tblPrEx'), 'tblBorders'))),
+      ...readEdges(firstChild(tcPr, 'tcBorders')),
+    };
+    const borders: CellBorders = {};
+    for (const side of ['top', 'bottom', 'start', 'end'] as const) {
+      const line = edges[side];
+      if (line) borders[side] = line;
+    }
+    const shade = shadeOf(tcPr);
+    return {
+      ...(Object.keys(borders).length > 0 ? { borders } : {}),
+      fill: shade === undefined ? cell.fill : (shade ?? undefined),
+      props: cell.props,
+    };
   };
 }
 
@@ -631,9 +831,17 @@ function drawing(root: XmlElement, context: Context, out: ReadParagraph): void {
         out.boxes.push({ ...at, content: node });
         continue;
       case 'chart':
-      case 'relIds':
         context.leftOut += 1;
         continue;
+      case 'relIds': {
+        // SmartArt: its drawing is left out, and its words are read as a text box's.
+        context.leftOut += 1;
+        const rel = context.rels.get(relId(node, 'dm') ?? '');
+        const data = rel && !rel.external ? parseXml(partText(context.parts, resolvePart(context.part, rel.target)) ?? '') : null;
+        const said = descendants(data, 'p').filter((p) => textOf(p).trim());
+        if (said.length > 0) out.boxes.push({ content: { ns: '', local: 'txbxContent', attrs: {}, children: said } });
+        continue;
+      }
       case 'blip':
       case 'imagedata': {
         const id = node.local === 'blip' ? (relId(node, 'embed') ?? relId(node, 'link')) : relId(node, 'id');
@@ -1043,8 +1251,7 @@ function placed(picture: Drawn, context: Context): Omit<FrameBlock, 'blocks'> | 
 
 /**
  * One paragraph: a text block, its pictures and text boxes after it, and a
- * page break if it has one. `depth`: how many cells and boxes it is inside;
- * in one, a picture with no alignment of its own stands at the start.
+ * page break if it has one. `depth`: how many cells and boxes it is inside.
  */
 function paragraph(p: XmlElement, context: Context, depth = 0): Paragraph {
   const pPr = firstChild(p, 'pPr');
@@ -1093,17 +1300,15 @@ function paragraph(p: XmlElement, context: Context, depth = 0): Paragraph {
     if (family) shape.font = family;
     blocks.push(withRuns(shape, read.runs.map(({ size: _size, font: _font, rtl: _rtl, ...run }) => run)));
   }
-  const apart = depth > 0 || context.furniture !== undefined;
   for (const picture of read.pictures) {
     const image: ImageBlock = {
       type: 'image',
       index: picture.index,
-      align: props.align === 'justify' ? (apart ? 'start' : 'center') : (props.align ?? (apart ? 'start' : 'center')),
+      align: props.align === undefined || props.align === 'justify' ? 'start' : props.align,
     };
     if (picture.width) image.width = picture.width;
     if (picture.height) image.height = picture.height;
-    if (props.bidi) image.dir = 'rtl';
-    else if (apart) image.dir = 'ltr';
+    image.dir = props.bidi ? 'rtl' : 'ltr';
     const place = depth === 0 ? placed(picture, context) : null;
     blocks.push(place ? { ...place, blocks: [{ ...image, spaceBefore: 0, spaceAfter: 0 }] } : image);
   }
@@ -1152,16 +1357,11 @@ function words(blocks: readonly Block[]): string {
     .join('\n');
 }
 
-const fillOf = (tc: XmlElement): string | undefined => {
-  const fill = hexColour(attr(firstChild(firstChild(tc, 'tcPr'), 'shd'), 'fill'));
-  return fill === '#ffffff' ? undefined : fill;
-};
-
 /**
  * A cell of what was read in it: its text and look, and — when one text
  * cannot say it: a list, a picture, a link, a table — its blocks.
  */
-function cellOf(tc: XmlElement, read: readonly (Paragraph | TableBlock)[]): { cell: TableCell; size?: number } {
+function cellOf(look: Pick<TableCell, 'borders' | 'fill'>, read: readonly (Paragraph | TableBlock)[]): { cell: TableCell; size?: number } {
   let bold = 0;
   let letterCount = 0;
   let align: BlockAlign | undefined;
@@ -1196,8 +1396,8 @@ function cellOf(tc: XmlElement, read: readonly (Paragraph | TableBlock)[]): { ce
   }
   const colour = [...colours].sort((a, b) => b[1] - a[1])[0]?.[0];
   if (colour) cell.color = colour;
-  const fill = fillOf(tc);
-  if (fill) cell.fill = fill;
+  if (look.fill) cell.fill = look.fill;
+  if (look.borders) cell.borders = look.borders;
   if (read.some((part) => isTable(part) || !part.plain)) {
     const blocks = read.flatMap((part) => (isTable(part) ? [part] : part.blocks.filter(holds)));
     // Word ends a cell that ends in a table with an empty paragraph.
@@ -1215,7 +1415,6 @@ interface Nested {
   at: number;
   column: number;
   table: TableBlock;
-  tc: XmlElement;
   /** What its cell holds above it. */
   above: Paragraph[];
 }
@@ -1230,7 +1429,14 @@ const spanOf = (element: XmlElement | null, usual: number) => Math.max(0, Math.m
  * the columns where a cell merged down starts or carries on, in the row
  * above; made this row's.
  */
-function tableRow(tr: XmlElement, context: Context, depth: number, merging: Set<number>): { cells: TableCell[]; sizes: number[]; nested: Nested | null } {
+function tableRow(
+  tr: XmlElement,
+  context: Context,
+  depth: number,
+  merging: Set<number>,
+  lookOf: ReturnType<typeof tableCells>,
+  place: Pick<Place, 'row' | 'rows'>,
+): { cells: TableCell[]; sizes: number[]; nested: Nested | null } {
   const cells: TableCell[] = [];
   const sizes: number[] = [];
   const inner: Nested[] = [];
@@ -1243,7 +1449,8 @@ function tableRow(tr: XmlElement, context: Context, depth: number, merging: Set<
     column += span;
   };
   room(spanOf(firstChild(trPr, 'gridBefore'), 0));
-  for (const tc of contents(tr, 'tc')) {
+  const all = contents(tr, 'tc');
+  for (const [k, tc] of all.entries()) {
     const tcPr = firstChild(tc, 'tcPr');
     const span = Math.max(1, spanOf(firstChild(tcPr, 'gridSpan'), 1));
     const merged = firstChild(tcPr, 'vMerge');
@@ -1252,12 +1459,16 @@ function tableRow(tr: XmlElement, context: Context, depth: number, merging: Set<
     const continues = merged !== null && attr(merged, 'val') !== 'restart' && above.has(column);
     if (merged) merging.add(column);
     let cell: TableCell;
+    const look = lookOf({ ...place, column, end: column + span, first: k === 0, last: k === all.length - 1 }, tr, tcPr);
     if (continues) {
-      const fill = fillOf(tc);
-      cell = { text: '', mergeUp: true, ...(fill ? { fill } : {}) };
+      cell = { text: '', mergeUp: true, ...(look.fill ? { fill: look.fill } : {}), ...(look.borders ? { borders: look.borders } : {}) };
     } else {
+      // The table style sets its cells' text, under each paragraph's own style.
+      const usual = context.defaults;
+      context.defaults = merge(usual, look.props);
       const read = parts(tc, context, depth + 1);
-      const made = cellOf(tc, read);
+      context.defaults = usual;
+      const made = cellOf(look, read);
       cell = made.cell;
       if (made.size !== undefined) sizes.push(made.size);
       for (const [k, part] of read.entries()) {
@@ -1265,7 +1476,7 @@ function tableRow(tr: XmlElement, context: Context, depth: number, merging: Set<
         const rest = read.filter((other): other is Paragraph => !isTable(other));
         const last = read.slice(k + 1).every((other) => !isTable(other) && other.plain && other.runs.every((r) => !r.text.trim()));
         // Two of them, or words under it: drawn inside the cell.
-        inner.push({ at: last && rest.length === read.length - 1 ? cells.length : -1, column, table: part, tc, above: rest });
+        inner.push({ at: last && rest.length === read.length - 1 ? cells.length : -1, column, table: part, above: rest });
       }
     }
     if (span > 1) cell.span = span;
@@ -1299,13 +1510,14 @@ function table(tbl: XmlElement, context: Context, depth = 0): TableBlock {
       return more > 0 ? { ...cell, span: span + more } : cell;
     });
   };
-  for (const tr of contents(tbl, 'tr')) {
+  // Not the rows deleted with tracking.
+  const trs = contents(tbl, 'tr').filter((tr) => !firstChild(firstChild(tr, 'trPr'), 'del'));
+  const lookOf = tableCells(tbl, context);
+  for (const [row, tr] of trs.entries()) {
     const trPr = firstChild(tr, 'trPr');
-    // A row deleted with tracking.
-    if (firstChild(trPr, 'del')) continue;
     if (stillHeader && on(firstChild(trPr, 'tblHeader')) === true) headerRows += 1;
     else stillHeader = false;
-    const { cells, sizes: own, nested } = tableRow(tr, context, depth, merging);
+    const { cells, sizes: own, nested } = tableRow(tr, context, depth, merging, lookOf, { row, rows: trs.length });
     addAll(sizes, own);
     const inner = nested?.table;
     const innerColumns = inner ? Math.max(1, ...inner.rows.map((row) => row.reduce((n, c) => n + (c.span ?? 1), 0))) : 0;
@@ -1326,7 +1538,7 @@ function table(tbl: XmlElement, context: Context, depth = 0): TableBlock {
       rows.push(widened(cells));
       continue;
     }
-    const host = cellOf(nested.tc, nested.above).cell;
+    const host = cellOf(cells[nested.at]!, nested.above).cell;
     if (cut === 0) {
       // The rows read so far: their cell over that column is that much wider.
       const at = nested.column + columnsOver(0, nested.column);
@@ -1358,6 +1570,7 @@ function table(tbl: XmlElement, context: Context, depth = 0): TableBlock {
               ...(cell.span ? { span: cell.span } : {}),
               ...(cell.fill ? { fill: cell.fill } : {}),
               ...(cell.bare ? { bare: true } : {}),
+              ...(cell.borders ? { borders: cell.borders } : {}),
             };
       return { before: all.slice(0, nested.at).map(copy), after: all.slice(nested.at + 1).map(copy) };
     };
@@ -1367,14 +1580,26 @@ function table(tbl: XmlElement, context: Context, depth = 0): TableBlock {
       rows.push([...before, ...middle, ...after]);
       first = false;
     };
-    // The cell's own lines, above its table.
-    if (host.blocks || host.text.trim().length > 0) add([{ ...host, span: innerColumns }]);
-    for (const innerRow of inner.rows) {
+    // The cell's own lines, above its table; its borders go round both.
+    const lines = host.blocks || host.text.trim().length > 0;
+    const round: CellBorders = host.borders ?? {};
+    if (lines) add([{ ...host, span: innerColumns, borders: { ...round, bottom: undefined } }]);
+    for (const [k, innerRow] of inner.rows.entries()) {
       const have = innerRow.reduce((n, c) => n + (c.span ?? 1), 0);
-      add(have < innerColumns ? [...innerRow, { text: '', span: innerColumns - have }] : innerRow);
+      const middle = have < innerColumns ? [...innerRow, { text: '', span: innerColumns - have }] : innerRow;
+      add(
+        middle.map((cell, n): TableCell => {
+          const borders: CellBorders = { ...cell.borders };
+          if (k === 0 && !lines) borders.top ??= round.top;
+          if (k === inner.rows.length - 1) borders.bottom ??= round.bottom;
+          if (n === 0) borders.start ??= round.start;
+          if (n === middle.length - 1) borders.end ??= round.end;
+          return { ...cell, borders };
+        }),
+      );
     }
   }
-  const block: TableBlock = { type: 'table', rows };
+  const block: TableBlock = { type: 'table', rows, ownBorders: true };
   if (widths.some((w) => w > 0)) block.widths = widths;
   if (headerRows > 0) block.headerRows = headerRows;
   if (on(firstChild(firstChild(tbl, 'tblPr'), 'bidiVisual'))) block.dir = 'rtl';
@@ -1553,6 +1778,26 @@ function noteBlocks(context: Context): Block[] {
   return footnotes.length > 0 ? [{ type: 'rule' }, ...footnotes] : [];
 }
 
+const NUMERALS: Record<string, SectionBlock['numbers']> = {
+  lowerRoman: 'lowerRoman',
+  upperRoman: 'upperRoman',
+  lowerLetter: 'lowerLetter',
+  upperLetter: 'upperLetter',
+  hindiNumbers: 'arabicIndic',
+  arabicIndic: 'arabicIndic',
+};
+
+/** Where a section's page numbers start again, and the numerals they are in (`w:pgNumType`). */
+function pageNumbers(section: XmlElement | null): Pick<SectionBlock, 'start' | 'numbers'> {
+  const type = firstChild(section, 'pgNumType');
+  const start = number(attr(type, 'start'));
+  const numbers = NUMERALS[attr(type, 'fmt') ?? ''];
+  return {
+    ...(start !== undefined && start >= 0 && start < 1e6 ? { start: Math.floor(start) } : {}),
+    ...(numbers ? { numbers } : {}),
+  };
+}
+
 /** Whether `bytes` is a Word document: a zip with `word/document.xml`. */
 export function isDocx(bytes: Uint8Array): boolean {
   return hasPart(bytes, 'word/document.xml');
@@ -1572,6 +1817,8 @@ export function readDocx(bytes: Uint8Array): ReadDocument {
       /^word\/_rels\/[^/]+\.rels$/.test(name) ||
       name === 'docProps/core.xml' ||
       name === 'word/theme/theme1.xml' ||
+      name === 'word/comments.xml' ||
+      /^word\/diagrams\/data\d*\.xml$/.test(name) ||
       name.startsWith('word/media/'),
     (name) => name.startsWith('word/media/'),
   );
@@ -1609,10 +1856,12 @@ export function readDocx(bytes: Uint8Array): ReadDocument {
       } else if (attr(firstChild(s.section, 'type'), 'val') !== 'continuous') blocks.push({ type: 'pageBreak' });
     }
     const carried = furniture(s.parts, s.page ?? first);
+    if (carried) Object.assign(carried, pageNumbers(s.section));
     // The first section's go with the document; one whose first or even pages
     // have their own, or that changes them, says so where it starts.
     const same = (kind: 'header' | 'footer') => carried?.[kind] === current[kind] && carried?.even?.[kind] === current.even?.[kind];
-    if (carried && s.blocks.length > 0 && (carried.first || (k === 0 ? carried.even : current.first || !same('header') || !same('footer')))) {
+    const counts = carried?.start !== undefined || carried?.numbers !== current.numbers;
+    if (carried && s.blocks.length > 0 && (carried.first || counts || (k === 0 ? carried.even : current.first || !same('header') || !same('footer')))) {
       blocks.push(carried);
     }
     if (carried) current = carried;
@@ -1633,6 +1882,8 @@ export function readDocx(bytes: Uint8Array): ReadDocument {
     title: title || undefined,
     page: first,
     picturesLeftOut: context.leftOut,
+    commentsLeftOut: childElements(parseXml(partText(parts, 'word/comments.xml') ?? ''), 'comment').length,
+    embeddedLeftOut: descendants(root, 'altChunk').length,
     truncated: root.truncated === true || context.truncated === true,
   };
 }
