@@ -304,4 +304,27 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(text).toHaveLength(2);
     for (const line of ENGLISH) for (const k of [0, 1]) expect(tight(text[k])).toContain(tight(line));
   });
+
+  for (const deleting of [false, true])
+    test(`the reading goes on while Organize pages is used${deleting ? ', and a page deleted there stays deleted' : ''}`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/ocr/turned.pdf', import.meta.url)));
+      await chooseTool(page, 'Scan & OCR');
+      await panel(page).getByRole('button', { name: 'Recognize text', exact: true }).click();
+      await expect(panel(page).getByRole('status').first()).toContainText('of 3', { timeout: 30_000 });
+      await chooseTool(page, 'Organize pages');
+      const pages = page.getByRole('listbox', { name: 'Pages' }).getByRole('option');
+      await expect(pages).toHaveCount(3);
+      if (deleting) {
+        await pages.first().click();
+        await page.locator('.pane-end').getByRole('button', { name: 'Delete', exact: true }).click();
+        await expect(pages).toHaveCount(2);
+      }
+      // Back while it still reads, or when it has: the panel says how far it is, then what came of it.
+      await chooseTool(page, 'Scan & OCR');
+      await expect(outcome(page)).toContainText(`Text layer added: ${deleting ? 2 : 3} pages`, { timeout: 180_000 });
+      const text = (await readSaved(await saveAs(page, `test-results/ocr-organized-${deleting}.pdf`))).text;
+      expect(text).toHaveLength(deleting ? 2 : 3);
+      for (const line of ENGLISH) for (const k of deleting ? [0, 1] : [1, 2]) expect(tight(text[k])).toContain(tight(line));
+    });
 });

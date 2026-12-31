@@ -2997,16 +2997,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const from = await readDocument(true);
       if (!from) throw new Error('E_NOT_FOUND: no open file');
       const reading = { ...(options ?? PLAIN_READING), keepOnStop: true };
-      const read = await readScans(client, from.bytes, passwordRef.current, languages, scope, onProgress, signal, reading);
+      const gone = () => sequence !== openSequence.current || !documentRef.current;
+      // Nobody waits for the pages of a document that was closed or left: the reading ends with it.
+      const ended = new AbortController();
+      const stopped = () => ended.abort();
+      if (signal?.aborted) stopped();
+      signal?.addEventListener('abort', stopped);
+      const told = (progress: OcrProgress) => (gone() ? stopped() : onProgress(progress));
+      const read = await readScans(client, from.bytes, passwordRef.current, languages, scope, told, ended.signal, reading).finally(() => signal?.removeEventListener('abort', stopped));
       // The person goes on working while it reads. A page deleted meanwhile
       // used to throw the whole reading away: what was read is written on
       // the file as it is by now, each page wherever it went.
       for (let left = 3; ; left -= 1) {
+        // Another tool may have been chosen meanwhile. Organize pages and Edit
+        // text hold the file and undo by putting whole copies of it back,
+        // which would take the words out again: they are written once the
+        // file is back in the view.
+        while (!gone() && (warraqOwnsDocument(stateRef.current) || stateRef.current.switching)) await new Promise((resolve) => setTimeout(resolve, 250));
+        if (gone()) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
         const now = await readDocument(true);
-        if (sequence !== openSequence.current || !documentRef.current || !now) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        if (gone() || !now) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
         const moved = now.generation === from.generation ? { read, changed: [] } : await movedTo(client, from.bytes, now.bytes, passwordRef.current, read);
         const { bytes: written, ...outcome } = await writeRead(client, now.bytes, passwordRef.current, moved.read, true);
-        if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        if (gone()) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
         try {
           if (outcome.pages > 0) await replaceMadeFrom(now.generation, written);
           return { ...outcome, changed: moved.changed };
