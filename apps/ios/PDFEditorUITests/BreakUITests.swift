@@ -155,6 +155,28 @@ final class BreakUITests: XCTestCase {
         XCTAssertTrue(asked || text.contains("ZQX"), "the words typed are kept, or asked about")
     }
 
+    /// The app started again after it was ended with work unsaved. First as a
+    /// person starts it: it goes back to the document it had open, which is
+    /// the original without the change, so something has to say that a copy
+    /// was kept (`told`). Then on the list of files, where the copy is
+    /// (`kept`): looked for on the first screen alone, it was missed on the
+    /// iPad, whose first screen is the document (run 53024763879).
+    private func startAgain(picture: String) -> (kept: Bool, told: Bool) {
+        let copy = NSPredicate(format: "label CONTAINS 'recovered' OR label CONTAINS 'kept as a copy'")
+        let again = XCUIApplication()
+        again.launchArguments = ["-AppleLanguages", "(en)", "-language", "en"]
+        again.launch()
+        pause(10)
+        shot(picture)
+        let told = again.descendants(matching: .any).matching(copy).firstMatch.exists
+        again.terminate()
+        again.launchArguments += ["-startScreen", "files"]
+        again.launch()
+        let kept = again.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'recovered'")).firstMatch.waitForExistence(timeout: 20)
+        shot("\(picture)-files")
+        return (kept, told)
+    }
+
     func testWordsTypedInEditSurviveTheAppClosing() throws {
         let file = try PartBApp.copyFixture(PartBApp.threePages)
         let ui = try PartBApp.launch(file: file, arguments: ["-warraqFresh", "1"])
@@ -164,14 +186,10 @@ final class BreakUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         pause(4)
         ui.app.terminate()
-        let again = XCUIApplication()
-        again.launchArguments = ["-AppleLanguages", "(en)", "-language", "en"]
-        again.launch()
-        pause(6)
-        shot("after-closing-while-typing")
-        let recovered = again.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'recovered'")).firstMatch.waitForExistence(timeout: 10)
-        say("typed-words-closed", "typed in Edit, went to the Home Screen, the system ended the app: brought back \(recovered)")
-        XCTAssertTrue(recovered, "the words typed come back in a recovered copy")
+        let found = startAgain(picture: "after-closing-while-typing")
+        say("typed-words-closed", "typed in Edit, went to the Home Screen, the system ended the app: brought back \(found.kept), still told of it ten seconds after the start \(found.told)")
+        XCTAssertTrue(found.kept, "the words typed come back in a recovered copy")
+        XCTAssertTrue(found.told, "the person is told where the words went, for longer than a glance")
     }
 
     /// The app ended while it was in front: a crash, or the battery.
@@ -188,14 +206,10 @@ final class BreakUITests: XCTestCase {
         ui.waitForEdited()
         pause(20)
         ui.app.terminate()
-        let again = XCUIApplication()
-        again.launchArguments = ["-AppleLanguages", "(en)", "-language", "en"]
-        again.launch()
-        pause(6)
-        shot("after-ending-in-front")
-        let recovered = again.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'recovered'")).firstMatch.waitForExistence(timeout: 10)
-        say("ended-in-front", "a highlight not saved for 20 seconds, then the app ended while in front: brought back \(recovered)")
-        XCTAssertTrue(recovered, "the change comes back, as it does on the computer")
+        let found = startAgain(picture: "after-ending-in-front")
+        say("ended-in-front", "a highlight not saved for 20 seconds, then the app ended while in front: brought back \(found.kept), still told of it ten seconds after the start \(found.told)")
+        XCTAssertTrue(found.kept, "the change comes back, as it does on the computer")
+        XCTAssertTrue(found.told, "the person is told where the change went, for longer than a glance")
     }
 
     // MARK: - Every screen, in Arabic and English
