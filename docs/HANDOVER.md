@@ -302,8 +302,12 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
   that was forgotten, and compares the files part by part with the computer's. A file with no
   words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
-  own viewer and was not changed. Proof is GitHub's Mac (`ExportTests.swift`): see the pull
-  request for whether it has passed. Not tried on a real iPhone.
+  own viewer and was not changed. On GitHub's Mac the app built with it and 79 of 82
+  tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
+  see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
+  tried on a real iPhone.
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
