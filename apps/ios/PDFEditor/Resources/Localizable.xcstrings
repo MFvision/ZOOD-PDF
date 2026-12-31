@@ -13274,6 +13274,76 @@
           }
         }
       }
+    },
+    "Could not be read, so not added: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُضف لتعذّر قراءته: %@"
+          }
+        }
+      }
+    },
+    "Pictures that could not be read, so not added: %lld": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صور لم تُضف لتعذّر قراءتها: %lld"
+          }
+        }
+      }
+    },
+    "Nothing was made, because this could not be read: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُنشأ أي ملف، لتعذّر قراءة: %@"
+          }
+        }
+      }
+    },
+    "Nothing was made, because this has a password: %@. Remove it with Unlock in Quick tools, then try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُنشأ أي ملف، لأن هذا محمي بكلمة سر: %@. أزِلها بأداة «فتح القفل» في الأدوات السريعة، ثم حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "Not kept: %lld. The device may be full.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُحفظ: %lld. قد يكون الجهاز ممتلئًا."
+          }
+        }
+      }
+    },
+    "Leave it out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تخطّي هذا الملف"
+          }
+        }
+      }
+    },
+    "Sorted, except these, which are as they were: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم الترتيب، ما عدا هذه الملفات فبقيت كما كانت: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

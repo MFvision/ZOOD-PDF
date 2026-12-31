@@ -308,19 +308,23 @@ final class LibraryModel {
         guard !urls.isEmpty else { return }
         Task {
             var files: [(name: String, bytes: Data)] = []
+            var unread: [String] = []
             for url in urls {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 if let bytes = try? Data(contentsOf: url) {
                     files.append((url.lastPathComponent, bytes))
+                } else {
+                    unread.append(url.lastPathComponent)
                 }
             }
             do {
+                guard unread.isEmpty else { throw PDFMaker.Failure.unreadable(unread) }
                 let bytes = try await PDFMaker.pdf(fromFiles: files)
                 let name = urls.count == 1 ? urls[0].deletingPathExtension().lastPathComponent : String(localized: "Combined")
                 _ = try adopt(bytes: bytes, name: name)
             } catch {
-                self.error = LocalizedStringKey(error.localizedDescription)
+                self.error = PagesModel.describe(error)
             }
         }
     }
@@ -416,10 +420,10 @@ final class LibraryModel {
     func freeName(for fileName: String, in folder: URL) -> URL {
         let base = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension
-        var candidate = folder.appending(path: fileName)
+        var candidate = folder.appending(path: FileNames.fitting(base, ext: ext))
         var n = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = folder.appending(path: "\(base) \(n).\(ext)")
+            candidate = folder.appending(path: FileNames.fitting(base, suffix: " \(n)", ext: ext))
             n += 1
         }
         return candidate
@@ -723,7 +727,7 @@ final class LibraryModel {
                 opened = model
                 await model.load()
             } catch {
-                self.error = LocalizedStringKey(error.localizedDescription)
+                self.error = PagesModel.describe(error)
             }
         }
     }

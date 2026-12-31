@@ -106,7 +106,7 @@ enum QuickRunner {
     static func run(_ tool: QuickTool, _ input: Input) async throws -> QuickResult {
         let folder = try Exporter.folder()
         func write(_ data: Data, _ suffix: String, _ ext: String) throws -> URL {
-            let url = folder.appending(path: "\(input.name)\(suffix).\(ext)")
+            let url = folder.appending(path: FileNames.fitting(input.name, suffix: suffix, ext: ext))
             try data.write(to: url)
             return url
         }
@@ -153,11 +153,12 @@ enum QuickRunner {
         case .split:
             let count = await core.pageCount
             var files: [URL] = []
-            for page in 0..<min(count, 300) {
+            // Every page, or an error: it stopped at 300 and said it was done.
+            for page in 0..<count {
+                try Task.checkCancellation()
                 let reply = try await core.call(op: "pages.extract", args: PagesArgs(pages: [page]))
-                if let bytes = reply.blobs.first {
-                    files.append(try write(bytes, " - " + String(localized: "page \(page + 1)"), "pdf"))
-                }
+                guard let bytes = reply.blobs.first else { throw CoreError.badReply("pages.extract answered no file") }
+                files.append(try write(bytes, " - " + String(localized: "page \(page + 1)"), "pdf"))
             }
             return QuickResult(tool: tool, files: files, note: String(localized: "\(files.count) files, one for each page."))
         case .keepPages:
@@ -400,20 +401,7 @@ struct QuickToolsView: View {
             }
             let pdfs = result.files.filter { $0.pathExtension.lowercased() == "pdf" }
             if !pdfs.isEmpty {
-                Button {
-                    for url in pdfs {
-                        if let bytes = try? Data(contentsOf: url) {
-                            _ = try? library.adopt(bytes: bytes, name: url.deletingPathExtension().lastPathComponent, open: false)
-                        }
-                    }
-                    if pdfs.count == 1, let url = pdfs.first, let bytes = try? Data(contentsOf: url) {
-                        _ = bytes
-                        dismiss()
-                        if let saved = library.documents.first(where: { $0.name == url.deletingPathExtension().lastPathComponent }) {
-                            library.open(saved)
-                        }
-                    }
-                } label: {
+                Button { keep(pdfs) } label: {
                     Label(pdfs.count == 1 ? "Keep in My files and open" : "Keep \(pdfs.count) files in My files", systemImage: "tray.and.arrow.down")
                 }
                 .accessibilityIdentifier("quick.keep")
@@ -423,6 +411,25 @@ struct QuickToolsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Surface.groupedCell, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .accessibilityIdentifier("quick.result")
+    }
+
+    /// Keeps what was made among My files, and opens it when it is one file.
+    private func keep(_ pdfs: [URL]) {
+        var kept: [URL] = []
+        for url in pdfs {
+            if let bytes = try? Data(contentsOf: url),
+               let saved = try? library.adopt(bytes: bytes, name: url.deletingPathExtension().lastPathComponent, open: false) {
+                kept.append(saved)
+            }
+        }
+        guard kept.count == pdfs.count else {
+            error = "Not kept: \(pdfs.count - kept.count). The device may be full."
+            return
+        }
+        if kept.count == 1 {
+            dismiss()
+            library.open(url: kept[0])
+        }
     }
 
     private func run(_ tool: QuickTool, asked: Bool) async {

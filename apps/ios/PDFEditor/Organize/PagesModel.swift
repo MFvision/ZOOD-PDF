@@ -5,14 +5,52 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WarraqCore
 
+/// What an operation did to the places of the pages. The pages chosen in the
+/// grid follow it, and so does anything asked for while it was still under
+/// way: page 3 chosen and a page added before it once left the choice on
+/// another page, and Delete took that one.
+enum PageChange: Equatable {
+    case inserted(at: Int, count: Int)
+    case removed(Set<Int>)
+    /// `order[k]` is the page that was at `order[k]` and is now at `k`.
+    case reordered([Int])
+
+    /// Where page `page` is now; nil once it is gone.
+    func page(_ page: Int) -> Int? {
+        switch self {
+        case let .inserted(at, count): page >= at ? page + count : page
+        case let .removed(gone): gone.contains(page) ? nil : page - gone.count { $0 < page }
+        case let .reordered(order): order.firstIndex(of: page)
+        }
+    }
+
+    /// Where a place between pages is now (0 before the first page). Pages
+    /// put into that same place stay before what goes in next, so files come
+    /// in the order they were chosen.
+    func place(_ place: Int) -> Int {
+        switch self {
+        case let .inserted(at, count): return place >= at ? place + count : place
+        case let .removed(gone): return place - gone.count { $0 < place }
+        case let .reordered(order):
+            guard place > 0, place < order.count else { return place }
+            return (order.firstIndex(of: place - 1) ?? place - 1) + 1
+        }
+    }
+}
+
 /// The pages of a document as things to organize: each operation is one
 /// of the core's `pages.*` ops on the open document — an incremental update
 /// the original bytes wait under until Save — with a step of undo.
+///
+/// Operations run one after another, in the order they were asked for. The
+/// pages each one names are those the person saw when they asked.
 @MainActor @Observable
 final class PagesModel {
     let model: DocumentModel
     var selection: Set<Int> = []
-    private(set) var working = false
+    /// The operations asked for and not finished.
+    private var waiting = 0
+    var working: Bool { waiting > 0 }
     /// What went wrong, shown once: one of the app's own messages (a key
     /// of the String Catalog) or the core's.
     var error: LocalizedStringKey?
@@ -22,12 +60,83 @@ final class PagesModel {
     /// The interface's language, for the words in a produced file's name.
     var locale: Locale = .current
 
+    /// Every change to the places of the pages so far.
+    @ObservationIgnored private var changes: [PageChange] = []
+    /// The last operation asked for: the next one waits for it.
+    @ObservationIgnored private var last: Task<Void, Never>?
+    /// The document's revision after the last operation of this model's own.
+    @ObservationIgnored private var seenRevision: Int
+
     init(model: DocumentModel) {
         self.model = model
+        seenRevision = model.revision
     }
 
     var pageCount: Int { model.pageCount }
     var selected: [Int] { selection.sorted() }
+
+    // MARK: - Running an operation
+
+    /// The moment something was asked for: what has changed since then is
+    /// added to the pages it named.
+    private struct Asked { let changes: Int }
+
+    private func page(_ page: Int, since asked: Asked) -> Int? {
+        var now: Int? = page
+        for change in changes[asked.changes...] { now = now.flatMap(change.page) }
+        return now
+    }
+
+    private func pages(_ pages: [Int], since asked: Asked) -> [Int] {
+        pages.compactMap { page($0, since: asked) }
+    }
+
+    private func place(_ place: Int, since asked: Asked) -> Int {
+        changes[asked.changes...].reduce(place) { $1.place($0) }
+    }
+
+    private func perform(asked: Asked? = nil, _ job: @escaping @MainActor (Asked) async throws -> Void) {
+        let asked = asked ?? Asked(changes: changes.count)
+        let before = last
+        waiting += 1
+        last = Task {
+            await before?.value
+            do {
+                try await job(asked)
+            } catch {
+                self.error = Self.describe(error)
+            }
+            seenRevision = model.revision
+            waiting -= 1
+        }
+    }
+
+    private func note(_ change: PageChange) {
+        changes.append(change)
+        selection = Set(selection.compactMap(change.page))
+    }
+
+    /// Undo, redo or another tool changed the document: which pages moved is
+    /// not known here, so none stays chosen rather than the wrong ones.
+    func noticeOtherChanges() {
+        guard !working, model.revision != seenRevision else { return }
+        seenRevision = model.revision
+        selection = []
+    }
+
+    private struct InsertFile: Encodable { let at: Int; let password: String? }
+    private struct Pages: Encodable { let pages: [Int] }
+
+    private func insertFile(_ bytes: Data, password: String?, at: Int) async throws {
+        let before = pageCount
+        try await model.apply("pages.insert_file", args: InsertFile(at: at, password: password), blobs: [bytes], undoManager: undoManager)
+        note(.inserted(at: at, count: pageCount - before))
+    }
+
+    private func remove(_ pages: [Int]) async throws {
+        try await model.apply("pages.delete", args: Pages(pages: pages), undoManager: undoManager)
+        note(.removed(Set(pages)))
+    }
 
     // MARK: - Reordering
 
@@ -47,79 +156,177 @@ final class PagesModel {
     }
 
     func move(_ pages: [Int], before target: Int) {
-        let order = Self.order(moving: pages, before: target, count: pageCount)
-        guard order != Array(0..<pageCount) else { return }
         struct Args: Encodable { let order: [Int] }
-        run("pages.reorder", Args(order: order)) { [weak self] in
-            self?.selection = []
+        perform { [self] asked in
+            let order = Self.order(moving: self.pages(pages, since: asked), before: place(target, since: asked), count: pageCount)
+            guard order != Array(0..<pageCount) else { return }
+            try await model.apply("pages.reorder", args: Args(order: order), undoManager: undoManager)
+            note(.reordered(order))
+            selection = []
         }
     }
 
     // MARK: - Turning, deleting, inserting
 
     func rotate(_ pages: [Int], quarterTurns: Int) {
-        guard !pages.isEmpty else { return }
         struct Args: Encodable { let pages: [Int]; let quarterTurns: Int }
-        run("pages.rotate", Args(pages: pages, quarterTurns: quarterTurns))
+        guard !pages.isEmpty else { return }
+        perform { [self] asked in
+            let pages = self.pages(pages, since: asked)
+            guard !pages.isEmpty else { return }
+            try await model.apply("pages.rotate", args: Args(pages: pages, quarterTurns: quarterTurns), undoManager: undoManager)
+        }
     }
 
     func delete(_ pages: [Int]) {
-        guard !pages.isEmpty, pages.count < pageCount else {
+        guard !pages.isEmpty, working || pages.count < pageCount else {
             error = "A document keeps at least one page."
             return
         }
-        struct Args: Encodable { let pages: [Int] }
-        run("pages.delete", Args(pages: pages)) { [weak self] in
-            self?.selection = []
+        perform { [self] asked in
+            let pages = self.pages(pages, since: asked)
+            guard !pages.isEmpty else { return }
+            guard pages.count < pageCount else {
+                error = "A document keeps at least one page."
+                return
+            }
+            try await remove(pages)
         }
     }
 
     /// A blank page after `after` (or first, for -1), the size of its neighbour.
     func insertBlank(after: Int) {
         struct Args: Encodable { let at: Int; let like: Int }
-        run("pages.insert_blank", Args(at: after + 1, like: max(after, 0)))
+        perform { [self] asked in
+            let at = place(after + 1, since: asked)
+            let before = pageCount
+            try await model.apply("pages.insert_blank", args: Args(at: at, like: max(at - 1, 0)), undoManager: undoManager)
+            note(.inserted(at: at, count: pageCount - before))
+        }
     }
 
     /// Another PDF's pages at `at`.
     func insert(pdf bytes: Data, password: String? = nil, at: Int) {
-        struct Args: Encodable { let at: Int; let password: String? }
-        run("pages.insert_file", Args(at: at, password: password), blobs: [bytes])
+        perform { [self] asked in
+            try await insertFile(bytes, password: password, at: place(at, since: asked))
+        }
     }
 
     /// Another PDF's pages in the place of page `page`: they go in after
     /// it, and it is deleted — two steps through the core, two of undo.
     func replace(page: Int, with bytes: Data, password: String? = nil) {
-        working = true
-        Task {
-            do {
-                struct Insert: Encodable { let at: Int; let password: String? }
-                try await model.apply("pages.insert_file", args: Insert(at: page + 1, password: password), blobs: [bytes], undoManager: undoManager)
-                struct Delete: Encodable { let pages: [Int] }
-                try await model.apply("pages.delete", args: Delete(pages: [page]), undoManager: undoManager)
-                selection = []
-            } catch {
-                self.error = Self.describe(error)
-            }
-            working = false
+        perform { [self] asked in try await put(bytes, password: password, inPlaceOf: page, asked: asked) }
+    }
+
+    private func put(_ bytes: Data, password: String?, inPlaceOf page: Int, asked: Asked) async throws {
+        try await insertFile(bytes, password: password, at: place(page + 1, since: asked))
+        if let old = self.page(page, since: asked) { try await remove([old]) }
+    }
+
+    /// Pictures as pages at `at`: the core makes a PDF of them first, each
+    /// upright by its EXIF orientation, then inserts it. `chosen` is how many
+    /// the person chose, when some could not be fetched.
+    func insert(pictures: [Data], of chosen: Int? = nil, at: Int) {
+        let missing = (chosen ?? pictures.count) - pictures.count
+        if missing > 0 { error = "Pictures that could not be read, so not added: \(missing)" }
+        guard !pictures.isEmpty else { return }
+        perform { [self] asked in
+            let made = try await PDFMaker.pdf(fromPictures: pictures, fullSize: true)
+            try await insertFile(made, password: nil, at: place(at, since: asked))
         }
     }
 
-    /// Pictures as pages at `at`: the core makes a PDF of them first
-    /// (`create.images`, each upright by its EXIF orientation), then inserts it.
-    func insert(pictures: [Data], at: Int) {
-        guard !pictures.isEmpty else { return }
-        working = true
+    // MARK: - Files chosen to go in
+
+    /// A PDF chosen in Files; `bytes` nil when it could not be read.
+    struct Incoming {
+        let name: String
+        let bytes: Data?
+    }
+
+    /// Where the chosen files go.
+    enum Spot: Equatable {
+        case at(Int)
+        case end
+        case inPlaceOf(Int)
+    }
+
+    /// A chosen file that asks for its password before it can go in.
+    struct Question: Equatable {
+        let name: String
+        /// The password just typed did not open it.
+        let wrong: Bool
+    }
+
+    private(set) var question: Question?
+    @ObservationIgnored private var answering: CheckedContinuation<String?, Never>?
+
+    /// The password typed for the file asked about; nil leaves that file out.
+    func answer(_ password: String?) {
+        question = nil
+        answering?.resume(returning: password)
+        answering = nil
+    }
+
+    private func ask(_ name: String, wrong: Bool) async -> String? {
+        answer(nil)
+        return await withCheckedContinuation { continuation in
+            answering = continuation
+            question = Question(name: name, wrong: wrong)
+        }
+    }
+
+    /// The chosen files' pages, in the order they were chosen. Protected ones
+    /// are asked about first, one after another, and each file that cannot be
+    /// read is named: of several protected files only the last was asked for,
+    /// and one that could not be read was left out without a word.
+    func bring(_ files: [Incoming], to spot: Spot) {
+        let end = pageCount
+        let asked = Asked(changes: changes.count)
+        waiting += 1
         Task {
-            do {
-                struct Args: Encodable { let paper = "own"; let orientation = "auto" }
-                let made = try await Core.callStatic(op: "create.images", args: Args(), blobs: pictures)
-                guard let pdf = made.blobs.first else { throw CoreError.badReply("create.images answered no file") }
-                struct Insert: Encodable { let at: Int; let password: String? }
-                try await model.apply("pages.insert_file", args: Insert(at: at, password: nil), blobs: [pdf], undoManager: undoManager)
-            } catch {
-                self.error = Self.describe(error)
+            var ready: [(bytes: Data, password: String?)] = []
+            var unread: [String] = []
+            var askedBefore = false
+            for file in files {
+                guard let bytes = file.bytes else {
+                    unread.append(file.name)
+                    continue
+                }
+                var tried: String?
+                asking: while true {
+                    switch await BatchEngine.opening(bytes, password: tried) {
+                    case let .success(password):
+                        ready.append((bytes, password))
+                        break asking
+                    case .failure(.needsPassword), .failure(.wrongPassword):
+                        // The screen takes the last question away before it can show another.
+                        if askedBefore { try? await Task.sleep(for: .milliseconds(500)) }
+                        askedBefore = true
+                        guard let typed = await ask(file.name, wrong: tried != nil) else { break asking }
+                        tried = typed
+                        if typed.isEmpty { tried = " " }
+                    case .failure:
+                        unread.append(file.name)
+                        break asking
+                    }
+                }
             }
-            working = false
+            let files = ready
+            if !files.isEmpty {
+                perform(asked: asked) { [self] asked in
+                    switch spot {
+                    case let .at(place):
+                        for file in files { try await insertFile(file.bytes, password: file.password, at: self.place(place, since: asked)) }
+                    case .end:
+                        for file in files { try await insertFile(file.bytes, password: file.password, at: self.place(end, since: asked)) }
+                    case let .inPlaceOf(page):
+                        for file in files { try await put(file.bytes, password: file.password, inPlaceOf: page, asked: asked) }
+                    }
+                }
+            }
+            if !unread.isEmpty { error = "Could not be read, so not added: \(unread.joined(separator: ", "))" }
+            waiting -= 1
         }
     }
 
@@ -129,53 +336,47 @@ final class PagesModel {
     /// document's name.
     func extract(_ pages: [Int]) {
         guard !pages.isEmpty else { return }
-        working = true
-        Task {
-            do {
-                let url = try await extractFile(pages, name: "\(model.name) – \(String(localized: "pages", locale: locale)) \(pages.map { String($0 + 1) }.joined(separator: ","))")
-                produced = [url]
-            } catch {
-                self.error = Self.describe(error)
-            }
-            working = false
+        perform { [self] asked in
+            let pages = self.pages(pages, since: asked)
+            guard !pages.isEmpty else { return }
+            produced = [try await extractFile(pages, suffix: " – \(Self.words(for: pages, locale: locale))")]
         }
+    }
+
+    /// The pages in a file's name: "pages 1-3,5", or how many when they are
+    /// too many to list.
+    static func words(for pages: [Int], locale: Locale) -> String {
+        if let list = FileNames.pageList(pages) { return "\(String(localized: "pages", locale: locale)) \(list)" }
+        return String(localized: "\(pages.count) pages", locale: locale)
     }
 
     /// Every `every` pages a file: "name 1.pdf", "name 2.pdf", …
     func split(every: Int) {
         let step = max(every, 1)
-        guard pageCount > step else {
+        guard working || pageCount > step else {
             error = "There is nothing to split at that size."
             return
         }
-        working = true
-        Task {
-            do {
-                var files: [URL] = []
-                var start = 0
-                var part = 1
-                while start < pageCount {
-                    let pages = Array(start..<min(start + step, pageCount))
-                    files.append(try await extractFile(pages, name: "\(model.name) \(part)"))
-                    start += step
-                    part += 1
-                }
-                produced = files
-            } catch {
-                self.error = Self.describe(error)
+        perform { [self] _ in
+            guard pageCount > step else {
+                error = "There is nothing to split at that size."
+                return
             }
-            working = false
+            var files: [URL] = []
+            for start in stride(from: 0, to: pageCount, by: step) {
+                files.append(try await extractFile(Array(start..<min(start + step, pageCount)), suffix: " \(files.count + 1)"))
+            }
+            produced = files
         }
     }
 
-    private func extractFile(_ pages: [Int], name: String) async throws -> URL {
+    private func extractFile(_ pages: [Int], suffix: String) async throws -> URL {
         guard let core = await model.readyEngine() else { throw CoreError.closed }
-        struct Args: Encodable { let pages: [Int] }
-        let reply = try await core.call(op: "pages.extract", args: Args(pages: pages))
+        let reply = try await core.call(op: "pages.extract", args: Pages(pages: pages))
         guard let bytes = reply.blobs.first else { throw CoreError.badReply("pages.extract answered no file") }
         let folder = FileManager.default.temporaryDirectory.appending(path: "pages-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: "\(name).pdf")
+        let url = folder.appending(path: FileNames.fitting(model.name, suffix: suffix, ext: "pdf"))
         try bytes.write(to: url)
         return url
     }
@@ -190,25 +391,16 @@ final class PagesModel {
     }
 
     func crop(_ pages: [Int], margins: Margins) {
-        guard !pages.isEmpty else { return }
         struct Args: Encodable { let pages: [Int]; let margins: Margins }
-        run("pages.crop", Args(pages: pages, margins: margins))
-    }
-
-    // MARK: - Running an operation
-
-    private func run<A: Encodable>(_ op: String, _ args: A, blobs: [Data] = [], then: (() -> Void)? = nil) {
-        working = true
-        Task {
-            do {
-                try await model.apply(op, args: args, blobs: blobs, undoManager: undoManager)
-                then?()
-            } catch {
-                self.error = Self.describe(error)
-            }
-            working = false
+        guard !pages.isEmpty else { return }
+        perform { [self] asked in
+            let pages = self.pages(pages, since: asked)
+            guard !pages.isEmpty else { return }
+            try await model.apply("pages.crop", args: Args(pages: pages, margins: margins), undoManager: undoManager)
         }
     }
+
+    // MARK: - What went wrong
 
     /// An error as the interface says it: the app's own words for the
     /// core's common refusals, else the message as it came.
@@ -222,6 +414,9 @@ final class PagesModel {
         }
         if let refusal = error as? Exporter.Refusal {
             return refusal.message
+        }
+        if let failure = error as? PDFMaker.Failure {
+            return failure.message
         }
         return LocalizedStringKey(error.localizedDescription)
     }

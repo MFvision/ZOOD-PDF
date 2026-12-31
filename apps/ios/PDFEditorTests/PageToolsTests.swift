@@ -1,0 +1,255 @@
+@testable import PDFEditor
+import ImageIO
+import PDFKit
+import UniformTypeIdentifiers
+import WarraqCore
+import XCTest
+
+/// The faults found in the page tools on 2026-12-31: pages, files or an order
+/// lost, and nothing said. In `BatchTests`, which GitHub's Mac runs.
+extension BatchTests {
+    private static let threePages = "chrome-notonaskh-justified-3pages"
+    private static let invoice = "coretext-sfarabic-mixed-invoice"
+    private static let form = "acroform-pdflib-arabic-fields"
+
+    private func place() throws -> URL {
+        let folder = try PartB.folder()
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    /// A document of `count` pages, "Page 1", "Page 2", …
+    private func numbered(_ count: Int) -> Data {
+        UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { context in
+            for page in 1...count {
+                context.beginPage()
+                ("Page \(page)" as NSString).draw(at: CGPoint(x: 60, y: 60), withAttributes: [.font: UIFont.systemFont(ofSize: 14)])
+            }
+        }
+    }
+
+    private func settle(_ model: PagesModel, _ what: String = "") async throws {
+        let deadline = Date(timeIntervalSinceNow: 60)
+        while model.working, Date() < deadline { try await Task.sleep(for: .milliseconds(30)) }
+        XCTAssertFalse(model.working, "finished \(what)")
+    }
+
+    private func start(of model: DocumentModel, page: Int) async -> String {
+        String((await model.text(ofPage: page) ?? "").prefix(60))
+    }
+
+    // MARK: - Organize
+
+    func testWhereAPageIsAfterAChange() {
+        XCTAssertEqual(PageChange.inserted(at: 1, count: 2).page(0), 0)
+        XCTAssertEqual(PageChange.inserted(at: 1, count: 2).page(1), 3)
+        XCTAssertEqual(PageChange.inserted(at: 1, count: 2).place(1), 3, "what goes in next comes after")
+        XCTAssertEqual(PageChange.removed([1, 3]).page(4), 2)
+        XCTAssertNil(PageChange.removed([1, 3]).page(3))
+        XCTAssertEqual(PageChange.removed([1, 3]).place(4), 2)
+        XCTAssertEqual(PageChange.reordered([2, 0, 1]).page(2), 0)
+        XCTAssertEqual(PageChange.reordered([2, 0, 1]).place(1), 2, "still after the page it was after")
+        XCTAssertEqual(PageChange.reordered([2, 0, 1]).place(3), 3, "the end is the end")
+    }
+
+    func testTheChosenPagesStayChosenWhenPagesAreAddedOrTakenAway() async throws {
+        let model = try await PartB.loadedModel(Self.threePages, in: place())
+        let pages = PagesModel(model: model)
+        let undo = UndoManager()
+        pages.undoManager = undo
+        let third = await start(of: model, page: 2)
+        pages.selection = [2]
+        pages.insertBlank(after: 0)
+        try await settle(pages)
+        XCTAssertEqual(pages.selection, [3])
+        let chosen = await start(of: model, page: 3)
+        XCTAssertEqual(chosen, third)
+
+        // A page before it deleted from its own menu.
+        pages.delete([1])
+        try await settle(pages)
+        XCTAssertEqual(pages.selection, [2])
+
+        // Undo puts pages back where this cannot follow: nothing stays chosen.
+        undo.undo()
+        pages.noticeOtherChanges()
+        XCTAssertTrue(pages.selection.isEmpty)
+        model.close()
+    }
+
+    /// Asked for while the page before it was still going in: the page the
+    /// person chose goes, not the one that is in its place by then.
+    func testDeleteAskedForDuringAnInsertTakesTheRightPage() async throws {
+        let model = try await PartB.loadedModel(Self.threePages, in: place())
+        let pages = PagesModel(model: model)
+        let first = await start(of: model, page: 0)
+        let second = await start(of: model, page: 1)
+        pages.insertBlank(after: 0)
+        pages.delete([2])
+        try await settle(pages)
+        XCTAssertNil(pages.error)
+        XCTAssertEqual(model.pageCount, 3)
+        let now = [await start(of: model, page: 0), await start(of: model, page: 2)]
+        XCTAssertEqual(now, [first, second])
+        model.close()
+    }
+
+    func testMergedFilesKeepTheirOrderTheProtectedOneToo() async throws {
+        let model = try await PartB.loadedModel(Self.invoice, in: place())
+        let pages = PagesModel(model: model)
+        let locked = try PartB.fixture("variant-encrypted-aes256")
+        let plain = pages.pageCount
+        pages.bring([
+            .init(name: "locked.pdf", bytes: locked),
+            .init(name: "gone.pdf", bytes: nil),
+            .init(name: "chapters.pdf", bytes: try PartB.fixture(Self.threePages)),
+        ], to: .end)
+        // The password: wrong once, then right.
+        for (typed, wrong) in [("not it", false), (Self.password, true)] {
+            let deadline = Date(timeIntervalSinceNow: 20)
+            while pages.question == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(30)) }
+            XCTAssertEqual(pages.question, .init(name: "locked.pdf", wrong: wrong))
+            pages.answer(typed)
+        }
+        try await settle(pages)
+        let lockedCount = try await Core.open(bytes: locked, password: Self.password).pageCount
+        XCTAssertEqual(model.pageCount, plain + lockedCount + 3)
+        let chapter = await start(of: model, page: plain + lockedCount)
+        XCTAssertTrue(chapter.contains("الفصل"), chapter)
+        XCTAssertTrue("\(String(describing: pages.error))".contains("gone.pdf"), "the file that could not be read is named")
+        model.close()
+    }
+
+    func testReplacingWithAProtectedFileReplacesAndLeavingItOutChangesNothing() async throws {
+        let model = try await PartB.loadedModel(Self.threePages, in: place())
+        let pages = PagesModel(model: model)
+        let first = await start(of: model, page: 0)
+        let locked = try PartB.fixture("variant-encrypted-aes256")
+        for typed in [nil, Self.password] {
+            pages.bring([.init(name: "locked.pdf", bytes: locked)], to: .inPlaceOf(0))
+            let deadline = Date(timeIntervalSinceNow: 20)
+            while pages.question == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(30)) }
+            pages.answer(typed)
+            try await settle(pages)
+            let now = await start(of: model, page: 0)
+            XCTAssertEqual(now == first, typed == nil)
+        }
+        let lockedCount = try await Core.open(bytes: locked, password: Self.password).pageCount
+        XCTAssertEqual(model.pageCount, 2 + lockedCount)
+        model.close()
+    }
+
+    func testAPhotoFromTheIPhonesOwnCameraIsAdded() async throws {
+        let model = try await PartB.loadedModel(Self.invoice, in: place())
+        let pages = PagesModel(model: model)
+        let count = pages.pageCount
+        let heic = try XCTUnwrap(PartB.picture(width: 300, height: 400).heicData())
+        pages.insert(pictures: [heic], at: 0)
+        try await settle(pages)
+        XCTAssertNil(pages.error)
+        XCTAssertEqual(pages.pageCount, count + 1)
+        pages.insert(pictures: [heic], of: 2, at: 0)
+        try await settle(pages)
+        XCTAssertEqual(pages.pageCount, count + 2)
+        XCTAssertNotNil(pages.error, "one of the two chosen could not be fetched, and it is said")
+        model.close()
+    }
+
+    func testTakingOutManyPagesMakesAFile() async throws {
+        let url = try place().appending(path: "Long.pdf")
+        try numbered(120).write(to: url)
+        let model = try DocumentModel(url: url)
+        await model.load()
+        let pages = PagesModel(model: model)
+        pages.extract(Array(0..<120))
+        try await settle(pages)
+        XCTAssertNil(pages.error)
+        XCTAssertEqual(pages.produced.map(\.lastPathComponent), ["Long – pages 1-120.pdf"])
+        // Every other page: too many to list, so how many.
+        pages.extract(Array(stride(from: 0, to: 120, by: 2)))
+        try await settle(pages)
+        let made = try XCTUnwrap(pages.produced.first)
+        XCTAssertTrue(made.lastPathComponent.contains("60"), made.lastPathComponent)
+        XCTAssertEqual(PDFDocument(url: made)?.pageCount, 60)
+        model.close()
+    }
+
+    func testNamesFitTheDevice() {
+        XCTAssertEqual(FileNames.pageList([0, 1, 2, 4]), "1-3,5")
+        XCTAssertEqual(FileNames.pageList([2, 0]), "3,1", "in the order asked")
+        XCTAssertNil(FileNames.pageList(Array(stride(from: 0, to: 120, by: 2))))
+        let long = String(repeating: "عقد ", count: 60)
+        let name = FileNames.fitting(long, suffix: " – 7", ext: "pdf")
+        XCTAssertLessThanOrEqual(name.utf8.count, FileNames.maxBytes)
+        XCTAssertTrue(name.hasPrefix("عقد عقد") && name.hasSuffix(" – 7.pdf"), name)
+        XCTAssertEqual(FileNames.fitting("Lease", ext: "pdf"), "Lease.pdf")
+        XCTAssertEqual(FileNames.fitting("Lease", suffix: " 2", ext: ""), "Lease 2")
+    }
+
+    // MARK: - Quick tools
+
+    func testQuickSplitGivesEveryPage() async throws {
+        let long = String(repeating: "تقرير ", count: 24)
+        let result = try await QuickRunner.run(.split, QuickRunner.Input(name: long, bytes: numbered(305)))
+        XCTAssertEqual(result.files.count, 305)
+        XCTAssertEqual(Set(result.files.map(\.lastPathComponent)).count, 305)
+        let last = try XCTUnwrap(result.files.last)
+        XCTAssertEqual(PDFDocument(url: last)?.string?.contains("Page 305"), true)
+    }
+
+    // MARK: - Combine
+
+    func testCombiningNamesTheFilesItCannotUse() async throws {
+        let good = try PartB.fixture(Self.invoice)
+        let locked = try PartB.fixture("variant-encrypted-aes256")
+        func refusal(_ files: [(name: String, bytes: Data)]) async -> PDFMaker.Failure? {
+            do { _ = try await PDFMaker.pdf(fromFiles: files) } catch { return error as? PDFMaker.Failure }
+            return nil
+        }
+        let junk = await refusal([("a.pdf", good), ("contract.pdf", Data("%PDF not really".utf8)), ("note.jpg", Data("text".utf8)), ("b.pdf", good)])
+        XCTAssertEqual(junk, .unreadable(["contract.pdf", "note.jpg"]))
+        XCTAssertTrue(try XCTUnwrap(junk?.localizedDescription).contains("contract.pdf"))
+        let protected = await refusal([("a.pdf", good), ("locked.pdf", locked)])
+        XCTAssertEqual(protected, .protected(["locked.pdf"]))
+        XCTAssertTrue(try XCTUnwrap(protected?.localizedDescription).contains("locked.pdf"))
+        // Alone, a protected file is kept as it is.
+        let alone = try await PDFMaker.pdf(fromFiles: [("locked.pdf", locked)])
+        XCTAssertEqual(alone, locked)
+    }
+
+    func testAScanOfSeveralPagesInOneTIFFGivesEveryPage() async throws {
+        let tiff = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(tiff, UTType.tiff.identifier as CFString, 3, nil))
+        for _ in 0..<3 { CGImageDestinationAddImage(destination, try XCTUnwrap(PartB.picture(width: 200, height: 300).cgImage), nil) }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let made = try await PDFMaker.pdf(fromFiles: [("scan.tiff", tiff as Data)])
+        XCTAssertEqual(PDFDocument(data: made)?.pageCount, 3)
+    }
+
+    // MARK: - Sort with ZOOD
+
+    func testSortNeverPutsAsideAFileThatIsInNoDocument() async throws {
+        let folder = try place()
+        let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let library = LibraryModel(store: RecentsStore(fileURL: folder.appending(path: "recents.json")), documentsFolder: documents,
+                                   indexURL: folder.appending(path: "index/library.wlx"))
+        let (one, two, long) = (documents.appending(path: "scan 1.pdf"), documents.appending(path: "scan 2.pdf"), documents.appending(path: "Pack.pdf"))
+        try PartB.fixture(Self.invoice).write(to: one)
+        try Data("not a pdf".utf8).write(to: two)
+        try numbered(60).write(to: long)
+
+        let joined = await SortRun.apply([.merge(files: [one, two], name: "scan")], in: library)
+        XCTAssertEqual(joined.left, ["scan 1.pdf", "scan 2.pdf"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: one.path) && FileManager.default.fileExists(atPath: two.path))
+
+        // Only the first pages were read; the parts still hold every page.
+        let file = SortPlan.File(url: long, pages: ["Page 1 of 20", "words", "Page 1 of 58"], pageCount: 60)
+        let split = try XCTUnwrap(SortPlan.suggestions(for: [file]).first { if case .split = $0 { true } else { false } })
+        let parted = await SortRun.apply([split], in: library)
+        XCTAssertEqual(parted.left, [])
+        XCTAssertEqual(parted.made.compactMap { PDFDocument(url: $0)?.pageCount }, [2, 58])
+    }
+
+    private static let password = "warraq"
+}
