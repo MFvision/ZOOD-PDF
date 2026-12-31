@@ -16,6 +16,7 @@ use warraq_text::{base_direction, Direction, PositionedGlyph, TextLine};
 mod columns;
 mod ink;
 mod ruled;
+mod stripes;
 
 /// One cell of a line: its text in reading order and where it was drawn,
 /// left to right on the page.
@@ -383,7 +384,8 @@ fn grids(drawn: &[Drawn]) -> Vec<Grid> {
     let alone = columns_alone(&mut groups);
     groups.extend(alone);
     let below = rows_below(&mut groups);
-    for ((h, v, open), below) in groups.into_iter().zip(below) {
+    for ((mut h, v, open), below) in groups.into_iter().zip(below) {
+        close_ends(&mut h, &v);
         if h.len() < 2 || v.len() < 2 {
             continue;
         }
@@ -441,6 +443,36 @@ fn grids(drawn: &[Drawn]) -> Vec<Grid> {
     out
 }
 
+/// Rules down that run on together past the last rule across, as under a
+/// shaded heading, reach the table's end there: closes it.
+fn close_ends(h: &mut Vec<Rule>, v: &[Rule]) {
+    if h.is_empty() || v.len() < 3 {
+        return;
+    }
+    let left = v.iter().map(|r| r.at).fold(f32::MAX, f32::min);
+    let right = v.iter().map(|r| r.at).fold(f32::MIN, f32::max);
+    let first = h.iter().map(|r| r.at).fold(f32::MAX, f32::min);
+    let last = h.iter().map(|r| r.at).fold(f32::MIN, f32::max);
+    let top = v.iter().map(|r| r.from).fold(f32::MAX, f32::min);
+    let foot = v.iter().map(|r| r.to).fold(f32::MIN, f32::max);
+    let mut close = |at: f32, reach: &dyn Fn(&Rule) -> bool| {
+        let xs = cluster(v.iter().filter(|r| reach(r)).map(|r| r.at).collect());
+        if xs.len() >= 3 {
+            h.push(Rule {
+                at,
+                from: left,
+                to: right,
+            });
+        }
+    };
+    if top < first - 2.0 * SNAP {
+        close(top, &|r| r.from <= top + 2.0 * SNAP);
+    }
+    if foot > last + 2.0 * SNAP {
+        close(foot, &|r| r.to >= foot - 2.0 * SNAP);
+    }
+}
+
 /// For each group with rules both ways, the rules across under it that stand
 /// alone and are as wide as it.
 #[allow(clippy::type_complexity)]
@@ -488,8 +520,11 @@ fn rows_below(groups: &mut Vec<(Vec<Rule>, Vec<Rule>, bool)>) -> Vec<Vec<f32>> {
     out
 }
 
-/// Rules down the page that no rule crosses, side by side and equally long,
-/// as a table ruled between its columns only: closed at their ends.
+/// Rules down the page that no rule crosses, side by side between the same
+/// heights, as a table ruled between its columns only: closed at their ends.
+/// One may be shorter than the rest, or in pieces: where a heading or a total
+/// spans columns, the rules between those stop.
+#[allow(clippy::type_complexity)]
 fn columns_alone(
     groups: &mut Vec<(Vec<Rule>, Vec<Rule>, bool)>,
 ) -> Vec<(Vec<Rule>, Vec<Rule>, bool)> {
@@ -501,31 +536,87 @@ fn columns_alone(
         }
         !single
     });
-    alone.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.to.total_cmp(&b.to)));
-    let mut out: Vec<(Vec<Rule>, Vec<Rule>, bool)> = Vec::new();
+    // The longest first: the others stand between its ends.
+    alone.sort_by(|a, b| (b.to - b.from).total_cmp(&(a.to - a.from)));
+    let mut sets: Vec<Vec<Rule>> = Vec::new();
     for rule in alone {
-        let same = |r: &Rule| {
-            (r.from - rule.from).abs() <= 2.0 * SNAP && (r.to - rule.to).abs() <= 2.0 * SNAP
-        };
-        match out.last_mut() {
-            Some((_, v, _)) if same(&v[0]) => v.push(rule),
-            _ => out.push((Vec::new(), vec![rule], true)),
+        let within = |r: &Rule| rule.from >= r.from - 2.0 * SNAP && rule.to <= r.to + 2.0 * SNAP;
+        match sets.iter().position(|v| within(&v[0])) {
+            Some(k) => sets[k].push(rule),
+            None if sets.len() < MOST_SETS => sets.push(vec![rule]),
+            None => {}
         }
     }
-    out.retain(|(_, v, _)| v.len() >= 3);
-    for (h, v, _) in &mut out {
-        let ends = |f: fn(f32, f32) -> f32, at: fn(&Rule) -> f32| {
-            v.iter().map(at).reduce(f).unwrap_or(0.0)
+    let mut out = Vec::new();
+    for mut v in sets {
+        let (top, foot) = (v[0].from, v[0].to);
+        // A column's edge runs down most of the table.
+        let all = v.clone();
+        v.retain(|r| coverage(&all, r.at, top, foot) >= COVERED);
+        if cluster(v.iter().map(|r| r.at).collect()).len() < 3 {
+            continue;
+        }
+        let left = v.iter().map(|r| r.at).fold(f32::MAX, f32::min);
+        let right = v.iter().map(|r| r.at).fold(f32::MIN, f32::max);
+        let across = |at: f32| Rule {
+            at,
+            from: left,
+            to: right,
         };
-        let (left, right) = (ends(f32::min, |r| r.at), ends(f32::max, |r| r.at));
-        for at in [ends(f32::min, |r| r.from), ends(f32::max, |r| r.to)] {
-            h.push(Rule {
-                at,
-                from: left,
-                to: right,
-            });
+        let mut h = vec![across(top), across(foot)];
+        // Where a rule stops short a row begins or ends.
+        h.extend(
+            v.iter()
+                .flat_map(|r| [r.from, r.to])
+                .filter(|y| *y > top + 2.0 * SNAP && *y < foot - 2.0 * SNAP)
+                .map(across),
+        );
+        out.push((h, v, true));
+    }
+    out
+}
+
+/// More sets of rules down a page than this are a drawing.
+const MOST_SETS: usize = 100;
+
+/// Rules across the page alone, equally long and one under another, as
+/// between the rows of a table: from where to where, and their heights.
+struct Ladder {
+    from: f32,
+    to: f32,
+    ys: Vec<f32>,
+}
+
+fn ladders(drawn: &[Drawn]) -> Vec<Ladder> {
+    let across: Vec<Rule> = drawn
+        .iter()
+        .filter(|r| r.horizontal)
+        .map(|r| Rule {
+            at: r.at,
+            from: r.from,
+            to: r.to,
+        })
+        .collect();
+    let mut out: Vec<Ladder> = Vec::new();
+    for r in merge_rules(across) {
+        let same =
+            |l: &Ladder| (l.from - r.from).abs() <= 2.0 * SNAP && (l.to - r.to).abs() <= 2.0 * SNAP;
+        match out.iter().position(same) {
+            Some(k) => {
+                let l = &mut out[k];
+                if l.ys.last().is_none_or(|y| r.at - y > SNAP) {
+                    l.ys.push(r.at);
+                }
+            }
+            None if out.len() < MOST_SETS => out.push(Ladder {
+                from: r.from,
+                to: r.to,
+                ys: vec![r.at],
+            }),
+            None => {}
         }
     }
+    out.retain(|l| l.ys.len() >= 4);
     out
 }
 
@@ -683,7 +774,7 @@ fn level_items(lines: &[TextLine], glyphs: &[PositionedGlyph], drawn: &[Drawn]) 
     // What is in a table's cells: glyphs, and lines set at a turn.
     let mut taken = vec![false; glyphs.len()];
     let mut turned: Vec<usize> = Vec::new();
-    for grid in grids(drawn) {
+    for grid in stripes::joined(grids(drawn), &stretches) {
         let Some((grid, inside)) = ruled::fitted(grid, &stretches, &taken, lines) else {
             continue;
         };
@@ -698,7 +789,7 @@ fn level_items(lines: &[TextLine], glyphs: &[PositionedGlyph], drawn: &[Drawn]) 
         .filter(|s| !s.marks.iter().any(|m| taken[m.index]))
         .collect();
     let outside = ruled::outside(lines, glyphs, &taken, &turned);
-    items.extend(columns::items(outside, &free, glyphs));
+    items.extend(columns::items(outside, &free, glyphs, &ladders(drawn)));
     items.sort_by(|a, b| a.top().total_cmp(&b.top()));
     items
 }

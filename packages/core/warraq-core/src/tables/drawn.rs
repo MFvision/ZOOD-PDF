@@ -275,6 +275,164 @@ fn rules_down_the_page_alone_make_columns() {
     assert_eq!(read(&page.table()), rows);
 }
 
+/// Rows of texts on the columns `xs`, 15 points each from `top` on: words at
+/// the left of their cells, the last column's figures at the right.
+fn write(page: &mut Page, xs: &[f32], top: f32, rows: &[&[&str]]) {
+    for (r, row) in rows.iter().enumerate() {
+        for (c, text) in row.iter().enumerate() {
+            let last = c + 1 == row.len();
+            let align = if last { Align::Right } else { Align::Left };
+            let y = top + 11.0 + 15.0 * r as f32;
+            page.cell(text, (xs[c], xs[c + 1]), y, align);
+        }
+    }
+}
+
+const STAFF: [&[&str]; 6] = [
+    &["ID", "Name", "Days", "Net"],
+    &["10", "Mona", "23", "69.35"],
+    &["11", "Ali Omar", "7", "61.10"],
+    &["12", "Sara", "12", "8.90"],
+    &["13", "Noura", "30", "17.25"],
+    &["14", "Khalid", "2", "44.00"],
+];
+
+/// "Employee | Amounts" over the headings: the rules between the columns
+/// each of them spans begin under it.
+#[test]
+fn a_heading_over_several_columns_does_not_cut_the_table_apart() {
+    for draw_heading in [true, false] {
+        let xs = edges(&[30.0, 60.0, 35.0, 45.0]);
+        let mut page = Page::default();
+        for (k, x) in xs.iter().enumerate() {
+            let top = if k % 2 == 0 { 100.0 } else { 115.0 };
+            // In a piece to each row, as a browser draws them.
+            for r in 0..7 {
+                let from = 100.0 + 15.0 * r as f32;
+                if from >= top {
+                    page.rule(false, *x, from, from + 15.0);
+                }
+            }
+        }
+        if draw_heading {
+            page.cell("Employee", (xs[0], xs[2]), 111.0, Align::Centre);
+            page.cell("Amounts", (xs[2], xs[4]), 111.0, Align::Centre);
+        }
+        write(&mut page, &xs, 115.0, &STAFF);
+        let table = page.table();
+        let rows = read(&table);
+        assert!(table.ruled);
+        if draw_heading {
+            assert_eq!(rows[0], ["Employee", "·", "Amounts", "·"]);
+        }
+        assert_eq!(rows[1..], STAFF);
+    }
+}
+
+/// Every other row shaded cell by cell, the heading too; the rows between
+/// draw nothing, and nor does the last.
+#[test]
+fn the_plain_rows_of_a_striped_table_are_not_lost() {
+    let xs = edges(&[30.0, 60.0, 35.0, 45.0]);
+    let mut page = Page::default();
+    for r in [0, 2, 4] {
+        let top = 100.0 + 15.0 * r as f32;
+        page.grid(&xs, &[top, top + 15.0]);
+    }
+    write(&mut page, &xs, 100.0, &STAFF);
+    assert_eq!(read(&page.table()), STAFF);
+}
+
+/// Two tables on the same columns with a title between them stay two.
+#[test]
+fn a_title_between_two_tables_does_not_join_them() {
+    let xs = edges(&[30.0, 60.0, 35.0, 45.0]);
+    let mut page = Page::default();
+    page.grid(&xs, &[100.0, 115.0, 130.0]);
+    write(&mut page, &xs, 100.0, &STAFF[..2]);
+    page.text("Second branch", 52.0, 141.0);
+    page.grid(&xs, &[145.0, 160.0, 175.0]);
+    write(&mut page, &xs, 145.0, &STAFF[..2]);
+    let items = page.items();
+    let tables = |i: &&PageItem| matches!(i, PageItem::Table(_));
+    assert_eq!((items.iter().filter(tables).count(), items.len()), (2, 3));
+}
+
+/// A shaded heading and one frame round everything under it.
+#[test]
+fn rows_inside_one_frame_take_the_columns_of_their_heading() {
+    let xs = edges(&[30.0, 60.0, 35.0, 45.0]);
+    let mut page = Page::default();
+    page.grid(&xs, &[100.0, 115.0]);
+    page.grid(&[xs[0], xs[4]], &[100.0, 190.0]);
+    write(&mut page, &xs, 100.0, &STAFF);
+    assert_eq!(read(&page.table()), STAFF);
+}
+
+/// A shaded heading, and rules between the columns that run on under it.
+#[test]
+fn rules_down_under_a_shaded_heading_reach_to_their_ends() {
+    let xs = edges(&[30.0, 60.0, 35.0, 45.0]);
+    let mut page = Page::default();
+    page.grid(&xs, &[100.0, 115.0]);
+    for x in &xs {
+        page.rule(false, *x, 100.0, 190.0);
+    }
+    write(&mut page, &xs, 100.0, &STAFF);
+    assert_eq!(read(&page.table()), STAFF);
+}
+
+/// Rules between the rows only: the second line of a cell is its row's.
+#[test]
+fn a_cell_of_two_lines_between_two_rules_stays_one_row() {
+    let xs = edges(&[90.0, 60.0, 60.0]);
+    let mut page = Page::default();
+    for y in [100.0, 115.0, 145.0, 160.0, 175.0] {
+        page.rule(true, y, xs[0], xs[3]);
+    }
+    write(
+        &mut page,
+        &xs,
+        100.0,
+        &[&["Item", "Qty", "Price"], &["Service of", "159", "79.50"]],
+    );
+    page.text("the building", xs[0] + PAD, 138.0);
+    write(
+        &mut page,
+        &xs,
+        145.0,
+        &[&["Desk", "308", "17.50"], &["Ink", "33", "32.50"]],
+    );
+    let table = page.table();
+    assert_eq!(
+        read(&table),
+        [
+            ["Item", "Qty", "Price"],
+            ["Service of the building", "159", "79.50"],
+            ["Desk", "308", "17.50"],
+            ["Ink", "33", "32.50"],
+        ]
+    );
+    assert_eq!(table.heights.len(), 4);
+}
+
+/// Settings, one to a line: "this = that".
+#[test]
+fn a_list_of_equations_is_no_table() {
+    let mut page = Page::default();
+    for (r, (name, value)) in [("Upload", "yes"), ("Search", "no"), ("Filter", "yes")]
+        .iter()
+        .enumerate()
+    {
+        let y = 111.0 + 15.0 * r as f32;
+        page.text(name, 50.0, y);
+        page.text(&format!("= {value}"), 110.0, y);
+    }
+    let items = page.items();
+    let line = |i: &PageItem| matches!(i, PageItem::Line { .. });
+    assert!(items.iter().all(line), "{items:#?}");
+}
+
 /// Without rules a number and the name beside it are as close as two words:
 /// what is above and below them says they are two columns.
 #[test]
