@@ -15,7 +15,10 @@ final class ProtectUITests: XCTestCase {
         ui.more("document.protect", label: "Protect…")
         ui.type("1234", into: "protect.password")
         ui.type("1234", into: "protect.confirm")
-        ui.app.buttons["protect.set"].tap()
+        // Under the permissions, and on an iPad under the keyboard too.
+        let set = ui.app.buttons["protect.set"]
+        XCTAssertTrue(ui.bringUp(set), "the button that sets it: \(ui.tree)")
+        set.tap()
         ui.waitForEdited()
         let save = ui.app.buttons["document.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))

@@ -13,6 +13,8 @@ struct PDFEditorApp: App {
     init() {
         // ZOOD's faces, before the first scene draws (Design/Brand.swift).
         BrandType.register()
+        // The app lock, over every window there will be (Settings/AppLock.swift).
+        AppLock.shared.start()
     }
 
     var body: some Scene {

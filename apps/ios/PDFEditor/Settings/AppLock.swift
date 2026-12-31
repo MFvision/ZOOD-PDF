@@ -1,21 +1,66 @@
 import LocalAuthentication
 import Observation
 import SwiftUI
+import UIKit
 
 /// The app lock: Face ID or Touch ID (the passcode as the fallback) before
 /// the app shows anything, when it is turned on in Settings. Off by
 /// default. Locks when the app leaves the foreground; unlocks with the
 /// system's own prompt.
+///
+/// One lock for the whole app, laid over every window it has in a window of
+/// its own, above alerts. It used to be drawn over the Library's own view:
+/// a sheet or a full screen left open stayed in front of it, and a document
+/// in a second iPad window, or one handed over by Files or Mail, had no lock
+/// at all (2026-12-31).
 @MainActor @Observable
 final class AppLock {
+    static let shared = AppLock()
+
     enum State: Equatable {
         case unlocked
         case locked
         case failed(LocalizedStringKey)
     }
 
-    private(set) var state: State = .unlocked
-    private var checking = false
+    /// The window over one of the app's windows, and the one that had the
+    /// keyboard before it.
+    private struct Cover {
+        let window: UIWindow
+        weak var before: UIWindow?
+    }
+
+    private(set) var state: State
+    @ObservationIgnored private var checking = false
+    /// Face ID is asked for by itself once each time the app is locked; after
+    /// a "no" it is the Unlock button that asks, or the prompt's own coming
+    /// and going would ask for ever.
+    @ObservationIgnored private var asks: Bool
+    /// By scene.
+    @ObservationIgnored private var covers: [String: Cover] = [:]
+
+    private init() {
+        let on = UserDefaults.standard.bool(forKey: SettingsKey.appLock)
+        state = on ? .locked : .unlocked
+        asks = on
+    }
+
+    /// Called once, before the first window is made.
+    func start() {
+        // The whole app out of sight, not one window of two.
+        on(UIApplication.didEnterBackgroundNotification) { $0.lock() }
+        on(UIApplication.didBecomeActiveNotification) { $0.askOnce() }
+        // A window made or brought back while the app is locked.
+        on(UIScene.willConnectNotification) { $0.coverAll() }
+        on(UIScene.willEnterForegroundNotification) { $0.coverAll() }
+        on(UIScene.didActivateNotification) { $0.coverAll() }
+    }
+
+    private func on(_ name: Notification.Name, _ act: @escaping @MainActor (AppLock) -> Void) {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { act(AppLock.shared) }
+        }
+    }
 
     var isEnabled: Bool {
         UserDefaults.standard.bool(forKey: SettingsKey.appLock)
@@ -67,12 +112,20 @@ final class AppLock {
     func lock() {
         guard isEnabled else { return }
         state = .locked
+        asks = true
+        coverAll()
+    }
+
+    private func askOnce() {
+        guard asks, state != .unlocked else { return }
+        asks = false
+        Task { await unlock() }
     }
 
     /// Asks the system to unlock. Biometrics first, the passcode as the
     /// system's own fallback.
     func unlock() async {
-        guard isEnabled, state != .unlocked, !checking else { return }
+        guard state != .unlocked, !checking else { return }
         checking = true
         defer { checking = false }
         if Self.holds {
@@ -87,15 +140,53 @@ final class AppLock {
             // lock cannot hold, so it is turned off rather than shutting the
             // person out of their own documents.
             UserDefaults.standard.set(false, forKey: SettingsKey.appLock)
-            state = .unlocked
+            letIn()
             return
         }
         do {
             let ok = try await context.evaluatePolicy(policy, localizedReason: String(localized: "Unlock to open your documents."))
-            state = ok ? .unlocked : .failed("Not unlocked.")
+            if ok { letIn() } else { state = .failed("Not unlocked.") }
         } catch {
             state = .failed(LocalizedStringKey(error.localizedDescription))
         }
+    }
+
+    /// Opens what the lock covers. Only `unlock` calls it, and its test.
+    func letIn() {
+        state = .unlocked
+        asks = false
+        for cover in covers.values {
+            cover.window.isHidden = true
+            cover.before?.makeKey()
+        }
+        covers = [:]
+    }
+
+    // MARK: - The windows over the app's own
+
+    private func coverAll() {
+        guard state != .unlocked else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let open = Set(scenes.map { $0.session.persistentIdentifier })
+        covers = covers.filter { open.contains($0.key) }
+        for scene in scenes where scene.session.role == .windowApplication && covers[scene.session.persistentIdentifier] == nil {
+            covers[scene.session.persistentIdentifier] = cover(scene)
+        }
+    }
+
+    private func cover(_ scene: UIWindowScene) -> Cover {
+        let before = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
+        let screen = UIHostingController(rootView: LockScreen(lock: self).appEnvironment())
+        screen.view.backgroundColor = .clear
+        window.rootViewController = screen
+        // VoiceOver reads what is in front, and not the documents behind.
+        window.accessibilityViewIsModal = true
+        window.isHidden = false
+        // The keyboard goes with it: what is typed can't reach a field behind.
+        if before != nil { window.makeKey() }
+        return Cover(window: window, before: before)
     }
 }
 
@@ -106,7 +197,7 @@ struct LockScreen: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+            Rectangle().fill(.thickMaterial).ignoresSafeArea()
             VStack(spacing: Space.x6) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 44, weight: .light))
@@ -129,9 +220,7 @@ struct LockScreen: View {
             }
             .padding(Space.x8)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("lock.screen")
-        .task {
-            await lock.unlock()
-        }
     }
 }

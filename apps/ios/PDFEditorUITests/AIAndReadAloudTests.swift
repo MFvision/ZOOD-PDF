@@ -58,7 +58,7 @@ final class AIAndReadAloudTests: XCTestCase {
         let firstLine = try XCTUnwrap(trimmed.split(separator: "\n").first)
         XCTAssertEqual(answer.label, String("[fake] <document> [page 1] \(firstLine)".prefix(247)))
         let note = ui.app.staticTexts["ai.context"]
-        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertTrue(ui.bringUp(note), "what it read: \(ui.tree)")
         XCTAssertEqual(note.label, "قرأ المستند كاملًا.")
         ui.app.buttons["sheet.done"].tap()
     }

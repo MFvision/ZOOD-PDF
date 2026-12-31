@@ -360,7 +360,12 @@ jobs:
           import glob, json, os
           files = sorted(glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")), key=os.path.getmtime)
           print(len(files), "crash reports")
-          for path in files[:4]:
+          for path in files:
+              print("CRASH REPORT", os.path.basename(path))
+          # The app's own first: once only the oldest four were printed, all of
+          # them the widgets', and why the app had closed stayed unknown.
+          files.sort(key=lambda path: not os.path.basename(path).startswith("PDFEditor"))
+          for path in files[:8]:
               head, _, body = open(path, errors="replace").read().partition("\n")
               print("CRASH", os.path.basename(path), head[:300])
               try:
