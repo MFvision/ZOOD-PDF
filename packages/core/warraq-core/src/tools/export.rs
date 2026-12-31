@@ -23,6 +23,7 @@ use warraq_pdf::LinkTarget;
 use warraq_text::{Direction, TextLine};
 
 use super::{args, Reply};
+use crate::line_looks::{main_run, LineRun, PageLooks};
 use crate::tables::{page_items, LineCell, PageItem, TableCell};
 use crate::{CoreError, Document};
 
@@ -185,6 +186,8 @@ pub fn call(
             // face and the size are asked of the line's own runs.
             let (_, page_height) = doc.page_size(a.page)?;
             let mut fonts = warraq_pdf::ownfont::PageFonts::read(&doc.pdf, a.page).ok();
+            // Where a word of it is set in something else.
+            let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), fonts.as_ref());
             let lines: Vec<Value> = lines
                 .iter()
                 .map(|l| {
@@ -208,6 +211,19 @@ pub fn call(
                         if let Some(size) = fonts.line_size_in(rect) {
                             line["size"] = json!(size);
                         }
+                    }
+                    let runs = looks.runs(l);
+                    // By its letters where they are known: the box of a line
+                    // with a raised 2 begins higher, and the 2 alone was
+                    // found in its lower half (a line of 12 said to be of 7).
+                    if let Some(main) = main_run(&l.text, &runs) {
+                        line["size"] = json!(main.size);
+                        if let Some(face) = &main.face {
+                            line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
+                        }
+                    }
+                    if !runs.is_empty() {
+                        line["runs"] = runs.iter().map(run_json).collect();
                     }
                     let on = links_on(l, &links);
                     if !on.is_empty() {
@@ -287,6 +303,21 @@ mod image_tests {
 
 /// The page's links to web and mail addresses: where they are, and where to.
 /// A file whose links cannot be read still exports, without them.
+fn run_json(run: &LineRun) -> Value {
+    let mut out = json!({ "from": run.from, "to": run.to, "size": run.size });
+    if let Some(face) = &run.face {
+        out["font"] =
+            json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
+    }
+    if let Some([r, g, b]) = run.color {
+        out["color"] = json!(format!("{r:02X}{g:02X}{b:02X}"));
+    }
+    if run.raised != 0 {
+        out["raised"] = json!(run.raised);
+    }
+    out
+}
+
 fn web_links(doc: &mut Document, page: usize) -> Vec<([f32; 4], String)> {
     doc.pdf_mut()
         .list_links(page)

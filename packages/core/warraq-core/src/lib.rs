@@ -10,6 +10,7 @@ use warraq_text::{
 
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod line_looks;
 pub mod tables;
 pub mod tools;
 #[cfg(target_arch = "wasm32")]
@@ -259,6 +260,11 @@ impl Document {
     /// rules, form boxes) and its pictures, in the same space as `text_lines`.
     pub fn drawing(&self, index: usize) -> Result<warraq_render::Drawing, CoreError> {
         Ok(self.render.drawing(index)?)
+    }
+
+    /// What each glyph of the page is set in, in the same space as `text_lines`.
+    pub(crate) fn looks(&self, index: usize) -> Result<warraq_render::Looks, CoreError> {
+        Ok(self.render.looks(index)?)
     }
 
     /// The text of Warraq's page marks on the page only, which

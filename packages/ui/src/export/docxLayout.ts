@@ -1,11 +1,15 @@
 import { strToU8, zipSync } from 'fflate';
 import type { Zippable } from 'fflate';
 import type { TextLink } from '../core/types';
-import { DOCX_FONT, DocxLinks, HYPERLINK_STYLE, linkedRuns, readsRtl, wordGrid } from './docx';
+import { DocxLinks, HYPERLINK_STYLE, linkedRuns, readsRtl, wordGrid } from './docx';
+import type { OwnLook, OwnRun } from './looks';
 import type { ExportFont } from './paragraphs';
 import type { Slide, SlideText } from './pptx';
 import type { LayoutTable } from './structure';
 import { cleanText } from './text';
+import { DOCX_FONT, fontTableXml, wordFamily } from './wordFonts';
+
+export { fontKind, fontTableXml, wordFamily } from './wordFonts';
 
 /**
  * Word with the layout kept: each PDF page a Word page of its own size. Behind
@@ -81,61 +85,23 @@ export function wordPage(page: Pick<Slide, 'width' | 'height'>): { width: number
   return { width: w * scale, height: h * scale, scale };
 }
 
-/**
- * Families whose names run words together on purpose: read from a
- * PostScript name a word at a time, they come back spaced ("Deja Vu Sans"),
- * and Word, which knows them unspaced, would set another face.
- */
-const JOINED: readonly [RegExp, string][] = [
-  [/^Deja Vu\b/, 'DejaVu'],
-  [/^Open Symbol$/, 'OpenSymbol'],
-  [/^Free (Sans|Serif|Mono)\b/, 'Free$1'],
-  [/^Te X Gyre\b/, 'TeX Gyre'],
-  [/^Tex Gyre\b/, 'TeX Gyre'],
-];
-
-/** The family as Word knows it. */
-export function wordFamily(family: string): string {
-  let out = family.trim();
-  for (const [pattern, joined] of JOINED) out = out.replace(pattern, joined);
-  return out;
-}
-
-/** Word's kind of a family, from its name: what it sets instead when the family is not installed. */
-export function fontKind(family: string): { family: 'roman' | 'swiss' | 'modern'; alt: string } {
-  const name = family.toLowerCase();
-  if (/mono|courier|consolas|menlo|code/.test(name)) return { family: 'modern', alt: 'Courier New' };
-  if (/sans|grotesk|gothic/.test(name)) return { family: 'swiss', alt: 'Arial' };
-  if (/serif|times|roman|georgia|garamond|cambria|antiqua|palatino|minion|baskerville|caslon|bodoni|didot|book|amiri|naskh|traditional|majalla|lotus|mitra|badr|scheherazade/.test(name)) {
-    return { family: 'roman', alt: 'Times New Roman' };
-  }
-  return { family: 'swiss', alt: 'Arial' };
-}
-
-/**
- * `word/fontTable.xml`: each family the document sets, with its kind and a
- * face to stand in for it. Without it Word sets a family it does not have
- * in a serif, whatever the family looked like.
- */
-export function fontTableXml(families: Iterable<string>): string {
-  const fonts = [...new Set([DOCX_FONT, ...families])]
-    .map((name) => {
-      const kind = fontKind(name);
-      const alt = kind.alt !== name ? `<w:altName w:val="${xmlAttribute(kind.alt)}"/>` : '';
-      return `<w:font w:name="${xmlAttribute(name)}">${alt}<w:charset w:val="00"/><w:family w:val="${kind.family}"/><w:pitch w:val="${kind.family === 'modern' ? 'fixed' : 'variable'}"/></w:font>`;
-    })
-    .join('');
-  return `${DECLARATION}<w:fonts xmlns:w="${W}">${fonts}</w:fonts>`;
-}
-
 /** The families the pages set, their own names as Word knows them. */
 function familiesOf(pages: readonly Slide[]): string[] {
   const out = new Set<string>();
   for (const page of pages) {
-    for (const text of page.texts) out.add(faceOf(text));
+    const own = (runs: readonly OwnRun[] | undefined) => {
+      for (const { look } of runs ?? []) if (look.font) out.add(faceOf(look));
+    };
+    for (const text of page.texts) {
+      out.add(faceOf(text));
+      text.runs?.forEach(own);
+    }
     for (const table of page.tables ?? []) {
       out.add(faceOf(table));
-      for (const look of table.looks.flat()) if (look?.font) out.add(faceOf(look));
+      for (const look of table.looks.flat()) {
+        if (look?.font) out.add(faceOf(look));
+        own(look?.runs);
+      }
     }
   }
   return [...out];
@@ -153,11 +119,12 @@ interface RunLook {
   size: number;
   color: string;
   direction: SlideText['direction'];
+  raised?: OwnLook['raised'];
 }
 
 /**
  * A run's properties, in the schema's order (rFonts, b, bCs, i, iCs, color,
- * sz, szCs, fitText, rtl, then w14). `fit`: twips the run's text is set
+ * sz, szCs, fitText, vertAlign, rtl, then w14). `fit`: twips the run's text is set
  * into exactly, as wide as the page had it.
  */
 function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { width: number; id: number }): string {
@@ -174,11 +141,17 @@ function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { wi
     `<w:color w:val="${colour}"/>` +
     `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>` +
     (fit ? `<w:fitText w:val="${fit.width}" w:id="${fit.id}"/>` : '') +
+    (text.raised ? `<w:vertAlign w:val="${text.raised > 0 ? 'superscript' : 'subscript'}"/>` : '') +
     (text.direction === 'rtl' ? '<w:rtl/>' : '') +
     // A scan's text: there to find and copy, not to see.
     (hidden ? '<w14:textFill><w14:noFill/></w14:textFill>' : '') +
     '</w:rPr>'
   );
+}
+
+/** What is inside a run's properties, for its words of another look too. */
+function propertiesOf(text: RunLook, scale: number, hidden: boolean, fit?: { width: number; id: number }): (own?: OwnLook) => string {
+  return (own) => runProperties(own ? { ...text, ...own } : text, scale, hidden, fit).slice('<w:rPr>'.length, -'</w:rPr>'.length);
 }
 
 /** Word's `w:jc` is logical: in a right-to-left paragraph "right" is its end. */
@@ -194,7 +167,14 @@ function runText(text: string): string {
 }
 
 /** The runs of one line of a box, its links as Word links (looking as they did on the page). */
-function lineRuns(line: string, links: readonly TextLink[] | undefined, properties: string, docxLinks: DocxLinks | undefined, broken: boolean): string {
+function lineRuns(
+  line: string,
+  links: readonly TextLink[] | undefined,
+  properties: (own?: OwnLook) => string,
+  docxLinks: DocxLinks | undefined,
+  broken: boolean,
+  own: readonly OwnRun[] | undefined,
+): string {
   const text = cleanText(line).replace(/[\t\n\r]+/g, ' ');
   let first = broken;
   const content = (piece: string) => {
@@ -202,16 +182,17 @@ function lineRuns(line: string, links: readonly TextLink[] | undefined, properti
     first = false;
     return `${br}${runText(piece)}`;
   };
-  // Links only where cleaning left the text as it was, so their places hold.
-  const runs = linkedRuns(text, text === line ? links : undefined, properties, docxLinks, content, false);
-  return runs || (broken ? `<w:r><w:rPr>${properties}</w:rPr><w:br/></w:r>` : '');
+  // Links and looks only where cleaning left the text as it was, so their places hold.
+  const kept = text === line;
+  const runs = linkedRuns(text, kept ? links : undefined, properties, docxLinks, content, false, kept ? own : undefined);
+  return runs || (broken ? `<w:r><w:rPr>${properties()}</w:rPr><w:br/></w:r>` : '');
 }
 
 /** The box's paragraph: its lines, broken where the page broke them. */
 function boxParagraph(text: SlideText, scale: number, hidden: boolean, links?: DocxLinks): string {
   const rPr = runProperties(text, scale, hidden);
-  const properties = rPr.slice('<w:rPr>'.length, -'</w:rPr>'.length);
-  const runs = text.lines.map((line, k) => lineRuns(line, text.links?.[k], properties, links, k > 0)).join('');
+  const properties = propertiesOf(text, scale, hidden);
+  const runs = text.lines.map((line, k) => lineRuns(line, text.links?.[k], properties, links, k > 0, text.runs?.[k])).join('');
   const pitch = text.pitch !== null && text.pitch > 0 ? text.pitch : text.size * 1.2;
   return (
     // The schema's order: bidi, spacing, jc, rPr.
@@ -342,14 +323,14 @@ export function layoutTableXml(table: LayoutTable, scale: number, hidden: boolea
       const room = w / 20 / scale - 2 * Math.max(0, table.margin);
       const fits = box && box[3] < table.size * 1.8 && box[2] >= room * 0.75 && box[2] <= room * 1.05 && text.length > 1;
       const fit = fits ? { width: Math.max(1, twips(box[2] * scale)), id: (fitIds += 1) } : undefined;
-      const rPr = runProperties(
+      const properties = propertiesOf(
         { font: look?.font ?? table.font, size: look?.size ?? table.size, color: look?.color ?? '000000', direction: cellRtl ? 'rtl' : 'ltr' },
         scale,
         hidden || look?.hidden === true,
         fit,
       );
-      const properties = rPr.slice('<w:rPr>'.length, -'</w:rPr>'.length);
-      const runs = linkedRuns(text, text === cell.cell.text && !fit ? cell.cell.links : undefined, properties, links, runText, false);
+      const kept = text === cell.cell.text;
+      const runs = linkedRuns(text, kept && !fit ? cell.cell.links : undefined, properties, links, runText, false, kept ? look?.runs : undefined);
       const valign = look?.place.valign === 'top' ? '' : `<w:vAlign w:val="${look?.place.valign ?? 'center'}"/>`;
       const merge = cell.rows > 1 ? '<w:vMerge w:val="restart"/>' : '';
       const paragraph =
@@ -357,7 +338,7 @@ export function layoutTableXml(table: LayoutTable, scale: number, hidden: boolea
         (cellRtl ? '<w:bidi/>' : '') +
         '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' +
         CELL_JC[look?.place.align ?? 'start'] +
-        `${rPr}</w:pPr>${runs}</w:p>`;
+        `<w:rPr>${properties()}</w:rPr></w:pPr>${runs}</w:p>`;
       return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}${merge}${valign}</w:tcPr>${paragraph}</w:tc>`;
     });
     const height = Math.max(1, twips((table.heights[r] ?? 0) * scale));

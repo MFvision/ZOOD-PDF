@@ -420,6 +420,9 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
         expect(look(xml, 'كلام عريض')).toMatchObject({ bold: true });
         expect(look(xml, 'كلام أحمر').color).toBe('C00000');
         expect(look(xml, 'كلام أحمر').bold).toBe(false);
+        // The raised 2 of m²: up, and the line it is in no smaller for it.
+        expect(look(xml, 'The hall is 120 m').size).toBe(12);
+        expect(xml).toMatch(/<w:vertAlign w:val="superscript"\/><\/w:rPr><w:t[^>]*>2<|<a:rPr [^>]*sz="1200" baseline="30000"(?:(?!<a:t>).)*<a:t>2</);
       });
 
       it(`${name}: a table keeps its header’s weight, its red loss, its bold total and the side of its numbers`, () => {

@@ -144,6 +144,21 @@ export interface TextLineData {
    */
   font?: { family: string; weight: number; italic: boolean };
   size?: number;
+  /** Export only (`export.lines`): the stretches of the line that are set alike. */
+  runs?: TextRunData[];
+}
+
+/** Letters `from` up to `to` (UTF-16 offsets into the line) and what they are set in. */
+export interface TextRunData {
+  from: number;
+  to: number;
+  font?: { family: string; weight: number; italic: boolean };
+  /** Points. */
+  size: number;
+  /** `RRGGBB`; absent for a pattern, and for text that is not seen. */
+  color?: string;
+  /** Smaller and off the line: 1 above it, -1 under it. */
+  raised?: number;
 }
 
 /** Letters `from` up to `to` (UTF-16 offsets into the text) link to `uri`. */
