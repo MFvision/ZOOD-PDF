@@ -595,8 +595,11 @@ released.
   that writes text: made PDFs, added text, Edit, form values, headers and watermarks, a scan's
   text layer, a signature's words. Every pair of letters in ten fonts, 13,680 words, is right in
   Poppler, PDFium, pypdf and pdfminer; `other_readers.rs` keeps it so, and
-  `tests/readers/score.py` asks the programs themselves. Files made before keep the fault. Not
-  tried in Adobe Acrobat or Apple's Preview.
+  `tests/readers/score.py` asks the programs themselves. Files made before keep the fault. The
+  checker read 1,922 words of its own with six readers and passed it. Still so: a haraka on the
+  last letter of a word ("جداً") comes out beside its word in MuPDF and in Firefox's reader, which
+  hang a mark on whatever was drawn before it. The other order was tried and breaks every reader.
+  Not tried in Adobe Acrobat or Apple's Preview.
 - **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
   in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
 
