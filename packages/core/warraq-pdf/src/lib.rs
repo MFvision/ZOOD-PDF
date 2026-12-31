@@ -18,6 +18,7 @@ pub mod links;
 pub mod looks;
 pub mod marked;
 pub mod marks;
+mod mend;
 pub mod ocr;
 pub mod ops;
 pub mod outline;

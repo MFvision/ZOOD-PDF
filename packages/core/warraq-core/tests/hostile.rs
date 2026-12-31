@@ -623,6 +623,89 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         ]),
     );
 
+    // --- what `warraq-pdf/src/mend.rs` reads a second time
+    {
+        // 20 000 streams with no length and one end between them all: each
+        // would run to the end of the file, 20 000 times its size in memory.
+        let mut objects = vec![s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R >>")];
+        objects.extend((0..20_000).map(|_| s("<< >>\nstream\nx")));
+        add("streams with no length and no end", file_of(&objects));
+        // Dropped objects each running on over all the ones after it.
+        let long = "9".repeat(30);
+        for (name, open) in [
+            ("a string", "("),
+            ("a hexadecimal string", "<"),
+            ("a comment", "%"),
+        ] {
+            let mut objects = vec![s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R >>")];
+            objects.extend((0..20_000).map(|_| s(&format!("<< /A {long} /B {open}"))));
+            add(
+                &format!("dropped objects that never close {name}"),
+                file_of(&objects),
+            );
+        }
+        // 60 000 objects said to start at the same place in one container.
+        let count = 60_000u32;
+        let body = format!("<< /A {long} /B [{}] >>", "0 ".repeat(50_000));
+        let index: String = (0..count).map(|i| format!("{} 0 ", i + 10)).collect();
+        let data = format!("{index}{body}");
+        let mut b = b"%PDF-1.7\n".to_vec();
+        let mut rows = vec![0u8, 0, 0, 0, 0, 0];
+        for (i, object) in [
+            s(CATALOG),
+            s(PAGES1),
+            s("<< /Type /Page /Parent 2 0 R >>"),
+            stream(
+                &format!("/Type /ObjStm /N {count} /First {}", index.len()),
+                data.as_bytes(),
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            rows.push(1);
+            rows.extend_from_slice(&(b.len() as u32).to_be_bytes());
+            rows.push(0);
+            b.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            b.extend_from_slice(object);
+            b.extend_from_slice(b"\nendobj\n");
+        }
+        for _ in 0..count {
+            rows.extend_from_slice(&[2, 0, 0, 0, 4, 0]);
+        }
+        let xref = b.len();
+        b.extend_from_slice(b"5 0 obj\n");
+        b.extend_from_slice(&stream(
+            &format!(
+                "/Type /XRef /Size {} /Index [0 5 10 {count}] /W [1 4 1] /Root 1 0 R",
+                count + 10
+            ),
+            &rows,
+        ));
+        b.extend_from_slice(format!("\nendobj\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+        add("60 000 dropped objects at one place in a container", b);
+    }
+    add(
+        "page tree: 5000 branches with no kind, each holding the next twice",
+        file_of(
+            &[s(CATALOG)]
+                .into_iter()
+                .chain((3..5003).map(|n| s(&format!("<< /Kids [{n} 0 R {n} 0 R] >>"))))
+                .collect::<Vec<_>>(),
+        ),
+    );
+    add(
+        "page tree: a page inside a page inside a page",
+        file_of(&[
+            s(CATALOG),
+            s(&format!(
+                "<< /Type /Pages /Kids [{}{}] >>",
+                "<< /Kids [".repeat(60),
+                "] >>".repeat(60)
+            )),
+        ]),
+    );
+
     // --- nesting
     for depth in [1_000, 100_000] {
         let deep = format!(
