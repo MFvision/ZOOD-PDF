@@ -292,6 +292,49 @@ for (const [words, what, locale] of [
     await page.close();
   };
 
+// Told not to do what it does by itself: the setting is turned off, or what is still on is said. "Okay, I won't do
+// that" was the answer to each, with nothing changed (the tester, 2026-12-31).
+for (const [words, setting, value, truth, end, locale] of [
+  ['do not listen to my microphone', 'askOn', null, /Nothing has changed yet: ZOOD can still use the microphone/, 'answered', 'en-US'],
+  ['لا تسمع المايك', 'askOn', null, /ما تغيّر شيء بعد/, 'answered', 'ar'],
+  ["don't look at my screen, it is private", 'askScreen', 'off', /Let it see the screen: Off/, 'done', 'en-US'],
+  ['لا تشوف شاشتي', 'askScreen', 'off', /تم\./, 'done', 'ar'],
+  ["don't check for updates", 'checkUpdates', 'off', /Off/, 'done', 'en-US'],
+  ["don't save my chats", 'keepChats', 'off', /Off\..*Request history/s, 'done', 'en-US'],
+  ['لا تسلم علي', 'greeting', 'off', /تم\./, 'done', 'ar'],
+])
+  cases[`"${words}": told not to, and it says what is so`] = async () => {
+    const page = await openIsland(browser, base, { answers: { ask_command: { ran: true } } }, { locale });
+    await type(page, words);
+    await page.waitForFunction(() => /is-(?:done|failed|answered)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-text, .ask-say, .ask-draft'));
+    await page.waitForTimeout(700);
+    const steps = (await called(page, 'ask_command')).map((one) => one.step ?? one.args?.step);
+    check(steps.length === 1 && steps[0].setting === setting && steps[0].value === value, `asked of the app: ${JSON.stringify(steps)}`);
+    check(truth.test(await card(page)), `not said: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+    check((await mark(page)) === end, `its line is ${await mark(page)}`);
+    await page.close();
+  };
+for (const [words, locale, truth] of [["don't delete page 3", 'en-US', /Nothing was done, and no setting was changed/], ['لا تحذف الصفحة ٣', 'ar', /ما سويت شيء/]])
+  cases[`"${words}": told not to, nothing is done and it says so`] = async () => {
+    const page = await openIsland(browser, base, {}, { locale });
+    await type(page, words);
+    await page.waitForTimeout(1200);
+    check((await called(page, 'ask_command')).length === 0, 'something was asked of the app');
+    check(truth.test(await card(page)), `not said: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+    check(!(await page.locator('.ask-steps > li.is-done').count()), 'ticked');
+    await page.close();
+  };
+
+// "Let it see the screen" off: nothing was looked at, so no reply is written, and it says which switch that is.
+cases['a double tap with the screen switched off: nothing is written, and it says why'] = async () => {
+  const page = await openIsland(browser, base, { storage: { 'warraq.ask': { screen: false } }, answers: { ask_moment: { files: [], screen: false, readable: false, app: '', title: '', ours: false }, ask_window_png: null } });
+  await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: false, app: '', title: '' }));
+  await page.waitForFunction(() => globalThis.document.body.textContent.includes('did not look at your window'), null, { timeout: 8000 });
+  check((await called(page, 'ask_paste')).length === 0, 'something was pasted');
+  check(await page.evaluate(() => globalThis.__pending().length === 0), 'a model was asked');
+  await page.close();
+};
+
 // The question answered with the keys: "yes" or «نعم», typed or said, goes on with what was asked; anything else
 // lets go of it. Before, the "yes" became a request about nothing and what was asked was lost (the tester, 2026-12-31).
 const tapped = async (page, words) => page.waitForTimeout(900).then(() => called(page, 'ask_command')).then((all) => ({ words, all: all.map((one) => one.step ?? one.args?.step) }));
