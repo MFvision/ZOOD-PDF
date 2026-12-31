@@ -1,6 +1,7 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { isEditable } from '../shell/typing';
 import { embedScroller, runCommand } from './embedControl';
+import { followOwnTurns } from './readingKeys';
 
 /**
  * The wheel, Page Down, Page Up and Space in "One page at a time".
@@ -129,7 +130,9 @@ export function installSinglePageTurns(registry: PluginRegistry, active: () => b
   // On the window: EmbedPDF's scroller is redrawn with each document.
   window.addEventListener('wheel', onWheel, { passive: false, capture: true });
   window.addEventListener('keydown', onKeyDown);
+  const unfollow = followOwnTurns(registry);
   return () => {
+    unfollow();
     window.removeEventListener('wheel', onWheel, { capture: true });
     window.removeEventListener('keydown', onKeyDown);
   };

@@ -32,10 +32,15 @@ const states = new Map<string, ModelNow>();
 /** What stops the download of a model, while there is one. */
 const stops = new Map<string, () => void>();
 const listeners = new Set<() => void>();
+const hereListeners = new Set<() => void>();
+
+const isHere = (id: string) => modelNow(id).status?.kind === 'ready';
 
 function set(id: string, change: Partial<ModelNow>): void {
+  const before = isHere(id);
   states.set(id, { ...modelNow(id), ...change });
   for (const listener of listeners) listener();
+  if (isHere(id) !== before) for (const listener of hereListeners) listener();
 }
 
 export function modelNow(id: string): ModelNow {
@@ -45,6 +50,12 @@ export function modelNow(id: string): ModelNow {
 export function onModels(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Told when a model has come or gone, and not at every step of its download. */
+export function onModelsHere(listener: () => void): () => void {
+  hereListeners.add(listener);
+  return () => hereListeners.delete(listener);
 }
 
 async function look(engine: Promise<DeviceEngine>): Promise<ModelState> {
