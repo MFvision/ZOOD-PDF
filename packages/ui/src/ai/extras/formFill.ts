@@ -2,6 +2,7 @@ import type { CoreClient } from '../../core/client';
 import type { TextLineData } from '../../core/types';
 import type { FormModel, PageRect } from '../../forms/formTypes';
 import type { Prompt } from '../providers';
+import type { Box } from '../profile/fit';
 import { fields, jsonIn, list, str } from './json';
 
 /**
@@ -13,7 +14,7 @@ import { fields, jsonIn, list, str } from './json';
  * into the fields, in the view, as if by hand.
  */
 
-export interface FillField {
+export interface FillField extends Box {
   name: string;
   /** The words printed beside the field on its page: what a person reads as its label. */
   label: string;
@@ -169,6 +170,9 @@ export function fillableFields(model: FormModel, linesOf: (page: number) => read
         current,
         page: widget.page + 1,
         tooltip: field.tooltip?.trim().slice(0, 120) || undefined,
+        ...(field.maxLength ? { maxLength: field.maxLength } : {}),
+        ...(field.format?.kind === 'date' ? { datePattern: field.format.pattern } : {}),
+        ...(field.format?.kind === 'hijri' ? { hijri: true } : {}),
       };
     });
 }

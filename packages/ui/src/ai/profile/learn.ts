@@ -1,5 +1,7 @@
 import { own } from '../../core/own';
 import { LIMITS, fieldTarget, labelKey, targetFor, valueOf, withValue } from './wallet';
+import { dateFrom, fitted } from './fit';
+import type { Box } from './fit';
 import type { Target, Wallet, WalletProfile } from './wallet';
 
 /**
@@ -124,7 +126,7 @@ export function fitsTarget(target: Target, value: string): boolean {
 /* ------------------------------------------------------- learning from forms */
 
 /** A value the person typed into a form field. */
-export interface TypedField {
+export interface TypedField extends Box {
   /** The field's name in the file. */
   name: string;
   /** The words printed beside it. */
@@ -195,7 +197,8 @@ export function lessonsFromForm(typed: readonly TypedField[], profile: WalletPro
   const out: Lesson[] = [];
   const seen = new Set<string>();
   for (const field of typed) {
-    const value = field.value.replace(/\s+/g, ' ').trim();
+    const shown = field.value.replace(/\s+/g, ' ').trim();
+    const value = field.datePattern ? dateFrom(shown, field.datePattern) : shown;
     if (!value || value.length > LIMITS.value) continue;
     const words = [field.label, field.tooltip ?? '', field.name.replace(/([\p{Ll}])([\p{Lu}])/gu, '$1 $2')];
     if (isPrivate(words) || looksLikeCard(value)) continue;
@@ -216,7 +219,7 @@ export function lessonsFromForm(typed: readonly TypedField[], profile: WalletPro
     }
     if (seen.has(target)) continue;
     const holds = valueOf(profile, target);
-    if (holds && same(holds, value)) continue;
+    if (holds && (same(holds, value) || same(fitted(holds, field), shown))) continue;
     seen.add(target);
     out.push({
       id: field.name,

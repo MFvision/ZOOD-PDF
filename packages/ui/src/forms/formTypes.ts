@@ -60,6 +60,8 @@ export interface FormFieldInfo {
   value: string;
   tooltip: string | null;
   readOnly: boolean;
+  /** The most characters a text field takes, where it says. */
+  maxLength?: number | null;
   widgets: { page: number; rect: PageRect }[];
   scripts: {
     keystroke: string | null;

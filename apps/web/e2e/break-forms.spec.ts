@@ -60,3 +60,25 @@ test('A25 a birth date is written the way the date field asks', async ({ page, s
   // t2 asks for dd/mm/yyyy, t11 for mm/dd/yyyy; t5 says nothing.
   expect([v.t2, v.t11, v.t5]).toEqual(['07/03/1990', '03/07/1990', '1990-03-07']);
 });
+test('A10 a number is written the short way when that fits, and said when nothing does', async ({ page, stayLocal: _ }) => {
+  await page.goto('/'); await details(page, { 'Mobile phone': '+966 50 123 4567', 'E-mail': 's@example.sa' });
+  await openPdf(page, fixture('break-hr.pdf')); await chooseTool(page, 'Fill & sign'); await fillFromDetails(page);
+  expect((await saved(await save(page, 'short'))).t3).toBe('0501234567');
+  // Another country's number has no shorter way of being written.
+  await page.goto('/'); await details(page, { 'Mobile phone': '+971 50 123 4567', 'Name (Arabic)': 'سارة' });
+  await openPdf(page, fixture('break-hr.pdf')); await chooseTool(page, 'Fill & sign');
+  await press(page, 'Fill from my details');
+  await expect(pane(page)).toContainText('Too long for this field, which takes 10 characters');
+  await press(page, /^Fill \d+ field/);
+  const v = await saved(await save(page, 'long'));
+  expect([v.t1, v.t3]).toEqual(['سارة', '']);
+});
+test('A9 a right date is kept by Ctrl+S with the cursor still in its box; a refused one is named', async ({ page, stayLocal: _ }) => {
+  await start(page, 'break-hr.pdf');
+  await field(page, 'd1').click(); await page.keyboard.type('28/02/2026', { delay: 60 });
+  expect((await saved(await save(page, 'right', true))).d1).toBe('28/02/2026');
+  await expect(field(page, 'd1')).toBeFocused();
+  await page.keyboard.press('Control+a'); await page.keyboard.type('31/02/2026', { delay: 60 });
+  expect((await saved(await save(page, 'wrong', true))).d1).toBe('28/02/2026');
+  await expect(page.locator('.toast')).toContainText('The value typed in “d1” is not one this form takes');
+});

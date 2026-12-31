@@ -11,6 +11,7 @@ import { marksOf } from '../../redact/findings';
 import { useAppDispatch, useServices } from '../../state/AppContext';
 import { documentStem, saveBytes } from '../../state/saveFile';
 import { zipSync, strToU8 } from 'fflate';
+import { fitted, tooLong } from '../profile/fit';
 import type { FillField } from './formFill';
 import { parseFill } from './formFill';
 import { applyChanges, changesOf, parseFix } from './ocrFix';
@@ -134,7 +135,8 @@ export function FormFillReview({ answer, fields }: { answer: string; fields: rea
   const { t } = useI18n();
   const services = useServices();
   const proposed = useMemo(() => parseFill(answer, fields), [answer, fields]);
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries((proposed ?? []).map((v) => [v.field, v.value])));
+  const boxOf = (name: string) => fields.find((field) => field.name === name);
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries((proposed ?? []).map((v) => [v.field, fitted(v.value, boxOf(v.field))])));
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set((proposed ?? []).map((v) => v.field)));
   const [note, setNote] = useState<Note>(null);
   if (!proposed) return <Unreadable answer={answer} />;
@@ -144,6 +146,10 @@ export function FormFillReview({ answer, fields }: { answer: string; fields: rea
     return field?.label || name;
   };
 
+  // Cut by its field, a value would be another one: it is said, and not filled.
+  const long = (name: string) => tooLong(values[name] ?? '', boxOf(name));
+  const going = [...chosen].filter((name) => !long(name));
+
   const fill = async () => {
     const registry = services.embedRegistry;
     const scope = registry ? formScope(registry) : null;
@@ -151,10 +157,10 @@ export function FormFillReview({ answer, fields }: { answer: string; fields: rea
       setNote({ key: 'ai.fill.noView' });
       return;
     }
-    const chosenValues = Object.fromEntries([...chosen].map((name) => [name, values[name] ?? '']));
+    const chosenValues = Object.fromEntries(going.map((name) => [name, values[name] ?? '']));
     try {
       await scope.setFormValues(chosenValues).toPromise();
-      setNote({ key: 'ai.fill.done', params: { count: chosen.size } });
+      setNote({ key: 'ai.fill.done', params: { count: going.length } });
     } catch {
       setNote({ key: 'ai.fill.failed' });
     }
@@ -167,7 +173,7 @@ export function FormFillReview({ answer, fields }: { answer: string; fields: rea
         {proposed.map(({ field }) => (
           <li key={field} className="ai-fill-row">
             <label className="ai-pick">
-              <input type="checkbox" checked={chosen.has(field)} onChange={() => setChosen((set) => toggle(set, field))} />
+              <input type="checkbox" checked={chosen.has(field) && !long(field)} disabled={long(field)} onChange={() => setChosen((set) => toggle(set, field))} />
               <span dir="auto">{labelOf(field)}</span>
             </label>
             <input
@@ -177,11 +183,12 @@ export function FormFillReview({ answer, fields }: { answer: string; fields: rea
               value={values[field] ?? ''}
               onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}
             />
+            {long(field) && <p className="wallet-fill-long">{t('wallet.fill.tooLong', { count: boxOf(field)?.maxLength ?? 0 })}</p>}
           </li>
         ))}
       </ul>
       <div className="tool-actions">
-        <IconButton label={t('ai.fill.apply', { count: chosen.size })} icon={<Icon of={PenLine} />} showLabel variant="primary" disabled={chosen.size === 0} onClick={() => void fill()} />
+        <IconButton label={t('ai.fill.apply', { count: going.length })} icon={<Icon of={PenLine} />} showLabel variant="primary" disabled={going.length === 0} onClick={() => void fill()} />
       </div>
       <Done note={note} />
     </div>

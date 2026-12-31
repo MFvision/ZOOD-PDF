@@ -14,7 +14,7 @@ describe('still the person’s own', () => {
     ['email', ['Email address (official)', 'Employee e-mail', 'البريد الإلكتروني للموظف']],
     ['passportNo', ['Passport No.', 'رقم جواز السفر']],
     ['passportExpiry', ['Passport expiry date', 'Expiry date of passport', 'تاريخ انتهاء جواز السفر', 'تاريخ انتهاء الجواز']],
-    ['birthDate', ['Date of birth', 'تاريخ الميلاد', 'تاريخ الميلاد (هجري)', 'Birth date (dd/mm/yyyy)']],
+    ['birthDate', ['Date of birth', 'تاريخ الميلاد', 'Birth date (dd/mm/yyyy)']],
     ['employer', ['Company name', 'Current employer', 'Name of employer', 'جهة العمل', 'اسم الشركة']],
     ['crNumber', ['Company CR number', 'رقم السجل التجاري للشركة']],
     ['vatNumber', ['Company VAT number', 'الرقم الضريبي للشركة']],

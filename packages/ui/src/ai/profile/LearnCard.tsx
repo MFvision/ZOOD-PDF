@@ -16,6 +16,8 @@ import type { FillField } from '../extras/formFill';
 import { lessonsFromForm, shown, suggestionsFor, withLessons, withNever } from './learn';
 import type { Lesson, TypedField } from './learn';
 import { watchFound } from './learnQueue';
+import { fitted, tooLong } from './fit';
+import type { Box } from './fit';
 import { proposeFill, targetWords } from './wallet';
 import type { Proposal, Wallet } from './wallet';
 import { saveWallet, useWallet } from './walletState';
@@ -29,7 +31,7 @@ const MARK_MS = 9000;
 interface Offer {
   /** The document it is for: another tab never shows it. */
   document: number;
-  lines: (Proposal & { label: string; chosen: boolean })[];
+  lines: (Proposal & { label: string; chosen: boolean; box?: Box })[];
 }
 
 interface Asking {
@@ -129,7 +131,10 @@ export function LearnCard() {
       wallet.labels,
     );
     const labelOf = (name: string) => fields.find((field) => field.name === name)?.label || name;
-    setOffer(lines.length > 0 ? { document: documentId, lines: lines.map((line) => ({ ...line, label: labelOf(line.field), chosen: true })) } : null);
+    const boxOf = (name: string) => fields.find((field) => field.name === name);
+    // A value too long for its field is shown with the rest, never ticked: cut, it would be another number.
+    const listed = lines.map((line) => ({ ...line, label: labelOf(line.field), box: boxOf(line.field), chosen: !tooLong(line.value, boxOf(line.field)) }));
+    setOffer(listed.length > 0 ? { document: documentId, lines: listed } : null);
   }, [fields, profile, wallet, documentId, embedRegistry, embedShowing]);
 
   const fill = async () => {
@@ -222,7 +227,7 @@ export function LearnCard() {
       const field = fieldsRef.current?.find((one) => one.name === name);
       if (!field) return;
       const text = value.trim();
-      if (text && text !== field.current.trim()) typed.current.set(name, { name, label: field.label, tooltip: field.tooltip, value: text });
+      if (text && text !== field.current.trim()) typed.current.set(name, { name, label: field.label, tooltip: field.tooltip, datePattern: field.datePattern, maxLength: field.maxLength, value: text });
       else typed.current.delete(name);
       setMarked(null);
       soon();
@@ -232,7 +237,9 @@ export function LearnCard() {
       const p = profileRef.current;
       const field = input ? fieldsRef.current?.find((one) => one.name === input.name) : undefined;
       if (!input || !field || !w || !p || input.value.trim() !== '' || input.readOnly) return setSuggest(null);
-      const values = suggestionsFor({ name: field.name, label: field.label, tooltip: field.tooltip }, p, w);
+      const values = suggestionsFor({ name: field.name, label: field.label, tooltip: field.tooltip }, p, w)
+        .map((value) => fitted(value, field))
+        .filter((value) => !tooLong(value, field));
       setSuggest(values.length > 0 ? { input, values, box: input.getBoundingClientRect() } : null);
     });
     return () => {
@@ -350,6 +357,7 @@ export function LearnCard() {
                   <input
                     type="checkbox"
                     checked={line.chosen}
+                    disabled={tooLong(line.value, line.box)}
                     onChange={() => setOffer((now) => now && { ...now, lines: now.lines.map((one) => (one.field === line.field ? { ...one, chosen: !one.chosen } : one)) })}
                   />
                   <span className="learn-card-label" dir="auto">
@@ -359,6 +367,7 @@ export function LearnCard() {
                     {shown(line.target, line.value)}
                   </bdi>
                 </label>
+                {tooLong(line.value, line.box) && <p className="learn-card-was">{t('wallet.fill.tooLong', { count: line.box?.maxLength ?? 0 })}</p>}
               </li>
             ))}
           </ul>

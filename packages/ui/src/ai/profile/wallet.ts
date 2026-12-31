@@ -1,4 +1,6 @@
 import { own } from '../../core/own';
+import { dateFrom, fitted } from './fit';
+import type { Box } from './fit';
 import type { Lang, TKey } from '../../i18n/messages';
 
 /**
@@ -532,6 +534,8 @@ export function readLabel(label: string, learned: Readonly<Record<string, Target
   const particulars = left.some((word) => bare(word).some((w) => PARTICULARS.has(w)));
   const birth = has('birthDate');
   if (birth) {
+    // Kept as a Gregorian date: it is not the answer to a Hijri one.
+    if (left.some((word) => /^(hijri|ah|هجري|هجريه|بالهجري|بالهجريه|ه|هـ)$/.test(bare(word).at(-1)!))) return 'unsure';
     // «مكان الميلاد», «مدينة الميلاد»: where, not when.
     const when = left.some((word) => bare(word).includes('تاريخ') || word === 'date');
     return (particulars && !when) || found.some((one) => one.target.startsWith('address.')) ? 'unsure' : 'birthDate';
@@ -558,7 +562,7 @@ export function targetFor(label: string, learned: Readonly<Record<string, Target
   return reading === 'other' || reading === 'unsure' ? null : reading;
 }
 
-export interface FieldToFill {
+export interface FieldToFill extends Box {
   name: string;
   label: string;
   current: string;
@@ -598,6 +602,8 @@ export interface Proposal {
  * The values a profile gives a form's fields, by their labels alone — no
  * model, nothing sent. A plain name falls back to the other language's when
  * the profile has only that one. Fields already holding a value are left be.
+ * Each value is written as its box takes it (`fit.ts`); one too long for it
+ * comes back whole, to be shown and not filled (`tooLong`).
  */
 export function proposeFill(fields: readonly FieldToFill[], profile: WalletProfile, learned: Readonly<Record<string, Target>>): Proposal[] {
   const out: Proposal[] = [];
@@ -611,7 +617,8 @@ export function proposeFill(fields: readonly FieldToFill[], profile: WalletProfi
     let value = valueOf(profile, target);
     if (!value && target === 'nameAr') value = valueOf(profile, 'nameEn');
     if (!value && target === 'nameEn') value = valueOf(profile, 'nameAr');
-    if (value) out.push({ field: field.name, target, value });
+    if (field.hijri && (target === 'birthDate' || target === 'passportExpiry')) continue;
+    if (value) out.push({ field: field.name, target, value: fitted(value, field) });
   }
   return out;
 }
@@ -625,10 +632,13 @@ export function newDetails(fields: readonly FieldToFill[], profile: WalletProfil
   const out: Proposal[] = [];
   const seen = new Set<Target>();
   for (const field of fields) {
-    const value = field.current.trim();
-    if (!value) continue;
+    const shown = field.current.trim();
+    if (!shown) continue;
     const target = fieldTarget(field, learned);
     if (!target || seen.has(target)) continue;
+    // What was put there from the profile, written as the box takes it, is not new.
+    if (shown === fitted(valueOf(profile, target), field)) continue;
+    const value = field.datePattern ? dateFrom(shown, field.datePattern) : shown;
     if (valueOf(profile, target) === value) continue;
     seen.add(target);
     out.push({ field: field.name, target, value: value.slice(0, LIMITS.value) });

@@ -3023,6 +3023,7 @@
   "wallet.fill.intro": "From “{name}”. Check each value, change the detail or the value if needed, untick what you don’t want, then fill.",
   "wallet.fill.detailFor": "Detail for {field}",
   "wallet.fill.none": "No empty field here matches your saved details.",
+  "wallet.fill.tooLong": "Too long for this field, which takes {count} characters: it is not filled, so nothing is cut.",
   "wallet.fill.failed": "The form could not be read. Try again.",
   "wallet.learn.start": "Save these to my details",
   "wallet.learn.intro": "New details found in this form, to save in “{name}”. Nothing is saved until you press Save.",
