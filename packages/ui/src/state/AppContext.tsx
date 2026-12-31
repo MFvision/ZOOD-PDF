@@ -79,7 +79,7 @@ import type { OcrLanguage } from '../ocr/engine';
 import { PLAIN_READING, recognizeFile } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
-import { requestPage, wantedPage } from '../home/pendingPage';
+import { HOLD_MS, forgetWantedHere, holdPages, pagesHeld, requestPage, wantedHere, wantedPage } from '../home/pendingPage';
 import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
@@ -982,7 +982,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             parked = {
               ...leaving,
               parked: keepNativePath(new File([kept], leaving.name, { type: 'application/pdf' }), leaving.path),
-              page: stateRef.current.currentPage,
+              page: wantedHere() ?? stateRef.current.currentPage,
               edited: leaving.edited || edit.revision !== edit.savedRevision || embedEditsRef.current.made !== embedEditsRef.current.saved,
               save: saveTarget.current,
             };
@@ -1008,6 +1008,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         lockedFile.current = null;
         lockedOptions.current = undefined;
+        // A page asked for in the file being left is kept with its tab, not gone to in this one.
+        forgetWantedHere();
+        // Held from here, not from when the view takes the file up: the page box shows first.
+        holdPages(HOLD_MS);
         // The tabs: the one left is parked, the one opened is live.
         let tabList = tabsRef.current.map((tab) => (parked && tab.key === parked.key ? parked : tab));
         let live: number;
@@ -1016,7 +1020,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
-          if (back.page > 1) requestPage(back.page);
+          if (back.page > 1) requestPage(back.page, true);
         } else {
           live = nextTabKey.current++;
           // Without a tab to go back to, the live document is let go of here.
@@ -3218,7 +3222,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // EmbedPDF's view not attached yet: nothing can move. Saying the page
     // changed anyway would tell a waiting search hit it had arrived.
     if (embedShowingRef.current) {
-      if (registry) scrollToPage(registry, page, behavior);
+      // The file is still coming on screen, and its opening zoom would put the
+      // view back on page 1 (the box said 2, or went back to 1 by itself;
+      // break-test, 2026-12-31): gone to as soon as that is set. Another page
+      // asked for before the first is reached takes its place.
+      const wanted = wantedHere();
+      if (!registry || pagesHeld() || (wanted !== null && wanted !== page)) requestPage(page, true);
+      else scrollToPage(registry, page, behavior);
     } else dispatch({ type: 'SCROLL_TO_PAGE', page });
   }, []);
 
