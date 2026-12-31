@@ -4,7 +4,8 @@ import { asksSomethingElse } from './elsewhere';
 
 /**
  * What a request is for: words, or something done. It decides whether an
- * answer in words can be its end (`onlyAnswered`, checks.ts).
+ * answer in words is all that was asked for, or has to say that nothing was
+ * done (`onlyAnswered`, checks.ts). It never decides a tick.
  *
  * The first rule was a list of verbs that order something. "Fax this to the
  * bank" and «ودّ الملف لأحمد» were not on it, so "The fax has been sent." was
@@ -25,12 +26,12 @@ const AT_HAND_AR = `${FILES_AR}|ايميل|رساله|مبلغ|فلوس|حوال
 
 /** Asks to be told, shown or helped in words: these verbs, whatever comes after them. */
 const TELLS_EN =
-  /^(?:(?:tell|teach|update|remind|show|help|advise|warn|correct|quiz|ask) (?:me|us)\b(?! (?:at|in|on|to|when|tomorrow)\b)|(?:give|get|find) (?:me|us)\b|(?:explain|describe|define|suggest|recommend|compare|list|read|check(?! (?:me )?(?:in|out)\b)|look|see|think|imagine|guess|calculate|count|name|spell|pronounce|review|rate|choose|pick|solve|translate|search|google|brainstorm|outline|find|identify|estimate|discuss|criticize|interpret|answer|prove|predict)\b|(?:ideas?|tips|reasons|steps|names|pros|meaning|difference|differences|list) (?:for|of|to|between|and)\b|help me (?:understand|decide|think|learn|with)\b|(?:an?|some|any|another|one|two|three|four|five|\d+) (?!cop(?:y|ies)\b)\S+)/;
+  /^(?:(?:tell|teach|update|remind|show|help|advise|warn|correct|quiz|ask) (?:me|us)\b(?! (?:at|in|on|to|when|tomorrow)\b)|(?:give|get|find|send|make|write|bring) (?:me|us)\b(?! (?:an? )?(?:\S+ )?(?:reminder|alert|notification|alarm|e-?mail|text|ride|taxi|coffee|lunch)\b)|share (?:some|a few|any|your|\d+) (?!(?:\S+ )?(?:files?|documents?|photos?|pictures|pdfs?|invoices|contracts)\b)|(?:explain|describe|define|suggest|recommend|compare|list|read|check(?! (?:me )?(?:in|out)\b)|look|see|think|imagine|guess|calculate|count|name|spell|pronounce|review|rate|choose|pick|solve|translate|search|google|brainstorm|outline|find|identify|estimate|discuss|criticize|interpret|answer|prove|predict)\b|(?:ideas?|tips|reasons|steps|names|pros|meaning|difference|differences|list) (?:for|of|to|between|and)\b|help me (?:understand|decide|think|learn|with)\b|(?:an?|some|any|another|one|two|three|four|five|\d+) (?!cop(?:y|ies)\b)\S+)/;
 const TELLS_AR =
-  /^(?:(?:قل|قول|احك|احكي)(?: لي| لنا)|رساله|نص|راي|رايك|فرق|الفرق|قائمه|(?:قلي|قولي|احكيلي)|(?:اعطي?|عطي?)(?:ني|نا)|هات|رد(?! (?:علي|عليه|عليها|عليهم|ع|ب\S+)(?= |$))|اشرح|اشرحلي|وضح|علمني|عدد|اذكر|قارن|اقترح|انصحني|احسب|ابحث|دور|شوف|شف|اقرا|تاكد|راجع|فكر|خمن|عرف|صف|فسر|وريني|ورني|ترجم|لخص|حلل|قيم|اختار|اختر|مثال|معلومه|معلومات|معني|شرح|طريقه|خطوات|افكار|اسباب|موعد|مواعيد|وقت|تاريخ|رقم|سعر|اسعار|حاله|اخبار|اسم|عنوان|مكان|ترتيب|نتيجه|اخر|كل)(?= |$)/;
+  /^(?:(?:قل|قول|احك|احكي|ارسل|ابعث|طرش|سو|سوي|اعمل|جهز)(?: لي| لنا)|(?:حدثني|حدثنا|كلمني|خبرني|اخبرني|تكلم|تحدث|سولف|احك|احكي) (?:لي )?(?:عن|علي)|(?:حدثني|اخبرني|خبرني)|رساله|نص|راي|رايك|فرق|الفرق|قائمه|(?:قلي|قولي|احكيلي)|(?:اعطي?|عطي?)(?:ني|نا)|هات|رد(?! (?:علي|عليه|عليها|عليهم|ع|ب\S+)(?= |$))|اشرح|اشرحلي|وضح|علمني|عدد|اذكر|قارن|اقترح|انصحني|احسب|ابحث|دور|شوف|شف|اقرا|تاكد|راجع|فكر|خمن|عرف|صف|فسر|وريني|ورني|ترجم|لخص|حلل|قيم|اختار|اختر|مثال|معلومه|معلومات|معني|شرح|طريقه|خطوات|افكار|اسباب|موعد|مواعيد|وقت|تاريخ|رقم|سعر|اسعار|حاله|اخبار|اسم|عنوان|مكان|ترتيب|نتيجه|اخر|كل)(?= |$)/;
 /** Given, but a file: "give me the file on WhatsApp" is to be sent, "give me an example" is to be said. */
 const GIVES_FILE = new RegExp(
-  `^(?:(?:give|get) (?:me|us) (?:this|that|these|the|my|all) (?:\\S+ )?(?:${FILES_EN})\\b|(?:(?:اعطي?|عطي?)(?:ني|نا)|هات) (?:هذا |هذه |هذي |اخر )?(?:ال)?(?:${FILES_AR})(?= |$)(?! (?:عن|فيه|يقول)))`,
+  `^(?:(?:give|get|send|bring) (?:me|us) (?:this|that|these|the|my|all) (?:\\S+ )?(?:${FILES_EN})\\b|(?:(?:اعطي?|عطي?)(?:ني|نا)|هات|(?:ارسل|ابعث|طرش) لي) (?:هذا |هذه |هذي |اخر )?(?:ال)?(?:${FILES_AR})(?= |$)(?! (?:عن|فيه|يقول)))`,
 );
 
 /** The verbs of doing, at the start. */
@@ -77,7 +78,8 @@ export function asksForWords(asked: string): boolean {
   if (asksForText(asked) || asksAboutWords(asked.replace(CALENDAR, ' '))) return true;
   if (!TELLS_EN.test(said) && !told(asked, said).some((one) => TELLS_AR.test(one))) return false;
   // "Show me the last pdf I opened", "find my last invoice": a file to be opened. Mail is read out from the window.
-  return !asksSomethingElse(asked) || MAIL.test(said);
+  // "Send me the steps", "share some tips": sent to nobody.
+  return !asksSomethingElse(asked) || MAIL.test(said) || /^(?:send me|share (?:some|a few|any)|(?:ارسل|ابعث|طرش) (?:لي|لنا))(?= )/.test(said);
 }
 
 /** Asked to do something out in the world or on the computer, by its verb or by its shape. */
@@ -90,6 +92,7 @@ export function ordersIt(asked: string): boolean {
     GIVES_FILE.test(said) ||
     ORDER_EN.test(said) ||
     told(asked, said).some((one) => ORDER_AR.test(one)) ||
+    told(asked, said).some((one) => TO_SOMEONE.test(one)) ||
     OF_THIS_EN.test(said) ||
     OF_THIS_AR.test(said) ||
     OF_SOMEONE.test(asked.trim())
@@ -101,7 +104,20 @@ export function asksForReply(asked: string): boolean {
   return /^(?:reply|respond|answer|رد|ردلي|جاوب)(?:ه|ها|هم)? /.test(strip(asked));
 }
 
-/** An order that words can never carry out, whatever they say: something for someone else, a file put away, a call. */
-export function onlyADeed(asked: string): boolean {
-  return !asksForWords(asked) && (asksSomethingElse(asked) || told(asked, strip(asked)).some((one) => TO_SOMEONE.test(one)));
+/**
+ * Words for someone: "tell Ali I am free", «بلغ سارة إني متأخر». They are
+ * written where the cursor is. "Email this to Ahmed" and "turn off the
+ * Wi-Fi" are things to be done, and what a model writes for one of those is
+ * no message of theirs: it is shown first (2026-12-31).
+ */
+export function asksToSayTo(asked: string): boolean {
+  const said = strip(asked);
+  return /^(?:tell|let|text|message|whatsapp|ask|inform|notify|remind|dm|slack|ping|answer) (?!me\b|us\b|this\b|that\b|the \S+ (?:to|on)\b|it\b)\S+ (?!(?:this|that|the|my) (?:\S+ )?(?:file|document|pdf|contract|invoice|link|photo)s?\b)(?!to\b)\S/.test(said)
+    || /^(?:(?:قل|قول) ل(?!ي |نا )\S+|(?:بلغ|خبر|علم|اخبر|راسل|كلم|ذكر|اسال)(?:ه|ها|هم)?) (?:\S+ )?(?:ان|اني|انه|انها|اننا|عن|اذا|هل|ب\S+|يقول)(?= |$|\S)/.test(said);
+}
+
+/** Looks for a file or opens one: a search of the library is what was asked for, or its first half. */
+export function asksToFind(asked: string): boolean {
+  const said = strip(asked);
+  return /^(?:find|search|look (?:for|up)|locate|where(?: is| are| s)?|which|open|show|bring up|get|reopen|list)\b/.test(said) || /^(?:ابحث|دور|وين|اين|لقي|القي|الق|شوف|شف|جيب|هات|طلع|افتح|افتحلي|وريني|ورني|اعرض)(?:لي)?(?= |$)/.test(said);
 }

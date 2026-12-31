@@ -43,16 +43,24 @@ fixed, each with a test that fails on the commit before its fix.
   has gone. What the host has already begun (a paste, typing, a click, a tidy, a file tool) looks
   before each press (`ask/still.rs`, `ask/hands.rs`). `e2e/ask-stop.mjs` presses Esc at every
   step of each kind of request.
-- **A tick.** A line the model claims it did, or a request to do something that it only answers,
-  gets a cross and "nothing was sent" (`ask/checks.ts`). `e2e/ask-truth.mjs`. The first rule was a
-  list of verbs, and the checker got past it with "fax this to the bank" and «ودّ الملف لأحمد»;
-  `ask/orders.ts` now sorts a request into words asked for, or something to be done, by its shape too.
+- **A tick comes only from what ZOOD did**: the host carried out an act for the step (`acted` in
+  `Island.tsx`), or a lane proved its result (a file on the disk, pages found, a fact read back).
+  Words end `answered`, with neither tick nor cross, and are always there to read. Two earlier
+  rules guessed from the words: a list of verbs missed "fax this to the bank" and ticked it, and
+  its successor hid right answers about the battle of Badr («وقعت» is "took place" and "I signed").
+  Now the words (`ask/orders.ts`, `onlyAnswered` in `checks.ts`) decide only what is said beside
+  the answer: "Only words. Nothing was sent, opened or changed.", and where the model claims an
+  order was carried out, the truth first with its words behind "Show what it wrote" (they are not
+  kept in History, which the model reads later). A letter says "I wrote it. Nothing was sent."; what
+  it writes for "email this to Ahmed" or "turn off the Wi-Fi" is shown and not pasted. A library
+  search that finds nothing is a cross. `e2e/ask-truth.mjs`.
 - **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
-  `ask/coverage.cases.ts` lists what must never be one.
+  `ask/coverage.cases.ts` lists what must never be one. "Open my last files at start" is one
+  (`AT_START` in `ask/elsewhere.ts`).
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
-- **A reply with a phone number, address, bank account or calendar date found in nothing it was
-  given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
+- **A reply with a phone or other long number, a web, email or street address, or a date (Hijri
+  too) found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
   them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.

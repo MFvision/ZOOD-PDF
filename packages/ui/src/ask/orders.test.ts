@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksForWords, asksToFind, asksToSayTo, onlyADeed, ordersIt } from './orders';
+import { asksForWords, asksToFind, asksToSayTo, ordersIt } from './orders';
 
 // Written after the rule, to see what it had not been shown (33 of the first 40 orders were known at first sight).
 const ORDERS: readonly string[] = [
@@ -42,7 +42,7 @@ describe('what a request is for', () => {
   });
   it.each(WORDS)('"%s" is answered in words', (asked) => {
     expect(ordersIt(asked)).toBe(false);
-    expect(onlyADeed(asked)).toBe(false);
+    expect(asksToSayTo(asked)).toBe(false);
   });
 
   it('knows words for someone, which are written where the cursor is, from a thing to be done, which is not', () => {

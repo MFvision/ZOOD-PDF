@@ -12,6 +12,7 @@ import {
   History,
   Keyboard,
   Loader,
+  MessageSquareText,
   Mic,
   MousePointerClick,
   PenLine,
@@ -102,6 +103,7 @@ import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, m
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
 import { asksSomethingElse } from './elsewhere';
+import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
 import { answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, safeSite, siteAsked, siteName, stillFresh } from './followUp';
@@ -127,11 +129,12 @@ import {
   clock,
   factVerdict,
   fileVerdict,
+  answered,
   onlyAnswered,
   researchVerdict,
   rowNames,
   saysItDid,
-  tally,
+  tallyWords,
   tieRows,
   toolVerdict,
   withBestPick,
@@ -409,6 +412,9 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+/** Why a draft waits, by what it waits for; the two with details in their words are said where they are shown. */
+const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder' } as const;
+
 type Phase =
   | { kind: 'idle' }
   | { kind: 'listening'; screen: boolean; tapped: boolean }
@@ -431,7 +437,8 @@ type Phase =
       files: number;
     }
   | { kind: 'found'; words: string; decision: Decision; hits: Hit[] }
-  | { kind: 'said'; words: string; decision: Decision }
+  /** `wrote`: what the model wrote and is not so (it said it did what was asked), behind a button below the truth. */
+  | { kind: 'said'; words: string; decision: Decision; wrote?: string }
   | { kind: 'choose'; words: string; keys: [QuickKey, QuickKey]; spoken: boolean }
   /** No command or setting clearly named: the few it could be, to choose from (`fuzzy.ts`). */
   | { kind: 'pick'; words: string; offers: Picked[]; spoken: boolean }
@@ -439,8 +446,9 @@ type Phase =
   | { kind: 'tidied'; words: string; say: string; undo: boolean }
   /**
    * A draft pasted where the cursor was; `held`: not pasted yet, shown first (it quotes the Library, the
-   * window is a terminal, it names amounts, `unsure`, that nothing the model was given holds, or it
-   * speaks to the person as an assistant where their own message was wanted).
+   * window is a terminal, it names amounts, `unsure`, that nothing the model was given holds, it
+   * speaks to the person as an assistant where their own message was wanted, or something was to be
+   * done, not written: `order`).
    */
   | {
       kind: 'placed';
@@ -448,7 +456,7 @@ type Phase =
       say: string;
       text: string;
       app: string;
-      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant';
+      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order';
       unsure?: string;
     }
   | { kind: 'ideas'; draft: Draft }
@@ -589,6 +597,8 @@ function Island() {
   const lastKept = useRef<number | null>(null);
   /** How the step being done ended, as its lane found it (`checks.ts`): set right before its result is shown, read once. */
   const verdict = useRef<Outcome | null>(null);
+  /** Whether the host has done something for the step being done: what a tick with no other proof stands for. */
+  const acted = useRef(false);
   /** The step being done is to stop: the person skipped it, or its time is up. */
   const skipping = useRef<'person' | 'time' | null>(null);
   /** Counts the requests begun and dropped here: a lane whose request has gone says nothing more. */
@@ -598,6 +608,8 @@ function Island() {
    * which is told up to which number to stop (`ask/still.rs`), never sees one twice.
    */
   const acts = useRef(Date.now());
+  /** What a model wrote and is not so, while it is read all the same. */
+  const [wroteShown, setWroteShown] = useState<string | null>(null);
   /** How many of those are under way in the host. */
   const [acting, setActing] = useState(0);
   /** Counts the times the person called: each has an app of its own in front. */
@@ -773,10 +785,12 @@ function Island() {
     wanted(mine);
     acts.current += 1;
     setActing((count) => count + 1);
-    return still(
+    const did = await still(
       mine,
       invokeHost(command, { ...args, act: acts.current }).finally(() => setActing((count) => count - 1)),
     );
+    acted.current = true;
+    return did;
   };
 
   /** A lane's error, said on its card; nothing for a request that has gone: whatever card is up is not its own. */
@@ -823,7 +837,8 @@ function Island() {
             ? translate(language, ended.message)
             : '';
     // What the steps before the last did, then what the last one said.
-    const before = run.ends[run.steps.length - 1] === 'done' && endedLine(ended) ? run.done.slice(0, -1) : run.done;
+    const lastEnd = run.ends[run.steps.length - 1];
+    const before = (lastEnd === 'done' || lastEnd === 'answered') && endedLine(ended) ? run.done.slice(0, -1) : run.done;
     const newest = run.results[run.results.length - 1];
     run.keptAt = Date.now();
     lastKept.current = run.keptAt;
@@ -948,14 +963,16 @@ function Island() {
             : (found ??
               (phase.kind === 'problem'
                 ? { end: 'failed', note: translate(language, phase.message) }
-                : { end: 'done', note: '' }));
+                // A tick is for what the host did for this step. Words on a card are words, whatever they say.
+                : { end: acted.current ? 'done' : 'answered', note: '' }));
+      acted.current = false;
       run.ends[run.at] = end.end;
       run.notes[run.at] = end.note;
       run.files[run.at] = end.files ?? [];
       const text = found?.result ?? resultOf(phase);
       if (text) run.results.push({ at: run.at, words: step?.words.split('\n')[0] ?? run.words, text, web: step?.kind === 'web' });
       const line = endedLine(phase);
-      if (end.end === 'done' && line) run.done.push(line);
+      if ((end.end === 'done' || end.end === 'answered') && line) run.done.push(line);
     }
     if (run.at + 1 >= run.steps.length) {
       finishRunLater(run, phase);
@@ -998,7 +1015,7 @@ function Island() {
     if (plan.current && !plan.current.solo) return; // A list's steps go on by themselves (above).
     const ended = stepEnded(phase) ? lastRun.current : null;
     // Something to open or a cross to read: the card stays for it.
-    const holds = ended !== null && (ended.files.some((made) => (made ?? []).length > 0) || ended.ends.some((end) => end !== 'done'));
+    const holds = ended !== null && (ended.files.some((made) => (made ?? []).length > 0) || ended.ends.some((end) => end !== 'done' && end !== 'answered')) || (phase.kind === 'said' && Boolean(phase.wrote));
     if (ended && !ended.solo) {
       // The last card of a list stays until it is closed while it holds that, or a result to read.
       if (holds || ended.results.length > 0) return;
@@ -1106,13 +1123,18 @@ function Island() {
    * it is never pasted, only shown to copy. One that names an amount of
    * money nothing the model was given holds (`unsure`) is shown first too:
    * the amount is the model's own. So is a reply (`reply`) that speaks to
-   * the person as an assistant: it is not a message to send.
+   * the person as an assistant: it is not a message to send. Nor is what is
+   * written for "turn off the Wi-Fi" or "email this to Ahmed", which only
+   * their own hands can do. Written or shown, it is never a thing done: its
+   * line gets no tick and says that nothing was sent.
    */
   const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
+    if (plan.current) verdict.current = answered(translate(languageOf(words), 'ask.check.wrote'));
     if (TERMINAL.test(app)) return setPhase({ kind: 'placed', words, say, text, app, held: 'terminal' });
     if (quotes) return setPhase({ kind: 'placed', words, say, text, app, held: 'library' });
     if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
     if (reply && speaksAsAssistant(text)) return setPhase({ kind: 'placed', words, say, text, app, held: 'assistant' });
+    if (reply && ordersIt(words) && !asksForReply(words) && !asksToSayTo(words)) return setPhase({ kind: 'placed', words, say, text, app, held: 'order' });
     await act(mine, 'ask_paste', { text });
     setPhase({ kind: 'placed', words, say, text, app });
   };
@@ -1127,7 +1149,10 @@ function Island() {
   const unsureParts = async (reply: string, given: readonly string[], moment: HostMoment, sawPicture: boolean): Promise<string[]> => {
     const style = readStyle();
     const known = [...given, style.about, style.examples].join('\n');
-    const unproven = (from: string) => [...unprovenMoney(reply, from), ...unprovenDetails(reply, from)];
+    const unproven = (from: string) => {
+      const money = unprovenMoney(reply, from);
+      return [...money, ...unprovenDetails(reply, from).filter((one) => !money.some((amount) => amount.includes(one)))];
+    };
     const unsure = unproven(known);
     if (unsure.length === 0 || !sawPicture || !moment.readable) return unsure;
     windowText.current ??= readWindow().catch(() => '');
@@ -1263,12 +1288,13 @@ function Island() {
   };
 
   /** A short fixed reply, shown and said. `failed`: it says what could not be done, which is the reason beside the step's cross. */
-  const sayOnly = (words: string, say: string, spoken: boolean, failed = false) => {
+  const sayOnly = (words: string, say: string, spoken: boolean, failed = false, wrote = '') => {
     if (failed && !verdict.current) verdict.current = { end: 'failed', note: say };
     aloud(say, spoken);
     setPhase({
       kind: 'said',
       words,
+      ...(wrote ? { wrote } : {}),
       decision: {
         say,
         act: 'answer',
@@ -1284,19 +1310,25 @@ function Island() {
   };
 
   /**
-   * A request to do something that the model only answered: its line gets a
-   * cross, and when the answer says it was done, the person is told that it
-   * was not, in place of those words (`checks.ts`). True when it was said here.
+   * A request to do something that the model only answered. Its words are
+   * shown with no tick, and beside them that nothing was done; when they say
+   * that it was done, that comes first, is what is said and kept, and they
+   * stand behind a button (`checks.ts`). True when it was said here.
    */
-  const answeredOnly = (words: string, decision: Decision, spoken: boolean): boolean => {
+  const answeredOnly = (words: string, decision: Decision, spoken: boolean, toDo = false): boolean => {
     const language = languageOf(words);
-    const found = onlyAnswered([decision.say, decision.text].filter(Boolean).join('\n'), words, language);
+    const written = [decision.say, decision.text].filter(Boolean).join('\n');
+    const found = onlyAnswered(written, words, toDo);
     if (!found) return false;
-    if (found.claimed) uiLog('ask: the model said it did what it did not do');
-    verdict.current = { end: found.end, note: found.note };
-    if (found.claimed) sayOnly(words, translate(language, 'ask.answer.notDone'), spoken);
-    else {
-      aloud([decision.say, decision.text].filter(Boolean).join('\n').slice(0, SPOKEN_MOST), spoken);
+    const note = translate(language, 'ask.check.answer.notDone');
+    // The steps after it are given nothing that is not so.
+    verdict.current = { ...answered(note), ...(found === 'claim' ? { result: '' } : {}) };
+    if (found === 'claim') {
+      uiLog('ask: the model said it did what it did not do');
+      sayOnly(words, translate(language, 'ask.answer.notDone'), spoken, false, written);
+    } else {
+      // Someone who only listens is told it too.
+      aloud(`${written.slice(0, SPOKEN_MOST)}\n${note}`, spoken);
       setPhase({ kind: 'said', words, decision });
     }
     return true;
@@ -1419,6 +1451,7 @@ function Island() {
     try {
       await openExternalUrl(url);
       wanted(mine);
+      acted.current = true;
     } catch (error) {
       if (era.current !== mine || skipping.current) throw error;
       uiLog(`ask: opening ${url} failed: ${String(error)}`);
@@ -1558,6 +1591,13 @@ function Island() {
     const hits = await still(mine, searchLibrary(getSharedCoreClient(), decision.query).catch(() => []));
     const seen = new Set<string>();
     const files = hits.filter((hit) => !seen.has(hit.key) && seen.add(hit.key)).slice(0, 5);
+    // Found nothing: not done. Found something where a call or a booking was asked for: that is not it.
+    verdict.current =
+      files.length === 0
+        ? { end: 'failed', note: translate(languageOf(words), 'ask.foundNone', { query: decision.query }) }
+        : ordersIt(words) && !asksToFind(words)
+          ? answered(translate(languageOf(words), 'ask.check.answer.notDone'))
+          : { end: 'done', note: '' };
     setPhase({ kind: 'found', words, decision, hits: files });
   };
 
@@ -1858,9 +1898,9 @@ function Island() {
     // The wrong language alone is never a cross: the answer is there to read.
     const held = answerVerdict(fault === 'language' ? null : fault, language, minutes);
     // A summary of a file made from the window alone says so: it is of what was showing, not of every page.
-    const screenOnly = held.end === 'done' && summaryOfScreenOnly(whole, tapped ? { app: moment.app, title: moment.title, text } : null, roomy ? 2400 : 1200);
+    const screenOnly = held.end === 'answered' && summaryOfScreenOnly(whole, tapped ? { app: moment.app, title: moment.title, text } : null, roomy ? 2400 : 1200);
     verdict.current = {
-      ...(how.unsearched && held.end === 'done'
+      ...(how.unsearched && held.end === 'answered'
         ? { end: 'failed' as const, note: translate(language, 'ask.check.web.off') }
         : screenOnly
           ? { ...held, note: translate(language, 'ask.check.answer.screenOnly') }
@@ -1941,6 +1981,7 @@ function Island() {
     lastRun.current = null;
     planEnd.current = null;
     verdict.current = null;
+    acted.current = false;
     skipping.current = null;
     setStopping(false);
     setShownAt(null);
@@ -1990,6 +2031,7 @@ function Island() {
     if (!run || !step) return;
     const mine = era.current;
     verdict.current = null;
+    acted.current = false;
     run.waits = '';
     run.stepAt = Date.now();
     run.limitMs = LIMIT_MS[step.kind];
@@ -2240,7 +2282,7 @@ function Island() {
       return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
     // What it writes beside something that is done or shown never says more than was done (`checks.ts`).
     if (decision.act !== 'answer' && saysItDid(decision.say)) decision.say = '';
-    if (decision.act === 'answer' && answeredOnly(words, decision, spoken)) return;
+    if (decision.act === 'answer' && answeredOnly(words, decision, spoken, one?.kind === 'do' || (part && plan.current?.steps[plan.current.at]?.kind === 'do'))) return;
     // A summary or an answer is said whole, not only its first line; "read this to me" always is.
     const whole = decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say;
     if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
@@ -2495,6 +2537,8 @@ function Island() {
     const finish = (say: string, failed = false) => {
       if (!live()) return;
       endGuide();
+      // Every step was clicked, by the person or for them.
+      acted.current = true;
       sayOnly(words, say, spoken, failed);
     };
     try {
@@ -2646,6 +2690,8 @@ function Island() {
     const finish = (say: string, failed = false) => {
       if (!live()) return;
       endGuide();
+      // Every step was clicked, by the person or for them.
+      acted.current = true;
       sayOnly(words, say, spoken, failed);
     };
     try {
@@ -2729,6 +2775,8 @@ function Island() {
       endGuide();
       // The way was lost, or it took too many steps: said, with a cross on its line.
       if (failed) verdict.current = { end: 'failed', note: say };
+      // Every step was clicked. What an explanation says is words.
+      else if (mode !== 'explain') acted.current = true;
       if (talks) void utter(say);
       setPhase({
         kind: 'said',
@@ -3038,6 +3086,8 @@ function Island() {
    */
   const makeDeck = async (asked: Extract<Phase, { kind: 'deck' }>) => {
     stopSpeaking();
+    // Pressed on a card already closing: nothing is begun.
+    if (shut.current) return;
     const mine = era.current;
     soloIs('file', undefined, 'powerpoint');
     setPhase({ ...asked, working: true });
@@ -3095,6 +3145,8 @@ function Island() {
    */
   const keepAs = async (kind: AnswerFileKind, words: string, answer: string) => {
     stopSpeaking();
+    // Pressed on a card already closing: nothing is begun.
+    if (shut.current) return;
     const mine = era.current;
     soloIs('file', undefined, kind === 'docx' ? 'word' : kind === 'xlsx' ? 'excel' : 'pdf');
     setMaking(kind);
@@ -3556,10 +3608,10 @@ function Island() {
             return (
               <li
                 key={`${i}-${step.kind}`}
-                className={end === 'done' ? 'is-done' : end ? 'is-failed' : isNow ? 'is-now' : over ? 'is-missed' : undefined}
+                className={end === 'done' ? 'is-done' : end === 'answered' ? 'is-answered' : end ? 'is-failed' : isNow ? 'is-now' : over ? 'is-missed' : undefined}
               >
                 <span className="ask-step-mark" aria-hidden="true">
-                  {end === 'done' ? <Check /> : end === 'failed' ? <X /> : end === 'stopped' ? <Square /> : isNow ? <Loader className="spin" /> : i + 1}
+                  {end === 'done' ? <Check /> : end === 'answered' ? <MessageSquareText /> : end === 'failed' ? <X /> : end === 'stopped' ? <Square /> : isNow ? <Loader className="spin" /> : i + 1}
                 </span>
                 <span className="ask-step-body">
                   <span className="ask-step-line">
@@ -3601,7 +3653,7 @@ function Island() {
       )}
       {planView && !planView.solo && over && (
         <p className="ask-tally" dir={listDir}>
-          {translate(listLang, 'ask.plan.tally', tally(planView.ends, planView.steps.length))}
+          {tallyWords(planView.ends, planView.steps.length, listLang)}
         </p>
       )}
       {planView && active && (!planView.solo || !planView.waits) && (
@@ -3642,6 +3694,14 @@ function Island() {
             {phase.decision.say}
           </p>
         )}
+      {phase.kind === 'said' && phase.wrote && (
+        <div className="ask-wrote">
+          <button type="button" className="ask-step-show" aria-expanded={wroteShown === phase.wrote} onClick={() => setWroteShown(wroteShown === phase.wrote ? null : phase.wrote!)}>
+            {t(wroteShown === phase.wrote ? 'ask.wrote.hide' : 'ask.wrote.show')}
+          </button>
+          {wroteShown === phase.wrote && <AnswerText text={phase.wrote} />}
+        </div>
+      )}
       {phase.kind === 'answering' && (
         <div className="ask-plan" aria-live="off">
           <AnswerText text={phase.text} />
@@ -3701,7 +3761,7 @@ function Island() {
                   ? t('ask.heldFigures', { figures: phase.unsure ?? '' })
                   : phase.held === 'details'
                   ? t('ask.heldDetails', { details: phase.unsure ?? '' })
-                  : t(phase.held === 'terminal' ? 'ask.heldTerminal' : phase.held === 'assistant' ? 'ask.heldAssistant' : 'ask.heldLibrary')}
+                  : t(HELD_WORDS[phase.held])}
               </p>
             </>
           ) : (

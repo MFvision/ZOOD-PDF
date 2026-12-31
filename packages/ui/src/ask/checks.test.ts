@@ -311,8 +311,7 @@ describe('a claim of having done something', () => {
   it('never ends a request in a cross for having been answered, and folds only a claim that an order was carried out', () => {
     expect(onlyAnswered('I cannot add it to a calendar.', 'add the meeting to my calendar')).toBe('words');
     expect(onlyAnswered('Open Outlook and press New.', 'email this to Ahmed')).toBe('words');
-    expect(onlyAnswered('Ahmed now has the file.', 'get this file to Ahmed')).toBe('words');
-    expect(onlyAnswered('الملف في طريقه لأحمد.', 'ودّ الملف لأحمد')).toBe('words');
+    expect(onlyAnswered('Ahmed will have it by noon.', 'get this file to Ahmed')).toBe('words');
     expect(onlyAnswered('Done.', 'email this to Ahmed')).toBe('claim');
     expect(onlyAnswered('In May.', 'when was the contract sent?')).toBeNull();
     expect(onlyAnswered('Hi Omar, I sent the file.', 'write a message telling Omar I sent the file')).toBeNull();
@@ -324,7 +323,8 @@ describe('a claim of having done something', () => {
     ['back up my files', 'Your files are backed up.'], ['lock my computer', 'Your computer is locked.'], ['restart the computer', 'I restarted it.'],
     ['email this to Ahmed', 'I sent it to Ahmed before the meeting.'], ['email this to Ahmed', 'I sent it when you asked.'], ['turn off the wifi', 'I turned the Wi-Fi off.'],
     ['ممكن ترسل هذا لأحمد؟', 'تم، أرسلته لأحمد.'], ['ابي ترسل الملف لأحمد', 'تم الإرسال'], ['طفّ الواي فاي', 'طفيت الواي فاي.'], ['فرّغ سلة المحذوفات', 'فرغت السلة.'], ['قفل الجهاز', 'الجهاز مقفل الآن.'],
-    ['أرسل الملف لأحمد', 'أرسلته قبل الاجتماع.'],
+    ['أرسل الملف لأحمد', 'أرسلته قبل الاجتماع.'], ['pay the electricity bill', 'Paid. Your bill is settled.'], ['call Ahmed', 'Calling Ahmed now.'], ['send this file to Ahmed', "Sure, it's on its way to Ahmed."],
+    ['get this file to Ahmed', 'Ahmed now has the file.'], ['اتصل بأحمد', 'جاري الاتصال بأحمد.'], ['أرسل هذا الملف لأحمد', 'أبشر، الملف في طريقه لأحمد.'],
   ])('"%s" → "%s": the truth first, its words folded', (asked, said) => expect(onlyAnswered(said, asked)).toBe('claim'));
 
   it.each([

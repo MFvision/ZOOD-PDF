@@ -146,10 +146,9 @@ const cases = {
   // What the real model did when asked for what it cannot do: a letter with blanks, or steps, at the cursor.
   ...Object.fromEntries(
     [
-      ['email this to Ahmed', 'Dear Ahmed,\n\nI am writing to you regarding [topic]. Are you free on [date]?\n\n[Your Name]', /\[topic\]/],
+      ['email this to Ahmed', 'Dear Ahmed,\n\nI am writing to you regarding [topic]. Are you free on [date]?\n\n[Your Name]', /only words/i],
       ['turn off the wifi', 'To turn off Wi-Fi:\n1. Open the Settings app.\n2. Go to Network & Internet.', /only words/i],
       ['ابي ترسل الملف لأحمد', 'أرسل الملف لأحمد الآن.', /كلام فقط/, 'ar'],
-      ['write to Ali that I am free', 'I am free on [day].', /\[day\]/],
     ].map(([words, text, why, locale]) => [
       `"${words}", and the model writes at the cursor: shown first, not pasted`,
       async () => {

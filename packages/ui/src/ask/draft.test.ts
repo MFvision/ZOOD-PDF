@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  blanksIn,
   asciiDigits,
   draftGrammar,
   draftSystemPrompt,
@@ -192,12 +191,6 @@ describe('drafting a reply', () => {
     'Order 4500123987 is on its way.', 'We worked together in 2025.', 'I am free 24/7.', 'About 3/4 of it is done, in 2026-2027.', 'I will send 250 copies in 3 days.', 'I will be on King Fahd Road.', 'Please update to version 0.4.45 first.', 'I saw 20 cars on the road.',
     'Let me know the first and the second choice.', 'The file is report.docx.', 'سأكون في شارع عريض.',
   ])('"%s" holds nothing made up: it is pasted at once', (reply) => expect(unprovenDetails(reply, thread)).toEqual([]));
-
-  it('finds the blanks a letter was left with, and not the numbers of its sources', () => {
-    expect(blanksIn('Dear Ahmed,\nI am writing about [topic]. Are you free on [date]?\n[Your Name]')).toEqual(['[topic]', '[date]', '[Your Name]']);
-    expect(blanksIn('أصل خلال [عدد] دقائق.')).toEqual(['[عدد]']);
-    expect(blanksIn('Riyadh is the capital [1], as said in [2, 3]. Tick the box [x] or [ ].')).toEqual([]);
-  });
 
   it('asks for another draft in other words when the person asks again', () => {
     const base = { app: 'WhatsApp', title: 'خالد', sees: false, style: { about: '', examples: '' }, documents: [], today: 'Sunday 15 November 2026', language: 'ar' as const };

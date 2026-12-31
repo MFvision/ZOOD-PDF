@@ -80,10 +80,18 @@ const ARABIC = new RegExp(
 /** "Remember my …", «تذكر رقمي»: a fact about the person, not where a file was left ("remember my zoom"). */
 const MY_FACT = /^(?:remember|save|keep) (?:my|that my) (?:\S+ )*(?:is|=)\b/;
 
+/**
+ * How ZOOD itself starts: "open my last files at start", «رجع الملفات عند
+ * الفتح». It is a setting, though it speaks of files opened; for a day the
+ * rules above took it away (2026-12-31).
+ */
+const AT_START =
+  /\b(?:at|on|upon|after|every) (?:the )?(?:start|startup|start up|launch|opening|time)\b|\bwhen(?:ever)? (?:it|zood|zood pdf|the app|the program|i open (?:it|zood|the app)) ?(?:opens|starts|launches|is opened)?\b|(?:عند|مع|وقت) (?:ال)?(?:تشغيل|فتح|بدء|بدايه|اقلاع|افتتاح)(?= |$)|(?:لما|اذا|كل ما) (?:افتح|يفتح|يشتغل|اشغل)(?= |$)|^(?:re-?open|restore|bring back) (?:my |the |all )*(?:last|previous|recent) (?:files|documents|tabs)$/;
+
 /** Whether `words` ask for something that no setting of ZOOD's does. */
 export function asksSomethingElse(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');
-  if (!said || SETTING.test(said)) return false;
+  if (!said || SETTING.test(said) || AT_START.test(said)) return false;
   if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said)) return true;
   return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|don ?t forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
 }

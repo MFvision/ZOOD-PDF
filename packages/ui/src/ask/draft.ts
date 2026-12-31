@@ -353,20 +353,39 @@ const MONTHS: readonly (readonly string[])[] = [
   ['november', 'nov', 'نوفمبر', 'تشرين الثاني'],
   ['december', 'dec', 'ديسمبر', 'كانون الاول'],
 ];
+/** The Hijri months, as letters are compared here; how they are spelt in English varies. */
+const HIJRI = String.raw`محرم|صفر|ربيع (?:الاول|الاخر|الثاني)|جمادي? ?(?:ي )?(?:الاولي|الاولى|الاخره|الاخرة|الثانيه|الثانية)|جمادى (?:الاولى|الاخره|الاخرة|الثانيه|الثانية)|رجب|شعبان|رمضان|شوال|ذو القعد[هة]|ذي القعد[هة]|ذو الحج[هة]|ذي الحج[هة]|muharram|safar|rabi[ʿ' -]*(?:al[ -])?(?:awwal|thani|akhir|i{1,2})|jumada[ -]*(?:al[ -])?(?:ula|awwal|thani|thaniyah|akhirah?|i{1,2})|rajab|sha['ʿ]?ban|ramad[ah]+n|shawwal|dhu[l ]*[ -]?(?:al[ -])?(?:qi['ʿ]?dah?|hijjah?)`;
 const MONTH = MONTHS.flat().sort((a, b) => b.length - a.length).join('|');
 /** The end of a word, in Arabic too, where `\b` knows no letters. */
 const END = String.raw`(?![\p{L}\p{N}])`;
 const START = String.raw`(?<![\p{L}\p{N}])`;
 // "14 March", "14th of March", «١٤ مارس»; "March 14"; 14/03/2027; 2027-03-14.
 const DATE = new RegExp(
-  String.raw`${START}(?<d1>\d{1,2})(?:st|nd|rd|th)?(?: of)? (?<m1>${MONTH})${END}|${START}(?<m2>${MONTH})\.? (?<d2>\d{1,2})(?:st|nd|rd|th)?(?!\d|:\d)${END}|${START}(?<a>\d{1,2})[/.-](?<b>\d{1,2})[/.-](?:20)?\d{2}${END}|${START}20\d{2}[/-](?<m3>\d{1,2})[/-](?<d3>\d{1,2})${END}`,
+  String.raw`${START}(?<d1>\d{1,2})(?:st|nd|rd|th)?(?: of)? (?<m1>${MONTH})${END}|${START}(?<m2>${MONTH})\.? (?<d2>\d{1,2})(?:st|nd|rd|th)?(?!\d|:\d)${END}|${START}(?<a>\d{1,2})[/.-](?<b>\d{1,2})[/.-](?:20)?\d{2}${END}|${START}20\d{2}[/-](?<m3>\d{1,2})[/-](?<d3>\d{1,2})${END}|${START}(?!24/7|[123]/[2-9]${END} of|[12]/[2-4]${END}|3/[45]${END})(?<a2>\d{1,2})/(?<b2>\d{1,2})(?![/\d])${END}`,
   'giu',
 );
+/** "April 2027": a month and its year. */
+const MONTH_YEAR = new RegExp(String.raw`${START}(?<m>${MONTH})\.?,? 20\d{2}${END}`, 'giu');
+/** "The 22nd", "on 22nd". */
+const NTH = /\b(?:the|on|by) (?<d>\d{1,2})(?:st|nd|rd|th)\b(?! (?:floor|time|page|item|point|street|century|year|of|edition|place|version|row|line)\b)/giu;
+/** «٥ رجب ١٤٤٩», "5 Rajab 1449", "Rajab 1449"; the month alone is a season to speak of, not a date. */
+const HIJRI_DATE = new RegExp(String.raw`${START}(?:\d{1,2} (?:${HIJRI})(?:,? 1[34]\d{2})?|(?:${HIJRI}),? 1[34]\d{2})${END}`, 'giu');
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu;
 const LINK = /(?:https?:\/\/|www\.)[^\s<>"'«»،]+/giu;
+/** An address with nothing before it: "zood.sa/contract". A file's name ends in none of these. */
+const SITE = /(?<![\p{L}\p{N}@._/-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+(?:com|net|org|sa|ae|gov|edu|io|co|info|app|uk|eg|kw|qa|bh|om)(?![\p{L}\p{N}-])(?:\/[^\s<>"'«»،]*)?/giu;
 const ACCOUNT = /(?<![a-z\d])[a-z]{2}\d{2}(?: ?[a-z\d]{4}){3,7}(?: ?[a-z\d]{1,3})?(?![a-z\d])/giu;
 /** Written as a phone number is: a + or a 0 first, then at least eight more digits, in groups or not. */
-const PHONE = /(?<![\p{L}\p{N}.,/-])(?:\+|00?)\d(?:[ ()-]{0,2}\d){7,13}(?![\p{L}\p{N}])/giu;
+const PHONE = /(?<![\p{L}\p{N}.,/-])(?:\+|00?)\d(?:[ ().-]{0,2}\d){7,13}(?![\p{L}\p{N}])/giu;
+/**
+ * Any other number of seven digits or more, in one piece or in groups: a
+ * phone without its first 0, a 9200 number, an ID, an account, an order. A
+ * shorter one is a year, a page, a room. "2026-2027" is two years.
+ */
+const NUMBER = /(?<![\p{L}\p{N}.,/-])(?!20\d{2}[ -]20\d{2}(?!\d))(?=(?:[ .-]?\d){7})\d{2,}(?:[ .-]\d{2,}){0,5}(?![\p{L}\p{N}]|[.,/-]\d)/giu;
+/** "2457 King Fahd Road", «شارع التحلية». */
+const STREET_EN = /(?<![\p{L}\p{N}])\d{1,5},? (?<name>(?!(?:\S+ ){0,3}(?:on|in|at|by|of|a|an|the|to|from|are|is|and) )(?:[\p{L}'.-]+ ){1,4})(?:road|street|avenue|boulevard|highway|rd|st|ave|blvd)(?![\p{L}\p{N}])/giu;
+const STREET_AR = /(?<![\p{L}\p{N}])(?:شارع|طريق) (?<name>ال\p{L}{3,}|(?:الملك|الامير|الامام) \p{L}{3,})(?![\p{L}\p{N}])/giu;
 
 /** Western digits, one alef, no marks: letter for letter as long as what was written, so a place in one is the same place in the other. */
 function comparable(text: string): string {
@@ -379,15 +398,16 @@ function comparable(text: string): string {
 
 /** The days a date may be, as "month-day": 03/04 is read both ways. */
 function daysOf(found: RegExpMatchArray): string[] {
-  const { d1, m1, d2, m2, a, b, m3, d3 } = found.groups ?? {};
+  const { d1, m1, d2, m2, m3, d3, a2, b2 } = found.groups ?? {};
+  const { a = a2, b = b2 } = found.groups ?? {};
   const month = (name: string) => MONTHS.findIndex((names) => names.includes(name)) + 1;
   const pairs: [number, number][] = m1 ? [[month(m1), Number(d1)]] : m2 ? [[month(m2), Number(d2)]] : m3 ? [[Number(m3), Number(d3)]] : [[Number(b), Number(a)], [Number(a), Number(b)]];
   return pairs.filter(([of, day]) => of >= 1 && of <= 12 && day >= 1 && day <= 31).map(([of, day]) => `${of}-${day}`);
 }
 
 /**
- * The phone numbers, email and web addresses, bank accounts and calendar
- * dates a reply names that nothing the model was given holds: made up, like
+ * The phone and other long numbers, email, web and street addresses, bank
+ * accounts and calendar dates a reply names that nothing the model was given holds: made up, like
  * the amounts above, and worse to send unseen. A day of the week or a time is
  * an answer, not a detail to look up, and is not among them.
  */
@@ -399,7 +419,7 @@ export function unprovenDetails(reply: string, known: string): string[] {
   const digits = (text: string) => text.replace(/\D/g, '');
   const close = (text: string) => text.replace(/[^a-z\d]/g, '');
   // The last eight digits: one number is written with 0, +966 or 00966 before them.
-  const haveDigits = have.replace(/[ ()+-]/g, '');
+  const haveDigits = have.replace(/[ ().+-]/g, '');
   const haveClose = close(have);
   const haveDays = new Set([...have.matchAll(DATE)].flatMap(daysOf));
   const out: { at: number; text: string }[] = [];
@@ -411,13 +431,28 @@ export function unprovenDetails(reply: string, known: string): string[] {
       if (!given(comparable(text), found)) out.push({ at, text });
     }
   };
-  look(LINK, (text) => have.includes(text.replace(/^https?:\/\//, '').replace(/\/$/, '')));
+  const site = (text: string) => have.includes(text.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, ''));
+  look(LINK, site);
   look(EMAIL, (text) => have.includes(text));
+  look(SITE, site);
   look(ACCOUNT, (text) => haveClose.includes(close(text)));
   look(PHONE, (text) => haveDigits.includes(digits(text).slice(-8)));
   look(DATE, (_, found) => {
     const days = daysOf(found);
     return days.length === 0 || days.some((day) => haveDays.has(day));
+  });
+  look(MONTH_YEAR, (_, found) => {
+    const month = MONTHS.findIndex((names) => names.includes(found.groups?.m ?? '')) + 1;
+    return [...haveDays].some((day) => day.startsWith(`${month}-`)) || (MONTHS[month - 1] ?? []).some((name) => new RegExp(`${START}${name}${END}`, 'u').test(have));
+  });
+  look(NTH, (_, found) => [...haveDays].some((day) => day.endsWith(`-${Number(found.groups?.d)}`)) || new RegExp(String.raw`(?<!\d)${found.groups?.d}(?:st|nd|rd|th)?(?!\d)`).test(have));
+  look(HIJRI_DATE, (text) => have.includes(text.replace(/,? 1[34]\d{2}$/, '')));
+  const named = (_: string, found: RegExpMatchArray) => have.includes((found.groups?.name ?? '').trim());
+  look(STREET_EN, named);
+  look(STREET_AR, named);
+  look(NUMBER, (text) => {
+    const all = digits(text);
+    return haveDigits.includes(all) || (/^(?:00966|966)/.test(all) && haveDigits.includes(all.slice(-8)));
   });
   return [...new Set(out.sort((one, other) => one.at - other.at).map((one) => one.text))].slice(0, 4);
 }

@@ -59,10 +59,17 @@ export function asksAboutWords(words: string): boolean {
 const TEXT =
   /\b(?:sentences?|paragraphs?|jokes?|riddles?|poems?|haikus?|story|stories|essays?|lyrics|captions?|slogans?|headlines?|tweets?|examples?|synonyms?|phrases?|proverbs?|quotes?|excuses?|greetings?)\b|(?:^| )(?:ال)?(?:جمل[هة]|نكت[هة]|نكت|لغز|الغاز|قص[هة]|قصص|قصيد[هة]|شعر|عبار[هة]|عبارات|فقر[هة]|مثال|امثل[هة]|مرادف|حكم[هة]|تهنئ[هة]|معايد[هة]|دعاء|اقتباس|مقال)(?= |$)/;
 
-/** Whether what is asked for is itself something to write or say: "a polite sentence to…", «عطني نكتة». */
+// Something set out or told in words. "Start with the first point and explain it" opened the setting
+// for how ZOOD starts, and «معلومات عن فتح مكة» was offered the ones with "open" in them (2026-12-31).
+const TOLD =
+  /\b(?:explain|elaborate)\b|^(?:please )?(?:make|create|build|give|write|draw|prepare)(?: me| us)? (?:an? |the )?(?:\S+ )?(?:list|table|summary|outline|timeline|comparison) (?:of|with|for|from) (?!contents\b)|(?:^| )(?:معلومات|نبذ[هة]|تفاصيل) عن (?=\S)|^(?:حدثني|حدثنا|كلمني|خبرني|اخبرني|تكلم|تحدث|سولف|احك|احكي)(?: لي)? (?:عن|على) (?=\S)|^(?:سو|سوي|اعمل|جهز|عطني|اعطني|ابي|ابغى)(?: لي)? (?:ال)?(?:جدول|قائم[هة]|ملخص|مقارن[هة]) (?=\S)/;
+/** Made as a file by a tool, not written in the answer. */
+const AS_FILE = /\b(?:excel|xlsx|word|docx|power ?point|pptx|pdf|file)\b|اكسل|وورد|بوربوينت|ملف/;
+
+/** Whether what is asked for is itself something to write or say: "a polite sentence to…", «عطني نكتة», "a list of what is done". */
 export function asksForText(words: string): boolean {
   const said = simple(words);
-  return !SETTING.test(said) && TEXT.test(said);
+  return !SETTING.test(said) && (TEXT.test(said) || (TOLD.test(said) && !AS_FILE.test(said)));
 }
 
 const READ_OUT =
