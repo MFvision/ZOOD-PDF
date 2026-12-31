@@ -15,6 +15,16 @@ describe('letters in the typing box', () => {
     ).toBeCloseTo(0.9);
   });
 
+  it("are not made larger by what makes a line of the page longer than its letters", () => {
+    // A space left at the end of a line, and a line stretched to the edge: 100 points of letters, and 20 more.
+    const lines = [{ text: 'abcdefghij', width: 100 }, { text: 'abcdefgh', width: 85 }, { text: 'abcdefghij', width: 120 }];
+    expect(matchedTo(lines, 20, face, true)).toBeCloseTo(1);
+    // A short line says too little of a face to go by.
+    expect(matchedTo([...lines, { text: 'abc', width: 24 }], 20, face, true)).toBeCloseTo(1);
+    // For a face that stands in for the page's, the sum is the engine's own (`size_matching_width`).
+    expect(matchedTo([{ text: 'abcdefghij', width: 80 }, { text: 'abcdefghij', width: 100 }], 20, face, false)).toBeCloseTo(0.9);
+  });
+
   it('a face that stands in for another is never drawn larger, nor under three quarters', () => {
     expect(matchedTo([{ text: 'abcdefghij', width: 110 }], 20, face, false)).toBe(1);
     expect(matchedTo([{ text: 'abcdefghij', width: 110 }], 20, face, true)).toBeCloseTo(1.1);

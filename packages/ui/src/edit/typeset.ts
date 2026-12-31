@@ -38,19 +38,31 @@ const MOST = 1.25;
 
 /**
  * The part of its size a face is shown at so that `lines` take the width they
- * have on the page. `own`: the words stay in the page's own face, whose width
- * is the truth either way; one that stands in for it is never drawn larger.
+ * have on the page. One that stands in for the page's face is drawn at the
+ * size the core will draw it at: all its lines together, never larger.
+ *
+ * `own`: the words stay in the page's own face, and the width of its letters
+ * is the truth either way. A line can be longer there than its letters (a
+ * space left at its end, the gaps of a line stretched to the edge) and never
+ * shorter, so the one that is stretched least says it. Taken together, the
+ * two spaces in three short lines made the letters of the box larger than
+ * those of the page, and its words went on to the next line too soon.
  */
 export function matchedTo(lines: readonly SetLine[], size: number, face: FaceMetrics, own: boolean): number {
-  let [was, now] = [0, 0];
+  let longest = 0;
+  for (const line of lines) longest = Math.max(longest, line.width);
+  let [was, now, least] = [0, 0, Infinity];
   for (const line of lines) {
     const wide = face.widthOf(line.text) * size;
     if (!(line.width > 0) || !(wide > 0) || line.text.trim() === '') continue;
     was += line.width;
     now += wide;
+    // A line of a word or two says too little of a face.
+    if (line.width >= longest / 2) least = Math.min(least, line.width / wide);
   }
   if (!(was > 0) || !(now > 0)) return 1;
-  return Math.min(own ? MOST : 1, Math.max(LEAST, was / now));
+  const part = own && least < Infinity ? least : was / now;
+  return Math.min(own ? MOST : 1, Math.max(LEAST, part));
 }
 
 /** Letters set in CSS px. */

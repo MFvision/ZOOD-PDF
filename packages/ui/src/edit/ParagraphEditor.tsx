@@ -17,7 +17,7 @@ import { closestBundled, faceOf } from './fontMatch';
 import type { ParagraphBox } from './geometry';
 import { carried, carry, putBack, takeAgain, takeUp } from './lift';
 import type { Lift } from './lift';
-import { canMove, keptTo } from './textBlocks';
+import { canMove, keptTo, widthAgain } from './textBlocks';
 import type { TextRoom, WithWords } from './textBlocks';
 import { MoveButton, ToolCard, useMoveNote } from './ToolCard';
 import { ROUND_WORDS, TypingBox } from './TypingBox';
@@ -162,7 +162,8 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
     if (!leave && layer.current) scrollerOf(layer.current)?.focus({ preventScroll: true });
     const { words, above } = movable ? fromFirstWords(getText()) : { words: getText(), above: 0 };
     const [dx, dy] = getLift().by;
-    const made = await onCommit(words, { by: [dx, dy + above * leading], width: getWidth() ?? undefined, leave });
+    const again = words === paragraph.text ? undefined : widthAgain(paragraph, boxAt([dx, dy]), others, sheet);
+    const made = await onCommit(words, { by: [dx, dy + above * leading], width: getWidth() ?? again, leave });
     if (made) return;
     // It has been said why. What was typed is still here, back where the words are.
     setSent(null);

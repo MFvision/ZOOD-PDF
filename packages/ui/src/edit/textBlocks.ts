@@ -1,6 +1,6 @@
 import type { TKey } from '../i18n/messages';
 import type { ParagraphData } from '../core/types';
-import type { Shift } from './blockGeometry';
+import type { Extent, Shift } from './blockGeometry';
 import type { ParagraphBox } from './geometry';
 
 /**
@@ -67,6 +67,26 @@ export function canMove(block: ParagraphData): boolean {
 export function keptTo(block: ParagraphData): number | null {
   if (block.run !== undefined) return block.run;
   return block.lineCount > 1 ? block.width : null;
+}
+
+/** What two boxes may share before one is over the other, in points: letters' boxes touch where lines are close. */
+const TOUCH = 1;
+
+const over = (a: ParagraphBox, b: ParagraphBox): boolean =>
+  a.x + a.width - b.x > TOUCH && b.x + b.width - a.x > TOUCH && a.y + a.height - b.y > TOUCH && b.y + b.height - a.y > TOUCH;
+
+/**
+ * The width to say again with new words for a block that is kept to one, so
+ * that they are drawn in the size they were typed in: not told, the engine
+ * fits them into the room under the block, and there the page's margin counts
+ * as something printed (a narrow text at the foot of a page came back in
+ * letters half as large, on empty paper). Nothing is said where the words, in
+ * `typed`, would run over others or off the page: there fitting is right.
+ */
+export function widthAgain(block: ParagraphData, typed: ParagraphBox | null, others: readonly ParagraphData[], sheet: Extent): number | undefined {
+  if (block.added !== true || typeof block.run !== 'number' || !typed) return undefined;
+  if (typed.y + typed.height > sheet.height + TOUCH) return undefined;
+  return others.some((one) => one.index !== block.index && over(typed, one)) ? undefined : block.run;
 }
 
 /** A block as the person means it: these words, about here. */

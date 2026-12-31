@@ -532,6 +532,47 @@ test.describe('typing on the page', () => {
     await expect.poll(after).toEqual([1, false]);
   });
 
+  test('at every width the words break in the box where they will on the page', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    const words = 'one two three four five six';
+    await addLine(page, first, words, { x: 0.1, y: 0.79 });
+    const height = (await onPage(first, block(first, words))).height;
+    await openText(first, words);
+    const handle = first.getByRole('slider', { name: 'Width of the lines' });
+    await handle.focus();
+    // A point at a time through every width at which a word goes to the next line. The area that is typed in
+    // was two px wider than the words that are measured, and showed a word on the line it was about to leave.
+    const lines = () =>
+      first.locator('.typing-box').evaluate((box) => {
+        const [mirror, area] = [box.querySelector<HTMLElement>('.typing-words')!, box.querySelector<HTMLTextAreaElement>('.typing-area')!];
+        const each = parseFloat(getComputedStyle(box).lineHeight);
+        const pads = parseFloat(getComputedStyle(area).paddingTop) + parseFloat(getComputedStyle(area).paddingBottom);
+        area.style.blockSize = '0';
+        const typed = area.scrollHeight - pads;
+        area.style.blockSize = '';
+        return [Math.round(mirror.offsetHeight / each), Math.round(typed / each)];
+      });
+    const wide = async () => Number(await handle.getAttribute('aria-valuenow'));
+    const [seen, before] = [new Set<number>(), await wide()];
+    for (let press = 0; press < 110; press += 1) {
+      const [measured, typed] = await lines();
+      expect(typed, `after ${press} presses`).toBe(measured);
+      seen.add(measured!);
+      await page.keyboard.press('ArrowLeft');
+    }
+    expect([...seen]).toEqual([1, 2, 3, 4]);
+    // Each press is a point; the first is from the words themselves, which are a part of one narrower or wider.
+    expect(Math.abs(before - (await wide()) - 110)).toBeLessThanOrEqual(1);
+    // And so they are once they are on the page.
+    await first.locator('.paragraph-editor').getByRole('button', { name: 'Apply' }).click();
+    const again = async () => Number(((await onPage(first, block(first, words))).height / height).toFixed(1));
+    await expect.poll(again).toBe(4);
+    await openText(first, words);
+    expect(await lines()).toEqual([4, 4]);
+  });
+
   test('a longer correction runs on beside the line at its own size, and Mod+S while it is typed saves it', async ({ page, stayLocal: _stayLocal }) => {
     await page.goto('/');
     await openPdf(page, INVOICE);

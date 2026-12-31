@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CoreClientError } from '../core/client';
 import type { ParagraphData } from '../core/types';
-import { canMove, keptTo, textFailure, whereIs } from './textBlocks';
+import { canMove, keptTo, textFailure, whereIs, widthAgain } from './textBlocks';
 
 const block = (index: number, text: string, x: number, y: number, extra: Partial<ParagraphData> = {}): ParagraphData => ({
   index, text, x, y, width: 100, height: 20, direction: 'ltr', alignment: 'start', fontSize: 12, lineCount: 1, ...extra,
@@ -30,6 +30,30 @@ describe('how far the lines of a block run', () => {
   it('from a core that does not say, several lines keep their width and one runs on', () => {
     expect(keptTo(block(0, 'a b', 0, 0, { lineCount: 2 }))).toBe(100);
     expect(keptTo(block(0, 'a', 0, 0))).toBeNull();
+  });
+});
+
+describe('new words for a block that is kept to a width', () => {
+  const sheet = { width: 595, height: 842 };
+  const narrow = block(1, 'one two three', 80, 700, { added: true, run: 60, lineCount: 2, width: 58, height: 34 });
+  const typed = { x: 80, y: 700, width: 58, height: 84 };
+
+  it('say it again, so that they keep their size where only the margin is under them', () => {
+    expect(widthAgain(narrow, typed, [narrow], sheet)).toBe(60);
+    // Something beside it, or just touching it, is not under it.
+    expect(widthAgain(narrow, typed, [block(0, 'beside', 200, 740), narrow, block(2, 'under', 80, 783.5)], sheet)).toBe(60);
+  });
+
+  it('leave it to the engine to fit them where they would run over other words, or off the page', () => {
+    expect(widthAgain(narrow, typed, [narrow, block(2, 'under', 80, 750)], sheet)).toBeUndefined();
+    expect(widthAgain(narrow, { ...typed, height: 150 }, [narrow], sheet)).toBeUndefined();
+    expect(widthAgain(narrow, null, [narrow], sheet)).toBeUndefined();
+  });
+
+  it("is never said for the page's own paragraphs, nor for a block that runs on into the free room", () => {
+    expect(widthAgain({ ...narrow, added: false }, typed, [], sheet)).toBeUndefined();
+    expect(widthAgain({ ...narrow, run: null }, typed, [], sheet)).toBeUndefined();
+    expect(widthAgain({ ...narrow, run: undefined }, typed, [], sheet)).toBeUndefined();
   });
 });
 

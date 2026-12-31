@@ -73,15 +73,12 @@ export function TypingBox(props: TypingBoxProps) {
 
   useImperativeHandle(ref, () => ({
     box() {
-      const box = frame.current;
-      if (!box) return null;
-      const left = direction === 'rtl' ? SPARE - before : before;
-      return {
-        x: box.offsetLeft + PAD + left,
-        y: box.offsetTop + PAD,
-        width: box.offsetWidth - 2 * PAD - SPARE,
-        height: box.offsetHeight - 2 * PAD,
-      };
+      if (!frame.current) return null;
+      // Where it is put is known; how large it is, only the browser says. In
+      // parts of a px: whole ones made a step of the width a third too short.
+      const size = frame.current.getBoundingClientRect();
+      const width = size.width - ROUND_WORDS;
+      return { x: direction === 'rtl' ? start - width : start, y: top, width, height: size.height - 2 * PAD };
     },
     focus(at) {
       const [words, typing] = [mirror.current, area.current];
@@ -90,7 +87,7 @@ export function TypingBox(props: TypingBoxProps) {
       const caret = (at && letterAt(words, typing, at.x, at.y)) ?? typing.value.length;
       typing.setSelectionRange(caret, caret);
     },
-  }), [before, direction]);
+  }), [direction, start, top]);
 
   useLayoutEffect(() => {
     const [box, sample, words, typing] = [frame.current, line.current, mirror.current, area.current];
@@ -100,6 +97,10 @@ export function TypingBox(props: TypingBoxProps) {
     // were put on the page.
     const stands = sample.firstElementChild.getBoundingClientRect().bottom - sample.getBoundingClientRect().top;
     box.style.setProperty('--rise', `${set.baseline - stands}px`);
+    // Lines that go on to the next do so at the same width in both: what is
+    // spare at their end would keep a word there that the page has no room for.
+    const full = words.getBoundingClientRect().width > most - 0.1;
+    typing.style.paddingInline = full ? `${PAD + before}px ${PAD + SPARE - before}px` : '';
     // Should the two ever break their lines differently, no line of what is typed is cut off.
     words.style.minBlockSize = '';
     const has = typing.clientHeight - set.lineHeight;
