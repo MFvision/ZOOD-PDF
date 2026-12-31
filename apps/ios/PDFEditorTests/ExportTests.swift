@@ -76,7 +76,10 @@ final class ExportTests: XCTestCase {
 
     /// The main part of an export of a fixture, as text.
     private func part(_ name: String, of fixture: String, _ make: (DocumentModel) async throws -> URL) async throws -> String {
-        let model = try await PartB.loadedModel(fixture, in: folder)
+        // A folder of its own: a test may ask for one file twice, and it is copied in each time.
+        let own = try PartB.folder()
+        defer { try? FileManager.default.removeItem(at: own) }
+        let model = try await PartB.loadedModel(fixture, in: own)
         defer { model.close() }
         let url = try await make(model)
         let bytes = try Data(contentsOf: url)
