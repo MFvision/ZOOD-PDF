@@ -64,8 +64,9 @@ are of those days.
   too, and fails when they pass, so a fix and its proof share one wait for a Mac.
 - Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
   before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
-  of its first page lost a real page, because the iPhone leaves such copies out by itself. Corrected; the run
-  started by hand after this commit is its proof.
+  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
+  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
+  places. Each page of such a file is now read by itself; the test gives every page its own width.
 - Ask ZOOD on the iPhone took a tool's word anywhere for a command ("كم عدد سكان الرياض" opened the
   scanner) and opened a file that shared any letters with what was said. A command must now be built
   like one, and a file is opened only when every telling word of what was said is in its name
