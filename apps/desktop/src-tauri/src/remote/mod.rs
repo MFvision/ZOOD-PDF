@@ -215,6 +215,8 @@ pub struct Shared<H: Host> {
     peers: Mutex<server::Peers>,
     next_peer: AtomicU64,
     pc_control: AtomicBool,
+    /// The phone holding this PC's mouse button down for a drag, or 0.
+    holds: AtomicU64,
     /// The clipboard shared with the phones (`clip.rs`); on by default.
     clipboard: AtomicBool,
     /// The last clip either side put on the PC's clipboard, so it is not sent back.
@@ -281,7 +283,27 @@ impl<H: Host> Shared<H> {
     }
 
     fn pc_control_on(&self) -> bool {
-        self.pc_control.load(Ordering::Relaxed)
+        self.pc_control.load(Ordering::SeqCst)
+    }
+
+    /// Off lets go of a drag at once: the phone's own `release` is not
+    /// taken any more, and the button stayed down for good.
+    fn set_pc_control(&self, on: bool) {
+        self.pc_control.store(on, Ordering::SeqCst);
+        if !on {
+            self.let_go(None);
+        }
+    }
+
+    /// Lets go of the mouse button if a phone holds it: `peer`, or any.
+    fn let_go(&self, peer: Option<u64>) {
+        let holder = self.holds.load(Ordering::SeqCst);
+        if holder != 0
+            && peer.is_none_or(|peer| peer == holder)
+            && self.holds.swap(0, Ordering::SeqCst) != 0
+        {
+            self.host.perform(input::Act::Release);
+        }
     }
 
     fn clipboard_on(&self) -> bool {
@@ -595,6 +617,7 @@ async fn start(app: &AppHandle<Wry>, code: bool) -> Result<Status, String> {
         peers: Mutex::new(Default::default()),
         next_peer: AtomicU64::new(1),
         pc_control: AtomicBool::new(false),
+        holds: AtomicU64::new(0),
         clipboard: AtomicBool::new(clipboard_wanted(app) && CLIPBOARD_AVAILABLE),
         last_clip: AtomicU64::new(0),
         keep_ready: AtomicBool::new(ready_wanted(app)),
@@ -831,7 +854,7 @@ fn core_bridge_log(message: String) {
 pub fn remote_stop(app: AppHandle<Wry>, state: State<'_, RemoteState>) -> Status {
     let taken = state.0.lock().ok().and_then(|mut slot| slot.take());
     if let Some(running) = taken {
-        running.shared.pc_control.store(false, Ordering::Relaxed);
+        running.shared.set_pc_control(false);
         if let Ok(mut announced) = running.shared.announced.lock() {
             *announced = None;
         }
@@ -852,9 +875,7 @@ pub fn remote_status(app: AppHandle<Wry>, state: State<'_, RemoteState>) -> Stat
 pub fn remote_pc_control(app: AppHandle<Wry>, state: State<'_, RemoteState>, on: bool) -> Status {
     let shared = running(&state);
     if let Some(shared) = &shared {
-        shared
-            .pc_control
-            .store(on && input::AVAILABLE, Ordering::Relaxed);
+        shared.set_pc_control(on && input::AVAILABLE);
         let flag = serde_json::json!({ "t": "pcControl", "on": shared.pc_control_on() });
         if let Ok(peers) = shared.peers.lock() {
             for peer in peers.values() {
@@ -1388,6 +1409,7 @@ mod tests {
             peers: Mutex::new(Default::default()),
             next_peer: AtomicU64::new(1),
             pc_control: AtomicBool::new(pc_control),
+            holds: AtomicU64::new(0),
             clipboard: AtomicBool::new(true),
             last_clip: AtomicU64::new(0),
             keep_ready: AtomicBool::new(false),
@@ -1741,10 +1763,23 @@ mod tests {
                 (&answer["t"], &answer["ok"]),
                 (&"clipGot".into(), &true.into())
             );
-            say(&mut socket, &session, 2, copied("the clipboard is busy")).await;
+            // More than a clipboard may carry is refused, not cut short.
+            say(
+                &mut socket,
+                &session,
+                2,
+                copied(&"x".repeat(clip::MAX_TEXT + 1)),
+            )
+            .await;
+            let answer = door(&mut socket, &session).await;
+            assert_eq!(
+                (&answer["ok"], &answer["long"]),
+                (&false.into(), &true.into())
+            );
+            say(&mut socket, &session, 3, copied("the clipboard is busy")).await;
             assert_eq!(door(&mut socket, &session).await["ok"], false);
             shared.clipboard.store(false, Ordering::Relaxed);
-            say(&mut socket, &session, 3, copied("again")).await;
+            say(&mut socket, &session, 4, copied("again")).await;
             assert_eq!(door(&mut socket, &session).await["off"], true);
         });
     }
@@ -2195,6 +2230,47 @@ mod tests {
         let kinds: Vec<Value> = told.try_iter().map(|e| e["message"]["t"].clone()).collect();
         assert!(kinds.contains(&"oldPage".into()), "{kinds:?}");
         let _ = std::fs::remove_file(&shared.host.typed);
+    }
+
+    /// Whatever ends a drag, the PC's mouse button comes up, once: PC control
+    /// switched off in the middle of it, the remote turned off, or the phone
+    /// gone. And a phone that leaves lets go of nothing it does not hold.
+    #[test]
+    fn a_drag_always_lets_the_button_go() {
+        let (shared, url, _told, _stop) = serve(true);
+        let did = |shared: &Shared<TestHost>| -> Vec<Value> {
+            let did = shared.host.typed();
+            let _ = std::fs::remove_file(&shared.host.typed);
+            did.into_iter().map(|act| act["other"].clone()).collect()
+        };
+        let press = serde_json::json!({ "t": "pc", "k": "press" });
+        let release = serde_json::json!({ "t": "pc", "k": "release" });
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            let settle = || tokio::time::sleep(Duration::from_millis(200));
+            say(&mut socket, &session, 1, press.clone()).await;
+            settle().await;
+            shared.set_pc_control(false);
+            say(&mut socket, &session, 2, release.clone()).await;
+            settle().await;
+            assert_eq!(did(&shared), ["Press", "Release"]);
+            // On again, a whole drag, then one the phone leaves in the middle.
+            shared.set_pc_control(true);
+            say(&mut socket, &session, 3, press.clone()).await;
+            say(&mut socket, &session, 4, release).await;
+            settle().await;
+            assert_eq!(did(&shared), ["Press", "Release"]);
+            say(&mut socket, &session, 5, press).await;
+            settle().await;
+            drop(socket);
+            settle().await;
+            assert_eq!(did(&shared), ["Press", "Release"]);
+            shared.new_code();
+            let (socket, _, _) = pair(&shared.status().url.unwrap()).await;
+            drop(socket);
+            settle().await;
+            assert_eq!(did(&shared), [] as [&str; 0]);
+        });
     }
 
     /// Half an emoji is no text the PC can read: that message is skipped,

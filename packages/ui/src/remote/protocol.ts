@@ -94,8 +94,8 @@ export type HostMessage =
   | { t: 'typed'; from: string; n: number }
   /** Copied on the PC (`remote/clip.rs`): text, or a picture as PNG base64. */
   | { t: 'clip'; text?: string; png?: string }
-  /** What this phone copied is on the PC's clipboard (`ok`), or is not: `off` when the PC does not share its clipboard. */
-  | { t: 'clipGot'; ok: boolean; off?: boolean }
+  /** What this phone copied is on the PC's clipboard (`ok`), or is not: `off` when the PC does not share its clipboard, `long` when it is more than one message may carry. */
+  | { t: 'clipGot'; ok: boolean; off?: boolean; long?: boolean }
   /** A flicked file was saved on the PC's Desktop under `name`, or not. */
   | { t: 'landed'; id: string | null; name: string; ok: boolean }
   /** A file the person sent from the PC to the phone (`remote_give`). */

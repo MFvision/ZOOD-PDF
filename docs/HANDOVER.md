@@ -34,12 +34,16 @@ are of those days.
   was called done without the computer's answer. A click lost with the link put the next words in
   the first box: a click keeps its place among the letters now (`phone/typing.ts`), and what
   follows a lost one is held back and said. Half an emoji no longer cuts the phone off.
+  PC control or the remote switched off in the middle of a drag left the computer's mouse button
+  down; it is let go now (`Shared::let_go`). A copy of more than 100,000 letters was cut without a
+  word; up to 2,000,000 go whole, and a longer one is refused and said.
 - **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (23, by hand), `remote/desk.rs`.
   They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
   desktop app on Linux with a phone page in Chrome.
-- **Not tried:** Windows, macOS, a real phone. Typing into other programs (Word, a browser), Enter
-  and the arrows there: nothing in ZOOD swallows them. CI types into a real Windows text box
-  (`typing_enter_and_arrows_reach_a_windows_text_box`); his own programs need his PC.
+- **Not tried:** the app on Windows or macOS, a real phone. Typing into other programs (Word, a browser), Enter
+  and the arrows there: nothing in ZOOD swallows them. Letters, Enter, arrows and delete did reach a
+  real Windows text box on GitHub's machine (2026-12-31,
+  `typing_enter_and_arrows_reach_a_windows_text_box`, run by CI); his own programs need his PC.
 
 ## Present showed a black screen on AI-made PDFs (2026-12-31)
 
