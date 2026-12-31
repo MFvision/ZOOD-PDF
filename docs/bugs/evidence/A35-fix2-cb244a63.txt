@@ -1,0 +1,126 @@
+A35, second fix, PR 155 at cb244a63 (tests first 3bb25b31, fixes b7b62d5e and cb244a63; joined with PR 165 up to 8a5954ed).
+Judged by the first judge, 2026-12-31 21:25 to 22:10 UTC. Unit tests and a web build on Linux. Not run: the iPhone's copy of the rule, Windows, a Mac.
+
+The rule now: only a heading of known words is ticked; "Owner", "Buyer", «المالك» and the like are ticked only where nobody else on the
+form could be the person filling it in; on a scan a misread word is not taken for an unknown person.
+
+1. The builder's tests, before and after (section A below)
+   3bb25b31 (tests first, old product code): 75 fail. The same tests at b7b62d5e: all pass.
+   cb244a63's blankOffers.test.ts with wallet.ts and blankOffers.ts as at 3f73c084: 2 fail. At cb244a63: 347 of 347.
+2. The judge's six earlier files (judge-finds/whose-gap: own, others2, whose, attack, titles, trades): 469 of 469 at cb244a63.
+   judge.trades.test.ts was 24 of 74 other people's headings ticked at the first fix (ce2293f5): now none.
+3. A new file for this rule, judge.known.test.ts (279 cases), at 84bbb986 and at cb244a63 (section B):
+   - 104 headings about somebody else (Recipient, Landlord, Agent, Physician, «الكفيل», «الوكيل», «الطبيب المعالج» ...), then Name and Mobile:
+     the person's own name or mobile ticked under 40 of them before, under none now.
+   - 85 headings that name the person who fills the form in: both values ticked under 81 before and under 78 now. Of the 7 not ticked now,
+     5 are offered and asked ("Declarant", «النزيل», «المشتكي», «المقر», «الحاضر») and 2 are left empty ("Signatory details",
+     «مقدم الطلب الرئيسي»). A box left empty or asked is never a wrong value; noted for the builder, not a reason to send back.
+   - 90 forms with two people (Owner and Agent, Vehicle owner and Driver, «المالك» and «المستأجر» ..., both orders): nothing is ticked
+     in any of them, before or now; the owner's side is offered and asked.
+4. All unit tests of the interface at cb244a63 with the seven judge files in place: 4,131 pass, 7 fail, and the 7 are the judge's own
+   lines of point 3.
+5. Browser at cb244a63 (form-fill, learn-details, scan-fill, break-forms, talk-form): 46 of 46.
+
+=== A. unit tests, before and after
+=== my new file judge.known.test.ts (104 other people's headings, 85 own, 90 forms of two people) at 84bbb986, before
+⎯⎯⎯⎯⎯⎯ Failed Tests 44 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed (1)
+      Tests  44 failed | 235 passed (279)
+=== the builder's tests-first commit 3bb25b31 (old product code): src/batch/batch.test.ts src/create/chart.test.ts src/create/tableStyle.test.ts src/embed/embedLanguage.test.ts src/embed/journeys.test.ts src/embed/turnSelected.test.ts src/export/docx.test.ts s
+⎯⎯⎯⎯⎯⎯ Failed Tests 75 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed | 10 passed | 1 skipped (12)
+      Tests  75 failed | 350 passed | 49 skipped (474)
+=== the same tests at the fix b7b62d5e
+ Test Files  11 passed | 1 skipped (12)
+      Tests  450 passed | 49 skipped (499)
+=== cb244a63's tests (src/forms/blankOffers.test.ts ) with its product files (packages/ui/src/ai/profile/wallet.ts packages/ui/src/forms/blankOffers.ts ) as at 3f73c084
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed (1)
+      Tests  2 failed | 345 passed (347)
+=== the same at cb244a63
+ Test Files  1 passed (1)
+      Tests  347 passed (347)
+=== all unit tests of the interface at cb244a63, with the judge's seven files
+     × under "Declarant" the person's own name and mobile stay ticked 7ms
+     × under "Signatory details" the person's own name and mobile stay ticked 1ms
+     × under "النزيل" the person's own name and mobile stay ticked 0ms
+     × under "المشتكي" the person's own name and mobile stay ticked 0ms
+     × under "المقر" the person's own name and mobile stay ticked 1ms
+     × under "الحاضر" the person's own name and mobile stay ticked 0ms
+     × under "مقدم الطلب الرئيسي" the person's own name and mobile stay ticked 0ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/forms/judge.known.test.ts > the judge: only a heading ZOOD knows > under "Declarant" the person's own name and mobile stay ticked
+ FAIL  src/forms/judge.known.test.ts > the judge: only a heading ZOOD knows > under "Signatory details" the person's own name and mobile stay ticked
+ FAIL  src/forms/judge.known.test.ts > the judge: only a heading ZOOD knows > under "النزيل" the person's own name and mobile stay ticked
+ FAIL  src/forms/judge.known.test.ts > the judge: only a heading ZOOD knows > under "المشتكي" the person's own name and mobile stay ticked
+ FAIL  src/forms/judge.known.test.ts > the judge: only a heading ZOOD knows > under "المقر" the person's own name and mobile stay ticked
+ FAIL  src/forms/judge.known.test.ts > the judge: only a heading ZOOD knows > under "الحاضر" the person's own name and mobile stay ticked
+ FAIL  src/forms/judge.known.test.ts > the judge: only a heading ZOOD knows > under "مقدم الطلب الرئيسي" the person's own name and mobile stay ticked
+ Test Files  1 failed | 231 passed | 6 skipped (238)
+      Tests  7 failed | 4131 passed | 70 skipped (4208)
+
+=== B. judge.known.test.ts: what is offered (a value with ? is asked, - is nothing offered); lines that differ from the wanted
+-- before
+  OTHER	Consignee	["Sara Alotaibi","0501234567"]
+  OTHER	Reference	["Sara Alotaibi","0501234567"]
+  OTHER	Broker	["Sara Alotaibi","0501234567"]
+  OTHER	Proxy	["Sara Alotaibi","0501234567"]
+  OTHER	Interviewer	["Sara Alotaibi","0501234567"]
+  OTHER	Recruiter	["Sara Alotaibi","0501234567"]
+  OTHER	Surgeon	["Sara Alotaibi","0501234567"]
+  OTHER	Dentist	["Sara Alotaibi","0501234567"]
+  OTHER	Therapist	["Sara Alotaibi","0501234567"]
+  OTHER	Counsellor	["Sara Alotaibi","0501234567"]
+  OTHER	Coach	["Sara Alotaibi","0501234567"]
+  OTHER	Trainer	["Sara Alotaibi","0501234567"]
+  OTHER	Instructor	["Sara Alotaibi","0501234567"]
+  OTHER	Courier	["Sara Alotaibi","0501234567"]
+  OTHER	Technician	["Sara Alotaibi","0501234567"]
+  OTHER	Contractor	["Sara Alotaibi","0501234567"]
+  OTHER	Supplier	["Sara Alotaibi","0501234567"]
+  OTHER	Vendor	["Sara Alotaibi","0501234567"]
+  OTHER	Executor	["Sara Alotaibi","0501234567"]
+  OTHER	Previous employer	["Sara Alotaibi","0501234567"]
+  OTHER	Witnessed by	["Sara Alotaibi","0501234567"]
+  OTHER	HR use	["Sara Alotaibi","0501234567"]
+  OTHER	Site engineer	["Sara Alotaibi","0501234567"]
+  OTHER	Security guard	["Sara Alotaibi","0501234567"]
+  OTHER	Translator	["Sara Alotaibi","0501234567"]
+  OTHER	الوسيط	["سارة العتيبي","0501234567"]
+  OTHER	الصيدلي	["سارة العتيبي","0501234567"]
+  OTHER	المدرب	["سارة العتيبي","0501234567"]
+  OTHER	الفني	["سارة العتيبي","0501234567"]
+  OTHER	المقاول	["سارة العتيبي","0501234567"]
+  OTHER	المورد	["سارة العتيبي","0501234567"]
+  OTHER	المعرف	["سارة العتيبي","0501234567"]
+  OTHER	موظف البنك	["سارة العتيبي","0501234567"]
+  OTHER	اعتمده	["سارة العتيبي","0501234567"]
+  OTHER	راجعه	["سارة العتيبي","0501234567"]
+  OTHER	استلمه	["سارة العتيبي","0501234567"]
+  OTHER	شؤون الموظفين	["سارة العتيبي","0501234567"]
+  OTHER	المترجم	["سارة العتيبي","0501234567"]
+  OTHER	حارس الأمن	["سارة العتيبي","0501234567"]
+  OTHER	مهندس الموقع	["سارة العتيبي","0501234567"]
+  OWN	Tenant	["-","-"]
+  OWN	Signatory details	["-","-"]
+  OWN	المستأجر	["-","-"]
+  OWN	مقدم الطلب الرئيسي	["-","-"]
+-- after
+  OWN	Declarant	["Sara Alotaibi?","0501234567?"]
+  OWN	Signatory details	["-","-"]
+  OWN	النزيل	["سارة العتيبي?","0501234567?"]
+  OWN	المشتكي	["سارة العتيبي?","0501234567?"]
+  OWN	المقر	["سارة العتيبي?","0501234567?"]
+  OWN	الحاضر	["سارة العتيبي?","0501234567?"]
+  OWN	مقدم الطلب الرئيسي	["-","-"]
+
+=== C. browser
+head cb244a63
+engine exit 0
+install exit 0
+web build at cb244a63 exit 0
+=== A. browser at cb244a63: My details, forms, scan fill
+  46 passed (9.1m)
+=== B. L18: 'a signature turned twice in the same breath', 40 times with four at once
+  40 passed (2.8m)
+=== done 21:39

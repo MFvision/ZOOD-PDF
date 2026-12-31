@@ -1,0 +1,27 @@
+A33 on the iPhone and iPad, and the finger on the page (P31): read from GitHub's Mac logs by the first judge, 2026-12-31 22:00 UTC
+No iPhone, iPad or Mac here: everything below is simulators on GitHub's Mac, read from the logs.
+
+Run 53021951814 (head 1c7adbde, rule as of c4e02024), its step 'BEFORE: 4935347b' (the product code before the rule):
+line 1409 Test Case '-[PDFEditorTests.FormAutofillTests testAModelsPickForSomebodyNotKnownIsDropped]' failed
+line 1411 Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsNumberIsNeverThePersonsOwn]' failed
+line 1424 Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingThatIsNotKnownItIsAsked]' failed
+line 1426 Test Case '-[PDFEditorTests.FormLabelTests testADetailBesideSomebodyNotKnownIsNotThePersons]' failed
+line 1429 Test Case '-[PDFEditorTests.FormLabelTests testThePersonsOwnOnRealFormsIsStillTheirs]' failed
+
+Run 53031990668, job 164210417912 (head cb41378e; the rule of 84bbb986 ported in c4959d52):
+  FormAutofillTests and FormLabelTests: 33 different tests, each passed twice (iPhone and iPad), none failed.
+  Four of the 33 are new with the title rule and were never run on the code before it:
+    testAHeadingThatIsNoTitleStillCounts
+    testATitleAboutSomebodyElseAsksButForThePersonsOwn
+    testATitleIsNotAHeading
+    testATitleIsToldFromAPersonByItsMainWord
+
+The finger on the page, same run: PageTouchTests.testAFingerOnThePageReachesTheToolInHand passed 5 times
+(simulators named in the log: iOS 26.2, 26.4.1, 26.5); it failed on both devices at 1c7adbde (evidence/P31-finger-ios26.txt).
+Still failing in this run:
+      1 Test Case '-[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves]' failed
+      1 Test Case '-[PDFEditorUITests.AnnotateUITests testDrawingWithAFingerBecomesInk]' failed
+      2 Test Case '-[PDFEditorUITests.AnnotateUITests testHighlightNoteStampAndSignatureSurviveSaveAndReopen]' failed
+      1 Test Case '-[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool]' failed
+      2 Test Case '-[PDFEditorUITests.FormUITests testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn]' failed
+      1 Test Case '-[PDFEditorUITests.RedactUITests testATappedWordIsMarkedNamedAndTakenOut]' failed
