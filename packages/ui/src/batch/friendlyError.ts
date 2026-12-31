@@ -1,4 +1,4 @@
-import { uiLog } from '../core/host-tauri';
+import { openFailureOf, uiLog } from '../core/host-tauri';
 import type { TKey } from '../i18n/messages';
 
 /** Where in a file's run something went wrong, for the fallback sentence. */
@@ -37,5 +37,7 @@ export function rawMessage(error: unknown): string {
 export function friendlyError(error: unknown, phase: FailedPhase = 'step', where = 'quick'): TKey {
   const message = rawMessage(error);
   uiLog(`${where}: failed ${message}`);
+  // The host has one code for a file it could not read and a result it could not write: where it went wrong says which.
+  if (phase === 'read' && /E_IO/.test(message)) return openFailureOf(error) === 'gone' ? 'batch.error.missing' : FALLBACK.read;
   return BY_CODE.find(([pattern]) => pattern.test(message))?.[1] ?? FALLBACK[phase];
 }

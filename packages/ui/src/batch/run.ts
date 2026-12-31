@@ -30,7 +30,8 @@ export interface BatchInput {
 export type FileState =
   | { state: 'waiting' }
   | { state: 'working'; step: number; detail?: { key: TKey; params?: TParams } }
-  | { state: 'done'; output: string }
+  /** `leftOut`: what was asked for and could not be made, for the person to be told. */
+  | { state: 'done'; output: string; leftOut?: { key: TKey; params?: TParams } }
   | { state: 'failed'; step: number | null; key: TKey; params?: TParams; message?: string }
   | { state: 'cancelled' };
 

@@ -162,6 +162,33 @@ describe('Tauri host adapter', () => {
     expect(calls.find((c) => c.cmd === 'doc_open')?.options).toBeUndefined();
   });
 
+  it('asks for the sizes of many pages at a time, so a long file does not wait a round trip for each', async () => {
+    fakeHost({ doc_page_count: 300 });
+    const host = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } }).__TAURI_INTERNALS__;
+    const { invoke } = host;
+    let trips = 0;
+    let waiting = 0;
+    let most = 0;
+    host.invoke = async (cmd, args, options) => {
+      if (cmd !== 'doc_page_size') return invoke(cmd, args, options);
+      // Everything asked before the first answer came shares one trip.
+      if (waiting === 0) trips += 1;
+      waiting += 1;
+      most = Math.max(most, waiting);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      waiting -= 1;
+      const { index } = args as { index: number };
+      return [index + 1, 800];
+    };
+    const opened = await handleTauriRequest('open', { bytes: new ArrayBuffer(4) });
+    // Every page's own size, in the order of the pages.
+    expect(opened.pageSizes).toHaveLength(300);
+    expect(opened.pageSizes.every(([width], page) => width === page + 1)).toBe(true);
+    expect(trips).toBeLessThanOrEqual(10);
+    // And the engine is never handed a file of any length in one go.
+    expect(most).toBeLessThanOrEqual(64);
+  });
+
   it('decodes the binary render response into the worker shape', async () => {
     fakeHost({ doc_render_page: bitmapBody(3, 2) });
     const page = (await handleTauriRequest('render_page', {

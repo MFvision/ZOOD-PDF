@@ -60,6 +60,18 @@ pub const TOOLS: &[&str] = &[
 ];
 /// The tool that is the editor's own: its file opens there, at that tool.
 pub const EDITOR_TOOLS: &[(&str, &str)] = &[("sign", "fillSign")];
+/// The tools whose window is the document itself, its pages there to choose
+/// from or to cut between: those that ask (`mode: 'ask'` in
+/// `packages/ui/src/quick/plan.ts`; `tests/desktop_contract.rs` keeps the two
+/// the same).
+pub const PAGE_TOOLS: &[&str] = &[
+    "split",
+    "extract",
+    "resize",
+    "watermark",
+    "protect",
+    "unlock",
+];
 /// More than anyone selects by hand; a bound on what one request holds.
 const MAX_FILES: usize = 500;
 /// How long requests for the same tool are gathered before the window opens.
@@ -355,6 +367,17 @@ pub fn files_of(files: Vec<PathBuf>) -> Vec<QuickFile> {
         .collect()
 }
 
+/// How large a quick window opens, in the system's points: with a document in
+/// it, two rows of five pages large enough to know, and as large when no tool
+/// is named, since one of those may be picked in it. The others only say how
+/// far they are.
+fn window_size(tool: Option<&str>) -> (f64, f64) {
+    match tool {
+        Some(tool) if !PAGE_TOOLS.contains(&tool) => (680.0, 620.0),
+        _ => (920.0, 720.0),
+    }
+}
+
 fn open_window<R: Runtime>(
     app: &AppHandle<R>,
     state: &QuickState,
@@ -387,14 +410,17 @@ fn open_window<R: Runtime>(
         .lock()
         .ok()
         .and_then(|mut tickets| tickets.remove(tool.as_deref().unwrap_or_default()));
+    let (width, height) = window_size(tool.as_deref());
     if let Ok(mut jobs) = state.jobs.lock() {
         jobs.insert(label.clone(), job_of(tool, files, ticket));
     }
     let window =
         WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html?quick=1".into()))
             .title(title(&crate::presence::load(app).lang))
-            .inner_size(680.0, 620.0)
+            .inner_size(width, height)
             .min_inner_size(400.0, 460.0)
+            // A small screen at 200 % is not as high as that: its button would be under the taskbar.
+            .prevent_overflow()
             .center()
             .always_on_top(true)
             .visible(true)
@@ -630,6 +656,19 @@ mod tests {
                 files: vec![]
             }
         );
+    }
+
+    #[test]
+    fn a_window_that_shows_a_document_has_room_for_its_pages() {
+        let (width, height) = window_size(Some("extract"));
+        assert!(width >= 900.0 && height >= 700.0);
+        for tool in PAGE_TOOLS {
+            assert!(TOOLS.contains(tool), "{tool} is not a quick tool");
+            assert_eq!(window_size(Some(tool)), (width, height), "{tool}");
+        }
+        // The list of tools may turn into one of them.
+        assert_eq!(window_size(None), (width, height));
+        assert_eq!(window_size(Some("compress")), (680.0, 620.0));
     }
 
     #[test]
