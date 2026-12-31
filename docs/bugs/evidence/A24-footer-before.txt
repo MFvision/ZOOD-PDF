@@ -1,0 +1,8 @@
+test a_footer_leaves_the_page_what_it_had ... FAILED
+resources null on the page, page 0: /Im1 is drawn, but the page's resources do not list it
+resources null on the page, page 0: /F1 is drawn, but the page's resources do not list it
+resources null on the page, page 0: /F1 is drawn, but the page's resources do not list it
+resources null on the page, page 1: /Im1 is drawn, but the page's resources do not list it
+resources null on the page, page 1: /F1 is drawn, but the page's resources do not list it
+resources null on the page, page 1: /F1 is drawn, but the page's resources do not list it
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 1.84s
