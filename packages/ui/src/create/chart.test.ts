@@ -1,4 +1,5 @@
-import { strToU8, zipSync } from 'fflate';
+import { readFileSync } from 'node:fs';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { blockText } from './blocks';
 import type { FrameBlock } from './blocks';
@@ -36,6 +37,13 @@ function drawn(xml: string, width = 400, height = 250): FrameBlock[] {
 const words = (frames: readonly FrameBlock[]) => frames.flatMap((f) => f.blocks.flatMap((b) => (b.type === 'text' ? [blockText(b)] : [])));
 const shapes = (frames: readonly FrameBlock[]) => frames.flatMap((f) => f.blocks.flatMap((b) => (b.type === 'drawing' ? b.shapes : [])));
 const allNear = (frames: readonly FrameBlock[], far = 5000) => shapes(frames).every((s) => s.at.every((v) => Number.isFinite(v) && Math.abs(v) < far));
+
+/** Numbers in `value`, however deep, that the engine would refuse: a presentation went with one of them. */
+function badNumbers(value: unknown, path = ''): string[] {
+  if (typeof value === 'number') return Math.abs(value) < 1e6 ? [] : [`${path}: ${value}`];
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, inner]) => badNumbers(inner, `${path}.${key}`));
+}
 
 describe('what a chart says', () => {
   it('writes the numbers of an axis with the places its steps need', () => {
@@ -175,4 +183,38 @@ describe('a hostile chart', () => {
     expect(allNear(drawn(chartOf(bars(series) + '<c:valAx><c:axId val="1"/><c:crossAx val="1"/></c:valAx>')))).toBe(true);
     for (const [w, h] of [[1, 1], [3, 400], [400, 3]]) expect(allNear(drawn(one(numbers('val', [5, 7])), w, h))).toBe(true);
   });
+
+  it('draws the chart as if an axis had no limits when the ones it has leave no room between them', () => {
+    const limits = (min: number, max: number, more = '') => `<c:scaling>${more}<c:max val="${max}"/><c:min val="${min}"/></c:scaling>`;
+    for (const value of [limits(5, 5), limits(9, 3), limits(5, -5, '<c:logBase val="10"/>'), limits(0, 0), '<c:scaling><c:max val="-5"/></c:scaling>', '<c:scaling><c:logBase val="10"/><c:max val="-5"/></c:scaling>', '<c:scaling><c:logBase val="10"/><c:max val="0"/></c:scaling>', '<c:scaling><c:min val="50"/></c:scaling>']) {
+      const frames = drawn(one(numbers('val', [5, 7, 9]), value, names(['A', 'B', 'C'])));
+      expect(badNumbers(frames), value).toEqual([]);
+      expect(words(frames), value).toEqual(expect.arrayContaining(['A', 'B', 'C']));
+      // The axis is written, not only the names under the bars.
+      expect(words(frames).length, value).toBeGreaterThan(4);
+    }
+    expect(words(drawn(one(numbers('val', [5, 7, 9]), limits(5, 5))))).toEqual(words(drawn(one(numbers('val', [5, 7, 9])))));
+  });
+
+  it('hands on no number the engine would refuse, whichever number of a real chart is damaged', () => {
+    const parts = unzipSync(readFileSync(new URL('../../../../tests/fixtures/create/charts.pptx', import.meta.url)));
+    const charts = Object.keys(parts).filter((name) => /^ppt\/charts\/chart\d+\.xml$/.test(name));
+    expect(charts.length).toBeGreaterThan(6);
+    let tried = 0;
+    for (const name of charts) {
+      const xml = strFromU8(parts[name]!);
+      const places = [...xml.matchAll(/ val="(-?[\d.]+)"|<c:v>(-?[\d.]+)<\/c:v>/g)];
+      for (const place of places) {
+        const from = place.index + place[0].indexOf(place[1] ?? place[2]!);
+        const to = from + (place[1] ?? place[2]!).length;
+        for (const worse of ['0', '-7', '1e-320', '1e29', '-1e29', '1e300', 'x']) {
+          const chart = readChart(xml.slice(0, from) + worse + xml.slice(to), theme);
+          if (!chart) continue;
+          tried += 1;
+          expect(badNumbers(drawChart(chart, 400, 250, theme) ?? []), `${name}: ${xml.slice(Math.max(0, from - 40), from)}[${worse}]`).toEqual([]);
+        }
+      }
+    }
+    expect(tried).toBeGreaterThan(1000);
+  }, 60_000);
 });
