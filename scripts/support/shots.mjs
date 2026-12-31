@@ -92,6 +92,35 @@ async function choose(s, button, files) {
   await chooser.setFiles(files.map((file) => s.corpus(file)));
 }
 
+/** Words of a person's own on a page: a name that is nobody's. */
+const ADDED = { ar: 'سارة أحمد', en: 'Sara Ahmed' };
+/** How far down the invoice there is nothing printed any more. */
+const EMPTY = 0.6;
+
+/** Edit, open on an invoice, and a place on its page with nothing printed near. */
+async function emptyPlace(s) {
+  await s.open();
+  await s.tool('edit');
+  const page = s.page.locator('section[data-page="1"]');
+  await page.locator('.edit-box').first().waitFor();
+  await s.page.waitForTimeout(1200);
+  const box = await page.boundingBox();
+  return { page, at: { x: box.x + box.width * (s.lang === 'ar' ? 0.62 : 0.32), y: box.y + box.height * EMPTY } };
+}
+
+/** Adds the words there, and answers where they are. */
+async function addWords(s, page, at) {
+  await s.button('edit.addText', s.pane()).click();
+  await page.locator('.edit-place-target').waitFor();
+  await s.page.mouse.click(at.x, at.y);
+  await s.page.keyboard.type(ADDED[s.lang]);
+  await s.page.keyboard.press('Enter');
+  const chosen = page.locator('.edit-box[data-chosen]');
+  await chosen.waitFor();
+  await s.page.waitForTimeout(900);
+  return chosen.boundingBox();
+}
+
 export const SHOTS = {
   // Open
   'open-add': { run: async (s) => ({ mark: s.button('home.add') }) },
@@ -152,6 +181,51 @@ export const SHOTS = {
       await apply.click();
       await editor.waitFor({ state: 'hidden' });
       await frame({ ms: 2200, settle: 1500, at });
+    },
+  },
+
+  'text-add': {
+    async motion(s, frame) {
+      const { page, at } = await emptyPlace(s);
+      await frame({ mark: s.button('edit.addText', s.pane()), ms: 1300 });
+      await s.button('edit.addText', s.pane()).click();
+      await page.locator('.edit-place-target').waitFor();
+      await frame({ at, ms: 1000 });
+      await s.page.mouse.click(at.x, at.y);
+      const words = page.locator('.typing-box');
+      await words.waitFor();
+      await s.page.keyboard.type(ADDED[s.lang].slice(0, 5));
+      await frame({ mark: words, pointer: false, ms: 700 });
+      await s.page.keyboard.type(ADDED[s.lang].slice(5));
+      await frame({ mark: words, pointer: false, ms: 1100 });
+      await s.page.keyboard.press('Enter');
+      await page.locator('.edit-box[data-chosen]').waitFor();
+      await frame({ at: { x: at.x + 60, y: at.y + 70 }, ms: 2000, settle: 900 });
+    },
+  },
+  'text-drag': {
+    async motion(s, frame) {
+      const { page, at } = await emptyPlace(s);
+      const box = await addWords(s, page, at);
+      const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const by = { x: s.lang === 'ar' ? -150 : 150, y: -34 };
+      await frame({ mark: page.locator('.edit-box[data-chosen]'), ms: 1200 });
+      await s.page.mouse.move(from.x, from.y);
+      await s.page.mouse.down();
+      for (const part of [0.35, 0.7, 1]) {
+        const to = { x: from.x + by.x * part, y: from.y + by.y * part };
+        await s.page.mouse.move(to.x, to.y, { steps: 6 });
+        await frame({ at: to, ms: 380, settle: 120 });
+      }
+      await s.page.mouse.up();
+      await frame({ at: { x: from.x + by.x, y: from.y + by.y }, ms: 2200, settle: 1200 });
+    },
+  },
+  'text-tools': {
+    async run(s) {
+      const { page, at } = await emptyPlace(s);
+      await addWords(s, page, at);
+      return { mark: page.locator('.block-tools-row'), around: page.locator('.edit-box[data-chosen]') };
     },
   },
 
