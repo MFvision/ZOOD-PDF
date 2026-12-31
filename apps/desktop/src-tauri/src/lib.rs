@@ -490,6 +490,7 @@ pub fn run() {
         .manage(remote::RemoteState::default())
         .manage(remote::twin::TwinState::default())
         .manage(ask::AskState::default())
+        .manage(ask::talk::TalkState::default())
         .on_menu_event(|app, event| match event.id().as_ref() {
             ring::TRAY_OPEN => {
                 quick::show_editor(app);
@@ -771,6 +772,10 @@ pub fn run() {
             presence::presence_configure,
             ask::ask_transcribe,
             ask::ask_microphones,
+            ask::talk::talk_listen,
+            ask::talk::talk_stop,
+            ask::talk::talk_drop,
+            ask::talk::talk_transcribe,
             ask::ask_think,
             ask::ask_moment,
             ask::ask_step_tool,
@@ -843,6 +848,8 @@ pub fn run() {
                 }
                 // A quick tool's window closed by its own button: Ask ZOOD, if it waits on it, is told.
                 quick::window_gone(app, window.label());
+                // Its chat's microphone closes with it.
+                ask::talk::closed(app, window.label());
                 let others = app.webview_windows().keys().any(|label| {
                     label != window.label() && label != ring::LABEL && label != sort::ZONE_LABEL
                 });

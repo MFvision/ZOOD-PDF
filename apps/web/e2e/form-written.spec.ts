@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, annotationTypes, chooseTool, corpus, openPdf, pageBox, test, useAction } from './helpers';
+import { INVOICE, annotationTypes, chooseTool, corpus, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
 import { callOn, core } from './pdfBytes';
 
 /**
@@ -77,6 +77,7 @@ test('a ✓ typed on the page is in the saved file', async ({ page, stayLocal: _
   await openPdf(page, HR);
   await chooseTool(page, 'Fill & sign');
   await page.locator('.pane-end').getByRole('button', { name: 'Type on the page', exact: true }).click();
+  await showWholePage(page);
   const sheet = await pageBox(page);
   await page.mouse.click(sheet.x + sheet.width * 0.3, sheet.y + sheet.height * 0.75);
   await expect(embed(page).locator('[contenteditable="true"]')).toBeVisible();
@@ -104,6 +105,7 @@ async function signAt(page: Page, x: number, y: number): Promise<void> {
   await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
   await pane.getByRole('button', { name: 'Place signature', exact: true }).click();
   await embed(page).getByAltText('Signature').first().click();
+  await showWholePage(page);
   const sheet = await pageBox(page);
   await page.mouse.move(sheet.x + sheet.width * x, sheet.y + sheet.height * y, { steps: 4 });
   await page.mouse.click(sheet.x + sheet.width * x, sheet.y + sheet.height * y);
@@ -116,6 +118,7 @@ test('Flatten makes the signature and the words typed on the page part of it, an
   // A comment, which is not filling in: it stays one.
   await chooseTool(page, 'Comment');
   await useAction(page, 'Rectangle');
+  await showWholePage(page);
   const sheet = await pageBox(page);
   await page.mouse.move(sheet.x + sheet.width * 0.7, sheet.y + sheet.height * 0.85);
   await page.mouse.down();
@@ -160,6 +163,7 @@ test('radio buttons drawn one after another are one question, and only one of th
   await page.goto('/');
   await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
   await chooseTool(page, 'Prepare form');
+  await showWholePage(page);
   const sheet = await pageBox(page);
   const put = async (x: number, y: number) => {
     const before = (await annotationTypes(page)).length;
@@ -185,6 +189,7 @@ test('radio buttons drawn one after another are one question, and only one of th
   await page.goto('/');
   await openPdf(page, drawn);
   await chooseTool(page, 'Fill & sign');
+  await showWholePage(page);
   const again = await pageBox(page);
   for (const [x, y] of [[0.4, 0.75], [0.5, 0.75], [0.3, 0.85]] as const) {
     await page.mouse.click(again.x + again.width * x, again.y + again.height * y);
@@ -209,6 +214,7 @@ test('words typed on the page of a file with no form leave no half-made form in 
   await openPdf(page, INVOICE);
   await chooseTool(page, 'Fill & sign');
   await page.locator('.pane-end').getByRole('button', { name: 'Type on the page', exact: true }).click();
+  await showWholePage(page);
   const sheet = await pageBox(page);
   await page.mouse.click(sheet.x + sheet.width * 0.4, sheet.y + sheet.height * 0.85);
   await expect(embed(page).locator('[contenteditable="true"]')).toBeVisible();

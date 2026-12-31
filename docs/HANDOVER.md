@@ -26,6 +26,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+- **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
+  (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
+- **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
+  typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
@@ -60,12 +64,44 @@ fixed, each with a test that fails on the commit before its fix.
 - **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in
   `ai.rs`, `ai/device/inert.ts`).
 - **A spoken yes or no**: a short answer is heard in the language of the question
-  (`answerLanguages`). It does nothing until #170 is joined, whose host reads `langs`.
+  (`answerLanguages`); the host reads `langs` (#170). The two were not run together in the real app.
 
 Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
 tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
 the real models, a microphone. Known and left: a chat answer with a wrong amount that names no
 page is not marked.
+
+## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
+
+The owner asked for it for version 1.0: speak instead of typing in the AI chat, hear the answer, and
+have ZOOD ask a form's questions one by one and write the answers in. It is the desktop app's only
+(`canTalk`), built from what was there: Ask ZOOD's microphone, hearing model and voices, and My
+details. No cloud, no new download, no change to Ask ZOOD's instructions or models.
+
+- **Where:** `packages/ui/src/ai/talk/` and `src-tauri/src/ask/talk.rs`. `formQuestions.ts` turns the
+  form into questions, `answers.ts` reads what was said (rules, never a model), `formTalk.ts` is the
+  conversation, `fillForm.ts` writes one answer and reads it back.
+- **What it will not do:** write anything not said back and confirmed (only a choice said in its own
+  words, and a "yes" to a tick box, go straight in); offer My details for somebody else's field;
+  touch a field filled in by hand meanwhile, or another document; tick what agrees or declares; ask
+  for a password, a card or a signature. A box whose words are not clear is left, and counted at the
+  end.
+- **A lone Arabic «نعم» or «لا» was misheard** by the hearing model, which guesses the language from
+  the sound: 7 of 38 recordings of Arabic speakers were read as said, and 37 (34 with the smaller
+  model) once held to the language of the question (`talk::spoken_in`). Telling the model which words
+  to expect was tried and thrown out: it heard «لا» as «نعم». Holding it to Arabic and
+  English at once was no help (12 of 38, and three «نعم» came out as "No."), so a yes or a no is held
+  to the one language it was asked in.
+- **An English "no" to a question asked in Arabic** was once written «نعم» (1 of 12 speakers, on each
+  model). So a lone «نعم» is read again as English, and where that says "no" the person is asked again
+  (`ask::words_in`). By the two sets of readings put together, 34 of the 38 then pass at once and 3
+  are asked again; with the smaller model 28 and 6. The second reading takes about as long as the
+  first. `ask_transcribe` takes the same `langs`, for Ask ZOOD to send while it waits for an answer.
+- **Tried:** `e2e/talk-form.spec.ts` (10 tests, both languages, the saved file read back) with a
+  played microphone, voice and hearing model; the real hearing model on Linux with recordings, digits
+  by seven speakers among them (69 of 70 right). The two readings in a row were not run inside the app.
+- **Not tried:** a real microphone or voice, Windows, a Mac, and how long an answer takes there. Dates
+  and e-mails were only heard from a synthetic voice.
 
 ## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
 
@@ -133,12 +169,16 @@ histories in `edit/tabHistories.ts`.
   was called done without the computer's answer. A click lost with the link put the next words in
   the first box: a click keeps its place among the letters now (`phone/typing.ts`), and what
   follows a lost one is held back and said. Half an emoji no longer cuts the phone off.
+  PC control or the remote switched off in the middle of a drag left the computer's mouse button
+  down; it is let go now (`Shared::let_go`). A copy of more than 100,000 letters was cut without a
+  word; up to 2,000,000 go whole, and a longer one is refused and said.
 - **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (23, by hand), `remote/desk.rs`.
   They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
   desktop app on Linux with a phone page in Chrome.
-- **Not tried:** Windows, macOS, a real phone. Typing into other programs (Word, a browser), Enter
-  and the arrows there: nothing in ZOOD swallows them. CI types into a real Windows text box
-  (`typing_enter_and_arrows_reach_a_windows_text_box`); his own programs need his PC.
+- **Not tried:** the app on Windows or macOS, a real phone. Typing into other programs (Word, a browser), Enter
+  and the arrows there: nothing in ZOOD swallows them. Letters, Enter, arrows and delete did reach a
+  real Windows text box on GitHub's machine (2026-12-31,
+  `typing_enter_and_arrows_reach_a_windows_text_box`, run by CI); his own programs need his PC.
 
 ## Present showed a black screen on AI-made PDFs (2026-12-31)
 

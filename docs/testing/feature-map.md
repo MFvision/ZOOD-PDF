@@ -304,6 +304,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Summarize a long document (reads every page) | AI tool | **click spec**: ai-chat.spec:187,348 | Scripted model; owner-reported AI summary trouble on a real PC | high |
 | Citations go to the page | AI tool | **click spec**: ai.spec:218,270 | none found | low |
 | Translate page, suggestions wrap | AI tool | **click spec**: ai.spec:105,250 | none found | low |
+| Talk in the chat: dictate, converse aloud, fill a form by its questions (desktop) | AI tool | **click spec**: talk-form.spec (10); answers.test, formTalk.test | The microphone, voice and hearing model are played; never run on Windows or a Mac | high |
 | General chat with no document; commands typed in chat | AI tool, Home | **click spec**: ai-general.spec (4) | none found | low |
 | On-device model: download, licence, delete (browser engine) | AI tool, Settings > AI | **click spec**: ai-device.spec:45,129 | Download is stubbed | medium |
 | On-device model on the desktop (llama.cpp): download, run, cancel, health *(desktop only)* | host: ai::*, ai_health | **unit tests only**: ai.rs 18, ai_health.rs 6 tests | Real generation never run in CI | high |
@@ -427,7 +428,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Pair a phone (QR), keep ready, forget *(desktop only)* | host: remote::* | remote-desk.spec.ts (the "Allow this phone?" question, also while presenting); remote/* 79 tests; remote-phone.mjs is not in CI | desktop-windows.yml runs the ignored remote tests on Windows, windows-build branch only | high |
+| Pair a phone (QR), keep ready, forget *(desktop only)* | host: remote::* | remote-desk.spec.ts (the "Allow this phone?" question, also while presenting); remote/* 80 tests; remote-phone.mjs is not in CI | desktop-windows.yml runs the ignored remote tests on Windows, windows-build branch only | high |
 | Present from the phone, trackpad, PC control *(desktop only)* | remote | present.spec.ts, remote-desk.spec.ts (one window answers the phone, sign, turn, laser, ink); remote/desk.rs, server.rs, input.rs, keys.rs; typing: remote-typing.mjs, 23 cases of the real page through a bad Wi-Fi to the real server (run by hand: `cargo test letters_typed_on_the_phone -- --ignored`) | typing into another program is not proven on a real Windows PC | medium |
 | Send files phone to PC and back, clipboard *(desktop only)* | remote | **unit tests only**: transfer.rs 5, clip.rs 4, stream.rs 6 | none found | medium |
 | Twin PC (find, pair, offer) *(desktop only)* | remote/twin | **unit tests only**: twin.test, twin.rs 5 | none found | medium |
