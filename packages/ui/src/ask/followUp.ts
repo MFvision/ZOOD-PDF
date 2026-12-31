@@ -363,6 +363,19 @@ export function answerLanguages(turn: LastTurn | null, seconds: number, now: num
 }
 
 /**
+ * The language a short answer is read in once more, or nothing: what came
+ * out of both languages as no yes and no no. People here answer an English
+ * question in Arabic too, and with English allowed beside it «لا» was
+ * written "La." or "Love.", and «نعم» "Nam." or "Now.". Held to Arabic it
+ * is heard as said. Only a yes or a no is taken from the second reading:
+ * anything else stays as it was first heard.
+ */
+export function readAgainAs(langs: readonly string[] | null, heard: string): string[] | null {
+  if (!langs || langs.length < 2 || isYes(heard) || isNo(heard)) return null;
+  return heard.trim().split(/\s+/).length <= 2 ? ['ar'] : null;
+}
+
+/**
  * The turn before, as the model is shown it ahead of the new words, so
  * "and in summer?" or "yes" is read as the reply it is. The answer is cut
  * short: the model needs what was said, not every line of it.

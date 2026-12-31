@@ -106,7 +106,7 @@ import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
-import { answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, safeSite, siteAsked, siteName, stillFresh } from './followUp';
+import { answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, readAgainAs, safeSite, siteAsked, siteName, stillFresh } from './followUp';
 import { refusal, settingRefused } from './negation';
 import type { LastTurn } from './followUp';
 import { DECK_LOOKS, DECK_SIZES, canvasMeasure, deckAsked, deckFile, deckGrammar, deckPrompt, deckRequest, deckTopic, drawBackground, readDeck } from './deck';
@@ -2926,9 +2926,15 @@ function Island() {
       if (!ear) return setPhase({ kind: 'problem', message: 'ask.problem.models' });
       request.current = id;
       const langs = answerLanguages(lastTurn.current, seconds, Date.now());
-      const heard = await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...(langs ? { langs } : {}) }));
+      const hear = async (as: string[] | null) =>
+        ((await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...(as ? { langs: as } : {}) }))) as string).trim();
+      let words = await hear(langs);
+      const again = readAgainAs(langs, words);
+      if (again) {
+        const other = await hear(again);
+        if (isYes(other) || isNo(other)) words = other;
+      }
       request.current = null;
-      const words = (heard as string).trim();
       if (!words) return setPhase({ kind: 'problem', message: 'ask.problem.notHeard' });
       await respond(words, true);
     } catch (error) {
