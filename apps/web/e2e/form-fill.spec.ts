@@ -147,6 +147,8 @@ test.describe('drop-downs and lists', () => {
     // A read-only drop-down cannot be opened; a required field is marked so.
     await expect(select(page, 'locked')).toBeDisabled();
     await expect(form(page).locator('input[name="needed"]')).toHaveAttribute('required', '');
+    // …and the browser puts no words of its own, in its own language, over it.
+    await expect(form(page).locator('input[name="needed"]')).toHaveAttribute('title', '');
 
     const saved = await save(page);
     expect(await savedValues(saved.path)).toMatchObject({
