@@ -226,6 +226,14 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'p=ou(p,i),n(p,{data:d.imageData}),(null==(l=c.behavior)?void 0:l.insertUpright)&&r&&' +
       `setTimeout(()=>{var e;null==(e=globalThis.${UPRIGHT_GLOBAL})||e(p.id,r)},0),t(null)`,
   },
+  {
+    // Two radio buttons of one name are one question in every form (ISO
+    // 32000-1, 12.7.4.2.4). The question came as a browser box, in English
+    // whatever the language, and No left two buttons that could both be chosen.
+    why: 'a radio button given the name of another joins it without a question',
+    find: '(null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
+    replace: '(g.field.type===Vt.RADIOBUTTON||null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
+  },
   // A drawn signature is ink, placed by a handler of its own that never asked
   // how the page is turned: on a turned page it lay on its side, where a typed
   // one stood upright (the break-test of 2026-12-31). Ink needs no picture, so
