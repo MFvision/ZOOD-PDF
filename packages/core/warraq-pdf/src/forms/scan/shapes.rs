@@ -129,6 +129,13 @@ pub(super) struct Tick {
     pub round: bool,
 }
 
+impl Tick {
+    /// Whether the two lie over one another, or touch.
+    pub fn meets(&self, o: &Tick) -> bool {
+        self.x0 < o.x1 + 2 && self.x1 + 2 > o.x0 && self.y0 < o.y1 + 2 && self.y1 + 2 > o.y0
+    }
+}
+
 /// How a place looks as a small box: how much of each side is there, how
 /// many corners, and how much ink is inside: in a box, and in a circle, whose
 /// rim cuts the corners of a square.
@@ -354,10 +361,7 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
     }
     more.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (_, t) in more {
-        if !found
-            .iter()
-            .any(|f| f.x0 < t.x1 + 2 && f.x1 + 2 > t.x0 && f.y0 < t.y1 + 2 && f.y1 + 2 > t.y0)
-        {
+        if !found.iter().any(|f| f.meets(&t)) {
             found.push(t);
         }
     }
@@ -397,6 +401,12 @@ fn mended(ink: &Ink, level: u8, r: [i32; 4], round: bool, known: bool) -> Option
 /// one that it is known by.
 const SLASH: std::ops::RangeInclusive<i32> = 10..=35;
 const PIECE: std::ops::RangeInclusive<i32> = 6..=35;
+
+/// Whether a line down the page is a slash, which leans a good deal more than
+/// a side of a box does on a page set straight.
+pub(super) fn is_slash(down: &Stroke) -> bool {
+    down.lean <= -0.1 && down.len() <= *SLASH.end() as f32 + 3.0
+}
 
 /// The slashes among the pieces of print: a thin straight stroke that leans
 /// to the right going up. Told by its shape, because a J or a 1 fills as

@@ -264,14 +264,30 @@ pub fn look(grey: &Grey) -> Option<Seen> {
     let mut across = strokes::across(&ink, level, SHORTEST_ACROSS * DENSITY)?;
     let mut down = strokes::across(&ink.turned_over(), level, SHORTEST_DOWN * DENSITY)?;
     across.retain(|s| shades.drawn(s, [ink.w, ink.h], ink.noise, false));
-    down.retain(|s| s.kind != Kind::Dotted && shades.drawn(s, [ink.h, ink.w], ink.noise, true));
+    down.retain(|s| {
+        s.kind != Kind::Dotted
+            && !shapes::is_slash(s)
+            && shades.drawn(s, [ink.h, ink.w], ink.noise, true)
+    });
     claimed(&mut across, true);
     claimed(&mut down, false);
     let edges = shades.edges(ink.noise, SHORTEST_ACROSS, SHORTEST_DOWN);
     let (dashed, dashed_sides) = dashed::boxes(&ink, level, &across);
 
     let whole = shapes::blobs(&ink, level)?;
-    let ticks = shapes::ticks(&ink, level, &whole);
+    let mut ticks = shapes::ticks(&ink, level, &whole);
+    // A box drawn in grey, or a thin one a camera blurred, is half as dark as
+    // the print is.
+    let faint = (0.5 * f32::from(level)).max(4.5 * ink.noise).max(24.0) as u8;
+    if faint < level {
+        let pale = shapes::blobs(&ink, faint).unwrap_or_default();
+        let more = shapes::ticks(&ink, faint, &pale);
+        let apart: Vec<shapes::Tick> = more
+            .into_iter()
+            .filter(|t| !ticks.iter().any(|o| o.meets(t)))
+            .collect();
+        ticks.extend(apart);
+    }
     let combs = combs(&ink, level, &across);
     shapes::wipe_ticks(&mut ink, &ticks);
     shapes::wipe_strokes(&mut ink, &across, false);
