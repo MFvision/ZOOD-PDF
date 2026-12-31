@@ -83,7 +83,7 @@ R2, R3, R5, Y3, Y5, Y7 and Y8 pass before only because a wrong setting was offer
 
 ## Second retest of the Ask ZOOD fixes, PR 168 at dd2cbac8 with PR 170 in it (2026-12-31, Linux only)
 
-- `bt-ask.mjs` 26 of 26, `bt-chat.spec.ts` 9 of 9, `bt-ask2.mjs` 44 of 46 (S3 and S4 are meant).
+- `bt-ask.mjs` 21 of 21, `bt-chat.spec.ts` 9 of 9, `bt-ask2.mjs` 44 of 46 (S3 and S4 are meant).
 - The real Qwen3.5 2B, 36 requests: no send, call, booking or deletion is ticked. One false tick, below.
 - One spoken yes or no: 80 recordings from a public set (20 speakers each for yes and no, Arabic and English), the 1.7B
   hearing model, the code's own holds and second reading worked out from its output, scored with `isYes` and `isNo`.
