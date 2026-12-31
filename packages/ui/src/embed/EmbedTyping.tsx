@@ -1,5 +1,5 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
 import { DeleteButton } from '../edit/BlockTools';
 import { isOutside } from '../edit/followPress';
@@ -13,7 +13,7 @@ import { WidthHandle } from '../edit/WidthHandle';
 import { useI18n } from '../i18n/useT';
 import { shortcutLetter } from '../shell/shortcutEcho';
 import { needsShaping, settingOf } from './textBox';
-import { addTextBox, changeTextBox, deleteTextBox, markOf, nextLook, sideOf, textBox } from './textBoxes';
+import { addTextBox, changeTextBox, deleteTextBox, markOf, nextLook, sideOf, textBox, textsBeside, textToolOn } from './textBoxes';
 import type { Sheet, TextObject } from './textBoxes';
 import { cssFor, widthsOf } from './textFace';
 import { hideWords, onBarePage } from './textView';
@@ -104,6 +104,8 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
 
   const take = useEffectEvent(() => typed.current?.focus(on.clicked));
   const changed = object?.id ?? null;
+  // Cancel over a text typed before would be what a click on that text pressed.
+  const others = useMemo(() => textsBeside(registry, sheet, changed), [registry, sheet, changed]);
   useLayoutEffect(() => {
     take();
     if (changed === null) return;
@@ -232,7 +234,15 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
           />
         )}
       </TypingBox>
-      <ToolCard beside={() => typed.current?.box() ?? null} direction={direction} carried={null} arrives={object === null} note={null}>
+      <ToolCard
+        beside={() => typed.current?.box() ?? null}
+        others={others}
+        goesOn={textToolOn(registry)}
+        direction={direction}
+        carried={null}
+        arrives={object === null}
+        note={null}
+      >
         <div className="block-tools-row" role="group" aria-label={t(object ? 'edit.changeLabel' : 'edit.addLabel')}>
           {object && (
             <>

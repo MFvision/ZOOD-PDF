@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
 import type { RemoteDocument } from '../core/client';
 import { onlyLogged } from '../core/failures';
@@ -7,7 +7,7 @@ import { useT } from '../i18n/useT';
 import { modKeyLabel } from '../shell/menuModel';
 import { shortcutLetter } from '../shell/shortcutEcho';
 import { useAppState } from '../state/AppContext';
-import { keepOnPage, NO_SHIFT, shifted } from './blockGeometry';
+import { keepOnPage, NO_SHIFT, othersOn, shifted } from './blockGeometry';
 import type { Extent, Shift } from './blockGeometry';
 import { pictureOf } from './blockPicture';
 import { DeleteButton } from './BlockTools';
@@ -125,6 +125,7 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
     const box = typed.current?.box();
     return box ? shifted({ x: box.x / scale, y: box.y / scale, width: box.width / scale, height: box.height / scale }, by) : null;
   };
+  const around = useMemo(() => othersOn(others, paragraph, scale), [others, paragraph, scale]);
   const beside = (): ParagraphBox | null => {
     const box = typed.current?.box();
     return box ? shifted(box, [getLift().by[0] * scale, getLift().by[1] * scale]) : null;
@@ -300,6 +301,7 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
         <ToolCard
           arrives={arrives}
           beside={beside}
+          others={around}
           direction={paragraph.direction}
           carried={lift.held === 'hand' || lift.held === 'pointer' ? [cx * scale, cy * scale] : null}
           note={note}

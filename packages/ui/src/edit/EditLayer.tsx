@@ -302,15 +302,17 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   useEffect(() => {
     const view = layer.current && scrollerOf(layer.current);
     if (!hasChosen || !view) return;
+    const isElsewhere = ({ target }: Event) => target instanceof Element && !target.closest('.edit-box, .edit-field, .block-tools, .paragraph-editor');
     // The click that ended the typing of new text can arrive when that text is
-    // already the chosen one: only a press made since then lets go of it.
+    // already the chosen one: only a press made since then lets go of it. And
+    // only one that began elsewhere: slid off a button of the tools, a press
+    // was thought better of.
     let pressed = false;
-    const onPress = () => {
-      pressed = true;
+    const onPress = (event: Event) => {
+      pressed = isElsewhere(event);
     };
-    const onViewClick = (event: globalThis.MouseEvent) => {
-      const on = event.target instanceof Element && !event.target.closest('.edit-box, .edit-field, .block-tools, .paragraph-editor');
-      if (pressed && on) letGoOfChosen();
+    const onViewClick = (event: Event) => {
+      if (pressed && isElsewhere(event)) letGoOfChosen();
       pressed = false;
     };
     const onKey = (event: globalThis.KeyboardEvent) => keysFromNowhere(event);
@@ -420,6 +422,7 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
         <AddTextEditor
           key={`${typing.x} ${typing.y}`}
           at={typing}
+          others={list}
           size={addSize}
           sheet={sheet}
           scale={scale}
@@ -492,6 +495,7 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
             {paragraph === chosenBlock && (
               <BlockTools
                 block={paragraph}
+                list={list}
                 lift={off ?? null}
                 scale={scale}
                 sheet={sheet}

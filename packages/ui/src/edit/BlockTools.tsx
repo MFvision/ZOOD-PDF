@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import { AArrowDown, AArrowUp, Trash2 } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import { useToolbarKeyboard } from '../components/useToolbarKeyboard';
 import type { ParagraphData } from '../core/types';
 import { useI18n } from '../i18n/useT';
-import { growsOnPage, nextSize } from './blockGeometry';
+import { growsOnPage, inPx, nextSize, othersOn } from './blockGeometry';
 import type { Extent } from './blockGeometry';
 import { carried, placeNow } from './lift';
 import type { Lift } from './lift';
@@ -14,6 +14,8 @@ import { MoveButton, ToolCard, useMoveNote } from './ToolCard';
 
 interface BlockToolsProps {
   block: ParagraphData;
+  /** All the text of its page, the block with it. */
+  list: readonly ParagraphData[];
   /** Where the hand has it, if it has. */
   lift: Lift | null;
   /** CSS px per point. */
@@ -39,7 +41,7 @@ interface BlockToolsProps {
  * why, or how the keyboard moves the text.
  */
 export function BlockTools(props: BlockToolsProps) {
-  const { block, lift, scale, sheet, size, away } = props;
+  const { block, list, lift, scale, sheet, size, away } = props;
   const { t, dir } = useI18n();
   const hold = lift?.held ?? null;
   const movable = canMove(block);
@@ -57,9 +59,11 @@ export function BlockTools(props: BlockToolsProps) {
   };
 
   const [cx, cy] = lift?.held ? carried(lift) : [0, 0];
+  const others = useMemo(() => othersOn(list, block, scale), [list, block, scale]);
   return (
     <ToolCard
-      beside={() => ({ x: now.x * scale, y: now.y * scale, width: now.width * scale, height: now.height * scale })}
+      beside={() => inPx(now, scale)}
+      others={others}
       direction={block.direction}
       carried={hold === 'hand' || hold === 'pointer' ? [cx * scale, cy * scale] : null}
       away={away}

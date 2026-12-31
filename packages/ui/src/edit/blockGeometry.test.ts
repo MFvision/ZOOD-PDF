@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongOneAxis,
+  cornerOf,
   edgePull,
   growsOnPage,
   isDrag,
@@ -14,7 +15,7 @@ import {
   viewAbove,
   widthTo,
 } from './blockGeometry';
-import type { Shift } from './blockGeometry';
+import type { Shift, ToolsSide } from './blockGeometry';
 import { pageScale } from './geometry';
 import type { ParagraphBox } from './geometry';
 
@@ -174,7 +175,7 @@ describe('the tools beside a block', () => {
   const row = { width: 160, height: 40 };
   const column = { width: 40, height: 160 };
   const view: ParagraphBox = { x: 0, y: 0, width: 800, height: 600 };
-  const place = (block: ParagraphBox, direction: 'ltr' | 'rtl' = 'ltr', seen = view) => placeTools(block, direction, row, column, seen, 8);
+  const place = (block: ParagraphBox, direction: 'ltr' | 'rtl' = 'ltr', seen = view) => placeTools(block, direction, row, column, { view: seen, gap: 8 });
   /** Whether the tools and the block share any of the page. */
   const covers = (block: ParagraphBox, direction: 'ltr' | 'rtl' = 'ltr', seen = view) => {
     const at = place(block, direction, seen);
@@ -199,6 +200,78 @@ describe('the tools beside a block', () => {
     expect(place({ x: 100, y: -50, width: 300, height: 700 })).toMatchObject({ x: 408, side: 'right' });
     expect(place({ x: 300, y: -50, width: 480, height: 700 })).toMatchObject({ x: 252, side: 'left' });
     expect(place({ x: -20, y: -50, width: 900, height: 700 })).toMatchObject({ x: 0, y: 0, side: 'over' });
+  });
+
+  /** A short line, with other text of the page round it. */
+  const lower = { x: 100, y: 200, width: 40, height: 16 };
+  const line = (y: number, width = 400): ParagraphBox => ({ x: 100, y, width, height: 16 });
+  const among = (others: ParagraphBox[], more: { direction?: 'ltr' | 'rtl'; block?: ParagraphBox; was?: ToolsSide; said?: number; goesOn?: boolean } = {}) => {
+    const { direction = 'ltr', block = lower, said = 0, was, goesOn } = more;
+    return placeTools(block, direction, { ...row, height: row.height + said }, column, { view, gap: 8, others, was, said, goesOn });
+  };
+
+  it('stand where they cover no other text, so that the line above can be clicked next', () => {
+    // Two short lines, one under the other: the tools of the second lay on the first, and it could not be clicked.
+    expect(among([line(170)])).toEqual({ x: 100, y: 224, side: 'below' });
+    // Text on both sides: at the end of a short line, in the same row; where that is taken, before it.
+    expect(among([line(170), line(230)])).toEqual({ x: 148, y: 188, side: 'after' });
+    const last = { ...lower, x: 700 };
+    expect(among([line(170, 700), line(230, 700)], { direction: 'rtl', block: last })).toEqual({ x: 532, y: 188, side: 'after' });
+    expect(among([line(170, 700), line(230, 700)], { block: last })).toEqual({ x: 532, y: 188, side: 'before' });
+    // Nowhere is free: where they always are.
+    expect(among([line(170), line(230), { ...line(200), x: 160 }])).toEqual({ x: 100, y: 152, side: 'above' });
+    // Text that only touches where they would be is not covered by them.
+    expect(among([{ x: 100, y: 136, width: 400, height: 17 }])).toMatchObject({ side: 'above' });
+  });
+
+  it('stay on the side they are on while it does as well as any', () => {
+    expect(among([], { was: 'below' }).side).toBe('below');
+    expect(among([], { was: 'after' }).side).toBe('after');
+    expect(among([line(170), line(230), { ...line(200), x: 160 }], { was: 'below' }).side).toBe('below');
+    // Not where they would cover text that they need not, or would not be seen.
+    expect(among([line(230)], { was: 'below' }).side).toBe('above');
+    expect(among([], { was: 'above', block: { ...lower, y: 20 } }).side).toBe('below');
+    const tall = { x: 300, y: -50, width: 200, height: 700 };
+    expect(among([], { was: 'left', block: tall }).side).toBe('left');
+    expect(among([], { was: 'above', block: tall }).side).toBe('right');
+  });
+
+  it('keep above while a form is filled place after place: the next place is below or beside', () => {
+    const filling = (others: ParagraphBox[], more: Parameters<typeof among>[1] = {}) => among(others, { ...more, goesOn: true });
+    // Past what was typed on the line above, which can still be clicked.
+    expect(filling([line(170, 60)])).toEqual({ x: 168, y: 152, side: 'above' });
+    expect(filling([{ ...line(170, 40), x: 160 }, line(170, 45)])).toEqual({ x: 208, y: 152, side: 'above' });
+    const last = { ...lower, x: 700 };
+    expect(filling([{ ...line(170, 50), x: 690 }], { direction: 'rtl', block: last })).toEqual({ x: 522, y: 152, side: 'above' });
+    // So long a line that they would be nowhere near their own text: over it, and still not over the next place.
+    expect(filling([line(170)])).toEqual({ x: 100, y: 152, side: 'above' });
+    expect(filling([line(170, 60)], { was: 'below' }).side).toBe('above');
+    // It is the buttons that keep off it; what is said over them goes away by itself.
+    expect(filling([line(130, 60)], { said: 30 })).toEqual({ x: 100, y: 122, side: 'above' });
+    expect(filling([line(170, 60)], { said: 30 })).toEqual({ x: 168, y: 122, side: 'above' });
+    // No room above: at the end of the text, and under it only when there is no room there either.
+    const first = { ...lower, y: 20 };
+    expect(filling([], { block: first })).toEqual({ x: 148, y: 8, side: 'after' });
+    expect(filling([], { block: { ...first, width: 660 } }).side).toBe('below');
+  });
+
+  it('are level with the text by their buttons, whatever is said under those', () => {
+    // Short lines above and below it, that end where it ends.
+    const between = [line(170, 45), line(230, 45)];
+    expect(among(between)).toEqual({ x: 148, y: 188, side: 'after' });
+    expect(among(between, { said: 30 })).toEqual({ x: 148, y: 188, side: 'after' });
+  });
+
+  it('grow away from the text when there is something to say: the buttons are in the corner next to it', () => {
+    expect(cornerOf('above', 'ltr')).toEqual({ atRight: false, atFoot: true });
+    expect(cornerOf('above', 'rtl')).toEqual({ atRight: true, atFoot: true });
+    expect(cornerOf('below', 'rtl')).toEqual({ atRight: true, atFoot: false });
+    expect(cornerOf('after', 'ltr')).toEqual({ atRight: false, atFoot: false });
+    expect(cornerOf('after', 'rtl')).toEqual({ atRight: true, atFoot: false });
+    expect(cornerOf('before', 'ltr')).toEqual({ atRight: true, atFoot: false });
+    expect(cornerOf('before', 'rtl')).toEqual({ atRight: false, atFoot: false });
+    expect(cornerOf('left', 'ltr')).toEqual({ atRight: true, atFoot: false });
+    expect(cornerOf('right', 'rtl')).toEqual({ atRight: false, atFoot: false });
   });
 
   it('never cover the block while there is anywhere else, wherever it is and however the page is scrolled', () => {

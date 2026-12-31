@@ -1,13 +1,13 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { AArrowDown, AArrowUp, Ellipsis, Link2, MessageSquare, Palette, Stamp, Unlink } from 'lucide-react';
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, Ref, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ContextMenu } from '../components/ContextMenu';
 import type { ContextMenuItem } from '../components/ContextMenu';
 import { Icon } from '../components/Icon';
 import { useToolbarKeyboard } from '../components/useToolbarKeyboard';
-import { nextSize, NO_SHIFT, shifted } from '../edit/blockGeometry';
+import { inPx, nextSize, NO_SHIFT, shifted } from '../edit/blockGeometry';
 import type { Shift } from '../edit/blockGeometry';
 import { DeleteButton, shownSize, SizeButton } from '../edit/BlockTools';
 import type { Hold } from '../edit/lift';
@@ -17,7 +17,7 @@ import type { Carriable } from '../edit/useHand';
 import { useI18n } from '../i18n/useT';
 import { focusPages, runCommand } from './embedControl';
 import { around, isOn, scaledFrom, settingOf, wordsIn } from './textBox';
-import { changeTextBox, choose, deleteTextBox, isLinked, markOf, sideOf, takeTextBox } from './textBoxes';
+import { changeTextBox, choose, deleteTextBox, isLinked, markOf, sideOf, takeTextBox, textsBeside, textToolOn } from './textBoxes';
 import type { Sheet, TextObject } from './textBoxes';
 import { isForPages, showHeld, textBoxAt, wordsOn } from './textView';
 
@@ -234,6 +234,7 @@ export function ChosenText({ ref, registry, sheet, object, layer, arrives, onOpe
   ];
 
   const seen = shifted(mark.angle === 0 ? words : around(mark.box, mark.angle), [dx, dy]);
+  const others = useMemo(() => textsBeside(registry, sheet, object.id), [registry, sheet, object]);
   const middle = { x: mark.box.x + mark.box.width / 2 - words.x, y: mark.box.y + mark.box.height / 2 - words.y };
   const placed = [
     dx !== 0 || dy !== 0 ? `translate3d(${dx * scale}px, ${dy * scale}px, 0)` : '',
@@ -265,7 +266,9 @@ export function ChosenText({ ref, registry, sheet, object, layer, arrives, onOpe
         onKeyDown={leaveTools}
       />
       <ToolCard
-        beside={() => ({ x: seen.x * scale, y: seen.y * scale, width: seen.width * scale, height: seen.height * scale })}
+        beside={() => inPx(seen, scale)}
+        others={others}
+        goesOn={textToolOn(registry)}
         direction={mark.rtl ? 'rtl' : 'ltr'}
         carried={hold === 'hand' || hold === 'pointer' ? [dx * scale, dy * scale] : null}
         away={hold === 'hand' && byItself}

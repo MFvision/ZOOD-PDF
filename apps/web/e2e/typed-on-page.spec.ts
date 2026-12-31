@@ -121,10 +121,22 @@ async function startTyping(page: Page, file = INVOICE): Promise<void> {
   await useAction(page, 'Type on the page');
 }
 
+/** Types with a key going down for every letter: what a US keyboard lacks, Playwright puts in as if it were pasted. */
+async function typeKeys(page: Page, text: string): Promise<void> {
+  if (!/[^ -~]/.test(text)) return page.keyboard.type(text);
+  const keyboard = await page.context().newCDPSession(page);
+  for (const key of text) {
+    const pressed = { key, code: 'KeyA', windowsVirtualKeyCode: 65 };
+    await keyboard.send('Input.dispatchKeyEvent', { type: 'keyDown', text: key, unmodifiedText: key, ...pressed });
+    await keyboard.send('Input.dispatchKeyEvent', { type: 'keyUp', ...pressed });
+  }
+  await keyboard.detach();
+}
+
 /** Clicks, and types in the same breath, as quick hands do. */
 async function type(page: Page, at: Point, text: string): Promise<void> {
   await page.mouse.click(at.x, at.y);
-  await page.keyboard.type(text);
+  await typeKeys(page, text);
 }
 
 async function save(page: Page, press: () => Promise<void> = () => page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click()): Promise<string> {
@@ -323,6 +335,24 @@ test.describe('words typed on a page are all there', () => {
     expect(await words(page)).toEqual(['One', 'Two', 'Three']);
     expect(new Set((await typedTexts(page)).map((text) => Math.round(text.x))).size).toBe(1);
   });
+
+  // Two places side by side, then the two under them, from where the words start: what is typed never has
+  // its buttons over the place that comes next.
+  for (const { name, columns, texts } of [
+    { name: 'English', columns: [0.12, 0.5], texts: ['Nora', 'Riyadh', '1445', 'Sales', 'Yes', 'May'] },
+    { name: 'Arabic', columns: [0.88, 0.5], texts: ['سارة', 'الرياض', 'جدة', 'مبيعات', 'نعم', 'مايو'] },
+  ])
+    test(`a form in two columns is filled row by row in ${name}`, async ({ page, stayLocal: _stayLocal }) => {
+      await startTyping(page);
+      const sheet = await sheetOf(page);
+      for (const [n, text] of texts.entries()) {
+        await type(page, on(sheet, { x: columns[n % 2]!, y: 0.885 + Math.floor(n / 2) * 0.04 }), text);
+        await expect(typing(page)).toHaveValue(text);
+        await page.keyboard.press('Enter');
+        await expect(tools(page)).toBeVisible();
+      }
+      await expect.poll(() => words(page)).toEqual(texts);
+    });
 });
 
 test.describe('text typed on a page can be moved, changed and taken away', () => {

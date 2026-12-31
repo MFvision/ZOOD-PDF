@@ -203,7 +203,7 @@ export function topAround(y: number, size: number, page: Extent): number {
 /* --------------------------------------------------------------- tools */
 
 /** Where the tools of a block stand: beside it, never on it while there is anywhere else. */
-export type ToolsSide = 'above' | 'below' | 'left' | 'right' | 'over';
+export type ToolsSide = 'above' | 'below' | 'after' | 'before' | 'left' | 'right' | 'over';
 
 export interface ToolsPlace {
   x: number;
@@ -211,24 +211,54 @@ export interface ToolsPlace {
   side: ToolsSide;
 }
 
+/** What there is on screen round a block, for where its tools go: all in the same px. */
+export interface Around {
+  /** The part of the page on screen. */
+  view: ParagraphBox;
+  /** Between the block and its tools. */
+  gap: number;
+  /** The other text on the page. */
+  others?: readonly ParagraphBox[];
+  /** The side the tools are on: kept while it does as well as any, so that they do not jump about beside the same text. */
+  was?: ToolsSide | null;
+  /** How much of the height of the row is the line that is said with it: the buttons are what is put level with a block. */
+  said?: number;
+  /** More is typed after this text, place after place: below it and beside it is where the hand goes next. */
+  goesOn?: boolean;
+}
+
+/** What the tools and a text may share before they cover it, in px: a letter's box has some air round it. */
+const GRAZE = 2;
+
+/** How far along from the end of a text its tools may stand and still be seen to be its own, in px. */
+const REACH = 100;
+
+const covers = (one: ParagraphBox, other: ParagraphBox) =>
+  one.x + one.width - other.x > GRAZE &&
+  other.x + other.width - one.x > GRAZE &&
+  one.y + one.height - other.y > GRAZE &&
+  other.y + other.height - one.y > GRAZE;
+
 /**
- * Where the row of tools goes for `block`: above it, below it when there is no
- * room above, and beside it when it is as tall as the view (`column` is the
- * row stood on its end). Only a block that fills the whole view has them over
- * it, in the corner where its words start, for there is nowhere else.
+ * Where the row of tools goes for `block`: above it, below it, or in its own
+ * row past its end, the first of these where it covers none of the `others`.
+ * (Above a short line they lay on the line before it, which could not be
+ * clicked until the tools were gone.) In the middle of print there is no such
+ * place: then above it, below it when there is no room above, and beside it
+ * when it is as tall as the view (`column` is the row stood on its end). Only
+ * a block that fills the whole view has them over it, in the corner where its
+ * words start, for there is nowhere else.
  *
- * `view` is the part of the page on screen, in the same px as `block`: the
- * tools stay inside it however the page is scrolled or zoomed. A block that is
- * itself out of sight keeps its tools where they would be, out of sight too.
+ * While a form is filled in, place after place (`goesOn`), they keep above:
+ * the next place is below or beside, and one that lay under the tools could
+ * not be clicked. There they go along past what was typed just above.
+ *
+ * The tools stay inside `view` however the page is scrolled or zoomed. A
+ * block that is itself out of sight keeps its tools where they would be, out
+ * of sight too.
  */
-export function placeTools(
-  block: ParagraphBox,
-  direction: TextDirection,
-  row: Extent,
-  column: Extent,
-  view: ParagraphBox,
-  gap: number,
-): ToolsPlace {
+export function placeTools(block: ParagraphBox, direction: TextDirection, row: Extent, column: Extent, around: Around): ToolsPlace {
+  const { view, gap, others = [], was = null, said = 0, goesOn = false } = around;
   const [left, right] = [view.x, view.x + view.width];
   const [top, bottom] = [view.y, view.y + view.height];
   const inside = (at: number, size: number, low: number, high: number) => Math.max(low, Math.min(at, high - size));
@@ -240,15 +270,82 @@ export function placeTools(
   if (!seen) return { x: startOf(row.width), y: above, side: 'above' };
 
   const x = inside(startOf(row.width), row.width, left, right);
-  if (above >= top) return { x, y: above, side: 'above' };
-  if (below + row.height <= bottom) return { x, y: below, side: 'below' };
+  const aboveIt: ToolsPlace = { x, y: above, side: 'above' };
+  const belowIt: ToolsPlace = { x, y: below, side: 'below' };
+  const [roomAbove, roomBelow] = [above >= top, below + row.height <= bottom];
+  const stay = (places: readonly ToolsPlace[]) => places.find((one) => one.side === was) ?? places[0];
 
-  const y = inside(Math.max(block.y, top), column.height, top, bottom);
-  const beforeIt = block.x - gap - column.width;
-  const afterIt = block.x + block.width + gap;
-  if (afterIt + column.width <= right) return { x: afterIt, y, side: 'right' };
-  if (beforeIt >= left) return { x: beforeIt, y, side: 'left' };
-  return { x, y: top, side: 'over' };
+  if (!roomAbove && !roomBelow) {
+    // As tall as the view: the row stands on its end beside it.
+    const y = inside(Math.max(block.y, top), column.height, top, bottom);
+    const [onRight, onLeft] = [block.x + block.width + gap, block.x - gap - column.width];
+    const beside: ToolsPlace[] = [];
+    if (onRight + column.width <= right) beside.push({ x: onRight, y, side: 'right' });
+    if (onLeft >= left) beside.push({ x: onLeft, y, side: 'left' });
+    return stay(beside) ?? { x, y: top, side: 'over' };
+  }
+
+  if (goesOn && roomAbove) {
+    const buttons = { x, y: above + said, width: row.width, height: row.height - said };
+    return { ...aboveIt, x: pastThem(buttons, others, direction, gap, block, view) ?? x };
+  }
+
+  const level = inside(block.y + (block.height - (row.height - said)) / 2, row.height, top, bottom);
+  const [onRight, onLeft] = [block.x + block.width + gap, block.x - gap - row.width];
+  const [after, before] = direction === 'rtl' ? [onLeft, onRight] : [onRight, onLeft];
+  const besideIt: ToolsPlace[] = [
+    { x: after, y: level, side: 'after' },
+    { x: before, y: level, side: 'before' },
+  ];
+  const free = (goesOn ? [...besideIt, belowIt] : [aboveIt, belowIt, ...besideIt]).filter(
+    (at) =>
+      at.x >= left &&
+      at.x + row.width <= right &&
+      at.y >= top &&
+      at.y + row.height <= bottom &&
+      !others.some((one) => covers({ ...at, ...row }, one)),
+  );
+  return stay(free) ?? stay([...(roomAbove ? [aboveIt] : []), ...(roomBelow ? [belowIt] : [])]) ?? aboveIt;
+}
+
+/**
+ * Where a row of buttons above `block` has to start to cover none of the
+ * `others` there: past them, the way the words run. `null` when that is out of
+ * the view, or so far along that they would be taken for another text's.
+ */
+function pastThem(
+  buttons: ParagraphBox,
+  others: readonly ParagraphBox[],
+  direction: TextDirection,
+  gap: number,
+  block: ParagraphBox,
+  view: ParagraphBox,
+): number | null {
+  const rtl = direction === 'rtl';
+  const inTheWay = others
+    .filter((one) => covers({ ...one, x: buttons.x, width: buttons.width }, buttons))
+    .sort((one, other) => (rtl ? other.x + other.width - one.x - one.width : one.x - other.x));
+  let x = buttons.x;
+  for (const one of inTheWay) if (covers({ ...buttons, x }, one)) x = rtl ? one.x - gap - buttons.width : one.x + one.width + gap;
+  const along = rtl ? block.x - (x + buttons.width) : x - (block.x + block.width);
+  return along <= REACH && x >= view.x && x + buttons.width <= view.x + view.width ? x : null;
+}
+
+/** Which corner of its card the row of tools is in: the one next to the text. What is said with it grows away from there. */
+export function cornerOf(side: ToolsSide, direction: TextDirection): { atRight: boolean; atFoot: boolean } {
+  const startsRight = direction === 'rtl';
+  const atRight = side === 'left' || (side === 'before' ? !startsRight : side !== 'right' && startsRight);
+  return { atRight, atFoot: side === 'above' };
+}
+
+/** A box in points as it is on screen, in px. */
+export function inPx(box: ParagraphBox, scale: number): ParagraphBox {
+  return { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale };
+}
+
+/** Every text of a page but `own`, in px: what its tools should not cover. */
+export function othersOn(list: readonly ParagraphBox[], own: ParagraphBox | null, scale: number): ParagraphBox[] {
+  return list.filter((one) => one !== own).map((one) => inPx(one, scale));
 }
 
 /** What is left of `view` when a sheet of the app covers it from `from` down: the phone's tools panel. */

@@ -1,14 +1,15 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { useI18n } from '../i18n/useT';
 import { shortcutLetter } from '../shell/shortcutEcho';
 import { useAppState } from '../state/AppContext';
 import type { NewTextPlace } from '../state/appReducer';
-import { lineOnPage, topAround } from './blockGeometry';
+import { lineOnPage, othersOn, topAround } from './blockGeometry';
 import type { Extent } from './blockGeometry';
 import { editPreviewStack } from './editFont';
 import { isOutside, scrollerOf } from './followPress';
 import { fontForNewText } from './fontMatch';
+import type { ParagraphBox } from './geometry';
 import type { NewText } from './textBlocks';
 import { ToolCard } from './ToolCard';
 import { TypingBox } from './TypingBox';
@@ -22,6 +23,8 @@ const LEADING = 1.2;
 interface AddTextEditorProps {
   /** Where the page was clicked. */
   at: NewTextPlace;
+  /** The text the page has already. */
+  others: readonly ParagraphBox[];
   /** Points, as chosen in the panel. */
   size: number;
   sheet: Extent;
@@ -44,7 +47,7 @@ interface AddTextEditorProps {
  * Enter puts the words on the page, and so does a press anywhere outside;
  * Shift+Enter starts another line, and Escape drops them.
  */
-export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit, onCancel }: AddTextEditorProps) {
+export function AddTextEditor({ at, others, size, sheet, scale, layer, settled, onCommit, onCancel }: AddTextEditorProps) {
   const { t, dir } = useI18n();
   const { font } = useAppState().edit;
   const [text, getText, setText] = useNow('');
@@ -60,6 +63,7 @@ export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit
   const { line, word } = face ? longestIn(text, face.widthOf) : { line: 0, word: 0 };
   const { x, most, wraps } = lineOnPage(at.x, { line: line * size, word: word * size, size }, direction, sheet);
   const y = topAround(at.y, size, sheet);
+  const around = useMemo(() => othersOn(others, null, scale), [others, scale]);
 
   const takeKeyboard = useEffectEvent(() => typed.current?.focus());
   useLayoutEffect(() => takeKeyboard(), []);
@@ -122,7 +126,7 @@ export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit
         set={typeset(size, size * LEADING, 1, face, scale)}
         still={still}
       />
-      <ToolCard beside={() => typed.current?.box() ?? null} direction={direction} carried={null} note={null}>
+      <ToolCard beside={() => typed.current?.box() ?? null} others={around} direction={direction} carried={null} note={null}>
         <div className="block-tools-row" role="group" aria-label={t('edit.addLabel')}>
           <button type="button" className="icon-btn icon-btn-labeled" onClick={() => !still && onCancel()}>
             {t('edit.cancel')}

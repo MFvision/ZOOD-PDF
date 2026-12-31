@@ -153,6 +153,11 @@
   flex-direction: column-reverse;
 }
 
+/* Beside Arabic in an English window, and the other way round, the row is at the far end of a wider line. */
+.block-tools[data-turned] .block-tools-row {
+  align-self: flex-end;
+}
+
 .block-tools-row {
   display: flex;
   gap: var(--space-1);

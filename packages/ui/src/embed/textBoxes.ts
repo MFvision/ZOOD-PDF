@@ -1,12 +1,12 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import type { CSSProperties } from 'react';
 import type { Extent, Shift } from '../edit/blockGeometry';
-import { NO_SHIFT } from '../edit/blockGeometry';
+import { inPx, NO_SHIFT } from '../edit/blockGeometry';
 import type { ParagraphBox } from '../edit/geometry';
 import { directionOf } from '../edit/typeset';
 import { capability, embedRoot } from './embedControl';
 import { spreadsFromRight } from './embedSettings';
-import { boxFor, keptIn, movedOnto, needsShaping, resizedFrom, seenPlace, seenSize, settingOf, shiftToSeen, shiftToStored, storedPlace } from './textBox';
+import { around, boxFor, keptIn, movedOnto, needsShaping, resizedFrom, seenPlace, seenSize, settingOf, shiftToSeen, shiftToStored, storedPlace } from './textBox';
 import type { EmbedRect, SeenPlace, Side, StoredPlace } from './textBox';
 import { baselineIn, cssFor, widthsOf } from './textFace';
 import { quarterTurns } from './turnSelected';
@@ -56,6 +56,7 @@ interface Scope {
   isInGroup(id: string): boolean;
   hasAttachedLinks(id: string): boolean;
   getAnnotationById(id: string): Tracked | null;
+  getState(): { pages: Readonly<Record<number, readonly string[]>>; byUid: Readonly<Record<string, Tracked>> };
   isAnnotationInteractive(object: TextObject): boolean;
   isAnnotationStructurallyLocked(object: TextObject): boolean;
   isAnnotationContentLocked(object: TextObject): boolean;
@@ -267,6 +268,22 @@ export function markOf(object: TextObject, sheet: Pick<Sheet, 'turns' | 'stored'
     alignment: alignmentOf(object.textAlign, rtl),
     ...seenPlace(object, sheet.turns, sheet.stored),
   };
+}
+
+/** Where the texts of `sheet` are but the one named `id`, in px on it: what the tools beside that one leave free, to be pressed next. */
+export function textsBeside(registry: PluginRegistry, sheet: Sheet, id: string | null): ParagraphBox[] {
+  try {
+    const state = openIn(registry)?.scope.getState();
+    return (state?.pages[sheet.page] ?? []).flatMap((uid) => {
+      const object = state?.byUid[uid]?.object;
+      if (!object || object.id === id || !isTextBox(object) || !isSound(object)) return [];
+      const { box, angle } = markOf(object, sheet);
+      return [inPx(around(box, angle), sheet.scale)];
+    });
+  } catch {
+    // As above: the file is on its way in or out.
+    return [];
+  }
 }
 
 /** How wide the lines of `mark` are kept; `null` when a longer line runs on. */
