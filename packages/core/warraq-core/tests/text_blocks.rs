@@ -1432,6 +1432,54 @@ fn a_width_that_is_given_never_makes_the_letters_smaller() {
     }
 }
 
+/// Words added to the page, `but` with this of them.
+fn added_at(but: Value) -> (&'static str, Value) {
+    let mut args = json!({ "page": 0, "x": 72.0, "y": 100.0, "size": 12.0, "text": "Hello" });
+    for (key, value) in but.as_object().unwrap() {
+        args[key] = value.clone();
+    }
+    ("text.add", args)
+}
+
+#[test]
+fn a_width_that_no_page_has_is_none_at_all() {
+    for (op, args) in [
+        added_at(json!({ "width": 1.0e20 })),
+        added_at(json!({ "width": 1.0e20, "text": "مرحبا" })),
+        (
+            "text.replace",
+            json!({ "page": 0, "para": 0, "text": "Hello again", "width": 3.0e38 }),
+        ),
+    ] {
+        let mut doc = open(page(TWO_LINES));
+        let words = args["text"].as_str().unwrap().to_owned();
+        done(&mut doc, op, args, &[CAIRO]);
+        let doc = open(doc.save().unwrap());
+        let (at, box_now) = paragraph(&doc, &words);
+        assert!(box_now.0 >= 0.0 && box_now.2 < 100.0, "{box_now:?}");
+        let run = doc.paragraph_fonts(0).unwrap()[at].run;
+        assert!(run.is_some_and(|run| run > 1.0e4), "{run:?}");
+    }
+}
+
+#[test]
+fn a_page_full_of_blocks_takes_no_more_and_stays_as_it_was() {
+    let mut content = String::new();
+    for n in 0..1_000 {
+        let (x, y) = (20 + n % 40 * 14, 800 - n / 40 * 30);
+        content.push_str(&format!(
+            "/WarraqText <</Id {}>> BDC q 1 0 0 1 {x} {y} cm BT /F1 9 Tf (a) Tj ET Q EMC\n",
+            n + 1
+        ));
+    }
+    let bytes = page(&content);
+    let mut doc = open(bytes.clone());
+    let (op, args) = added_at(json!({ "y": 20.0 }));
+    let refused = call(&mut doc, op, args, &[CAIRO]).expect_err("there is no room for it");
+    assert!(refused.starts_with("E_EDIT"), "{refused}");
+    assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
+}
+
 #[test]
 fn a_move_off_the_page_and_numbers_that_are_none_are_refused() {
     let bytes = page(TWO_LINES);
@@ -1478,6 +1526,14 @@ fn a_move_off_the_page_and_numbers_that_are_none_are_refused() {
             "text.replace",
             json!({ "page": 0, "para": 0, "text": "a", "by": [9.0e9, 0.0] }),
         ),
+        // Where nobody could see it.
+        added_at(json!({ "x": 700.0 })),
+        added_at(json!({ "x": -90.0 })),
+        added_at(json!({ "y": 1.0e4 })),
+        added_at(json!({ "y": -1.0e30 })),
+        // And in a size nobody could read, or that no page has room for.
+        added_at(json!({ "size": 1.0e-30 })),
+        added_at(json!({ "size": 1.0e20 })),
     ] {
         let said = format!("{op} {args}");
         let blobs: &[&[u8]] = if op == "text.add" || op == "text.replace" {
