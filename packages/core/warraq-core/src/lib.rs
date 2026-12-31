@@ -8,6 +8,7 @@ use warraq_text::{
     Paragraph, SearchNormalization, TextLine,
 };
 
+pub mod blanks;
 #[cfg(feature = "ffi")]
 pub mod ffi;
 pub mod tables;
@@ -396,51 +397,25 @@ impl Document {
         Ok((sets, any_mark, annotated))
     }
     /// Prepare form's proposals for the pages asked (every page when none):
-    /// where the page expects input, found from its text and its lines, and
-    /// never over a field it already has. See `warraq_pdf::forms::detect`.
+    /// where the page expects input, found from its text and its lines, or in
+    /// its picture when it is a scan, and never over a field it already has.
+    /// See `blanks` and `warraq_pdf::forms::detect`.
     pub fn detect_fields(
         &self,
         pages: &[usize],
     ) -> Result<Vec<(usize, Vec<warraq_pdf::forms::Proposal>)>, CoreError> {
-        let form = self.pdf.form();
         let all: Vec<usize> = (0..self.page_count()).collect();
         let pages = if pages.is_empty() { &all } else { pages };
-        let mut out = Vec::new();
-        for &index in pages {
-            if index >= self.page_count() {
-                return Err(warraq_pdf::Error::Page(index).into());
-            }
-            let (width, height) = self.page_size(index)?;
-            let glyphs = self.glyphs(index)?;
-            let drawing = self.render.drawing(index)?;
-            let rules: Vec<warraq_pdf::forms::Rule> = drawing
-                .rules
-                .into_iter()
-                .map(|r| warraq_pdf::forms::Rule {
-                    horizontal: r.horizontal,
-                    at: r.at,
-                    from: r.from,
-                    to: r.to,
-                })
-                .collect();
-            let existing: Vec<[f32; 4]> = form
-                .fields
-                .iter()
-                .flat_map(|f| f.widgets.iter())
-                .filter(|w| w.page == index)
-                .map(|w| w.rect)
-                .collect();
-            let found = warraq_pdf::forms::detect(&warraq_pdf::forms::PageInput {
-                width,
-                height,
-                glyphs: &glyphs,
-                rules: &rules,
-                pictures: &drawing.pictures,
-                existing: &existing,
-            });
-            out.push((index, found));
-        }
-        Ok(out)
+        let places = self.field_places();
+        let one = |index: usize| {
+            let asked = blanks::Asked {
+                pictures: true,
+                read: None,
+                existing: places.get(&index).map_or(&[], Vec::as_slice),
+            };
+            Ok((index, self.detect_page(index, &asked)?.fields))
+        };
+        pages.iter().map(|&index| one(index)).collect()
     }
 
     /// The form as `warraq_pdf` reads it.
