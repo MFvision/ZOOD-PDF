@@ -19,7 +19,7 @@
 //! over the whole page, and its words are then written level.
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Object, ObjectId, Stream};
-use warraq_text::{ShapedGlyph, Shaper};
+use warraq_text::{Direction, ShapedGlyph, Shaper};
 
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::ops::{add_font_resource, mark_page_objects, reset_state_ops};
@@ -129,22 +129,40 @@ fn space_after(word: [f32; 4], next: [f32; 4]) -> Option<Space> {
     })
 }
 
+/// How many words before and after one are looked at for its line's direction.
+const NEAR: usize = 24;
+
+/// Whether word `k` is on a line with Arabic letters on it.
+fn in_arabic_line(words: &[OcrWord], k: usize) -> bool {
+    let [_, top, _, bottom] = words[k].bbox;
+    words[k.saturating_sub(NEAR)..words.len().min(k + NEAR + 1)]
+        .iter()
+        .any(|w| {
+            let shared = bottom.min(w.bbox[3]) - top.max(w.bbox[1]);
+            shared > 0.5 * (bottom - top)
+                && w.text.chars().any(|c| {
+                    c.is_alphabetic()
+                        && matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}')
+                })
+        })
+}
+
 /// `word` laid out as it stands on the page.
 ///
-/// Arabic-Indic numbers joined by hyphens («٠٥٠-١٢٣٤٥٦٧») were read off the
-/// page from left to right. Laid out as a line of their own they would come
-/// out last group first (UAX #9 puts them so), and be read back that way: each
-/// group is laid out alone and set after the one before.
-fn shape_word(shaper: &Shaper, word: &str) -> Vec<ShapedGlyph> {
+/// An Arabic-Indic number `in_line` with Arabic words stands in a
+/// right-to-left line, whatever is just beside it: a sign written before it is on its right («+٩٦٦», «٢٥٪»). Numbers
+/// joined by hyphens («٠٥٠-١٢٣٤٥٦٧») were read off the page from left to
+/// right; laid out as one they would come out last group first (UAX #9 puts
+/// them so) and be read back that way: each group is laid out alone and set
+/// after the one before.
+fn shape_word(shaper: &Shaper, word: &str, in_line: bool) -> Vec<ShapedGlyph> {
     let digit = |c: char| ('\u{0660}'..='\u{0669}').contains(&c);
-    let grouped = word.contains('-')
-        && word.starts_with(digit)
-        && word.ends_with(digit)
-        && word
-            .chars()
-            .all(|c| digit(c) || "-/.,:\u{066B}\u{066C}".contains(c));
-    if !grouped {
+    if !word.contains(digit) || word.contains(char::is_alphabetic) {
         return shaper.shape_line(word);
+    }
+    let grouped = word.contains('-') && word.starts_with(digit) && word.ends_with(digit);
+    if !grouped {
+        return shaper.shape_line_in(word, in_line.then_some(Direction::Rtl));
     }
     let mut out = Vec::new();
     let mut at = 0;
@@ -220,7 +238,10 @@ impl PdfDocument {
             .map(|page| {
                 page.words
                     .iter()
-                    .map(|w| shape_word(&shaper, w.text.trim()))
+                    .enumerate()
+                    .map(|(k, w)| {
+                        shape_word(&shaper, w.text.trim(), in_arabic_line(&page.words, k))
+                    })
                     .collect()
             })
             .collect();

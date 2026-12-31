@@ -583,6 +583,21 @@ fn ocr_words_close_together_in_tall_boxes_are_read_back_apart() {
         arabic.contains("المبلغ ١٢٬٧٥٠٫٥٠ بتاريخ ١٥/٠٣/٢٠٢٦ جوال ٠٥٠-١٢٣٤٥٦٧"),
         "{arabic:?}"
     );
+    // A sign outside the number keeps its side of it, in a line and alone.
+    let signs = text(read_back(serde_json::json!([
+        { "text": "الهاتف ", "bbox": [360.0, 100.0, 400.0, 120.0] },
+        { "text": "+٩٦٦٥٠١٢٣٤٥٦٧ ", "bbox": [280.0, 100.0, 357.0, 120.0] },
+        { "text": "خصم ", "bbox": [250.0, 100.0, 277.0, 120.0] },
+        { "text": "٢٥٪ ", "bbox": [220.0, 100.0, 247.0, 120.0] },
+        { "text": "بند ", "bbox": [190.0, 100.0, 217.0, 120.0] },
+        { "text": "(٤)", "bbox": [170.0, 100.0, 187.0, 120.0] },
+        { "text": "٧٥٪", "bbox": [220.0, 130.0, 247.0, 150.0] },
+    ])));
+    assert!(
+        signs.contains("الهاتف +٩٦٦٥٠١٢٣٤٥٦٧ خصم ٢٥٪ بند (٤)"),
+        "{signs:?}"
+    );
+    assert!(signs.contains("٧٥٪"), "{signs:?}");
 }
 
 #[test]
