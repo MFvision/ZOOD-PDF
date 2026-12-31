@@ -30,9 +30,11 @@ jobs:
   compile:
     name: iOS app compiles
     runs-on: macos-latest
-    timeout-minutes: 150
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Newest Xcode on the runner
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
@@ -82,53 +84,64 @@ jobs:
           fi
           grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | sort -u | head -200 || true
           exit $status
-      # The break-test run of 2026-12-31: every unit suite, then the break
-      # tests, then the app itself on an iPhone and an iPad.
-      - name: The break-tests
+      # Round two of 2026-12-31: does a finger on the page reach the tool in
+      # hand, on this branch and on the app as it is published (`app`)?
+      - name: A finger on the page, this branch
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          status=0
-          for suite in BreakTests ZBreakCrashTests; do
-            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-              -destination "id=$device" -only-testing:PDFEditorTests/$suite \
-              test-without-building > "break-$suite.log" 2>&1 || status=$?
-            grep -E "^BREAK|Test Case .*(passed|failed)|error:|Restarting|crash|Fatal error|\*\* TEST" "break-$suite.log" | awk '!seen[$0]++' | cut -c1-1200 | head -200 || true
-          done
-          exit $status
-      - name: Every unit test on a simulator
-        if: ${{ !cancelled() }}
-        run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          echo "simulator $device"
-          status=0
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination "id=$device" -only-testing:PDFEditorTests \
-            -skip-testing:PDFEditorTests/BreakTests -skip-testing:PDFEditorTests/ZBreakCrashTests \
-            test-without-building > test.log 2>&1 || status=$?
-          grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST" test.log | sort -u | cut -c1-900 | head -150 || true
-          exit $status
-      - name: The app itself, iPhone and iPad
-        if: ${{ !cancelled() }}
-        run: |
+          xcrun simctl list runtimes | grep iOS
+          cat > pick.py <<'PY'
+          import json, re, sys
+          kind = sys.argv[1]
+          found = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if version:
+                  found += [(tuple(map(int, version.groups())), d["udid"], d["name"]) for d in devices if d["name"].startswith(kind)]
+          newest = max(v for v, _, _ in found)
+          print(next(u for v, u, _ in found if v == newest))
+          PY
           status=0
           for kind in iPhone iPad; do
-            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
-            echo "== $kind"
+            device=$(xcrun simctl list devices available -j | python3 pick.py "$kind")
             xcrun simctl bootstatus "$device" -b > /dev/null
-            suites=(BreakUITests AnnotateUITests EditUITests)
+            echo "== $kind"
+            only=(-only-testing:PDFEditorUITests/BreakUITests/testAFingerMarksThePage)
             if [ "$kind" = iPhone ]; then
-              suites+=(OrganizeUITests ViewUITests ExportUITests ProtectUITests RedactUITests SettingsUITests ScanTests CompareBatchUITests SigningUITests AIAndReadAloudTests LibraryUITests)
+              only+=(-only-testing:PDFEditorTests/BreakTests/testAFingerOnThePageReachesTheToolInHand
+                -only-testing:PDFEditorTests/BreakTests/testReadAloudDoesNotSkipAScannedPageSilently
+                -only-testing:PDFEditorTests/BreakTests/testReadAloudEndsQuietlyOnABlankLastPage
+                -only-testing:PDFEditorUITests/AnnotateUITests/testDrawingWithAFingerBecomesInk
+                -only-testing:PDFEditorUITests/EditUITests/testALineOfArabicIsAddedWhereTheFingerLands)
             fi
-            for suite in "${suites[@]}"; do
-              TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
-                xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-                -destination "id=$device" -only-testing:PDFEditorUITests/$suite \
-                test-without-building > "ui-test-$kind-$suite.log" 2>&1 || status=$?
-              echo "-- $kind $suite"
-              grep -E "^BREAK|Test Case .*(passed|failed)|error:|\*\* TEST" "ui-test-$kind-$suite.log" | awk '!seen[$0]++' | cut -c1-900 | head -60 || true
-            done
-            xcrun simctl shutdown "$device" || true
+            TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
+              xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" "${only[@]}" \
+              test-without-building > "break-$kind.log" 2>&1 || status=$?
+            grep -E "^BREAK|Test Case .*(passed|failed)|error:|Fatal error|\*\* TEST" "break-$kind.log" | awk '!seen[$0]++' | cut -c1-1500 | head -80 || true
           done
+          exit $status
+      - name: The same on the published app
+        if: ${{ !cancelled() }}
+        run: |
+          git worktree add -q --detach ../published origin/app
+          cp -R apps/ios/Vendor/*.xcframework ../published/apps/ios/Vendor/ 2>/dev/null || { mkdir -p ../published/apps/ios/Vendor; cp -R apps/ios/Vendor/*.xcframework ../published/apps/ios/Vendor/; }
+          cp apps/ios/PDFEditorUITests/BreakUITests.swift ../published/apps/ios/PDFEditorUITests/
+          (cd ../published/apps/ios && xcodegen generate --quiet)
+          status=0
+          xcodebuild -project ../published/apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -derivedDataPath ../published-build \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            build-for-testing > build-published.log 2>&1 || status=$?
+          grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build-published.log | sort -u | head -40 || true
+          [ "$status" = 0 ] || exit "$status"
+          device=$(xcrun simctl list devices available -j | python3 pick.py iPhone)
+          TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/iPhone-published" \
+            xcodebuild -project ../published/apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -derivedDataPath ../published-build \
+            -destination "id=$device" -only-testing:PDFEditorUITests/BreakUITests/testAFingerMarksThePage \
+            -only-testing:PDFEditorUITests/AnnotateUITests/testDrawingWithAFingerBecomesInk \
+            -only-testing:PDFEditorUITests/EditUITests/testALineOfArabicIsAddedWhereTheFingerLands \
+            test-without-building > break-published.log 2>&1 || status=$?
+          echo "== the published app"
+          grep -E "^BREAK|Test Case .*(passed|failed)|error:|Fatal error|\*\* TEST" break-published.log | awk '!seen[$0]++' | cut -c1-900 | head -40 || true
           exit $status
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
@@ -167,7 +180,7 @@ jobs:
         run: |
           [ -d shots ] || exit 0
           mkdir -p small
-          for kind in iPhone iPad; do
+          for kind in iPhone iPad iPhone-published; do
             for file in shots/$kind/*.png; do
               [ -f "$file" ] || continue
               sips -Z 640 -s format jpeg -s formatOptions 50 "$file" --out "small/$kind-$(basename "$file" .png).jpg" > /dev/null
@@ -188,7 +201,7 @@ jobs:
           name: ios-build-log
           path: |
             build.log
-            test.log
+            build-published.log
             break-*.log
             ui-test-*.log
             shots

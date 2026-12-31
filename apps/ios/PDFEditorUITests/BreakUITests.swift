@@ -51,6 +51,25 @@ final class BreakUITests: XCTestCase {
         return count
     }
 
+    /// A finger drawn over a line of words with the highlighter in hand,
+    /// and over the page with the pen: does the document change?
+    func testAFingerMarksThePage() throws {
+        let ui = try PartBApp.launch(language: PartBApp.english, fixture: PartBApp.invoice)
+        ui.waitForPage(containing: "فاتورة")
+        ui.app.buttons["document.markup"].tap()
+        ui.tapMarkup("markup.highlight")
+        shot("finger-before")
+        for (name, press) in [("quick", 0.05), ("held", 0.4)] {
+            for y in [0.3, 0.4, 0.5] {
+                ui.drag(from: (0.15, y), to: (0.85, y), duration: press)
+            }
+            _ = ui.poll(timeout: 8) { ui.app.buttons["document.save"].exists }
+            shot("finger-highlight-\(name)")
+            say("finger-marks", "iOS \(UIDevice.current.systemVersion), highlighter, \(name) drag: changed \(ui.app.buttons["document.save"].exists), page at \(ui.page.frame), says \(ui.status.exists ? ui.status.label : "-")")
+        }
+        XCTAssertTrue(ui.app.buttons["document.save"].exists, "a finger over the words highlights them")
+    }
+
     /// Edit PDF opened, and the field over the first paragraph with it.
     private func openField(_ ui: PartBApp) -> XCUIElement? {
         let edit = ui.app.buttons["document.edit"]

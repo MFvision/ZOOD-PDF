@@ -88,6 +88,54 @@ final class BreakTests: XCTestCase {
         }
     }
 
+    // MARK: - A finger on the page
+
+    /// Which view a finger on the page reaches while a markup tool is in
+    /// hand: the overlay over the page, or PDFKit's own page under it. The
+    /// older screen tests that drag or tap on the page all failed on
+    /// 2026-12-31 while everything else passed.
+    func testAFingerOnThePageReachesTheToolInHand() async throws {
+        let model = try await PartB.loadedModel(Self.invoice, in: folder)
+        let pdf = try XCTUnwrap(model.pdf)
+        let editor = AnnotationEditor(model: model)
+        let host = PDFViewHost()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 780))
+        window.windowScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        func show(_ tool: AnnotationTool?) -> PDFKitView {
+            PDFKitView(document: pdf, displaysRTL: true, layout: .continuous, night: false, editor: editor, tool: tool,
+                       host: host, highlights: [], currentHighlight: nil, currentPage: .constant(0))
+        }
+        let controller = UIHostingController(rootView: show(nil))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .seconds(2))
+        for tool in [AnnotationTool.highlight, .ink] {
+            editor.tool = tool
+            controller.rootView = show(tool)
+            try await Task.sleep(for: .seconds(1))
+            let view = try XCTUnwrap(host.view)
+            for markup in [false, true] {
+                view.isInMarkupMode = markup
+                try await Task.sleep(for: .milliseconds(300))
+                let page = try XCTUnwrap(pdf.page(at: 0))
+                let point = view.convert(CGPoint(x: page.bounds(for: .cropBox).midX, y: page.bounds(for: .cropBox).midY), from: page)
+                var chain: [String] = []
+                var hit = view.hitTest(point, with: nil)
+                var reached = false
+                while let at = hit, at !== view {
+                    chain.append(String(describing: type(of: at)))
+                    if at is PageOverlayView { reached = true }
+                    hit = at.superview
+                }
+                say("touch-on-page", "iOS \(UIDevice.current.systemVersion), \(tool.rawValue), PDFKit's markup mode \(markup): reaches the tool \(reached): \(chain.joined(separator: " < "))")
+                if !markup { XCTAssertTrue(reached, "\(tool.rawValue): a finger on the page reaches the tool in hand") }
+            }
+            view.isInMarkupMode = false
+        }
+        window.isHidden = true
+        model.close()
+    }
+
     // MARK: - Read aloud
 
     /// Three pages: words, a picture of words (a scan), then words or nothing.
