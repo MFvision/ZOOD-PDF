@@ -29,6 +29,19 @@ export function focusedElement(): Element | null {
   return element;
 }
 
+/** What lies over the pages while it is open: a window, a menu, a pop-over, and the slides while presenting. */
+const OVER_PAGES = 'dialog[open], [aria-modal="true"], [role="menu"], .popover:not([data-leaving])';
+
+/**
+ * Whether one of those is open. A key pressed with the keyboard nowhere in
+ * particular is about that one then, and never about what was chosen on the
+ * page behind it: Backspace turns back a page while presenting, and took
+ * away the chosen text with it (2026-12-31).
+ */
+export function isCovered(): boolean {
+  return document.querySelector(OVER_PAGES) !== null;
+}
+
 export interface Typing {
   /** A text field has the focus: Undo and Redo are its typing's. */
   editing: boolean;
