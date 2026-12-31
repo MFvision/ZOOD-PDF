@@ -232,6 +232,36 @@ fn branch(kind: &str) -> Vec<u8> {
     file(&o)
 }
 
+/// A page's list of contents that names more than its contents (row L35).
+/// PDFium passes over what is not there and draws the rest.
+fn contents_lists() -> Vec<(&'static str, Vec<u8>)> {
+    let content = page_object(HURT) + 1;
+    let sound = page("/Type /Page", HURT, "");
+    let one = format!("/Contents {content} 0 R");
+    assert!(sound.contains(&one));
+    let with = |list: &str| with_page(sound.replace(&one, &format!("/Contents {list}")));
+    let mut apart = objects();
+    apart[page_object(HURT) - 1] = sound
+        .replace(&one, &format!("/Contents {} 0 R", apart.len() + 1))
+        .into_bytes();
+    apart.push(format!("[99 0 R {content} 0 R null]").into_bytes());
+    vec![
+        (
+            "contents naming an object that is not there",
+            with(&format!("[99 0 R {content} 0 R]")),
+        ),
+        (
+            "contents with null and a number",
+            with(&format!("[null 5 {content} 0 R]")),
+        ),
+        (
+            "contents naming what is no content",
+            with(&format!("[1 0 R {content} 0 R]")),
+        ),
+        ("a list of contents kept apart", file(&apart)),
+    ]
+}
+
 /// The file's own index saying the wrong place for objects: bytes put in or
 /// taken out by hand, or by a program that rewrote the line ends (row L34).
 /// PDFium shows all four pages of every one of them.
@@ -377,6 +407,7 @@ fn in_a_container_at(length: &str, off: usize) -> Vec<u8> {
 fn every_case() -> Vec<(&'static str, Vec<u8>)> {
     let mut all = no_length();
     all.extend(dropped_page());
+    all.extend(contents_lists());
     all.extend(wrong_index());
     all
 }
@@ -647,4 +678,42 @@ fn a_file_with_no_pages_is_never_written() {
             "{op}: {got:?}"
         );
     }
+}
+
+/// A page whose size cannot be used is shown 612 by 792 points, as PDFium
+/// shows it. The engine took the number for one of millions of points, and a
+/// box drawn over the words blacked out nothing (row L35).
+#[test]
+fn a_page_with_no_usable_size_has_the_usual_one() {
+    let wrong: Vec<String> = [
+        "[0 0 612 79200000000000000000000000]",
+        "[0 0 -79200000000000000000000000 792]",
+        "[0 0 0 0]",
+        "[0 0 612]",
+        "[0 0 612 /Tall]",
+        "99 0 R",
+    ]
+    .into_iter()
+    .filter_map(|size| {
+        let sound = page("/Type /Page", HURT, "");
+        let at = sound.find("/MediaBox").unwrap();
+        let end = at + sound[at..].find(']').unwrap() + 1;
+        let hurt = format!("{}/MediaBox {size}{}", &sound[..at], &sound[end..]);
+        let bytes = with_page(hurt);
+        let got = Document::open(bytes.clone(), None)
+            .unwrap()
+            .page_size(HURT - 1)
+            .unwrap();
+        // The words stand 700 points up: 92 from the top of 792.
+        let redacted = made(
+            "redact.apply",
+            r#"{"marks":[{"page":1,"rects":[{"x":40,"y":60,"width":400,"height":50}]}]}"#,
+            vec![bytes],
+        )
+        .and_then(sheets);
+        (got != (612.0, 792.0) || redacted != Ok(vec![1, 0, 3, 4]))
+            .then(|| format!("{size}: {got:?}, redacted {redacted:?}"))
+    })
+    .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
