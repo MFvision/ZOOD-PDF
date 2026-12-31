@@ -223,6 +223,8 @@ fn drive(bytes: Vec<u8>) {
         let _ = doc.replace_paragraph(0, 0, "نص جديد ﷲ", AMIRI);
         let _ = doc.add_text(0, 10.0, 10.0, 12.0, "مرحبا\u{200D}\u{200D}\u{0651}", AMIRI);
         let _ = doc.save();
+        edit_text(&mut doc);
+        let _ = doc.save();
         let _ = doc.call(
             "pages.rotate",
             r#"{"pages":[0,0,99999],"quarterTurns":-2147483648}"#,
@@ -305,6 +307,43 @@ fn drive(bytes: Vec<u8>) {
     let _ = call_static("pages.combine", "{}", vec![bytes.clone(), bytes.clone()]);
     let _ = call_static("compare.text", "{}", vec![bytes.clone(), bytes.clone()]);
     let _ = call_static("layers.restore", "{}", vec![bytes.clone(), bytes]);
+}
+
+/// What a person can do in Edit with the first and the last paragraph of a
+/// page: each is taken up from where it is drawn and put down as a block of
+/// its own, which is then changed again.
+fn edit_text(doc: &mut Document) {
+    let last = doc.paragraphs(0).map_or(0, |p| p.len().saturating_sub(1));
+    for para in [last, 0] {
+        let about = |more: serde_json::Value| {
+            let mut args = json!({ "page": 0, "para": para });
+            for (key, value) in more.as_object().unwrap() {
+                args[key] = value.clone();
+            }
+            args.to_string()
+        };
+        for (op, args, font) in [
+            ("text.room", about(json!({})), None),
+            ("text.move", about(json!({ "by": [1.0e30, -1.0e30] })), None),
+            ("text.move", about(json!({ "by": [3.0, 4.0] })), None),
+            ("text.scale", about(json!({ "factor": 1.5 })), None),
+            ("text.replace", about(json!({ "text": "a\n\nb a" })), None),
+            (
+                "text.replace",
+                about(json!({ "text": "نص جديد ﷲ\n٢", "by": [2, 2], "width": 1.0e-30 })),
+                Some(AMIRI),
+            ),
+            ("text.delete", about(json!({})), None),
+        ] {
+            let blobs = font.map(<[u8]>::to_vec).into_iter().collect();
+            let _ = doc.call(op, &args, blobs);
+        }
+    }
+    let _ = doc.call(
+        "text.add",
+        r#"{"page":0,"x":-1e30,"y":1e30,"size":12,"text":"ابجد هوز\na b","width":1e30}"#,
+        vec![AMIRI.to_vec()],
+    );
 }
 
 // ---------------------------------------------------------------- building files
@@ -1001,6 +1040,9 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         );
         let _ = text;
     }
+    for (name, bytes) in text_nasties() {
+        add(&name, bytes);
+    }
     // --- forms, annotations, outlines, names
     add(
         "form field that is its own parent and kid",
@@ -1114,6 +1156,328 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
             s("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 0 0] /Rotate -90 >>"),
         ]),
     );
+    v
+}
+
+/// Pages made to break what Edit does with their text: the blocks it writes
+/// (`warraq_pdf::blocks`), the walk that finds the operators which draw a
+/// paragraph, in forms too, and the state words take with them.
+fn text_nasties() -> Vec<(String, Vec<u8>)> {
+    let mut v: Vec<(String, Vec<u8>)> = vec![];
+    let mut add = |name: &str, bytes: Vec<u8>| v.push((name.to_string(), bytes));
+    const HELVETICA: &str = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    // The page's resources: Helvetica, object 5, and `more`.
+    let named = |more: &str| format!("<< /Font << /F1 5 0 R >> {more} >>");
+    // A page of `content`; `objects` are numbered from 6.
+    let page = |content: &str, more: &str, objects: Vec<Vec<u8>>| {
+        let mut all = vec![s(HELVETICA)];
+        all.extend(objects);
+        page_with(content.as_bytes(), &named(more), &all)
+    };
+    let form = |dict: &str, content: &str| {
+        stream(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 595 842] {dict}"),
+            content.as_bytes(),
+        )
+    };
+    let block = |properties: &str, cm: &str, word: &str| {
+        format!(
+            "/WarraqText << {properties} >> BDC\nq\n{cm} cm\n\
+             BT /F1 12 Tf 72 700 Td ({word}) Tj ET\nQ\nEMC\n"
+        )
+    };
+
+    // --- blocks
+    {
+        let mut content = String::new();
+        for id in [
+            "-1",
+            "4294967296",
+            "1e10",
+            "(a)",
+            "0",
+            "7",
+            "7",
+            "<< >>",
+            "null",
+            "99999999999999999999",
+        ] {
+            let properties =
+                format!("/Id {id} /Box [1e38 -1e38] /L 1e38 /A /No /Dir 3 /Br [99999 -4 1e9]");
+            content += &block(&properties, "1 0 0 1 0 0", "word");
+        }
+        add(
+            "blocks of text with absurd numbers",
+            page(&content, "", vec![]),
+        );
+    }
+    for (k, cm) in [
+        "0 0 0 0 0 0",
+        "1e38 0 0 1e38 1e38 -1e38",
+        "1e-38 0 0 1e-38 0 0",
+        "nan inf 1 1 1 1",
+        "1 0 0",
+        "1 1 1 1 1 1",
+        "-1 0 0 1 595 0",
+        "1 0 0 1 -1e30 1e30",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let content = block(
+            "/Id 1 /Box [-99999 99999] /L .0001 /A /End /Dir /RTL",
+            cm,
+            "word",
+        ) + &block("/Id 2 /Box [0 1] /L 9999 /A /Justify", cm, "a b");
+        add(
+            &format!("a block of text under a transform that is none ({k})"),
+            page(&content, "", vec![]),
+        );
+    }
+    add(
+        "blocks of text that are broken open",
+        page(
+            "Q Q EMC EMC\n\
+             /WarraqText << /Id 1 >> BDC q 1 0 0 1 5 5 cm BT /F1 12 Tf 72 700 Td (one) Tj EMC Q ET\n\
+             /WarraqText << /Id 2 >> BDC /WarraqText << /Id 3 >> BDC q 1 0 0 1 5 5 cm\n\
+             BT /F1 12 Tf 72 600 Td (two) Tj ET Q EMC q 1 0 0 1 5 5 cm Q EMC\n\
+             /WarraqText << /Id 4 >> BDC BT /F1 12 Tf 72 500 Td (three) Tj ET EMC\n\
+             /WarraqText BMC BT /F1 12 Tf 72 400 Td (four) Tj ET EMC\n\
+             /WarraqText /None BDC BT /F1 12 Tf 72 300 Td (five) Tj ET EMC\n\
+             /WarraqText /Self BDC BT /F1 12 Tf 72 200 Td (six) Tj ET EMC\n\
+             BDC /WarraqText BDC << /Id 9 >> BDC EMC EMC EMC\n\
+             /WarraqText << /Id 5 >> BDC q 1 0 0 1 0 0 cm BT /F1 12 Tf 72 100 Td (seven) Tj",
+            "/Properties << /Self 6 0 R >>",
+            vec![s("<< /Id 6 0 R /Box 6 0 R /Br 6 0 R /L 6 0 R /ActualText 6 0 R >>")],
+        ),
+    );
+    {
+        // Each a line of its own, down one column after another.
+        let mut content = String::new();
+        for k in 0..60_000 {
+            let (x, y) = (k / 800 * 7, 840 - k % 800);
+            content += &format!(
+                "/WarraqText<</Id {k}/L 1>>BDC q 1 0 0 1 {x} {y} cm BT /F1 1 Tf (a) Tj ET Q EMC\n"
+            );
+        }
+        add("sixty thousand blocks of text", page(&content, "", vec![]));
+        add(
+            "sixty thousand blocks of text with one number",
+            page(&content.replace("/Id ", "/Id 1/K "), "", vec![]),
+        );
+    }
+    for (name, deep) in [
+        ("arrays", "[".repeat(100_000) + &"]".repeat(100_000)),
+        (
+            "dictionaries",
+            "<</Id ".repeat(100_000) + "1" + &">>".repeat(100_000),
+        ),
+        ("arrays that are never closed", "[".repeat(200_000)),
+    ] {
+        add(
+            &format!("a block whose properties are {name} a hundred thousand deep"),
+            page(
+                &format!(
+                    "/WarraqText {deep} BDC q 1 0 0 1 0 0 cm\n\
+                     BT /F1 12 Tf 72 700 Td (word) Tj ET Q EMC\n\
+                     /WarraqText << /Id 1 /Box {deep} >> BDC q 1 0 0 1 0 0 cm\n\
+                     BT /F1 12 Tf 72 600 Td (word) Tj ET Q EMC"
+                ),
+                "",
+                vec![],
+            ),
+        );
+    }
+
+    // --- what the words stand in
+    {
+        let mut content = String::from("BT /F1 .1 Tf 72 700 Td\n");
+        for _ in 0..100_000 {
+            content += "/Span<</ActualText(a)>>BDC(a)Tj\n";
+        }
+        add(
+            "a hundred thousand sequences inside one another",
+            page(&content, "", vec![]),
+        );
+    }
+    {
+        // Each sequence holds the end of one line and the start of the next,
+        // so that all of them go together.
+        let mut content = String::from("BT /F1 1 Tf (a) Tj\n");
+        for k in 0..60_000 {
+            let (x, y) = (k / 800 * 7, 840 - k % 800);
+            content += &format!("/Span<</ActualText(b)>>BDC(b)Tj 1 0 0 1 {x} {y} Tm(c)Tj EMC\n");
+        }
+        add(
+            "sequences that tie each of sixty thousand lines to the next",
+            page(&content, "", vec![]),
+        );
+    }
+
+    // --- the state words are drawn under
+    {
+        let mut content = String::from("BT 1 0 0 1 72 700 Tm\n");
+        for k in 0..40_000 {
+            content += &format!(".{k:05} g /N{k} .01 Tf .{k:05} Tc (a) Tj\n");
+        }
+        add(
+            "a line whose every letter has a colour and a font of its own",
+            page(&content, "", vec![]),
+        );
+    }
+    {
+        // Every state is in effect round every letter, in each group again.
+        let states: String = (0..64)
+            .map(|k| format!("/G{k} << /ca .{k:02} /CA .5 /BM [/Multiply] >> "))
+            .collect();
+        let put_on: String = (0..64).map(|k| format!("/G{k} gs ")).collect();
+        let resources = |next: usize| {
+            format!(
+                "/Group << /S /Transparency >> /Resources << /Font << /F1 5 0 R >> \
+                 /ExtGState << {states} >> /XObject << /F {next} 0 R >> >>"
+            )
+        };
+        let mut forms: Vec<Vec<u8>> = (0..11)
+            .map(|k| form(&resources(7 + k), &format!("{put_on} /F Do")))
+            .collect();
+        let mut letters = put_on.clone();
+        for k in 0..20_000 {
+            letters += &format!(
+                "q 1 0 0 1 {} 0 cm BT /F1 .05 Tf 72 700 Td (a) Tj ET Q\n",
+                k as f32 * 0.02
+            );
+        }
+        forms.push(form(&resources(6), &letters));
+        add(
+            "twenty thousand letters under sixty-four states in each of twelve groups",
+            page(
+                &format!("{put_on} /F Do"),
+                &format!("/ExtGState << {states} >> /XObject << /F 6 0 R >>"),
+                forms,
+            ),
+        );
+    }
+    add(
+        "text whose patterns, masks and states name themselves",
+        page(
+            "/S gs /Pattern cs /P scn BT /F1 40 Tf 72 700 Td (word) Tj ET\n\
+             /T gs /Pattern CS /P SCN 1 Tr BT /F1 40 Tf 72 600 Td (word) Tj ET\n\
+             /F Do /R /R gs /P scn BT /F1 40 Tf 72 500 Td (word) Tj ET",
+            "/ExtGState << /S 6 0 R /T 7 0 R /R /R >> /Pattern << /P 8 0 R >> /XObject << /F 9 0 R >>",
+            vec![
+                s("<< /SMask << /S /Luminosity /G 9 0 R /TR 6 0 R >> /ca 6 0 R /BM 6 0 R /Font [6 0 R 1e38] >>"),
+                s("<< /SMask 7 0 R /ca 1e38 /CA -1e38 /BM [[[/Nope]]] /LW 1e38 /D [[0 0] -1] >>"),
+                stream(
+                    "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 0 /YStep 0 \
+                     /Matrix [1e38 0 0 0 8 0 R] /Resources << /Pattern << /P 8 0 R >> /Font << /F1 5 0 R >> >>",
+                    b"/Pattern cs /P scn BT /F1 1 Tf (a) Tj ET",
+                ),
+                form(
+                    "/Group << /S /Transparency /G 9 0 R >> /Matrix [0 0 0 0 0 0] \
+                     /Resources << /Font << /F1 5 0 R >> /ExtGState << /S 6 0 R >> /XObject << /F 9 0 R >> >>",
+                    "/S gs /F Do BT /F1 12 Tf 72 400 Td (word) Tj ET",
+                ),
+            ],
+        ),
+    );
+
+    // --- text in forms
+    {
+        let ring = |next: usize| {
+            format!("/Resources << /Font << /F1 5 0 R >> /XObject << /F {next} 0 R /G 6 0 R >> >>")
+        };
+        add(
+            "forms of text that draw each other",
+            page(
+                "/F Do 1 0 0 1 0 -9 cm /F Do",
+                "/XObject << /F 6 0 R >>",
+                vec![
+                    form(&ring(7), "BT /F1 9 Tf 72 700 Td (one) Tj ET /F Do /F Do"),
+                    form(&ring(8), "BT /F1 9 Tf 99 700 Td (two) Tj ET /F Do /G Do"),
+                    form(
+                        &ring(6),
+                        "BT /F1 9 Tf 150 700 Td (three) Tj ET /F Do /F Do /G Do",
+                    ),
+                ],
+            ),
+        );
+    }
+    {
+        // Two thousand words in a form that is drawn two thousand times.
+        let words: String = (0..2_000)
+            .map(|k| format!("1 0 0 1 {} {} Tm (a) Tj\n", k % 50 * 10, k / 50 * 20))
+            .collect();
+        let draws: String = (0..2_000)
+            .map(|k| format!("q 1 0 0 1 0 .{k:04} cm /F Do Q\n"))
+            .collect();
+        add(
+            "a form of two thousand words drawn two thousand times",
+            page(
+                &draws,
+                "/XObject << /F 6 0 R >>",
+                vec![form(
+                    "/Resources << /Font << /F1 5 0 R >> >>",
+                    &format!("BT /F1 1 Tf {words} ET"),
+                )],
+            ),
+        );
+    }
+    {
+        let forms = (0..60)
+            .map(|k| {
+                form(
+                    &format!(
+                        "/Matrix [1 0 0 1 0 -9] /Resources << /Font << /F1 5 0 R >> \
+                         /XObject << /F {} 0 R >> >>",
+                        7 + k
+                    ),
+                    "BT /F1 9 Tf 72 800 Td (deeper) Tj ET /F Do",
+                )
+            })
+            .collect();
+        add(
+            "text in forms sixty deep",
+            page("/F Do", "/XObject << /F 6 0 R >>", forms),
+        );
+    }
+
+    // --- where it stands
+    for (k, tm) in [
+        "1e30 0 0 1e30 -1e30 400",
+        "1e30 0 0 1e30 72 -1e30",
+        "1e6 0 0 1 -4e6 700",
+        "1 0 0 1e6 72 -4e5",
+        "0 1e6 -1 0 300 -4e6",
+        "1e-6 0 0 1e-6 72 700",
+        "1 0 1e6 1 72 700",
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(
+            &format!("a word reaching from one end of the numbers to the other ({k})"),
+            page(
+                &format!("BT /F1 12 Tf 1 0 0 1 72 300 Tm (beside it) Tj {tm} Tm (word) Tj ET"),
+                "",
+                vec![],
+            ),
+        );
+    }
+    {
+        // Runs that say nothing, among a few thousand lines that do.
+        let mut content = String::from("BT /F1 1 Tf\n");
+        for k in 0..4_000 {
+            let (x, y) = (k / 800 * 60, 840 - k % 800);
+            content += &format!("1 0 0 1 {x} {y} Tm (words here) Tj\n");
+            for n in 0..40 {
+                content += &format!("1 0 0 1 {} {y} Tm () Tj\n", x + n);
+            }
+        }
+        add(
+            "a hundred and sixty thousand runs that say nothing",
+            page(&content, "", vec![]),
+        );
+    }
     v
 }
 

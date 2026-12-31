@@ -980,10 +980,9 @@ fn the_breaks_a_person_typed_stay_when_the_text_is_corrected() {
     }
 }
 
-/// A scanned page: a picture of it with bars where the words of `TWO_LINES`
-/// are, and those words again as invisible text over it. `paper` is how
-/// light the picture is at a pixel, four points a side.
-fn scanned(paper: impl Fn(usize, usize) -> u8) -> Vec<u8> {
+/// A picture of a page with bars where the words of `TWO_LINES` are, four
+/// points to a pixel; `paper` is how light it is at a pixel beside them.
+fn picture_of_words(paper: impl Fn(usize, usize) -> u8) -> String {
     let (width, height) = (150, 200);
     let mut picture = String::new();
     for y in 0..height {
@@ -996,29 +995,26 @@ fn scanned(paper: impl Fn(usize, usize) -> u8) -> Vec<u8> {
         }
     }
     picture.push('>');
-    file(&[
-        "<</Type/Catalog/Pages 2 0 R>>".into(),
-        "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
-        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]\
-         /Resources<</Font<</F1 5 0 R>>/XObject<</Im 6 0 R>>>>/Contents 4 0 R>>"
-            .into(),
-        stream(
-            "",
-            &format!("q 600 0 0 800 0 0 cm /Im Do Q 3 Tr {TWO_LINES}"),
+    stream(
+        &format!(
+            "/Type/XObject/Subtype/Image/Width {width}/Height {height}\
+             /ColorSpace/DeviceGray/BitsPerComponent 8/Filter/ASCIIHexDecode"
         ),
-        HELVETICA.into(),
-        stream(
-            &format!(
-                "/Type/XObject/Subtype/Image/Width {width}/Height {height}\
-                 /ColorSpace/DeviceGray/BitsPerComponent 8/Filter/ASCIIHexDecode"
-            ),
-            &picture,
-        ),
-    ])
+        &picture,
+    )
 }
 
-/// The words a scan carries over its picture are not what is seen: moving
-/// them would move nothing, and says so. Deleting them covers the picture's.
+/// A scanned page: that picture, and the same words again as invisible text
+/// over it.
+fn scanned(paper: impl Fn(usize, usize) -> u8) -> Vec<u8> {
+    page_of(
+        &format!("q 600 0 0 800 0 0 cm /Im Do Q 3 Tr {TWO_LINES}"),
+        "/XObject<</Im 6 0 R>>",
+        "",
+        &[picture_of_words(paper)],
+    )
+}
+
 #[test]
 fn words_over_a_scans_picture_are_covered_and_not_said_to_move() {
     let bytes = scanned(|_, _| 250);
@@ -1082,6 +1078,43 @@ fn words_over_a_scans_picture_are_covered_and_not_said_to_move() {
     let after = Picture::of(&doc, 1.0);
     assert_eq!(after.ink(1.0, first), 0, "nothing is left where they were");
     assert!(after.ink(1.0, (at.0 + 200.0, at.1 + 200.0, at.2, at.3)) > 20);
+}
+
+/// A form that draws itself is a broken file. A copy of it for the words
+/// that change would no longer be the same loop, and draw them once more
+/// with every edit: they stay as they are, and so does the picture under
+/// them, which is not left painted over.
+#[test]
+fn words_in_a_form_that_draws_itself_are_left_alone() {
+    let bytes = page_of(
+        "q 600 0 0 800 0 0 cm /Im Do Q /Fm Do",
+        "/XObject<</Im 6 0 R/Fm 7 0 R>>",
+        "",
+        &[
+            picture_of_words(|_, _| 250),
+            stream(
+                "/Type/XObject/Subtype/Form/BBox[0 0 600 800]\
+                 /Resources<</Font<</F1 5 0 R>>/XObject<</Fm 7 0 R>>>>",
+                &format!("{TWO_LINES} 1 0 0 1 9 9 cm /Fm Do"),
+            ),
+        ],
+    );
+    let mut doc = open(bytes.clone());
+    let (para, _) = paragraph(&doc, "Hello world");
+    for (op, more) in [
+        ("text.move", json!({ "by": [10.0, 10.0] })),
+        ("text.scale", json!({ "factor": 2.0 })),
+        ("text.replace", json!({ "text": "Changed" })),
+        ("text.delete", json!({})),
+    ] {
+        let mut args = json!({ "page": 0, "para": para });
+        for (key, value) in more.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        let refused = call(&mut doc, op, args, &[CAIRO]).expect_err(op);
+        assert!(refused.starts_with("E_EDIT"), "{op}: {refused}");
+    }
+    assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
 }
 
 /// Over something no one colour can cover, a delete would leave the words in
@@ -1542,6 +1575,31 @@ fn what_a_file_says_of_its_words_goes_with_them() {
         !content.contains("/MCID 0") && !content.contains("ActualText"),
         "{content}"
     );
+}
+
+/// A whole drawing may be said to stand for some words: those go with the
+/// letters in it too.
+#[test]
+fn what_a_file_says_of_a_whole_form_goes_with_the_words_in_it() {
+    let mut doc = open(page_of(
+        "/Span <</ActualText(Fifty riyals)>> BDC /Fm Do EMC",
+        "/XObject<</Fm 6 0 R>>",
+        "",
+        &[stream(
+            "/Type/XObject/Subtype/Form/BBox[0 0 600 800]/Resources<</Font<</F1 5 0 R>>>>",
+            "BT /F1 12 Tf 1 0 0 1 100 700 Tm (5o SAR) Tj ET",
+        )],
+    ));
+    let (para, _) = paragraph(&doc, "Fifty riyals");
+    let para = done(
+        &mut doc,
+        "text.move",
+        json!({ "page": 0, "para": para, "by": [40.0, 200.0] }),
+        &[],
+    );
+    let doc = open(doc.save().unwrap());
+    let all = doc.paragraphs(0).unwrap();
+    assert_eq!((all.len(), all[para].text.as_str()), (1, "Fifty riyals"));
 }
 
 /// A page that is turned after words were added to it: they turn with it,
