@@ -9,6 +9,26 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Version 1.0, put together in one place (2026-12-31, draft pull request 165)
+
+The owner wants one final version, 1.0, with every known fault fixed and checked. Each fix was made
+on its own branch on top of #149; this branch joins them, one at a time, and only at a commit the
+bug list (`docs/bugs/BUGS.md`, #153) records as passed. The pull request's text says what is in, what
+waits and why, and what was joined by hand. Nothing is released or merged into `app` from here.
+
+- **The base is `app`, not #149's branch,** although the work stands on #149 at `3ff0143b`: that
+  branch moved on with work that has not passed, it then conflicted, and GitHub starts no checks on
+  a pull request that conflicts.
+- **#152 is in without its scan-reading commits** (`674a9a5b`, `7d2093d8`, `86f1d17c`), which broke
+  numbers. They were left out by merging around them, not by reverting, so #152 can be merged
+  normally once that is right.
+- **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
+  can blank a page after a text edit.
+- **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
+  downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+- **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
+  this version on a real Windows PC, Mac or phone yet.
+
 ## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
 
 The owner ran pstack's "correct": find the mistakes that happened twice or more, and make each one
