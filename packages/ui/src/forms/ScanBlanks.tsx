@@ -15,8 +15,8 @@ import { showPagePoint } from './embedForms';
 import { useFormRuntime } from './FormRuntime';
 import type { Proposal } from './formTypes';
 import { ProposalOverlay } from './ProposalOverlay';
-import { findBlanks, fingerprint, withFields } from './scanBlanks';
-import type { BlanksProgress, FoundBlanks } from './scanBlanks';
+import { findBlanks, fingerprint, withFields } from './findBlanks';
+import type { BlanksProgress, FoundBlanks } from './findBlanks';
 import '../ai/ai.css';
 import './forms.css';
 

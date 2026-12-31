@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../components/cx';
 import type { RemoteDocument } from '../core/client';
 import type { PageSize } from '../core/types';
@@ -51,7 +51,10 @@ export function PageView({ document, index, size, zoom, dpr, near, visible, onVi
 
   const cssScale = pageScale(zoom);
   const pageRevision = edit.pageRevisions[index] ?? 0;
-  useRenderedCanvas(canvasRef, document, index, cssScale * dpr, isNear, true, pageRevision);
+  // Which edit the bitmap shows: what Edit lays over the page goes with that one.
+  const [drawn, setDrawn] = useState<{ of: RemoteDocument; revision: number } | null>(null);
+  const onDrawn = useCallback((revision: number) => setDrawn({ of: document, revision }), [document]);
+  useRenderedCanvas(canvasRef, document, index, cssScale * dpr, isNear, true, pageRevision, onDrawn);
 
   return (
     <section
@@ -64,7 +67,9 @@ export function PageView({ document, index, size, zoom, dpr, near, visible, onVi
       <canvas ref={canvasRef} className="page-canvas" />
       {isNear && <ReadAloudHighlight index={index} scale={cssScale} />}
       {isNear && <TextOverlay document={document} index={index} scale={cssScale} revision={pageRevision} />}
-      {isNear && edit.active && kind === 'text' && <EditLayer document={document} index={index} scale={cssScale} />}
+      {isNear && edit.active && kind === 'text' && (
+        <EditLayer document={document} index={index} scale={cssScale} canvas={canvasRef} drawn={drawn?.of === document ? drawn.revision : -1} />
+      )}
       {isNear && edit.active && kind === 'images' && <ImageLayer document={document} index={index} scale={cssScale} />}
       {isNear && edit.active && kind === 'links' && <LinkLayer document={document} index={index} scale={cssScale} />}
     </section>

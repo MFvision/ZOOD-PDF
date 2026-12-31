@@ -3,7 +3,7 @@ import type { Proposal } from './formTypes';
 
 /**
  * One name for each place on a scan, from the several times its page was
- * read (`scanBlanks.ts`). A reading gets some labels right and others wrong
+ * read (`findBlanks.ts`). A reading gets some labels right and others wrong
  * by a letter or altogether, and nothing in it says which; set side by side
  * they mostly do:
  *

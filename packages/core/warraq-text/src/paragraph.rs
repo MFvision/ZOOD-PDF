@@ -69,6 +69,16 @@ pub fn detect_paragraphs(lines: &[TextLine]) -> Vec<Paragraph> {
     out
 }
 
+/// A line of a page as an editor takes it, or a piece of one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    pub line: TextLine,
+    /// The line it is, or is cut from: its index among those given.
+    pub of: usize,
+    /// Whether that one was cut.
+    pub cut: bool,
+}
+
 /// The lines of a page as an editor needs them, and their paragraphs.
 ///
 /// `reconstruct_lines` makes one line of everything on a baseline, which is
@@ -79,15 +89,29 @@ pub fn detect_paragraphs(lines: &[TextLine]) -> Vec<Paragraph> {
 /// pieces are gathered into columns by what is above them, and each
 /// column's paragraphs are found on their own.
 ///
-/// Returns the pieces, a column after a column, with for each whether it was
-/// cut from a longer line, and the paragraphs, whose `lines` index the
-/// pieces. A page of one column comes back as `detect_paragraphs` has it.
-pub fn edit_paragraphs(lines: &[TextLine]) -> (Vec<TextLine>, Vec<bool>, Vec<Paragraph>) {
-    let mut pieces: Vec<(TextLine, bool)> = vec![];
-    for line in lines {
-        let cut = split_at_gutters(line);
-        let split = cut.len() > 1;
-        pieces.extend(cut.into_iter().map(|piece| (piece, split)));
+/// A line has one size and one baseline, and a heading and the small print
+/// beside it have two: `set_in` says what the letters of a line are set in
+/// between two places across it, their size and their baseline, when it can.
+///
+/// Returns the pieces, a column after a column, and the paragraphs, whose
+/// `lines` index the pieces. A page of one column comes back as
+/// `detect_paragraphs` has it.
+pub fn edit_paragraphs(
+    lines: &[TextLine],
+    set_in: impl Fn(usize, (f32, f32)) -> Option<(f32, f32)>,
+) -> (Vec<Piece>, Vec<Paragraph>) {
+    let mut pieces: Vec<Piece> = vec![];
+    for (of, line) in lines.iter().enumerate() {
+        let parts = split_at_gutters(line);
+        let cut = parts.len() > 1;
+        pieces.extend(parts.into_iter().map(|line| {
+            let own = cut.then(|| set_in(of, (line.x, line.x + line.width)));
+            let line = match own.flatten() {
+                Some((size, baseline)) => line.set_in(size, baseline),
+                None => line,
+            };
+            Piece { line, of, cut }
+        }));
     }
     // Columns, in the order their first piece is met. A piece joins the
     // column whose last piece it follows.
@@ -97,13 +121,19 @@ pub fn edit_paragraphs(lines: &[TextLine]) -> (Vec<TextLine>, Vec<bool>, Vec<Par
         cut_extent: Option<(f32, f32)>,
     }
     let mut columns: Vec<Column> = vec![];
-    for (i, (piece, split)) in pieces.iter().enumerate() {
+    for (
+        i,
+        Piece {
+            line: piece, cut, ..
+        },
+    ) in pieces.iter().enumerate()
+    {
         let size = (piece.height / 1.2).max(1.0);
         let home = columns.iter().position(|column| {
-            let (last, last_split) =
-                &pieces[*column.members.last().expect("a column has a member")];
+            let above = &pieces[*column.members.last().expect("a column has a member")];
+            let last = &above.line;
             same_column(last, piece)
-                && match (*last_split, *split) {
+                && match (above.cut, *cut) {
                     (true, true) | (false, false) => true,
                     // A whole line under a column cut from longer lines
                     // belongs to it only when it fits inside it; a line the
@@ -130,29 +160,26 @@ pub fn edit_paragraphs(lines: &[TextLine]) -> (Vec<TextLine>, Vec<bool>, Vec<Par
             }
         };
         column.members.push(i);
-        if *split {
+        if *cut {
             let (x0, x1) = column.cut_extent.unwrap_or((f32::MAX, f32::MIN));
             column.cut_extent = Some((x0.min(piece.x), x1.max(piece.x + piece.width)));
         }
     }
-    let mut ordered: Vec<TextLine> = Vec::with_capacity(pieces.len());
-    let mut was_cut: Vec<bool> = Vec::with_capacity(pieces.len());
-    let mut paragraphs = vec![];
-    for column in &columns {
-        let start = ordered.len();
-        for &i in &column.members {
-            ordered.push(pieces[i].0.clone());
-            was_cut.push(pieces[i].1);
-        }
-        for range in paragraphs_in(&ordered[start..]) {
-            paragraphs.push((start + range.start, start + range.end));
-        }
-    }
-    let paragraphs = paragraphs
-        .into_iter()
-        .map(|(a, b)| paragraph_of(&ordered, a..b))
+    let ordered: Vec<Piece> = columns
+        .iter()
+        .flat_map(|column| column.members.iter().map(|&i| pieces[i].clone()))
         .collect();
-    (ordered, was_cut, paragraphs)
+    let lines: Vec<TextLine> = ordered.iter().map(|piece| piece.line.clone()).collect();
+    let mut paragraphs = vec![];
+    let mut start = 0;
+    for column in &columns {
+        let end = start + column.members.len();
+        for range in paragraphs_in(&lines[start..end]) {
+            paragraphs.push(paragraph_of(&lines, start + range.start..start + range.end));
+        }
+        start = end;
+    }
+    (ordered, paragraphs)
 }
 
 /// A line cut where a gutter runs through it: a gap between its letters much
@@ -276,6 +303,12 @@ fn paragraphs_in(column: &[TextLine]) -> Vec<std::ops::Range<usize>> {
     parts
 }
 
+/// All of `lines` as one paragraph, whatever is between them: lines known to
+/// belong together, as those of a block of text of its own do.
+pub fn whole_paragraph(lines: &[TextLine]) -> Option<Paragraph> {
+    (!lines.is_empty()).then(|| paragraph_of(lines, 0..lines.len()))
+}
+
 /// The paragraph of `lines[range]`: its box, direction, alignment and text.
 fn paragraph_of(lines: &[TextLine], range: std::ops::Range<usize>) -> Paragraph {
     let group = &lines[range.clone()];
@@ -352,6 +385,11 @@ fn paragraph_of(lines: &[TextLine], range: std::ops::Range<usize>) -> Paragraph 
 pub struct LaidOutLine {
     pub text: String,
     pub glyphs: Vec<ShapedGlyph>,
+    /// Which row it stands in, the first being 0: a blank line of the text
+    /// is no line here, and keeps its row.
+    pub row: usize,
+    /// Whether the text ends it there, or it only ran out of room.
+    pub ends: bool,
     /// Pen start in text space (the left end of the line, whatever the direction).
     pub x: f32,
     pub y: f32,
@@ -382,8 +420,10 @@ pub struct LayoutStyle {
 /// Break `text` into lines no wider than the box and place them according to the
 /// style. For an RTL paragraph the lines are pinned to the box's right edge.
 ///
-/// Breaking happens at spaces only: Arabic and Latin both break there, and the
-/// full UAX #14 line-breaking (ICU) is a later refinement, tracked in STATUS.
+/// A line ends where the text starts a new one of its own (`\n`), and where it
+/// runs out of room. Breaking for room happens at spaces only: Arabic and Latin
+/// both break there, and the full UAX #14 line-breaking (ICU) is a later
+/// refinement, tracked in STATUS.
 pub fn layout_paragraph(
     shaper: &Shaper,
     text: &str,
@@ -403,34 +443,28 @@ pub fn layout_paragraph(
         let w = g.iter().map(|g| g.x_advance).sum::<f32>() * font_size / 1000.0;
         (g, w)
     };
-    // greedy first-fit on space boundaries
-    let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
-    let mut raw_lines: Vec<String> = vec![];
-    let mut cur = String::new();
-    for w in words {
-        let candidate = if cur.is_empty() {
-            w.to_string()
-        } else {
-            format!("{cur} {w}")
-        };
-        if !cur.is_empty() && width_of(&candidate).1 > max_width {
-            raw_lines.push(std::mem::take(&mut cur));
-            cur = w.to_string();
-        } else {
-            cur = candidate;
+    // Each line, its row, and whether the text ends it there.
+    let mut raw_lines: Vec<(String, usize, bool)> = vec![];
+    let mut row = 0;
+    for typed in typed_lines(text) {
+        let words: Vec<&str> = typed.split(BLANKS).filter(|w| !w.is_empty()).collect();
+        let mut rest = words.as_slice();
+        while !rest.is_empty() {
+            let fit = most_that_fit(rest, |line| width_of(line).1 <= max_width);
+            let (line, after) = rest.split_at(fit);
+            raw_lines.push((line.join(" "), row, after.is_empty()));
+            // The text's own end of the line is counted below.
+            row += usize::from(!after.is_empty());
+            rest = after;
         }
+        row += 1;
     }
-    if !cur.is_empty() {
-        raw_lines.push(cur);
-    }
-    let last = raw_lines.len().saturating_sub(1);
     raw_lines
         .into_iter()
-        .enumerate()
-        .map(|(i, line)| {
+        .map(|(line, row, ends)| {
             let (glyphs, w) = width_of(&line);
             let spaces = glyphs.iter().filter(|g| g.text == " ").count();
-            let justify = alignment == Alignment::Justify && i != last && spaces > 0;
+            let justify = alignment == Alignment::Justify && !ends && spaces > 0;
             let space_stretch = if justify {
                 (max_width - w) / spaces as f32 * 1000.0 / font_size
             } else {
@@ -454,13 +488,55 @@ pub fn layout_paragraph(
             LaidOutLine {
                 text: line,
                 glyphs,
+                row,
+                ends,
                 x,
-                y: y_first + i as f32 * leading,
+                y: y_first + row as f32 * leading,
                 space_stretch,
                 width: effective,
             }
         })
         .collect()
+}
+
+/// How many of `words` stand on one line that `fits`: the first always does,
+/// however wide it is.
+///
+/// Measured in steps that double and then halve. A line that was measured
+/// again with each word it took, all of it every time, took fifteen seconds
+/// when it was ten thousand letters long.
+fn most_that_fit(words: &[&str], fits: impl Fn(&str) -> bool) -> usize {
+    // So many fit, and so many do not.
+    let (mut fit, mut over) = (1, words.len() + 1);
+    while fit + 1 < over {
+        let tried = if over > words.len() {
+            (2 * fit).min(words.len())
+        } else {
+            (fit + over) / 2
+        };
+        if fits(&words[..tried].join(" ")) {
+            fit = tried;
+        } else {
+            over = tried;
+        }
+    }
+    fit
+}
+
+/// What stands between two words of a line and may be broken at. A
+/// no-break space is not one of them.
+const BLANKS: [char; 3] = [' ', '\t', '\r'];
+
+/// The lines a text has of its own, from the first that says something to
+/// the last: what is typed into a box often ends in an empty one.
+pub fn typed_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    let blank = |line: &&str| line.trim().is_empty();
+    while lines.last().is_some_and(blank) {
+        lines.pop();
+    }
+    let first = lines.iter().take_while(|line| blank(line)).count();
+    lines.split_off(first)
 }
 
 #[cfg(test)]
@@ -655,6 +731,75 @@ mod tests {
                 .join(" "),
             text
         );
+    }
+
+    #[test]
+    fn a_line_takes_the_words_it_would_take_one_at_a_time() {
+        let s = Shaper::new(AMIRI).unwrap();
+        let text =
+            "Invoice 42 فاتورة رقم ١٢٣ for شركة المثال، شارع الملك فهد and more words to wrap";
+        let words: Vec<&str> = text.split(' ').collect();
+        for from in 0..words.len() {
+            let rest = &words[from..];
+            // How wide the line is with its first one, two, three words.
+            let widths: Vec<f32> = (1..=rest.len())
+                .map(|n| s.shape_line(&rest[..n].join(" ")))
+                .map(|line| line.iter().map(|g| g.x_advance).sum())
+                .collect();
+            let width = |line: &str| widths[line.split(' ').count() - 1];
+            for most in (0..80).map(|k| k as f32 * 400.0) {
+                let one_at_a_time = widths.iter().skip(1).take_while(|w| **w <= most).count() + 1;
+                let fit = most_that_fit(rest, |line| width(line) <= most);
+                assert_eq!(fit, one_at_a_time, "{most} from {from}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_line_is_not_measured_again_for_each_of_its_words() {
+        let words = vec!["a"; 10_000];
+        let measured = std::cell::Cell::new(0);
+        let fit = most_that_fit(&words, |line| {
+            measured.set(measured.get() + line.len());
+            true
+        });
+        assert_eq!(fit, 10_000);
+        // Its 20 000 letters and spaces, two or three times over.
+        assert!(measured.get() < 60_000, "{}", measured.get());
+    }
+
+    #[test]
+    fn a_line_ends_where_the_text_ends_it_and_a_blank_one_keeps_its_row() {
+        let s = Shaper::new(AMIRI).unwrap();
+        let area = LayoutBox {
+            left: 0.0,
+            right: 200.0,
+            first_baseline: 50.0,
+        };
+        let style = LayoutStyle {
+            font_size: 14.0,
+            leading: 20.0,
+            direction: Direction::Rtl,
+            alignment: Alignment::Justify,
+        };
+        let text = "\nشركة المثال\r\nطريق الملك\tالرياض\n\nالرمز\n\n";
+        let lines = layout_paragraph(&s, text, &area, &style);
+        let said: Vec<(&str, usize, f32)> = lines
+            .iter()
+            .map(|l| (l.text.as_str(), l.row, l.y))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("شركة المثال", 0, 50.0),
+                ("طريق الملك الرياض", 1, 70.0),
+                ("الرمز", 3, 110.0)
+            ]
+        );
+        // None of them was broken for room, so none is stretched to it.
+        assert!(lines.iter().all(|l| l.space_stretch == 0.0));
+        assert_eq!(typed_lines(" \n \n"), Vec::<&str>::new());
+        assert_eq!(typed_lines("one"), ["one"]);
     }
 
     #[test]
