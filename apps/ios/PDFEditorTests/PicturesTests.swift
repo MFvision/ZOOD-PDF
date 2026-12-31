@@ -31,6 +31,8 @@ final class PicturesTests: XCTestCase {
         let made = try await combine([put(Self.tiff(pages: 3, smallCopy: true), "fax.tiff")])
         XCTAssertEqual(made.pages, 3, "three pages, and not the small copy of the first")
         XCTAssertEqual(made.said, "", "nothing is missing")
+        let read = PicturePages.read(Self.tiff(pages: 3, smallCopy: true), maxPixels: 2200, room: .app)
+        XCTAssertEqual(read?.pages.map { UIImage(data: $0)?.cgImage?.width }, [120, 120, 120], "the pages, and none of them the small copy")
     }
 
     func testCombiningNamesAPictureThatCannotBeRead() async throws {
