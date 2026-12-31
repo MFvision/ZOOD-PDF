@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { activeMode, annotationTypes, corpus, embedTiles, pageBox, pendingRedactions, test } from './helpers';
+import { activeMode, annotationTypes, corpus, embedTiles, pageBox, pendingRedactions, showWholePage, test } from './helpers';
 
 /**
  * The keys a person presses at a mark on the page (the break-tests of
@@ -28,6 +28,8 @@ async function start(page: Page, lang: Lang, tool: string): Promise<void> {
   await page.goto('/');
   await page.locator('input[type="file"]').first().setInputFiles(FILE);
   await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+  // The marks go near the foot of the page, which Fit width leaves below the window.
+  await showWholePage(page);
   await pane(page).locator('.tool-card', { hasText: WORDS[lang][tool]! }).first().click();
 }
 
