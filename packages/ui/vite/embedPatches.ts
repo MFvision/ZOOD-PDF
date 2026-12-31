@@ -226,6 +226,31 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'p=ou(p,i),n(p,{data:d.imageData}),(null==(l=c.behavior)?void 0:l.insertUpright)&&r&&' +
       `setTimeout(()=>{var e;null==(e=globalThis.${UPRIGHT_GLOBAL})||e(p.id,r)},0),t(null)`,
   },
+  // A drawn signature is ink, placed by a handler of its own that never asked
+  // how the page is turned: on a turned page it lay on its side, where a typed
+  // one stood upright (the break-test of 2026-12-31). Ink needs no picture, so
+  // it is turned as it is made: one Undo takes it away, and the box EmbedPDF
+  // then keeps on the page is the turned one.
+  {
+    why: 'a drawn signature on a turned page: how the page is turned',
+    find: 'const Lv={annotationType:$t.INK,create(e){const{onPreview:t,onCommit:n,getTool:o,pageSize:i,getToolContext:r}=e;',
+    replace: 'const Lv={annotationType:$t.INK,create(e){const{onPreview:t,onCommit:n,getTool:o,pageSize:i,getToolContext:r}=e,warraqTurns=(e.pageRotation??0)%4;',
+  },
+  {
+    why: 'a drawn signature on a turned page: upright under the pointer',
+    find: 'const{inkList:o,strokeWidth:i}=zv(n.inkData,n.targetSize,e),a=o.flatMap(e=>e.points);',
+    replace:
+      'let{inkList:o,strokeWidth:i}=zv(n.inkData,n.targetSize,e);' +
+      'for(let k=warraqTurns;k-->0;)o=o.map(t=>({points:t.points.map(t=>({x:e.x+t.y-e.y,y:e.y-t.x+e.x}))}));' +
+      'const a=o.flatMap(e=>e.points);',
+  },
+  {
+    why: 'a drawn signature on a turned page: upright where it is placed',
+    find: 'flags:s.defaults.flags??["print"],pageIndex:e.pageIndex,id:Hn(),created:new Date};const p=m.rect;',
+    replace:
+      'flags:s.defaults.flags??["print"],pageIndex:e.pageIndex,id:Hn(),created:new Date};' +
+      'if(warraqTurns)m={...m,...iu(m,{type:"property-update",changes:{rotation:360-90*warraqTurns}})};const p=m.rect;',
+  },
   // EmbedPDF writes marks into the file in batches, one batch at a time, and
   // when a batch is done it marks everything in it written — even a mark
   // changed again while the batch was being written. That second change was
