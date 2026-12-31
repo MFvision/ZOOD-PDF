@@ -6,18 +6,21 @@ english.pdf   one page of English print and one line of Arabic with an English n
 turned.pdf    the same Arabic page upside down, the English one on its left side and on its right
 stamped.pdf   an English scan with "Scanned with CamScanner" as real text under it
 footer.pdf    an English scan with three lines of small print, some 360 letters, as real text along its foot
+numbers.pdf   Arabic with Arabic-Indic numbers, and Latin ones, at 200 dpi
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
+dirty.pdf     the Arabic table of columns.pdf with specks of dirt on it, then four blank sheets with dirt
 columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
-import io, os, zlib
+import io, os, random, zlib
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, '../../fonts/static/')
 W, H = 1654, 2339  # A4 at 200 dpi
 ENGLISH = ['Delivery certificate', 'This confirms that the garden tools', 'were received in good order at the store', 'and counted by the evening team', 'Order number 4518 of 12/03/2026', 'Signed by the store manager']
 ARABIC = ['شهادة استلام', 'نفيد بأن أدوات الحديقة وصلت كاملة', 'وتم عدها في المستودع مساء اليوم', 'رقم الطلب 4518 بتاريخ 12/03/2026', 'مدير المستودع']
+NUMBERS = ['سند استلام مبلغ', 'رقم الطلب ٤٥١٨ بتاريخ ١٥/٠٣/٢٠٢٦', 'المبلغ المستحق ١٢٬٧٥٠٫٦٥ ريال', 'رقم الجوال ٠٥٠١٢٣٤٥٦٧', 'رقم الهوية ١٠٨٩٦٤٣٢٥٧', 'رقم الفاتورة 4518 بتاريخ 12/03/2026']
 MIXED = 'المورد Green Valley Trading Company'
 
 
@@ -50,6 +53,20 @@ def columns(name):
             d.text((W - 190, y), row[3], font=arabic, fill=0, direction='rtl', anchor='ra')
         else:
             d.text((1280, y), row[4], font=latin, fill=0)
+    return im
+
+
+# A list of short names and small quantities, each line of it no wider than a word or two.
+ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس']
+
+
+def listed(quantities, latin):
+    im = Image.new('L', (W, H), 255)
+    d = ImageDraw.Draw(im)
+    arabic = ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42)
+    for k, (item, quantity) in enumerate(zip(ITEMS, quantities)):
+        d.text((W - 190, 260 + 120 * k), item, font=arabic, fill=0, direction='rtl', anchor='ra')
+        d.text((400, 260 + 120 * k), quantity, font=ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 37) if latin else arabic, fill=0)
     return im
 
 
@@ -94,6 +111,20 @@ def noisy(im):
     return Image.fromarray(np.clip(np.asarray(im).astype(np.float32) + rng.normal(0, 6, (im.size[1], im.size[0])), 0, 255).astype(np.uint8))
 
 
+def dirty(seed):
+    dice = random.Random(seed)
+    im = Image.new('L', (W, H), 255)
+    d = ImageDraw.Draw(im)
+    for _ in range(dice.choice([20, 60, 150, 400, 900])):
+        x, y, r = dice.randrange(W), dice.randrange(H), dice.choice([1, 1, 2, 2, 3, 4, 6])
+        d.ellipse((x - r, y - r, x + r * dice.choice([1, 1, 2, 4, 8]), y + r), fill=0)
+    x, y = 300, dice.randrange(200, 2000)
+    for _ in range(dice.choice([4, 8, 15])):
+        x += dice.randrange(18, 40)
+        d.ellipse((x, y + dice.randrange(-8, 8), x + dice.randrange(3, 16), y + dice.randrange(8, 22)), fill=0)
+    return im
+
+
 def strokes():
     im = Image.new('L', (W, H), 235)
     d = ImageDraw.Draw(im)
@@ -106,8 +137,16 @@ english, arabic = page(ENGLISH), page(ARABIC)
 write('english.pdf', [page(ENGLISH + [MIXED])])
 write('turned.pdf', [arabic.rotate(180), english.rotate(90, expand=True), english.rotate(-90, expand=True)])
 write('stamped.pdf', [english], stamp='Scanned with CamScanner')
+write('numbers.pdf', [page(NUMBERS)])
 write('faint.pdf', [noisy(page(ENGLISH, 190, 235)), noisy(strokes())], grey=True)
 write('columns.pdf', [columns(3), columns(4)])
+write('dirty.pdf', [ImageChops.darker(columns(3), dirty(3)), dirty(2), dirty(7), dirty(23), dirty(6)])
 write('footer.pdf', [english], stamp='\n'.join(['Green Valley Garden Tools Limited, registered in the eastern district under number 4400123, capital fully paid, and all of its branches open daily',
       'Goods stay ours until they are paid for in full; claims for damage are taken within seven days of the date of delivery stated on this page',
       'Head office: 12 Orchard Road, second floor, next to the public library. Letters to the office are answered in the order they come in, mostly by post']))
+smudged = page(ARABIC)
+for y, amount, blur in ((1180, '١٥٠', 4.5), (1300, '٥٩٠', 5.5)):
+    patch = Image.new('L', (300, 90), 255)
+    ImageDraw.Draw(patch).text((40, 5), amount, font=ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42), fill=0)
+    smudged.paste(patch.filter(ImageFilter.GaussianBlur(blur)), (400, y))
+write('list.pdf', [listed(['٣', '٢', '١', '٤', '٥', '٧', '٨٧', '٦', '٩٩', '١٥٠', '٩', '٧٥'], False), listed(['3', '7.5', '1', '1/2', '75', '7', '1,200', '20', '100', '8', '400', '12'], True), smudged], grey=True)

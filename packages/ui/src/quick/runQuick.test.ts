@@ -47,6 +47,14 @@ describe('the quick tools, Convert to PDF', () => {
     expect(states.map((s) => s.state)).toEqual(['done', 'failed']);
   });
 
+  it('says every thing the PDF went without, and of which file when several were made', async () => {
+    const lost = () => ({ formulasLeftOut: 1, commentsLeftOut: 2, embeddedLeftOut: 3, missingGlyphs: 4 });
+    const keys = ['create.formulasLeftOut', 'create.embeddedLeftOut', 'create.commentsLeftOut', 'create.missingGlyphs'];
+    expect((await convert(['/a.docx'], false, lost))[0]).toMatchObject({ leftOut: keys.map((key) => ({ key })) });
+    const [, second] = await convert(['/a.docx', '/b.docx'], false, (names) => (names[0] === 'b.docx' ? lost() : {}));
+    expect(second).toMatchObject({ leftOut: keys.map((key) => ({ key, of: 'b.docx' })) });
+  });
+
   it('says so when a file was cut short or lost pictures, formulas, comments or embedded files', async () => {
     expect((await convert(['/a.csv'], false, () => ({ truncated: true })))[0]).toMatchObject({ state: 'done', leftOut: [{ key: 'create.truncated', pages: true }] });
     expect((await convert(['/a.html'], false, () => ({ picturesLeftOut: 2 })))[0]).toMatchObject({ state: 'done', leftOut: [{ key: 'create.picturesLeftOut', params: { count: 2 } }] });

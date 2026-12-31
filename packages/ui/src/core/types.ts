@@ -152,6 +152,8 @@ export interface TextLineData {
   size?: number;
   /** Export only (`export.lines`): the stretches of the line that are set alike. */
   runs?: TextRunData[];
+  /** With `runs`: where most of its letters stand, down the page. */
+  baseline?: number;
 }
 
 /** Letters `from` up to `to` (UTF-16 offsets into the line) and what they are set in. */
