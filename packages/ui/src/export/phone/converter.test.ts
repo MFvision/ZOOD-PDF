@@ -92,6 +92,17 @@ describe('the iPhone’s converter', () => {
     expect(await run(phone, request, empty)).toBeNull();
   });
 
+  it('keeps a code’s zeros, and reads amounts as the computer does: brackets, currency, %, Persian digits, direction marks', async () => {
+    const codes = ['00123', '0551234', '007'];
+    const amounts: [string, number][] = [['(1,234.50)', -1234.5], ['$12,000', 12000], ['3.50 ر.س', 3.5], ['%15', 0.15], ['− 42', -42], ['۱۲۳', 123], ['\u200F1,250\u200F', 1250]];
+    const items = [...codes, ...amounts.map(([text]) => text)].map((text) => ({ kind: 'line', text, direction: 'ltr', cells: [{ text, x0: 50, x1: 90, direction: 'ltr' }] }));
+    const request: PhoneRequest = { format: 'xlsx', textOnly: false, name: 'a.pdf', pageSizes: [[595, 842]], pageLabels: ['Page 1'] };
+    const file = await run(converter(), request, () => ({ json: JSON.stringify({ items, lines: [] }) }));
+    const sheet = strFromU8(unzipSync(new Uint8Array(file!))['xl/worksheets/sheet1.xml']!);
+    for (const code of codes) expect(sheet).toContain(`>${code}</t>`);
+    expect([...sheet.matchAll(/<v>([^<]+)<\/v>/g)].map((m) => Number(m[1]))).toEqual(amounts.map(([, value]) => value));
+  });
+
   describe.runIf(haveCore)('on the real core', () => {
     let module: CoreModule;
     beforeAll(async () => {
