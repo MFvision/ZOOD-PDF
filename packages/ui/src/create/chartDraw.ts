@@ -75,11 +75,17 @@ function linesIn(text: string, size: number, width: number, bold = false): numbe
 
 const longestWord = (text: string, size: number) => Math.max(...text.split(/\s+/).map((word) => widthOf(word, size)));
 
+/** Past this many points no place is on any page, and the engine may not take the number. */
+const FAR = 1e6;
+const onPage = (v: number) => Math.abs(v) < FAR;
+
 /** What is drawn, from the back to the front, and the words over it. */
 class Canvas {
   readonly layers: { shapes: Shape[]; clip?: Rect }[] = [];
   readonly words: FrameBlock[] = [];
   private shapes: Shape[] = [];
+  /** Something was to go to a place that is no number: what is drawn is not the chart. */
+  lost = false;
 
   constructor(
     readonly width: number,
@@ -90,11 +96,16 @@ class Canvas {
   /** What is drawn from here on is over what was, and inside `clip` if there is one. */
   layer(clip?: Rect): void {
     this.shapes = [];
+    if (clip && ![clip.x, clip.y, clip.w, clip.h].every(onPage)) this.lost = true;
     this.layers.push({ shapes: this.shapes, ...(clip ? { clip } : {}) });
   }
 
   shape(steps: string, at: number[], fill: string | null | undefined, line: Line | null | undefined): void {
-    if ((!fill && !line) || !at.every(Number.isFinite)) return;
+    if (!fill && !line) return;
+    if (!at.every(onPage)) {
+      this.lost = true;
+      return;
+    }
     this.shapes.push({ steps, at: at.map((v) => Math.round(v * 100) / 100), ...(fill ? { fill } : {}), ...(line && line.width > 0 ? { line } : {}) });
   }
 
@@ -131,6 +142,10 @@ class Canvas {
     if (look.italic) block.italic = true;
     if (look.color) block.color = look.color;
     if (font) block.font = font;
+    if (![cx, cy, width, height, turn].every(onPage)) {
+      this.lost = true;
+      return;
+    }
     this.words.push({ type: 'frame', x: cx - width / 2, y: cy - height / 2, width, height, anchor: 'middle', ...(turn ? { turn } : {}), blocks: [block] });
   }
 
@@ -184,7 +199,21 @@ function niceStep(v: number): number {
   return 10 * power;
 }
 
-function scaleOf(axis: Axis | undefined, low: number, high: number, marks: number): Scale {
+/**
+ * `axis` without limits nothing fits between: a highest that is no more than
+ * the lowest, or none above nought where the marks are powers. The numbers
+ * set them then, as where the file gives none. Drawn with them, every mark
+ * was at no place at all.
+ */
+function withRoom(axis: Axis | undefined): Axis | undefined {
+  if (!axis) return axis;
+  const [min, max] = axis.log ? [axis.min !== undefined && axis.min > 0 ? axis.min : undefined, axis.max !== undefined && axis.max > 0 ? axis.max : undefined] : [axis.min, axis.max];
+  const none = min !== undefined && max !== undefined && !(max > min);
+  return { ...axis, min: none ? undefined : min, max: none ? undefined : max };
+}
+
+function scaleOf(given: Axis | undefined, low: number, high: number, marks: number): Scale {
+  const axis = withRoom(given);
   let [lo, hi] = low <= high ? [low, high] : [0, 1];
   if (axis?.log && (axis.min ?? hi) > 0 && hi > 0) {
     const base = axis.log;
@@ -202,7 +231,11 @@ function scaleOf(axis: Axis | undefined, low: number, high: number, marks: numbe
   if (lo === hi) [lo, hi] = lo === 0 ? [0, 1] : lo > 0 ? [0, hi] : [lo, 0];
   if (axis?.min !== undefined) lo = axis.min;
   if (axis?.max !== undefined) hi = axis.max;
-  if (!(hi > lo)) hi = lo + (Math.abs(lo) || 1);
+  // One limit past all the numbers: the other end is on its far side.
+  if (!(hi > lo)) {
+    if (axis?.min === undefined && axis?.max !== undefined) lo = hi - (Math.abs(hi) || 1);
+    else hi = lo + (Math.abs(lo) || 1);
+  }
   const span = hi - lo;
   let step = axis?.step ?? niceStep(span / Math.max(1, marks));
   if (!(span / step <= MAX_TICKS)) step = niceStep(span / Math.max(1, marks));
@@ -305,8 +338,9 @@ function stacked(group: Group, count: number): { from: number[]; to: number[] }[
     const from: number[] = [];
     const to: number[] = [];
     for (let k = 0; k < count; k += 1) {
-      const share = group.stacking === 'percent' ? (whole[k]! > 0 ? 1 / whole[k]! : 0) : 1;
-      const v = (s.values[k] ?? 0) * share;
+      const own = s.values[k] ?? 0;
+      // Divided, not multiplied by one over it: one over the least number there is, is no number.
+      const v = group.stacking !== 'percent' ? own : whole[k]! > 0 ? own / whole[k]! : 0;
       const base = apart && v < 0 ? down : up;
       from.push(base[k]!);
       base[k]! += v;
@@ -449,7 +483,7 @@ class ChartDrawing {
     };
   }
 
-  draw(): FrameBlock[] {
+  draw(): FrameBlock[] | null {
     const { chart, canvas, width, height } = this;
     canvas.layer();
     canvas.rect({ x: 0, y: 0, w: width, h: height }, chart.paint.fill, chart.paint.line);
@@ -462,7 +496,7 @@ class ChartDrawing {
     if (flat.length > 0) this.plot(flat, room);
     for (const group of round) this.pie(group, this.placed(room));
     if (radar.length > 0) this.radar(radar, this.placed(room));
-    return canvas.frames();
+    return canvas.lost ? null : canvas.frames();
   }
 
   /** The place the file gives the drawing, or the room left for it. */
@@ -1220,13 +1254,12 @@ class ChartDrawing {
       if (!curve) continue;
       const [lo, hi] = [Math.min(...known.map((p) => p[0])), Math.max(...known.map((p) => p[0]))];
       const parts = trend.kind === 'linear' ? 1 : 48;
-      canvas.path(
-        Array.from({ length: parts + 1 }, (_, k): Point => {
-          const x = lo + ((hi - lo) * k) / parts;
-          return place(x, curve(x));
-        }),
-        line,
-      );
+      const bend = Array.from({ length: parts + 1 }, (_, k): Point => {
+        const x = lo + ((hi - lo) * k) / parts;
+        return place(x, curve(x));
+      });
+      // The sixth power of a number past all measure: no such curve, and the chart is right without it.
+      if (bend.every(([x, y]) => onPage(x) && onPage(y))) canvas.path(bend, line);
     }
   }
 
@@ -1414,7 +1447,7 @@ class ChartDrawing {
   }
 }
 
-/** `chart` drawn `width` by `height` points, from its top-left corner. */
-export function drawChart(chart: ReadChart, width: number, height: number, theme: Theme): FrameBlock[] {
+/** `chart` drawn `width` by `height` points, from its top-left corner; null where a part of it has no place. */
+export function drawChart(chart: ReadChart, width: number, height: number, theme: Theme): FrameBlock[] | null {
   return new ChartDrawing(chart, width, height, theme).draw();
 }

@@ -441,9 +441,15 @@ function chartFrames(data: XmlElement | null, at: Box, context: SlideContext): F
   const xml = rel && !rel.external ? partText(context.parts, rel.target) : null;
   if (!xml || xml.length > context.chartRoom) return null;
   context.chartRoom -= xml.length;
-  const chart = readChart(xml, context.theme);
-  if (!chart || !(at.width >= 1) || !(at.height >= 1)) return null;
-  return drawChart(chart, at.width, at.height, context.theme).map((frame) => ({ ...frame, x: frame.x + at.x, y: frame.y + at.y }));
+  try {
+    const chart = readChart(xml, context.theme);
+    if (!chart || !(at.width >= 1) || !(at.height >= 1)) return null;
+    return drawChart(chart, at.width, at.height, context.theme)?.map((frame) => ({ ...frame, x: frame.x + at.x, y: frame.y + at.y })) ?? null;
+  } catch (error) {
+    // One damaged chart is left out and counted: the other slides are still wanted.
+    console.warn('a chart could not be drawn', error);
+    return null;
+  }
 }
 
 /** Maps a group's child coordinates onto the slide. */

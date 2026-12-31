@@ -230,6 +230,11 @@ const amount = (parent: XmlElement | null, name: string): number | undefined => 
   const v = num(said(parent, name)?.replace(/%$/, ''));
   return v !== undefined && Math.abs(v) <= MAX_NUMBER ? v : undefined;
 };
+/** Which series or point, counted from nought: a number that counts nothing is none. */
+const countOf = (parent: XmlElement | null, name: string): number | undefined => {
+  const v = amount(parent, name);
+  return v !== undefined && Number.isInteger(v) && v >= 0 && v < MAX_POINTS ? v : undefined;
+};
 const between = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 
 /** A fill of any kind as one colour: a gradient's middle, a pattern's lines. */
@@ -467,8 +472,8 @@ function seriesOf(ser: XmlElement, k: number, theme: Theme): Series {
   const all = amount(ser, 'explosion');
   if (all) for (let p = 0; p < (values?.values.length ?? 0); p += 1) pulled.set(p, between(all / 100, 0, 1));
   for (const dPt of childElements(ser, 'dPt')) {
-    const at = amount(dPt, 'idx');
-    if (at === undefined || at < 0 || at >= MAX_POINTS) continue;
+    const at = countOf(dPt, 'idx');
+    if (at === undefined) continue;
     points.set(at, paintOf(firstChild(dPt, 'spPr'), theme));
     const out = amount(dPt, 'explosion');
     if (out !== undefined) pulled.set(at, between(out / 100, 0, 1));
@@ -479,16 +484,16 @@ function seriesOf(ser: XmlElement, k: number, theme: Theme): Series {
   // Words of other cells put on the points ("Value from cells"): kept beside the labels, which say only where.
   const cells = cached(descendants(ser, 'dlblRangeCache')[0] ?? null);
   for (const dLbl of childElements(dLbls, 'dLbl')) {
-    const at = amount(dLbl, 'idx');
-    if (at === undefined || at < 0 || at >= MAX_POINTS) continue;
+    const at = countOf(dLbl, 'idx');
+    if (at === undefined) continue;
     const own = labelsOf(dLbl, theme, labels ?? undefined);
     if (own?.own) own.own = own.own.replaceAll('[CELLRANGE]', cells?.[at] ?? '').trim();
     ownLabels.set(at, own ?? null);
   }
   const marker = markerOf(firstChild(ser, 'marker'), theme);
   return {
-    index: amount(ser, 'idx') ?? k,
-    order: amount(ser, 'order') ?? k,
+    index: countOf(ser, 'idx') ?? k,
+    order: countOf(ser, 'order') ?? k,
     name: wordsIn(firstChild(ser, 'tx')),
     values: values?.values ?? [],
     ...(values?.format ? { format: values.format } : {}),
@@ -716,7 +721,7 @@ export function readChart(xml: string, theme: Theme): ReadChart | null {
               side: side === 'l' || side === 't' || side === 'b' ? side : 'r',
               place: placeOf(legend),
               look: bodyLook(firstChild(legend, 'txPr'), theme),
-              hidden: new Set(childElements(legend, 'legendEntry').flatMap((e) => (flag(e, 'delete', false) ? (amount(e, 'idx') ?? []) : []))),
+              hidden: new Set(childElements(legend, 'legendEntry').flatMap((e) => (flag(e, 'delete', false) ? (countOf(e, 'idx') ?? []) : []))),
               overlay: flag(legend, 'overlay', false),
             } satisfies Legend,
           }
