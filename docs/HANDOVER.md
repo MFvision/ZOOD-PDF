@@ -31,8 +31,10 @@ are of those days.
   trackpad ignored slow fingers, clicked for a touch the phone took away and could leave the
   mouse button down (`phone/pad.ts`); messages over 240 a second were dropped, the laser's end with
   them; a sent file was gone from the list after another tab, "Sending" stayed for good, and a copy
-  was called done without the computer's answer.
-- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (22, by hand), `remote/desk.rs`.
+  was called done without the computer's answer. A click lost with the link put the next words in
+  the first box: a click keeps its place among the letters now (`phone/typing.ts`), and what
+  follows a lost one is held back and said. Half an emoji no longer cuts the phone off.
+- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (23, by hand), `remote/desk.rs`.
   They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
   desktop app on Linux with a phone page in Chrome.
 - **Not tried:** Windows, macOS, a real phone. Typing into other programs (Word, a browser), Enter

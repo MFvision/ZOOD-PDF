@@ -130,7 +130,7 @@ export type PhoneToHost =
   /** Part `n` of a file from the PC came. */
   | { t: 'giveGot'; id: string; n: number };
 
-/** Typing's own number, which the PC answers (`typed`), so none is lost or done twice (`phone/typing.ts`). */
+/** Typing's own number, and the mouse button's among it, which the PC answers (`typed`), so none is lost or done twice (`phone/typing.ts`). */
 interface TypingNumber {
   from?: string;
   n?: number;
@@ -139,9 +139,9 @@ interface TypingNumber {
 /** PC control: carried out by the host itself (`remote/input.rs`). */
 export type PcControl =
   | { t: 'pc'; k: 'move'; dx: number; dy: number }
-  | { t: 'pc'; k: 'click'; b?: 'left' | 'right' | 'middle' }
-  | { t: 'pc'; k: 'press' }
-  | { t: 'pc'; k: 'release' }
+  | ({ t: 'pc'; k: 'click'; b?: 'left' | 'right' | 'middle' } & TypingNumber)
+  | ({ t: 'pc'; k: 'press' } & TypingNumber)
+  | ({ t: 'pc'; k: 'release' } & TypingNumber)
   | { t: 'pc'; k: 'scroll'; dx?: number; dy?: number }
   /** Letters. Not `s`: the link numbers every message in a field of that name (`phone/link.ts`), which wrote over them. */
   | ({ t: 'pc'; k: 'text'; text: string } & TypingNumber)

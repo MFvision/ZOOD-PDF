@@ -66,7 +66,7 @@ export interface PhoneSnapshot {
  * The page reads it with `useSyncExternalStore`.
  */
 export class PhoneSession {
-  private snapshot: PhoneSnapshot = { link: 'connecting', pcName: '', pcControl: false, state: null, pictures: new Map(), clip: null, received: [], catching: null, coming: null, pcOs: '', joined: false, changes: 0, typingHere: 0, typing: { waiting: false, lost: null } };
+  private snapshot: PhoneSnapshot = { link: 'connecting', pcName: '', pcControl: false, state: null, pictures: new Map(), clip: null, received: [], catching: null, coming: null, pcOs: '', joined: false, changes: 0, typingHere: 0, typing: { waiting: false, lost: null, missed: false } };
   private landedHandler: ((message: LandedMessage) => void) | null = null;
   private nextReceived = 1;
   private readonly listeners = new Set<() => void>();

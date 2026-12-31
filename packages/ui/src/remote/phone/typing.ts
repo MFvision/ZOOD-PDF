@@ -34,8 +34,11 @@ const TICK = 500;
 const UNITS =
   /\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?[\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)*|[\s\S]/gu;
 
+/** Half an emoji is nothing the PC can read: some keyboards put one in the field for a moment, before the other half. */
+const HALVES = /\p{Surrogate}/gu;
+
 export function units(text: string): string[] {
-  return text.match(UNITS) ?? [];
+  return text.replace(HALVES, '').match(UNITS) ?? [];
 }
 
 export interface Change {
@@ -48,7 +51,7 @@ export interface Change {
 /** What turns `before` into `now` on the PC, whose cursor stands at the end of `before`. */
 export function change(before: string, now: string): Change {
   // The usual case, a letter more, needs no look at the whole text.
-  if (before === '') return { erase: 0, text: now };
+  if (before === '') return { erase: 0, text: now.replace(HALVES, '') };
   const old = units(before);
   const next = units(now);
   let same = 0;
@@ -81,13 +84,22 @@ export function parts(text: string): string[] {
 }
 
 type Typing = Extract<PcControl, { k: 'text' | 'erase' | 'key' | 'shortcut' }>;
+/**
+ * The mouse button. A click says where the letters after it go, so it takes
+ * its place among them. It is for now only: once the link is gone it is
+ * never done late, because the pointer may be over something else by then.
+ */
+export type Button = Extract<PcControl, { k: 'click' | 'press' | 'release' }>;
+const isButton = (message: Typing | Button): message is Button => message.k === 'click' || message.k === 'press' || message.k === 'release';
 
 interface Waiting {
+  /** The run of numbers `n` belongs to. */
+  from: string;
   n: number;
   at: number;
   /** Gone out at least once: the PC may have done it, so it is not changed any more. */
   sent: boolean;
-  message: Typing;
+  message: Typing | Button;
 }
 
 export interface TypingState {
@@ -95,7 +107,19 @@ export interface TypingState {
   waiting: boolean;
   /** What was last given up on (the letters; empty for keys alone), until something typed arrives. */
   lost: string | null;
+  /** A click did not reach the PC, so what is typed next would land in the wrong place. */
+  missed: boolean;
 }
+
+/** What the letters in `text` are after one more piece of typing. */
+function after(text: string, message: Typing | Button): string {
+  if (message.k === 'text') return text + message.text;
+  if (message.k === 'erase') return units(text).slice(0, -message.times).join('');
+  return text;
+}
+
+/** After a lost click, typing is taken again once it was said, and the person paused this long. */
+const PAUSE = 2_000;
 
 /** A name for one run of numbers, so the PC counts each page's typing by itself. */
 const newName = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -115,7 +139,12 @@ export class TypingQueue {
   private late = false;
   private timer: ReturnType<typeof setInterval> | undefined;
   private lost: string | null = null;
-  private told: TypingState = { waiting: false, lost: null };
+  /** The first number after what was last lost: only its answer takes the note away. */
+  private since = 0;
+  private missed = false;
+  /** When typing was last refused because of the lost click, or 0. */
+  private refused = 0;
+  private told: TypingState = { waiting: false, lost: null, missed: false };
 
   constructor(
     private readonly send: (message: PcControl) => boolean,
@@ -130,6 +159,7 @@ export class TypingQueue {
 
   /** The phone's field changed. */
   edit({ erase, text }: Change): void {
+    if (erase === 0 && text === '') return;
     for (let left = erase; left > 0; left -= ERASE_PER_MESSAGE) this.add({ t: 'pc', k: 'erase', times: Math.min(left, ERASE_PER_MESSAGE) });
     for (const part of parts(text)) this.add({ t: 'pc', k: 'text', text: part });
     this.pump();
@@ -139,6 +169,24 @@ export class TypingQueue {
   press(message: Extract<PcControl, { k: 'key' | 'shortcut' }>): void {
     this.add(message);
     this.pump();
+  }
+
+  /** The mouse button, after the letters typed before it. False when it cannot get there: it is not done later. */
+  button(message: Button): boolean {
+    // Letting go puts the cursor nowhere, and the PC lets go by itself when a phone is cut off.
+    const places = message.k !== 'release';
+    if (!this.open) {
+      if (places) this.miss();
+      this.show();
+      return false;
+    }
+    if (places) {
+      this.missed = false;
+      this.refused = 0;
+    }
+    this.add(message);
+    this.pump();
+    return true;
   }
 
   /** The PC let this phone in (again): what it has not answered goes again. */
@@ -152,41 +200,78 @@ export class TypingQueue {
   closed(): void {
     this.open = false;
     this.flying = 0;
+    // A click on its way may not have got there: neither it nor what was
+    // typed after it is sent again. The letters before it still are.
+    const button = this.queue.findIndex(({ message }) => isButton(message) && message.k !== 'release');
+    if (button >= 0) {
+      this.miss();
+      if (this.queue.slice(button).some(({ message }) => !isButton(message))) this.refused = Date.now();
+      this.cut(button);
+    }
     this.show();
   }
 
   /** The PC has done everything up to number `n`. */
   answered(from: string, n: number): void {
-    if (from !== this.from) return;
-    const done = this.queue.filter((waiting) => waiting.n <= n).length;
+    // Everything goes in order, so what stands before it is done too.
+    const done = this.queue.reduce((count, waiting, index) => (waiting.from === from && waiting.n <= n ? index + 1 : count), 0);
     if (done === 0) return;
     this.queue.splice(0, done);
     this.flying = Math.max(0, this.flying - done);
     this.moved = Date.now();
     this.asked = this.moved;
     this.late = false;
-    this.lost = null;
+    if (n >= this.since) this.lost = null;
     this.pump();
   }
 
   /** Gives up on what waits: the PC takes no typing from this phone now, or it waited too long. */
   drop(): void {
     if (this.queue.length === 0) return;
-    let text = '';
-    for (const { message } of this.queue) {
-      if (message.k === 'text') text += message.text;
-      else if (message.k === 'erase') text = units(text).slice(0, -message.times).join('');
-    }
-    this.queue = [];
-    this.flying = 0;
+    this.cut(0);
     this.late = false;
-    // The PC would wait for the numbers given up on: the next ones are a new run.
-    this.from = newName();
-    this.lost = text;
     this.show();
   }
 
-  private add(message: Typing): void {
+  /** Gives up on the queue from `index` on, and keeps what its letters were. */
+  private cut(index: number): void {
+    const gone = this.queue.splice(index);
+    // The PC would wait for the numbers given up on: the next ones are a new run.
+    this.from = newName();
+    this.flying = Math.min(this.flying, index);
+    if (gone.some(({ message }) => !isButton(message))) this.lose(gone.reduce((text, { message }) => after(text, message), ''));
+  }
+
+  private lose(text: string): void {
+    this.lost = text;
+    this.since = this.next;
+  }
+
+  private miss(): void {
+    this.missed = true;
+    this.refused = 0;
+  }
+
+  /**
+   * After a lost click the PC's cursor is not where the person put it. What
+   * they type is refused and said to be, until they click again; or, for one
+   * who clicks with the PC's own mouse, until they stop, and so have seen it.
+   */
+  private refuses(message: Typing): boolean {
+    if (!this.missed) return false;
+    const now = Date.now();
+    if (this.open && this.refused > 0 && now - this.refused > PAUSE) {
+      this.missed = false;
+      this.refused = 0;
+      return false;
+    }
+    this.lose(after(this.refused > 0 ? (this.lost ?? '') : '', message));
+    this.refused = now;
+    return true;
+  }
+
+  private add(message: Typing | Button): void {
+    if (!isButton(message) && this.refuses(message)) return;
     const last = this.queue.at(-1);
     // Not gone out yet: the same message carries more, so a sentence typed
     // while the link is down is not a message for every letter.
@@ -202,7 +287,7 @@ export class TypingQueue {
       }
     }
     if (this.queue.length === 0) this.moved = Date.now();
-    this.queue.push({ n: this.next, at: Date.now(), sent: false, message });
+    this.queue.push({ from: this.from, n: this.next, at: Date.now(), sent: false, message });
     this.next += 1;
     this.timer ??= setInterval(() => this.tick(), TICK);
   }
@@ -211,7 +296,7 @@ export class TypingQueue {
     if (this.flying === 0) this.asked = Date.now();
     while (this.open && this.flying < Math.min(this.queue.length, IN_FLIGHT)) {
       const waiting = this.queue[this.flying];
-      if (!waiting || !this.send({ ...waiting.message, from: this.from, n: waiting.n })) break;
+      if (!waiting || !this.send({ ...waiting.message, from: waiting.from, n: waiting.n })) break;
       waiting.sent = true;
       this.flying += 1;
     }
@@ -240,8 +325,8 @@ export class TypingQueue {
       clearInterval(this.timer);
       this.timer = undefined;
     }
-    const state = { waiting: this.queue.length > 0 && (!this.open || this.late), lost: this.lost };
-    if (state.waiting === this.told.waiting && state.lost === this.told.lost) return;
+    const state = { waiting: this.queue.length > 0 && (!this.open || this.late), lost: this.lost, missed: this.missed };
+    if (state.waiting === this.told.waiting && state.lost === this.told.lost && state.missed === this.told.missed) return;
     this.told = state;
     this.tell(state);
   }

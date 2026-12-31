@@ -2188,6 +2188,27 @@ mod tests {
         let _ = std::fs::remove_file(&shared.host.typed);
     }
 
+    /// Half an emoji is no text the PC can read: that message is skipped,
+    /// and the phone stays connected. It used to be cut off.
+    #[test]
+    fn a_message_that_cannot_be_read_does_not_end_the_connection() {
+        use futures_util::SinkExt;
+        let (shared, url, _told, _stop) = serve(true);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            let half = r#"{"t":"pc","k":"text","text":"\ud83d","s":1,"d":"p"}"#;
+            socket
+                .send(tokio_tungstenite::tungstenite::Message::Binary(
+                    seal::seal(&session, half.as_bytes()).into(),
+                ))
+                .await
+                .unwrap();
+            say(&mut socket, &session, 2, serde_json::json!({ "t": "beat" })).await;
+            assert_eq!(heard_back(&mut socket, &session).await["t"], "beat");
+        });
+        assert!(shared.host.typed().is_empty());
+    }
+
     #[test]
     fn nothing_is_typed_while_pc_control_is_off() {
         let (shared, url, _told, _stop) = serve(false);

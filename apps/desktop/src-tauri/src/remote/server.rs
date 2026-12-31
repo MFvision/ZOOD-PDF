@@ -877,7 +877,14 @@ async fn connect<H: Host>(
                 }
                 count += 1;
                 let Some(message) = opened_in(&session, &mut in_seq, &bytes) else {
-                    // Not from this phone: a connection that sends one is dropped.
+                    // Sealed by this phone, only not readable: skipped. Closing
+                    // would have the phone send it again, and be closed again.
+                    let plain = seal::open(&session, &bytes);
+                    if plain.is_some_and(|plain| serde_json::from_slice::<Value>(&plain).is_err()) {
+                        continue;
+                    }
+                    // Not from this phone, or an old one again: a connection
+                    // that sends one is dropped.
                     break;
                 };
                 handle(&shared, peer, message);

@@ -207,6 +207,34 @@ try {
     wifiBack();
     await onPc('one two', 20_000);
   });
+  await check('a click lost with the link: what is typed after it never lands in the first box, and the phone says so', async () => {
+    const lost = page.locator('.phone-type-lost');
+    const clicks = () => typedLines().slice(from).filter((line) => line.includes('Click')).length;
+    setWifi('down');
+    await expect(status).toHaveText('Reconnecting…');
+    await page.keyboard.type('name');
+    await page.getByRole('tab', { name: 'Trackpad' }).tap();
+    await page.getByRole('button', { name: 'Click', exact: true }).tap();
+    await expect(lost).toContainText('The last click may not have reached the computer');
+    await page.getByRole('tab', { name: 'Keyboard' }).tap();
+    await field.focus();
+    await page.keyboard.type('surname');
+    await expect(lost).toContainText('This was not typed: “surname”');
+    setWifi('up');
+    await onPc('name', 20_000);
+    await page.waitForTimeout(1500);
+    await onPc('name');
+    expect(clicks()).toBe(0);
+    await expect(lost).toContainText('surname');
+    await page.getByRole('tab', { name: 'Trackpad' }).tap();
+    await page.getByRole('button', { name: 'Click', exact: true }).tap();
+    await page.getByRole('tab', { name: 'Keyboard' }).tap();
+    await field.focus();
+    await page.keyboard.type('surname');
+    await onPc('namesurname');
+    expect(clicks()).toBe(1);
+    await expect(lost).toBeHidden();
+  });
   await check('letters the PC typed, whose answer was lost, are not typed twice', async () => {
     setWifi('deaf');
     await page.keyboard.type('once');

@@ -65,8 +65,8 @@ export function Trackpad({
   enabled: boolean;
   mac?: boolean;
   typingHere?: number;
-  /** Letters and keys go through here: in order, and none lost with the link. */
-  queue: Pick<TypingQueue, 'edit' | 'press'>;
+  /** Letters, keys and clicks go through here: in order, and none lost with the link. */
+  queue: Pick<TypingQueue, 'edit' | 'press' | 'button'>;
   onItsWay: TypingState;
 }) {
   const surface = useRef<HTMLDivElement | null>(null);
@@ -82,7 +82,7 @@ export function Trackpad({
     typed.current = '';
   };
   // Letters given up on are not on the PC: deleting them here must not delete others there.
-  const { lost, waiting } = onItsWay;
+  const { lost, waiting, missed } = onItsWay;
   useEffect(() => {
     if (lost !== null) startAfresh();
   }, [lost]);
@@ -133,7 +133,7 @@ export function Trackpad({
   }, [enabled, mode]);
 
   const click = (b: 'left' | 'right') => {
-    send({ t: 'pc', k: 'click', b });
+    queue.button({ t: 'pc', k: 'click', b });
     startAfresh();
   };
 
@@ -157,7 +157,7 @@ export function Trackpad({
     const element = surface.current as (HTMLDivElement & { redraw?: () => void }) | null;
     if (!element) return;
     const on = (pad.current ??= new Pad(
-      send,
+      (message) => (message.k === 'press' || message.k === 'release' ? queue.button(message) : send(message)),
       (button) => {
         buzz(6);
         click(button);
@@ -279,6 +279,18 @@ export function Trackpad({
     />
   );
 
+  const failed =
+    lost !== null
+      ? (lost.trim() ? ps(missed ? 'typingLostClick' : 'typingLost', { text: shorten(lost) }) : ps(missed ? 'typingLostKeysClick' : 'typingLostKeys'))
+      : missed
+        ? ps('clickLost')
+        : null;
+  const failure = failed !== null && (
+    <p className="phone-note phone-type-lost" role="alert">
+      {failed}
+    </p>
+  );
+
   return (
     <div className={`phone-pc phone-pc-${mode}`}>
       {modes}
@@ -287,11 +299,7 @@ export function Trackpad({
         {field}
         {typing && (
           <>
-            {lost !== null ? (
-              <p className="phone-note phone-type-lost" role="alert">
-                {lost.trim() ? ps('typingLost', { text: shorten(lost) }) : ps('typingLostKeys')}
-              </p>
-            ) : waiting ? (
+            {failure ? failure : waiting ? (
               <p className="phone-note" role="status">
                 {ps('typingWaits')}
               </p>
@@ -318,6 +326,7 @@ export function Trackpad({
           </>
         )}
       </div>
+      {!typing && failure}
       {mode === 'pad' && (
         <>
           <div className="phone-pad" ref={surface} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
