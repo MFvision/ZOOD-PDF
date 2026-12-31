@@ -37,7 +37,7 @@ const ENGLISH = new RegExp(
     String.raw`make (?:the )?(?:font|text|words|letters) (?:of|in) (?:this|the|my) (?:e-?mail|message|letter|reply)\b`,
     String.raw`(?:call|phone|ring up|dial) (?!it\b|me\b|remote\b|control\b)\S`,
     // Put on a calendar, paid, bought.
-    String.raw`(?:book|schedule|cancel) (?:a|an|the|my) \S`,
+    String.raw`(?:book|schedule|cancel) (?:me |us )?(?:a|an|the|my) \S`,
     String.raw`(?:pay|buy|purchase)\b`,
     String.raw`order (?:a|an|some|me)\b`,
     // Opened: one of the person's own files, by which it is.
@@ -94,4 +94,46 @@ export function asksSomethingElse(words: string): boolean {
   if (!said || SETTING.test(said) || AT_START.test(said)) return false;
   if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said)) return true;
   return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|don ?t forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
+}
+
+/**
+ * Another program, or a thing of the computer's or the room's that ZOOD has
+ * no setting for. "Open a new window in Excel" set how ZOOD opens files,
+ * "switch to the English keyboard" changed its language, and «رجّع إعدادات
+ * الراوتر» opened Reset all settings (the third judge, 2026-12-31): the rest
+ * of the sentence was a setting's own words, and the program named was not
+ * looked at. "Convert this to Excel" is a tool's, so "to" is not among the
+ * words before a program; nor is "in windows", which is how files open.
+ */
+const PROGRAM_EN = String.raw`(?:(?:microsoft|ms|google|apple) )?(?:outlook|gmail|e-?mail app|excel|word|power ?point|onenote|teams|slack|skype|webex|chrome|safari|firefox|edge|whatsapp|telegram|signal|snapchat|instagram|facebook|twitter|linkedin|tiktok|youtube|netflix|spotify|maps|photoshop|figma|canva|notion|notepad|calculator|task manager|control panel|the (?:browser|terminal|start menu|taskbar|app store))`;
+const OF_ANOTHER_EN = new RegExp(
+  [
+    String.raw`\b(?:in|inside|on|of|from|for|my|the|open|launch|start|close|quit) (?:my |the )?${PROGRAM_EN}\b(?! (?:count|list|by word)\b)`,
+    String.raw`\b(?:outlook|gmail|excel|powerpoint|teams|chrome|safari|firefox|whatsapp|telegram|youtube|router|modem|wi-?fi|bluetooth) (?:settings?|preferences|options|app|window|tab)s?\b`,
+    String.raw`\b(?:english|arabic|french|urdu|other|on-?screen) keyboard\b|\bkeyboard (?:language|layout|input|to (?:english|arabic))\b|\bkeyboard(?:'s)? (?:light|backlight)\b`,
+    String.raw`\b(?:the|my|our|on|off) (?:router|modem|wi-?fi|bluetooth|hotspot|music|song|radio|tv|television|lights|air ?con(?:ditioner)?|ac|car|alarm|wallpaper|taskbar|screensaver|ringtone|volume of the (?:music|song|video)|airplane mode)\b|\b(?:desktop|screen|phone|computer|mac|pc) (?:wallpaper|background)\b|^(?:play|pause|stop|skip) (?:the |some |this )?(?:music|song|radio|video)\b|\bwi-?fi\b|\bbluetooth\b`,
+    String.raw`\bmy status\b|\b(?:in|of|inside) (?:this|the|my) (?:\S+ )?(?:e-?mail|message|letter|chat|browser|website|video)\b`,
+  ].join('|'),
+);
+const PROGRAM_AR = String.raw`(?:اوتلوك|جيميل|اكسل|وورد|بوربوينت|باوربوينت|تيمز|كروم|سفاري|فايرفوكس|ايدج|واتساب|واتس اب|واتس|تليجرام|تلقرام|سناب|سناب شات|انستقرام|انستا|تويتر|فيسبوك|لينكدان|يوتيوب|نتفلكس|قوقل|خرايط|خرائط|متصفح)`;
+const THING_AR = String.raw`(?:كيبورد|راوتر|مودم|واي فاي|وايفاي|بلوتوث|موسيقي|اغنيه|راديو|تلفزيون|مكيف|انوار|سياره|منبه|نغمه)`;
+const OF_ANOTHER_AR = new RegExp(
+  [
+    String.raw`(?:^| )(?:في|ب|من|علي|حق|حقت|مال|داخل|تطبيق|برنامج|افتح|شغل|سكر|اقفل|قفل) ?(?:ال)?${PROGRAM_AR}(?= |$)`,
+    // «البوربوينت» with its article is the program; «حوله وورد» is ZOOD's own tool.
+    String.raw`(?:^| )(?:بال|ال)${PROGRAM_AR}(?= |$)`,
+    String.raw`(?:^| )(?:و|ب|ل|لل|بال|ال)?${THING_AR}(?= |$)`,
+    String.raw`(?:^| )لغه (?:ال)?(?:لوحه (?:ال)?مفاتيح|كتابه بالكيبورد)|(?:^| )(?:حول|غير|بدل)(?: ال| )لوحه (?:ال)?مفاتيح (?:ل|لل|الي)\S`,
+    String.raw`(?:^| )خلفيه (?:ال)?(?:جهاز|كمبيوتر|لابتوب|جوال|سطح المكتب|شاشه)(?= |$)`,
+    String.raw`(?:^| )(?:في|من|داخل) (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رساله|بريد|محادثه|فيديو)(?= |$)`,
+  ].join('|'),
+);
+/** A question no word at its start gives away: «من كتب…», and one asked at the end, «صوتي تعبان وش أشرب». */
+const ASKED_AR = /^(?:من|مين) (?!(?:اليوم|الحين|الان|بكره|بعد|قبل|هنا|غير|دون|فضلك|ال)(?= |$|\S))[ء-ي]{3,}(?= )| (?:وش|ايش|شو) (?:ا|ن)[ء-ي]{2,5}$/;
+
+/** Whether `words` are about another program or the computer itself, and not about ZOOD's settings. */
+export function asksOfAnother(words: string): boolean {
+  const said = normalize(words).replace(BEFORE, '');
+  if (!said || /\bzood\b|زود/.test(said)) return false;
+  return OF_ANOTHER_EN.test(said) || OF_ANOTHER_AR.test(said) || ASKED_AR.test(said);
 }

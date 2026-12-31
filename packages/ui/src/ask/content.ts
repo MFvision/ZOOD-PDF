@@ -124,6 +124,7 @@ export function pointsHere(words: string): boolean {
 export function asksAGeneralQuestion(words: string): boolean {
   const said = simple(words).replace(/[.!…]+$/, '');
   if (!said || SETTING.test(said) || HERE.test(said)) return false;
-  if (asksAboutWords(words) || asksToReadOut(words)) return false;
+  // "Type my usual greeting": wanted where the person writes, not as an answer.
+  if (asksAboutWords(words) || asksToReadOut(words) || /^(?:please )?(?:type|insert|paste) /.test(said)) return false;
   return QUESTION.test(said) || asksTheWorld(words) || TEXT.test(said);
 }

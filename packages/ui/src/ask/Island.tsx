@@ -102,7 +102,7 @@ import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
-import { asksSomethingElse } from './elsewhere';
+import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
@@ -2200,7 +2200,7 @@ function Island() {
     const readOut = !moment.ours && asksToReadOut(words);
     const about = readOut || asksAboutWords(words) || asksForText(words) || general;
     // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
-    const setting = named && !about && !asksSomethingElse(words);
+    const setting = named && !about && !asksSomethingElse(words) && !asksOfAnother(words);
     // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
     const shortcut = named && !moment.ours ? shortcutAsked(words) : null;
     if (shortcut) return await shortcutLane(words, shortcut, spoken);
