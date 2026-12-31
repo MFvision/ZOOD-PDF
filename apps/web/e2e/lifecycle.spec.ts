@@ -815,7 +815,8 @@ for (const lang of LANGS) {
         const name = download.suggestedFilename();
         const path = test.info().outputPath(`d-export-${name}`);
         await download.saveAs(path);
-        await expect(pane(page).getByRole('status')).toHaveText(say(lang, 'export.done', { name }));
+        // The file is protected, and what is taken from it is not: that is said.
+        await expect(pane(page).getByRole('status')).toHaveText(`${say(lang, 'export.done', { name })} ${say(lang, 'export.open')}`);
         const bytes = readFileSync(path);
         expect(bytes.length, `${name} is not empty`).toBeGreaterThan(200);
         return { name, bytes, path };
