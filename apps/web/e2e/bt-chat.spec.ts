@@ -19,7 +19,7 @@ async function host(page: Page, state: 'missing' | 'ready' | 'downloading', fail
 }
 const tool = async (page: Page, name: string) => { await page.getByRole('button', { name: 'Tools', exact: true }).first().click().catch(() => undefined); await page.getByRole('button', { name, exact: true }).or(page.getByRole('menuitem', { name, exact: true })).or(page.getByRole('option', { name, exact: true })).first().click(); };
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __ai: S }).__ai.calls);
-const progress = (page: Page, received: number) => page.evaluate((r) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit('warraq://ai-download', { id: 'qwen2.5-1.5b', received: r, total: 1117e6 }), received);
+const progress = (page: Page, received: number) => page.evaluate((r) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit('warraq://ai-download', { id: 'qwen3.5-2b', received: r, total: 1117e6 }), received);
 async function open(page: Page) { const { chooseTool } = await import('./helpers'); await desk(page, THREE); await chooseTool(page, 'AI'); }
 async function back(page: Page) { const { chooseTool } = await import('./helpers'); await chooseTool(page, 'Compress'); await page.waitForTimeout(400); await chooseTool(page, 'AI'); await page.waitForTimeout(500); }
 void tool;

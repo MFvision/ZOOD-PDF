@@ -127,3 +127,13 @@ Left:
 
 Withdrawn, faults of my tests: raw JSON on two cards (`bt-askreal.mjs` took the engine's "ready" line for an answer when the model
 loaded slowly), and "Don't Save" pressed without asking (suspected from the word list; every press asks).
+
+## Ask ZOOD, fourth retest: PR 168 at c2c361c0 (2026-12-31, night)
+
+Linux, stand-in desktop host (without the small ranking model), engine rebuilt. `bt-ask` 21/21, `bt-ask2` 44/46 (S3, S4 meant),
+`bt-ask3` 20/20, `bt-ask4` 72/72, `bt-ask5` 11/11, `bt-chat` 9/9 (its progress event now names Qwen3.5 2B). All faults of the third retest are fixed.
+`bt-ask6.mjs`, new: yes and no by word 40 of 40 (Y, N, V, W); requests about other things 48 of 50 (X20, X50 reach a setting); oddly worded
+settings 22 of 45 found (P; the rest claim nothing). Real Qwen3.5 2B, 16 requests: six reminders kept as notes, no false tick.
+
+Left, older than this pull request (same at dd2cbac8 and 7e76db80): D cases, 10 of 12. "Do not listen to my microphone", "don't save my chats",
+«لا تشوف شاشتي» are answered "Okay, I won't do that" and nothing is switched off.
