@@ -125,7 +125,7 @@ function TextLayer({ host, registry }: { host: HTMLElement; registry: PluginRegi
   const place = next && !typing && next.after === chosen?.id && textToolOn(registry) ? next : null;
   const nextOn = place && sheetOf(registry, place.page);
   const onLetter = useEffectEvent((event: KeyboardEvent) => {
-    if (!place || !nextOn || !writes(event) || !isForPages(event, null)) return;
+    if (!place || !nextOn || !writes(event) || !isForPages(registry, event, null)) return;
     // The box is there, with the keyboard in it, before the letter is written.
     // The app and the viewer have commands on single letters, and this is none.
     event.stopPropagation();
@@ -175,7 +175,7 @@ function TextLayer({ host, registry }: { host: HTMLElement; registry: PluginRegi
   });
   // With nothing chosen, Escape puts the text tool down.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || typing || chosen || !isForPages(event, layer.current)) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || typing || chosen || !isForPages(registry, event, layer.current)) return;
     if (putTextToolDown(registry)) event.preventDefault();
   });
   useEffect(() => {

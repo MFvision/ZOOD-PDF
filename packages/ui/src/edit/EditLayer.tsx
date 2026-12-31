@@ -5,6 +5,7 @@ import { onlyLogged } from '../core/failures';
 import type { ParagraphData } from '../core/types';
 import { useFormRuntime } from '../forms/FormRuntime';
 import { useT } from '../i18n/useT';
+import { isCovered } from '../shell/typing';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { AddTextEditor } from './AddTextEditor';
 import { BlockBox } from './BlockBox';
@@ -291,7 +292,7 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   // text. A click anywhere else on the pages lets go of it.
   const keysFromNowhere = useEffectEvent((event: globalThis.KeyboardEvent) => {
     const view = layer.current && scrollerOf(layer.current);
-    if (event.defaultPrevented || !chosenBlock || held || (event.target !== window.document.body && event.target !== view)) return;
+    if (event.defaultPrevented || !chosenBlock || held || isCovered() || (event.target !== window.document.body && event.target !== view)) return;
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       void remove(chosenBlock);
@@ -366,7 +367,7 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   /** Keys on the chosen block and on its tools; the arrows are Move's, and are used by then. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as Element;
-    if (event.defaultPrevented || !chosenBlock || !target.closest('.edit-box, .block-tools')) return;
+    if (event.defaultPrevented || !chosenBlock || isCovered() || !target.closest('.edit-box, .block-tools')) return;
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       void remove(chosenBlock);
