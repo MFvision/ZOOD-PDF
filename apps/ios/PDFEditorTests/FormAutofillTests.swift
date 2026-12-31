@@ -209,4 +209,154 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(saved.annotations.first { $0.fieldName == "رقم الهوية" }?.widgetStringValue, "1098765432")
         model.close()
     }
+
+    // MARK: - The break-test of 2026-12-31 (docs/bugs/BUGS.md, I1 to I5)
+
+    /// The form's values as the core reads them off `bytes`.
+    private func values(in bytes: Data) async throws -> [String: String] {
+        struct Answer: Decodable { let fields: [FormModel.Field] }
+        let reply = try await Core.callStatic(op: "forms.inspect", args: PasswordArgs(password: nil), blobs: [bytes])
+        return Dictionary(try reply.decode(Answer.self).fields.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private func labelled(_ label: String, name: String = "Text1") -> FillableField {
+        FillableField(name: name, label: label, tooltip: "", current: "", page: 0, rect: .zero)
+    }
+
+    private var everyDetail: Profile {
+        var profile = profile
+        profile.employer = "ZOOD"
+        profile.address = "Riyadh"
+        profile.dateOfBirth = "1990-03-07"
+        profile.iban = "SA0380000000608010167519"
+        return profile
+    }
+
+    /// I1: whatever the model answers, and by the word list, another
+    /// person's box is never offered the person's own details.
+    func testAnotherPersonsFieldIsNeverOfferedMyDetails() async throws {
+        let others: [(String, ProfileKey)] = [
+            ("Emergency contact name", .nameEnglish), ("Emergency contact number", .phone), ("رقم جوال شخص للطوارئ", .phone),
+            ("Manager name", .nameEnglish), ("اسم المدير المباشر", .nameArabic), ("Manager email", .email),
+            ("Father name", .nameEnglish), ("اسم الأب", .nameArabic), ("Spouse name", .nameEnglish), ("اسم الزوجة", .nameArabic),
+            ("رقم هوية الزوجة", .nationalID), ("اسم الكفيل", .nameArabic), ("رقم هوية الكفيل", .nationalID),
+            ("Witness name", .nameEnglish), ("اسم الشاهد", .nameArabic), ("Next of kin phone", .phone),
+            ("Project name", .nameEnglish), ("مكان الميلاد", .dateOfBirth), ("Iqama expiry date", .nationalID),
+            ("Company address", .address), ("هاتف الشركة", .phone),
+        ]
+        for (label, key) in others {
+            let field = labelled(label)
+            let picked = FormAutofill.check([FieldAssignment(field: "Text1", profileKey: key, documentQuote: nil)],
+                                            fields: [field], profile: everyDetail, documentText: "")
+            XCTAssertEqual(picked.map(\.value), [], "a model's pick for “\(label)”")
+            let listed = try await FormAutofill.propose(fields: [field], profile: everyDetail, documentText: "", engine: WordListEngine())
+            XCTAssertEqual(listed.map(\.value), [], "the word list for “\(label)”")
+        }
+        // The box's own name can say whose it is, too.
+        XCTAssertEqual(FormAutofill.check([FieldAssignment(field: "emergency_phone", profileKey: .phone, documentQuote: nil)],
+                                          fields: [labelled("Phone", name: "emergency_phone")], profile: everyDetail, documentText: ""), [])
+    }
+
+    /// Beside I1: the person's own boxes are still filled.
+    func testMyOwnFieldsAreStillOffered() async throws {
+        let mine: [(String, String)] = [
+            ("Full name", "Mohammed Alghammas"), ("Employee name", "Mohammed Alghammas"), ("اسم الموظف", "محمد الغماس"),
+            ("الاسم الرباعي", "محمد الغماس"), ("رقم الهوية / الإقامة", "1234567890"), ("Mobile number", "0500000000"),
+            ("رقم جوال الموظف", "0500000000"), ("Email address", "m@example.com"), ("جهة العمل", "ZOOD"),
+            ("Date of birth", "1990-03-07"), ("تاريخ الميلاد", "1990-03-07"), ("Home address", "Riyadh"),
+        ]
+        for (label, value) in mine {
+            let listed = try await FormAutofill.propose(fields: [labelled(label)], profile: everyDetail, documentText: "", engine: WordListEngine())
+            XCTAssertEqual(listed.map(\.value), [value], label)
+            XCTAssertEqual(listed.map(\.accepted), [true], label)
+        }
+    }
+
+    /// I2: "Phone ____ Email ____" is one line of text and two boxes.
+    func testFieldsOnOneLineEachTakeTheirOwnDetail() async throws {
+        let model = try await PartB.loadedModel("en-form", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        await form.detect()
+        await form.create()
+        XCTAssertNil(form.error)
+        let fields = await FormAutofill.fields(in: model)
+        let labels = Dictionary(fields.map { ($0.name, $0.label) }, uniquingKeysWith: { a, _ in a })
+        for (name, other) in [("Phone", "Email"), ("Email", "Phone")] {
+            let label = try XCTUnwrap(labels[name], "\(labels)")
+            XCTAssertTrue(label.contains(name), "\(name) is labelled “\(label)”")
+            XCTAssertFalse(label.contains(other) || label.contains("birth"), "\(name) is labelled “\(label)”")
+        }
+        let proposals = try await FormAutofill.propose(fields: fields, profile: everyDetail, documentText: "", engine: WordListEngine())
+        let values = Dictionary(proposals.map { ($0.field.name, $0.value) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(values["Phone"], "0500000000")
+        XCTAssertEqual(values["Email"], "m@example.com")
+        model.close()
+    }
+
+    /// Fills `break-hr.pdf` with `picks` as a model would, and answers what
+    /// the file then holds.
+    private func filled(_ picks: [String: ProfileKey], from profile: Profile) async throws -> [String: String] {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        defer {
+            model.close()
+            try? FileManager.default.removeItem(at: folder.appending(path: "break-hr.pdf"))
+        }
+        let fields = await FormAutofill.fields(in: model)
+        let proposals = FormAutofill.check(picks.map { FieldAssignment(field: $0.key, profileKey: $0.value, documentQuote: nil) },
+                                           fields: fields, profile: profile, documentText: "")
+        _ = try await FormAutofill.write(proposals, into: model, undoManager: nil)
+        return try await values(in: model.bytes)
+    }
+
+    /// I3: `t3` takes ten characters.
+    func testANumberLongerThanItsFieldIsNeverCutNorOverflows() async throws {
+        var mine = Profile()
+        mine.phone = "+966 50 123 4567"
+        // The same number, written the short way.
+        let short = try await filled(["t3": .phone], from: mine)
+        XCTAssertEqual(short["t3"], "0501234567")
+        // Another country's has no shorter way: left empty, not cut.
+        mine.phone = "+971 50 123 4567"
+        let long = try await filled(["t3": .phone], from: mine)
+        XCTAssertEqual(long["t3"], "")
+    }
+
+    /// I4: `t2` asks for dd/mm/yyyy, `t11` for mm/dd/yyyy, `t5` says nothing.
+    func testABirthDateIsWrittenAsTheFieldAsks() async throws {
+        let values = try await filled(["t2": .dateOfBirth, "t11": .dateOfBirth, "t5": .dateOfBirth], from: everyDetail)
+        XCTAssertEqual(values["t2"], "07/03/1990")
+        XCTAssertEqual(values["t11"], "03/07/1990")
+        XCTAssertEqual(values["t5"], "1990-03-07")
+    }
+
+    /// I5, Fill form: `d1` is a dd/mm/yyyy date box.
+    func testFillFormDoesNotSaveADateTheFormRefuses() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        let wrong = await form.fill(["d1": "31/02/2026"])
+        XCTAssertFalse(wrong)
+        XCTAssertNotNil(form.error, "the person is told")
+        var held = try await values(in: model.bytes)
+        XCTAssertEqual(held["d1"], "")
+        form.clearError()
+        let right = await form.fill(["d1": "28/02/2026"])
+        XCTAssertTrue(right)
+        held = try await values(in: model.bytes)
+        XCTAssertEqual(held["d1"], "28/02/2026")
+        model.close()
+    }
+
+    /// I5, Autofill: a value changed by hand on the review sheet.
+    func testAutofillDoesNotWriteADateTheFormRefuses() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        let fields = await FormAutofill.fields(in: model)
+        let box = try XCTUnwrap(fields.first { $0.name == "d1" })
+        let typed = FillProposal(field: box, value: "31/02/2026", source: .profile(.dateOfBirth), accepted: true)
+        _ = try? await FormAutofill.write([typed], into: model, undoManager: nil)
+        let held = try await values(in: model.bytes)
+        XCTAssertEqual(held["d1"], "")
+        model.close()
+    }
 }

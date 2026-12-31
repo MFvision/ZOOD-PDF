@@ -408,6 +408,12 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/forms/ar-invoice.pdf
         buildPhase: resources
+      # My details' break-test (docs/bugs/BUGS.md, I1 to I5): a made-up form
+      # with dates and short boxes, and one with several blanks on a line.
+      - path: ../../tests/fixtures/forms/break-hr.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/en-form.pdf
+        buildPhase: resources
     dependencies:
       - target: PDFEditor
       # The wrapper's code is already inside the host app; the tests need only
@@ -468,6 +474,8 @@ targets:
       - path: ../../tests/fixtures/redact/contract.pdf
         buildPhase: resources
       - path: ../../tests/fixtures/forms/ar-invoice.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/break-hr.pdf
         buildPhase: resources
     dependencies:
       - target: PDFEditor
