@@ -103,6 +103,10 @@ struct SignatureStore: Sendable {
     }
 
     private func keyMakingOne() throws -> SymmetricKey {
+        #if DEBUG
+        // `-warraqNoKeychain 1`: the Keychain refuses, as in an unsigned app.
+        if UserDefaults.standard.bool(forKey: "warraqNoKeychain") { throw NSError(domain: NSOSStatusErrorDomain, code: -34018) }
+        #endif
         if let key = try existingKey() { return key }
         let key = SymmetricKey(size: .bits256)
         var attributes = query()

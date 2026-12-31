@@ -15896,6 +15896,16 @@
           }
         }
       }
+    },
+    "It can still go on this page, but you will have to draw it again next time.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما زال بإمكانك وضعه على هذه الصفحة، لكن عليك رسمه من جديد في المرة القادمة."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -29,6 +29,24 @@ final class AnnotateUITests: XCTestCase {
         return value
     }
 
+    /// The device cannot keep a signature safely: it still signs this page.
+    func testASignatureThatCannotBeKeptStillGoesOnThePage() throws {
+        let ui = try PartBApp.launch(fixture: PartBApp.invoice, arguments: ["-warraqFresh", "1", "-warraqNoKeychain", "1"])
+        ui.waitForPage(containing: "فاتورة")
+        ui.app.buttons["document.markup"].tap()
+        let canvas = ui.openSignatureCanvas()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 30), "the signature canvas: \(ui.tree)")
+        let from = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.6))
+        from.press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3)), withVelocity: .slow, thenHoldForDuration: 0.05)
+        let place = ui.app.buttons["signature.place"]
+        XCTAssertTrue(waitFor { place.isEnabled }, "strokes landed on the canvas")
+        place.tap()
+        let once = ui.app.buttons["signature.placeOnce"].firstMatch
+        XCTAssertTrue(once.waitForExistence(timeout: 10), "it says so, and offers to go on: \(ui.tree)")
+        once.tap()
+        XCTAssertTrue(ui.app.buttons["signature.confirm"].waitForExistence(timeout: 15), "the signature is over the page: \(ui.tree)")
+    }
+
     func testHighlightNoteStampAndSignatureSurviveSaveAndReopen() throws {
         var ui = try PartBApp.launch(language: PartBApp.arabic, fixture: PartBApp.invoice)
         ui.waitForPage(containing: "فاتورة")

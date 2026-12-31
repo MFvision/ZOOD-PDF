@@ -104,6 +104,7 @@ jobs:
         id: build
         env:
           PART: ${{ matrix.part }}
+          ONLY: ${{ inputs.only }}
         # Every error there is, not only those of the first file that has one.
         run: |
           build() {
@@ -114,7 +115,7 @@ jobs:
               "$@" build-for-testing > build.log 2>&1 || status=$?
             grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | sort -u | head -200 || true
           }
-          if [ "$PART" = usual ]; then
+          if [ "$PART" = usual ] && [ -z "$ONLY" ]; then
             build CODE_SIGNING_ALLOWED=NO
           else
             # Signed with no certificate, so the Keychain answers as it does on
@@ -298,7 +299,7 @@ jobs:
                 xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
                 -destination "id=$device" CODE_SIGNING_ALLOWED=NO $tests \
                 test-without-building > "only-$kind.log" 2>&1 || status=$?
-              grep -E "Test Case .*(passed|failed)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
               # The log can be read only when the whole job is over; these sooner.
               grep -hE "error: -\[" "only-$kind.log" | cut -c1-600 | head -9 | sed "s/^/::error::$kind /" || true
             done
