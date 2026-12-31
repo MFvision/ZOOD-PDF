@@ -719,6 +719,46 @@ export function headsAnUnknown(text: string): boolean {
   return rest.split(' ').some((word) => word !== '' && word !== '|' && word !== 'particulars' && !isPlain(word) && !inContext(word) && !bare(word).some((w) => PARTS.has(w) || FORM_WORDS.has(w)));
 }
 
+/** Who a heading may be about by trade or part, beside those of `PEOPLE`: a form named after one ("Engineer registration form") is theirs to fill in. */
+const TRADES = new Set(list(`
+  principal host hostess pharmacist dentist surgeon technician librarian accountant assistant consultant attendant president chairman chairwoman secretary dean captain guard
+  imam engineer translator interpreter teller tutor coach mentor specialist therapist trustee licensee
+  صيدلي مضيف مضيفه ناظر ناظره عميد عميده مهندس مهندسه مترجم مترجمه مستشار مستشاره محاسب محاسبه خبير فني اخصائي امام قائد حارس سكرتير مقاول مدرب مدربه وسيط
+`));
+/** English words that end as a trade does and are none. */
+const NO_TRADE = new Set(list(`
+  number other another letter order paper offer transfer register cover gender career weather water power quarter semester trimester september october november december summer winter
+  folder header footer banner poster answer matter chapter center theater voucher newsletter computer printer scanner router server former latter later further never over under after either
+  whether her cancer river tower corner disclaimer waiver reminder calendar tender charter cluster master meter parameter filter container trailer calculator color floor door error major minor
+  interior exterior honor labor favor sector vector factor motor monitor mirror prior junior senior superior list checklist assist exist persist consist wishlist member user
+  rather together altogether whatever however proper upper lower inner outer larger smaller higher newer older longer shorter better greater dinner supper
+`));
+const COMPANY = new Set(list('employer company organization organisation establishment شركه منشاه مؤسسه'));
+/** Arabic words that begin as a trade does («مستقبل الطلب») and are things: «موعد الزيارة», «ملخص الطلب». */
+const NO_TRADE_AR = new Set(list('موعد مواعيد موضوع مكان مصدر مبلغ مجال ملخص معايير ملف مقر محل مقدار مسار مفتاح محضر ملحق مراحل مقدم مبرر مرفق مستند مضمون مطلب منصب موقع موقف مؤهل'));
+
+/**
+ * Whether a heading is about somebody by what they do, or about where the
+ * person works: "School principal", «مستقبل الطلب», "Employer". No list holds
+ * every trade, so an English one is told by its ending and an Arabic one by
+ * its beginning beside the form's own word. What is under it is asked.
+ */
+export function headsATrade(text: string): 'trade' | 'company' | null {
+  if (titleAbout(text) !== undefined) return null;
+  for (const { words, main } of byScript(text)) {
+    if (!main) continue;
+    // «بيانات جهة العمل», "Company information": but not "Horizon Trading Company", which is a letterhead.
+    const key = ` ${words.join(' ')} `;
+    const known = words.every((word) => isIn(COMPANY, word) || isPlain(word) || inContext(word) || isIn(PARTS, word) || word === 'جهه' || word === 'مكان');
+    if (known && (words.some((word) => isIn(COMPANY, word)) || / (جهه|مكان) (ال)?عمل /.test(key))) return 'company';
+    if (isIn(TRADES, main)) return 'trade';
+    // A sentence that ends in such a word is no heading.
+    if (words.length <= 4 && ![FILLER, PLAIN, CONTEXT].some((set) => isIn(set, main)) && /^[a-z]{3,}(?:er|or|ist)s?$/.test(main) && !isIn(NO_TRADE, main)) return 'trade';
+    if (/^(?:ال)?م\p{L}{3,5}$/u.test(main) && !/(?:ات|ه|ي)$/.test(main) && !isIn(NO_TRADE_AR, main) && isIn(FORM_WORDS, words[1]) && words[1]!.startsWith('ال')) return 'trade';
+  }
+  return null;
+}
+
 /** Every word of the phrases above and of `PLAIN`, long enough that one letter does not make it another. */
 const KNOWN_WORDS: readonly string[] = [...new Set([...PHRASES.flatMap(({ phrase }) => phrase.split(' ')), ...PLAIN])].filter((word) => word.length >= 4);
 
