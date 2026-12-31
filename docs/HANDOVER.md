@@ -264,6 +264,21 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
 
+## The iPhone and iPad app in Arabic (2026-12-31, same branch)
+
+- About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
+  guides, Quick tools, Sort with ZOOD, Ask ZOOD, the AI sheet, cloud drives. Xcode does not call
+  that an error. All have it now, in the words the desktop uses.
+- `scripts/ios/check-arabic.py` fails when any text in the Swift source has no Arabic, or when the
+  Arabic takes other values than the English. It needs no Mac: the `web` job runs it on Linux, and
+  `iOS compile` runs it again over the keys the compiler itself found (`--stringsdata`).
+- What the engine refuses was shown as its own English with its code ("E_EDIT: …"). It is said in
+  words now, in both languages (`CoreError.errorDescription`); the code stays for the tests.
+- Signing's "Place" was the Arabic for "put it here"; it is its own text now ("Location", المكان).
+- Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
+- What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
+  in English.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes

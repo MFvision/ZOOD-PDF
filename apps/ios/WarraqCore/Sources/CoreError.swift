@@ -107,3 +107,23 @@ extension CoreError {
         return false
     }
 }
+
+/// What the person reads when the core refuses something. Its own message is
+/// English and carries a code, so an Arabic reader was shown "E_EDIT: …"
+/// (found 2026-12-31). The words are in the app's own catalogue.
+extension CoreError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .password: String(localized: "That file needs its password.")
+        case .parse: String(localized: "That is not a PDF this app can read.")
+        case .page: String(localized: "That page is not in this document.")
+        case .render: String(localized: "This page could not be drawn.")
+        case .font: String(localized: "The text could not be written with this font. Try another one.")
+        case .edit: String(localized: "This change could not be made to this document.")
+        case .io: String(localized: "The file could not be saved. Check the free space and try again.")
+        case .sign: String(localized: "The signature could not be made or checked.")
+        case .arguments, .unknownOperation, .index, .panic, .other, .closed, .badReply:
+            String(localized: "This could not be done. Try again.")
+        }
+    }
+}
