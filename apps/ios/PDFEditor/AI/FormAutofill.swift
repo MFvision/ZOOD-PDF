@@ -15,6 +15,8 @@ struct FillableField: Identifiable, Equatable, Sendable {
     /// In the core's stored space (points from the crop box's top-left,
     /// y down, before `/Rotate`), where its text lines are.
     let rect: CGRect
+    /// What the box takes: how many characters, a date in which order.
+    var box = FormBox()
 
     var id: String { name }
 
@@ -39,6 +41,12 @@ struct FillProposal: Identifiable, Equatable, Sendable {
     var accepted: Bool
 
     var id: String { field.name }
+
+    /// Longer than its box takes: shown, and never written cut.
+    var tooLong: Bool { field.box.isTooLong(value) }
+
+    /// Whether Fill writes it.
+    var goesIn: Bool { accepted && !tooLong && !value.trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
 /// Reads the form's fields, asks the engine which detail fills which, and
@@ -65,6 +73,7 @@ enum FormAutofill {
         guard let pdf = model.pdf else { return [] }
         var found: [FillableField] = []
         var seen: Set<String> = []
+        let takes = await FormBox.all(in: model)
         for index in 0..<pdf.pageCount {
             guard let page = pdf.page(at: index) else { continue }
             let all = page.annotations.filter { $0.type == "Widget" }
@@ -89,7 +98,8 @@ enum FormAutofill {
                 if !current.isEmpty { label = label.replacingOccurrences(of: current, with: "").trimmingCharacters(in: .whitespaces) }
                 let tooltip = (widget.value(forAnnotationKey: PDFAnnotationKey(rawValue: "/TU")) as? String) ?? ""
                 found.append(FillableField(name: name, label: label, tooltip: String(tooltip.prefix(120)),
-                                           current: current, page: index, rect: rect))
+                                           current: current, page: index, rect: rect,
+                                           box: takes[name] ?? FormBox(maxLength: widget.maximumLength)))
             }
         }
         return found
@@ -247,10 +257,20 @@ enum FormAutofill {
             if let key = assignment.profileKey {
                 let value = profile.value(key)
                 guard !value.isEmpty, asks(field, for: key) else { continue }
-                proposal = FillProposal(field: field, value: value, source: .profile(key), accepted: field.current.isEmpty)
+                var accepted = field.current.isEmpty
+                if key == .dateOfBirth {
+                    // A Hijri box is not given the date in another calendar.
+                    if field.box.hijri { continue }
+                    // Kept in a way that cannot be read for sure: the
+                    // person looks at it before it goes into a date box.
+                    if field.box.datePattern != nil, FormBox.day(value) == nil { accepted = false }
+                }
+                let fitted = field.box.fitted(value)
+                proposal = FillProposal(field: field, value: fitted, source: .profile(key), accepted: accepted && !field.box.isTooLong(fitted))
             } else if let quote = assignment.documentQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty, quote.count <= 200,
                       documentText.contains(quote) {
-                proposal = FillProposal(field: field, value: quote, source: .document, accepted: field.current.isEmpty)
+                proposal = FillProposal(field: field, value: quote, source: .document,
+                                        accepted: field.current.isEmpty && !field.box.isTooLong(quote))
             } else {
                 continue
             }
@@ -284,7 +304,7 @@ enum FormAutofill {
     @MainActor
     static func write(_ proposals: [FillProposal], into model: DocumentModel, undoManager: UndoManager?) async throws -> Int {
         guard let pdf = model.pdf else { return 0 }
-        let accepted = proposals.filter { $0.accepted && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        let accepted = proposals.filter(\.goesIn)
         if accepted.isEmpty { return 0 }
         var written = 0
         for proposal in accepted {

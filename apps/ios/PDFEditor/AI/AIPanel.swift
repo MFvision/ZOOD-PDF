@@ -361,8 +361,14 @@ private struct ProposalRow: View {
             .accessibilityIdentifier("autofill.accept.\(proposal.field.name)")
             TextField("Value", text: $proposal.value)
                 .textFieldStyle(.roundedBorder)
-                .disabled(!proposal.accepted)
+                .disabled(!proposal.accepted && !proposal.tooLong)
                 .accessibilityIdentifier("autofill.value.\(proposal.field.name)")
+            if proposal.tooLong {
+                Text("Too long for this field, which takes \(proposal.field.box.maxLength) characters: it is not filled, so nothing is cut.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.tooLong.\(proposal.field.name)")
+            }
         }
         .padding(.vertical, Space.x1)
     }
@@ -411,7 +417,7 @@ final class FormAutofillModel: Identifiable {
     }
 
     var acceptedCount: Int {
-        proposals.count { $0.accepted && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        proposals.count { $0.goesIn }
     }
 
     /// Back from adding details: asks again with them.

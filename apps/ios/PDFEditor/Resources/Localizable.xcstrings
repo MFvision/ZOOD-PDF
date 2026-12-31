@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Too long for this field, which takes %lld characters: it is not filled, so nothing is cut.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أطول مما يتسع له هذا الحقل (الحد %lld حرفًا): لن يُعبَّأ حتى لا تُقطع القيمة."
+          }
+        }
+      }
+    },
     "Autofill": {
       "localizations": {
         "ar": {

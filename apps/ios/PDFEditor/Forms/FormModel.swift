@@ -101,8 +101,22 @@ final class FormModel {
         let options: [String]?
         let states: [String]?
         let editable: Bool?
+        /// The most characters a text field takes, where it says.
+        let maxLength: Int?
+        let format: Format?
 
         var id: String { name }
+
+        /// What the field's format script does (`forms.inspect`).
+        struct Format: Decodable, Equatable, Sendable {
+            let kind: String
+            let pattern: String?
+        }
+
+        /// What its box takes.
+        var box: FormBox {
+            FormBox(maxLength: maxLength ?? 0, datePattern: format?.kind == "date" ? format?.pattern : nil, hijri: format?.kind == "hijri")
+        }
 
         struct Widget: Decodable, Equatable, Sendable {
             let page: Int
