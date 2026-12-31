@@ -37,10 +37,11 @@ const MOST_PULLED: f32 = 50.0;
 /// The least width a letter that says something is given (thousandths of an
 /// em). One with none, or that steps the pen back, stands where its
 /// neighbour does, and readers put the two in either order: Amiri's rāʾ
-/// under a kāf made "يتركّز" read "يرتكّز".
-const LEAST_WIDE: f32 = 40.0;
+/// under a kāf made "يتركّز" read "يرتكّز". More than a tenth, because MuPDF
+/// takes the same letter twice within that for bold, and drops one ("ججه").
+const LEAST_WIDE: f32 = 105.0;
 /// The furthest a letter's start is moved out over its neighbour for that.
-const MOST_LEAD: f32 = 90.0;
+const MOST_LEAD: f32 = 155.0;
 
 /// One letter as it is drawn: the glyphs and where they stand from the
 /// letter's start, how far it moves the pen (font units), and its text.
@@ -126,6 +127,7 @@ pub(crate) fn needs_own_glyph(
             && g.x_offset == 0.0
             && g.y_offset == 0.0
             && pulled.abs() <= MOST_PULLED
+            && (g.x_advance >= LEAST_WIDE || says_only_marks(g))
             && plain(g)
         {
             return None;

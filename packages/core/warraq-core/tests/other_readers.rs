@@ -210,11 +210,11 @@ fn words(pdf: &[u8]) -> Vec<String> {
         let mut last: Option<(f32, f32)> = None;
         let mut before: Option<(f32, String)> = None;
         for g in shown(&doc, &content, &fonts) {
-            // A letter drawn twice in one place is taken for bold. Poppler
-            // keeps two that stand a twenty-fifth of an em apart (Nastaliq's).
+            // A letter drawn twice in one place is taken for bold; MuPDF calls
+            // a tenth of an em one place, and read Amiri's "ججه" as "جه".
             let again = before
                 .as_ref()
-                .is_some_and(|(x, text)| (g.x - x).abs() < 0.03 * g.size && *text == g.text);
+                .is_some_and(|(x, text)| (g.x - x).abs() < 0.1 * g.size && *text == g.text);
             before = Some((g.x, g.text.clone()));
             if again {
                 continue;
