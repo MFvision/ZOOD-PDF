@@ -124,16 +124,18 @@ extension BatchTests {
     func testReplacingWithAProtectedFileReplacesAndLeavingItOutChangesNothing() async throws {
         let model = try await PartB.loadedModel(Self.threePages, in: place())
         let pages = PagesModel(model: model)
-        let first = await start(of: model, page: 0)
+        // The second page: the protected file begins with this file's own first page, word for word.
+        let second = await start(of: model, page: 1)
         let locked = try PartB.fixture("variant-encrypted-aes256")
         for typed in [nil, Self.password] {
-            pages.bring([.init(name: "locked.pdf", bytes: locked)], to: .inPlaceOf(0))
+            pages.bring([.init(name: "locked.pdf", bytes: locked)], to: .inPlaceOf(1))
             let deadline = Date(timeIntervalSinceNow: 20)
             while pages.question == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(30)) }
             pages.answer(typed)
             try await settle(pages)
-            let now = await start(of: model, page: 0)
-            XCTAssertEqual(now == first, typed == nil)
+            let now = await start(of: model, page: 1)
+            XCTAssertEqual(now == second, typed == nil)
+            if typed == nil { XCTAssertEqual(model.pageCount, 3) }
         }
         let lockedCount = try await Core.open(bytes: locked, password: Self.password).pageCount
         XCTAssertEqual(model.pageCount, 2 + lockedCount)
