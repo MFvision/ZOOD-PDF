@@ -85,6 +85,10 @@ for (const lang of ['en', 'ar'] as const) {
     }
     const saved = await save(page, `renamed-${lang}`);
     expect((await callOn<{ fields: { name: string }[] }>('forms.inspect', saved)).result.fields.map((field) => field.name)).toEqual(['City']);
+    // Pressed one after another without a pause, each still counts.
+    for (const keys of ['ControlOrMeta+Shift+z', 'ControlOrMeta+z', 'ControlOrMeta+z', 'ControlOrMeta+Shift+z']) await page.keyboard.press(keys);
+    await expect(nameBox(page, lang)).toHaveValue('City');
+    await expect.poll(() => names(page)).toEqual(['City']);
     // The names all taken back, Undo goes on to the field.
     await page.keyboard.press('ControlOrMeta+z');
     await page.keyboard.press('ControlOrMeta+z');

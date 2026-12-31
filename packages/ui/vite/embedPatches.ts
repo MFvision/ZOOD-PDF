@@ -286,13 +286,16 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   {
     // A new name was written and never put on the history: Undo left it, and
     // took back the step before it, which was the field itself (row J25,
-    // 2026-12-31). The first run of a step is the rename already made.
+    // 2026-12-31). The first run of a step is the rename already made. Undo and
+    // Redo pressed quickly wait for one another: the name written is chosen by
+    // the one the field has, which the step before is still changing.
     why: 'a new name of a field is a step Undo takes back',
     find: 'this.syncFieldBatch(o,n),l.resolve({outcome:"renamed"})',
     replace:
-      'this.syncFieldBatch(o,n);const f=a.widget.field.name,h=t=>{const n=this.getCoreDocumentOrThrow(o).document,i=n&&this.resolveWidgetPage(e,o,n);if(!i)return;' +
-      'const r=new qn(new It);r.execute(async()=>{const a=this.getFieldGroup(e,o);await r.run(()=>this.engine.renameWidgetField(n,i.page,i.widget,t));' +
-      'this.syncFieldBatch(o,await this.readFieldWidgets(n,a,r,!1))},e=>({code:pn.Unknown,message:String(e)}))};let p=!0;' +
+      'this.syncFieldBatch(o,n);const f=a.widget.field.name,h=t=>{this.renames=(this.renames??Promise.resolve()).then(()=>new Promise(r=>{' +
+      'const n=this.getCoreDocumentOrThrow(o).document,i=n&&this.resolveWidgetPage(e,o,n);if(!i)return r();const a=new It,s=new qn(a);a.wait(()=>r(),()=>r());' +
+      's.execute(async()=>{const r=this.getFieldGroup(e,o);await s.run(()=>this.engine.renameWidgetField(n,i.page,i.widget,t));' +
+      'this.syncFieldBatch(o,await this.readFieldWidgets(n,r,s,!1)),a.resolve(!0)},e=>({code:pn.Unknown,message:String(e)}))})).catch(()=>{})};let p=!0;' +
       'this.history&&this.history.forDocument(o).register({execute:()=>{p?p=!1:h(i)},undo:()=>h(f)},this.FORM_HISTORY_TOPIC);' +
       'l.resolve({outcome:"renamed"})',
   },
