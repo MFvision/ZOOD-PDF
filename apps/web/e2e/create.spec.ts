@@ -62,7 +62,8 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     const path = test.info().outputPath('words.pdf');
     await download.saveAs(path);
     const read = (await pagesOf(path)).map((one) => one.text).join(' ');
-    for (const word of text.split(' ')) expect(read.split(/\s+/), read).toContain(word);
+    // Two harakat on one letter are the same word in either order.
+    for (const word of text.normalize('NFC').split(' ')) expect(read.normalize('NFC').split(/\s+/), read).toContain(word);
   });
 
   test('a Word document: its Arabic reads back as typed, its landscape section is a page of its own', async ({ page, stayLocal: _ }) => {
