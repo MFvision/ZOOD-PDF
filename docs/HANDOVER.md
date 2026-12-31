@@ -28,8 +28,11 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
   `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
   uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
-- **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
-  (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
+- **Known and waiting:** End pressed in book view while a page is still turning can leave the file
+  short of its end (G6); the fix is on #163 and goes in once it is checked.
+- **Pages open at the window's width now (#163), so larger:** a browser test that presses near a
+  page's foot shows the whole page first (`showWholePage`); one that counts tabs names the strip of
+  open documents, as the comments' panel has tabs too.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
