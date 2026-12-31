@@ -119,8 +119,7 @@ pub fn call(
     match name {
         "tables" => {
             let a: Page = args(json)?;
-            let lines = doc.text_lines(a.page)?;
-            let glyphs = doc.glyphs(a.page)?;
+            let (lines, glyphs) = doc.lines_and_glyphs(a.page)?;
             let rules = doc.drawing(a.page)?.rules;
             let cells = |cells: &[LineCell]| -> Vec<Value> {
                 cells
