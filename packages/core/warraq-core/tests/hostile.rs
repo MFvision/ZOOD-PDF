@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use warraq_core::{call_static, Document};
 
+mod hostile_pictures;
+
 /// Whether to run here. The budgets below are for an optimised build: an
 /// unoptimised one is twenty to fifty times slower at decoding and shaping,
 /// so `cargo test` (debug) would spend ten minutes proving nothing. CI runs
@@ -1317,6 +1319,43 @@ fn creating_a_document_from_one_endless_word_is_quick() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A page whose picture is a thousand of what a form has ten of. The search
+/// for the blanks of a scan reads what it can, gives up on the rest, and
+/// never proposes more places than a form can have.
+#[test]
+fn pictures_made_to_take_long_are_searched_in_time() {
+    if !optimised_or_asked("pictures_made_to_take_long_are_searched_in_time") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let only = std::env::var("WARRAQ_HOSTILE_ONLY").ok();
+    let words = hostile_pictures::words();
+    let mut failures = vec![];
+    for (name, bytes) in hostile_pictures::cases() {
+        if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) {
+            continue;
+        }
+        for (args, how) in [("{}", "alone"), (words.as_str(), "with words")] {
+            let (args, bytes) = (args.to_string(), bytes.clone());
+            let label = format!("{name}, {how}");
+            let outcome = measured(&label, move || {
+                let reply = call_static("forms.detect", &args, vec![bytes]).unwrap();
+                let answer: serde_json::Value = serde_json::from_str(&reply.json).unwrap();
+                let found = answer["pages"][0]["fields"].as_array().map_or(0, Vec::len);
+                assert!(found <= 1500, "{found} places");
+                eprintln!("  -> {found} places");
+            });
+            eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+            // One call, where the budget is for forty.
+            if outcome.took > time_budget(0) / 2 {
+                failures.push(format!("{label}: took {:?}", outcome.took));
+            }
+            check(&label, 0, &outcome, &mut failures);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 // ---------------------------------------------------------------- mutation fuzzer
 
 struct Rng(u64);
@@ -1510,6 +1549,9 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
             }
         }
     }
+    // And a scanned form: one picture, and nothing else on the page.
+    let scan = format!("{root}/../../fixtures/forms-scanned/ar-lines.pdf");
+    v.push(("ar-lines.pdf".into(), std::fs::read(scan).unwrap()));
     // Small nasties make good seeds too (the bombs would only dominate).
     v.extend(nasties().into_iter().filter(|(_, b)| b.len() < 64 << 10));
     v
