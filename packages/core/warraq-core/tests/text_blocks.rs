@@ -1080,6 +1080,82 @@ fn words_over_a_scans_picture_are_covered_and_not_said_to_move() {
     assert!(after.ink(1.0, (at.0 + 200.0, at.1 + 200.0, at.2, at.3)) > 20);
 }
 
+/// Some scanners put the words they read under the picture instead of over it
+/// unseen: ordinary text, and the picture drawn on top of it. Moving it would
+/// put a second copy of the words on the page.
+#[test]
+fn words_under_a_scans_picture_are_like_those_unseen_over_it() {
+    let under = |clip: &str| {
+        page_of(
+            &format!("{TWO_LINES} q {clip} 600 0 0 800 0 0 cm /Im Do Q"),
+            "/XObject<</Im 6 0 R>>",
+            "",
+            &[picture_of_words(|_, _| 250)],
+        )
+    };
+    let bytes = under("");
+    let mut doc = open(bytes.clone());
+    assert_eq!(
+        said(&doc),
+        [
+            ("Hello world".into(), false, false, None),
+            ("Second line".into(), false, false, None)
+        ]
+    );
+    for (op, more) in [
+        ("text.move", json!({ "by": [10.0, 10.0] })),
+        ("text.scale", json!({ "factor": 2.0 })),
+        (
+            "text.replace",
+            json!({ "text": "Changed", "by": [10.0, 10.0] }),
+        ),
+    ] {
+        let mut args = json!({ "page": 0, "para": 0 });
+        for (key, value) in more.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        let refused = call(&mut doc, op, args, &[CAIRO]).expect_err(op);
+        assert!(refused.starts_with("E_PICTURE"), "{op}: {refused}");
+    }
+    assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
+
+    // Corrected and deleted they can be: the picture's words are covered.
+    let (_, first) = paragraph(&doc, "Hello world");
+    let (_, second) = paragraph(&doc, "Second line");
+    let para = done(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": 0, "text": "Hi" }),
+        &[CAIRO],
+    );
+    assert_eq!(said(&doc)[para], ("Hi".into(), true, true, None));
+    let beside = (first.0 + 20.0, first.1, first.2 - 20.0, first.3);
+    assert_eq!(Picture::of(&doc, 1.0).ink(1.0, beside), 0);
+    let (para, _) = paragraph(&doc, "Second line");
+    done(
+        &mut doc,
+        "text.delete",
+        json!({ "page": 0, "para": para }),
+        &[],
+    );
+    assert_eq!(Picture::of(&doc, 1.0).ink(1.0, second), 0);
+
+    // Page layout programs cut a picture by a clip: these words are beside
+    // what is seen of it, and are seen themselves.
+    let mut doc = open(under("300 0 300 800 re W n"));
+    assert!(said(&doc).iter().all(|(_, movable, ..)| *movable));
+    let (_, was) = paragraph(&doc, "Hello world");
+    done(
+        &mut doc,
+        "text.move",
+        json!({ "page": 0, "para": 0, "by": [0.0, 200.0] }),
+        &[],
+    );
+    let after = Picture::of(&doc, 1.0);
+    assert_eq!(after.ink(1.0, was), 0);
+    assert!(after.ink(1.0, (was.0, was.1 + 200.0, was.2, was.3)) > 100);
+}
+
 /// A form that draws itself is a broken file. A copy of it for the words
 /// that change would no longer be the same loop, and draw them once more
 /// with every edit: they stay as they are, and so does the picture under
