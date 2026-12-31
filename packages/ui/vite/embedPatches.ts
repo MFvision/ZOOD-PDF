@@ -226,6 +226,32 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'p=ou(p,i),n(p,{data:d.imageData}),(null==(l=c.behavior)?void 0:l.insertUpright)&&r&&' +
       `setTimeout(()=>{var e;null==(e=globalThis.${UPRIGHT_GLOBAL})||e(p.id,r)},0),t(null)`,
   },
+  // The boxes of a field's properties showed the field's own words again each
+  // time anything about it was drawn, and one change is still being written
+  // when the next is typed: "Jeddah" typed over "Option 2" became "Option
+  // 2eddah", or was lost (2026-12-31). A box now keeps what is typed in it,
+  // and is made anew when the field's own words change.
+  {
+    why: 'typing a field name while an earlier change is written lost letters (text field)',
+    find: 'type:"text",class:Gk,value:o.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:o.name,key:"value:"+o.name,onBlur',
+  },
+  {
+    why: 'the same, the other kinds of field',
+    find: 'type:"text",class:Gk,value:t.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:t.name,key:"value:"+t.name,onBlur',
+    count: 3,
+  },
+  {
+    why: 'the same, the default value of a text field',
+    find: 'type:"text",class:Gk,value:null!==(n=o.value)&&void 0!==n?n:"",maxLength',
+    replace: 'type:"text",class:Gk,defaultValue:null!==(n=o.value)&&void 0!==n?n:"",key:"value:"+(null!==(n=o.value)&&void 0!==n?n:""),maxLength',
+  },
+  {
+    why: 'the same, the choices of a list',
+    find: 'type:"text",class:Gk+" flex-1",value:e.label,onBlur',
+    replace: 'type:"text",class:Gk+" flex-1",defaultValue:e.label,key:"value:"+e.label,onBlur',
+  },
   {
     // Two radio buttons of one name are one question in every form (ISO
     // 32000-1, 12.7.4.2.4). The question came as a browser box, in English
