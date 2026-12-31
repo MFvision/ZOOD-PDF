@@ -1,7 +1,6 @@
 //! Text operations on existing pages: append a shaped line, replace a word.
 use crate::blocks::{Area, Face, Held, NewText};
 use crate::fonts::{embed_subset_font, FontSubset};
-use crate::page_text::{Edits, PageText};
 use crate::text_walk::Matrix;
 use crate::{Error, PdfDocument, Result};
 use lopdf::content::{Content, Operation};
@@ -305,7 +304,9 @@ pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) ->
             keep_edges: words.width.is_some(),
             color: words.color,
             upright: Matrix::IDENTITY,
+            by: (0.0, 0.0),
         },
+        None,
     )?;
     Ok(id)
 }
@@ -540,7 +541,7 @@ pub fn erase_area(
     rect: (f32, f32, f32, f32),
 ) -> Result<usize> {
     let area = shown_area(pdf, page_index, rect)?;
-    pdf.delete_text(page_index, &Held::Box(area))
+    pdf.delete_text(page_index, &Held::Box(area), None)
 }
 
 /// A box of the page's user space (x, y of the bottom edge, width, height)
@@ -554,59 +555,6 @@ fn shown_area(
         pdf.display_frame(page_index)?
             .shown_rect([x, y, x + w, y + h]);
     Ok((left, top, right - left, bottom - top))
-}
-
-/// Paints a box of the page as shown in `rgb` (0 to 1) over what the page
-/// draws so far, but under the blocks of added text. For text that is part
-/// of a picture under its own text layer (a ministry's certificates draw
-/// the whole page as an image, then the same words as text on top):
-/// erasing the text leaves the picture's words, so they are covered in the
-/// picture's own background colour before the new text is drawn.
-pub fn cover_area(
-    pdf: &mut PdfDocument,
-    page_index: usize,
-    (x, top, w, h): Area,
-    rgb: [f32; 3],
-) -> Result<()> {
-    let page_id = pdf.page_id(page_index)?;
-    if !(x.is_finite() && top.is_finite() && w.is_finite() && h.is_finite()) || w <= 0.0 || h <= 0.0
-    {
-        return Err(Error::Edit("the area to cover is empty".into()));
-    }
-    let r = pdf
-        .display_frame(page_index)?
-        .user_rect([x, top, x + w, top + h]);
-    let num = crate::blocks::exact;
-    let painted = format!(
-        "q\n{} {} {} rg\n{} {} {} {} re\nf\nQ\n",
-        num(rgb[0].clamp(0.0, 1.0)),
-        num(rgb[1].clamp(0.0, 1.0)),
-        num(rgb[2].clamp(0.0, 1.0)),
-        num(r[0]),
-        num(r[1]),
-        num(r[2] - r[0]),
-        num(r[3] - r[1]),
-    );
-    let page = PageText::read(pdf, page_index)?;
-    let first = page
-        .blocks
-        .iter()
-        .filter_map(|b| b.whole.as_ref())
-        .find(|w| w.base == Matrix::IDENTITY);
-    let mut edits = Edits::default();
-    let content = match first {
-        Some(block) => {
-            edits.put(0, block.range.start..block.range.start, painted);
-            page.apply(pdf, page_id, edits)?
-        }
-        None => {
-            let mut content = crate::blocks::settled(page.apply(pdf, page_id, edits)?);
-            content.push(b'\n');
-            content.extend(painted.bytes());
-            content
-        }
-    };
-    pdf.put_content(page_id, content)
 }
 
 /// Erase a paragraph and draw `edit.text` in its place, reflowed to the box width
@@ -650,7 +598,9 @@ pub fn replace_paragraph(
             keep_edges: true,
             color: None,
             upright: Matrix::IDENTITY,
+            by: (0.0, 0.0),
         },
+        None,
     )?;
     Ok(Replacement {
         lines_drawn,

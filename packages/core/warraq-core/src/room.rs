@@ -136,10 +136,23 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
     if ![left, right, top, w, h].iter().all(|v| v.is_finite()) {
         return Ok(nothing_more);
     }
+    // The page in the paragraph's frame. Words off its edge have no room on
+    // it: a file may put them anywhere, and the way from there to the page
+    // is not one to look along.
+    let page = turned_box(back, (0.0, 0.0, page_width, page_height));
+    let (page_right, page_foot) = (page.0 + page.2, page.1 + page.3);
+    let start = if asked.rtl { right } else { left };
+    let slack = size * if asked.loose { 0.35 } else { 0.15 };
+    let on_page = start >= page.0 - slack
+        && start <= page_right + slack
+        && top + h > page.1
+        && top < page_foot;
+    if !on_page {
+        return Ok(nothing_more);
+    }
 
     let scale = (2400.0 / page_width.max(page_height)).clamp(0.5, 2.0);
     let bitmap = doc.render_page(index, scale)?;
-    let slack = size * if asked.loose { 0.35 } else { 0.15 };
     let mut seen = Seen {
         px: bitmap.width as f32 / page_width,
         width: i64::from(bitmap.width),
@@ -155,11 +168,9 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
     seen.paper = paper(&seen, (x + dx, top, w, h), 0.35 * size);
     let step = 1.0 / seen.px;
 
-    // The page's edges in the paragraph's frame, less its margins.
-    let page = turned_box(back, (0.0, 0.0, page_width, page_height));
-    let (mut limit_left, mut limit_right) =
-        (page.0 + MARGIN.start(), page.0 + page.2 - MARGIN.start());
-    let mut limit_down = page.1 + page.3 - MARGIN.start();
+    // The page's edges, less its margins.
+    let (mut limit_left, mut limit_right) = (page.0 + MARGIN.start(), page_right - MARGIN.start());
+    let mut limit_down = page_foot - MARGIN.start();
     if asked.upright == Matrix::IDENTITY {
         let lines = doc.all_lines(index)?;
         let level = || lines.iter().filter(|l| l.turned.is_none());
@@ -177,10 +188,10 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         limit_left = page.0 + EDGE;
     }
     if right >= limit_right - 1.0 {
-        limit_right = page.0 + page.2 - EDGE;
+        limit_right = page_right - EDGE;
     }
     if top + h >= limit_down - 1.0 {
-        limit_down = page.1 + page.3 - EDGE;
+        limit_down = page_foot - EDGE;
     }
 
     let width = across(
@@ -195,29 +206,37 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
     // its line's own room is beside it, not under it.
     let run = asked.across.min(width).max(right - left);
     let (from, to) = if asked.rtl {
-        ((right - run).max(page.0), right)
+        (right - run, right)
     } else {
-        (left, (left + run).min(page.0 + page.2))
+        (left, left + run)
     };
+    let (from, to) = (from.max(page.0), to.min(page_right));
     let least = if asked.loose { 4 } else { 2 };
-    let mut bottom = top + h;
-    while bottom < limit_down {
-        let mut inked = 0;
-        let mut at = from + step;
-        while at < to - step {
-            inked += usize::from(seen.ink(at, bottom + step / 2.0));
-            at += step;
-        }
-        if inked >= least {
-            bottom -= 0.1 * size;
-            break;
-        }
-        bottom += step;
-    }
+    let bottom = top + h;
+    // In whole steps: added up, a step is lost beside a large enough number.
+    let columns = steps(to - from, step).saturating_sub(1);
+    let met = (0..steps(limit_down - bottom, step)).find(|down| {
+        let y = bottom + (*down as f32 + 0.5) * step;
+        (1..=columns)
+            .filter(|k| seen.ink(from + *k as f32 * step, y))
+            .take(least)
+            .count()
+            >= least
+    });
+    let bottom = match met {
+        Some(down) => bottom + down as f32 * step - 0.1 * size,
+        None => limit_down,
+    };
     Ok(Room {
         width,
         height: (bottom - top).max(h),
     })
+}
+
+/// How many steps a way is, `MOST` at most: more than the page is drawn with.
+fn steps(way: f32, step: f32) -> usize {
+    const MOST: f32 = 16_000.0;
+    (way / step).ceil().clamp(0.0, MOST) as usize
 }
 
 /// How far a line may run from its start edge before it meets something.
@@ -230,16 +249,17 @@ fn across(
     size: f32,
 ) -> f32 {
     let step = 1.0 / seen.px;
-    // From above its letters to under their tails.
+    // From above its letters to under their tails, no taller than the page
+    // is on its longer side.
     let band = (h - 0.05 * size).max(2.0 * step);
-    let rows = ((band / step) as usize).clamp(2, 8000);
+    let rows = steps(band, step).clamp(2, seen.width.max(seen.height) as usize + 2);
     let start = if rtl { right } else { left };
     let far = if rtl {
         (start - limit_left).max(0.0)
     } else {
         (limit_right - start).max(0.0)
     };
-    let columns = ((far / step) as usize).min(16_000);
+    let columns = steps(far, step);
     let place = |k: usize| {
         let along = (k as f32 + 0.5) * step;
         if rtl {

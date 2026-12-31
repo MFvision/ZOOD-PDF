@@ -18,7 +18,10 @@
 //! caller's own font — two faces are never mixed in one paragraph.
 //!
 //! Everything read from the file is bounded.
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+use std::rc::Rc;
 
 use crate::blocks::{Area, Held};
 use crate::face::{face_of, OriginalFace};
@@ -34,6 +37,10 @@ use warraq_text::{typed_lines, Alignment};
 const MAX_TOUNICODE: usize = 4 << 20;
 /// Fonts of one page read at most; runs in others have no face.
 const MAX_PAGE_FONTS: usize = 512;
+/// Runs of about one size looked at to find those in one box: a line has
+/// hundreds, and on a made-up page of tens of thousands of lines, each over
+/// all the others, every one of them would be asked about every one.
+const MAX_LOOKED_AT: usize = 4_096;
 /// The gap drawn for a space when the font has no code for one, in ems.
 const SPACE_WITHOUT_CODE: f32 = 0.27;
 
@@ -65,9 +72,10 @@ struct Codec {
     code_len: usize,
     /// Each character the font can draw: its code and its advance for a
     /// size of 1.
-    chars: HashMap<char, (u32, f32)>,
-    /// Every code that draws each character, when there are several.
-    all: HashMap<char, Vec<u32>>,
+    chars: Rc<HashMap<char, (u32, f32)>>,
+    /// The codes that draw a character others draw too: which character, how
+    /// many of them the font has before this one, and its advance.
+    others: HashMap<u32, (char, usize, f32)>,
 }
 
 /// A paragraph's own font, ready to draw new text.
@@ -80,10 +88,16 @@ pub struct OwnFont {
     /// The size the paragraph is set in, in page units.
     pub size: f32,
     code_len: usize,
-    chars: HashMap<char, (u32, f32)>,
+    chars: Rc<HashMap<char, (u32, f32)>>,
+    /// Those the paragraph itself draws by another of the font's codes.
+    instead: HashMap<char, (u32, f32)>,
 }
 
 impl OwnFont {
+    fn code(&self, c: char) -> Option<(u32, f32)> {
+        self.instead.get(&c).or_else(|| self.chars.get(&c)).copied()
+    }
+
     /// Whether every character of `text` can be drawn with this font.
     /// White space needs no code: a gap is left for it.
     pub fn covers(&self, text: &str) -> bool {
@@ -94,8 +108,8 @@ impl OwnFont {
     /// The code and the width of a space; none when the font has no code
     /// for one, and a gap is left instead.
     fn space(&self) -> (Option<u32>, f32) {
-        match self.chars.get(&' ') {
-            Some((code, width)) => (Some(*code), *width),
+        match self.code(' ') {
+            Some((code, width)) => (Some(code), width),
             None => (None, SPACE_WITHOUT_CODE),
         }
     }
@@ -105,8 +119,8 @@ impl OwnFont {
         let mut width = 0.0;
         for c in word.chars() {
             // `covers` saw every one of them.
-            if let Some((code, advance)) = self.chars.get(&c) {
-                bytes.extend(code_bytes(*code, self.code_len));
+            if let Some((code, advance)) = self.code(c) {
+                bytes.extend(code_bytes(code, self.code_len));
                 width += advance;
             }
         }
@@ -396,7 +410,8 @@ impl Codec {
             _ => return None,
         };
         let mut chars: HashMap<char, (u32, f32)> = HashMap::new();
-        let mut all: HashMap<char, Vec<u32>> = HashMap::new();
+        let mut known: HashMap<char, usize> = HashMap::new();
+        let mut others = HashMap::new();
         for (code, c) in pairs {
             if (code_len == 1 && code > 0xFF) || code > 0xFFFF {
                 continue;
@@ -410,14 +425,16 @@ impl Codec {
             if !(advance > 0.0 && advance < 10.0) {
                 continue;
             }
-            all.entry(c).or_default().push(code);
+            let before = known.entry(c).or_default();
+            others.entry(code).or_insert((c, *before, advance));
+            *before += 1;
             chars.entry(c).or_insert((code, advance));
         }
-        all.retain(|_, codes| codes.len() > 1);
+        others.retain(|_, (c, ..)| known.get(c).is_some_and(|n| *n > 1));
         Some(Codec {
             code_len,
-            chars,
-            all,
+            chars: Rc::new(chars),
+            others,
         })
     }
 }
@@ -435,7 +452,7 @@ fn code_bytes(code: u32, code_len: usize) -> Vec<u8> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum FontKey {
     Object(ObjectId),
-    Named(usize, Vec<u8>),
+    Named(usize, Rc<[u8]>),
 }
 
 /// A page's text-showing operators and its fonts, read once: what each
@@ -450,16 +467,15 @@ pub struct PageFonts<'a> {
 
 /// What each kind of `keys` weighs in all, and the first of the heaviest: a
 /// paragraph is nearly always one font.
-fn heaviest<K: PartialEq>(keys: impl Iterator<Item = (K, usize)>) -> Option<K> {
-    let mut counts: Vec<(K, usize)> = vec![];
-    for (key, weight) in keys {
-        match counts.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, n)) => *n += weight,
-            None => counts.push((key, weight)),
-        }
+fn heaviest<K: Eq + Hash>(keys: impl Iterator<Item = (K, usize)>) -> Option<K> {
+    let mut counts: HashMap<K, (usize, usize)> = HashMap::new();
+    for (n, (key, weight)) in keys.enumerate() {
+        counts.entry(key).or_insert((0, n)).0 += weight;
     }
-    let most = counts.iter().map(|(_, n)| *n).max()?;
-    counts.into_iter().find(|(_, n)| *n == most).map(|(k, _)| k)
+    counts
+        .into_iter()
+        .max_by_key(|(_, (weight, first))| (*weight, Reverse(*first)))
+        .map(|(key, _)| key)
 }
 
 impl<'a> PageFonts<'a> {
@@ -475,39 +491,31 @@ impl<'a> PageFonts<'a> {
 
     /// The runs of a paragraph: the ones replacing it would take off.
     fn runs_of(&self, held: &Held) -> Vec<&Run> {
-        self.page
-            .held(&self.pdf.doc, &self.frame, held)
+        let doc = &self.pdf.doc;
+        let runs = match held {
+            // Asked of each paragraph whose operators could not be told.
+            Held::Box(area) => self.page.within(doc, &self.frame, *area, MAX_LOOKED_AT),
+            held => self.page.held(doc, &self.frame, held),
+        };
+        runs.into_iter().map(|k| &self.page.runs[k]).collect()
+    }
+
+    /// The runs that start in a box of the page as shown, blocks' too.
+    fn runs_in(&self, area: Area) -> Vec<&Run> {
+        (self.page.starting_in(&self.frame, area, MAX_LOOKED_AT))
             .into_iter()
             .map(|k| &self.page.runs[k])
             .collect()
     }
 
-    /// The runs that start in a box of the page as shown, blocks' too.
-    fn runs_in(&self, (left, top, width, height): Area) -> Vec<&Run> {
-        self.page
-            .runs
-            .iter()
-            .filter(|run| {
-                let size = run.size.max(1.0);
-                let (pad, below) = (0.2 * size, 0.5 * size);
-                let (x, y) = self.frame.shown(run.x, run.y);
-                x >= left - pad
-                    && x <= left + width + pad
-                    && y >= top - pad
-                    && y <= top + height + below
-            })
-            .collect()
-    }
-
-    fn font_object(&self, run: &Run) -> Option<Object> {
+    fn font_object(&self, run: &Run) -> Option<&Object> {
         self.page
             .find(&self.pdf.doc, run.ink.font_from, b"Font", &run.ink.font)
-            .cloned()
     }
 
     fn key(&self, run: &Run) -> FontKey {
         match self.font_object(run) {
-            Some(Object::Reference(id)) => FontKey::Object(id),
+            Some(Object::Reference(id)) => FontKey::Object(*id),
             _ => FontKey::Named(run.ink.font_from, run.ink.font.clone()),
         }
     }
@@ -587,7 +595,7 @@ impl<'a> PageFonts<'a> {
             return None;
         }
         let face = self.font_object(run).and_then(|f| {
-            let font = resolve(&self.pdf.doc, &f).as_dict().ok()?;
+            let font = resolve(&self.pdf.doc, f).as_dict().ok()?;
             face_of(&self.pdf.doc, font)
         });
         self.faces.insert(key, face.clone());
@@ -632,7 +640,7 @@ impl<'a> PageFonts<'a> {
             let top = |run: &Run| self.frame.shown(run.x, run.y).1;
             top(a).total_cmp(&top(b))
         })?;
-        let object = self.font_object(first)?;
+        let object = self.font_object(first)?.clone();
         if !self.codecs.contains_key(&key) {
             if self.codecs.len() >= MAX_PAGE_FONTS {
                 return None;
@@ -644,31 +652,29 @@ impl<'a> PageFonts<'a> {
         if !(first.size.is_finite() && first.size > 0.5 && first.size < 2000.0) {
             return None;
         }
-        let mut chars = codec.chars.clone();
-        if !codec.all.is_empty() {
-            let used = self.codes_used(&runs, codec.code_len);
-            for (c, codes) in &codec.all {
-                if let Some(code) = codes.iter().find(|code| used.contains(code)) {
-                    if let Some(entry) = chars.get_mut(c) {
-                        if entry.0 != *code {
-                            // Its advance is that code's own.
-                            let metrics = Font::read(&self.pdf.doc, &object);
-                            if let [one] =
-                                metrics.codes(&code_bytes(*code, codec.code_len)).as_slice()
-                            {
-                                *entry = (*code, one.advance);
-                            }
-                        }
-                    }
+        // Of the codes its own text uses for a character, the font's first.
+        let mut used: HashMap<char, (usize, u32, f32)> = HashMap::new();
+        if !codec.others.is_empty() {
+            for code in self.codes_used(&runs, codec.code_len) {
+                let Some((c, before, advance)) = codec.others.get(&code) else {
+                    continue;
+                };
+                let entry = used.entry(*c).or_insert((*before, code, *advance));
+                if *before < entry.0 {
+                    *entry = (*before, code, *advance);
                 }
             }
         }
+        let instead = (used.into_iter())
+            .map(|(c, (_, code, advance))| (c, (code, advance)))
+            .collect();
         Some(OwnFont {
-            resource: first.ink.font.clone(),
+            resource: first.ink.font.to_vec(),
             from: first.ink.font_from,
             size: first.size,
             code_len: codec.code_len,
-            chars,
+            chars: codec.chars.clone(),
+            instead,
         })
     }
 

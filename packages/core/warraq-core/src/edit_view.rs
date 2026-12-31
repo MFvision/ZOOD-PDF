@@ -31,6 +31,9 @@ const MAX_SKIPPED: usize = 4096;
 const MAX_COMPARED: usize = 4_000_000;
 /// Pages whose text is kept for the next edit.
 const MAX_CACHED: usize = 4;
+/// Blocks of their own listed for one page at most: each is laid out and put
+/// in its place among the others, and a page has no room for so many.
+const MAX_BLOCKS: usize = 1000;
 
 /// The pages read for an edit, until something is edited.
 pub(crate) type Cache = std::cell::RefCell<HashMap<(usize, Reading), Rc<PageText>>>;
@@ -116,8 +119,9 @@ pub(crate) struct PageText {
     lines: Vec<TextLine>,
     /// The letters of each line.
     letters: Vec<Vec<Letter>>,
-    /// Runs none of these lines is read from, and where each starts: what
-    /// they draw has no text, or says that it has none.
+    /// Runs none of these lines is read from, and where each starts, from
+    /// the top of the page down: what they draw has no text, or says that it
+    /// has none.
     unread: Vec<(usize, (f32, f32))>,
     /// The letters of each block, by its number, in the page's order.
     blocks: Vec<(u32, Vec<PositionedGlyph>)>,
@@ -308,13 +312,14 @@ impl PageText {
             }
             let size = (line.height / 1.2).max(1.0);
             let baseline = line.y + line.height / 1.2;
+            let (above, below) = (baseline - 0.35 * size, baseline + 0.35 * size);
+            let first = self.unread.partition_point(|(_, (_, y))| *y < above);
             runs.extend(
-                self.unread
+                self.unread[first..]
                     .iter()
-                    .filter(|(_, (x, y))| {
-                        (y - baseline).abs() <= 0.35 * size
-                            && *x >= line.x - 0.2 * size
-                            && *x <= line.x + line.width + 0.2 * size
+                    .take_while(|(_, (_, y))| *y <= below)
+                    .filter(|(_, (x, _))| {
+                        *x >= line.x - 0.2 * size && *x <= line.x + line.width + 0.2 * size
                     })
                     .map(|(run, _)| *run),
             );
@@ -572,12 +577,14 @@ impl Document {
         .into_iter()
         .unzip();
         let read: BTreeSet<usize> = letters.iter().flatten().filter_map(|l| l.lead).collect();
-        let unread = runs
+        let mut unread: Vec<(usize, (f32, f32))> = runs
             .iter()
             .enumerate()
             .filter(|(k, run)| run.block.is_none() && !read.contains(k))
             .filter_map(|(k, run)| Some((k, run.at?)))
+            .filter(|(_, (x, y))| x.is_finite() && y.is_finite())
             .collect();
+        unread.sort_by(|(_, a), (_, b)| a.1.total_cmp(&b.1));
         let text = Rc::new(PageText {
             lines,
             letters,
@@ -641,10 +648,12 @@ impl Document {
         if page.blocks.is_empty() {
             return Ok(out);
         }
-        let known = self.pdf.text_blocks(index)?;
+        let known: HashMap<u32, BlockInfo> = (self.pdf.text_blocks(index)?.into_iter())
+            .map(|block| (block.id, block))
+            .collect();
         let mut before = view.lines.len();
-        for (id, glyphs) in &page.blocks {
-            let Some(block) = known.iter().find(|b| b.id == *id) else {
+        for (id, glyphs) in page.blocks.iter().take(MAX_BLOCKS) {
+            let Some(block) = known.get(id) else {
                 continue;
             };
             let (upright, scale) =

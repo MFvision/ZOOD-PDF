@@ -1,5 +1,5 @@
 //! Pure-Rust backend on `hayro` (raster) and `hayro-interpret` (glyph device).
-use crate::{Bitmap, MarkedGlyphs, RenderDoc, RenderError};
+use crate::{Bitmap, MarkedGlyphs, RenderDoc, RenderError, MAX_NESTED};
 use hayro::vello_cpu::kurbo::{Affine, BezPath, Rect};
 use hayro::{render, RenderCache, RenderSettings};
 use hayro_interpret::font::Glyph;
@@ -439,9 +439,11 @@ impl<'a> Device<'a> for RuleDevice {
 #[derive(Default)]
 struct GlyphDevice {
     glyphs: Vec<PositionedGlyph>,
-    /// The marked-content sequences begun so far, and the ones open now.
+    /// The marked-content sequences begun so far, the ones open now, and how
+    /// many more are open inside those (`MAX_NESTED`).
     marked: MarkedGlyphs,
     open: Vec<u32>,
+    deeper: usize,
     /// A font's id, by the address of its bytes; valid only while `held`
     /// keeps those bytes alive (see `draw_glyph`).
     font_ids: HashMap<usize, u32>,
@@ -724,11 +726,20 @@ impl<'a> Device<'a> for GlyphDevice {
     fn pop_clip_path(&mut self) {}
     fn pop_transparency_group(&mut self) {}
     fn begin_marked_content(&mut self, tag: &[u8], _mcid: Option<i32>) {
-        self.open.push(self.marked.tags.len() as u32);
+        if self.open.len() < MAX_NESTED {
+            self.open.push(self.marked.tags.len() as u32);
+        } else {
+            self.deeper += 1;
+        }
         self.marked.tags.push(tag.to_vec());
     }
     fn end_marked_content(&mut self) {
-        self.open.pop();
+        match self.deeper.checked_sub(1) {
+            Some(left) => self.deeper = left,
+            None => {
+                self.open.pop();
+            }
+        }
     }
     fn begin_show_text(&mut self, pen: Affine) {
         let [.., x, y] = pen.as_coeffs();

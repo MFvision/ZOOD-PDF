@@ -23,6 +23,7 @@
 //! emptied where they are and written again in a block, with the same
 //! operands, the same font and the same state round them (`lift`): the same
 //! glyphs, in the same places, before the block's `cm` moves them.
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 
 use lopdf::content::{Content, Operation};
@@ -54,6 +55,12 @@ const MAX_LINES: usize = 10_000;
 const MAX_BREAKS: i64 = 1_000;
 /// How thick the outline of synthetic bold is, as a share of the font size.
 const SYNTHETIC_BOLD_STROKE: f32 = 0.035;
+/// What one paragraph takes at most when it is written again, in bytes, and
+/// the graphics states made for it: more than any page's own content. Letters
+/// each drawn under a transform of its own, with dozens of states in effect
+/// round every one, came to gigabytes.
+const MAX_LIFTED: usize = 32 << 20;
+const MAX_STATES: usize = 256;
 /// What begins the name of a resource brought to the page from a form.
 const BROUGHT: &str = "ZT";
 /// The name an embedded subset has in the page's resources.
@@ -179,6 +186,34 @@ pub struct BlockInfo {
     pub to_shown: Matrix,
 }
 
+/// A box of the page as shown to paint over, and in what: red, green and
+/// blue from 0 to 1. For words that are part of a picture under their own
+/// text (a ministry's certificates draw the whole page as an image, then the
+/// same words as text on top): taken off, the text leaves the picture's
+/// words, so they are covered in the picture's own colour round them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cover {
+    pub area: Area,
+    pub rgb: [f32; 3],
+}
+
+impl Cover {
+    fn painted(&self, frame: &Frame) -> Result<Vec<u8>> {
+        let (x, top, w, h) = self.area;
+        if ![x, top, w, h].iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 {
+            return Err(Error::Edit("the area to cover is empty".into()));
+        }
+        let [left, bottom, right, above] = frame.user_rect([x, top, x + w, top + h]);
+        let numbers = |v: &[f32]| v.iter().map(|v| exact(*v)).collect::<Vec<_>>().join(" ");
+        Ok(format!(
+            "q\n{} rg\n{} re\nf\nQ\n",
+            numbers(&self.rgb.map(|v| v.clamp(0.0, 1.0))),
+            numbers(&[left, bottom, right - left, above - bottom]),
+        )
+        .into_bytes())
+    }
+}
+
 /// The text an edit is about: a block, or some of the page's own.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Held {
@@ -284,6 +319,9 @@ pub struct NewText<'a> {
     /// the ones they replace, or black.
     pub color: Option<[f32; 3]>,
     pub upright: Matrix,
+    /// How far across and down the page as shown they are moved, from where
+    /// everything above says they are.
+    pub by: (f32, f32),
 }
 
 /// A number written so that it reads back as the same one, never with an
@@ -415,6 +453,10 @@ fn encoded(operations: Vec<Operation>) -> Result<Vec<u8>> {
         .map_err(|e| Error::Edit(e.to_string()))
 }
 
+fn too_long() -> Error {
+    Error::Edit("the text is too much to take up at once".into())
+}
+
 fn no_block(id: u32) -> Error {
     Error::Edit(format!("there is no block of text {id} on the page"))
 }
@@ -544,7 +586,7 @@ impl<'a> Lift<'a> {
             Some(outside) => self.operators(outside)?,
             None => false,
         };
-        for at in &ink.general {
+        for at in ink.general.iter() {
             if masked && ink.mask.is_none() {
                 self.without_mask(*at)?;
             } else {
@@ -589,7 +631,7 @@ impl<'a> Lift<'a> {
             stroke: 1.0,
             blend: None,
         };
-        for at in &ink.general {
+        for at in ink.general.iter() {
             let Some(state) = self.page.state(&self.pdf.doc, *at) else {
                 continue;
             };
@@ -629,6 +671,9 @@ impl<'a> Lift<'a> {
         let state = match known {
             Some((_, name)) => name.clone(),
             None => {
+                if self.states.len() >= MAX_STATES {
+                    return Err(too_long());
+                }
                 let mut state = Dictionary::new();
                 state.set("ca", strength.fill);
                 state.set("CA", strength.stroke);
@@ -795,6 +840,9 @@ impl<'a> Lift<'a> {
         let mut inner: Vec<usize> = vec![];
         let mut said: BTreeSet<usize> = BTreeSet::new();
         for (n, &k) in runs.iter().enumerate() {
+            if self.out.len() > MAX_LIFTED {
+                return Err(too_long());
+            }
             let run = &page.runs[k];
             let (outer, within): (Vec<usize>, Vec<usize>) = path(k).into_iter().partition(outside);
             let before = n.checked_sub(1).map(|n| &page.runs[runs[n]]);
@@ -933,32 +981,28 @@ fn carry(
     runs: &[usize],
     edits: &mut Edits,
 ) -> HashMap<usize, Carried> {
-    let taken: BTreeSet<usize> = runs.iter().copied().collect();
-    let mut touched: BTreeSet<usize> = BTreeSet::new();
-    let around = |k: usize| {
-        let mut out = vec![];
-        let mut at = page.runs[k].inside;
-        while let Some(s) = at {
-            out.push(s);
-            at = page.sequences[s].parent;
-        }
-        out
-    };
-    for &k in runs {
-        touched.extend(around(k));
+    // How many runs each sequence holds, those of the ones in it too, and how
+    // many of them are taken up. One stands before those in it.
+    let mut holds = vec![(0usize, 0usize); page.sequences.len()];
+    let of = |k: usize| page.runs[k].inside;
+    for s in (0..page.runs.len()).filter_map(of) {
+        holds[s].0 += 1;
     }
-    if touched.is_empty() {
-        return HashMap::new();
+    for s in runs.iter().copied().filter_map(of) {
+        holds[s].1 += 1;
     }
-    for k in 0..page.runs.len() {
-        if !taken.contains(&k) {
-            for s in around(k) {
-                touched.remove(&s);
-            }
+    for s in (0..holds.len()).rev() {
+        if let Some(round) = page.sequences[s].parent {
+            let (all, taken) = holds[s];
+            holds[round].0 += all;
+            holds[round].1 += taken;
         }
     }
     let mut out = HashMap::new();
-    for s in touched {
+    for (s, (all, taken)) in holds.into_iter().enumerate() {
+        if taken == 0 || taken < all {
+            continue;
+        }
         let open = page.sequences[s].open;
         let (Some(op), Some(properties)) = (page.op(open), page.properties(&pdf.doc, s)) else {
             continue;
@@ -1039,7 +1083,8 @@ impl PdfDocument {
     /// Changes a paragraph's place or size, as `change` moves the page as
     /// shown: the block's own `cm`, or, for the page's own text, a new block
     /// it is taken up into. `layout` is how that one is set, in the frame
-    /// `upright` takes to the page. Returns the block's number.
+    /// `upright` takes to the page; `cover` is painted where it was. Returns
+    /// the block's number.
     pub fn move_text(
         &mut self,
         page_index: usize,
@@ -1047,6 +1092,7 @@ impl PdfDocument {
         layout: &Layout,
         upright: Matrix,
         change: Matrix,
+        cover: Option<&Cover>,
     ) -> Result<u32> {
         let frame = self.display_frame(page_index)?;
         let page_id = self.page_id(page_index)?;
@@ -1070,9 +1116,9 @@ impl PdfDocument {
                     }
                     let mut edits = Edits::default();
                     edits.put(0, whole.cm.clone(), format!("{} cm", matrix_text(matrix)));
-                    self.bring_patterns(&page, page_id, *id, change, &mut edits)?;
-                    let content = page.apply(self, page_id, edits)?;
-                    self.put_content(page_id, content)?;
+                    let brought = self.bring_patterns(&page, page_id, *id, change, &mut edits);
+                    self.or_tidy(page_id, brought)?;
+                    self.put_change(page_id, &page, edits, None, None)?;
                     return Ok(*id);
                 }
                 let space = new_space(&frame, Matrix::IDENTITY);
@@ -1090,6 +1136,8 @@ impl PdfDocument {
         if runs.is_empty() {
             return Err(Error::Edit("there is no text there to move".into()));
         }
+        page.may_change(&runs)?;
+        let cover = cover.map(|c| c.painted(&frame)).transpose()?;
         let from_user = space
             .invert()
             .ok_or_else(|| Error::Edit("the text cannot be placed".into()))?;
@@ -1103,16 +1151,21 @@ impl PdfDocument {
             page.blank(&page.runs[k], &mut edits);
         }
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
-        lift.runs(&runs, &carried)?;
-        let inside = lift.out;
-        self.put_block(
-            page_id,
-            &page,
-            edits,
-            None,
-            &written(id, &layout, matrix, &inside),
-        )?;
+        let lifted = lift.runs(&runs, &carried).map(|()| lift.out);
+        let block = self
+            .or_tidy(page_id, lifted)
+            .map(|inside| written(id, &layout, matrix, &inside))?;
+        self.put_change(page_id, &page, edits, cover, Some((None, block)))?;
         Ok(id)
+    }
+
+    /// What was made for a page, or the page without the resources that were
+    /// brought to it on the way.
+    fn or_tidy<T>(&mut self, page_id: ObjectId, made: Result<T>) -> Result<T> {
+        if made.is_err() {
+            self.tidy_page(page_id, vec![]);
+        }
+        made
     }
 
     /// Lays the patterns a block's words are filled with where its words are
@@ -1148,28 +1201,34 @@ impl PdfDocument {
         Ok(())
     }
 
-    /// Takes a paragraph off the page. Returns how many of its show
-    /// operators went.
-    pub fn delete_text(&mut self, page_index: usize, held: &Held) -> Result<usize> {
+    /// Takes a paragraph off the page, `cover` painted where it was. Returns
+    /// how many of its show operators went.
+    pub fn delete_text(
+        &mut self,
+        page_index: usize,
+        held: &Held,
+        cover: Option<&Cover>,
+    ) -> Result<usize> {
         let frame = self.display_frame(page_index)?;
         let page_id = self.page_id(page_index)?;
         let page = PageText::read(self, page_index)?;
+        let cover = cover.map(|c| c.painted(&frame)).transpose()?;
         let mut edits = Edits::default();
         let runs = take_off(self, &page, &frame, held, &mut edits)?;
-        let content = page.apply(self, page_id, edits)?;
-        self.put_content(page_id, content)?;
+        self.put_change(page_id, &page, edits, cover, None)?;
         Ok(runs)
     }
 
     /// Draws new words as a block: in the place of `held`, whose own words
-    /// go, or where they are told to when there is none. A block keeps its
-    /// number, its place among the page's blocks and its own space. Returns
-    /// its number and the lines drawn.
+    /// go, `cover` painted where they were, or where they are told to when
+    /// there is none. A block keeps its number, its place among the page's
+    /// blocks and its own space. Returns its number and the lines drawn.
     pub fn set_text(
         &mut self,
         page_index: usize,
         held: Option<&Held>,
         new: &NewText<'_>,
+        cover: Option<&Cover>,
     ) -> Result<(u32, usize)> {
         let frame = self.display_frame(page_index)?;
         let page_id = self.page_id(page_index)?;
@@ -1209,12 +1268,31 @@ impl PdfDocument {
             return Err(Error::Edit(format!("font size {size} is not usable")));
         }
 
+        // And where that is moved to.
+        let change = to_shown(&frame)
+            .then(Matrix([1.0, 0.0, 0.0, 1.0, new.by.0, new.by.1]))
+            .then(frame.display_to_user());
+        let still = new.by == (0.0, 0.0);
+        let change = if still { Matrix::IDENTITY } else { change };
+        let matrix = if still {
+            matrix
+        } else {
+            own.map_or(Some(Matrix::IDENTITY), |w| w.base.invert())
+                .map(|back| space.then(change).then(back))
+                .filter(|m| finite(*m) && m.invert().is_some())
+                .ok_or_else(|| Error::Edit("the text cannot be placed there".into()))?
+        };
+
         let runs = held.map_or(vec![], |held| page.held(&self.doc, &frame, held));
+        if own.is_none() {
+            page.may_change(&runs)?;
+        }
+        let cover = cover.map(|c| c.painted(&frame)).transpose()?;
         let ink = most_shared_ink(&page, &runs);
         let from_user = space
             .invert()
             .ok_or_else(|| Error::Edit("the text cannot be placed".into()))?;
-        let mut lift = Lift::new(&page, self, page_id, from_user, Matrix::IDENTITY);
+        let mut lift = Lift::new(&page, self, page_id, from_user, change);
         lift.text("q\n");
         let drawn = Drawn {
             new,
@@ -1223,9 +1301,9 @@ impl PdfDocument {
             edges: (x0, x1),
             baseline,
         };
-        let written_lines = drawn.write(&mut lift, ink.as_ref())?;
+        let drawn = (drawn.write(&mut lift, ink.as_ref())).map(|lines| (lines, lift.out));
+        let (written_lines, mut inside) = self.or_tidy(page_id, drawn)?;
         let lines = written_lines.len();
-        let mut inside = lift.out;
         inside.extend_from_slice(b"Q");
 
         let id = block.map_or_else(|| fresh_id(&page), |b| b.id);
@@ -1244,43 +1322,59 @@ impl PdfDocument {
                 take_off(self, &page, &frame, held, &mut edits)?;
             }
         }
-        if lines == 0 {
-            if let Some(range) = place {
+        let block = match place {
+            Some(range) if lines == 0 => {
                 edits.put(0, range, Vec::new());
+                None
             }
-            let content = page.apply(self, page_id, edits)?;
-            self.put_content(page_id, content)?;
-            return Ok((id, 0));
-        }
-        self.put_block(page_id, &page, edits, place, &stretch)?;
+            None if lines == 0 => None,
+            place => Some((place, stretch)),
+        };
+        self.put_change(page_id, &page, edits, cover, block)?;
         Ok((id, lines))
     }
 
-    /// The page's content with `block` written in it: in place of a range,
-    /// or after everything else.
-    fn put_block(
+    /// The page's content with its changes, put on the page at once, so that
+    /// nothing of a change is there when the rest of it cannot be: `cover`
+    /// is painted over what the page draws, but under its blocks, and
+    /// `block` is written in place of a range or after everything else.
+    fn put_change(
         &mut self,
         page_id: ObjectId,
         page: &PageText,
         mut edits: Edits,
-        place: Option<std::ops::Range<usize>>,
-        block: &[u8],
+        cover: Option<Vec<u8>>,
+        block: Option<(Option<std::ops::Range<usize>>, Vec<u8>)>,
     ) -> Result<()> {
-        let content = match place {
-            Some(range) => {
-                edits.put(0, range, block);
-                page.apply(self, page_id, edits)?
+        let mut after: Vec<u8> = vec![];
+        if let Some(cover) = cover {
+            let first = page
+                .blocks
+                .iter()
+                .filter_map(|b| b.whole.as_ref())
+                .find(|w| w.base == Matrix::IDENTITY);
+            match first {
+                Some(first) => edits.put(0, first.range.start..first.range.start, cover),
+                None => after = cover,
             }
-            None => {
-                let mut content = settled(page.apply(self, page_id, edits)?);
-                if !content.ends_with(b"\n") {
-                    content.push(b'\n');
-                }
-                content.extend_from_slice(block);
+        }
+        match block {
+            Some((Some(range), block)) => edits.put(0, range, block),
+            Some((None, block)) => {
+                after.extend(block);
+                after.push(b'\n');
+            }
+            None => {}
+        }
+        let applied = page.apply(self, page_id, edits);
+        let mut content = self.or_tidy(page_id, applied)?;
+        if !after.is_empty() {
+            content = settled(content);
+            if !content.ends_with(b"\n") {
                 content.push(b'\n');
-                content
             }
-        };
+            content.extend(after);
+        }
         self.put_content(page_id, content)
     }
 
@@ -1337,6 +1431,7 @@ fn take_off(
         }
         _ => page.held(&pdf.doc, frame, held),
     };
+    page.may_change(&runs)?;
     carry(pdf, page, &runs, edits);
     for &k in &runs {
         page.blank(&page.runs[k], edits);
@@ -1347,23 +1442,18 @@ fn take_off(
 /// What most of `runs` are painted in, for the words that take their place:
 /// white on a dark slide must not come back black.
 fn most_shared_ink(page: &PageText, runs: &[usize]) -> Option<Ink> {
-    let mut counts: Vec<(&Ink, usize)> = vec![];
-    for &k in runs {
-        let ink = page.runs[k].ink.as_ref();
-        match counts
-            .iter_mut()
-            .find(|(other, _)| other.fill == ink.fill && other.general == ink.general)
-        {
-            Some((_, n)) => *n += 1,
-            None => counts.push((ink, 1)),
-        }
+    // How many are painted in each, and the first that is.
+    let mut counts: HashMap<_, (usize, usize)> = HashMap::new();
+    for (n, &k) in runs.iter().enumerate() {
+        let ink = &page.runs[k].ink;
+        let painted = (ink.fill, ink.general.as_slice());
+        counts.entry(painted).or_insert((0, n)).0 += 1;
     }
     // The first of the most shared: a paragraph is nearly always one colour.
-    let most = counts.iter().map(|(_, n)| *n).max()?;
-    counts
-        .iter()
-        .find(|(_, n)| *n == most)
-        .map(|(ink, _)| (*ink).clone())
+    let (_, first) = counts
+        .into_values()
+        .max_by_key(|(n, first)| (*n, Reverse(*first)))?;
+    Some(page.runs[runs[first]].ink.as_ref().clone())
 }
 
 /// New words as they are drawn, everything in the block's own space.

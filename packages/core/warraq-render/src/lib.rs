@@ -55,6 +55,11 @@ pub fn bitmap_size(width: f32, height: f32, scale: f32) -> Result<(u32, u32), Re
     }
 }
 
+/// How many of the sequences round a glyph are kept, the outermost first: a
+/// made-up page of a hundred thousand of them, one inside the other, each
+/// with a letter in it, is five thousand million places to keep.
+pub const MAX_NESTED: usize = 64;
+
 /// The marked-content sequences glyphs were drawn in (`BMC`/`BDC` … `EMC`):
 /// each sequence's tag, in the order they began, and for each glyph the
 /// sequences it is inside, outermost first. The sequences' properties —

@@ -7,7 +7,7 @@
 //! says how that is written into the file, and how words that were added,
 //! changed or moved stay a block of their own.
 use serde::Serialize;
-use warraq_pdf::blocks::{Face, Held, Layout, NewText};
+use warraq_pdf::blocks::{Cover, Face, Layout, NewText};
 use warraq_pdf::ops::Words;
 use warraq_pdf::ownfont::PageFonts;
 use warraq_pdf::Matrix;
@@ -102,8 +102,8 @@ pub(crate) fn size_matching_width(
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum PictureWords {
     None,
-    /// It does, on one colour: that colour, and the box to paint in it.
-    Cover([f32; 3], Rect),
+    /// It does, on one colour: the box to paint in it.
+    Under(Cover),
     /// It does, on something no one colour can cover.
     Uncoverable,
 }
@@ -303,16 +303,7 @@ impl Document {
         };
         let fitted = warraq_pdf::ops::fit(&face, new_text, size, leading, across, down);
 
-        // Words that are also part of a picture under the text stay on the
-        // page when their text is erased: covered first, in the picture's
-        // own colour around them.
-        if how.block.is_none() {
-            if let PictureWords::Cover(rgb, area) =
-                self.picture_words_under(index, para.bbox, line_size)
-            {
-                warraq_pdf::ops::cover_area(self.pdf_mut(), index, area, rgb)?;
-            }
-        }
+        let cover = self.cover_for(index, &para, &how);
         let new = NewText {
             text: new_text,
             face: &face,
@@ -325,17 +316,11 @@ impl Document {
             keep_edges,
             color: None,
             upright: how.upright,
+            by,
         };
-        let (id, lines_drawn) = self.pdf_mut().set_text(index, Some(&held), &new)?;
-        if lines_drawn > 0 && by != (0.0, 0.0) {
-            self.pdf_mut().move_text(
-                index,
-                &Held::Block(id),
-                &Layout::default(),
-                how.upright,
-                Matrix([1.0, 0.0, 0.0, 1.0, by.0, by.1]),
-            )?;
-        }
+        let (id, lines_drawn) =
+            self.pdf_mut()
+                .set_text(index, Some(&held), &new, cover.as_ref())?;
         self.refresh_after_edit()?;
         let at = if lines_drawn > 0 {
             self.paragraph_of_block(index, id)?
@@ -425,14 +410,7 @@ impl Document {
         if PageFonts::read(&self.pdf, index)?.hidden(&held) {
             return Err(CoreError::Picture);
         }
-        let (size, _) = how.first();
-        if how.block.is_none() {
-            // The picture's own copy of the words would show where they were.
-            if let PictureWords::Cover(rgb, area) = self.picture_words_under(index, para.bbox, size)
-            {
-                warraq_pdf::ops::cover_area(self.pdf_mut(), index, area, rgb)?;
-            }
-        }
+        let cover = self.cover_for(index, para, how);
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
             // width they were set to.
@@ -442,9 +420,9 @@ impl Document {
             direction: Some(para.direction),
             breaks: vec![],
         };
-        let id = self
-            .pdf_mut()
-            .move_text(index, &held, &layout, how.upright, change)?;
+        let id =
+            self.pdf_mut()
+                .move_text(index, &held, &layout, how.upright, change, cover.as_ref())?;
         self.refresh_after_edit()?;
         self.paragraph_of_block(index, id)
     }
@@ -454,20 +432,15 @@ impl Document {
     /// answer is `E_PICTURE`, and nothing is changed.
     pub fn delete_text(&mut self, index: usize, para_index: usize) -> Result<(), CoreError> {
         let (para, how) = self.paragraph(index, para_index)?;
-        let held = how.held.clone();
-        if how.block.is_none() {
-            let (size, _) = how.first();
-            match self.picture_words_under(index, para.bbox, size) {
-                PictureWords::Cover(rgb, area) => {
-                    warraq_pdf::ops::cover_area(self.pdf_mut(), index, area, rgb)?;
-                }
-                PictureWords::Uncoverable if PageFonts::read(&self.pdf, index)?.hidden(&held) => {
-                    return Err(CoreError::Picture);
-                }
-                _ => {}
+        let cover = match self.picture_words_of(index, &para, &how) {
+            PictureWords::Under(cover) => Some(cover),
+            PictureWords::Uncoverable if PageFonts::read(&self.pdf, index)?.hidden(&how.held) => {
+                return Err(CoreError::Picture);
             }
-        }
-        self.pdf_mut().delete_text(index, &held)?;
+            _ => None,
+        };
+        self.pdf_mut()
+            .delete_text(index, &how.held, cover.as_ref())?;
         self.refresh_after_edit()
     }
 
@@ -595,14 +568,25 @@ impl Document {
         self.paragraph_of_block(index, id)
     }
 
-    /// Whether a paragraph's words (box in UI points from the top-left, and
-    /// its text size) are also drawn by a picture under them, as on pages
-    /// that are one image with their words again as text on top; and if so,
-    /// the colour around them (0 to 1) and the box to cover. Only where the
+    /// What to paint where a paragraph of the page's own was, once its words
+    /// are gone from there: a picture under them may have them too.
+    fn cover_for(&self, index: usize, para: &Paragraph, how: &HeldText) -> Option<Cover> {
+        match self.picture_words_of(index, para, how) {
+            PictureWords::Under(cover) => Some(cover),
+            _ => None,
+        }
+    }
+
+    /// Whether a paragraph's words are also drawn by a picture under them, as
+    /// on pages that are one image with their words again as text on top; and
+    /// if so, the colour around them and the box to cover. Only where the
     /// surround is one colour: over a photo nothing is covered, rather than
-    /// paint a box on it.
-    fn picture_words_under(&self, index: usize, area: Rect, size: f32) -> PictureWords {
-        self.picture_words(index, area, size)
+    /// paint a box on it. A block's words are never a picture's.
+    fn picture_words_of(&self, index: usize, para: &Paragraph, how: &HeldText) -> PictureWords {
+        if how.block.is_some() {
+            return PictureWords::None;
+        }
+        self.picture_words(index, para.bbox, how.first().0)
             .unwrap_or(PictureWords::None)
     }
 
@@ -697,9 +681,9 @@ impl Document {
             return Some(PictureWords::Uncoverable);
         }
         let rgb = around.map(|v| v / 255.0);
-        Some(PictureWords::Cover(
+        Some(PictureWords::Under(Cover {
+            area: (x - pad, y_top - pad, w + 2.0 * pad, h + 2.0 * pad),
             rgb,
-            (x - pad, y_top - pad, w + 2.0 * pad, h + 2.0 * pad),
-        ))
+        }))
     }
 }

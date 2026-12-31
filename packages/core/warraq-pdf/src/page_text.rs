@@ -14,6 +14,8 @@
 //! can lose an inline picture (`lex`). A form is never changed in place —
 //! other pages, and its other uses on this one, go on drawing it as it was:
 //! the one use whose text changed is given a copy of its own.
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
@@ -41,6 +43,12 @@ const MAX_KEPT: usize = 1 << 21;
 const MAX_FORM_BYTES: usize = 128 << 20;
 /// `gs` operators remembered as in effect at once.
 const MAX_GENERAL: usize = 64;
+/// Show operators listed for one page at most, ten times those of the
+/// densest page: a form of thousands may be drawn thousands of times.
+const MAX_RUNS: usize = 500_000;
+/// Marked-content sequences one inside the other at most, in one stream: a
+/// run in deeper ones is taken for one in the last of these.
+const MAX_NESTED: usize = 64;
 /// What names of our own begin with in a page's resources: a form's copy, a
 /// graphics state, a colour space, a pattern and a font brought from a form.
 pub(crate) const FORM: &str = "ZF";
@@ -79,7 +87,7 @@ pub(crate) struct Ink {
     /// what was in effect outside it.
     pub outside: Option<Rc<Ink>>,
     /// `gs`, `w`, `J`, `j`, `M`, `d`, `ri` and `i` in effect, oldest first.
-    pub general: Vec<At>,
+    pub general: Rc<Vec<At>>,
     /// The transform in effect where `gs` put on the soft mask it is seen
     /// through: the mask stands in that space.
     pub mask: Option<Matrix>,
@@ -95,7 +103,7 @@ pub(crate) struct Ink {
     pub leading: f32,
     /// The font's name, the stream whose resources it is named in, and the
     /// size `Tf` gave it.
-    pub font: Vec<u8>,
+    pub font: Rc<[u8]>,
     pub font_from: usize,
     pub size: f32,
 }
@@ -104,7 +112,7 @@ impl Default for Ink {
     fn default() -> Self {
         Self {
             outside: None,
-            general: vec![],
+            general: Rc::default(),
             mask: None,
             fill: [None; 2],
             stroke: [None; 2],
@@ -114,7 +122,7 @@ impl Default for Ink {
             rise: 0.0,
             mode: 0,
             leading: 0.0,
-            font: vec![],
+            font: Rc::default(),
             font_from: 0,
             size: 0.0,
         }
@@ -153,7 +161,8 @@ pub(crate) struct Run {
     /// since the pen ties them.
     pub lead: usize,
     pub ink: Rc<Ink>,
-    /// The innermost marked-content sequence of its stream it is in.
+    /// The innermost marked-content sequence it is in, one round the form it
+    /// is drawn in when it is in none of the form's own.
     pub inside: Option<usize>,
     /// The block of added text it belongs to.
     pub block: Option<u32>,
@@ -163,8 +172,8 @@ pub(crate) struct Run {
 #[derive(Debug, Clone)]
 pub(crate) struct Sequence {
     pub open: At,
-    /// Its `EMC`, when it has one.
-    pub close: Option<usize>,
+    /// The one it is in, which stands before it in the page's list: for the
+    /// outermost of a form's, one round the form.
     pub parent: Option<usize>,
 }
 
@@ -195,6 +204,29 @@ pub(crate) struct PageText {
     pub runs: Vec<Run>,
     pub sequences: Vec<Sequence>,
     pub blocks: Vec<Block>,
+    /// Whether a form of the page draws itself, by way of others or not.
+    looped: bool,
+    together: OnceCell<Together>,
+    by_block: OnceCell<HashMap<u32, Vec<usize>>>,
+    placed: OnceCell<Vec<Placed>>,
+}
+
+/// The runs of about one size, by where they start on the page as shown.
+struct Placed {
+    /// They are at least half as large as this, and not as large.
+    under: f32,
+    /// Where each starts, y first, from the top down.
+    runs: Vec<(f32, f32, usize)>,
+}
+
+/// Which runs go together, found out once for all of a page's paragraphs.
+struct Together {
+    /// The runs of each line, by the one that starts it.
+    line: HashMap<usize, Vec<usize>>,
+    /// By the same, the sequences that say what runs of it stand for; and
+    /// the lines each of those has runs of.
+    said_in: HashMap<usize, BTreeSet<usize>>,
+    lines_of: HashMap<usize, BTreeSet<usize>>,
 }
 
 pub(crate) fn resolve<'a>(doc: &'a lopdf::Document, o: &'a Object) -> &'a Object {
@@ -306,6 +338,10 @@ impl PageText {
                 runs: vec![],
                 sequences: vec![],
                 blocks: vec![],
+                looped: false,
+                together: OnceCell::new(),
+                by_block: OnceCell::new(),
+                placed: OnceCell::new(),
             },
             forms: HashMap::new(),
             drawing: vec![],
@@ -314,7 +350,7 @@ impl PageText {
             bytes_left: MAX_FORM_BYTES,
             kept,
         };
-        walk.stream(0, Matrix::IDENTITY, Rc::new(Ink::default()), 0);
+        walk.stream(0, Matrix::IDENTITY, Rc::new(Ink::default()), 0, None);
         let mut out = walk.out;
         out.keep_whole_blocks();
         Ok(out)
@@ -323,21 +359,20 @@ impl PageText {
     /// A block found in more than one place, or not as it was written, is
     /// not whole: it is edited run by run.
     fn keep_whole_blocks(&mut self) {
-        let mut seen: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut places: HashMap<u32, usize> = HashMap::new();
         for block in &self.blocks {
-            *seen.entry(block.id).or_default() += 1;
+            *places.entry(block.id).or_default() += 1;
         }
-        let mut once: Vec<Block> = vec![];
-        for mut block in std::mem::take(&mut self.blocks) {
-            if once.iter().any(|b| b.id == block.id) {
-                continue;
-            }
-            if seen.get(&block.id).is_some_and(|n| *n > 1) {
-                block.whole = None;
-            }
-            once.push(block);
-        }
-        self.blocks = once;
+        // The first of each number, `places` keeping those still to come.
+        self.blocks
+            .retain_mut(|block| match places.remove(&block.id) {
+                Some(1) => true,
+                Some(_) => {
+                    block.whole = None;
+                    true
+                }
+                None => false,
+            });
     }
 
     pub fn op(&self, at: At) -> Option<&Op> {
@@ -381,7 +416,11 @@ impl PageText {
 
     /// The properties of a marked-content sequence, written in place or
     /// named in the stream's resources.
-    pub fn properties(&self, doc: &lopdf::Document, sequence: usize) -> Option<Dictionary> {
+    pub fn properties<'a>(
+        &'a self,
+        doc: &'a lopdf::Document,
+        sequence: usize,
+    ) -> Option<Cow<'a, Dictionary>> {
         let at = self.sequences.get(sequence)?.open;
         properties(self, doc, at)
     }
@@ -396,27 +435,69 @@ impl PageText {
     /// replaced heading on the page. Half a size below still stops well
     /// short of the next line, whose baseline is at least a leading down.
     ///
-    /// Runs that carry on a line go with the run that starts it. Text of a
-    /// block of its own is not the page's.
-    pub fn within(
+    /// Of the runs of about one size `most` are looked at.
+    pub fn starting_in(
         &self,
         frame: &crate::frame::Frame,
         (left, top, width, height): (f32, f32, f32, f32),
+        most: usize,
     ) -> Vec<usize> {
         let (right, bottom) = (left + width, top + height);
-        let starts = |run: &Run| {
-            let size = run.size.max(1.0);
-            let (pad, below) = (0.2 * size, 0.5 * size);
-            let (x, y) = frame.shown(run.x, run.y);
-            x >= left - pad && x <= right + pad && y >= top - pad && y <= bottom + below
-        };
+        let reach = |size: f32| (0.2 * size, 0.5 * size);
         let mut out = vec![];
-        for (k, run) in self.runs.iter().enumerate() {
-            let lead = &self.runs[run.lead];
-            if run.block.is_none() && lead.block.is_none() && starts(lead) {
-                out.push(k);
+        for placed in self.placed(frame) {
+            let (pad, below) = reach(placed.under);
+            let first = placed.runs.partition_point(|(y, ..)| *y < top - pad);
+            let near = placed.runs[first..].iter().take(most);
+            for (y, x, k) in near.take_while(|(y, ..)| *y <= bottom + below) {
+                let (pad, below) = reach(self.runs[*k].size.max(1.0));
+                let across = *x >= left - pad && *x <= right + pad;
+                if across && *y >= top - pad && *y <= bottom + below {
+                    out.push(*k);
+                }
             }
         }
+        out.sort_unstable();
+        out
+    }
+
+    fn placed(&self, frame: &crate::frame::Frame) -> &[Placed] {
+        self.placed.get_or_init(|| {
+            let mut sizes: BTreeMap<i32, Vec<(f32, f32, usize)>> = BTreeMap::new();
+            for (k, run) in self.runs.iter().enumerate() {
+                let (x, y) = frame.shown(run.x, run.y);
+                let size = run.size.max(1.0).log2().floor();
+                if [x, y, size].iter().all(|v| v.is_finite()) {
+                    sizes.entry(size as i32).or_default().push((y, x, k));
+                }
+            }
+            let sorted = sizes.into_iter().map(|(size, mut runs)| {
+                runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let under = 2.0f32.powi(size + 1);
+                Placed { under, runs }
+            });
+            sorted.collect()
+        })
+    }
+
+    /// The page's own runs in a box: runs that carry on a line go with the
+    /// run that starts it, and text of a block is not the page's.
+    pub fn within(
+        &self,
+        doc: &lopdf::Document,
+        frame: &crate::frame::Frame,
+        area: (f32, f32, f32, f32),
+        most: usize,
+    ) -> Vec<usize> {
+        let line = &self.together(doc).line;
+        let mut out: Vec<usize> = (self.starting_in(frame, area, most).into_iter())
+            .filter(|k| self.runs[*k].lead == *k && self.runs[*k].block.is_none())
+            .filter_map(|lead| line.get(&lead))
+            .flatten()
+            .copied()
+            .filter(|k| self.runs[*k].block.is_none())
+            .collect();
+        out.sort_unstable();
         out
     }
 
@@ -429,89 +510,118 @@ impl PageText {
     ) -> Vec<usize> {
         match held {
             Held::Block(id) => self.of_block(*id),
-            Held::Box(area) => self.within(frame, *area),
+            Held::Box(area) => self.within(doc, frame, *area, usize::MAX),
             Held::Runs(leads) => self.led_by(doc, leads),
         }
+    }
+
+    fn together(&self, doc: &lopdf::Document) -> &Together {
+        self.together.get_or_init(|| {
+            // The outermost sequence round each that says what it says: one
+            // stands before those in it.
+            let mut says: Vec<Option<usize>> = Vec::with_capacity(self.sequences.len());
+            for (s, sequence) in self.sequences.iter().enumerate() {
+                let round = sequence.parent.and_then(|p| says.get(p).copied().flatten());
+                says.push(round.or_else(|| {
+                    self.properties(doc, s)
+                        .is_some_and(|p| p.has(b"ActualText"))
+                        .then_some(s)
+                }));
+            }
+            let mut out = Together {
+                line: HashMap::new(),
+                said_in: HashMap::new(),
+                lines_of: HashMap::new(),
+            };
+            for (k, run) in self.runs.iter().enumerate() {
+                out.line.entry(run.lead).or_default().push(k);
+                if let Some(text) = run.inside.and_then(|s| says[s]) {
+                    out.said_in.entry(run.lead).or_default().insert(text);
+                    out.lines_of.entry(text).or_default().insert(run.lead);
+                }
+            }
+            out
+        })
     }
 
     /// The runs of the page's own text whose lines `leads` start. Runs that
     /// stand for one text together (`/ActualText`) go together.
     fn led_by(&self, doc: &lopdf::Document, leads: &[usize]) -> Vec<usize> {
-        let mut leads: BTreeSet<usize> = leads.iter().copied().collect();
-        let mut says: HashMap<usize, bool> = HashMap::new();
-        let mut spoken = |sequence: usize| -> bool {
-            *says.entry(sequence).or_insert_with(|| {
-                self.properties(doc, sequence)
-                    .is_some_and(|p| p.has(b"ActualText"))
-            })
-        };
-        // The outermost sequence round a run that says what it says.
-        let texts: Vec<Option<usize>> = self
-            .runs
-            .iter()
-            .map(|run| {
-                let (mut at, mut found) = (run.inside, None);
-                while let Some(s) = at {
-                    if spoken(s) {
-                        found = Some(s);
-                    }
-                    at = self.sequences[s].parent;
-                }
-                found
-            })
-            .collect();
-        loop {
-            let said: BTreeSet<usize> = (self.runs.iter().zip(&texts))
-                .filter(|(run, _)| leads.contains(&run.lead))
-                .filter_map(|(_, text)| *text)
-                .collect();
-            let before = leads.len();
-            for (run, text) in self.runs.iter().zip(&texts) {
-                if text.is_some_and(|s| said.contains(&s)) {
-                    leads.insert(run.lead);
-                }
+        let together = self.together(doc);
+        let (mut taken, mut said) = (BTreeSet::new(), BTreeSet::new());
+        let mut next: Vec<usize> = leads.to_vec();
+        while let Some(lead) = next.pop() {
+            if !taken.insert(lead) {
+                continue;
             }
-            if leads.len() == before {
-                break;
+            for text in together.said_in.get(&lead).into_iter().flatten() {
+                if said.insert(*text) {
+                    next.extend(together.lines_of.get(text).into_iter().flatten());
+                }
             }
         }
-        (0..self.runs.len())
-            .filter(|&k| self.runs[k].block.is_none() && leads.contains(&self.runs[k].lead))
-            .collect()
+        let mut out: Vec<usize> = taken
+            .iter()
+            .filter_map(|lead| together.line.get(lead))
+            .flatten()
+            .copied()
+            .filter(|&k| self.runs[k].block.is_none())
+            .collect();
+        out.sort_unstable();
+        out
     }
 
     /// The runs of the block `id`.
     pub fn of_block(&self, id: u32) -> Vec<usize> {
-        self.runs
-            .iter()
-            .enumerate()
-            .filter(|(_, run)| run.block == Some(id))
-            .map(|(k, _)| k)
-            .collect()
+        let by_block = self.by_block.get_or_init(|| {
+            let mut out: HashMap<u32, Vec<usize>> = HashMap::new();
+            for (k, run) in self.runs.iter().enumerate() {
+                if let Some(id) = run.block {
+                    out.entry(id).or_default().push(k);
+                }
+            }
+            out
+        });
+        by_block.get(&id).cloned().unwrap_or_default()
     }
 }
 
-fn properties(page: &PageText, doc: &lopdf::Document, at: At) -> Option<Dictionary> {
+fn properties<'a>(
+    page: &'a PageText,
+    doc: &'a lopdf::Document,
+    at: At,
+) -> Option<Cow<'a, Dictionary>> {
     let op = page.op(at).filter(|op| op.is("BDC"))?;
     if let Some(name) = op.name(1) {
         let found = page.find(doc, at.stream, b"Properties", name)?;
-        return resolve(doc, found).as_dict().ok().cloned();
+        return resolve(doc, found).as_dict().ok().map(Cow::Borrowed);
     }
     let (_, range) = op.operands.get(1)?;
     let bytes = page.sources[at.stream].text.bytes.get(range.clone())?;
     let parsed = Content::decode(&[bytes, b" BMC".as_slice()].concat()).ok()?;
     let object = parsed.operations.first()?.operands.first()?;
-    object.as_dict().ok().cloned()
+    object.as_dict().ok().cloned().map(Cow::Owned)
 }
 
 impl Walk<'_> {
-    /// Follows the stream `stream`, drawn under `ctm` with the state `ink`.
-    fn stream(&mut self, stream: usize, ctm: Matrix, ink: Rc<Ink>, depth: usize) {
+    /// Follows the stream `stream`, drawn under `ctm` with the state `ink`,
+    /// in the sequence `round`.
+    fn stream(
+        &mut self,
+        stream: usize,
+        ctm: Matrix,
+        ink: Rc<Ink>,
+        depth: usize,
+        round: Option<usize>,
+    ) {
         let text = self.out.sources[stream].text.clone();
         let (mut ctm, mut ink) = (ctm, ink);
         let mut saved: Vec<(Matrix, Rc<Ink>)> = vec![];
         let mut line = Matrix::IDENTITY;
         let mut sequences: Vec<usize> = vec![];
+        // Those deeper than are followed: counted, so that each ends where
+        // it does.
+        let mut deeper = 0usize;
         // The run whose line the next one carries on, until something
         // places it.
         let mut lead: Option<usize> = None;
@@ -544,7 +654,7 @@ impl Walk<'_> {
                 b"Tf" => {
                     let ink = Rc::make_mut(&mut ink);
                     if let Some(name) = op.name(0) {
-                        ink.font = name.to_vec();
+                        ink.font = name.into();
                         ink.font_from = stream;
                     }
                     ink.size = number(1).unwrap_or(ink.size);
@@ -587,6 +697,10 @@ impl Walk<'_> {
                     let whole = line.then(ctm);
                     let (x, y) = whole.apply(0.0, 0.0);
                     let me = self.out.runs.len();
+                    if me >= MAX_RUNS {
+                        self.steps_left = 0;
+                        return;
+                    }
                     let lead = *lead.get_or_insert(me);
                     self.out.runs.push(Run {
                         at,
@@ -597,7 +711,7 @@ impl Walk<'_> {
                         ctm,
                         lead,
                         ink: ink.clone(),
-                        inside: sequences.last().copied(),
+                        inside: sequences.last().copied().or(round),
                         block: block.map(|(_, id)| id),
                     });
                 }
@@ -610,29 +724,34 @@ impl Walk<'_> {
                 b"gs" | b"w" | b"J" | b"j" | b"M" | b"d" | b"ri" | b"i" => {
                     self.general(&mut ink, at, ctm)
                 }
+                b"BMC" | b"BDC" if sequences.len() >= MAX_NESTED => deeper += 1,
                 b"BMC" | b"BDC" => {
                     let index = self.out.sequences.len();
                     self.out.sequences.push(Sequence {
                         open: at,
-                        close: None,
-                        parent: sequences.last().copied(),
+                        parent: sequences.last().copied().or(round),
                     });
                     sequences.push(index);
                     if stream == 0 && block.is_none() && op.name(0) == Some(TAG) {
                         block = self.open_block(at, ctm).map(|id| (index, id));
                     }
                 }
+                b"EMC" if deeper > 0 => deeper -= 1,
                 b"EMC" => {
-                    if let Some(closed) = sequences.pop() {
-                        self.out.sequences[closed].close = Some(n);
-                        if block.is_some_and(|(sequence, _)| sequence == closed) {
-                            block = None;
-                        }
+                    let closed = sequences.pop();
+                    if block.is_some_and(|(sequence, _)| Some(sequence) == closed) {
+                        block = None;
                     }
                 }
                 b"Do" => {
                     if let Some(name) = op.name(0) {
-                        self.form(at, name, ctm, &ink, depth, block.map(|(_, id)| id));
+                        let drawn = Drawn {
+                            ctm,
+                            ink: ink.clone(),
+                            block: block.map(|(_, id)| id),
+                            inside: sequences.last().copied().or(round),
+                        };
+                        self.form(at, name, drawn, depth);
                     }
                 }
                 _ => {}
@@ -662,11 +781,12 @@ impl Walk<'_> {
         };
         let ink = Rc::make_mut(ink);
         ink.mask = mask.unwrap_or(ink.mask);
-        ink.general.retain(|other| !same(other));
-        if ink.general.len() >= MAX_GENERAL {
-            ink.general.remove(0);
+        let general = Rc::make_mut(&mut ink.general);
+        general.retain(|other| !same(other));
+        if general.len() >= MAX_GENERAL {
+            general.remove(0);
         }
-        ink.general.push(at);
+        general.push(at);
     }
 
     /// The block a `/WarraqText` sequence opens, as its properties and the
@@ -681,15 +801,7 @@ impl Walk<'_> {
     }
 
     /// Follows the form a `Do` draws.
-    fn form(
-        &mut self,
-        at: At,
-        name: &[u8],
-        ctm: Matrix,
-        ink: &Rc<Ink>,
-        depth: usize,
-        block: Option<u32>,
-    ) {
+    fn form(&mut self, at: At, name: &[u8], drawn: Drawn, depth: usize) {
         let doc = &self.pdf.doc;
         let found = self.out.find(doc, at.stream, b"XObject", name).cloned();
         let Some(Object::Reference(id)) = found else {
@@ -698,11 +810,14 @@ impl Walk<'_> {
         let Ok(form) = doc.get_object(id).and_then(Object::as_stream) else {
             return;
         };
-        if form.dict.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Form")
-            || depth >= MAX_DEPTH
-            || self.forms_left == 0
-            || self.drawing.contains(&id)
-        {
+        if form.dict.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Form") {
+            return;
+        }
+        if self.drawing.contains(&id) {
+            self.out.looped = true;
+            return;
+        }
+        if depth >= MAX_DEPTH || self.forms_left == 0 {
             return;
         }
         self.forms_left -= 1;
@@ -752,14 +867,14 @@ impl Walk<'_> {
             .is_some_and(|g| {
                 g.get(b"S").and_then(Object::as_name).ok() == Some(b"Transparency".as_slice())
             });
-        let mut inner = ink.clone();
+        let mut inner = drawn.ink.clone();
         if group {
             let inside = Rc::make_mut(&mut inner);
-            inside.outside = Some(ink.clone());
-            inside.general = vec![];
+            inside.outside = Some(drawn.ink);
+            inside.general = Rc::default();
             inside.mask = None;
         }
-        let base = matrix.then(ctm);
+        let base = matrix.then(drawn.ctm);
         let stream = self.out.sources.len();
         self.out.sources.push(Source {
             text,
@@ -769,14 +884,23 @@ impl Walk<'_> {
         });
         self.drawing.push(id);
         let first = self.out.runs.len();
-        self.stream(stream, base, inner, depth + 1);
+        self.stream(stream, base, inner, depth + 1, drawn.inside);
         self.drawing.pop();
-        if block.is_some() {
+        if drawn.block.is_some() {
             for run in &mut self.out.runs[first..] {
-                run.block = block;
+                run.block = drawn.block;
             }
         }
     }
+}
+
+/// What is in effect where a form is drawn: the transform, the state, and
+/// the block and the innermost sequence it is drawn in.
+struct Drawn {
+    ctm: Matrix,
+    ink: Rc<Ink>,
+    block: Option<u32>,
+    inside: Option<usize>,
 }
 
 fn set(ink: &mut Rc<Ink>, value: Option<f32>, change: impl FnOnce(&mut Ink, f32)) {
@@ -848,6 +972,18 @@ pub(crate) fn splice(content: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>) ->
 }
 
 impl PageText {
+    /// Refuses an edit to `runs` that would need a copy of a form that draws
+    /// itself: the copy would be another form, and draw the first inside it
+    /// once more with every edit.
+    pub fn may_change(&self, runs: &[usize]) -> Result<()> {
+        if self.looped && runs.iter().any(|&k| self.runs[k].at.stream > 0) {
+            return Err(Error::Edit(
+                "the text is in a form that draws itself".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Empties a show operator and leaves it where it is, so that no other
     /// run's line moves.
     pub fn blank(&self, run: &Run, edits: &mut Edits) {
@@ -933,7 +1069,7 @@ impl PageText {
                 pdf.add_xobject(page_id, FORM, copy)?
             } else {
                 let named = copies.entry(parent).or_default();
-                let mut n = 1;
+                let mut n = named.len() + 1;
                 let name = loop {
                     let name = format!("{FORM}{n}").into_bytes();
                     if self.find(&pdf.doc, parent, b"XObject", &name).is_none()
