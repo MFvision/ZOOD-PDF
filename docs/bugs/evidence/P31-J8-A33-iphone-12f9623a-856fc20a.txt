@@ -1,0 +1,37 @@
+P31, J8 and A33's title tests on GitHub's Mac: read from the logs by the first judge, 12-31 23:25 UTC
+Nothing here was run by the judge. Simulators only (iPhone and iPad, iOS 26), PR 159's branch.
+
+Run 53044579403 at 12f9623a, job 164251961521 (the run ended "failure" for the tests named last):
+  2 pass  PageTouchTests.testAFingerOnThePageReachesTheToolInHand            (iPhone, iPad)
+  2 pass  EditUITests.testALinkIsDrawnGivenAnAddressAndTakenOffAgain
+  2 pass  FormUITests.testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn     (with 39ce4739: no longer 14 points off)
+  2 pass  RedactUITests.testATappedWordIsMarkedNamedAndTakenOut
+  1 pass  AnnotateUITests.testHighlightNoteStampAndSignatureSurviveSaveAndReopen   (iPhone, signed app)
+  1 pass, 1 fail  AnnotateUITests.testThePageScrollsZoomsAndSelectsAfterATool      (fails on the iPad: the pinch)
+  1 pass, 1 fail  RedactUITests.testFoundWordsAreMarkedAppliedAndGoneFromTheSavedFile (builder: Find out of sight on iPad, a test fault)
+  1 fail  AIAndReadAloudTests.testFillsTheArabicFormFromTheProfileAfterReviewAndSaves  (builder: the old version of the test)
+Run 53050040904 at 856fc20a, job 164269897250:
+  2 pass  AnnotateUITests.testHighlightNoteStampAndSignatureSurviveSaveAndReopen   (iPhone and iPad, signed app)
+  2 pass  AIAndReadAloudTests.testTheRealModelsAutofillProposesOnlyProfileOrDocumentValues
+  2 pass  FormTypingUITests.testWordsTypedIntoABoxOnThePageAreKept
+  1 pass, 1 fail  FormTypingUITests.testWordsTypedIntoABoxOfSeveralLinesAreSaved   (fails on the iPhone: nothing was typed)
+  A33's four title tests (testATitleIsNotAHeading, testATitleAboutSomebodyElseAsksButForThePersonsOwn,
+  testATitleIsToldFromAPersonByItsMainWord, testAHeadingThatIsNoTitleStillCounts): each fails once, in the step
+  "The new tests fail on the code before the fix" (BEFORE: 7ab3acea; "Executed 4 tests, with 54 failures"),
+  and passes twice on today's code (iPhone, iPad). All other FormAutofillTests pass twice (24 tests).
+  2 fail  AIAndReadAloudTests.testFillsTheArabicFormFromTheProfileAfterReviewAndSaves; 1 fail RedactUITests
+  (Arabic found and redacted): the builder calls both test faults, mended and running again.
+Earlier, run 53031990668 at cb41378e (read then): the touch test 5 of 5 on iOS 26.2, 26.4.1 and 26.5; a line of
+Arabic added where the finger lands 2 of 2; a paragraph edited in place 2 of 2; drawing with a finger 4 of 5
+(the one failure: "No matches found … document.status" after 48 s, not the stroke).
+Before the fix, runs 53021951814 (1c7adbde) and 53024763879 (7fea217e): the touch test, drawing, the added
+line and the highlight fail on both simulators.
+
+Reading
+P31: a finger on the page reaches every tool again on both simulators: PASS on simulators. Not settled and
+written as rows of their own: two fingers do not zoom the page on the iPad in the test (P45), and nothing is
+typed into a box of several lines on the iPhone in the test (P46); for both it is not known whether the app or
+the test is at fault. Drawing failed 1 time in 5 at cb41378e for another reason and was not in the later runs.
+J8: the marks test passes to its end in a signed app on iPhone and iPad: PASS on simulators.
+A33 on the iPhone: the title rule now has its "before": complete.
+No real iPhone or iPad was tried. iOS 26 on his own phone is the proof that counts: section Z.
