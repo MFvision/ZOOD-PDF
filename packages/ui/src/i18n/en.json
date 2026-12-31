@@ -233,7 +233,7 @@
   "create.paperA4": "A4",
   "create.paperAuto": "As each file says",
   "create.paperLetter": "Letter",
-  "create.picturesLeftOut": "Pictures left out — on the internet, in a format ZOOD PDF cannot draw, or damaged: {count}.",
+  "create.picturesLeftOut": "Pictures or charts left out — on the internet, in a format ZOOD PDF cannot draw, or damaged: {count}.",
   "create.portrait": "Portrait",
   "create.remove": "Remove {name}",
   "create.truncated": "A file was too large to take whole; its far rows or last slides were left out.",

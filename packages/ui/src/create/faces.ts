@@ -1,4 +1,4 @@
-import { blockText } from './blocks';
+import { blockText, mapInside } from './blocks';
 import type { Block } from './blocks';
 
 /**
@@ -38,13 +38,20 @@ export function isSerif(family: string): boolean {
 function visit(blocks: readonly Block[], note: (family: string | undefined, text: string) => void): void {
   for (const block of blocks) {
     if (block.type === 'text') note(block.font, blockText(block));
-    else if (block.type === 'table') for (const cell of block.rows.flat()) note(cell.font ?? block.font, cell.text);
-    else if (block.type === 'frame') visit(block.blocks, note);
+    else if (block.type === 'table') {
+      for (const cell of block.rows.flat()) {
+        if (cell.blocks) visit(cell.blocks, note);
+        else note(cell.font ?? block.font, cell.text);
+      }
+    } else if (block.type === 'frame') visit(block.blocks, note);
+    else if (block.type === 'section') {
+      for (const f of [block, block.first, block.even]) for (const list of [f?.header, f?.footer]) if (list) visit(list, note);
+    }
   }
 }
 
 function assign(blocks: Block[], faceOf: (family: string | undefined, text: string) => number | undefined): Block[] {
-  return blocks.map((block): Block => {
+  return mapInside(blocks, (inside) => assign(inside, faceOf)).map((block): Block => {
     if (block.type === 'text') {
       const face = faceOf(block.font, blockText(block));
       return face === undefined ? block : { ...block, face };
@@ -65,7 +72,6 @@ function assign(blocks: Block[], faceOf: (family: string | undefined, text: stri
         ),
       };
     }
-    if (block.type === 'frame') return { ...block, blocks: assign(block.blocks, faceOf) };
     return block;
   });
 }
