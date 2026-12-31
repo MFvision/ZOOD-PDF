@@ -128,6 +128,10 @@ const en = {
   clipPasteBody: 'What you copied on this phone goes to the computer’s clipboard.',
   clipPasteField: 'Press and hold here, tap Paste, then Send.',
   clipAuto: 'Also on your phone’s clipboard. Paste it anywhere.',
+  clipOff: 'Not copied: clipboard sharing is off on the computer. Turn it on in ZOOD PDF, under Phone remote.',
+  clipLost: 'Not copied: the computer did not answer. Try again.',
+  noAnswer: 'The computer did not answer. Look there before you try again.',
+  fileNotCome: 'The file did not come. Try again.',
   clipEmpty: 'Nothing to paste. Copy something on this phone first.',
   docTitle: 'This document',
 } as const;
@@ -259,6 +263,10 @@ const ar: Record<PhoneKey, string> = {
   clipPasteBody: 'ما نسخته على هذا الجوال يصل إلى حافظة الجهاز.',
   clipPasteField: 'اضغط هنا مطولًا، ثم «لصق»، ثم «أرسل».',
   clipAuto: 'وصل أيضًا إلى حافظة جوالك. الصقه في أي مكان.',
+  clipOff: 'لم يُنسخ: مشاركة الحافظة متوقفة على الجهاز. شغّلها من «ريموت الجوال» في محرر زود.',
+  clipLost: 'لم يُنسخ: لم يردّ الجهاز. حاول مجددًا.',
+  noAnswer: 'لم يردّ الجهاز. تحقّق منه قبل أن تعيد المحاولة.',
+  fileNotCome: 'لم يصل الملف. حاول مجددًا.',
   clipEmpty: 'لا شيء للصق. انسخ شيئًا على هذا الجوال أولًا.',
   docTitle: 'هذا الملف',
 };

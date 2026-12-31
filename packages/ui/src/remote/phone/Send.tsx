@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { buzz } from './buzz';
 import { ArrowUp, ArrowUpFromLine, Check, ClipboardCopy, ClipboardPaste, Download, File as FileIcon, FileText, ImagePlus, X } from 'lucide-react';
 import { MAX_STREAM_BYTES } from '../protocol';
-import type { RemoteLink } from './link';
 import { inApp, pasteFromPhone } from './native';
-import type { PcClip, Received } from './session';
+import type { ClipResult, PcClip, Received } from './session';
 import type { Progress, SendResult } from './streams';
 import { ps } from './strings';
 import '../light.css';
 
-type Send = RemoteLink['send'];
+type CopyToPc = (copied: { text: string } | { png: string }) => Promise<ClipResult>;
 type SendFile = (file: File, onProgress: (progress: Progress) => void) => Promise<SendResult>;
 
 /** How far up, in pixels, a card must be flicked to go. */
@@ -39,7 +38,7 @@ interface Item {
  * document's own tools below (`Files.tsx`).
  */
 export function SendTab({
-  send,
+  copyToPc,
   sendFile,
   clip,
   received,
@@ -48,7 +47,7 @@ export function SendTab({
   incoming = NO_FILES,
   children,
 }: {
-  send: Send;
+  copyToPc: CopyToPc;
   sendFile: SendFile;
   clip: PcClip | null;
   received: readonly Received[];
@@ -161,7 +160,7 @@ export function SendTab({
         )}
       </section>
 
-      <ClipboardCard send={send} clip={clip} />
+      <ClipboardCard copyToPc={copyToPc} clip={clip} />
 
       <section className="phone-card">
         <h2>{ps('received')}</h2>
@@ -396,19 +395,22 @@ function copyText(text: string): boolean {
   return ok;
 }
 
-function ClipboardCard({ send, clip }: { send: Send; clip: PcClip | null }) {
+function ClipboardCard({ copyToPc, clip }: { copyToPc: CopyToPc; clip: PcClip | null }) {
   // The clip last copied here: a new one from the computer shows Copy again.
   const [copiedClip, setCopiedClip] = useState<PcClip | null>(null);
   const copied = copiedClip !== null && copiedClip === clip;
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState(false);
-  const [note, setNote] = useState<'sent' | 'empty' | null>(null);
+  const [note, setNote] = useState<ClipResult | 'sending' | 'empty' | null>(null);
   const app = inApp();
 
-  const sent = (ok: boolean) => {
-    if (!ok) return;
+  // Said to be on the computer only once the computer says so.
+  const put = async (copied: { text: string } | { png: string }) => {
+    setNote('sending');
+    const result = await copyToPc(copied);
+    setNote(result);
+    if (result !== 'sent') return;
     buzz([8, 40, 8]);
-    setNote('sent');
     setDraft('');
     setTyping(false);
   };
@@ -423,7 +425,7 @@ function ClipboardCard({ send, clip }: { send: Send; clip: PcClip | null }) {
     }
     const pasted = await pasteFromPhone();
     if (!pasted) setNote('empty');
-    else sent(send('text' in pasted ? { t: 'clip', text: pasted.text } : { t: 'clip', png: pasted.png }));
+    else await put('text' in pasted ? { text: pasted.text } : { png: pasted.png });
   };
 
   return (
@@ -480,7 +482,7 @@ function ClipboardCard({ send, clip }: { send: Send; clip: PcClip | null }) {
                   setNote(null);
                 }}
               />
-              <button type="button" className="phone-btn" disabled={!draft.trim()} onClick={() => sent(send({ t: 'clip', text: draft }))}>
+              <button type="button" className="phone-btn" disabled={!draft.trim() || note === 'sending'} onClick={() => void put({ text: draft })}>
                 <span>{ps('clipSend')}</span>
               </button>
             </>
@@ -488,8 +490,8 @@ function ClipboardCard({ send, clip }: { send: Send; clip: PcClip | null }) {
         </div>
       </div>
       {note && (
-        <p className={`phone-note-line ${note === 'sent' ? 'phone-note-ok' : ''}`} role="status">
-          {note === 'sent' ? ps('clipSent') : ps('clipEmpty')}
+        <p className={`phone-note-line ${note === 'sent' ? 'phone-note-ok' : note === 'off' || note === 'lost' ? 'phone-note-error' : ''}`} role="status">
+          {ps(({ sent: 'clipSent', sending: 'sending', off: 'clipOff', lost: 'clipLost', empty: 'clipEmpty' } as const)[note])}
         </p>
       )}
     </section>

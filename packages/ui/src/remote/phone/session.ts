@@ -25,6 +25,11 @@ export interface Received {
   size: number;
 }
 
+/** `off`: the PC does not share its clipboard. */
+export type ClipResult = 'sent' | 'off' | 'lost';
+/** How long the PC has to answer that. A picture takes a moment on a slow Wi-Fi. */
+const CLIP_WAIT = 15_000;
+
 /** The most files from the PC kept on the page at once; older ones go. */
 const KEEP_RECEIVED = 12;
 
@@ -75,6 +80,7 @@ export class PhoneSession {
   readonly typing: TypingQueue;
   /** The page this PC served, as its first `ready` named it: this one. */
   private servedPage: string | undefined;
+  private clipAnswer: ((result: ClipResult) => void) | null = null;
   private outdated = false;
 
   constructor() {
@@ -90,7 +96,10 @@ export class PhoneSession {
       takeCodeFromAddress(),
       (link) => {
         // Open again only once the PC has said `ready` (below): it takes no typing before.
-        if (link !== 'open') this.typing.closed();
+        if (link !== 'open') {
+          this.typing.closed();
+          this.cut();
+        }
         // A retry while already connecting is the same wait, not a new one.
         if (link === this.snapshot.link) return;
         this.update({ link, joined: this.snapshot.joined || link === 'open', changes: this.snapshot.changes + 1 });
@@ -156,6 +165,9 @@ export class PhoneSession {
           case 'clip':
             this.takeClip(message);
             return;
+          case 'clipGot':
+            this.clipAnswer?.(message.ok ? 'sent' : message.off ? 'off' : 'lost');
+            return;
           case 'give': {
             const bytes = fromBase64(message.data);
             if (bytes) this.keepFile(message.name, message.mime, new Blob([bytes], { type: message.mime || 'application/octet-stream' }));
@@ -185,6 +197,29 @@ export class PhoneSession {
       },
     );
   }
+
+  /** What waited for an answer on a link that is gone will not get one: it is said now, not after a long wait. */
+  private cut(): void {
+    for (const upload of this.uploads.values()) upload.cut();
+    this.downloads.clear();
+    if (this.snapshot.coming) this.update({ coming: null });
+    this.clipAnswer?.('lost');
+  }
+
+  /** Puts what was copied here on the PC's clipboard, and tells what the PC answered. */
+  readonly copyToPc = (copied: { text: string } | { png: string }): Promise<ClipResult> => {
+    this.clipAnswer?.('lost');
+    return new Promise((resolve) => {
+      const answer = (result: ClipResult) => {
+        window.clearTimeout(timer);
+        this.clipAnswer = null;
+        resolve(result);
+      };
+      const timer = window.setTimeout(() => answer('lost'), CLIP_WAIT);
+      this.clipAnswer = answer;
+      if (!this.link.send({ t: 'clip', ...copied })) answer('lost');
+    });
+  };
 
   /** Letters still on their way go first. */
   private reloadIfOutdated(): void {

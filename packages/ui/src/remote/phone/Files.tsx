@@ -9,7 +9,11 @@ import { phoneLang, ps } from './strings';
 /** The longest side a photographed page is sent at. */
 const SCAN_SIDE = 2400;
 
-type Note = { kind: 'busy' | 'ok' | 'error'; text: string } | null;
+/** `lost`: what is said if the answer never comes. */
+type Note = { kind: 'busy'; text: string; lost: string; link: number } | { kind: 'ok' | 'error'; text: string } | null;
+
+/** How long the PC has to answer; a large file on a slow Wi-Fi takes a while. */
+const ANSWER_WAIT = 90_000;
 
 /**
  * Files between the phone and the PC: the open PDF to the phone, a PDF or a
@@ -17,8 +21,16 @@ type Note = { kind: 'busy' | 'ok' | 'error'; text: string } | null;
  * page there.
  */
 export function Files({ context }: { context: PhoneContext }) {
-  const { send, doc, onFile, onDone } = context;
+  const { send, doc, onFile, onDone, changes } = context;
   const [note, setNote] = useState<Note>(null);
+  /** Waiting for the PC's answer: "Sending…" stayed for good when the link went first. */
+  const busy = (lost: string) => setNote({ kind: 'busy', text: ps('sending'), lost, link: changes });
+  if (note?.kind === 'busy' && note.link !== changes) setNote({ kind: 'error', text: note.lost });
+  useEffect(() => {
+    if (note?.kind !== 'busy') return;
+    const timer = window.setTimeout(() => setNote({ kind: 'error', text: note.lost }), ANSWER_WAIT);
+    return () => window.clearTimeout(timer);
+  }, [note]);
   /** The file being signed, by its id: the PC may show another before the signature is placed. */
   const [signing, setSigning] = useState<string | null>(null);
   const pdfInput = useRef<HTMLInputElement | null>(null);
@@ -66,13 +78,13 @@ export function Files({ context }: { context: PhoneContext }) {
       setNote({ kind: 'error', text: ps('tooBig') });
       return;
     }
-    setNote({ kind: 'busy', text: ps('sending') });
+    busy(ps('noAnswer'));
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!send({ t: 'file', name, mime, data: bytesToBase64(bytes) })) setNote({ kind: 'error', text: ps('failed') });
   };
 
   const sendScan = async (file: File) => {
-    setNote({ kind: 'busy', text: ps('sending') });
+    busy(ps('noAnswer'));
     try {
       const bitmap = await createImageBitmap(file);
       const scale = Math.min(1, SCAN_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -89,13 +101,13 @@ export function Files({ context }: { context: PhoneContext }) {
     }
   };
 
-  if (doc && signing === doc.id) return <SignSheet context={context} onCancel={() => setSigning(null)} onSending={() => setNote({ kind: 'busy', text: ps('sending') })} />;
+  if (doc && signing === doc.id) return <SignSheet context={context} onCancel={() => setSigning(null)} onSending={() => busy(ps('noAnswer'))} />;
 
   return (
     <div className="phone-files">
       <FileAction icon={<Download />} title={ps('getPdf')} body={ps('getPdfBody')} disabled={!doc} onClick={() => {
-        setNote({ kind: 'busy', text: ps('sending') });
-        send({ t: 'wantFile' });
+        if (send({ t: 'wantFile' })) busy(ps('fileNotCome'));
+        else setNote({ kind: 'error', text: ps('fileNotCome') });
       }} />
       <FileAction icon={<Upload />} title={ps('sendPdf')} body={ps('sendPdfBody')} onClick={() => pdfInput.current?.click()} />
       <FileAction icon={<Camera />} title={ps('scan')} body={ps('scanBody')} onClick={() => cameraInput.current?.click()} />

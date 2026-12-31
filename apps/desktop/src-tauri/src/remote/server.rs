@@ -1057,14 +1057,17 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
         }
         Some("clip") => {
             if !shared.clipboard_on() {
+                shared.to_peer(peer, json!({ "t": "clipGot", "ok": false, "off": true }));
                 return;
             }
+            let mut ok = false;
             if let Some(clip) = super::clip::from_phone(&message) {
                 shared
                     .last_clip
                     .store(clip.fingerprint(), Ordering::Relaxed);
-                super::clip::write(&clip);
+                ok = shared.host.put_clip(&clip);
             }
+            shared.to_peer(peer, json!({ "t": "clipGot", "ok": ok }));
         }
         Some(_) => {
             shared

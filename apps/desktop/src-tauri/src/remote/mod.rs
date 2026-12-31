@@ -110,6 +110,10 @@ pub trait Host: Send + Sync + 'static {
     fn front_is_ours(&self) -> bool {
         false
     }
+    /// Puts what was copied on a phone on this computer's clipboard.
+    fn put_clip(&self, clip: &clip::Clip) -> bool {
+        clip::write(clip)
+    }
     /// Carries out what a phone's or another computer's hands asked for. A
     /// test host writes it down instead: a Linux test has no such hands.
     fn perform(&self, act: input::Act) {
@@ -1315,6 +1319,10 @@ mod tests {
             }));
         }
 
+        fn put_clip(&self, clip: &clip::Clip) -> bool {
+            !matches!(clip, clip::Clip::Text(text) if text.contains("clipboard is busy"))
+        }
+
         /// The person allows every phone but one called "Stranger".
         fn allow_new_phone(&self, name: &str) -> Pin<Box<dyn Future<Output = bool> + Send>> {
             self.asked.fetch_add(1, Ordering::Relaxed);
@@ -1375,7 +1383,7 @@ mod tests {
             peers: Mutex::new(Default::default()),
             next_peer: AtomicU64::new(1),
             pc_control: AtomicBool::new(pc_control),
-            clipboard: AtomicBool::new(false),
+            clipboard: AtomicBool::new(true),
             last_clip: AtomicU64::new(0),
             keep_ready: AtomicBool::new(false),
             streams: Mutex::new(Default::default()),
@@ -1711,6 +1719,27 @@ mod tests {
         assert_eq!(heard[1]["message"]["page"], 3);
     }
 
+    /// The phone says "On the computer's clipboard" only after this answer.
+    #[test]
+    fn the_phone_hears_whether_its_copy_is_on_the_clipboard() {
+        let (shared, url, _told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            let copied = |text: &str| serde_json::json!({ "t": "clip", "text": text });
+            say(&mut socket, &session, 1, copied("مرحبا")).await;
+            let answer = door(&mut socket, &session).await;
+            assert_eq!(
+                (&answer["t"], &answer["ok"]),
+                (&"clipGot".into(), &true.into())
+            );
+            say(&mut socket, &session, 2, copied("the clipboard is busy")).await;
+            assert_eq!(door(&mut socket, &session).await["ok"], false);
+            shared.clipboard.store(false, Ordering::Relaxed);
+            say(&mut socket, &session, 3, copied("again")).await;
+            assert_eq!(door(&mut socket, &session).await["off"], true);
+        });
+    }
+
     /// More than a second's worth at once waits, and all of it comes: the end
     /// of the laser was dropped, and its dot stayed on the slide.
     #[test]
@@ -2043,7 +2072,7 @@ mod tests {
                 };
                 let state = serde_json::json!({
                     "t": "state",
-                    "doc": { "name": "Talk.pdf", "pages": 3, "shapes": [0.75, 0.75, 0.75] },
+                    "doc": { "id": "talk", "version": 1, "name": "Talk.pdf", "pages": 3, "shapes": [0.75, 0.75, 0.75] },
                     "page": view.0, "presenting": view.1, "black": false, "rtl": false,
                     "notes": [{ "text": format!("Speaker note for page {}", view.0), "author": null }],
                 });
@@ -2181,11 +2210,33 @@ mod tests {
     #[test]
     #[ignore]
     fn letters_typed_on_the_phone_reach_the_pc() {
-        let (shared, url, _told, _stop) = serve(true);
+        let (shared, url, told, _stop) = serve(true);
         let script = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../web/e2e/remote-typing.mjs"
         );
+        // The PC's side: a document is open, and the person presses Allow
+        // when the script says so.
+        let pc = shared.clone();
+        std::thread::spawn(move || {
+            let allow = pc.host.typed.with_extension("allow");
+            loop {
+                if allow.exists() && std::fs::remove_file(&allow).is_ok() {
+                    pc.host.later.send_replace(Some(true));
+                }
+                match told.recv_timeout(Duration::from_millis(100)) {
+                    Ok(event) if event["message"]["t"] == "joined" => {
+                        pc.to_all(&serde_json::json!({
+                            "t": "state",
+                            "doc": { "id": "talk", "version": 1, "name": "Talk.pdf", "pages": 3, "shapes": [0.75, 0.75, 0.75] },
+                            "page": 1, "presenting": false, "black": false, "rtl": false, "notes": [],
+                        }));
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    _ => {}
+                }
+            }
+        });
         let status = std::process::Command::new("node")
             .arg(script)
             .arg(&url)
