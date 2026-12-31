@@ -229,6 +229,7 @@ export function ScanBlanks({ ready }: { ready: boolean }) {
       </div>
     );
   }
+  const turned = found && found.turned.length > 0 ? t('blanks.turned', { page: found.turned[0]! + 1 }) : '';
   if (!found || found.places.length === 0) {
     if (!found && !failed) return null;
     return (
@@ -239,7 +240,7 @@ export function ScanBlanks({ ready }: { ready: boolean }) {
           </p>
         )}
         <p className="tool-panel-note" role="note">
-          {t('tool.fillSign.noFields')}
+          {found && found.turned.length > 0 ? turned : t('tool.fillSign.noFields')}
         </p>
       </>
     );
@@ -265,6 +266,7 @@ export function ScanBlanks({ ready }: { ready: boolean }) {
       <p className="tool-panel-note" role="status">
         {t('blanks.found', { count: found.places.length })}
         {found.only !== null && ` ${t('blanks.only', { count: found.only })}`}
+        {found.turned.length > 0 && ` ${turned}`}
       </p>
       {wallet && wallet.profiles.length > 1 && profile && (
         <label className="field">

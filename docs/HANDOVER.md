@@ -67,6 +67,10 @@ go in as one change, so one Undo takes both back. "Let me type in them" makes th
   somebody else wins over the others. Anything less sure is shown and not ticked, or left empty.
   On 55 made-up scans with a full set of details, every ticked value was on the blank it belongs
   to but one: "student's name" on a slip a guardian signs, now asked and not ticked.
+- **A scan a phone app stamped** ("Scanned with ...") is read too, and a page that lies on its side or
+  upside down says so and asks to be turned first: what is written there would stand the wrong way.
+  On a scan where nothing is found, one page is read to tell (some 15 seconds in the cloud, in the
+  background).
 - **Tried and dropped:** cutting out and enlarging the paper beside unread places. It read two labels
   more and gave some places their neighbour's.
 - **Not covered:** the iPhone app (its own code). Not tried on Windows, a Mac or a phone, nor on a

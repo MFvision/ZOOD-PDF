@@ -76,17 +76,15 @@ function chosen(place: Place, readings: readonly Place[]): Place {
 }
 
 /**
- * `places` named after `readings`, each the same places in the same order as
- * one reading of the page named them. No two get the same name, nor one in
+ * `places` named after `readings`, each the same places as one reading of the
+ * page named them. They are matched by where they stand: a row is listed from
+ * the right or from the left, by what was read. No two get the same name, nor one in
  * `taken`: a field's name is what it is filled by.
  */
 export function chosenNames(places: readonly Place[], readings: readonly (readonly Place[])[], taken: readonly string[]): Place[] {
   const used = new Set(taken);
-  return places.map((place, at) => {
-    const same = readings.flatMap((reading) => {
-      const one = reading[at];
-      return one && one.rect.every((side, k) => Math.abs(side - place.rect[k]!) < 1) ? [one] : [];
-    });
+  return places.map((place) => {
+    const same = readings.flatMap((reading) => reading.find((one) => one.rect.every((side, k) => Math.abs(side - place.rect[k]!) < 1)) ?? []);
     const one = chosen(place, same);
     const base = labelOf(one) || one.name;
     let name = used.has(one.name) || labelOf(one) !== '' ? base : one.name;

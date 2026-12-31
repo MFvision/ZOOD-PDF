@@ -41,10 +41,10 @@ async function details(page: Page, values: Record<string, string>): Promise<void
 }
 
 /** Opens a scan in Fill & sign and waits until its places are found and their words read. */
-async function look(page: Page, name: string, mine: Record<string, string> | null = ME): Promise<void> {
+async function look(page: Page, name: string, mine: Record<string, string> | null = ME, from = scan(name)): Promise<void> {
   await page.goto('/');
   if (mine) await details(page, mine);
-  await openPdf(page, scan(name));
+  await openPdf(page, from);
   await chooseTool(page, 'Fill & sign');
   await expect(offer(page)).toHaveAttribute('data-state', 'found', { timeout: 120_000 });
 }
@@ -157,6 +157,32 @@ test.describe('a scanned form is filled in', () => {
     await offer(page).getByRole('button', { name: 'Show the places to fill in' }).click();
     await expect(places(page).first()).toBeVisible();
   });
+
+  // The same made-up form as a phone's scanning app or a careless hand leaves it (`ar-lines.pdf`, turned or stamped).
+  for (const [name, what] of [
+    ['scan-stamped', "with a scanning app's stamp as its only text"],
+    ['scan-turned-upright', 'lying on its side in the file and shown upright'],
+  ] as const) {
+    test(`a scan ${what} is offered its places`, async ({ page, stayLocal: _ }) => {
+      await look(page, name, ME, fileURLToPath(new URL(`../../../tests/fixtures/forms/${name}.pdf`, import.meta.url)));
+      await expect(value(page, 'الاسم الكامل')).toHaveValue('سارة العتيبي');
+      await expect(value(page, 'رقم الجوال')).toHaveValue('0501234567');
+      await offer(page).getByRole('button', { name: /^Fill in/ }).click();
+      await expect(offer(page)).toHaveAttribute('data-state', 'done');
+      expect(Object.values(await fields(await save(page, name)))).toContain('سارة العتيبي');
+    });
+  }
+
+  // What is written on such a page would stand the other way to the form.
+  for (const name of ['scan-upside-down', 'scan-sideways']) {
+    test(`${name}: the person is told to turn the page first, and nothing is offered`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fileURLToPath(new URL(`../../../tests/fixtures/forms/${name}.pdf`, import.meta.url)));
+      await chooseTool(page, 'Fill & sign');
+      await expect(pane(page)).toContainText('Page 1 was scanned on its side or upside down', { timeout: 60_000 });
+      await expect(places(page)).toHaveCount(0);
+    });
+  }
 
   test('a printed page with nothing to fill in offers nothing', async ({ page, stayLocal: _ }) => {
     await page.goto('/');

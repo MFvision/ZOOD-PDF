@@ -5,8 +5,9 @@ import type { CoreClient, RemoteDocument } from '../core/client';
 import { loadEditFont } from '../edit/editFont';
 import { startRecognizer } from '../ocr/engine';
 import type { OcrLanguage, Recognizer } from '../ocr/engine';
-import { PLAIN_READING, readPagesWith } from '../ocr/run';
+import { PLAIN_READING, readPagesWith, scanOf } from '../ocr/run';
 import type { OcrPageWords, ReadOptions } from '../ocr/run';
+import type { Box } from '../ocr/lines';
 import { chosenNames, understood } from './blankNames';
 import { turnedBack } from './blankOffers';
 import type { PageWord } from './blankOffers';
@@ -42,12 +43,17 @@ const WAYS: readonly { languages: readonly OcrLanguage[]; options: ReadOptions }
   { languages: ['eng'], options: BLACK_AND_WHITE },
 ];
 
+/** More than a slant: the page was read on its side or upside down. */
+const liesTurned = (angle: number) => Math.abs(angle) > 45;
+
 export interface FoundBlanks {
   places: Proposal[];
   /** Each page's words, turned as the page is, once for each time it was read: what says whose a place is. */
   words: ReadonlyMap<number, readonly (readonly PageWord[])[]>;
   /** How many pages were looked at, when not all of them. */
   only: number | null;
+  /** Scanned pages that lie on their side or upside down: what is written there would stand the other way to the form, so they are turned first. */
+  turned: number[];
 }
 
 export type BlanksProgress = { kind: 'looking' } | { kind: 'reading'; page: number; of: number; places: Proposal[] };
@@ -82,23 +88,43 @@ export async function findBlanks(
     }
 
     const words = new Map<number, PageWord[][]>();
-    const scans = pages.filter((page) => page.fields.length > 0 && page.picture?.words === 'none').slice(0, MAX_READ);
-    for (const [k, page] of scans.entries()) {
+    const turned: number[] = [];
+    const read = async (index: number, own: Box[], { languages, options }: (typeof WAYS)[number]) => {
+      const key = languages.join('+');
+      const recognizer = recognizers.get(key) ?? (await startRecognizer(languages));
+      recognizers.set(key, recognizer);
+      going();
+      const [page] = await readPagesWith(doc, { languages, scope: 'all', pages: [{ index, own }], signal, recognizer, options });
+      going();
+      return page;
+    };
+    // A scanning app's stamp is all the text some scans have: those are read too (`scanOf`).
+    const scans: { page: DetectedPage; own: Box[] }[] = [];
+    for (const page of pages) {
+      if (page.fields.length === 0 || !page.picture || scans.length >= MAX_READ) continue;
+      const scan = page.picture.words === 'none' ? { own: [] } : await scanOf(doc, page.index);
+      going();
+      if (scan) scans.push({ page, own: scan.own });
+    }
+    for (const [k, { page, own }] of scans.entries()) {
       onProgress({ kind: 'reading', page: k + 1, of: scans.length, places: placesOf(pages) });
       const readings: DetectedPage[] = [];
       const seen: PageWord[][] = [];
-      for (const { languages, options } of WAYS) {
-        const key = languages.join('+');
-        const recognizer = recognizers.get(key) ?? (await startRecognizer(languages));
-        recognizers.set(key, recognizer);
-        going();
-        const [read] = await readPagesWith(doc, { languages, scope: 'all', pages: [{ index: page.index, own: [] }], signal, recognizer, options });
-        going();
-        if (!read || read.words.length === 0) continue;
-        const named = await detect(page.index, { index: read.index, angle: read.angle, words: read.words });
+      for (const way of WAYS) {
+        const answer = await read(page.index, own, way);
+        if (!answer || answer.words.length === 0) continue;
+        if (liesTurned(answer.angle)) {
+          turned.push(page.index);
+          break;
+        }
+        const named = await detect(page.index, { index: answer.index, angle: answer.angle, words: answer.words });
         if (named) readings.push(named);
-        seen.push(turnedBack(read.words, read.angle, page));
+        seen.push(turnedBack(answer.words, answer.angle, page));
         if (named && understood(named.fields)) break;
+      }
+      if (turned.includes(page.index)) {
+        pages[pages.indexOf(page)] = { ...page, fields: [] };
+        continue;
       }
       if (seen.length === 0) continue;
       pages[pages.indexOf(page)] = { ...page, fields: chosenNames(page.fields, readings.map((reading) => reading.fields), taken(page.index)) };
@@ -108,7 +134,13 @@ export async function findBlanks(
       if (page.fields.length > 0 && !words.has(page.index)) words.set(page.index, [await wordsDrawn(doc, page)]);
       going();
     }
-    return { places: placesOf(pages), words, only: count < doc.pageCount ? count : null };
+    // Nothing found on a scan: it may be that it lies on its side, where a line to write on stands upright.
+    const first = pages.find((page) => page.picture?.words === 'none');
+    if (first && turned.length === 0 && pages.every((page) => page.fields.length === 0)) {
+      const answer = await read(first.index, [], WAYS[1]!);
+      if (answer && liesTurned(answer.angle)) turned.push(first.index);
+    }
+    return { places: placesOf(pages), words, only: count < doc.pageCount ? count : null, turned };
   } finally {
     for (const recognizer of recognizers.values()) await recognizer.stop();
     void doc.free();

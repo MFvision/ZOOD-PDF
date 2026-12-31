@@ -570,6 +570,7 @@
   "blanks.reading": "Places found. Reading the words beside them: page {page} of {of}…",
   "blanks.found": "This file has no fields of its own, so ZOOD marked {count} places to write in on the page. Nothing is written until you say so. A mark can be dragged, or removed.",
   "blanks.only": "Only the first {count} pages were looked at.",
+  "blanks.turned": "Page {page} was scanned on its side or upside down. Turn it upright in Organize pages first, then ZOOD can find its places to fill in.",
   "blanks.offer": "From “{name}”. Check each value, change it if needed, and untick what you don’t want.",
   "blanks.check": "ZOOD is not sure about this one. Tick it if it is right.",
   "blanks.noDetails": "Save your name, phone and ID once in My details, and ZOOD offers them here.",

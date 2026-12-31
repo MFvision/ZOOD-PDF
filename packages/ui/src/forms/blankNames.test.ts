@@ -44,6 +44,9 @@ describe('one name for a place from several readings of a scan', () => {
     expect(chosenNames(two, [[place('الاسم', 0), place('الاسم', 1)]], ['الاسم']).map((one) => one.name)).toEqual(['الاسم 2', 'الاسم 3']);
     expect(chosenNames(two, [], []).map((one) => one.name)).toEqual(['حقل 1', 'حقل 2']);
   });
+  it('places are matched by where they stand: a row is listed from the right or from the left, by the words read', () => {
+    expect(chosenNames([place('', 0), place('', 1)], [[place('رقم الجوال', 1), place('تاريخ الميلاد', 0)]], []).map((one) => one.name)).toEqual(['تاريخ الميلاد', 'رقم الجوال']);
+  });
   it('a reading that places something elsewhere is not used for it', () => {
     expect(chosenNames([place('', 0)], [[place('الاسم', 3)]], [])[0]!.name).toBe('حقل 1');
   });
