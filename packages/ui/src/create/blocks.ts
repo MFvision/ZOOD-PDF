@@ -75,6 +75,22 @@ export interface TableCell {
   blocks?: Block[];
   /** Room a row leaves before or after its cells: no box is drawn. */
   bare?: boolean;
+  /** Its borders, in a table with `ownBorders`. */
+  borders?: CellBorders;
+}
+
+/** A border: `#rrggbb`, and points. */
+export interface BorderLine {
+  color: string;
+  width: number;
+}
+
+/** The borders round a cell; start and end follow the table's direction. */
+export interface CellBorders {
+  top?: BorderLine;
+  bottom?: BorderLine;
+  start?: BorderLine;
+  end?: BorderLine;
 }
 
 export interface TableBlock {
@@ -89,6 +105,11 @@ export interface TableBlock {
   spaceAfter?: number;
   font?: string;
   face?: number;
+  /**
+   * Only the borders its cells list are drawn, and no shade behind its header
+   * rows (a Word table); otherwise every cell has a thin grey box.
+   */
+  ownBorders?: boolean;
 }
 
 export interface ImageBlock {
@@ -145,6 +166,10 @@ export interface SectionBlock extends Furniture {
   first?: Furniture;
   /** In place of the others on pages of an even number. */
   even?: Furniture;
+  /** Its first page's number; otherwise they count on. */
+  start?: number;
+  /** The numerals its page numbers are in; decimal when absent. */
+  numbers?: 'lowerRoman' | 'upperRoman' | 'lowerLetter' | 'upperLetter' | 'arabicIndic';
 }
 
 export type Block = TextBlock | TableBlock | ImageBlock | FrameBlock | PageBlock | SectionBlock | { type: 'pageBreak' } | { type: 'rule' };
@@ -183,6 +208,10 @@ export interface ReadDocument {
   picturesLeftOut: number;
   /** A workbook's formulas saved without a result: their cells are blank. */
   formulasLeftOut?: number;
+  /** A Word file's comments, which are not drawn. */
+  commentsLeftOut?: number;
+  /** Files embedded whole in a Word file (`w:altChunk`), which are not read. */
+  embeddedLeftOut?: number;
   /** Parts of the source left out because they were too large (a sheet's far rows). */
   truncated: boolean;
 }
