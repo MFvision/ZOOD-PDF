@@ -25,10 +25,9 @@ final class ExportUITests: XCTestCase {
         XCTAssertTrue(ready("docx", in: ui).waitForExistence(timeout: 30), "the Word file is ready: \(ui.tree)")
         let docx = try Data(contentsOf: outDir.appending(path: "\(PartBApp.invoice).docx"))
         XCTAssertTrue(docx.starts(with: [0x50, 0x4B, 0x03, 0x04]), "a zip")
-        // The parts are compressed: the XML is read as Word reads it, out of the zip.
-        let xml = try XCTUnwrap(ZipReader.entry(named: "word/document.xml", in: docx), "the document in the Word file")
-        XCTAssertNotNil(xml.range(of: Data("فاتورة ضريبية مبسطة".utf8)), "the Arabic round-trips into Word")
-        XCTAssertNotNil(xml.range(of: Data("<w:bidi/>".utf8)))
+        // Stored entries: the XML is readable as it is, and holds the Arabic.
+        XCTAssertNotNil(docx.range(of: Data("فاتورة ضريبية مبسطة".utf8)), "the Arabic round-trips into Word")
+        XCTAssertNotNil(docx.range(of: Data("<w:bidi/>".utf8)))
 
         ui.tapRow("export.text")
         XCTAssertTrue(ready("txt", in: ui).waitForExistence(timeout: 30))
