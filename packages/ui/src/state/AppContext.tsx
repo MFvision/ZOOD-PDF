@@ -3420,6 +3420,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const bytes = await currentFileBytes();
       if (!bytes) return;
       reading = await client.open(bytes, passwordRef.current);
+      // Pages are drawn as a screen shows them; what is meant for paper alone is put on them first.
+      await reading.call('pages.for_paper', {});
       setPrinting({ done: 0, total: reading.pageCount });
       const pages = await drawPages(reading, (done, total) => setPrinting({ done, total }), abort.signal);
       const undo = await mountSheet(pages);

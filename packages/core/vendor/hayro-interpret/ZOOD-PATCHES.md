@@ -32,6 +32,10 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    appearance only when `/AP /N` is one stream. A check box or radio button has
    one for each state, named by `/AS`: `shown_appearance` picks it, so a ticked
    box is ticked in exported pictures too (2026-12-31).
+7. **Boxes kept off the screen.** `interpret_annotations` skipped an annotation
+   flagged Hidden (2) and drew one flagged NoView (32), which no other reader
+   shows. Both are skipped now (2026-12-31). Paper is not touched by it: where
+   ZOOD prints by pictures of the pages (Windows), PDFium draws them.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`; beside it `soft_masks.rs` for 5 and
-`drawn_states.rs` for 6.
+`drawn_states.rs` for 6 and 7.

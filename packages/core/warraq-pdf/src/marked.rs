@@ -155,6 +155,31 @@ fn draw_form<'a>(
     walk(doc, &content, &resources, depth + 1, forms, out)
 }
 
+/// The appearance an annotation is drawn with, chosen as the renderer chooses
+/// it (`shown_appearance` in `vendor/hayro-interpret`): a check box or radio
+/// button has one for each state. The two must agree, or the marks in a tick
+/// are met by one and not the other, and the page's words are lost.
+fn shown_appearance<'a>(doc: &'a Document, annot: &'a Dictionary) -> Option<&'a lopdf::Stream> {
+    let of = |dict: &'a Dictionary, key: &[u8]| dict.get(key).ok().map(|o| resolve(doc, o));
+    let normal = of(of(annot, b"AP")?.as_dict().ok()?, b"N")?;
+    let states = match normal {
+        Object::Stream(only) => return Some(only),
+        other => other.as_dict().ok()?,
+    };
+    let picture = |state: &[u8]| of(states, state).and_then(|o| o.as_stream().ok());
+    if let Some(state) = of(annot, b"AS").and_then(|s| s.as_name().ok()) {
+        return picture(state);
+    }
+    of(annot, b"V")
+        .and_then(|v| v.as_name().ok())
+        .or_else(|| {
+            let field = of(annot, b"Parent")?.as_dict().ok()?;
+            of(field, b"V")?.as_name().ok()
+        })
+        .and_then(picture)
+        .or_else(|| picture(b"Off"))
+}
+
 impl PdfDocument {
     /// Page `index`'s marked-content sequences, in the order a renderer meets
     /// them. `None` when that order cannot be vouched for: optional content,
@@ -185,22 +210,17 @@ impl PdfDocument {
             let Ok(annot) = resolve(doc, annot).as_dict() else {
                 continue;
             };
-            // As the renderer: hidden ones, and ones without a place, are not drawn.
+            // As the renderer: hidden ones, ones kept off the screen, and ones
+            // without a place are not drawn.
             let flags = annot
                 .get(b"F")
                 .ok()
                 .and_then(|f| f.as_i64().ok())
                 .unwrap_or(0);
-            if flags & 2 != 0 || !annot.has(b"Rect") {
+            if flags & (2 | 32) != 0 || !annot.has(b"Rect") {
                 continue;
             }
-            let normal = annot
-                .get(b"AP")
-                .ok()
-                .and_then(|ap| resolve(doc, ap).as_dict().ok())
-                .and_then(|ap| ap.get(b"N").ok())
-                .map(|n| resolve(doc, n));
-            if let Some(Object::Stream(form)) = normal {
+            if let Some(form) = shown_appearance(doc, annot) {
                 draw_form(doc, form, &resources, 0, &mut forms, &mut out)?;
             }
         }
