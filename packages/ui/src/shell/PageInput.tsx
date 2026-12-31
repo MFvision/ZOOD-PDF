@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useAppState, useServices } from '../state/AppContext';
 import { useT } from '../i18n/useT';
@@ -16,15 +16,27 @@ export function PageInput() {
   const { goToPage } = useServices();
   const t = useT();
   const [value, setValue] = useState(String(currentPage));
-  const [syncedPage, setSyncedPage] = useState(currentPage);
   // Being typed, and not asked for yet. The view may still be on its way to the
   // page before: its number written over the one being typed sent the person
   // back there on Enter (break-test, 2026-12-31).
   const [typing, setTyping] = useState(false);
-  if (syncedPage !== currentPage) {
-    setSyncedPage(currentPage);
-    if (!typing) setValue(String(currentPage));
-  }
+  const input = useRef<HTMLInputElement>(null);
+  const reselect = useRef(false);
+  // The page passing by is written in before anything is drawn. A number
+  // selected to be typed over stays selected: a new value drops the selection,
+  // and the 7 typed next landed after the old number, as 47 (2026-12-31).
+  useLayoutEffect(() => {
+    const box = input.current;
+    if (typing || !box || box.value === String(currentPage)) return;
+    reselect.current = box.value !== '' && box.selectionStart === 0 && box.selectionEnd === box.value.length;
+    setValue(String(currentPage));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new page writes over the box, not the end of typing
+  }, [currentPage]);
+  useLayoutEffect(() => {
+    if (!reselect.current) return;
+    reselect.current = false;
+    if (input.current === globalThis.document.activeElement) input.current?.select();
+  }, [value]);
   const total = document?.pageCount ?? 0;
 
   // Shown under the box after a page that is not in the file: before, 999 or
@@ -62,6 +74,7 @@ export function PageInput() {
   return (
     <span className="page-input-wrap">
       <input
+        ref={input}
         className="text-input page-input"
         type="text"
         inputMode="numeric"

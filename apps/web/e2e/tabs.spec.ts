@@ -209,6 +209,30 @@ for (const how of ['another number typed', 'Previous page'] as const) {
   });
 }
 
+test('a page number selected to be typed over stays selected while the view passes other pages', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+  const box = page.getByRole('textbox', { name: 'Current page' });
+  await box.fill('40');
+  await box.press('Enter');
+  await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(40);
+  await page.waitForTimeout(1000);
+  await box.selectText();
+  await page.evaluate(async () => {
+    const container = document.querySelector('embedpdf-container') as unknown as {
+      registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; provides(): unknown } }>;
+    };
+    const registry = await container.registry;
+    const documentId = (registry.getPlugin('document-manager').provides() as { getActiveDocumentId(): string }).getActiveDocumentId();
+    registry.getPlugin('scroll').pageChange$.emit({ documentId, pageNumber: 4, totalPages: 100 });
+  });
+  await expect(box).toHaveValue('4');
+  await page.keyboard.type('7');
+  await expect(box).toHaveValue('7');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(7);
+});
+
 test('a page asked for in a file left at once is kept for its tab, and the other file is not moved', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
