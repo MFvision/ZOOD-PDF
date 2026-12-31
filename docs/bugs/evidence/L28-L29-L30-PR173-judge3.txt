@@ -1,0 +1,104 @@
+L28, L29, L30 on draft PR 173 (branch claude/project-thread-v2rmua), head 9388d404
+The third judge, 2026-12-31, 23:00 to 23:55 UTC. Linux only: the web build in Chromium and the engine's own
+tests. Nothing here was tried on Windows, a Mac, a phone or a real printer ("on paper" below means the pictures
+the app hands to the printer).
+
+Versions built and run here
+  before L28 and L29   e6eaec77   (their failing tests, no fix)
+  before L30           a544f098   (the commit before the Undo work 1d8badd1), with form-undo.spec.ts of 6bc52f65
+  after                9388d404   (the head; the fixer kept it still)
+  older                27c2c138   (PR 160's head, where the three rows were found)
+
+L28  A box for paper only whose flag is not written the plain way       PASS at 9388d404
+  The fixer's tests (e6eaec77), fix 58e1615f:
+    engine, drawn_states: 1 failed, 5 passed at e6eaec77; 6 passed at 58e1615f and at 9388d404.
+    print.spec "by pages: what a file marks for paper only is on the paper, and what it hides is not":
+    fails at e6eaec77, passes at 9388d404.
+  My own:
+    judge-print.spec.ts (six boxes, three ways of writing them): 1 of 3 failed at 27c2c138, 3 of 3 pass now.
+    138 pages with an oddly written flag (words.mjs): pages that lost their words 44 before J24's fix,
+    12 at 27c2c138, 0 at 9388d404.
+    144 flagged files on screen (compare.py): 9 of 144 against the rule at 27c2c138 and at 9388d404, the same
+    nine (a Square with no look of its own, older and not this row); unlike poppler 24, now 17.
+    New, judge-print2.spec.ts: 24 spellings of the flag the fixer was not shown, as a stamp and as a form box.
+    What reaches the paper against what the page view reads of the flag:
+      before (e6eaec77)  10 of 24 wrong, both kinds
+      after  (9388d404)   5 of 24 wrong, both kinds
+    Cured: by reference, a real (36.0, 36.5), a real by reference, two references deep with the print flag.
+    Left, all five on spellings no program writes, and all five the same before the fix (new row L37):
+      4294967332.0 (a real past 32 bits: the view reads every flag as set, the paper shows the box; the
+      fixer's own stated limit); 32 and 38 behind two references (the view follows one reference and shows
+      the box, the paper follows both and leaves it out); a reference that points at itself; "36e0".
+    Tables: /mnt/project-files/judge3/l28/print2-p173before.txt, print2-p173after.txt.
+
+L29  Prepare form shows no tool as on                                    PASS at 9388d404
+  The fixer's tests (e6eaec77), fix eddf7bc4:
+    one-tool-on.spec "Comment, Redact and Prepare form: the tool in the hand is shown as on until it is put
+    away", English and Arabic, and "the small bar over the page in the Workbench look": 3 failed at e6eaec77,
+    all pass at 9388d404 (the two specs together: 4 failed, 4 passed before; 8 passed after).
+  My own:
+    judge-tools-on.spec.ts (every tool button of Comment, Fill & sign, Prepare form, Redact and the scanned
+    form's, English and Arabic: pressed, pressed again, Escape): 56 right and 10 wrong at 27c2c138 (the ten
+    are Prepare form's five tools in two languages); 68 right, 0 wrong at 9388d404.
+    New, judge-workbench.spec.ts (the Workbench look's small bar: each of its three tools pressed, pressed
+    again, pressed then Escape; and a tool taken in the Comment panel must show on the bar or on none):
+    30 right, 0 wrong, English and Arabic. Table: /mnt/project-files/judge3/l28/workbench-after.txt.
+
+L30  A renamed field that is deleted does not come back with Undo        PASS at 9388d404
+  The fixer's test (6bc52f65, written after the fix 1d8badd1), run here on the commit before the fix:
+    form-undo.spec.ts on a544f098: 29 of 29 fail, "a field given a new name and then deleted comes back with
+    Undo, under that name" among them (the field comes back as a new one at the end of the form).
+    On 9388d404: see the neighbours below.
+  My own probe that found the row (judge-field-delete.spec.ts):
+    a544f098: never renamed OK; renamed once WRONG (three Undos bring nothing, Redo shows it with its first
+    name); renamed twice WRONG (nothing brings it back).
+    9388d404: all three OK (one Undo: back under its last name; again: the name before; again: the first).
+    judge-field-props.spec.ts beside it (Escape in every box of a field's properties): 34 right, 0 wrong.
+  New, judge-odd-forms.spec.ts on forms written in ways the fixer's sample is not (make_odd_forms.py: a field
+  worked out from two others, one field with two boxes, a field three groups deep, two fields that share a
+  name, a ticked box), each written four ways: arrays in place; /Annots, /AcroForm, /Fields, /Kids and /CO as
+  objects of their own; everything packed in an object stream with a cross-reference stream; and the plain
+  one signed by the engine with the test signer. Every saved file was read by pypdf (read_form.py), which is
+  neither ZOOD's engine nor the page view.
+    Per form: six fields deleted, saved, given back, saved, deleted again by Redo, saved; four fields renamed,
+    deleted, Undo, Undo, saved; three fields deleted then Undo and Redo 18 times with no waiting; and Undo
+    pressed 0, 40 and 150 ms after Save.
+      before (a544f098), a part of it (plain and signed, 18 tests): 23 wrong, 0 right, 2 notes. A deleted
+        field stays in the file with its answer (a field no page shows); Undo then draws a second field of
+        the same name; the saved file after Undo has "Name=" beside "Name=Sara".
+      after (9388d404), all of it (57 tests): 100 right, 0 wrong, 6 notes.
+        Deleted: gone from the form, from the page and from the order of working out; nothing else changed;
+        the opened bytes are kept and the update is appended; no mark is left in the file.
+        Given back by Undo: the saved file is the opened file byte for byte, 24 of 24.
+        Signed form: the signature reads "untrusted" (the test signer) as opened and after Undo; after a field
+        is deleted it reads "modified", which is true.
+        Save and Undo in the same breath: every saved file is whole, with the field or without it, and the
+        next save is what the screen shows.
+    Notes, not faults:
+      - Two fields that share a name are one field to the page view: renaming one renames both. After Undo of
+        everything the screen is as opened, but the saved file holds one field "Dup" with two boxes where the
+        file came with two fields named "Dup" (on the signed form 1,453 bytes are appended, and the signature
+        still reads as before). Every reader asked shows the same form. Row L38, small.
+      - A file that arrives with ZOOD's own marks on its boxes (made by hand): the box marked as deleted is
+        not shown, and it is taken out of the form at the next save of any change. No mark is left on a box
+        that is still in the form.
+    Tables: /mnt/project-files/judge3/l30/odd-after.tsv, odd-before.tsv, l30-before.tsv, l30-p173after.tsv.
+
+Neighbours at 9388d404
+  Click-throughs, 190 passed, none failed (18.6 minutes): form-undo 29 (the fixer's, all of them on the
+    head), mark-keys 34, form-field-kinds 18, form-fill 12, comment-marks 11, field-properties 8, organize 8,
+    redact-search 8, tools 8, signatures 7, signature-saved 7, stamp-and-signature-kinds 7, form-written 6,
+    prepare-form 5, look 4, standards 4, browser-words 4, hidden-info 3, accessibility 2, edit-form-fields 2,
+    toolbar 2, off-buttons 1. Before them one-tool-on and print: 8 passed.
+  Engine (Rust 1.100.1, as CI): warraq-pdf and warraq-render 342 passed; warraq-core's own unit tests 187
+    passed; twelve of its suites 74 passed (golden, hostile, robustness, nested_marks, artifacts, drawn_states,
+    edit_form_fields, tool_edit_pdf, tool_forms, tool_marks, tool_pages, tool_signatures); cargo fmt clean;
+    clippy with -D warnings clean; the wasm32 check passes.
+  Interface: 652 unit tests in tools, forms, shell, embed, i18n, core, components and Ask ZOOD's coverage pass;
+    the type check and pnpm -r lint are clean (my own judge files taken out of the tree first).
+  Still running when this was written: save-integrity.spec.ts and lifecycle.spec.ts on the head (1d8badd1
+    changes how the file leaves the page view). Their result goes into the bug list's log.
+
+Not judged here: the rest of PR 173 (tests a544f098, fixes 1d8badd1 and cd6bfcee: a deleted field left in the
+file, two fields linked, the browser's own words). Those faults went to the first judge. What my L30 tries
+saw of them is above and agrees with the fixer.
