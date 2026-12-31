@@ -15,7 +15,7 @@ export async function desk(page: Page, file = THREE, label = 'main') {
     const cbs = new Map<number, (p: unknown) => void>(); const on = new Map<string, number[]>(); let next = 1; let given = [{ path, tool: null }];
     const sent: unknown[] = []; const calls: string[] = []; w.__sent = sent; w.__calls = calls;
     const stub = { metadata: { currentWindow: { label } }, transformCallback: (c: (p: unknown) => void) => { const id = next++; cbs.set(id, c); return id; }, unregisterCallback: (id: number) => cbs.delete(id),
-      invoke: (cmd: string, args: Record<string, never>) => { calls.push(cmd);
+      invoke: (cmd: string, args: { event: string; handler: number }) => { calls.push(cmd);
         switch (cmd) {
           case 'open_requests': { const g = given; given = []; return Promise.resolve(g); }
           case 'session_load': case 'session_save': case 'plugin:event|unlisten': return Promise.resolve(null);

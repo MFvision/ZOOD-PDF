@@ -1,6 +1,7 @@
+/* global document, KeyboardEvent */
 // Break-test of Ask ZOOD's island: the real interface, the desktop host stood in for (askHost.mjs).
 // ASK_DIST=<tauri-mode dist> CHROMIUM=... node e2e/bt-ask.mjs [case prefixes]
-import { asked, called, calls, check, launch, openIsland, plan, reply, say, serveDist, thinks, type, describe } from './askHost.mjs';
+import { called, calls, check, launch, openIsland, plan, reply, say, serveDist, thinks, type } from './askHost.mjs';
 const only = process.argv.slice(2);
 const { base, close } = await serveDist(); const browser = await launch();
 const tap = (page) => page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: false }));

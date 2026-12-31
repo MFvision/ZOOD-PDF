@@ -1,3 +1,4 @@
+/* global document, window, PointerEvent */
 // Break-test of the phone page. ASK_DIST = a `vite build --mode tauri` folder. node e2e/bt-phone.mjs [case…]
 import { chromium } from '@playwright/test';
 import { serveDist, check } from './askHost.mjs';
