@@ -76,7 +76,7 @@ const PULL_PX_S = 1100;
 /** Toward an edge by less than this, a drag that began beside it is not asking to scroll. */
 const TOWARD_PX = 12;
 
-type Place = Pick<MouseEvent, 'clientX' | 'clientY' | 'shiftKey'>;
+export type Place = Pick<MouseEvent, 'clientX' | 'clientY' | 'shiftKey'>;
 
 /**
  * What a pointer carries over `layer`, from where it was at `from`, when the
@@ -200,6 +200,8 @@ export interface PressOptions extends Carrying {
   onStart: () => void;
   /** A finger holds still for a moment first, so that a swipe that starts on text scrolls the page. */
   holdFirst?: boolean;
+  /** It came up without having been a drag, here. */
+  onClick?: (at: Place) => void;
 }
 
 /** How long a finger holds still before what is under it comes up, in ms. */
@@ -211,7 +213,7 @@ const HOLD_MS = 320;
  * away, or something else takes over.
  */
 export function followPress(press: PointerEvent, layer: HTMLElement, options: PressOptions): () => void {
-  const { onStart, onMove, onEnd, onCancel } = options;
+  const { onStart, onMove, onEnd, onCancel, onClick } = options;
   const target = press.target instanceof HTMLElement ? press.target : layer;
   const finger = press.pointerType === 'touch';
   const waits = finger && options.holdFirst === true;
@@ -239,8 +241,9 @@ export function followPress(press: PointerEvent, layer: HTMLElement, options: Pr
   const cancel = () => {
     if (finish(true)) onCancel();
   };
-  const letGo = () => {
+  const letGo = (at: Place) => {
     if (finish(false)) onEnd();
+    else onClick?.(at);
   };
   // Once it is held, the finger's moves are the drag's and not a scroll.
   const onTouchMove = (event: TouchEvent) => {
@@ -251,7 +254,7 @@ export function followPress(press: PointerEvent, layer: HTMLElement, options: Pr
   listeners.add('pointermove', (event) => {
     if (event.pointerId !== press.pointerId) return;
     // The button came up where nobody heard it: outside the window, before this was a drag.
-    if (!finger && event.buttons === 0) return letGo();
+    if (!finger && event.buttons === 0) return letGo(event);
     if (!carrying) {
       if (!isDrag(event.clientX - press.clientX, event.clientY - press.clientY, press.pointerType)) return;
       // A finger that moves before it has held is scrolling the page.
@@ -261,7 +264,7 @@ export function followPress(press: PointerEvent, layer: HTMLElement, options: Pr
     carrying?.to(event);
   });
   listeners.add('pointerup', (event) => {
-    if (event.pointerId === press.pointerId) letGo();
+    if (event.pointerId === press.pointerId) letGo(event);
   });
   listeners.add('pointercancel', (event) => {
     if (event.pointerId === press.pointerId) cancel();

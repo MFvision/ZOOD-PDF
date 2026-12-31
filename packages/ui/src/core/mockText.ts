@@ -157,16 +157,21 @@ export class MockText {
     }
   }
 
-  add({ page, x, y, size, text }: { page: number; x: number; y: number; size: number; text: string }, font: Uint8Array): { para: number } {
+  add(
+    { page, x, y, size, text, width: run }: { page: number; x: number; y: number; size: number; text: string; width?: number },
+    font: Uint8Array,
+  ): { para: number } {
     if (text.trim().length === 0) throw mockError('E_EDIT', 'there is no text to add');
     if (!(size > 0)) throw mockError('E_EDIT', `font size ${size} is not usable`);
     if (font.byteLength === 0) throw mockError('E_RENDER', 'no font supplied');
-    const width = widthOf(text, size);
+    const lines = wrap(text, size, run ?? Infinity);
+    const width = Math.max(...lines.map((line) => widthOf(line, size)));
+    const height = lines.length * size * LINE;
     const direction = isRtl(text) ? 'rtl' : 'ltr';
-    // `x` is where the line starts, so an Arabic one runs to the left of it.
+    // `x` is where the lines start, so Arabic ones run to the left of it.
     const left = direction === 'rtl' ? x - width : x;
     return this.put(page, {
-      text, x: left, y, width, height: size * LINE, direction, alignment: 'start', size, lines: 1, added: true, movable: true, run: null,
+      text, x: left, y, width, height, direction, alignment: 'start', size, lines: lines.length, added: true, movable: true, run: run ?? null,
     });
   }
 

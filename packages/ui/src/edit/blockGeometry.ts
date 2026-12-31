@@ -153,19 +153,30 @@ export function widthTo(edge: number, box: ParagraphBox, direction: TextDirectio
 /** Between the words and the edge of the page, in points, when it is the edge that stops them. */
 const EDGE = 4;
 
+export interface LinePlace {
+  /** Where it starts. */
+  x: number;
+  /** How far it may run from there. */
+  most: number;
+  /** It is longer than that, and goes on to a next line. */
+  wraps: boolean;
+}
+
 /**
  * Where a new line starts, and how far it may run, so that all of it stays on
  * the page: at `x`, where the person clicked, and further in only when its
  * words, `width` wide by now, would run off. Words longer than the page is
- * wide go from edge to edge, and on to a next line.
+ * wide go from edge to edge, and on to a next line; a line that has just been
+ * given the room it needs does not, whatever the last decimal says.
  */
-export function lineOnPage(x: number, width: number, direction: TextDirection, page: Extent): { x: number; most: number } {
+export function lineOnPage(x: number, width: number, direction: TextDirection, page: Extent): LinePlace {
   if (direction === 'rtl') {
     const mirrored = lineOnPage(page.width - x, width, 'ltr', page);
-    return { x: page.width - mirrored.x, most: mirrored.most };
+    return { ...mirrored, x: page.width - mirrored.x };
   }
-  const start = Math.max(Math.min(x, EDGE), Math.min(x, page.width - EDGE - width));
-  return { x: start, most: Math.max(EDGE, page.width - EDGE - start) };
+  const first = Math.min(x, EDGE);
+  const start = Math.max(first, Math.min(x, page.width - EDGE - width));
+  return { x: start, most: Math.max(EDGE, page.width - EDGE - start), wraps: width > page.width - EDGE - first };
 }
 
 /** Where a line's top is when the middle of its letters is at `y`, kept on the page: a click means the middle of what will stand there. */

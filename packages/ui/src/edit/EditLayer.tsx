@@ -20,7 +20,7 @@ import { carried, carry, made, numberIn, placeNow, refused, setDown, takeAgain, 
 import type { Hold } from './lift';
 import { ParagraphEditor } from './ParagraphEditor';
 import { canMove, whereIs } from './textBlocks';
-import type { NewLine, WithWords } from './textBlocks';
+import type { NewText, WithWords } from './textBlocks';
 import { linesIn } from './typeset';
 import type { SetLine } from './typeset';
 import { useHand } from './useHand';
@@ -48,6 +48,17 @@ interface Opened {
   lines: readonly SetLine[];
   clicked: { x: number; y: number } | null;
 }
+
+/** In the hand's place for words that cannot be moved. */
+const STAYS: Carriable = {
+  held: () => null,
+  take: () => undefined,
+  carry: () => NO_SHIFT,
+  sofar: () => NO_SHIFT,
+  from: () => ({ x: 0, y: 0, width: 0, height: 0 }),
+  keep: () => undefined,
+  back: () => undefined,
+};
 
 /**
  * Edit mode over one page: a hit target per paragraph, the in-place editor
@@ -109,7 +120,7 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   const chosenBlock = editing === null ? list.find((one) => one.index === chosen && !liftedAs.get(chosen)?.lift.gone) : undefined;
   const held = (chosenBlock && liftedAs.get(chosenBlock.index)?.lift.held) ?? null;
 
-  /** A press of the pointer brings the focus with it: that is not someone reaching a block with the keyboard. */
+  /** A press brings the focus with it: that is not someone reaching a block with the keyboard. */
   const pressing = useRef(false);
   /** The block changed under the hand that did it: the keyboard goes on from its tools. */
   const goOn = useRef(false);
@@ -254,10 +265,10 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
     setSwaps(true);
     return commitParagraph({ page: index, paragraphIndex: block.index, before: block.text, after: words }, also);
   };
-  const applyNew = (line: NewLine): Promise<boolean> => {
+  const applyNew = (words: NewText): Promise<boolean> => {
     goOn.current = true;
     setSwaps(true);
-    return addText(index, line);
+    return addText(index, words);
   };
 
   /* ---------------------------------------------------- the keyboard */
@@ -324,18 +335,24 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const block = blockAt(event);
     if (!block) return;
-    pressing.current = true;
-    if (!canMove(block)) return;
-    setByItself(true);
-    hand.press(event, inHand(block), {
+    const movable = canMove(block);
+    if (movable) setByItself(true);
+    // Words that cannot be moved stay where they are, and are chosen all the same: their tools say why.
+    hand.press(event, movable ? inHand(block) : STAYS, {
       // Under a finger, text that is not the chosen one scrolls the page until it is held.
       holdFirst: event.pointerType === 'touch' && block.index !== chosen,
       onStart: () => aim('choose', block),
     });
   };
+  const onMouseDown = () => {
+    // The focus follows at once, before anything else can happen.
+    pressing.current = true;
+    setTimeout(() => {
+      pressing.current = false;
+    });
+  };
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const block = blockAt(event);
-    pressing.current = false;
     if (block) aim('open', block, event.detail > 0 ? { x: event.clientX, y: event.clientY } : null);
   };
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
@@ -372,7 +389,15 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
 
   const seen = new Map<string, number>();
   return (
-    <div className="edit-layer" ref={layer} onPointerDown={onPointerDown} onClick={onClick} onFocus={onFocus} onKeyDown={onKeyDown}>
+    <div
+      className="edit-layer"
+      ref={layer}
+      onPointerDown={onPointerDown}
+      onMouseDown={onMouseDown}
+      onClick={onClick}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+    >
       {placing && (
         <div
           className="edit-place-target"

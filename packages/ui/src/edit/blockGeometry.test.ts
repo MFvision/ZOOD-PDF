@@ -235,7 +235,7 @@ describe('the tools beside a block', () => {
 
 describe('a new line is kept on the page', () => {
   it('starts where it was clicked while its words fit', () => {
-    expect(lineOnPage(100, 60, 'ltr', A4)).toEqual({ x: 100, most: A4.width - 4 - 100 });
+    expect(lineOnPage(100, 60, 'ltr', A4)).toEqual({ x: 100, most: A4.width - 4 - 100, wraps: false });
     // Arabic runs to the left of the click.
     const arabic = lineOnPage(100, 60, 'rtl', A4);
     expect(arabic.x).toBeCloseTo(100);
@@ -249,13 +249,23 @@ describe('a new line is kept on the page', () => {
     expect(lineOnPage(30, 100, 'rtl', A4).x).toBeCloseTo(104);
   });
 
+  it('has room for all of them on one line then, to the last decimal', () => {
+    // Asked to wrap at exactly their own width, the engine measured a hair more and put the last word on a second line.
+    for (let width = 1; width < A4.width - 8; width += 0.37) {
+      expect(lineOnPage(577.4, width, 'ltr', A4).wraps, `${width}`).toBe(false);
+      expect(lineOnPage(12.3, width, 'rtl', A4).wraps, `${width}`).toBe(false);
+    }
+  });
+
   it('goes from edge to edge when they are longer than the page is wide', () => {
     const long = lineOnPage(300, 2000, 'ltr', A4);
     expect(long.x).toBe(4);
     expect(long.most).toBeCloseTo(A4.width - 8);
+    expect(long.wraps).toBe(true);
     const arabic = lineOnPage(300, 2000, 'rtl', A4);
     expect(arabic.x).toBeCloseTo(A4.width - 4);
     expect(arabic.most).toBeCloseTo(A4.width - 8);
+    expect(arabic.wraps).toBe(true);
   });
 
   it('has the middle of its letters at the click, and all of it on the page', () => {

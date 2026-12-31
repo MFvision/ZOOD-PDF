@@ -56,7 +56,7 @@ import type { FontUsed } from '../edit/fontMatch';
 import { resetEditPdf } from '../edit/editPdf';
 import { canRedo as canRedoStack, canUndo as canUndoStack, redo as redoStack, snapshotsIn, undo as undoStack } from '../edit/editStack';
 import type { ChosenAround, EditEntry, StackStep } from '../edit/editStack';
-import type { NewLine, TextPlaced, TextReplaced, WithWords } from '../edit/textBlocks';
+import type { NewText, TextPlaced, TextReplaced, WithWords } from '../edit/textBlocks';
 import { textFailure } from '../edit/textBlocks';
 import type { TKey } from '../i18n/messages';
 import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } from './appReducer';
@@ -453,7 +453,7 @@ export interface AppServices {
    */
   commitParagraph: (entry: EditEntry, also?: WithWords) => Promise<boolean>;
   /** Puts a new line of text on a page (0-based). False when it could not be, as above. */
-  addText: (page: number, line: NewLine) => Promise<boolean>;
+  addText: (page: number, words: NewText) => Promise<boolean>;
   /**
    * Records a picture, link or text-block change on the undo stack: `before`
    * is the file as it was (`save()` just before the change), put back on Undo.
@@ -2203,28 +2203,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state.edit.stack]);
 
   /**
-   * A new line of text where the person pointed: a block of its own, chosen
-   * once it is there, so that moving it and taking it away are beside it. The
-   * file as it was is kept, as for a picture or a link, and Undo puts it back.
-   *
-   * Words longer than the page is wide, or typed on several lines, are set
-   * between the edges they were typed between: the core adds one line, and is
-   * asked for the rest of them in the same step.
+   * New text where the person pointed: a block of its own, chosen once it is
+   * there, so that moving it and taking it away are beside it. The file as it
+   * was is kept, as for a picture or a link, and Undo puts it back.
    */
   const addTextNow = useCallback(
-    async (doc: RemoteDocument, page: number, { x, y, size, text, width }: NewLine, added: NewTextPlace | null): Promise<boolean> => {
+    async (doc: RemoteDocument, page: number, words: NewText, added: NewTextPlace | null): Promise<boolean> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
-      let half: number | null = null;
       try {
-        const font = await loadEditFont(fontForNewText(stateRef.current.edit.font, text));
-        const bytes = () => [font.slice().buffer as ArrayBuffer];
+        const font = await loadEditFont(fontForNewText(stateRef.current.edit.font, words.text));
         const before = await doc.save();
-        const [first = text] = text.split('\n').filter((line) => line.trim().length > 0);
-        let { para } = (await doc.call<TextPlaced>('text.add', { page, x, y, size, text: width === undefined ? text : first }, bytes())).result;
-        if (width !== undefined) {
-          half = para;
-          ({ para } = (await doc.call<TextReplaced>('text.replace', { page, para, text, width }, bytes())).result);
-        }
+        const { para } = (await doc.call<TextPlaced>('text.add', { page, ...words }, [font.slice().buffer as ArrayBuffer])).result;
         if (!stillOpen(doc)) return false;
         changeDocument({
           type: 'EDIT_FILE_CHANGED',
@@ -2236,8 +2225,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
         return true;
       } catch (error) {
-        // Its first line alone is not what was typed.
-        if (half !== null) await doc.call('text.delete', { page, para: half }).catch(onlyLogged('taking back half of a new text'));
         if (!stillOpen(doc)) return false;
         dispatch({ type: 'EDIT_BUSY', busy: false });
         dispatch({ type: 'DOCUMENT_FAILED', error: textFailure(error) });
@@ -2247,14 +2234,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [changeDocument, keepSnapshot, stillOpen],
   );
   const addText = useCallback(
-    async (page: number, line: NewLine) => {
-      if (line.text.trim().length === 0) {
+    async (page: number, words: NewText) => {
+      if (words.text.trim().length === 0) {
         dispatch({ type: 'EDIT_CANCEL' });
         return true;
       }
       // The box it was typed in, by now: another can be open before the core has drawn this one.
       const added = stateRef.current.edit.adding;
-      return (await changeInTurn((doc) => addTextNow(doc, page, line, added))) === true;
+      return (await changeInTurn((doc) => addTextNow(doc, page, words, added))) === true;
     },
     [changeInTurn, addTextNow],
   );

@@ -30,15 +30,16 @@ export interface TextRoom {
   height: number;
 }
 
-/** A line of new text, in points from the page's top-left corner. */
-export interface NewLine {
-  /** Where it starts: its left edge, or its right one when it is Arabic. */
+/** New text, in points from the page's top-left corner. */
+export interface NewText {
+  /** Where its lines start: their left edge, or their right one when it is Arabic. */
   x: number;
-  /** Its top. */
+  /** The top of the first. */
   y: number;
   size: number;
+  /** A line for each of its own. */
   text: string;
-  /** How wide its lines run, when it is several of them. */
+  /** How far a line runs before it goes on to the next; without it only the text itself ends one. */
   width?: number;
 }
 

@@ -262,6 +262,15 @@ describe('text blocks over the worker protocol', () => {
     expect(list()[again]).toMatchObject({ lineCount: 3, run: 40 });
   });
 
+  it('new text of several lines is one block, and wraps only where it is told to', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 400, y: 600, size: 10, text: 'سطر أول\nوسطر ثان' }, [FONT]);
+    expect(list()[para]).toMatchObject({ text: 'سطر أول\nوسطر ثان', lineCount: 2, height: 24, run: null });
+    expect(list()[para]!.x + list()[para]!.width).toBe(400);
+    const wide = call<{ para: number }>('text.add', { page: 0, x: 80, y: 640, size: 10, text: 'one two three', width: 40 }, [FONT]);
+    expect(list()[wide.para]).toMatchObject({ x: 80, lineCount: 2, run: 40, fontSize: 10 });
+  });
+
   it('lines the person ended each run on into the free room', () => {
     const { list, call } = open();
     const { para } = call<{ para: number }>('text.add', { page: 0, x: 80, y: 600, size: 10, text: 'one' }, [FONT]);

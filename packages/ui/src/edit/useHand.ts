@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 import { alongOneAxis, nudge } from './blockGeometry';
 import type { Shift } from './blockGeometry';
 import { followPointer, followPress } from './followPress';
+import type { Place } from './followPress';
 import type { ParagraphBox } from './geometry';
 import type { Hold } from './lift';
 
@@ -40,6 +41,8 @@ export function useHand(layer: RefObject<HTMLElement | null>, scale: number) {
   /** Stops following the pointer; for the page going away, and for the keyboard taking over. */
   const following = useRef<(() => void) | null>(null);
   useEffect(() => () => following.current?.(), []);
+  /** Where the pointer last came up, to a part of a px: a click says it in whole ones, and a drag from there would land as far off. */
+  const clicked = useRef<Place | null>(null);
 
   return useMemo(() => {
     const stop = () => {
@@ -65,6 +68,9 @@ export function useHand(layer: RefObject<HTMLElement | null>, scale: number) {
         if (!page || event.button !== 0) return;
         following.current = followPress(event.nativeEvent, page, {
           holdFirst,
+          onClick(at) {
+            clicked.current = at;
+          },
           onStart() {
             what.take('hand');
             onStart?.();
@@ -79,7 +85,7 @@ export function useHand(layer: RefObject<HTMLElement | null>, scale: number) {
         // Enter on the button is a click with no place: that is the arrow keys' way.
         if (!page || event.detail === 0) return;
         what.take('pointer');
-        following.current = followPointer(event.nativeEvent, page, {
+        following.current = followPointer(clicked.current ?? event.nativeEvent, page, {
           ...over(what),
           // Under a finger it has nothing to follow: its middle goes where the finger came down.
           onTap({ x, y }) {

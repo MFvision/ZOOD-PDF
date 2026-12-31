@@ -9,7 +9,7 @@ import type { Extent } from './blockGeometry';
 import { editPreviewStack } from './editFont';
 import { isOutside, scrollerOf } from './followPress';
 import { fontForNewText } from './fontMatch';
-import type { NewLine } from './textBlocks';
+import type { NewText } from './textBlocks';
 import { ToolCard } from './ToolCard';
 import { TypingBox } from './TypingBox';
 import type { Typed } from './TypingBox';
@@ -31,7 +31,7 @@ interface AddTextEditorProps {
   /** Its words are in the file, and the page is about to be drawn with them. */
   settled: boolean;
   /** False when they could not be put on the page. */
-  onCommit: (line: NewLine) => Promise<boolean>;
+  onCommit: (words: NewText) => Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -58,7 +58,7 @@ export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit
   const stack = editPreviewStack(fontForNewText(font, text));
   const face = useFace(stack);
   const longest = face ? Math.max(...text.split('\n').map((line) => face.widthOf(line))) * size : 0;
-  const { x, most } = lineOnPage(at.x, longest, direction, sheet);
+  const { x, most, wraps } = lineOnPage(at.x, longest, direction, sheet);
   const y = topAround(at.y, size, sheet);
 
   const takeKeyboard = useEffectEvent(() => typed.current?.focus());
@@ -70,9 +70,8 @@ export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit
     if (words.trim() === '') return onCancel();
     setSent(true);
     if (layer.current) scrollerOf(layer.current)?.focus({ preventScroll: true });
-    // Several lines are set between the edges they are typed between; a little over, so that a rounding never wraps one.
-    const several = words.includes('\n') || longest > most;
-    const made = await onCommit({ x, y: y + above * size * LEADING, size, text: words, width: several ? Math.min(most, longest * 1.002 + 0.5) : undefined });
+    // A line that reached the end of its room went on to the next in the box, and does on the page.
+    const made = await onCommit({ x, y: y + above * size * LEADING, size, text: words, width: wraps ? most : undefined });
     if (made) return;
     setSent(false);
     typed.current?.focus();

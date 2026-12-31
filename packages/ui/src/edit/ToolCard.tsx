@@ -4,7 +4,7 @@ import { Move } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import type { TextDirection } from '../core/types';
 import { useI18n, useT } from '../i18n/useT';
-import { placeTools } from './blockGeometry';
+import { nudge, placeTools } from './blockGeometry';
 import type { Extent, Shift, ToolsPlace } from './blockGeometry';
 import { scrollerOf, seenOn } from './followPress';
 import type { ParagraphBox } from './geometry';
@@ -109,6 +109,11 @@ export function ToolCard({ beside, direction, carried, away = false, arrives = t
   );
 }
 
+/** Whether it was the keyboard that came here. Safari before 15.4 cannot say, and is taken to mean it. */
+function byKeyboard(element: Element): boolean {
+  return !CSS.supports('selector(:focus-visible)') || element.matches(':focus-visible');
+}
+
 interface MoveButtonProps {
   movable: boolean;
   /** Its text is in the hand. */
@@ -133,6 +138,11 @@ interface MoveButtonProps {
  */
 export function MoveButton({ movable, held, noteId, onPress, onFollow, onKey, onKeyboard, onLeave, onRefused }: MoveButtonProps) {
   const t = useT();
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (movable) onKey(event);
+    // Left to the row of tools, an arrow would go on to Delete, and the Enter that keeps a move would take the words away.
+    else if (nudge(event.key, false)) event.preventDefault();
+  };
   return (
     <button
       type="button"
@@ -144,8 +154,8 @@ export function MoveButton({ movable, held, noteId, onPress, onFollow, onKey, on
       aria-describedby={noteId}
       onPointerDown={(event) => movable && onPress(event)}
       onClick={(event) => (movable ? onFollow(event) : onRefused?.())}
-      onKeyDown={(event) => movable && onKey(event)}
-      onFocus={(event) => onKeyboard(event.currentTarget.matches(':focus-visible'))}
+      onKeyDown={onKeyDown}
+      onFocus={(event) => onKeyboard(byKeyboard(event.currentTarget))}
       onBlur={() => {
         onKeyboard(false);
         onLeave?.();
@@ -164,10 +174,10 @@ export function MoveButton({ movable, held, noteId, onPress, onFollow, onKey, on
 export function useMoveNote({ fixed, held }: { fixed: 'said' | 'asked' | null; held: Hold | null }) {
   const t = useT();
   const id = useId();
-  const [byKeyboard, setByKeyboard] = useState(false);
+  const [atKeyboard, setByKeyboard] = useState(false);
   const [asked, setAsked] = useState(false);
-  const why = fixed === 'said' || (fixed === 'asked' && (asked || byKeyboard));
+  const why = fixed === 'said' || (fixed === 'asked' && (asked || atKeyboard));
   const how = { hand: null, pointer: 'edit.movePlace', keys: 'edit.moveHeld' } as const;
-  const key = why ? 'edit.notMovable' : fixed ? null : held ? how[held] : byKeyboard ? 'edit.moveKeys' : null;
+  const key = why ? 'edit.notMovable' : fixed ? null : held ? how[held] : atKeyboard ? 'edit.moveKeys' : null;
   return { note: key && { id, words: t(key) }, id, setByKeyboard, onRefused: () => setAsked(true) };
 }
