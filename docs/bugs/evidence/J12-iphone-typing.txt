@@ -1,0 +1,15 @@
+== J12, read from GitHub's Mac logs by the checker (no Mac here)
+FormTypingUITests.testWordsTypedIntoABoxOnThePageAreKept:
+  run 52974972806 at 5fc933fe, 52978031809 at 5f851c43, 52985215272 at 75102945: failed on both simulators each time (6 failures)
+  run 53011001532 at 188e5e3e (fix aba0e7ac, c8c97f63, c666f2de; joined with PR 154): passed on the iPhone and the iPad simulator
+the same run, unit tests: 128 executed, 1 failure, PicturesTests.testEveryPageOfATIFFIsAPage (PR 154's J15, corrected later in dc7b7de7)
+the same run, screen tests that failed, none of them a forms test:
+apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:44: error: -[PDFEditorUITests.ArabicScreensUITests testHelpSpeaksArabic] : XCTAssertTrue failed - help-report speaks English in the Arabic app: ZOOD PDF 0.3.0 (1), core 0.1.0
+apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:76: error: -[PDFEditorUITests.ArabicScreensUITests testTheToolsSpeakArabic] : XCTAssertTrue failed - askZood can be opened
+apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:76: error: -[PDFEditorUITests.ArabicScreensUITests testTheToolsSpeakArabic] : XCTAssertTrue failed - cloud can be opened
+apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:76: error: -[PDFEditorUITests.ArabicScreensUITests testTheToolsSpeakArabic] : XCTAssertTrue failed - quickTools can be opened
+apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:76: error: -[PDFEditorUITests.ArabicScreensUITests testTheToolsSpeakArabic] : XCTAssertTrue failed - sort can be opened
+apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:85: error: -[PDFEditorUITests.ArabicScreensUITests testHelpSpeaksArabic] : XCTAssertTrue failed - Help can be opened
+apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:87: error: -[PDFEditorUITests.ArabicScreensUITests testHelpSpeaksArabic] : Failed to tap "الفتح من OneDrive أو Google Drive" StaticText: No matches found for first query match sequence: `Descendants
+apps/ios/PDFEditorUITests/ArrivalsUITests.swift:60: error: -[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions] : Failed to get matching snapshots: Timed out while evaluating UI query.
+ArrivalsUITests.testOneSharedFileIsOpenWithItsQuickOptions on the iPad: failed at 75102945 and 188e5e3e (PR 159's branch), passed at 620b144f and 1a608e55 (PR 154 alone)
