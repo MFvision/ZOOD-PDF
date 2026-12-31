@@ -124,8 +124,6 @@ type TableCells = (usize, usize, BTreeMap<(usize, usize), [f32; 4]>);
 
 /// Pages beyond which a document wants bookmarks.
 const LONG: usize = 20;
-/// Pages read to build a plan; past this the rest are left as they are.
-const MAX_PAGES: usize = 2000;
 
 fn union(a: Option<[f32; 4]>, b: [f32; 4]) -> [f32; 4] {
     match a {
@@ -390,7 +388,7 @@ impl Document {
     }
 
     fn plan_from_structure(&self) -> Result<Option<PlanJson>, CoreError> {
-        let pages = self.page_count().min(MAX_PAGES);
+        let pages = self.page_count();
         let leaves = self.pdf.structure_leaves();
         if leaves.is_empty() {
             return Ok(None);
@@ -514,7 +512,7 @@ impl Document {
     }
 
     fn plan_from_reading(&self) -> Result<PlanJson, CoreError> {
-        let pages = self.page_count().min(MAX_PAGES);
+        let pages = self.page_count();
         let lines = self.page_lines(pages)?;
         let lang = Self::document_lang(&lines);
         let scan = self.pdf.scan_content(ScanOptions::default());
