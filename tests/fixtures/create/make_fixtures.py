@@ -501,6 +501,40 @@ def make_pictures():
     print("wrote scan-2pages.tiff grey-lzw.tiff photo-rotated.jpg picture.webp picture.gif picture.bmp")
 
 
+def make_compressions():
+    """The same two pages in each compression a scanner uses, for the tests that damage them."""
+    pages = []
+    for k in (1, 2):
+        page = Image.new("RGB", (320, 220), "white")
+        draw = ImageDraw.Draw(page)
+        for y in range(12):
+            draw.text((12, 8 + 17 * y), f"Page {k} line {y}: invoice {k * 917 + y * 131}, total {y * 37.5:.2f}", fill=(10 * y, 20, 60 * k))
+        pages.append(page)
+    for name, mode, compression in (
+        ("fax3", "1", "group3"),
+        ("fax4", "1", "group4"),
+        ("lzw", "L", "tiff_lzw"),
+        ("packbits", "L", "packbits"),
+        ("deflate", "L", "tiff_adobe_deflate"),
+        ("jpeg", "RGB", "jpeg"),
+    ):
+        first, second = (page.convert(mode) for page in pages)
+        first.save(os.path.join(HERE, f"pages-{name}.tiff"), compression=compression, save_all=True, append_images=[second])
+    # What fax software writes: each line's end mark filled out to a whole byte,
+    # its codes in one direction or in two; and bytes stored backwards.
+    for name, mode, compression, tags in (
+        ("fax3-filled", "1", "group3", {292: 4}),
+        ("fax3-filled-2d", "1", "group3", {292: 5}),
+        ("fax3-backwards", "1", "group3", {266: 2}),
+        ("lzw-backwards", "L", "tiff_lzw", {266: 2}),
+        ("packbits-backwards", "L", "packbits", {266: 2}),
+        ("deflate-backwards", "L", "tiff_adobe_deflate", {266: 2}),
+    ):
+        first, second = (page.convert(mode) for page in pages)
+        first.save(os.path.join(HERE, f"pages-{name}.tiff"), compression=compression, save_all=True, append_images=[second], tiffinfo=tags)
+    print("wrote pages-*.tiff")
+
+
 def make_scan():
     """The corpus's 200 dpi invoice scan as a fax TIFF, for reading after creating (its truth is in the corpus)."""
     import fitz  # PyMuPDF, only to take the picture out of the corpus file
@@ -560,5 +594,6 @@ if __name__ == "__main__":
     make_pptx()
     make_text_files()
     make_pictures()
+    make_compressions()
     make_scan()
     make_photo()
