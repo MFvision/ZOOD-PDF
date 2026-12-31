@@ -450,7 +450,7 @@
 
 /* On the pages of the reading view ----------------------------------------- */
 
-/* A layer over one page, put among the viewer's own (`embed/EmbedText.tsx`).
+/* A layer over one page, put among the viewer's own (`embed/EmbedTextLayer.tsx`).
    Only what is in it takes the pointer: the page under it is the viewer's. */
 .embed-text {
   z-index: 5;

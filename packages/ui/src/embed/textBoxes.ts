@@ -15,7 +15,7 @@ import { quarterTurns } from './turnSelected';
  * The text boxes of the file in the reading view: what they are, which one is
  * chosen, and changing them. The viewer keeps them (`annotation`, its plugin),
  * writes them into the file and has their Undo; what the person sees and
- * presses on the page is ours (`EmbedText.tsx`).
+ * presses on the page is ours (`EmbedTextLayer.tsx`).
  */
 
 /** PDF's own number for a text box (`PdfAnnotationSubtype.FREETEXT`). */
