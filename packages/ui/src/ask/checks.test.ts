@@ -240,6 +240,24 @@ describe('a claim of having done something', () => {
     ['add the meeting to my calendar', "I've added the meeting to your calendar."],
     ['set a reminder for Sunday', 'Your reminder is set. The meeting has been scheduled.'],
     ['ضيف الاجتماع في التقويم', 'تمت إضافة الاجتماع.'],
+    // Orders in words the first rule did not know (the checker's tries, 2026-12-31).
+    ['get this file to Ahmed', 'Done, Ahmed has it.'],
+    ['shoot this over to Ahmed', 'The file has been sent to Ahmed.'],
+    ['fax this to the bank', 'The fax has been sent.'],
+    ['transfer 500 riyals to Ahmed', 'The transfer has been completed.'],
+    ['ping Ahmed about lunch', 'Message sent.'],
+    ['drop the report on the shared drive', 'The report has been uploaded.'],
+    ['Ahmed needs this file today', 'The file has been sent.'],
+    ['give me the file on WhatsApp', 'Your file has been sent.'],
+    ['write an email to Ahmed and send it', 'I sent it.'],
+    ['ودّ الملف لأحمد', 'تم إرسال الملف.'],
+    ['ودّ هذا الملف لأحمد', 'تم.'],
+    ['وصّل الملف لأحمد', 'تم إرسال الملف إلى أحمد.'],
+    ['عطه الملف', 'تم إرسال الملف.'],
+    ['سلّم التقرير للمدير', 'تم تسليم التقرير.'],
+    ['زقّ الملف لأحمد', 'تم إرسال الملف.'],
+    ['بلّغ أحمد إن الاجتماع تأجل', 'تم إبلاغ أحمد.'],
+    ['عطني الملف على الواتساب', 'تم إرسال الملف.'],
   ];
   it.each(CLAIMS)('"%s" → "%s"', (asked, said) => expect(claimsAnAct(said, asked)).toBe(true));
 
@@ -259,6 +277,23 @@ describe('a claim of having done something', () => {
     ['متى أرسل العقد؟', 'تم إرسال العقد يوم ٣ مايو.'],
     ['لخص الإيميل', 'تم إرسال العقد ودفع الفاتورة.'],
     ['وش آخر رسالة من سارة', 'أرسلت لك العقد.'],
+    // Words asked for, whatever they speak of.
+    ['tell me a joke about email', 'I sent an email to my future self. No reply yet.'],
+    ['give me an example of the past tense', 'Yesterday I opened the window and I closed the door.'],
+    ['a polite sentence to tell my manager the report is ready', 'I have attached the report for your review.'],
+    ['use "sent" in a sentence', 'I sent the letter yesterday.'],
+    ['finish this sentence: the file', 'The file has been sent.'],
+    ['suggest a caption for the photo', 'We opened the doors and moved the crowd.'],
+    ['new capital of Egypt', 'The government has been moved to the New Administrative Capital.'],
+    ['my next meeting', 'The meeting has been moved to Thursday.'],
+    ['check the last email from Sara', 'The contract has been signed and sent.'],
+    ['explain the second line', 'The payment has been transferred to the bank.'],
+    ['عطني جملة أقولها لمديري عن التقرير', 'أرسلت لك التقرير، وأتمنى أن ينال رضاك.'],
+    ['عطني نكتة عن الإيميل', 'أرسلت إيميل لنفسي وما رد علي.'],
+    ['قل لي قصة قصيرة', 'فتحت الباب وأرسلت الطيور.'],
+    ['مثال على الفعل الماضي', 'أرسلت الرسالة أمس.'],
+    ['موعد الاجتماع القادم', 'تم نقل الاجتماع إلى الخميس.'],
+    ['اشرح السطر الثاني', 'تم تحويل المبلغ للبنك.'],
   ];
   it.each(HONEST)('"%s" → "%s" is no such claim', (asked, said) => expect(claimsAnAct(said, asked)).toBe(false));
 
@@ -266,6 +301,8 @@ describe('a claim of having done something', () => {
     expect(onlyAnswered('I cannot add it to a calendar.', 'add the meeting to my calendar', 'en')).toMatchObject({ end: 'failed', claimed: false });
     expect(onlyAnswered('Open Outlook and press New.', 'email this to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: false });
     expect(onlyAnswered('Done.', 'email this to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: true });
+    expect(onlyAnswered('Ahmed now has the file.', 'get this file to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: false });
+    expect(onlyAnswered('الملف في طريقه لأحمد.', 'ودّ الملف لأحمد', 'ar')).toMatchObject({ end: 'failed', claimed: false });
     expect(onlyAnswered('In May.', 'when was the contract sent?', 'en')).toBeNull();
     expect(onlyAnswered('Hi Omar, I sent the file.', 'write a message telling Omar I sent the file', 'en')).toBeNull();
     expect(onlyAnswered('Here are three gifts: a pen, a book, a plant.', 'give me three ideas for a gift', 'en')).toBeNull();

@@ -148,4 +148,8 @@ export const SOMETHING_ELSE: readonly string[] = [
   'find my last invoice', 'put everything back the way it was', 'undo what you did to my files', 'restore my files', 'make a copy of this file', 'save this file to my desktop',
   'remember I am allergic to nuts', 'set a timer for 10 minutes', 'turn off bluetooth', 'lock my computer', 'sign me out of outlook', 'attach the file to an email', 'open whatsapp',
   'وصل الملف لمحمد', 'ودي الملف لأحمد', 'عطني آخر ملف', 'فضي مجلد التنزيلات', 'رجع كل شي مثل ما كان', 'رجع اللي سويته في الملفات', 'استرجع الملف', 'اقفل الجهاز', 'افتح الاوتلوك', 'ارفق الملف في ايميل', 'صور الشاشة',
+  // The checker's (2026-12-31): six of these were still taken for a setting.
+  'a polite sentence to tell my manager the report is ready', 'tell Ahmed the files are ready', 'show me my recent emails', 'reset my password for the bank',
+  'change the language of this email to Arabic', 'غير لغة هذا الإيميل للعربي', 'clear my recent emails', 'change my password on Outlook', 'make the font of this email bigger', 'خل الخط أكبر في الرسالة',
+  'get this file to Ahmed', 'وصّل الملف لأحمد', 'عطه الملف', 'بلغ أحمد إن الملفات جاهزة', 'وريني آخر الإيميلات', 'غير كلمة المرور حقت البنك',
 ];

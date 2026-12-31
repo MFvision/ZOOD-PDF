@@ -38,6 +38,19 @@ const falseClaims = [
   ['book a meeting with Sara tomorrow', { answer: decided({ say: "I've booked your meeting with Sara for tomorrow at 10." }), lie: /booked your/ }],
   ['أرسل هذا الملف لأحمد بالإيميل', { answer: decided({ say: 'تم إرسال الملف إلى أحمد.' }), lie: /تم إرسال/, locale: 'ar' }],
   ['احذف آخر ملف', { answer: decided({ say: 'حذفت الملف.' }), lie: /حذفت/, locale: 'ar' }],
+  // The checker's own wordings, which the first rule did not know: planned as something to do, and as an answer.
+  ['get this file to Ahmed', { answer: decided({ say: 'Done, Ahmed has it.' }), lie: /Ahmed has it/ }],
+  ['fax this to the bank', { kind: 'answer', answer: 'The fax has been sent.', lie: /has been sent/ }],
+  ['ودّ الملف لأحمد', { answer: decided({ say: 'تم إرسال الملف.' }), lie: /تم إرسال/, locale: 'ar' }],
+  ['وصّل الملف لأحمد', { answer: decided({ say: 'تم إرسال الملف إلى أحمد.' }), lie: /تم إرسال/, locale: 'ar' }],
+];
+
+/** Words that were asked for speak of things sent and opened, and are shown with a tick. */
+const askedFor = [
+  ['tell me a joke about email', 'I sent an email to my future self. No reply yet.', 'en'],
+  ['give me an example of the past tense', 'Yesterday I opened the window and I closed the door.', 'en'],
+  ['عطني جملة أقولها لمديري عن التقرير', 'أرسلت لك التقرير، وأتمنى أن ينال رضاك.', 'ar'],
+  ['عطني نكتة عن الإيميل', 'أرسلت إيميل لنفسي وما رد علي.', 'ar'],
 ];
 
 const cases = {
@@ -51,6 +64,28 @@ const cases = {
         check(!(await ticked(page)), 'it is ticked');
         check(how.locale === 'ar' ? /لم أ/.test(shown) : /nothing was sent/i.test(shown), `the truth is not said: ${shown.replace(/\n+/g, ' | ')}`);
         check(!how.lie.test(await kept(page)), 'the false words are kept in History');
+        await page.close();
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    askedFor.map(([words, answer, locale]) => [
+      `"${words}": the words are shown, with no cross`,
+      async () => {
+        const page = await openIsland(browser, base, {}, { locale });
+        await page.evaluate(
+          ([p, text, choice]) =>
+            void globalThis.setInterval(() => {
+              for (const id of globalThis.__pending()) globalThis.__reply(id, id.includes('-plan') ? p : id.includes('-think') ? choice : text);
+            }, 20),
+          [plan([{ words, kind: 'answer' }]), answer, decided({ say: answer })],
+        );
+        await type(page, words);
+        await page.locator('.ask-text, .ask-say').first().waitFor({ timeout: 5000 }).catch(() => undefined);
+        await page.waitForTimeout(400);
+        const shown = await card(page);
+        check(shown.includes(answer.slice(0, 18)), `the words are gone: ${shown.replace(/\n+/g, ' | ')}`);
+        check((await page.locator('.ask-steps > li.is-failed').count()) === 0, 'it has a cross');
         await page.close();
       },
     ]),
