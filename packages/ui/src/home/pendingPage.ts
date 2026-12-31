@@ -98,6 +98,16 @@ export function letGoOnceSent(): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * A page is gone to at once, without waiting: asked for all the same. The file
+ * just opened is no longer kept at its start (`holdStart`), which a key or a
+ * click ends by itself but a page turned from the phone did not: it was put
+ * back on page 1 (break-test, 2026-12-31).
+ */
+export function pageGoneTo(): void {
+  asked += 1;
+}
+
 /** How many pages have been asked for so far: a change says one was asked for since. */
 export function pageRequests(): number {
   return pending === null ? asked : -1;

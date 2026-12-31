@@ -14,8 +14,8 @@ import { capability } from './embedControl';
  * second without a scroll event, which a long file has at the start.
  *
  * So the page is gone to again, at once, after each change of zoom until the
- * view has come to rest, or the person moves it: the wheel or a key counts
- * from the page asked for, a press on the pages leaves the view where it is.
+ * view has come to rest, or the person moves it: that finishes the way at once,
+ * and the wheel, the key or the press counts from the page asked for.
  *
  * Which page the toolbar names is settled here too. While EmbedPDF takes
  * itself to be on the way it names the page asked for, and it can miss the
@@ -144,7 +144,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
     }
   };
   /**
-   * The wheel or a key on the way: there at once, and moved on from there.
+   * The wheel, a key or a press on the way: there at once, and moved on from there.
    * It broke the way off wherever the view was: 40 asked for, the wheel turned
    * at once, and page 4 or 11 was on screen (break-test, 2026-12-31). True
    * when the view was not there yet.
@@ -237,7 +237,11 @@ export function installJourneys(registry: PluginRegistry): () => void {
   };
   // A press on the pages or their scroll bar; one on the toolbar leaves the journey be.
   const onPress = (event: Event) => {
-    if (event.target instanceof Element && event.target.localName === 'embedpdf-container') moved();
+    if (event.target instanceof Element && event.target.localName === 'embedpdf-container') {
+      // There at once, and no more after that: a drag of the scroll bar is not taken back.
+      movedOn();
+      moved();
+    }
   };
   const onWheel = () => {
     if (!going) moved();

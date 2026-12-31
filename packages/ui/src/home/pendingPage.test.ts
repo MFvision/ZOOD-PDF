@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetWantedHere, headFor, headedPage, holdPages, pageRequests, pagesHeld, releasePages, requestPage, wantedHere, wantedPage } from './pendingPage';
+import { forgetWantedHere, headFor, headedPage, holdPages, pageGoneTo, pageRequests, pagesHeld, releasePages, requestPage, wantedHere, wantedPage } from './pendingPage';
 
 describe('a page asked for while its file is coming on screen', () => {
   afterEach(() => {
@@ -46,5 +46,11 @@ describe('a page asked for while its file is coming on screen', () => {
     forgetWantedHere();
     headFor(null);
     expect(headedPage()).toBeNull();
+  });
+
+  it('counts as asked for when it is gone to at once, so that a file just opened is not kept at its start', () => {
+    const before = pageRequests();
+    pageGoneTo();
+    expect(pageRequests()).toBe(before + 1);
   });
 });
