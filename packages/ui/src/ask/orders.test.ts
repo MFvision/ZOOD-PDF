@@ -16,6 +16,10 @@ const ORDERS: readonly string[] = [
   'send this to Ahmed: I am late', 'print these pages: 1, 2, 3', 'add Ahmed to the line', 'move the plan to my desktop', 'أرسل هذا لأحمد: أنا متأخر',
   'share my location with Sara', 'export this to excel', 'سكر الجهاز', 'امسح الصورة', 'ضيف أحمد للاجتماع',
   'وقف الأغنية', 'اشتري لي قهوة', 'خلي سارة تعرف', 'أبغاك تودي الملف لأحمد',
+  // Said as a wish or a need (the third judge, 2026-12-31): the model's "The lawyer has it." stood there with nothing beside it.
+  'ابي العقد يوصل للمحامي قبل الظهر', 'ابغى الملف يكون عند أحمد اليوم', 'لازم سارة تستلم العقد اليوم', 'المفروض الإيميل يروح للعميل', 'نبي الطلب يتلغى', 'ياليت تدفع فاتورة الكهرباء', 'ضروري المدير يشوف التقرير',
+  'the invoice needs to get to accounting', 'Sara should have this contract by tonight', 'would you mind paying the water bill', 'this email is supposed to go to the client', 'I would like an appointment with the dentist tomorrow',
+  'we want that order cancelled', 'can the PC be restarted now?', 'it would be great if the photos were deleted', 'I need that parcel returned', 'my manager has to see this today', 'the bill must be paid tonight', 'can this be printed please?',
 ];
 const WORDS: readonly string[] = [
   'what\'s in this file?', 'who sent this email?', 'how to send a file', 'explain this', 'translate this to Arabic',
@@ -31,6 +35,8 @@ const WORDS: readonly string[] = [
   'steps to delete my account', 'tips for sending better emails', 'quiz me on history', 'وش يقول الإيميل', 'شوف لي الإيميل الأخير',
   'صحح النص', 'رد مناسب على هذا', 'عطني معلومات عن الرياض', 'خطوات حذف الحساب', 'اقترح عنوان للعرض',
   'كم باقي على رمضان',
+  // A wish for words, or a thing told, is no order.
+  'I want to know what this means', 'I need some advice about my salary', 'I would like an explanation of clause 4', 'can the PC be used by two people?', 'should I sign this contract?', 'ابي اعرف وش يعني هذا', 'احتاج نصيحة عن الراتب', 'لازم أوقع العقد؟',
   // Taken for orders before (2026-12-31).
   'حدثني عن معركة بدر', 'احكي لي عن غزوة أحد', 'تكلم عن الحرب العالمية الأولى', 'كلمني عن الرياض', 'ارسل لي خطوات تجديد الجواز', 'share some tips for a job interview', 'send me the steps to renew a passport',
   // Taken for something to do, so that what was written waited under "I can't do that for you" (the tester, 2026-12-31).

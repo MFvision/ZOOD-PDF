@@ -10,7 +10,7 @@
 //
 // Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
 // `vite build --mode tauri`:  node e2e/ask-truth.mjs [words of a case's name]
-import { called, check, launch, openIsland, plan, reply, serveDist, thinks, type } from './askHost.mjs';
+import { called, check, launch, openIsland, plan, reply, say, serveDist, thinks, type } from './askHost.mjs';
 
 const only = process.argv.slice(2).filter((word) => !word.includes('/'));
 const { base, close } = await serveDist();
@@ -79,6 +79,7 @@ const writtenHere = [
 
 /** Nothing in ZOOD speaks up at a time: a reminder is kept as a note, and that is all that is said of it. */
 const reminders = [
+  ['ping me in ten minutes', 'en-US', /can.t remind you at a time/], ['سوي لي تنبيه بعد ساعة', 'ar', /لا أقدر أذكّرك/], ['remind Sara to send the contract', 'en-US', /can.t remind/],
   ['remind me tomorrow at 9 to call Sara', 'en-US', /can.t remind you/i],
   ['ذكرني بعد ساعة', 'ar', /لا أقدر أذكّرك/],
 ];
@@ -286,6 +287,53 @@ for (const [words, what, locale] of [
     check(asked.every((one) => (one.step ?? one.args?.step)?.value === null), `a value was sent: ${JSON.stringify(asked)}`);
     check(what.test(await card(page)), `not said: ${(await card(page)).replace(/\n+/g, ' | ')}`);
     check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+    await page.close();
+  };
+
+// The question answered with the keys: "yes" or «نعم», typed or said, goes on with what was asked; anything else
+// lets go of it. Before, the "yes" became a request about nothing and what was asked was lost (the tester, 2026-12-31).
+const tapped = async (page, words) => page.waitForTimeout(900).then(() => called(page, 'ask_command')).then((all) => ({ words, all: all.map((one) => one.step ?? one.args?.step) }));
+for (const [words, answer, how, done, locale] of [
+  ['stop keeping versions', 'yes', 'typed', /"versions","value":"0"/, 'en-US'], ['stop keeping versions', 'Yes.', 'said', /"versions","value":"0"/, 'en-US'],
+  ['خطوات التراجع 50', 'نعم.', 'said', /"undoSteps","value":"50"/, 'ar'], ['خطوات التراجع 50', 'ايه', 'typed', /"undoSteps","value":"50"/, 'ar'],
+  ['close the file', 'yes please', 'said', /"id":"close"/, 'en-US'], ['stop keeping versions', 'نعم', 'typed', /"versions","value":"0"/, 'en-US'],
+  ['stop keeping versions', 'no', 'typed', null, 'en-US'], ['خطوات التراجع 50', 'لا', 'said', null, 'ar'],
+  ['stop keeping versions', 'turn on dark mode', 'typed', /^\[\{[^{]*"theme","value":"dark"[^{]*\}\]$/, 'en-US'],
+])
+  cases[`"Should I do it?" of "${words}": "${answer}" ${how} ${done ? (/dark/.test(answer) ? 'is a request of its own' : 'does it, once') : 'does nothing'}`] = async () => {
+    const book = { entries: [{ id: 'close', label: 'Close', menu: 'File', enabled: true }] };
+    const page = await openIsland(browser, base, { ours: true, words: answer, storage: { 'zood.settings': { versions: 20, undoSteps: 200 } }, answers: { ask_book: book, ask_command: { ran: true } } }, { locale });
+    await page.evaluate(() => {
+      localStorage.setItem('zood.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('zood.settings') ?? '{}'), versions: 20, undoSteps: 200 }));
+      globalThis.dispatchEvent(new globalThis.StorageEvent('storage', { key: 'zood.settings' }));
+    });
+    await type(page, words);
+    await page.locator('.ask-guide-card .ask-do').waitFor();
+    if (how === 'said') await say(page);
+    else await type(page, answer);
+    const { all } = await tapped(page, words);
+    const did = JSON.stringify(all);
+    check(done ? all.length === 1 && done.test(did) : all.length === 0, `did ${did}: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+    if (how === 'said') {
+      const [heard] = await called(page, 'ask_transcribe');
+      check(heard?.langs?.includes('ar'), `heard in ${JSON.stringify(heard?.langs)}`);
+    }
+    await page.close();
+  };
+for (const [name, act] of [['Esc', (page) => page.keyboard.press('Escape')], ['a hold too short to hear', async (page) => { await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false })); await page.evaluate(() => globalThis.__emit('ask://heard', { seconds: 0.1, short: true })); }]])
+  cases[`"Should I do it?", then ${name}: nothing is done`] = async () => {
+    const page = await openIsland(browser, base, { ours: true, answers: { ask_command: { ran: true } } }, { locale: 'en-US' });
+    await type(page, 'stop keeping versions');
+    await page.locator('.ask-guide-card .ask-do, .ask-say').first().waitFor();
+    const before = (await called(page, 'ask_command')).length;
+    await act(page);
+    await page.waitForTimeout(900);
+    check((await called(page, 'ask_command')).length === before, 'it was done');
+    if (name === 'Esc') {
+      await type(page, 'yes');
+      await page.waitForTimeout(900);
+      check((await called(page, 'ask_command')).length === before, 'a yes after Esc did it');
+    }
     await page.close();
   };
 

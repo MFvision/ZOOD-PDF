@@ -202,8 +202,18 @@ describe("Ask ZOOD's planner", () => {
     ])
       // Kept as a note without a model being asked: "wake me up at 6" came back with nothing written, and «نبهني الساعة خمس» was offered a setting (the judge's own tries).
       expect([words, asksToBeReminded(words), asksToRemember(words)]).toEqual([words, true, true]);
+    // Said another way they went to the model, which wrote "Here is a notification for you in one hour" into the open window (the tester, 2026-12-31).
+    for (const words of [
+      'ping me in ten minutes', 'nudge me at 3', 'set a timer for 10 minutes', 'put a reminder on Sunday to pay', 'add a reminder: dentist, Tuesday 10 am', 'I need a reminder for the meeting', 'can you make me an alarm for 7', 'start a timer', 'tell me when it is 5', 'tell me in half an hour to leave', 'notify me tomorrow morning about the rent', 'remind Sara to send the contract', 'create an alert for the deadline', 'I want an alarm at 6 am',
+      'حط منبه الساعة ٦', 'فكرني أكلم سارة بكرة', 'حط لي تذكير بكرة', 'سوي لي تنبيه بعد ساعة', 'قل لي الساعة خمسة أمشي', 'حط مؤقت عشر دقايق', 'ذكّر سارة ترسل العقد', 'أبغى تنبيه قبل الاجتماع', 'شغل المؤقت', 'اضبط المنبه على ستة', 'خبرني إذا صارت الساعة ثلاث', 'لا يفوتني موعد الدكتور بكرة', 'ممكن تذكرني بكرة',
+    ]) {
+      expect([words, asksToBeReminded(words)]).toEqual([words, true]);
+      for (const kind of ['do', 'answer', 'remember'] as const) expect([words, settle([{ kind, words }])]).toMatchObject([words, [{ kind: 'remember' }]]);
+    }
     for (const words of [
       'remember that my manager is Khalid', 'remember my car is a white Camry', "don't forget that I am allergic to nuts", 'note that the meeting is on Sunday', 'remind me what the notice period is', 'remember that Sara sends the reminders',
+      'tell me about the timer in this phone', 'tell me when the war ended', 'what is a reminder', 'write a reminder to the team about the deadline', 'remind Sara that the contract is due', 'turn off notifications', 'explain how alarms work', 'tell me a story in ten lines', 'call me Abu Khalid',
+      'قل لي كم الساعة', 'وش معنى تنبيه', 'اكتب تذكير للموظفين عن الدوام', 'خبرني عن الرياض', 'طف التنبيهات', 'قل لي نكتة',
       'تذكر إن مديري اسمه خالد', 'سجل عندك أن الاجتماع يوم الأحد', 'احفظ أن رقم جوالي 0500000000', 'لا تنسى إني نباتي', 'ذكرني وش قلنا أمس', 'تذكر إن سارة ترسل التذكيرات',
     ])
       expect([words, asksToBeReminded(words)]).toEqual([words, false]);
