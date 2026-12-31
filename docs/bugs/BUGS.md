@@ -1,0 +1,153 @@
+# The bug list
+
+One list of every known fault in ZOOD PDF, kept by the checking thread ("Track and prove every
+ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
+own work checked.
+
+## Rules
+
+1. **States, in order:** `reported` → `proven` → `fixing` → `fix pushed` → `checked` →
+   `proven in the real app`.
+2. **Proven** means the checker ran the test or command named in the row itself and saw it
+   fail, on the commit named. A tester's own run is a report, not a proof.
+3. **No proof, no fix.** A bug cannot go to `fixing` before it is `proven`. Where a builder
+   started before this list existed, the row says so and the proof is made on the commit before
+   the fix.
+4. **Checked** means the same test failed on the commit before the fix and passes on the fix,
+   both run by the checker, output kept in `docs/bugs/evidence/`. "Could not decide" and "ran
+   somewhere else" are not a pass.
+5. **Proven in the real app** means seen working in the installed app on the system where the
+   problem showed (Windows for the owner's own problems, at 200% scaling where it matters).
+   Everything below that line is "web build on Linux only".
+6. **One root cause, one row group.** Faults that share a cause are fixed once, together.
+7. **Order:** lost work and wrong data first, then things that cannot be undone, then the rest.
+8. **Nobody races an owner.** A row has one fixer. If a fix already exists, the checker checks
+   it; nobody writes a second one over it.
+9. A check that finds the fix incomplete sends the row back to `fixing` with the failing
+   command.
+
+Taken from pstack's bug-fix playbook, its `interrogate` skill and its "benny" bug pack (read
+2026-12-31): reproduce on the matching surface, no confirmed reproduction means no fix, the
+failing test lands before the fix, a finding counts only when a run proves it, an existing fix
+is verified, not rewritten. Its author does not use the word "factory" for this (she prefers a
+kitchen where one person answers for every plate), and nothing of hers that could be read
+describes a bug list as such; the list's shape is this project's own.
+
+## Where things are
+
+- Base for every proof: pull request 149, branch `claude/project-thread-cjhshp`, commit
+  `3ff0143b`.
+- Tests of the three break-tests (not yet in the repository): project files
+  `break-test-editing/`, `break-test-forms/`, `break-test-1231/opening-saving-converting/`.
+  Named below as E, F and S with the test's own name.
+- The owner's four problems: `docs/backlog/owner-notes-2026-12-31.md` (N1 to N4).
+- Fixers: **R** = thread "Make ZOOD reliable without a rebuild" (his four problems, opening and
+  saving, the combined installer). **C** = thread "Fix wrong conversions and blank scans"
+  (pull request 152). **P** = thread "Open shared files ready to use" (phone apps).
+  **none** = no builder yet.
+
+## A. Work lost or wrong data written
+
+| Id | Fault | Shown by | Seen | Root cause | Fixer | State |
+|---|---|---|---|---|---|---|
+| A1 | Scan & OCR, added text or an edited line turns pages blank or loses the text on save, in PDFs that list fonts and pictures at document level or share one font list | S `M1`; engine test `page_resources.rs` on PR 152 | web, Linux | A page's inherited resource list was replaced, not extended (`warraq-pdf/src/ops.rs`) | C | fix pushed (`d9556068`), builder started before the list; checker's run pending |
+| A2 | Quick Split of 620 pages, one page each: 500 files written, pages 501 to 620 in none, says "All done" | E `Q2` | desktop interface on a stand-in host, Linux | `MAX_SPLIT_PARTS` cuts silently, `quick/plan.ts:226` (reported, not confirmed) | none | reported |
+| A3 | Quick Split by ranges past the end ("1-2, 9-12" on 5 pages): one file, "All done", the empty part never mentioned | E `Q4` (prints, does not assert: needs a real assertion) | same | with A2: the quick window reports success without comparing pages out with pages asked | none | reported |
+| A4 | Edit › Add text: words typed but not applied are dropped when Save, a paragraph, another tool or Add text is pressed | E `A1` | web, Linux | not known | R (part of N2) | reported |
+| A5 | Type on the page: click the words again and a second box "Insert text" lands on top and is saved into the file | E `S1`, `M4` | web, Linux | the tool stays on after typing | R (part of N2) | reported |
+| A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | none | reported |
+| A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | none | reported |
+| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | none | reported |
+| A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | none | reported |
+| A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | none | reported |
+| A11 | Pages dragged onto a password-protected document: saving removes the password, no warning | S `T12` | web, Linux | not known | R | reported |
+| A12 | "Discard" on the recovery banner also deletes the safety copy of today's unsaved background tab | S `T9` | web, Linux | not known | R | reported |
+| A13 | Work restored after a crash is lost if the app crashes again within about a minute | S `T4` | web, Linux | not known | R | reported |
+| A14 | Desktop "Restore" replaces newer unsaved edits in the same file without asking | S `T5` | stand-in desktop host | not known | R | reported |
+| A15 | Versions › Restore replaces unsaved work without asking, and Undo is off | S `T3` | web, Linux | not known | R | reported |
+| A16 | After visiting another tab, "Earlier versions" keeps the edited file, not the original | S `T2` (control `T2b`) | web, Linux | not known | R | reported |
+| A17 | Desktop: after Save as, the next Save suggests the original name; accepting overwrites the original | S `T10` | stand-in desktop host | not known | R | reported |
+| A18 | Excel to PDF: thousands 1,000 times too big, hours over 24 lose days, leading zeros vanish, hidden values printed, some totals blank | S `bt.topdf.test.ts` with `files/formats.xlsx`; tests on PR 152 | converters run directly | number formats not applied as Excel shows them | C | fix pushed (`3b1b33d6`), check pending |
+| A19 | PDF to Excel and Word, Arabic table: salary lands under the deduction column | S `bt.tables.test.ts` with `files/ar.pdf` | converters run directly | columns guessed from text positions, not from the table's rules | C | fix pushed (`954e2060`); builder's own checker sent back tables with a joined heading row |
+| A20 | PDF to Excel: a note number (3) becomes -3 | S `bt.tables.test.ts` | converters run directly | brackets always read as a negative | C | fix pushed (`336a6305`); sent back by the builder's checker: a real loss (450) must stay negative |
+| A21 | Word to PDF: pictures in table cells disappear, some cells under the wrong heading, first page's letterhead replaced | S `bt.topdf.test.ts` with `files/letter.docx` | converters run directly | cell content and first-page headers not read | C | fix pushed (`ea109684`, `8d3e7b9f`), check pending |
+| A22 | Add text: a long line runs off the page and is cut in print, nothing said | E `T1 long` | web, Linux | an added line never wraps | R (part of N2) | reported |
+
+## B. Wrong file shown, or tabs missing
+
+| Id | Fault | Shown by | Seen | Root cause | Fixer | State |
+|---|---|---|---|---|---|---|
+| B1 | Desktop: a file changed by a colleague and opened again still shows the old copy, no word | S `T7` | stand-in desktop host | not known | R | reported |
+| B2 | Desktop: tabs of a network drive that is offline at start are closed and forgotten | S `T6` | stand-in | not known | R | reported |
+| B3 | Desktop: 14 documents open last time, 12 come back, no word | S `T11` | stand-in | not known | R | reported |
+| B4 | Web: a second file with the same name and size as an open one does not open | S `T1` | web, Linux | files told apart by name and size only | R | reported |
+| B5 | Windows: a plain double-click on a PDF opening in the installed app is **not proven** (GitHub's machine gives PDFs to Edge; "Open with" passes) | `scripts/ci/open-check.ps1` step 7 | GitHub Windows machine | the check cannot take the file type from Edge | R, then the owner's PC | reported (owner's fault of 21 December) |
+
+## C. Scans read wrong
+
+| Id | Fault | Shown by | Seen | Root cause | Fixer | State |
+|---|---|---|---|---|---|---|
+| C1 | A clean English scan reads 22 of 47 words with the default languages | S `O1 reads …`, `O5` | web, Linux | Arabic and English read together | C | fix pushed (`674a9a5b`), check pending |
+| C2 | Upside-down and sideways pages give nonsense, reported as success | S `O1` (`files/turned.pdf`) | web, Linux | no turn detection | C | fix pushed (`674a9a5b`), check pending |
+| C3 | Arabic digits (١٢٣) in amounts are misread | S `O1`, `score.py` | web, Linux | not known | C | fixing; builder says "not reliable yet" |
+| C4 | A scan with a small app stamp ("Scanned with CamScanner") is skipped as already having text | S `O1` (`files/stamped.pdf`) | web, Linux | any text on a page counts as "has text" | C | fix pushed (`674a9a5b`), check pending |
+| C5 | Pages where nothing could be read are not mentioned | S `O1` (`files/poor.pdf`) | web, Linux | success counted per run, not per page | C | fix pushed (`674a9a5b`), check pending |
+| C6 | A page deleted while it reads: the deletion is kept, all the reading is thrown away, unclear message | S `O2` | web, Linux | not known | C (not seen in its commits) | reported |
+| C7 | A scanned number is read wrong on an Apple-silicon Mac (3 click-through tests fail there, pass on Linux) | the pstack run on his Mac, 31 December | his MacBook | not known ("doubled number") | C | fixing (temporary Mac check `f24d000e`) |
+
+## D. The owner's four problems (31 December, Windows 0.4.45)
+
+| Id | Fault | Shown by | Seen | Root cause | Fixer | State |
+|---|---|---|---|---|---|---|
+| D1 (N1) | On a scanned form nothing finds the places to fill | probe described in the owner notes; no test in the repository yet | his PC; web, Linux; his Mac (pstack run: still fails) | detection reads drawn lines and letters, a scan is one picture; Fill & sign never runs detection | R | fixing before a committed failing test exists: **needs its test first** |
+| D2 (N2) | Text added to the page cannot be moved or deleted afterwards; a longer correction shrinks the letters; a false "cannot be undone" note | owner notes; with A4, A5, A22, G1 | his PC; web, Linux; his Mac | no engine call to move or remove a block of text; the box is as wide as its first words | R | fixing; same: needs its test first |
+| D3 (N3) | Edit does not feel like Acrobat | his words; no details yet | his PC | a design job, not a repair | R, after his details | reported |
+| D4 (N4) | The ring's scissors opens typed choices, not pages to click | read in code (`quick/plan.ts`, `QuickPreview.tsx`) | his PC | the preview shows 12 pages and cannot be clicked | R | fixing; needs a test that picks pages by clicking |
+
+## E. Cannot be undone
+
+| Id | Fault | Shown by | Seen | Root cause | Fixer | State |
+|---|---|---|---|---|---|---|
+| E1 | Leaving Edit or Organize drops the undo history | E `D2`, `D3` | web, Linux | history kept per tool, not per document (reported) | none | reported |
+| E2 | Page panel menu in the reading view: Rotate, Add page (and Delete, read in code), then Ctrl+Z does nothing | E `N1` | web, Linux | these commands skip the undo list | none | reported |
+| E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | none | reported |
+| E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | none | reported |
+| E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | none | reported |
+
+## F. Keys and smaller faults
+
+| Id | Fault | Shown by | Seen | Root cause | Fixer | State |
+|---|---|---|---|---|---|---|
+| G1 | Delete and Backspace do nothing on a selected text box, rectangle, drawing, highlight, sticky note or signature | E `M5`, `M3`; F `F5` | web, Linux | one missing key handler for selected marks (reported) | R for the text box (N2); none for the rest | reported |
+| G2 | Escape does not put a drawing tool away | E `S2` | web, Linux | not known | none | reported |
+| G3 | Quick Split "Pages in each file": Backspace then 3 gives 13 | E `Q3` | desktop interface, stand-in | the box snaps back to 1 when emptied | none | reported |
+| G4 | A drawn signature lands sideways on a turned page (a typed one is upright) | F `F6` | web, Linux | page rotation not applied to drawn signatures | none | reported |
+| G5 | Seen, no test yet: Arabic digits not spread in one-box-per-digit fields; ✓ lost; signature stays loose after Flatten; hand-made radio buttons not grouped; the "Remember these" card covers the signing corner; an AcroForm without `/Fields` after Type on the page | break-test notes | web, Linux | not known | none | reported, each needs a test before it gets its own row |
+
+## Phone apps
+
+Files shared into the iPhone and Android apps are being worked on by **P**. Its faults have not
+been written down as tests yet; rows are added when it names them.
+
+## Groups for builders
+
+| Group | Rows | Why one group | Builder |
+|---|---|---|---|
+| Page resources | A1 | one function | C, pushed |
+| Conversion | A18 to A21 | the converters | C, pushed, two sent back |
+| Scan reading | C1 to C7 | the reading pipeline | C |
+| Added text | D2, A4, A5, A22, G1 (text box) | one tool, one engine gap | R |
+| Scanned form | D1 | | R |
+| Scissors and quick split | D4, A2, A3, G3 | the quick window's page picking and its "All done" | R has D4; A2, A3, G3 collide with it and should go to the same builder |
+| Recovery and versions | A12 to A16 | the safety copies | R |
+| Opening and saving on desktop | A11, A17, B1 to B5 | the desktop host's file handling | R |
+| My details | A6 to A10 | how a field is matched to a detail | **none** |
+| Undo | E1 to E5 | one shared undo list | **none** |
+| Keys on marks | G1 (the rest), G2 | key handling on selected marks | **none**; touches the same files as "Added text", so after it |
+| Signatures | G4, G5 | | **none** |
+
+## Log
+
+- 2026-12-31 12:40 UTC: list opened from the three break-tests, the owner's notes and the
+  pstack run on his Mac. Nothing rerun by the checker yet, so no row is above `reported` except
+  where a builder had already pushed.
