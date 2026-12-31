@@ -136,6 +136,7 @@ describes a bug list as such; the list's shape is this project's own.
 | E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
 | E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
 | E6 | Switching to another tab and back empties that tab's undo history | builder's `undo.spec.ts`, four tests named E6 | web, Linux | not known | U | **checked, PASS** 12-31 at `f5862a42` (PR 156): the four E6 tests and "presses faster than the file can follow" fail on `f8d9eb0a`; on the fix 79 of 80 undo, save-integrity, lifecycle, recovery and redact tests pass in one loaded run, and the one that failed (a redaction waiting, a wait for something to show) passes 4 of 4 by itself. **Owed by the builder:** that test rests on fixed 800 ms waits; it should wait for the state instead, so it cannot fail on a busy machine (`evidence/E6-*`). Web build, Linux |
+| E7 | **Wrong data written.** Save pressed straight after two quick Undo or Redo steps could write the file without the last step and mark it saved, or say "The file could not be saved". Found by the builder after GitHub failed "presses faster than the file can follow"; it is likely what the judge's one failure on `f8d9eb0a` was | `undo.spec.ts` "with the screen lagging behind, Save straight after two quick steps writes the file with both" (`dc4b70f5`) | web, Linux | a late screen update told the app a second time which file the page view had, and after two quick steps that was the older one (builder) | U | **checked, PASS** 12-31 at `fc3a451a` (PR 156): the test fails 6 of 6 on `dc4b70f5` and passes 6 of 6 on the fix; all 25 Undo tests (now steadier, reading saved files with the page viewer's own reader) and 66 neighbours pass: save-integrity, recovery, panes, redact-search, tabs, lifecycle (`evidence/PR156-quick-save.txt`). The part that opens one file at a time is a precaution with no failing test (builder's word). Not checked: whether other quick changes, such as two page turns, had the same fault on `3ff0143b` |
 
 ## F. Keys and smaller faults
 
@@ -286,6 +287,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2026-12-31 16:49 UTC: new row E7 (Save after two quick Undos) with PASS at `fc3a451a`, PR 156; that commit replaces `f5862a42` in what may be joined. The third judge ("Check phone and Ask ZOOD fixes") has all of section K and H1; the second judge takes PR 160's newer commits (J1 to J7 and four new faults) after J10.
 
 - 2026-12-31 16:38 UTC: second judge: the scissors (D4), the first of the owner's four, PASS at `d72a8bd8`: 25 of 25 tests fail before, 31 of 31 pass after; A2, A3 and G3 still hold in the new window (tester's Q1 to Q6, both languages, 620 files with every page); 548 unit and 76 neighbouring click-through tests pass; 32 tries of the judge's own. New rows from those tries: A31 (Extract on several files leaves out a page a shorter file lacks, nothing said), G9 (typed list, small), G10 (extracted pages of a protected file are unprotected: to decide). The scan-reading repair on PR 152 (`264220e6`) is next in this judge's queue, then J10.
 
