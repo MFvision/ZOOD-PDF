@@ -8,19 +8,19 @@ import { readPageNumber } from './pageNumber';
 const RANGE_HINT_MS = 3000;
 
 /**
- * Editable current-page box, "3 of 12": commits on Enter or blur and re-syncs
- * when the page changes. It moves whichever view is on screen.
+ * Editable current-page box, "3 of 12": commits on Enter or blur, and
+ * follows the page on screen while nothing is being typed. It moves whichever view is on screen.
  */
 export function PageInput() {
   const { currentPage, document } = useAppState();
   const { goToPage } = useServices();
   const t = useT();
-  const [value, setValue] = useState(String(currentPage));
-  const [syncedPage, setSyncedPage] = useState(currentPage);
-  if (syncedPage !== currentPage) {
-    setSyncedPage(currentPage);
-    setValue(String(currentPage));
-  }
+  // What is being typed, until it is sent or given up. The page can change
+  // meanwhile (the view still settling after a search, a hand on the wheel):
+  // the box then showed that page instead, and Enter went there and not to the
+  // number typed (2026-12-31).
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? String(currentPage);
   const total = document?.pageCount ?? 0;
 
   // Shown under the box after a page that is not in the file: before, 999 or
@@ -35,12 +35,12 @@ export function PageInput() {
 
   const commit = () => {
     const page = readPageNumber(value, total);
+    setTyped(null);
     if (typeof page === 'number') {
       setRangeHint(0);
       goToPage(page);
       return;
     }
-    setValue(String(currentPage));
     if (page === 'out-of-range' && total > 0) setRangeHint((n) => n + 1);
   };
 
@@ -49,7 +49,7 @@ export function PageInput() {
       event.preventDefault();
       commit();
     } else if (event.key === 'Escape') {
-      setValue(String(currentPage));
+      setTyped(null);
     }
   };
 
@@ -64,11 +64,12 @@ export function PageInput() {
         aria-invalid={rangeHint > 0 || undefined}
         value={value}
         onChange={(event) => {
-          setValue(event.target.value);
+          setTyped(event.target.value);
           // Typing again: the hint has been read.
           setRangeHint(0);
         }}
-        onBlur={commit}
+        // Left as it was, it goes nowhere.
+        onBlur={() => typed !== null && commit()}
         onKeyDown={onKeyDown}
       />
       <span className="page-total" aria-hidden="true">
