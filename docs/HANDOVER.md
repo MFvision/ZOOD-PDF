@@ -58,7 +58,8 @@ unread. Not released.
 - **Sort** puts files away only when the one PDF made of them holds all of each.
 - **Where it was proven.** Linux, web build. The invoice number his Mac doubled
   (INV-2026-0042) also on GitHub's Apple-silicon Mac, before and after. Nothing on Windows, and
-  the iPhone app reads scans with Apple's reader, which none of this touches.
+  the iPhone app reads scans with Apple's reader: of this it only gets the spaces between words
+  and the kept signs, which the engine writes, and that was not tried there.
 - **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
   and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
   the test page by a pixel or two shows the same misses on Linux: do that before calling a change
