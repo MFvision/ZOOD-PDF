@@ -127,8 +127,8 @@ describe('what My details offers for the places of a scanned form', () => {
   ])('under "%s" the person\'s own stay ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
   // The first checker's fourth list: a longer list of trades never ends, so only a heading ZOOD knows is ticked (2026-12-31).
   it.each([
-    'Notary', 'Approving authority', 'Midwife', 'Paramedic', 'Chef', 'Judge', 'Sheikh', 'Committee members', 'Interview panel', 'References', 'Family', 'Ahmed Saleh', 'Name and signature of the approving authority', 'Insurance company', 'Other contact', 'Property holder', 'Approval', 'Notary public details',
-    'كاتب العدل', 'المراقب', 'أمين الصندوق', 'رائد الصف', 'الباحث الاجتماعي', 'المرشد الطلابي', 'القاضي', 'العمدة', 'لجنة المقابلة', 'أعضاء اللجنة', 'صاحب الصلاحية', 'أمين السر', 'شيخ القبيلة', 'المعرف', 'المزكي', 'صاحب المنزل', 'مقدم الخدمة', 'شركة التأمين', 'أحمد صالح', 'جهة الاعتماد',
+    'Notary', 'Approving authority', 'Midwife', 'Paramedic', 'Chef', 'Judge', 'Sheikh', 'Committee members', 'Interview panel', 'References', 'Family', 'Ahmed Saleh', 'Name and signature of the approving authority', 'Insurance company', 'Other contact', 'Property holder', 'Approval', 'Notary public details', 'Bank staff', 'Employee of the bank', 'Pay to', 'Work contact', 'The bank', 'Social worker', 'Previous owner', 'Buyer 2',
+    'كاتب العدل', 'المراقب', 'أمين الصندوق', 'رائد الصف', 'الباحث الاجتماعي', 'المرشد الطلابي', 'القاضي', 'العمدة', 'لجنة المقابلة', 'أعضاء اللجنة', 'صاحب الصلاحية', 'أمين السر', 'شيخ القبيلة', 'المعرف', 'المزكي', 'صاحب المنزل', 'مقدم الخدمة', 'شركة التأمين', 'أحمد صالح', 'جهة الاعتماد', 'موظف البنك', 'موظف الاستلام', 'المراجع الداخلي', 'القسم المالي', 'المالك أو الوكيل',
   ])('under "%s", which ZOOD does not know, nothing is ticked', (heading) => {
     expect(under(heading).filter((value) => !value.endsWith('?'))).toEqual([]);
     // The name of the person's own part above it does not make it theirs, and a title over it neither.
@@ -140,9 +140,22 @@ describe('what My details offers for the places of a scanned form', () => {
     'المستفيد', 'المراجع', 'المالك', 'بيانات المالك', 'المشتري', 'المستأجر', 'المتبرع', 'المكلف', 'المودع', 'المتقاعد', 'المزارع', 'الحاج', 'المعتمر', 'المساهم', 'المتسابق', 'المستثمر', 'العامل', 'الباحث عن عمل', 'صاحب الطلب', 'صاحب الحساب', 'Tenant المستأجر',
   ])('under "%s", the one part of the form with a person in it, the person\'s own are ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
   it.each([
-    'Contact details', 'Personal data', 'Section 2: contact information', 'Part two', 'Step 1', 'Terms and conditions', 'Declaration', 'Marital status', 'Work experience', 'Education', 'Skills', 'Languages', 'Payment method', 'Annual leave', 'Leave type', 'Loan amount', 'Rental agreement', 'Employment contract', 'Salary certificate', 'Reason for leave', 'Travel details', 'Order details', 'Subscription type', 'Date and time', 'Notes', 'Additional information', 'Home address', 'Bank details', 'Required documents', 'Please complete all fields', 'Fields marked with * are required', 'January 2027', 'Ref no 1204', 'Kingdom of Saudi Arabia', 'Riyadh University', 'Ministry of Health', 'We are happy to help you', 'Customer satisfaction survey',
-    'بيانات التواصل', 'البيانات الأساسية', 'القسم الثاني', 'الجزء الثالث: بيانات الاتصال', 'الشروط والأحكام', 'إقرار وتعهد', 'المؤهلات العلمية', 'الخبرات العملية', 'اللغات', 'طريقة الدفع', 'نوع الإجازة', 'إجازة سنوية', 'مبلغ القرض', 'عقد إيجار', 'عقد عمل', 'شهادة راتب', 'المستندات المطلوبة', 'معلومات إضافية', 'عنوان السكن', 'البيانات البنكية', 'يرجى تعبئة جميع الحقول', 'المملكة العربية السعودية', 'وزارة الصحة', 'جامعة الملك سعود', 'بسم الله الرحمن الرحيم', 'يناير 2027',
+    'Contact details', 'Personal data', 'Section 2: contact information', 'Part two', 'Step 1', 'Terms and conditions', 'Declaration', 'Marital status', 'Work experience', 'Education', 'Skills', 'Languages', 'Payment method', 'Annual leave', 'Leave type', 'Loan amount', 'Rental agreement', 'Employment contract', 'Salary certificate', 'Reason for leave', 'Travel details', 'Order details', 'Subscription type', 'Date and time', 'Notes', 'Additional information', 'Home address', 'Bank details', 'Required documents', 'Please complete all fields', 'Fields marked with * are required', 'January 2027', 'Ref no 1204', 'Kingdom of Saudi Arabia', 'Riyadh University', 'Ministry of Health', 'We are happy to help you', 'Customer satisfaction survey', 'Main contact', 'Leave dates', 'End of service', 'Confidential', 'HR-FM-01', 'www.example.sa',
+    'بيانات التواصل', 'البيانات الأساسية', 'القسم الثاني', 'الجزء الثالث: بيانات الاتصال', 'الشروط والأحكام', 'إقرار وتعهد', 'المؤهلات العلمية', 'الخبرات العملية', 'اللغات', 'طريقة الدفع', 'نوع الإجازة', 'إجازة سنوية', 'مبلغ القرض', 'عقد إيجار', 'عقد عمل', 'شهادة راتب', 'المستندات المطلوبة', 'معلومات إضافية', 'عنوان السكن', 'البيانات البنكية', 'يرجى تعبئة جميع الحقول', 'المملكة العربية السعودية', 'وزارة الصحة', 'جامعة الملك سعود', 'بسم الله الرحمن الرحيم', 'يناير 2027', 'أولاً: البيانات الشخصية', 'الدورات التدريبية', 'الحساب البنكي', 'إخلاء طرف', 'سري للغاية',
   ])('under the ordinary heading "%s" the person\'s own stay ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  it('a heading one reading of a scan made out is not unknown for what another made of it', () => {
+    const readAs = (...tops: string[]) => {
+      const pages = tops.map((top) => page([[top], [['رقم الجوال:']]]));
+      const box: PageRect = [480, 40, 570, 52];
+      const readings = pages.map(({ words }, at) => [{ text: tops[at]!, bbox: box }, ...words.filter((word) => word.bbox[1] > 60)]);
+      return [...offersFor(pages[0]!.places, () => readings, me, {}).values()].map((offer) => offer.sure);
+    };
+    expect(readAs('طلب إجازة', 'la] Lb')).toEqual([true]);
+    expect(readAs('la] Lb', 'بيانات التواصل')).toEqual([true]);
+    expect(readAs('كاتب العدل', 'wild JS')).toEqual([false]);
+    expect(readAs('كاتب العدل', 'by no')).toEqual([false]);
+    expect(readAs('الكفيل', 'la] Lb')).toEqual([]);
+  });
   it('where two people make an agreement, ZOOD cannot tell which one the person is', () => {
     const two = (first: string, second: string) => offered([[first], [['Name:']], [second], [['Mobile:']]]);
     for (const [first, second] of [['Owner', 'Tenant'], ['Buyer', 'Seller'], ['Tenant', 'Landlord'], ['Applicant', 'Owner'], ['Worker', 'Sponsor'], ['Donor', 'Patient'], ['Shareholder', 'Company']] as const) {

@@ -707,56 +707,143 @@ export function readsWhole(label: string): boolean {
 /** Words of a heading about the person's own particulars, whatever part of them. */
 const PARTS = new Set(list('job work employment career bank banking education qualification medical health general basic وظيفه وظيفيه عمل بنك بنكي بنكيه تعليم تعليميه مؤهل مؤهلات عامه اساسيه صحيه طبيه'));
 /**
- * Whether a heading says whose or what details follow and names something
- * this does not know: "Nanny details", «بيانات القرطاس». What is under it may
- * be about them.
+ * Words of headings and notes that are about no person: the parts of a form,
+ * what is asked for in them, dates, papers. A word that may be somebody stays
+ * out ("reference", "approval", "family"), and so does one for a thing with a
+ * name or a telephone of its own ("hotel", "course"): under those the person
+ * is asked.
  */
-export function headsAnUnknown(text: string): boolean {
-  const key = readKey(text);
-  if (!/(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key)) return false;
-  let rest = ` ${key} `;
-  for (const { phrase } of PHRASES) rest = rest.replaceAll(` ${phrase} `, ' | ');
-  return rest.split(' ').some((word) => word !== '' && word !== '|' && word !== 'particulars' && !isPlain(word) && !inContext(word) && !bare(word).some((w) => PARTS.has(w) || FORM_WORDS.has(w)));
-}
-
-/** Who a heading may be about by trade or part, beside those of `PEOPLE`: a form named after one ("Engineer registration form") is theirs to fill in. */
-const TRADES = new Set(list(`
-  principal host hostess pharmacist dentist surgeon technician librarian accountant assistant consultant attendant president chairman chairwoman secretary dean captain guard
-  imam engineer translator interpreter teller tutor coach mentor specialist therapist trustee licensee
-  صيدلي مضيف مضيفه ناظر ناظره عميد عميده مهندس مهندسه مترجم مترجمه مستشار مستشاره محاسب محاسبه خبير فني اخصائي امام قائد حارس سكرتير مقاول مدرب مدربه وسيط
-`));
-/** English words that end as a trade does and are none. */
-const NO_TRADE = new Set(list(`
-  number other another letter order paper offer transfer register cover gender career weather water power quarter semester trimester september october november december summer winter
-  folder header footer banner poster answer matter chapter center theater voucher newsletter computer printer scanner router server former latter later further never over under after either
-  whether her cancer river tower corner disclaimer waiver reminder calendar tender charter cluster master meter parameter filter container trailer calculator color floor door error major minor
-  interior exterior honor labor favor sector vector factor motor monitor mirror prior junior senior superior list checklist assist exist persist consist wishlist member user
-  rather together altogether whatever however proper upper lower inner outer larger smaller higher newer older longer shorter better greater dinner supper
-`));
-const COMPANY = new Set(list('employer company organization organisation establishment شركه منشاه مؤسسه'));
-/** Arabic words that begin as a trade does («مستقبل الطلب») and are things: «موعد الزيارة», «ملخص الطلب». */
-const NO_TRADE_AR = new Set(list('موعد مواعيد موضوع مكان مصدر مبلغ مجال ملخص معايير ملف مقر محل مقدار مسار مفتاح محضر ملحق مراحل مقدم مبرر مرفق مستند مضمون مطلب منصب موقع موقف مؤهل'));
+const THINGS = new Set(
+  list(`
+    section part step stage page annex appendix schedule summary overview introduction background purpose reason subject description type kind category
+    preference gender sex age marital status social religion skill hobby interest experience history academic professional
+    cover letter order purchase money transfer payment pay method fee amount price total cost cash cheque invoice receipt quotation currency quantity size
+    disclaimer waiver declaration consent agreement contract term condition privacy policy protection notice note remark comment instruction guideline question answer
+    attachment attached attach document copy checklist leave vacation holiday annual sick certificate statement loan rent rental lease subscription subscribe membership account
+    booking reservation appointment travel trip journey arrival departure duration period start end time hour new renewal renew update change cancel cancellation replacement
+    survey feedback suggestion complaint enquiry inquiry rating satisfaction register welcome thank please all following below above only
+    january february march april may june july august september october november december sunday monday tuesday wednesday thursday friday saturday
+    date identification visa blood allergy allergies symptom expense claim need cv resume curriculum vitae photo photograph photocopy rev important confidential strictly original draft next last resignation attendance overtime opinion access profile bio biodata
+    by filled completed complete submitted submit received considered return field ref serial version tick choose select one apply yes hand
+    جزء باب خطوه مرحله صفحه ملحق ملخص نبذه مقدمه غرض سبب اسباب موضوع وصف نوع فئه تفضيلات جنس عمر حاله اجتماعيه ديانه لغه لغات مهاره مهارات خبره خبرات سيره ذاتيه علميه عمليه دراسيه اكاديميه مهنيه ماليه
+    غلاف خطاب رساله امر شراء حواله تحويل دفع طريقه سداد رسوم مبلغ قيمه اجمالي ايصال سعر عمله كميه
+    اقرار تعهد عقد ايجار اتفاقيه شروط احكام خصوصيه سياسه تنبيه ملاحظه ملاحظات تعليق تعليمات ارشادات سؤال اسئله
+    مرفق مرفقات مستند مستندات وثيقه وثائق نسخه مطلوبه اجازه سنويه مرضيه شهاده تعريف قرض تمويل اشتراك عضويه حجز موعد مواعيد جدول
+    اذن اذونات مدرسيه مدرسي سفر رحله وصول مغادره مده فتره بدايه نهايه وقت ساعه تاريخ تجديد تحديث تعديل الغاء جديد جديده شكوي اقتراح استفسار تقييم رضا
+    اولا ثانيا ثالثا رابعا خامسا سادسا سابعا ثامنا علمي عملي مهني دراسي اكاديمي دوره دورات تدريبيه حساب سري غايه هام هامه مهم مهمه صوره صور مباشره استقاله اضطراريه تغيير فتح فصيله دم رايك عزيزي عزيزتي
+    قبل يعبا تعبا تفاصيل تعبئه جميع حقول تاليه ادناه اعلاه فقط اختر نعم لا
+    يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر محرم صفر رجب شعبان رمضان شوال احد اثنين ثلاثاء اربعاء خميس جمعه سبت
+  `),
+);
+/** Said in more than one word, each of which could head something else. */
+const NOTHING_IN_IT =
+  /(?<= )(?:(?:other|additional|further) (?:information|info|details|data|notes|comments|remarks)|(?:section|part|step|page|annex|appendix) (?:one|two|three|four|five|[ivx]+)|date and time|end of service|business trip|sign up|permission to leave|(?:ال)?نهايه (?:ال)?خدمه|اخلاء طرف|(?:معلومات|بيانات|تفاصيل|ملاحظات) (?:ال)?(?:اضافيه|اخري)|(?:ال)?(?:قسم|جزء|باب|خطوه|مرحله|صفحه|ملحق) (?:ال)?(?:اولي?|ثاني[ه]?|ثالث[ه]?|رابع[ه]?|خامس[ه]?|سادس[ه]?|سابع[ه]?)|بسم الله الرحمن الرحيم)(?= )/g;
+/** A line that says something is read, not a heading. */
+const SENTENCE = /(^| )(please|are|is|will|must|should|we|you|have|has|do|does|not|this|us|yourself|يرجي|الرجاء|نامل|يجب|سوف|سيتم|نحن|لا|هل|اذا|هذا|هذه|يتم)( |$)/;
 
 /**
- * Whether a heading is about somebody by what they do, or about where the
- * person works: "School principal", «مستقبل الطلب», "Employer". No list holds
- * every trade, so an English one is told by its ending and an Arabic one by
- * its beginning beside the form's own word. What is under it is asked.
+ * Those a form asks about by their part in it, where the person filling it
+ * in may be any one of them: the owner's own form, and the tenant's that
+ * asks who the owner is. A heading of one is about the person when nobody
+ * else on the form could be (`rolesIn`). One line for each, so that "Tenant"
+ * beside «المستأجر» is one person.
  */
-export function headsATrade(text: string): 'trade' | 'company' | null {
-  if (titleAbout(text) !== undefined) return null;
-  for (const { words, main } of byScript(text)) {
-    if (!main) continue;
-    // «بيانات جهة العمل», "Company information": but not "Horizon Trading Company", which is a letterhead.
-    const key = ` ${words.join(' ')} `;
-    const known = words.every((word) => isIn(COMPANY, word) || isPlain(word) || inContext(word) || isIn(PARTS, word) || word === 'جهه' || word === 'مكان');
-    if (known && (words.some((word) => isIn(COMPANY, word)) || / (جهه|مكان) (ال)?عمل /.test(key))) return 'company';
-    if (isIn(TRADES, main)) return 'trade';
-    // A sentence that ends in such a word is no heading.
-    if (words.length <= 4 && ![FILLER, PLAIN, CONTEXT].some((set) => isIn(set, main)) && /^[a-z]{3,}(?:er|or|ist)s?$/.test(main) && !isIn(NO_TRADE, main)) return 'trade';
-    if (/^(?:ال)?م\p{L}{3,5}$/u.test(main) && !/(?:ات|ه|ي)$/.test(main) && !isIn(NO_TRADE_AR, main) && isIn(FORM_WORDS, words[1]) && words[1]!.startsWith('ال')) return 'trade';
-  }
-  return null;
+const PARTIES: readonly ReadonlySet<string>[] = [
+  'owner مالك مالكه', 'buyer purchaser مشتري مشتريه', 'tenant lessee renter مستاجر مستاجره', 'donor donator متبرع متبرعه', 'مستفيد مستفيده', 'مراجع مراجعه', 'jobseeker باحثعمل', 'taxpayer مكلف مكلفه', 'tourist سائح سائحه',
+  'consumer مستهلك مستهلكه', 'depositor مودع مودعه', 'exhibitor عارض عارضه', 'competitor contestant متسابق متسابقه', 'contributor مساهم مساهمه shareholder stockholder', 'petitioner', 'worker labourer laborer عامل', 'pensioner retiree متقاعد متقاعده',
+  'farmer مزارع مزارعه', 'fisher fisherman صياد', 'pilgrim حاج حاجه معتمر معتمره', 'investor مستثمر مستثمره', 'learner', 'debtor مدين', 'inventor مخترع مخترعه', 'author مولف مولفه', 'homeowner', 'entrepreneur',
+].map((words) => new Set(list(words)));
+/** The other side of what those sign or ask for. A witness, a manager or whom to call is not: they are there beside anybody. */
+const ACROSS = new Set(
+  list(`
+    seller vendor supplier landlord lessor sponsor kafeel agent representative delegate attorney sender payer payee remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir
+    بائع بايع مورد موجر مؤجر كفيل وكيل ممثل مندوب مفوض مرسل محول مستلم ولي شركه منشاه مؤسسه دائن وريث طرف
+  `),
+);
+/** A heading as `readKey` has it, with what is said in several words made one or taken out. */
+const headKey = (text: string): string =>
+  ` ${readKey(text)} `
+    .replace(/ job seeker(?= )/g, ' jobseeker')
+    .replace(/ (?:ال)?باحثه? عن (?:ال)?عمل(?= )/g, ' باحثعمل')
+    .replace(NOTHING_IN_IT, 'details');
+/** «المستفيد» is who a service is for, and on a form with a bank account whoever is paid. */
+export const isPaid = (party: number): boolean => PARTIES[party]?.has('مستفيد') === true;
+const partyOf = (word: string): number => PARTIES.findIndex((party) => isIn(party, word));
+
+/** The word is one this knows and names nobody. */
+const inHeadings = (word: string): boolean => (/^و\p{L}{3}/u.test(word) && inHeadings(word.slice(1))) || word === 'details' || isPlain(word) || inContext(word) || [PARTS, THINGS, FORM_WORDS, PLACE_WORDS].some((set) => isIn(set, word)) || /^(?:ال)?قسم$/.test(word);
+/** `key` without the details it names and the ways a form says "you": what is left is looked up word by word. */
+function leftOf(key: string): string[] {
+  let rest = ` ${key} `.replace(/ (?:ال|لل|ب)?(?:مقدمه?|صاحبه?) الطلب(?= )/g, ' applicant').replace(HOLDER, ' applicant').replace(/ account holder(?= )/g, ' applicant');
+  for (const { phrase } of PHRASES) if (!/^(?:beneficiary|account holder|اسم المستفيد)$/.test(phrase)) rest = rest.replaceAll(` ${phrase} `, ' | ');
+  return rest.split(' ').filter((word) => word !== '' && word !== '|');
+}
+
+/**
+ * Everybody a heading or a label says who might be the person filling the
+ * form in: `self` for what only they are called, a number for one of
+ * `PARTIES`, `across` for the other side.
+ */
+export function rolesIn(text: string): (number | 'self' | 'across')[] {
+  const key = headKey(text);
+  const roles = key
+    .split(' ')
+    .filter((word) => word !== '')
+    .flatMap((word): (number | 'self' | 'across')[] => (partyOf(word) >= 0 ? [partyOf(word)] : isIn(ACROSS, word) ? ['across'] : []));
+  return namesTheFiller(text) ? [...roles, 'self'] : roles;
+}
+const BESIDE_A_PARTY = new Set(list('details detail information info data name contact address the current registered of and بيانات معلومات تفاصيل اسم عنوان تواصل اتصال حالي حاليه'));
+/** The one of `PARTIES` a heading is about, and nothing else: "Owner details", not "Owner's agent", "Buyer 2", "Social worker" or «المراجع الداخلي». */
+export function headsAParty(text: string): number | null {
+  const words = leftOf(headKey(text));
+  const parties = new Set(words.map(partyOf).filter((party) => party >= 0));
+  return parties.size === 1 && words.every((word) => partyOf(word) >= 0 || isIn(BESIDE_A_PARTY, word)) ? [...parties][0]! : null;
+}
+
+/** «صاحب المنزل», «مقدم الخدمة»: somebody, by what they own or give. «مقيم الطلب» weighs it, and is no resident. */
+const BY_WHAT = /(^| )(?:و|لل|ال)?(?:صاحبه?|مقدمه?|حامله?) |(^| )(?:ال)?مقيمه? (?:ال)?(?:طلب|نموذج|استماره)( |$)/;
+/** "Bank staff", «موظف الاستلام»: who works there takes the form in. */
+const STAFF_OF = /(^| )(bank|banking|medical|health|academic|education|(?:ال)?(?:بنك|طبيه?|صحيه?|تعليم|استلام))( |$)/;
+/** "Pay to", «صورة إلى»: a name comes after. "Work contact" is somebody there. "The bank" has a name and a telephone. */
+const NOT_THEM = /(^| )(?:to|الي)$|^(?:the )?bank$|^(?:ال)?بنك$|(^| )guest house( |$)|(?:^| )(?!(?:main|primary|preferred|personal|your|my|of|to|and) )\S+ contact$/;
+/** A web address or a form's own number, "HR-FM-01": nothing to read. */
+const NO_WORDS = /^\s*(?:\S*(?:www\.|https?:|@)\S*|(?=\S*\d)[A-Z0-9]+(?:[-/.][A-Z0-9]+)+)\s*$/;
+/**
+ * Whether a heading holds a word this does not know, which may be whom it is
+ * about: "Notary", «أمين الصندوق», "Nanny details", a name. No list has
+ * every trade, so it is the ordinary words that are listed, and the person is
+ * asked about what is under any other (2026-12-31).
+ */
+export function headsAnUnknown(text: string): boolean {
+  const key = headKey(text).trim();
+  const details = /(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key);
+  if ((!details && SENTENCE.test(key)) || /^(?:other|اخري)$/.test(key) || NO_WORDS.test(text)) return false;
+  if (NOT_THEM.test(key) || (STAFF_OF.test(key) && key.split(' ').some((word) => isIn(STAFF, word)))) return true;
+  const words = leftOf(key);
+  return BY_WHAT.test(words.join(' ')) || (words.some((word) => partyOf(word) >= 0) && headsAParty(text) === null) || words.some((word) => word !== 'particulars' && partyOf(word) < 0 && !isIn(COMPANY, word) && !inHeadings(word));
+}
+
+const COMPANY = new Set(list('employer company organization organisation establishment شركه منشاه مؤسسه جهه'));
+/** Whether a heading is about where the person works: «بيانات جهة العمل», "Company information". What My details holds of it is theirs, the rest is asked. */
+export function headsTheCompany(text: string): boolean {
+  const key = readKey(text);
+  if (titleAbout(text) !== undefined || SENTENCE.test(key) || headsAnUnknown(text)) return false;
+  return key.split(' ').some((word) => isIn(COMPANY, word)) || / مكان (ال)?عمل /.test(` ${key} `);
+}
+
+/** What the name of a company, a school or a ministry ends with in English and begins with in Arabic. */
+const BODIES = new Set(list('company corporation corp group est establishment llc ltd bank university college school institute academy ministry municipality foundation association شركه مؤسسه مجموعه بنك مصرف جامعه كليه مدرسه معهد اكاديميه وزاره هيئه امانه بلديه جمعيه'));
+/** Beside those they say which one is asked about: "Insurance company", «شركة التأمين». */
+const WHICH = new Set(list('insurance training shipping contracting contractor host parent sister partner client sending receiving issuing تامين تدريب شحن مقاولات مستفيده مشغله ناقله منفذه'));
+/** Known words that a name of one is made of. */
+const NAMED_BY = new Set(list('riyadh jeddah makkah dammam khobar saudi arabia national health education medical general رياض جده مكه دمام خبر سعوديه وطنيه وطني صحه تعليم عامه عام'));
+/** Part of one: "Insurance department", «إدارة الموارد البشرية». */
+const OFFICES = new Set(list('department division directorate administration deanship اداره عماده قطاع'));
+/** The name of whoever made the form, over its title or in place of one. */
+export function isLetterhead(text: string): boolean {
+  if (namesAnotherPerson(text)) return false;
+  if (byScript(text).some(({ words, main }) => words.length > 1 && isIn(OFFICES, main))) return true;
+  return byScript(text).some(({ words, main }) => isIn(BODIES, main) && words.some((word) => !isIn(BODIES, word) && (!inHeadings(word) || isIn(NAMED_BY, word))) && !words.some((word) => (isOther(word) && !isIn(BODIES, word)) || isIn(WHICH, word)));
 }
 
 /** Every word of the phrases above and of `PLAIN`, long enough that one letter does not make it another. */
