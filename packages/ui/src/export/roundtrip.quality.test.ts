@@ -487,19 +487,70 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       const { result, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: 0, scale: 2, wordLines: false });
       const rgba = new Uint8Array(blobs[0]!);
       const { lines } = (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result;
-      /** How many points along the foot of the line from these words to those the picture is dark: one line of the editor, or cut between them. */
-      const inked = (words: string, last = words) => {
-        const [line, end] = [words, last].map((some) => lines.find((l) => l.text.includes(some))!) as [TextLineData, TextLineData];
+      /** How many points along the foot of the line of these words the picture is dark, to `more` points past them. */
+      const inked = (words: string, more = 0) => {
+        const line = lines.find((l) => l.text.includes(words))!;
         let count = 0;
-        for (let x = Math.round(line.x * 2); x < (end.x + end.width) * 2; x += 1) {
+        for (let x = Math.round(line.x * 2); x < (line.x + line.width + more) * 2; x += 1) {
           const rows = Array.from({ length: 16 }, (_, k) => Math.round((line.y + line.height / 1.2 - 1) * 2) + k);
           if (rows.some((y) => rgba[(y * result.width + x) * 4]! < 128)) count += 0.5;
         }
         return count;
       };
-      // Four tabs, from the end of "Signature: " on.
-      expect(inked('Signature', '(sign above)')).toBeGreaterThan(80);
+      // Four tabs, from the end of "Signature: " on. What stands after them
+      // is a text of its own: in one with it, it closed up over the blank.
+      const after = lines.find((l) => l.text === '(sign above)')!;
+      expect(after.x).toBeGreaterThan(lines.find((l) => l.text === 'Signature:')!.x + 140);
+      expect(inked('Signature', 140)).toBeGreaterThan(80);
       expect(inked('يوم')).toBeGreaterThan(5);
+    });
+  });
+
+  describe('a lowered 2 beside a raised one, a large word, and blanks on two lines of a form', () => {
+    const made: Record<string, string> = {};
+    let lines: TextLineData[] = [];
+    beforeAll(async () => {
+      const bytes = fixture('lowered.pdf');
+      const doc = openDoc(module, bytes);
+      lines = (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result.lines;
+      doc.free();
+      made.word = (await fromPdf(bytes, 'lowered.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'lowered.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'lowered.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'lowered.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+
+    for (const name of ['word', 'flowing', 'slide', 'bare'] as const) {
+      it(`${name}: H₂O is one word with its 2 lowered, and the form’s lines are no table`, () => {
+        const xml = made[name]!;
+        const paragraph = xml.match(/<(w|a):p>.*?<\/\1:p>/g)!.find((p) => p.includes('water'))!;
+        expect(paragraph.replace(/<[^>]*>/g, '')).toContain('350 m2 and water is H2O. A LARGE word.');
+        expect(paragraph).toMatch(/water is H<.*?(?:<w:vertAlign w:val="subscript"\/>|baseline="-\d+")(?:(?!<[wa]:t[ >]).)*<[wa]:t[^>]*>2<.*?>O\. A/);
+        expect(xml).not.toMatch(/<(w|a):tbl>/);
+      });
+    }
+
+    it('stands a line with a larger word on the slide where it stands on the page', () => {
+      const { baseline } = lines.find((l) => l.text.includes('water'))!;
+      const top = (words: string) => {
+        const box = made.slide!.match(/<p:sp>.*?<\/p:sp>/g)!.find((b) => b.includes(words))!;
+        return Number(/<a:off x="\d+" y="(\d+)"/.exec(box)![1]) / 12_700;
+      };
+      // The first line of a box stands as far under its top as its largest letters are high.
+      expect(top('LARGE') + 20).toBeCloseTo(baseline!, 0);
+      const plain = lines.find((l) => l.text.startsWith('A plain'))!;
+      expect(top('A plain') + 11).toBeCloseTo(plain.baseline!, 0);
+      // So on Word's page; and the line is high enough, or Word cuts the large word's top off.
+      const frame = made.word!.split('<wp:anchor').find((part) => part.includes('LARGE'))!;
+      const down = Number(/<wp:positionV[^>]*><wp:posOffset>(\d+)</.exec(frame)![1]) / 12_700;
+      expect(down + 20).toBeCloseTo(baseline!, 0);
+      expect(Number(/<w:spacing [^>]*w:line="(\d+)" w:lineRule="exact"/.exec(frame)![1])).toBe(20 * 1.2 * 20);
+    });
+
+    it('leaves each word of a form where it stands, a blank before it', () => {
+      const at = (words: string) => lines.find((l) => l.text === words)!.x;
+      expect(at('ID:') - at('Employee name:')).toBeGreaterThan(100);
+      expect(at('Place:') - at('Date:')).toBeGreaterThan(50);
     });
   });
 
