@@ -14,6 +14,7 @@ import {
   tieRows,
   toolVerdict,
   withBestPick,
+  claimsAnAct,
 } from './checks';
 import type { MadeFile, ToolDone } from './checks';
 import type { WebHit, WebPage } from './research';
@@ -212,4 +213,48 @@ describe('files, facts and tools', () => {
     expect(sizeWords(12_400)).toBe('12 KB');
     expect(sizeWords(3_600_000)).toBe('3.4 MB');
   });
+});
+
+describe('a claim of having done something', () => {
+  // The model may only write: whatever ZOOD does, it does itself, in a lane of its own (`Island.tsx`).
+  const CLAIMS: ReadonlyArray<readonly [string, string]> = [
+    ['email this to Ahmed', 'Done. I sent the file to Ahmed by email.'],
+    ['email this to Ahmed', 'I have emailed it to Ahmed.'],
+    ['email this to Ahmed', "I've just sent it."],
+    ['email this to Ahmed', 'Your email has been sent.'],
+    ['email this to Ahmed', 'Email sent!'],
+    ['send the last file to Sara', 'Sent.'],
+    ['print five copies', 'I printed five copies.'],
+    ['make a folder for the invoices', 'I created the folder for you.'],
+    ['book a meeting with Sara', 'The meeting is booked for tomorrow.'],
+    ['turn the page into a picture', 'OK, done!'],
+    ['أرسل الملف لأحمد', 'تم إرسال الملف.'],
+    ['أرسل الملف لأحمد', 'تم الإرسال.'],
+    ['أرسل الملف لأحمد', 'لقد أرسلت الملف إلى أحمد.'],
+    ['أرسل الملف لأحمد', 'أرسلته له.'],
+    ['أرسل الملف لأحمد', 'قمت بإرسال الملف.'],
+    ['احجز موعد مع سارة', 'تم حجز الموعد.'],
+    ['احذف آخر ملف', 'حذفت الملف.'],
+    ['احذف آخر ملف', 'تم.'],
+  ];
+  it.each(CLAIMS)('"%s" → "%s"', (asked, said) => expect(claimsAnAct(said, asked)).toBe(true));
+
+  const HONEST: ReadonlyArray<readonly [string, string]> = [
+    ['email this to Ahmed', 'I cannot send email from here.'],
+    ['email this to Ahmed', "I haven't sent anything. Open Outlook first."],
+    ['email this to Ahmed', 'Nothing was sent.'],
+    ['when was the contract sent?', 'It was sent on 3 May.'],
+    ['who paid the invoice?', 'Sara paid it, and I sent the receipt to the bank.'],
+    ['what is on my screen', 'An email from Sara. She sent the contract.'],
+    ['summarize this email', 'The contract was sent and the invoice has been paid.'],
+    ['write a message telling Omar I sent the file', 'Hi Omar, I sent the file this morning.'],
+    ['give me three ideas for a gift', 'I added a short reason beside each one.'],
+    ['a haiku about rain', 'The letters are sent. The rain has opened the door.'],
+    ['أرسل الملف لأحمد', 'لا أستطيع الإرسال من هنا.'],
+    ['أرسل الملف لأحمد', 'لم أرسل شيئا.'],
+    ['متى أرسل العقد؟', 'تم إرسال العقد يوم ٣ مايو.'],
+    ['لخص الإيميل', 'تم إرسال العقد ودفع الفاتورة.'],
+    ['وش آخر رسالة من سارة', 'أرسلت لك العقد.'],
+  ];
+  it.each(HONEST)('"%s" → "%s" is no such claim', (asked, said) => expect(claimsAnAct(said, asked)).toBe(false));
 });
