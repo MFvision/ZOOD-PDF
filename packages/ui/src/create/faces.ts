@@ -60,13 +60,20 @@ function assign(blocks: Block[], faceOf: (family: string | undefined, text: stri
       // One face for a family through the whole table: its numbers are not
       // set in one face beside Arabic and in another beside English.
       const all = block.rows.flat().map((cell) => cell.text).join(' ');
-      const face = faceOf(block.font, all);
+      // Asked once for each family: a table of 30,000 cells took minutes when
+      // every cell looked through all the table's words again.
+      const known = new Map<string | undefined, number | undefined>();
+      const faceIn = (family: string | undefined): number | undefined => {
+        if (!known.has(family)) known.set(family, faceOf(family, all));
+        return known.get(family);
+      };
+      const face = faceIn(block.font);
       return {
         ...block,
         ...(face === undefined ? {} : { face }),
         rows: block.rows.map((row) =>
           row.map((cell) => {
-            const own = cell.font ? faceOf(cell.font, all) : undefined;
+            const own = cell.font ? faceIn(cell.font) : undefined;
             return own === undefined ? cell : { ...cell, face: own };
           }),
         ),

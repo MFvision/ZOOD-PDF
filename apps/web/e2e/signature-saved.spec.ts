@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, chooseTool, openPdf, pageBox, test } from './helpers';
+import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test } from './helpers';
 import { core } from './pdfBytes';
 
 /**
@@ -84,6 +84,7 @@ async function placeOffered(page: Page, at: [number, number] = [0.5, 0.9]): Prom
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
   await expect(offered(page).first()).toBeVisible();
   await offered(page).first().click();
+  await showWholePage(page);
   const sheet = await pageBox(page);
   const x = sheet.x + sheet.width * at[0];
   const y = sheet.y + sheet.height * at[1];

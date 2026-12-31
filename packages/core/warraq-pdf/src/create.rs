@@ -21,12 +21,12 @@
 //! placed where they were, their text running over rather than shrinking;
 //! headers and footers on every page, with its number. It is not Word's or
 //! PowerPoint's layout and does not pretend to be.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 use warraq_text::normalize::mirror_bracket;
-use warraq_text::{base_direction, visual_runs_in, Direction, ShapedGlyph, Shaper};
+use warraq_text::{base_direction, clusters, visual_runs_in, Direction, ShapedGlyph, Shaper};
 
 use crate::attachments::text_string;
 use crate::fonts::{embed_subset_font, FontSubset};
@@ -213,7 +213,24 @@ pub struct TableCell {
     pub blocks: Vec<Block>,
     /// Room the row leaves before or after its cells: no box is drawn.
     pub bare: bool,
+    /// Its rules, in a table that has only those its cells list.
+    pub borders: CellBorders,
 }
+
+/// A rule: its colour and width.
+pub type Rule = ([f32; 3], f32);
+
+/// The rules round a cell; start and end follow the table's direction.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CellBorders {
+    pub top: Option<Rule>,
+    pub bottom: Option<Rule>,
+    pub start: Option<Rule>,
+    pub end: Option<Rule>,
+}
+
+/// The widest rule drawn round a cell: Word's own widest.
+const MAX_RULE: f32 = 6.0;
 
 /// A table: rows of cells over columns of relative widths, drawn with
 /// borders. Its first `header_rows` rows are shaded and repeated on every
@@ -230,6 +247,9 @@ pub struct TableBlock {
     pub space_after: f32,
     /// The face the source names for its cells.
     pub face: Option<usize>,
+    /// Only the rules its cells list are drawn, and no shade is put behind
+    /// its header; otherwise every cell has a thin grey box.
+    pub own_borders: bool,
 }
 
 /// A picture of the document: `index` into the pictures handed over, at its
@@ -293,6 +313,72 @@ pub struct Furniture {
     pub first: Option<(Vec<Block>, Vec<Block>)>,
     /// On pages of an even number in place of the others.
     pub even: Option<(Vec<Block>, Vec<Block>)>,
+    /// The number of its first page; otherwise they count on.
+    pub start: Option<usize>,
+    /// How its pages' numbers are written.
+    pub numbers: PageNumbers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageNumbers {
+    #[default]
+    Decimal,
+    LowerRoman,
+    UpperRoman,
+    LowerLetter,
+    UpperLetter,
+    /// ٠١٢٣
+    ArabicIndic,
+}
+
+impl PageNumbers {
+    fn write(self, n: usize) -> String {
+        match self {
+            Self::Decimal => n.to_string(),
+            Self::ArabicIndic => n
+                .to_string()
+                .bytes()
+                .filter_map(|d| char::from_u32(0x0660 + u32::from(d.wrapping_sub(b'0'))))
+                .collect(),
+            Self::LowerRoman | Self::UpperRoman if (1..4000).contains(&n) => {
+                const PARTS: [(usize, &str); 13] = [
+                    (1000, "m"),
+                    (900, "cm"),
+                    (500, "d"),
+                    (400, "cd"),
+                    (100, "c"),
+                    (90, "xc"),
+                    (50, "l"),
+                    (40, "xl"),
+                    (10, "x"),
+                    (9, "ix"),
+                    (5, "v"),
+                    (4, "iv"),
+                    (1, "i"),
+                ];
+                let mut left = n;
+                let mut out = String::new();
+                for (value, letters) in PARTS {
+                    out.push_str(&letters.repeat(left / value));
+                    left %= value;
+                }
+                self.cased(out)
+            }
+            // a…z, then aa…zz, as Word counts.
+            Self::LowerLetter | Self::UpperLetter if (1..=26 * 8).contains(&n) => {
+                let letter = char::from(b'a' + ((n - 1) % 26) as u8);
+                self.cased(letter.to_string().repeat((n - 1) / 26 + 1))
+            }
+            _ => n.to_string(),
+        }
+    }
+
+    fn cased(self, text: String) -> String {
+        match self {
+            Self::UpperRoman | Self::UpperLetter => text.to_uppercase(),
+            _ => text,
+        }
+    }
 }
 
 impl Furniture {
@@ -405,6 +491,9 @@ struct Face<'a> {
     ascent: f32,
     descent: f32,
     used: Vec<ShapedGlyph>,
+    /// The clusters in `used`: each is kept once, or a document of thousands
+    /// of pages held every letter it draws twice.
+    noted: HashSet<(Vec<u16>, String)>,
     widths: HashMap<String, f32>,
 }
 
@@ -423,8 +512,21 @@ impl<'a> Face<'a> {
             descent: if m.descent < 0.0 { m.descent } else { -250.0 },
             shaper,
             used: Vec::new(),
+            noted: HashSet::new(),
             widths: HashMap::new(),
         })
+    }
+
+    /// Keeps `glyphs` for the subset.
+    fn note(&mut self, glyphs: &[ShapedGlyph]) {
+        for cluster in clusters(glyphs) {
+            let all = &glyphs[cluster];
+            let Some(first) = all.first() else { continue };
+            let key = (all.iter().map(|g| g.gid).collect(), first.text.clone());
+            if self.noted.insert(key) {
+                self.used.extend(all.iter().cloned());
+            }
+        }
     }
 
     /// Width of `text` shaped as one line, in 1/1000 of the size.
@@ -560,6 +662,11 @@ struct LaidCell {
     /// The cell's blocks, laid out; its `lines` are then empty.
     pieces: Vec<Piece>,
     bare: bool,
+    /// Its rules when the table has only its own: left, right, top, bottom.
+    borders: Option<[Option<Rule>; 4]>,
+    /// Merged down rows it is taller than the first of: it is drawn over
+    /// them all, once they are, and its own row is not made tall for it.
+    spread: bool,
 }
 
 /// A line, a picture or a table row of a cell's blocks: what a page break
@@ -572,7 +679,15 @@ struct Piece {
 
 impl LaidCell {
     fn len(&self) -> usize {
+        if self.spread {
+            return 0;
+        }
         self.lines.len().max(self.pieces.len())
+    }
+
+    /// The height of all it holds, and the room round it.
+    fn whole(&self, line_h: f32) -> f32 {
+        self.height(0, self.lines.len().max(self.pieces.len()), line_h) + 2.0 * CELL_PAD.1
     }
 
     /// The height of its lines or pieces `from..from + take`.
@@ -590,6 +705,9 @@ impl LaidCell {
     /// How many of its lines or pieces after `from` go in `room`.
     fn fitting(&self, from: usize, room: f32, line_h: f32) -> usize {
         let left = self.len().saturating_sub(from);
+        if left == 0 {
+            return 0;
+        }
         if self.pieces.is_empty() {
             return left.min((room / line_h).floor().max(0.0) as usize);
         }
@@ -625,11 +743,18 @@ struct OutPage {
     /// Whose header and footer it carries, and whether it is the first to.
     section: usize,
     first: bool,
+    /// What it counts as: its place in the file, or from where its section starts.
+    number: usize,
 }
 
 /// Whose header and footer: the section, on its first page or an even one, and
 /// the page's width and height (their bits).
 type FurnitureOf = (usize, bool, bool, u32, u32);
+
+/// The most of a page a heading may take and still be repeated on each.
+const MAX_REPEATED: f32 = 1.0 / 3.0;
+/// The most rows kept together for the cells merged down them.
+const MAX_TOGETHER: usize = 200;
 
 /// The most tables inside tables a cell is laid out through.
 const MAX_CELL_DEPTH: usize = 8;
@@ -656,6 +781,8 @@ struct Typesetter<'a> {
     links: Vec<String>,
     /// The headers and footers the source gives, the last for new pages.
     sections: Vec<Furniture>,
+    /// The number the next page starts from, when a section says.
+    restart: Option<usize>,
     /// How tall a header and footer are, by section, page kind and page size.
     furniture_heights: HashMap<FurnitureOf, (f32, f32)>,
     /// While a cell's blocks are laid out: the tallest one of its pieces may
@@ -735,9 +862,9 @@ fn safe_link(uri: &str) -> Option<String> {
 }
 
 /// `blocks` with the page's number and the count of pages in their text.
-fn numbered(blocks: &[Block], page: usize, pages: usize) -> Vec<Block> {
+fn numbered(blocks: &[Block], page: &str, pages: usize) -> Vec<Block> {
     let mut out = blocks.to_vec();
-    number(&mut out, &page.to_string(), &pages.to_string());
+    number(&mut out, page, &pages.to_string());
     out
 }
 
@@ -797,6 +924,10 @@ impl<'a> Typesetter<'a> {
             draws: Vec::new(),
             section: self.sections.len().saturating_sub(1),
             first: self.pages.is_empty(),
+            number: self
+                .restart
+                .take()
+                .unwrap_or_else(|| self.pages.last().map_or(1, |p| p.number.saturating_add(1))),
         });
         self.current = self.pages.len() - 1;
         self.start_page();
@@ -814,7 +945,7 @@ impl<'a> Typesetter<'a> {
         let (setup, section) = (page.setup, page.section);
         let carries = self.sections.get(section);
         let first = page.first && carries.is_some_and(|f| f.first.is_some());
-        let even = self.current % 2 == 1 && !first && carries.is_some_and(|f| f.even.is_some());
+        let even = page.number.is_multiple_of(2) && !first && carries.is_some_and(|f| f.even.is_some());
         self.area = area_of(&setup);
         let key = (
             section,
@@ -873,7 +1004,7 @@ impl<'a> Typesetter<'a> {
                 self.frame(f);
             }
         }
-        let used = self.layout_in(area, &numbered(blocks, 1, 1), FrameAnchor::Top);
+        let used = self.layout_in(area, &numbered(blocks, "1", 1), FrameAnchor::Top);
         self.pages[self.current].draws.truncate(start);
         used
     }
@@ -884,11 +1015,14 @@ impl<'a> Typesetter<'a> {
             return;
         }
         self.sections.push(furniture.clone());
+        self.restart = furniture.start;
         if self.untouched() {
+            let restart = self.restart.take();
             let section = self.sections.len() - 1;
             let page = &mut self.pages[self.current];
             page.section = section;
             page.first = true;
+            page.number = restart.unwrap_or(page.number);
             self.start_page();
         }
     }
@@ -956,7 +1090,7 @@ impl<'a> Typesetter<'a> {
 
     fn draw(&mut self, d: Draw) {
         if let Draw::Text { face, glyphs, .. } = &d {
-            self.faces[*face].used.extend(glyphs.iter().cloned());
+            self.faces[*face].note(glyphs);
         }
         if let Some(page) = self.pages.get_mut(self.current) {
             page.draws.push(d);
@@ -1598,9 +1732,14 @@ impl<'a> Typesetter<'a> {
             (None, None) => (pw * 0.75, ph * 0.75),
         };
         // Never larger than the room it is in: the page's text area, or the frame.
+        // In a cell the space under it is part of what has to fit.
+        let below = match self.cell_room {
+            Some(_) => b.space_after.max(0.0),
+            None => 0.0,
+        };
         let (max_w, max_h) = (
             (self.right() - self.left()).max(1.0),
-            (self.area.top - self.area.bottom).max(1.0),
+            (self.area.top - self.area.bottom - below).max(1.0),
         );
         let fit = (max_w / w).min(max_h / h).min(1.0);
         w *= fit;
@@ -1738,6 +1877,18 @@ impl<'a> Typesetter<'a> {
                     open_bottom: false,
                     pieces: Vec::new(),
                     bare: c.bare,
+                    borders: t.own_borders.then(|| {
+                        let b = &c.borders;
+                        let (left, right) = match dir {
+                            Direction::Ltr => (b.start, b.end),
+                            Direction::Rtl => (b.end, b.start),
+                        };
+                        [left, right, b.top, b.bottom].map(|rule| {
+                            rule.filter(|r| r.1.is_finite() && r.1 > 0.0)
+                                .map(|(color, width)| (color, width.clamp(0.25, MAX_RULE)))
+                        })
+                    }),
+                    spread: false,
                 });
                 from += n;
             }
@@ -1781,6 +1932,9 @@ impl<'a> Typesetter<'a> {
             Some(room) => room,
             None => self.area.top - self.area.bottom,
         };
+        // A heading that would leave little of each page to the rows under it
+        // is not repeated: one nearly a page tall left them one line a page.
+        let mut repeated = header_rows;
         let mut header_h = 0.0f32;
         for (r, (cells, row)) in laid.iter_mut().zip(&t.rows).enumerate() {
             let above = if r < header_rows { 0.0 } else { header_h };
@@ -1793,14 +1947,70 @@ impl<'a> Typesetter<'a> {
             }
             if r < header_rows {
                 header_h += row_height(cells, line_h);
+                if header_h > tallest * MAX_REPEATED {
+                    repeated = 0;
+                }
+            }
+            if r + 1 == header_rows && repeated == 0 {
+                header_h = 0.0;
             }
         }
+        // Where a merged cell is taller than its first row: how much taller
+        // the last row is for it, and the rows kept together with it.
+        let mut more = vec![0.0f32; laid.len()];
+        let mut together = vec![1usize; laid.len()];
+        spread_merged(
+            &mut laid[..header_rows],
+            &mut more,
+            &mut together,
+            line_h,
+            tallest,
+        );
+        if repeated > 0 {
+            header_h = laid[..repeated]
+                .iter()
+                .zip(&more)
+                .map(|(cells, more)| row_height(cells, line_h) + more)
+                .sum();
+        }
+        spread_merged(
+            &mut laid[header_rows..],
+            &mut more[header_rows..],
+            &mut together[header_rows..],
+            line_h,
+            tallest - header_h,
+        );
+        let head = &laid[..repeated];
         if !self.at_top() {
             self.y -= t.space_before.max(0.0);
         }
+        // The rows left of a group kept together, and the cells drawn over it.
+        let mut kept = 0usize;
+        let mut waiting: Vec<(usize, usize, f32)> = Vec::new();
         for r in 0..laid.len() {
             let mut from = vec![0usize; laid[r].len()];
             let header = r < header_rows;
+            if kept == 0 {
+                kept = together[r];
+                if kept > 1 && !self.framed && !self.at_top() {
+                    let group: f32 = laid[r..r + kept]
+                        .iter()
+                        .zip(&more[r..])
+                        .map(|(cells, more)| row_height(cells, line_h) + more)
+                        .sum();
+                    if group > self.y - self.bottom() + 0.01 {
+                        self.new_page();
+                        if !header {
+                            self.repeat_header(head, &more, line_h);
+                        }
+                    }
+                }
+            }
+            for (k, c) in laid[r].iter().enumerate() {
+                if c.spread {
+                    waiting.push((r, k, self.y));
+                }
+            }
             // A page was started for this row: what does not fit now never will.
             let mut fresh = false;
             loop {
@@ -1809,6 +2019,7 @@ impl<'a> Typesetter<'a> {
                     .zip(&from)
                     .map(|(c, f)| c.height(*f, c.len().saturating_sub(*f), line_h))
                     .fold(0.0f32, f32::max)
+                    + more[r]
                     + 2.0 * CELL_PAD.1;
                 // In a cell there is no page to run onto: a row taller than
                 // one is cut where the row it is in can be.
@@ -1834,7 +2045,7 @@ impl<'a> Typesetter<'a> {
                 if turn || (stuck && can_turn) {
                     self.new_page();
                     if !header {
-                        self.repeat_header(&laid[..header_rows], line_h);
+                        self.repeat_header(head, &more, line_h);
                     }
                     fresh = true;
                     continue;
@@ -1844,9 +2055,15 @@ impl<'a> Typesetter<'a> {
                         *n = usize::from(unfinished(c, *f));
                     }
                 }
-                let height = self.row_fragment(&laid[r], &from, &take, line_h, header);
+                let height = self.row_fragment(&laid[r], &from, &take, more[r], line_h, header);
                 self.y -= height;
-                self.cut();
+                if kept == 1 {
+                    for (row, k, top) in waiting.drain(..) {
+                        let c = &laid[row][k];
+                        self.cell_content(c, 0, usize::MAX, line_h, top);
+                    }
+                    self.cut();
+                }
                 for (f, n) in from.iter_mut().zip(&take) {
                     *f += n;
                 }
@@ -1855,30 +2072,77 @@ impl<'a> Typesetter<'a> {
                 }
                 self.new_page();
                 if !self.framed && !header {
-                    self.repeat_header(&laid[..header_rows], line_h);
+                    self.repeat_header(head, &more, line_h);
                 }
                 fresh = true;
             }
+            kept -= 1;
         }
         self.y -= t.space_after.max(0.0);
     }
 
-    fn repeat_header(&mut self, header: &[Vec<LaidCell>], line_h: f32) {
-        for cells in header {
+    fn repeat_header(&mut self, header: &[Vec<LaidCell>], more: &[f32], line_h: f32) {
+        let mut waiting = Vec::new();
+        for (cells, more) in header.iter().zip(more) {
             let from = vec![0; cells.len()];
             let take: Vec<usize> = cells.iter().map(LaidCell::len).collect();
-            let h = self.row_fragment(cells, &from, &take, line_h, true);
+            waiting.extend(cells.iter().filter(|c| c.spread).map(|c| (c, self.y)));
+            let h = self.row_fragment(cells, &from, &take, *more, line_h, true);
             self.y -= h;
+        }
+        for (c, top) in waiting {
+            self.cell_content(c, 0, usize::MAX, line_h, top);
         }
     }
 
-    /// Lines `from..from + take` of each cell of a row, with the cells' boxes;
-    /// returns the height drawn.
+    /// `take` of a cell's lines or pieces after `from`, under the row's top edge.
+    fn cell_content(&mut self, c: &LaidCell, from: usize, take: usize, line_h: f32, top: f32) {
+        if let (Some(first), Some(page)) = (c.pieces.get(from), self.pages.get_mut(self.current)) {
+            let dy = top - CELL_PAD.1 - first.top;
+            for piece in c.pieces.iter().skip(from).take(take) {
+                for d in &piece.draws {
+                    let mut d = d.clone();
+                    d.shift(dy);
+                    page.draws.push(d);
+                }
+            }
+        }
+        let styles = [Style {
+            bold: c.bold,
+            italic: false,
+            underline: false,
+            strike: false,
+            color: c.color,
+            link: None,
+        }];
+        // A smaller cell's lines sit in the middle of the table's.
+        let own = self.faces[c.face].line(c.size, 1.0);
+        let baseline_off = own.1 + (line_h - own.0) / 2.0;
+        let bounds = (c.x + CELL_PAD.0, c.x + c.width - CELL_PAD.0);
+        for (i, line) in c.lines.iter().skip(from).take(take).enumerate() {
+            let baseline = top - CELL_PAD.1 - i as f32 * line_h - baseline_off;
+            self.draw_line(
+                c.face,
+                &line.chars,
+                line.last,
+                bounds,
+                baseline,
+                c.size,
+                c.align,
+                c.dir,
+                &styles,
+            );
+        }
+    }
+
+    /// Lines `from..from + take` of each cell of a row, with the cells' boxes,
+    /// `more` taller than they need; returns the height drawn.
     fn row_fragment(
         &mut self,
         cells: &[LaidCell],
         from: &[usize],
         take: &[usize],
+        more: f32,
         line_h: f32,
         header: bool,
     ) -> f32 {
@@ -1887,56 +2151,24 @@ impl<'a> Typesetter<'a> {
             .zip(from.iter().zip(take))
             .map(|(c, (f, n))| c.height(*f, *n, line_h))
             .fold(line_h, f32::max)
-            + 2.0 * CELL_PAD.1;
+            + 2.0 * CELL_PAD.1
+            + more;
         let top = self.y;
+        // A cell's own rules are drawn over the shade of the one beside it.
+        let mut rules: Vec<Draw> = Vec::new();
         for (k, c) in cells.iter().enumerate() {
-            let style = [Style {
-                bold: c.bold,
-                italic: false,
-                underline: false,
-                strike: false,
-                color: c.color,
-                link: None,
-            }];
             let rect = [c.x, top - height, c.width, height];
             if c.bare {
                 continue;
             }
-            if let Some(color) = c.fill.or(header.then_some(HEADER_SHADE)) {
+            let shade = (header && c.borders.is_none()).then_some(HEADER_SHADE);
+            if let Some(color) = c.fill.or(shade) {
                 self.draw(Draw::Fill { rect, color });
             }
-            if let (Some(first), Some(page)) =
-                (c.pieces.get(from[k]), self.pages.get_mut(self.current))
-            {
-                let dy = top - CELL_PAD.1 - first.top;
-                for piece in c.pieces.iter().skip(from[k]).take(take[k]) {
-                    for d in &piece.draws {
-                        let mut d = d.clone();
-                        d.shift(dy);
-                        page.draws.push(d);
-                    }
-                }
+            if !c.spread {
+                self.cell_content(c, from[k], take[k], line_h, top);
             }
-            // A smaller cell's lines sit in the middle of the table's.
-            let baseline_off = self.faces[c.face].line(c.size, 1.0).1
-                + (line_h - self.faces[c.face].line(c.size, 1.0).0) / 2.0;
-            let bounds = (c.x + CELL_PAD.0, c.x + c.width - CELL_PAD.0);
-            let styles = &style;
-            for (i, line) in c.lines.iter().skip(from[k]).take(take[k]).enumerate() {
-                let baseline = top - CELL_PAD.1 - i as f32 * line_h - baseline_off;
-                self.draw_line(
-                    c.face,
-                    &line.chars,
-                    line.last,
-                    bounds,
-                    baseline,
-                    c.size,
-                    c.align,
-                    c.dir,
-                    styles,
-                );
-            }
-            if !c.open_top && !c.open_bottom {
+            if c.borders.is_none() && !c.open_top && !c.open_bottom {
                 self.draw(Draw::Border {
                     rect,
                     color: [BORDER_GREY; 3],
@@ -1944,24 +2176,35 @@ impl<'a> Typesetter<'a> {
                 });
                 continue;
             }
-            // A cell merged with its neighbour above or below: its sides,
-            // and only the rule on the side that is not shared.
+            // Its sides, and only the rules not shared with a cell it is
+            // merged with, above or below.
+            let grey = Some(([BORDER_GREY; 3], 0.5));
+            let [left, right, above, below] = c.borders.unwrap_or([grey; 4]);
             let (x0, x1, y0, y1) = (c.x, c.x + c.width, top - height, top);
-            let mut sides = vec![((x0, y0), (x0, y1)), ((x1, y0), (x1, y1))];
-            if !c.open_top {
-                sides.push(((x0, y1), (x1, y1)));
+            let sides = [
+                (left, (x0, y0), (x0, y1)),
+                (right, (x1, y0), (x1, y1)),
+                (above.filter(|_| !c.open_top), (x0, y1), (x1, y1)),
+                (below.filter(|_| !c.open_bottom), (x0, y0), (x1, y0)),
+            ];
+            for (rule, from, to) in sides {
+                if let Some((color, width)) = rule {
+                    let line = Draw::Line {
+                        from,
+                        to,
+                        width,
+                        color,
+                    };
+                    if c.borders.is_some() {
+                        rules.push(line);
+                    } else {
+                        self.draw(line);
+                    }
+                }
             }
-            if !c.open_bottom {
-                sides.push(((x0, y0), (x1, y0)));
-            }
-            for (from, to) in sides {
-                self.draw(Draw::Line {
-                    from,
-                    to,
-                    width: 0.5,
-                    color: [BORDER_GREY; 3],
-                });
-            }
+        }
+        for rule in rules {
+            self.draw(rule);
         }
         height
     }
@@ -2072,9 +2315,10 @@ impl<'a> Typesetter<'a> {
             let Some(furniture) = self.sections.get(page.section) else {
                 continue;
             };
-            let (header, footer) = furniture.of_page(page.first, k % 2 == 1);
-            let header = numbered(header, k + 1, total);
-            let footer = numbered(footer, k + 1, total);
+            let (header, footer) = furniture.of_page(page.first, page.number.is_multiple_of(2));
+            let number = furniture.numbers.write(page.number);
+            let header = numbered(header, &number, total);
+            let footer = numbered(footer, &number, total);
             // A picture placed on the page (a letterhead drawn behind the
             // text) goes under everything else on it.
             let is_frame = |b: &&Block| matches!(b, Block::Frame(_));
@@ -2110,6 +2354,87 @@ fn footer_area(setup: &PageSetup) -> Area {
         top: (setup.height / 2.0).max(setup.footer),
         bottom: setup.footer,
         ..area_of(setup)
+    }
+}
+
+/// Cells merged down `rows` that are taller than the first of them: marked to
+/// be drawn over all their rows, the last made taller (`more`) where the rows
+/// together are still too short. Such rows are kept on one page (`together`,
+/// at the first of a group, says how many); where they are taller than
+/// `room`, the cell stays in its first row, which can be broken.
+fn spread_merged(
+    rows: &mut [Vec<LaidCell>],
+    more: &mut [f32],
+    together: &mut [usize],
+    line_h: f32,
+    room: f32,
+) {
+    // Each row's height without the cells merged down from it: at least so tall.
+    let least: Vec<f32> = rows
+        .iter()
+        .map(|cells| {
+            let own = cells.iter().filter(|c| !c.open_bottom || c.open_top);
+            own.map(|c| c.whole(line_h))
+                .fold(line_h + 2.0 * CELL_PAD.1, f32::max)
+        })
+        .collect();
+    let mut r = 0;
+    while r < rows.len() {
+        let mut last = r;
+        // Row, cell, and the row by which it has had the height it needs.
+        let mut marked: Vec<(usize, usize, usize)> = Vec::new();
+        let mut k = r;
+        while k <= last {
+            for c in 0..rows[k].len() {
+                let cell = &rows[k][c];
+                if !cell.open_bottom || cell.open_top {
+                    continue;
+                }
+                let need = cell.whole(line_h);
+                let (x, width) = (cell.x, cell.width);
+                rows[k][c].spread = true;
+                let carries_on = |n: &usize| {
+                    rows[*n].iter().any(|b| {
+                        b.open_top && (b.x - x).abs() < 0.01 && (b.width - width).abs() < 0.01
+                    })
+                };
+                let mut have = least[k];
+                let mut end = k;
+                for n in (k + 1..rows.len()).take(MAX_TOGETHER) {
+                    if have >= need || !carries_on(&n) {
+                        break;
+                    }
+                    have += least[n];
+                    end = n;
+                }
+                if end == k {
+                    rows[k][c].spread = false;
+                } else {
+                    marked.push((k, c, end));
+                    last = last.max(end);
+                }
+            }
+            k += 1;
+        }
+        let height = |more: &[f32], from: usize, to: usize| -> f32 {
+            (from..=to)
+                .map(|n| row_height(&rows[n], line_h) + more[n])
+                .sum()
+        };
+        marked.sort_by_key(|m| m.2);
+        for (k, c, end) in &marked {
+            let short = rows[*k][*c].whole(line_h) - height(more, *k, *end);
+            more[*end] += short.max(0.0);
+        }
+        if last - r < MAX_TOGETHER && height(more, r, last) <= room {
+            together[r] = last - r + 1;
+        } else {
+            for (k, c, _) in marked {
+                rows[k][c].spread = false;
+            }
+            more[r..=last].fill(0.0);
+        }
+        r = last + 1;
     }
 }
 
@@ -2376,6 +2701,7 @@ pub fn create_document(source: &DocumentSource) -> Result<(Vec<u8>, CreateReport
         pictures_source: source.pictures,
         dir,
         links: Vec::new(),
+        restart: None,
         sections: vec![Furniture {
             header: source.header.to_vec(),
             footer: source.footer.to_vec(),

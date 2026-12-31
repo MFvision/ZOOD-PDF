@@ -486,6 +486,7 @@ pub fn run() {
         .manage(places::PlacesState::default())
         .manage(updates::UpdateState::default())
         .manage(updates::UnsavedState::default())
+        .manage(quit::AskingState::default())
         .manage(remote::RemoteState::default())
         .manage(remote::twin::TwinState::default())
         .manage(ask::AskState::default())
@@ -675,6 +676,7 @@ pub fn run() {
             updates::update_install,
             updates::unsaved_report,
             quit::open_report,
+            quit::unsaved_answer,
             quit::quit_ask_get,
             quit::quit_ask_set,
             quit::close_words,

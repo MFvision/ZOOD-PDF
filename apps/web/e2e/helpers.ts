@@ -321,6 +321,21 @@ export async function embedZoom(page: Page): Promise<number> {
 }
 
 /**
+ * The whole page on screen (View > Fit page, by its keys), for a test that
+ * presses near the page's foot: a page opens as wide as its room, which puts
+ * the foot below the window.
+ */
+export async function showWholePage(page: Page): Promise<void> {
+  await page.keyboard.press('ControlOrMeta+0');
+  await expect
+    .poll(async () => {
+      const box = await pageBox(page);
+      return box.y + box.height <= page.viewportSize()!.height;
+    })
+    .toBe(true);
+}
+
+/**
  * The document EmbedPDF has active: its id and page count. After Warraq hands
  * a changed file back, a new id is the proof that EmbedPDF really reopened it
  * and is not still showing the file from before.

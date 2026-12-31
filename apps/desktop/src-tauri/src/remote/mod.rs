@@ -109,6 +109,11 @@ pub trait Host: Send + Sync + 'static {
     fn front_is_ours(&self) -> bool {
         false
     }
+    /// Carries out what a phone's or another computer's hands asked for. A
+    /// test host writes it down instead: a Linux test has no such hands.
+    fn perform(&self, act: input::Act) {
+        input::perform(act);
+    }
 }
 
 impl<R: Runtime> Host for AppHandle<R> {
@@ -207,6 +212,8 @@ pub struct Shared<H: Host> {
     keep_ready: AtomicBool,
     /// Files on their way in parts, either way (`stream.rs`).
     streams: Mutex<stream::Streams>,
+    /// How far each phone page's typing has come (`server::Typed`).
+    typed: Mutex<server::Typed>,
     /// Where the remote is, said on the network for the iPhone app (`announce.rs`).
     announced: Mutex<Option<announce::Announcer>>,
     /// Files let go on "To phone" before any phone was there: the first
@@ -579,6 +586,7 @@ async fn start(app: &AppHandle<Wry>, code: bool) -> Result<Status, String> {
         last_clip: AtomicU64::new(0),
         keep_ready: AtomicBool::new(ready_wanted(app)),
         streams: Mutex::new(Default::default()),
+        typed: Mutex::new(Default::default()),
         announced: Mutex::new(None),
         waiting: Mutex::new(Vec::new()),
         pc_pairing: Mutex::new(None),
@@ -1211,9 +1219,42 @@ mod tests {
     struct TestHost {
         told: Mutex<std::sync::mpsc::Sender<Value>>,
         landing: std::path::PathBuf,
+        /// What the phone's hands did here, one JSON line each, for a test
+        /// (and the page's own script) to read back.
+        typed: std::path::PathBuf,
+    }
+
+    impl TestHost {
+        fn typed(&self) -> Vec<Value> {
+            std::fs::read_to_string(&self.typed)
+                .unwrap_or_default()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect()
+        }
     }
 
     impl Host for TestHost {
+        fn perform(&self, act: input::Act) {
+            use std::io::Write;
+            let line = match &act {
+                input::Act::Text(text) => serde_json::json!({ "text": text }),
+                input::Act::Key(named) => serde_json::json!({ "key": format!("{named:?}") }),
+                input::Act::Erase(times) => serde_json::json!({ "erase": times }),
+                other => serde_json::json!({ "other": format!("{other:?}") }),
+            };
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.typed)
+                .unwrap();
+            file.write_all(format!("{line}\n").as_bytes()).unwrap();
+            // The pointer still moves where there is one (`a_paired_phone_moves_the_pointer`).
+            if matches!(act, input::Act::Move { .. }) {
+                input::perform(act);
+            }
+        }
+
         fn tell(&self, event: &str, payload: Value) {
             if event == MESSAGE_EVENT {
                 let _ = self.told.lock().unwrap().send(payload);
@@ -1222,7 +1263,11 @@ mod tests {
 
         fn asset(&self, name: &str) -> Option<(Vec<u8>, String)> {
             let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist");
-            let bytes = std::fs::read(dist.join(name)).ok()?;
+            let mut bytes = std::fs::read(dist.join(name)).ok()?;
+            // A file beside the typed keys: ZOOD PDF was updated, with another page.
+            if name == "remote.html" && self.typed.with_extension("updated").exists() {
+                bytes.extend_from_slice(b"<!-- the page of a newer version -->");
+            }
             let mime = match name.rsplit('.').next()? {
                 "html" => "text/html",
                 "js" => "text/javascript",
@@ -1285,6 +1330,7 @@ mod tests {
             host: TestHost {
                 told: Mutex::new(told),
                 landing: std::env::temp_dir().join(format!("zood-landing-{}", seal::random_id())),
+                typed: std::env::temp_dir().join(format!("zood-typed-{}", seal::random_id())),
             },
             port: listener.local_addr().unwrap().port(),
             addresses: Mutex::new(vec![Ipv4Addr::LOCALHOST]),
@@ -1297,6 +1343,7 @@ mod tests {
             last_clip: AtomicU64::new(0),
             keep_ready: AtomicBool::new(false),
             streams: Mutex::new(Default::default()),
+            typed: Mutex::new(Default::default()),
             announced: Mutex::new(None),
             waiting: Mutex::new(Vec::new()),
             pc_pairing: Mutex::new(None),
@@ -1825,6 +1872,127 @@ mod tests {
         let landed = shared.host.landing.join("Receipt.pdf");
         assert_eq!(std::fs::read(&landed).unwrap(), b"%PDF-1.7 flicked");
         let _ = std::fs::remove_dir_all(&shared.host.landing);
+    }
+
+    async fn heard_back(socket: &mut Socket, session: &SealKey) -> Value {
+        let tokio_tungstenite::tungstenite::Message::Binary(sealed) = next(socket).await else {
+            panic!("not sealed")
+        };
+        serde_json::from_slice(&seal::open(session, &sealed).unwrap()).unwrap()
+    }
+
+    /// The same words as the phone page's own test: `typing.wire.json`.
+    #[test]
+    fn letters_from_the_phone_are_typed() {
+        let wire: Value = serde_json::from_str(include_str!(
+            "../../../../../packages/ui/src/remote/phone/typing.wire.json"
+        ))
+        .unwrap();
+        let sent = wire["sent"].as_array().unwrap();
+        let (shared, url, _told, _stop) = serve(true);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            let mut seq = 0;
+            for message in sent {
+                seq += 1;
+                say(&mut socket, &session, seq, message.clone()).await;
+                let reply = heard_back(&mut socket, &session).await;
+                assert_eq!(
+                    (&reply["t"], &reply["from"], &reply["n"]),
+                    (&"typed".into(), &message["from"], &message["n"])
+                );
+            }
+            // The answer was lost on the way and the phone asks again: said
+            // again, not typed again. One that skips a number is not taken.
+            seq += 1;
+            say(&mut socket, &session, seq, sent[4].clone()).await;
+            assert_eq!(heard_back(&mut socket, &session).await["n"], 5);
+            let mut early = sent[0].clone();
+            early["n"] = 9.into();
+            say(&mut socket, &session, seq + 1, early).await;
+            say(
+                &mut socket,
+                &session,
+                seq + 2,
+                serde_json::json!({ "t": "beat" }),
+            )
+            .await;
+            assert_eq!(heard_back(&mut socket, &session).await["t"], "beat");
+        });
+        let typed = shared.host.typed();
+        let _ = std::fs::remove_file(&shared.host.typed);
+        // The phone leaving lets go of a drag; that is no typing.
+        let typed: Vec<&Value> = typed.iter().filter(|a| a["other"] != "Release").collect();
+        assert_eq!(
+            typed,
+            wire["done"].as_array().unwrap().iter().collect::<Vec<_>>()
+        );
+    }
+
+    /// A phone page from before an update, still open: its letters come
+    /// without their text, and the person at the PC is told.
+    #[test]
+    fn an_old_page_that_types_is_said_on_the_pc() {
+        let (shared, url, told, _stop) = serve(true);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, first) = pair(&url).await;
+            if std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../web/dist/remote.html")
+                .exists()
+            {
+                assert_eq!(first[1]["page"].as_str().map(str::len), Some(16));
+            }
+            // As 0.4.45's page sends it: `s` holds the number, not the letters.
+            say(
+                &mut socket,
+                &session,
+                1,
+                serde_json::json!({ "t": "pc", "k": "text" }),
+            )
+            .await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        });
+        let kinds: Vec<Value> = told.try_iter().map(|e| e["message"]["t"].clone()).collect();
+        assert!(kinds.contains(&"oldPage".into()), "{kinds:?}");
+        let _ = std::fs::remove_file(&shared.host.typed);
+    }
+
+    #[test]
+    fn nothing_is_typed_while_pc_control_is_off() {
+        let (shared, url, _told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            let message =
+                serde_json::json!({ "t": "pc", "k": "text", "text": "a", "from": "run", "n": 1 });
+            say(&mut socket, &session, 1, message).await;
+            say(&mut socket, &session, 2, serde_json::json!({ "t": "beat" })).await;
+            // Not answered either: the phone must not take it for typed.
+            assert_eq!(heard_back(&mut socket, &session).await["t"], "beat");
+        });
+        assert!(shared.host.typed().is_empty());
+    }
+
+    /// Typing, from the phone's real page (a phone-sized Chromium,
+    /// `apps/web/e2e/remote-typing.mjs`) through this server to the keys the
+    /// PC would press. The page is reached through a small relay the script
+    /// runs, so it can cut the link, or let it go quiet, in mid-word.
+    #[test]
+    #[ignore]
+    fn letters_typed_on_the_phone_reach_the_pc() {
+        let (shared, url, _told, _stop) = serve(true);
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/e2e/remote-typing.mjs"
+        );
+        let status = std::process::Command::new("node")
+            .arg(script)
+            .arg(&url)
+            .arg(&shared.host.typed)
+            .status()
+            .expect("node");
+        let _ = std::fs::remove_file(&shared.host.typed);
+        let _ = std::fs::remove_file(shared.host.typed.with_extension("updated"));
+        assert!(status.success(), "typing on the phone page failed");
     }
 
     #[test]

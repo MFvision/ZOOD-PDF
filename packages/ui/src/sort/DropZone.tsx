@@ -70,7 +70,7 @@ import type { TKey } from '../i18n/messages';
 import type { FileState } from '../batch/run';
 import { findQuickTool, startingOptions } from '../quick/plan';
 import type { QuickToolId } from '../quick/plan';
-import { runQuick, wantsPassword } from '../quick/runQuick';
+import { cutShort, runQuick, wantsPassword } from '../quick/runQuick';
 import { CONVERT_ROW, THUMB_MAX_BYTES, THUMB_TYPES, actionsFor, convertibleTo, fittingFor, targetsOf, typeOf } from './shelf';
 import type { ShelfAction } from './shelf';
 import { StowPanel } from './StowPanel';
@@ -402,7 +402,7 @@ function Zone() {
       const locked = files.filter((_, key) => wantsPassword(states.get(key)));
       if (locked.length > 0) void shelfQuick(id, locked.map((file) => file.path));
       const all = [...states.values()];
-      const failed = all.filter((one) => one.state === 'failed').length - locked.length;
+      const failed = all.filter((one) => one.state === 'failed' || cutShort(one)).length - locked.length;
       const end = failed > 0 || outputs.length === 0 ? 'failed' : 'done';
       setWork({ label, progress: 1, end, made: outputs.length });
       void shelfHold(false);

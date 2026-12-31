@@ -17,6 +17,7 @@ mod columns;
 mod ink;
 mod ruled;
 mod stripes;
+mod wraps;
 
 /// One cell of a line: its text in reading order and where it was drawn,
 /// left to right on the page.
@@ -289,6 +290,7 @@ fn coverage(rules: &[Rule], at: f32, a: f32, b: f32) -> f32 {
 }
 
 /// A ruled grid: its column and row boundaries, and which cells are one.
+#[derive(Clone)]
 struct Grid {
     xs: Vec<f32>,
     ys: Vec<f32>,
@@ -774,8 +776,17 @@ fn level_items(lines: &[TextLine], glyphs: &[PositionedGlyph], drawn: &[Drawn]) 
     // What is in a table's cells: glyphs, and lines set at a turn.
     let mut taken = vec![false; glyphs.len()];
     let mut turned: Vec<usize> = Vec::new();
-    for grid in stripes::joined(grids(drawn), &stretches) {
-        let Some((grid, inside)) = ruled::fitted(grid, &stretches, &taken, lines) else {
+    let grids = stripes::joined(grids(drawn), &stretches);
+    let tops: Vec<f32> = grids.iter().map(|g| g.ys[0]).collect();
+    for grid in grids {
+        // Down to the next grid at most.
+        let foot = grid.ys[grid.ys.len() - 1];
+        let end = tops.iter().copied().filter(|y| *y >= foot);
+        let end = end.fold(f32::MAX, f32::min);
+        let found = ruled::hung(&grid, &stretches, &taken, end)
+            .and_then(|grid| ruled::fitted(grid, &stretches, &taken, lines))
+            .or_else(|| ruled::fitted(grid, &stretches, &taken, lines));
+        let Some((grid, inside)) = found else {
             continue;
         };
         items.push(PageItem::Table(ruled::fill(&grid, &inside, glyphs, lines)));

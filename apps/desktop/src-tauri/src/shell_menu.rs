@@ -547,7 +547,7 @@ pub mod services {
             let items: Option<Retained<AnyObject>> = msg_send![pasteboard, pasteboardItems];
             let Some(items) = items else { return files };
             let count: usize = msg_send![&*items, count];
-            for index in 0..count.min(500) {
+            for index in 0..count {
                 let item: Retained<AnyObject> = msg_send![&*items, objectAtIndex: index];
                 let text: Option<Retained<NSString>> = msg_send![&*item, stringForType: &*file_url];
                 let Some(text) = text else { continue };

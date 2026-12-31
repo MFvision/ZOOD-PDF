@@ -84,7 +84,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8 | none found | low |
 | Tab groups: name, fold, move | tab bar | **click spec**: tabs.spec:45 | none found | low |
 | Tab comes back on the page it was left on | tab bar | **click spec**: tabs.spec:111 | none found | low |
-| Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **click spec**: open-save.spec (B2, B3), against a stand-in host; session.rs and drives.rs unit tests | Desktop only; a real network drive is untested | high |
+| Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **click spec**: open-save.spec (B2, B3), against a stand-in host. A session that fails to save is said: failures-are-told.spec; session.rs and drives.rs unit tests | Desktop only; a real network drive is untested | high |
 | Open in separate windows instead of tabs *(desktop only)* | Settings > Viewing (openIn), host doc_window | **unit tests only**: doc_window.rs 1 test | none found | medium |
 
 ### Home
@@ -107,7 +107,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Page navigation: next/previous, page box, Go to page | toolbar, Edit menu | **click spec**: view.spec:29 | Arabic-Indic digits, out-of-range and empty input driven by hand today | low |
-| Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92 | Actual size and the zoom list are not clicked | low |
+| Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92, reader-basics.spec (Fit width in middle-sized windows) | Actual size and the zoom list are not clicked | low |
 | Page layout: continuous / one page / two pages / book | View menu, Settings | **click spec**: reader-basics.spec (wheel, Page Down/Up, Space, Home/End, arrows in each layout; Arabic interface) | Sweep D5 fixed 2026-12-21. End on a file whose last page is small says the page before it | low |
 | Turn the view a quarter (the file is not changed) | the viewer's own page menu: View › Markup toolbar › Page Settings | **click spec**: reader-basics.spec "viewing: the view turned" (turn, double and triple click, the search's mark, turn back) | Not in the View menu, and no key: the viewer's own Ctrl+] and Ctrl+[ go to the next and the previous page instead. Ask ZOOD does not know it | medium |
 | Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec, save-integrity.spec (Delete, Replace, Insert and Extract from this menu, looked at in the saved file) | Add Page, Rotate and Split PDF from this menu are clicked by no spec; they go the way Delete and Extract go. Until 21 December the specs looked only at the page count in the toolbar, and the menu's changes never reached the page view or the saved file | medium |
@@ -132,7 +132,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Save (incremental: original bytes kept, changes appended) | toolbar, Ctrl+S | **click spec**: saving.spec (3), editor.spec:87 | none found | low |
 | Save on desktop: native Save panel, write beside original, atomic replace *(desktop only)* | host: save::save_file | **click spec, faked desktop host**: desktop-files.spec:177,205; save.rs 8 tests | Real disk conditions (file open in another program, read-only folder) never run on Windows | high |
 | Save a copy to this device (cloud file) | File menu | **click spec**: cloud.spec | none found | low |
-| Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **unit tests only**: quit.rs 3 tests, updates/unsaved.test | Web close prompt driven by hand today; desktop quit prompt never run | high |
+| Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **click spec**: quit-unsaved.spec (6, a stand-in host: a letter, a pen stroke, a deleted page, words not applied, nothing changed); quit.rs 4 tests, updates/unsaved.test | Web close prompt driven by hand; the desktop one by hand on Linux only (2026-12-31), never on Windows or a Mac | high |
 | Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (2), open-save.spec (A12 to A14), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
 | Versions… (earlier saves, restore) | File menu | **click spec**: open-save.spec (A15, A16) | history/versions.ts has no unit test | medium |
 | Output place and name pattern for tool results *(desktop only)* | Settings > General; quick/output.ts | **unit tests only**: quick/output.test | none found | medium |
@@ -179,7 +179,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | Only the button is tested. Moving, changing and deleting the text are not; the Delete key does nothing on it (owner's notes of 2026-12-31, N2) | high |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
-| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (10: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
+| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (12: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back, two rows of a list clicked quickly), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
 | Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
 | Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |
@@ -242,7 +242,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Arabic scan recognised, layer saved; deskew; clean-up options | Scan & OCR | **click spec**: ocr.spec (4), library-ingest.spec | Persian/Urdu choices not clicked | low |
+| Arabic scan recognised, layer saved; deskew; clean-up options | Scan & OCR | **click spec**: ocr.spec (8: English pages, turned, stamped and faint scans too), library-ingest.spec | Persian/Urdu choices not clicked | low |
 
 ### Prepare form
 
@@ -354,7 +354,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 | Voices (system and natural voices download) *(desktop only)* | AI / Read aloud | **unit tests only**: speech/*.test (5) | Natural voice download and delete are desktop only; delete failure silent (NaturalVoices.tsx:56) | medium |
 | Put-away rules *(desktop only)* | Quick tools | **unit tests only**: putaway.rs 4 tests | none found | medium |
 | Default PDF app (open default-apps settings) *(desktop only)* | General | **unit tests only**: system.rs 2 tests | Never run on Windows | medium |
-| Quit asks / keep running in the tray *(desktop only)* | General | **unit tests only**: quit.rs 3 tests | none found | medium |
+| Quit asks / keep running in the tray *(desktop only)* | General | quit-unsaved.spec for the question; the tray: **unit tests only**, quit.rs 4 tests | none found | medium |
 
 ### Help
 
@@ -449,7 +449,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 | Privacy: nothing leaves the device (every spec fails on an outside request) | all | **click spec**: helpers.ts stayLocal fixture; csp.test | none found | low |
 | Background/tray start, start at sign-in, Windows Store package *(desktop only)* | host: packaged.rs, lib.rs | **unit tests only**: packaged.rs 1; desktop-store.yml probe | none found | medium |
 
-## Appendix A: the desktop host's 217 commands (`generate_handler!` in apps/desktop/src-tauri/src/lib.rs)
+## Appendix A: the desktop host's 218 commands (`generate_handler!` in apps/desktop/src-tauri/src/lib.rs)
 
 Every one of these runs only inside the installed desktop app. "Rust tests" counts the `#[test]` functions in the module's own file. "Called from the interface" counts the commands the interface source names; "Named in a browser spec" means a spec's fake host answers that command, which proves the interface's side of the call and nothing about the Rust side.
 
@@ -473,7 +473,7 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | session | 2: session_save, session_load | 6 | 2 of 2 | none |
 | places | 2: library_places_remember, library_places_forget | 4 | 2 of 2 | none |
 | updates | 4: update_check, update_install, unsaved_report, unsaved_total | 1 | 4 of 4 | none |
-| quit | 4: open_report, quit_ask_get, quit_ask_set, close_words | 3 | 4 of 4 | none |
+| quit | 5: open_report, quit_ask_get, quit_ask_set, close_words, unsaved_answer | 4 | 5 of 5 | 1 (quit-unsaved.spec.ts) |
 | quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 6 | 5 of 5 | 1 (scissors.spec.ts, through quickWindow.ts: quick_job, quick_close) |
 | shell_menu | 2: shell_menu_set, shell_menu_state | 7 | 2 of 2 | none |
 | ring | 6: ring_pick, ring_phone, ring_take, ring_done, ring_configure, ring_settings | 5 | 6 of 6 | none |

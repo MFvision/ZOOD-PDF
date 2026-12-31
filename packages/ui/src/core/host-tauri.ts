@@ -1049,6 +1049,8 @@ export interface NativeMenuLabels {
   quitOpenMany: string;
   quitNow: string;
   quitNever: string;
+  /** Said by Quit when a window was too busy to say whether it has unsaved changes. */
+  quitUnsure: string;
 }
 
 export interface NativeMenuSpec {
