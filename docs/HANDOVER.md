@@ -95,12 +95,18 @@ left a box alone only when it knew the other person's word. It is turned round (
 rule knows to be the person's own or to say nothing about whose it is; anything else leaves the box
 empty. A name taught by hand still stands. What that costs: a box with an unusual word beside it stays
 empty until the person fills it once. If one is reported, add its word to `CONTEXT`, not an exception.
+The checker measured it: 14 of 165 ordinary labels had gone empty ("Daytime phone", "Subscriber
+mobile", «جوال صاحب الحساب»). Those are learnt, with some 60 more ZOOD never knew («تلفون», "WhatsApp
+number", "D.O.B."), beside 57 that must stay empty. What a form calls the person is one list (`SELF`),
+so a word added there is also somebody else's with a number or a letter after it ("Patient 2", «المتقدم ٢»,
+"Applicant B"). A second or office phone is `phone2`. "Account holder mobile" used to get the holder's name.
 
 - A heading counts too, on ordinary forms as on scans (`forms/blankOffers.ts`, `aboutOthers`): a field
   under "Guarantor details", or after "Manager's name" on its line, is shown and never ticked.
 - Talking through a form asks for such a box and does not offer the person's own detail, nor remember
   the answer as theirs (`ai/talk/formQuestions.ts`).
-- Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`.
+- Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
+  the commit after it.
 - Run on Linux only (web build). Not on Windows or a Mac. The iPhone app fills forms with its own
   Swift code and was not checked for this.
 

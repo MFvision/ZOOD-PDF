@@ -375,14 +375,14 @@ const readKey = (label: string): string => labelKey(label).replace(/[٠-٩۰-۹]
 const WORDS: readonly [Target, readonly string[]][] = [
   ['nameEn', ['english name', 'name in english', 'الاسم بالانجليزي', 'الاسم بالانجليزيه', 'الاسم باللغه الانجليزيه', 'full name english']],
   ['nameAr', ['arabic name', 'name in arabic', 'الاسم بالعربي', 'الاسم بالعربيه', 'الاسم باللغه العربيه']],
-  ['nationalId', ['رقم الهويه', 'الهويه الوطنيه', 'رقم الاقامه', 'رقم الهويه الاقامه', 'رقم الهويه الوطنيه', 'رقم السجل المدني', 'السجل المدني', 'رقم الهويه او الاقامه', 'هويه', 'الهويه', 'اقامه', 'iqama', 'iqama no', 'iqama number', 'national id', 'national id number', 'national id no', 'id number', 'id no', 'id iqama', 'civil id', 'nationalid', 'idnumber']],
+  ['nationalId', ['رقم الهويه', 'الهويه الوطنيه', 'رقم الاقامه', 'رقم الهويه الاقامه', 'رقم الهويه الوطنيه', 'رقم السجل المدني', 'السجل المدني', 'رقم الهويه او الاقامه', 'هويه', 'الهويه', 'اقامه', 'iqama', 'iqama no', 'iqama number', 'national id', 'national id number', 'national id no', 'id number', 'id no', 'id iqama', 'saudi id', 'saudi id number', 'resident id', 'resident id number', 'بطاقه الاحوال', 'رقم بطاقه الاحوال', 'civil id', 'nationalid', 'idnumber']],
   ['passportExpiry', ['passport expiry', 'passport expiration', 'expiry of passport', 'passport expiry date', 'passport valid until', 'تاريخ انتهاء الجواز', 'انتهاء الجواز', 'تاريخ انتهاء جواز السفر', 'انتهاء جواز السفر', 'صلاحيه الجواز', 'صلاحيه جواز السفر']],
   ['passportNo', ['passport', 'passport no', 'passport number', 'جواز', 'الجواز', 'رقم الجواز', 'جواز السفر', 'رقم جواز السفر']],
   ['nationality', ['nationality', 'الجنسيه', 'جنسيه', 'جنسيتك']],
-  ['birthDate', ['date of birth', 'birth date', 'birthdate', 'birthday', 'dob', 'تاريخ الميلاد', 'تاريخ ميلاد', 'تاريخ ميلادك', 'الميلاد']],
-  ['phone2', ['other phone', 'alternative phone', 'work phone', 'هاتف العمل', 'هاتف اخر']],
-  ['phone', ['mobile', 'mobile number', 'mobile no', 'cell', 'cell phone', 'contact number', 'contact no', 'phone', 'phone number', 'phone no', 'telephone', 'tel', 'جوال', 'الجوال', 'رقم الجوال', 'جوالك', 'رقم جوالك', 'رقم جوال', 'هاتف', 'رقم الهاتف', 'الهاتف', 'رقم التواصل', 'رقم الاتصال', 'الهاتف المحمول', 'رقم الهاتف المحمول', 'موبايل']],
-  ['email', ['email', 'e mail', 'email address', 'e mail address', 'mail address', 'البريد', 'البريد الالكتروني', 'بريد الكتروني', 'الايميل', 'ايميل']],
+  ['birthDate', ['date of birth', 'birth date', 'birthdate', 'birthday', 'dob', 'd o b', 'تاريخ الولاده', 'تاريخ الميلاد', 'تاريخ ميلاد', 'تاريخ ميلادك', 'الميلاد']],
+  ['phone2', ['other phone', 'other mobile', 'alternative phone', 'alternative mobile', 'alternative number', 'alternate phone', 'alternate mobile', 'alternate number', 'secondary phone', 'secondary mobile', 'second phone', 'second mobile', 'mobile 2', 'mobile number 2', 'mobile no 2', 'phone 2', 'phone number 2', 'phone no 2', 'work phone', 'work phone number', 'work telephone', 'work mobile', 'phone work', 'office phone', 'office phone number', 'office telephone', 'phone office', 'business phone', 'هاتف العمل', 'رقم هاتف العمل', 'جوال العمل', 'هاتف المكتب', 'رقم هاتف المكتب', 'هاتف اخر', 'رقم هاتف اخر', 'جوال اخر', 'رقم جوال اخر', 'جوال بديل', 'رقم جوال بديل', 'هاتف بديل', 'رقم بديل', 'الجوال الثاني', 'رقم الجوال الثاني', 'رقم الجوال 2', 'الجوال 2', 'جوال 2']],
+  ['phone', ['mobile', 'mobile number', 'mobile no', 'cell', 'cell phone', 'contact number', 'contact no', 'phone', 'phone number', 'phone no', 'telephone', 'tel', 'جوال', 'الجوال', 'رقم الجوال', 'جوالك', 'رقم جوالك', 'رقم جوال', 'هاتف', 'رقم الهاتف', 'الهاتف', 'رقم التواصل', 'رقم الاتصال', 'الهاتف المحمول', 'رقم الهاتف المحمول', 'موبايل', 'الموبايل', 'رقم الموبايل', 'تلفون', 'التلفون', 'رقم التلفون', 'تليفون', 'التليفون', 'رقم التليفون', 'mob', 'mob no', 'whatsapp', 'whatsapp number', 'whatsapp no', 'واتساب', 'الواتساب', 'رقم الواتساب', 'واتس اب', 'رقم الواتس اب']],
+  ['email', ['email', 'e mail', 'email address', 'e mail address', 'mail address', 'work email', 'work e mail', 'business email', 'business e mail', 'بريد', 'بريدك', 'بريدك الالكتروني', 'بريد العمل', 'البريد الالكتروني للعمل', 'البريد', 'البريد الالكتروني', 'بريد الكتروني', 'الايميل', 'ايميل']],
   ['jobTitle', ['job title', 'jobtitle', 'position', 'occupation', 'designation', 'profession', 'المسمي الوظيفي', 'الوظيفه', 'المهنه', 'مسمي الوظيفه']],
   ['employeeNo', ['employee no', 'employee number', 'employee id', 'staff id', 'staff no', 'staff number', 'badge number', 'الرقم الوظيفي', 'رقم الموظف']],
   ['employer', ['employer', 'company', 'company name', 'organization', 'organisation', 'place of work', 'جهه العمل', 'اسم الشركه', 'الشركه', 'المنشاه', 'اسم المنشاه', 'مكان العمل', 'اسم جهه العمل']],
@@ -394,9 +394,9 @@ const WORDS: readonly [Target, readonly string[]][] = [
   ['address.city', ['city', 'town', 'المدينه', 'مدينه']],
   ['address.postcode', ['postal code', 'postcode', 'post code', 'zip', 'zip code', 'الرمز البريدي']],
   ['address.additional', ['additional number', 'additional no', 'الرقم الاضافي']],
-  ['address.text', ['address', 'العنوان', 'عنوان', 'عنوانك', 'العنوان الوطني', 'national address']],
+  ['address.text', ['address', 'مقر السكن', 'محل السكن', 'مكان السكن', 'العنوان', 'عنوان', 'عنوانك', 'العنوان الوطني', 'national address']],
   ['bank.iban', ['iban', 'iban number', 'iban no', 'ايبان', 'الايبان', 'رقم الايبان', 'رقم الايبان الدولي', 'رقم الحساب البنكي', 'رقم الحساب', 'رقم الحساب الدولي', 'account number', 'account no']],
-  ['bank.holder', ['account holder', 'account name', 'beneficiary', 'اسم صاحب الحساب', 'اسم المستفيد']],
+  ['bank.holder', ['account holder', 'account name', 'beneficiary', 'اسم صاحب الحساب', 'اسم صاحب الحساب البنكي', 'اسم المستفيد']],
   ['bank.bank', ['bank', 'bank name', 'البنك', 'اسم البنك']],
 ];
 
@@ -432,8 +432,11 @@ const PEOPLE = new Set(
     معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر موجر مستاجر مالك بائع مشتري
   `),
 );
+/** What a form calls the person who fills it in. Kept in one place: each is theirs alone, and somebody else's with a number after it. */
+const SELF = 'applicant borrower passenger traveller traveler member employee staff participant guest visitor customer client student trainee patient candidate requester requestor subscriber insured policyholder cardholder holder registrant attendee volunteer user citizen resident complainant claimant';
+const SELF_AR = 'متقدم متقدمه مسافر مسافره موظف موظفه عضو مشارك مشترك مشتركه زائر ضيف عميل عميله طالب طالبه متدرب متدربه مريض مريضه مرشح مستخدم مستخدمه مواطن مواطنه مقيم مقيمه متطوع متطوعه';
 /** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني». The first is the person. */
-const ROLE = '(?:applicant|borrower|passenger|traveller|traveler|member|employee|participant|guest|visitor|customer|client|student|party|person|(?:ال|لل)?(?:متقدم|متقدمه|مسافر|مسافره|موظف|موظفه|عضو|مشارك|زائر|ضيف|عميل|شخص|طالب|طرف))';
+const ROLE = `(?:${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
 const ANOTHER = '(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))';
 /** The second on, by number or letter: "Applicant B", «الطرف ب». Not the start of "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)". */
 const NUMBERED = '(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])';
@@ -518,9 +521,12 @@ export function namesAnotherPerson(text: string): boolean {
  */
 const CONTEXT = new Set(
   list(`
+    ${SELF} ${SELF_AR}
+    daytime day evening night best stc mobily inside within billing invoice invoices salary payroll riyadh jeddah makkah dammam khobar
+    داخل بيت راتب فاتوره فواتير الرياض مكه الدمام الخبر الزامي اجباري
     home house residence residential residing permanent current present mailing postal correspondence main primary preferred active private
     registered registration absher whatsapp sms otp linked local international saudi arabia ksa kingdom area region
-    including incl without starting starts begins example eg xxxxxxxx dd mm yy yyyy day month year gregorian ad characters character digit
+    including incl without starting starts begins example eg xxxxxxxx dd mm yy yyyy month year gregorian ad characters character digit
     where can reach we contact details detail information info data mobile phone telephone email mail first 1st one tel cell detailed exact
     live living lives stay based used use receive notifications verification communication
     منزل منزلي سكن سكني اقامه دائم دائمه مراسلات مراسله تواصل اتصال واتساب واتس ابشر مسجل مسجله مرتبط اساسي اساسيه رئيسي رئيسيه
@@ -528,8 +534,10 @@ const CONTEXT = new Set(
     تفصيلي تفصيل تفصيلا بيانات معلومات جوال هاتف محمول بريد الكتروني نقال اول اولي لديك معك عليه استلام اشعارات رسائل لغرض ام
   `),
 );
-/** Words about a number's form that name nobody, taken out before the rest is read. */
-const ASIDES = /(^| )(country code|international code|area code|مفتاح الدوله|رمز الدوله|المفتاح الدولي)(?= |$)/g;
+/** Words that name nobody together and could apart, taken out before the rest is read: how a number is written, whether there is one, what an account is for. */
+const ASIDES = /(^| )(country code|international code|area code|مفتاح الدوله|رمز الدوله|المفتاح الدولي|if any|if available|ان وجد|ان وجدت|line 1|for salary transfer|salary transfer|لتحويل الراتب|تحويل الراتب|لايداع الراتب)(?= |$)/g;
+/** The person by what they hold. Beside a name they stay: whose account it is, is asked there. */
+const HOLDER = /(^| )(policy holder|card holder|(?:ال)?مؤمن له|(?:ال)?مؤمن عليه|صاحب الحساب|صاحبه الحساب|صاحب الوثيقه|صاحب البطاقه)(?= |$)/g;
 const inContext = (word: string): boolean => /^(05)?x+$|^05\p{N}*x*$/u.test(word) || bare(word).some((w) => CONTEXT.has(w));
 
 const isPlain = (word: string): boolean => /^\p{N}+$/u.test(word) || word.length === 1 || bare(word).some((w) => PLAIN.has(w));
@@ -564,16 +572,21 @@ export function readLabel(label: string, learned: Readonly<Record<string, Target
   const key = readKey(label);
   if (!key) return null;
 
-  let rest = ` ${key.replace(ASIDES, '$1')} `;
+  const asksName = key.split(' ').some((word) => bare(word).some((w) => NAME_WORDS.has(w)));
+  const said = key.replace(ASIDES, '$1');
+  let rest = ` ${asksName ? said : said.replace(HOLDER, '$1')} `.replace(/ +/g, ' ');
   if (ONE_OF_SEVERAL.test(key)) return 'other';
   if (OTHER_PHRASES.some((phrase) => rest.includes(` ${phrase} `))) return 'other';
-  const found: { target: Target; phrase: string }[] = [];
+  let found: { target: Target; phrase: string }[] = [];
   for (const { target, phrase } of PHRASES) {
     if (!rest.includes(` ${phrase} `)) continue;
     found.push({ target, phrase });
     // A bar, so that words either side of it do not come to read as a phrase.
     rest = rest.replaceAll(` ${phrase} `, ' | ');
   }
+  // "Account holder mobile" asks for the mobile: the holder's name went there. A beneficiary may be whoever is paid.
+  if (found.length > 1 && found.some((one) => one.phrase === 'beneficiary')) return 'other';
+  if (!asksName && found.some((one) => one.target !== 'bank.holder' && one.target !== 'bank.bank')) found = found.filter((one) => one.target !== 'bank.holder');
   const left = rest.split(' ').filter((word) => word !== '' && word !== '|');
   const named = left.some((word) => NAME_WORDS.has(word) || bare(word).some((w) => NAME_WORDS.has(w)));
   // «لقب», "last name", "first name": a part of the name, and My details holds the whole.
