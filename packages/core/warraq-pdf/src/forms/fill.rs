@@ -181,6 +181,7 @@ mod tests {
             rtl: true,
             pattern: None,
             options: options.iter().map(|o| o.to_string()).collect(),
+            comb: None,
         }
     }
 

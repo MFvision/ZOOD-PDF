@@ -745,6 +745,121 @@ fn a_whole_tiff_is_not_said_to_be_cut_short() {
     }
 }
 
+fn create_fixture(name: &str) -> Vec<u8> {
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tests/fixtures/create/"
+    );
+    std::fs::read(format!("{folder}{name}")).unwrap()
+}
+
+/// `bytes` with `many` of them written over from `at` on, the way a bad disk
+/// or a broken copy leaves a file: its length is right and its middle is not.
+fn scrambled(bytes: &[u8], at: usize, many: usize) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ at as u64;
+    for b in &mut out[at..at + many] {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *b = state as u8;
+    }
+    out
+}
+
+#[test]
+fn a_scan_damaged_in_its_middle_is_named() {
+    for name in ["fax3", "fax4", "lzw", "packbits", "deflate", "jpeg"] {
+        let whole = create_fixture(&format!("pages-{name}.tiff"));
+        let (v, _) = from_pictures(vec![whole.clone()]);
+        assert_eq!(v["pages"], 2, "{name}: {v}");
+        assert_eq!(v["cutShort"], json!([]), "{name}, whole: {v}");
+        // Within the first page's strip, which Pillow writes first.
+        let middle = whole.len() / 5;
+        let (v, _) = from_pictures(vec![scrambled(&whole, middle, 300)]);
+        assert_eq!(v["pages"], 2, "{name}: {v}");
+        assert_eq!(v["cutShort"], json!([0]), "{name}, damaged: {v}");
+    }
+}
+
+/// Both pages of a scan in `tests/fixtures/create`, drawn.
+fn drawn(name: &str) -> Vec<Vec<u8>> {
+    let (v, pdf) = from_pictures(vec![create_fixture(name)]);
+    assert_eq!(v["pages"], 2, "{name}: {v}");
+    assert_eq!(v["cutShort"], json!([]), "{name}: {v}");
+    let doc = Document::open(pdf, None).unwrap();
+    (0..2)
+        .map(|k| doc.render_page(k, 1.0).unwrap().rgba)
+        .collect()
+}
+
+#[test]
+fn a_scan_reads_the_same_however_its_bytes_are_laid_out() {
+    // Fax software fills each line's end mark to a whole byte, and some
+    // scanners store every byte backwards. Those pages came out as noise.
+    for (plain, others) in [
+        (
+            "fax3",
+            &["fax3-filled", "fax3-filled-2d", "fax3-backwards"][..],
+        ),
+        ("lzw", &["lzw-backwards"]),
+        ("packbits", &["packbits-backwards"]),
+        ("deflate", &["deflate-backwards"]),
+    ] {
+        let right = drawn(&format!("pages-{plain}.tiff"));
+        assert!(right[0] != right[1]);
+        for other in others {
+            assert!(
+                drawn(&format!("pages-{other}.tiff")) == right,
+                "{other} is drawn as {plain} is"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_photo_that_came_half_way_is_named_and_a_whole_one_is_not() {
+    // The missing part is drawn grey, and nothing said so.
+    let photo = create_fixture("photo-arabic.jpg");
+    for part in [30, 60, 99] {
+        let half = photo[..photo.len() * part / 100].to_vec();
+        let (v, _) = from_pictures(vec![photo.clone(), half]);
+        assert_eq!(v["pages"], 2, "{part}%: {v}");
+        assert_eq!(v["cutShort"], json!([1]), "{part}%: {v}");
+    }
+    // A phone's own data after the picture's end is no damage, nor is a small
+    // copy of it, with an end of its own, before the pixels.
+    let mut longer = photo.clone();
+    longer.extend([0u8; 5_000]);
+    longer.extend(b"MotionPhoto_Data");
+    let small = png(4, 4, [20, 200, 20]);
+    let small = jpeg_of(&small);
+    let mut with_small = vec![0xFF, 0xD8, 0xFF, 0xE2];
+    with_small.extend((small.len() as u16 + 2).to_be_bytes());
+    with_small.extend(&small);
+    with_small.extend(&photo[2..]);
+    let (v, _) = from_pictures(vec![photo.clone(), longer, with_small.clone()]);
+    assert_eq!(v["pages"], 3, "{v}");
+    assert_eq!(v["cutShort"], json!([]), "{v}");
+    // The small copy's end is not the photo's.
+    with_small.truncate(with_small.len() / 2);
+    let (v, _) = from_pictures(vec![with_small]);
+    assert_eq!(v["cutShort"], json!([0]), "{v}");
+}
+
+fn jpeg_of(picture: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::load_from_memory(picture)
+        .unwrap()
+        .to_rgb8()
+        .write_to(
+            &mut std::io::Cursor::new(&mut out),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    out
+}
+
 #[test]
 fn each_page_of_a_tiff_and_gif_bmp_and_webp_pictures_become_pages() {
     let red = [220u8, 20, 20].repeat(40 * 20);

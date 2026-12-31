@@ -366,6 +366,30 @@ fn added_and_edited_text_is_read_by_others() {
         text,
     );
     assert!(edited.is_empty(), "edited: {edited:#?}");
+    // Edit's own way: words put on the page, changed there, and moved.
+    let block = in_every_font(
+        "block",
+        |face| {
+            let mut doc = Document::open(page("Page", "Inter-Variable"), None).unwrap();
+            let mut ask = |op: &str, args: Value, blobs: Vec<Vec<u8>>| {
+                let reply = doc.call(op, &args.to_string(), blobs);
+                let reply = reply.unwrap_or_else(|e| panic!("{op}: {e:?}"));
+                serde_json::from_str::<Value>(&reply.json).unwrap()["para"].clone()
+            };
+            let add = json!({ "page": 0, "x": 550.0, "y": 300.0, "size": 16.0, "text": "كلمة" });
+            let para = ask("text.add", add, vec![font(face)]);
+            let new = json!({ "page": 0, "para": para, "text": text });
+            let para = ask("text.replace", new, vec![font(face)]);
+            ask(
+                "text.move",
+                json!({ "page": 0, "para": para, "by": [-20.0, 60.0] }),
+                vec![],
+            );
+            doc.save().unwrap()
+        },
+        text,
+    );
+    assert!(block.is_empty(), "block: {block:#?}");
 }
 
 #[test]

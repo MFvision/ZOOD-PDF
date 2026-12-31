@@ -59,10 +59,12 @@ import { resetEditPdf } from '../edit/editPdf';
 import { applyEdit, canRedo as canRedoStack, canUndo as canUndoStack, EMPTY_EDIT_STACK, endRedo, redo as redoStack, snapshotsIn, undo as undoStack, withoutLast } from '../edit/editStack';
 import { createFileCopies } from '../edit/fileCopies';
 import { createTabHistories } from '../edit/tabHistories';
-import type { EditEntry } from '../edit/editStack';
+import type { ChosenAround, EditEntry } from '../edit/editStack';
+import type { NewText, TextPlaced, TextReplaced, WithWords } from '../edit/textBlocks';
+import { textFailure } from '../edit/textBlocks';
 import type { TKey } from '../i18n/messages';
 import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } from './appReducer';
-import type { AppAction, AppState } from './appReducer';
+import type { AppAction, AppState, NewTextPlace } from './appReducer';
 import { readJson, readPreferences, writePreferences } from './preferences';
 import type { FormChecks } from '../forms/formChecks';
 import { changesUnderWay } from './underWay';
@@ -462,15 +464,21 @@ export interface AppServices {
    * PDF, as one change that can be undone. A protected file needs its password.
    */
   replacePageFromFile: (file: { name: string; bytes: ArrayBuffer }, index: number, password?: string) => Promise<InsertOutcome>;
-  /** Replaces a paragraph and records it on the undo stack. */
-  commitParagraph: (entry: EditEntry) => Promise<void>;
-  /** Draws a new line of text at a point on a page, in page points. */
-  addText: (page: number, x: number, y: number, size: number, text: string) => Promise<void>;
   /**
-   * Records a picture or link change on the undo stack: `before` is the
-   * file as it was (`save()` just before the change), put back on Undo.
+   * Replaces a paragraph and records it on the undo stack. What is asked
+   * together with the words (`also`) is part of the same step: a move, a new
+   * width for its lines. False when it could not be made: the person has been
+   * told, the page is as it was, and what they typed is still in the editor.
    */
-  rememberFileChange: (page: number, before: Uint8Array) => void;
+  commitParagraph: (entry: EditEntry, also?: WithWords) => Promise<boolean>;
+  /** Puts a new line of text on a page (0-based). False when it could not be, as above. */
+  addText: (page: number, words: NewText) => Promise<boolean>;
+  /**
+   * Records a picture, link or text-block change on the undo stack: `before`
+   * is the file as it was (`save()` just before the change), put back on Undo.
+   * `chosen` is the block of text it was made to, where it was to one.
+   */
+  rememberFileChange: (page: number, before: Uint8Array, chosen?: ChosenAround) => void;
   /**
    * Whether `doc` is still the open document. A change takes the core a
    * moment: it asks before it keeps what it made, and drops it when the tab
@@ -478,19 +486,24 @@ export interface AppServices {
    */
   stillOpen: (doc: RemoteDocument) => boolean;
   /**
-   * Counts `change` among the changes under way until it has ended, however
-   * it ended: Save, a tab being left and the hand-over between the engines
-   * wait for those.
+   * Makes `change` once those asked for before it have ended, and counts it
+   * among the changes under way from the moment it is asked for until it has
+   * ended, however it ended: Save, a tab being left and the hand-over between
+   * the engines wait for those. It is handed the document as the engine holds
+   * it when its turn comes (Undo puts another copy in its place); `null`, and
+   * nothing is made, when the file it was asked on is not the open one any more.
    */
-  changeUnderWay: <T>(change: Promise<T>) => Promise<T>;
+  changeInTurn: <T>(change: (doc: RemoteDocument) => Promise<T>) => Promise<T | null>;
+  /** A page's edit counter as it is this moment; the state drawn on screen can be a moment behind it. */
+  pageRevision: (page: number) => number;
   /** Takes back the last change to the document, whichever tool made it. */
   undoEdit: () => Promise<void>;
   /** Makes the change that was undone again. */
   redoEdit: () => Promise<void>;
   /** `save()` plus a download of `<original-name>.pdf` — or, while a `SaveTarget` claims Save, to it. */
-  saveDocument: () => Promise<void>;
+  saveDocument: () => Promise<boolean>;
   /** Save to this device (a download, or the native save panel), whatever claims Save. */
-  saveToDevice: () => Promise<void>;
+  saveToDevice: () => Promise<boolean>;
   /** The bytes Save writes: the file as it stands, kept as an update of its own bytes where it can be. */
   bytesForSave: () => Promise<Uint8Array<ArrayBuffer> | null>;
   /** The same, with the generation of the document it is the file of: what `markSaved` is told once it is written. */
@@ -666,6 +679,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const documentRef = useRef<RemoteDocument | null>(null);
   const [changes] = useState(changesUnderWay);
   const underWay = changes.track;
+  /** Changes made in Edit (text, pictures, links, undo): one at a time, in the order they were asked for. */
+  const changeInTurn = useCallback(
+    <T,>(change: (doc: RemoteDocument) => Promise<T>): Promise<T | null> => {
+      const askedOn = stateRef.current.document?.id;
+      return changes.inTurn(async () => {
+        const doc = documentRef.current;
+        return doc && stateRef.current.document?.id === askedOn ? change(doc) : null;
+      });
+    },
+    [changes],
+  );
   /**
    * Page changes asked for from the reading view (`changePagesInView`), from
    * the moment they are asked for. Such a change reads the file before it
@@ -2350,47 +2374,66 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /**
    * One paragraph replaced: the core is asked "this paragraph now reads like
-   * this". Only a commit calls it; undo and redo put back copies of the file
-   * (`stepInEngine`), because replaying a replace after the text has wrapped
-   * hit the wrong paragraph (sweep 2026-12-21, D6). `busy` keeps a second click
-   * from racing the first, and a failure leaves the stack untouched so the UI
-   * never claims an edit the document does not have.
+   * this", and to move it or run its lines wider in the same call when that
+   * was asked with it. Only a commit calls it; undo and redo put back copies of
+   * the file (`stepInEngine`), because replaying a replace after the text has
+   * wrapped hit the wrong paragraph (sweep 2026-12-21, D6). A failure leaves
+   * the stack untouched so the UI never claims an edit the document does not
+   * have.
    */
   const replaceParagraph = useCallback(
     async (
-      page: number,
-      paragraphIndex: number,
-      text: string,
-    ): Promise<{ fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean } | null> => {
-      const doc = documentRef.current;
-      if (!doc || stateRef.current.edit.busy) return null;
+      doc: RemoteDocument,
+      { page, paragraphIndex, before, after }: EditEntry,
+      { by, width }: WithWords,
+    ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean } | null> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
+      // A copy of the font each time: the bytes go to the worker, and the app keeps its own.
+      const replace = async (font: Uint8Array | null) =>
+        (
+          await doc.call<TextReplaced>(
+            'text.replace',
+            { page, para: paragraphIndex, text: after, by, width },
+            font ? [font.slice().buffer as ArrayBuffer] : [],
+          )
+        ).result;
       try {
-        const choice = stateRef.current.edit.font;
-        if (choice !== 'auto') {
-          const result = await doc.replace_paragraph(page, paragraphIndex, text, await loadEditFont(choice));
-          const fontUsed: FontUsed = { source: 'chosen', name: editFontName(choice), wanted: null };
-          return { fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+        // The same words, only somewhere else: the letters are not drawn again at all.
+        if (after === before && by && width === undefined) {
+          const { result } = await doc.call<TextPlaced>('text.move', { page, para: paragraphIndex, by });
+          return { para: result.para, fontSubstituted: false, shrunk: false };
         }
-        // Automatic (`edit/fontMatch.ts`): the paragraph's own font first —
-        // no font handed over asks the core for it — then one found for it.
+        const choice = stateRef.current.edit.font;
         const paragraph = (await doc.paragraphs(page))[paragraphIndex];
         const face = faceOf(paragraph);
-        try {
-          const result = await doc.replace_paragraph(page, paragraphIndex, text, new Uint8Array(0));
-          const fontUsed: FontUsed = { source: 'own', name: face?.family ?? '', wanted: face?.family ?? null };
-          return { fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
-        } catch (err) {
-          // Only "its own font cannot draw this" falls through; nothing was changed.
-          if (!(err instanceof Error) || !err.message.includes('E_OWN_FONT')) throw err;
+        // Its own font first — none handed over asks the core for it — unless
+        // the person chose a face for the new words. New lines for the same
+        // words are no reason to change what they are written in.
+        if (choice === 'auto' || after === before) {
+          try {
+            const result = await replace(null);
+            const fontUsed: FontUsed = { source: 'own', name: face?.family ?? '', wanted: face?.family ?? null };
+            return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+          } catch (err) {
+            // Only "its own font cannot draw this" falls through; nothing was changed.
+            if (!(err instanceof Error) || !err.message.includes('E_OWN_FONT')) throw err;
+          }
         }
-        const { used, bytes } = await resolveFont(face, text, paragraph?.direction ?? 'ltr', hostFontProviders(client));
-        const result = await doc.replace_paragraph(page, paragraphIndex, text, bytes);
-        return { fontSubstituted: result.fontSubstituted, fontUsed: used, shrunk: result.shrunk === true };
-      } catch {
+        if (choice !== 'auto') {
+          const result = await replace(await loadEditFont(choice));
+          const fontUsed: FontUsed = { source: 'chosen', name: editFontName(choice), wanted: null };
+          return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+        }
+        // Automatic (`edit/fontMatch.ts`): one found for it.
+        const { used, bytes } = await resolveFont(face, after, paragraph?.direction ?? 'ltr', hostFontProviders(client));
+        const result = await replace(bytes);
+        // Words added here, corrected in the very face they were added in: nothing was substituted.
+        const same = paragraph?.added === true && used.source === 'bundled' && used.name.toLowerCase() === used.wanted?.toLowerCase();
+        return { para: result.para, fontSubstituted: result.fontSubstituted && !same, fontUsed: used, shrunk: result.shrunk === true };
+      } catch (error) {
         if (!stillOpen(doc)) return null;
         dispatch({ type: 'EDIT_BUSY', busy: false });
-        dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+        dispatch({ type: 'DOCUMENT_FAILED', error: textFailure(error) });
         return null;
       }
     },
@@ -2406,7 +2449,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state.edit.active]);
 
   const rememberFileChange = useCallback(
-    (page: number, before: Uint8Array) => changeDocument({ type: 'EDIT_FILE_CHANGED', page, ...copies.keep(before) }),
+    (page: number, before: Uint8Array, chosen?: ChosenAround) =>
+      changeDocument({ type: 'EDIT_FILE_CHANGED', page, ...copies.keep(before), chosen }),
     [copies, changeDocument],
   );
   /** The history with one more change of the whole file on it: `before` is the file without it. */
@@ -2424,36 +2468,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [copies, tabHistories, state.edit.stack, tabs]);
 
   /**
-   * A new line of text where the user pointed. There is no paragraph to
-   * replay for it, so it goes on the undo stack as a picture or link change
-   * does: the file as it was is kept, and Undo puts it back.
+   * New text where the person pointed: a block of its own, chosen once it is
+   * there, so that moving it and taking it away are beside it. The file as it
+   * was is kept, as for a picture or a link, and Undo puts it back.
    */
   const addTextNow = useCallback(
-    async (page: number, x: number, y: number, size: number, text: string) => {
-      const doc = documentRef.current;
-      if (!doc || stateRef.current.edit.busy) return;
-      if (text.trim().length === 0) {
-        dispatch({ type: 'EDIT_CANCEL' });
-        return;
-      }
+    async (doc: RemoteDocument, page: number, words: NewText, added: NewTextPlace | null): Promise<boolean> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
       try {
-        const font = await loadEditFont(fontForNewText(stateRef.current.edit.font, text));
+        const font = await loadEditFont(fontForNewText(stateRef.current.edit.font, words.text));
         const before = await doc.save();
-        await doc.add_text(page, x, y, size, text, font);
-        if (!stillOpen(doc)) return;
-        rememberFileChange(page, before);
-      } catch {
-        if (!stillOpen(doc)) return;
+        const { para } = (await doc.call<TextPlaced>('text.add', { page, ...words }, [font.slice().buffer as ArrayBuffer])).result;
+        if (!stillOpen(doc)) return false;
+        changeDocument({
+          type: 'EDIT_FILE_CHANGED',
+          page,
+          ...copies.keep(before),
+          chosen: { before: null, after: { page, paragraphIndex: para } },
+          added,
+        });
+        return true;
+      } catch (error) {
+        if (!stillOpen(doc)) return false;
         dispatch({ type: 'EDIT_BUSY', busy: false });
-        dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+        dispatch({ type: 'DOCUMENT_FAILED', error: textFailure(error) });
+        return false;
       }
     },
-    [rememberFileChange, stillOpen],
+    [changeDocument, copies, stillOpen],
   );
   const addText = useCallback(
-    (page: number, x: number, y: number, size: number, text: string) => underWay(addTextNow(page, x, y, size, text)),
-    [underWay, addTextNow],
+    async (page: number, words: NewText) => {
+      if (words.text.trim().length === 0) {
+        dispatch({ type: 'EDIT_CANCEL' });
+        return true;
+      }
+      // The box it was typed in, by now: another can be open before the core has drawn this one.
+      const added = stateRef.current.edit.adding;
+      return (await changeInTurn((doc) => addTextNow(doc, page, words, added))) === true;
+    },
+    [changeInTurn, addTextNow],
   );
 
   /**
@@ -2463,30 +2517,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * last line twice once the new text wrapped (`edit/editStack.ts`).
    */
   const commitParagraph = useCallback(
-    (entry: EditEntry) =>
-      underWay(
-        (async () => {
-          if (entry.after === entry.before) {
-            dispatch({ type: 'EDIT_CANCEL' });
-            return;
-          }
-          // The file as it was, for Undo: see `stepInEngine`.
-          const doc = documentRef.current;
-          if (!doc || stateRef.current.edit.busy) return;
-          let before: Uint8Array;
-          try {
-            before = await doc.save();
-          } catch {
-            if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
-            return;
-          }
-          if (!stillOpen(doc)) return;
-          const applied = await replaceParagraph(entry.page, entry.paragraphIndex, entry.after);
-          if (applied === null || !stillOpen(doc)) return;
-          changeDocument({ type: 'EDIT_APPLIED', entry, ...copies.keep(before), ...applied });
-        })(),
-      ),
-    [underWay, replaceParagraph, changeDocument, stillOpen, copies],
+    async (entry: EditEntry, also: WithWords = {}) => {
+      const moved = also.by !== undefined && (also.by[0] !== 0 || also.by[1] !== 0);
+      if (entry.after === entry.before && !moved && also.width === undefined) {
+        dispatch({ type: 'EDIT_CANCEL' });
+        if (also.leave) dispatch({ type: 'EDIT_CHOOSE', block: null });
+        return true;
+      }
+      const applied = await changeInTurn(async (doc) => {
+        // The file as it was, for Undo: see `stepInEngine`.
+        let before: Uint8Array;
+        try {
+          before = await doc.save();
+        } catch {
+          if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+          return false;
+        }
+        if (!stillOpen(doc)) return false;
+        const done = await replaceParagraph(doc, entry, { ...also, by: moved ? also.by : undefined });
+        if (done === null || !stillOpen(doc)) return false;
+        const { para, ...applied } = done;
+        const block = (paragraphIndex: number) => ({ page: entry.page, paragraphIndex });
+        changeDocument({
+          type: 'EDIT_APPLIED',
+          entry,
+          ...copies.keep(before),
+          chosen: { before: block(entry.paragraphIndex), after: also.leave ? null : block(para) },
+          ...applied,
+        });
+        return true;
+      });
+      return applied === true;
+    },
+    [changeInTurn, replaceParagraph, changeDocument, stillOpen, copies],
   );
 
   /**
@@ -2521,6 +2584,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           stack,
           page: change.page,
           fontSubstituted: false,
+          // A text is chosen where its tools are: not by a step taken in Organize.
+          chosen: stateRef.current.edit.active ? change.chosen : null,
           shape: { pageCount: opened.pageCount, pageSizes: opened.pageSizes },
         });
         if (change.fromView && direction === 'undo') dispatch({ type: 'TOAST', key: 'undo.together' });
@@ -2592,27 +2657,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * a change or an earlier step is still on its way is made after it. (A
    * press used to be dropped then.) And it is part of the file from the
    * moment it is pressed, so Save straight after it writes the file with it.
+   *
+   * While the engine has the file it takes its turn among the changes made in
+   * Edit (`changeInTurn`), so that what is asked for after it is made after
+   * it: a text moved, Undo and another move in one breath are made in that
+   * order. Anywhere else, and while the file is on its way from one holder to
+   * the other, it is made by whichever has the file once that is over.
    */
   const stepHistory = useCallback(
     (direction: 'undo' | 'redo'): Promise<void> => {
       const tab = activeTabRef.current;
       const sequence = openSequence.current;
-      const earlier = Promise.all([changes.settled(), viewChanges.settled()]);
+      // Pressed over another document than the one on screen by now, it is dropped.
+      const here = () => tab === activeTabRef.current && sequence === openSequence.current && documentRef.current !== null;
+      const asked = changes.settled();
+      const inEngine = () =>
+        changes.inTurn(async () => {
+          // A page change in Organize takes no turn: one on its way is waited for.
+          await asked;
+          if (here()) await stepInEngine(direction);
+        });
+      if (warraqOwnsDocument(stateRef.current) && truth.settled()) return inEngine();
+      const earlier = Promise.all([asked, viewChanges.settled()]);
       return viewChanges.track(
         (async () => {
           await earlier;
           await truth.whenSettled(HANDOVER_LIMIT_MS).catch(onlyLogged('waiting for the file before Undo'));
-          // Pressed over another document than the one on screen by now.
-          if (tab !== activeTabRef.current || sequence !== openSequence.current || !documentRef.current || !truth.settled()) return;
-          if (warraqOwnsDocument(stateRef.current)) await underWay(stepInEngine(direction));
-          else await stepInView(direction);
+          if (!here() || !truth.settled()) return;
+          await (warraqOwnsDocument(stateRef.current) ? inEngine() : stepInView(direction));
         })(),
       );
     },
-    [changes, viewChanges, truth, underWay, stepInEngine, stepInView],
+    [changes, viewChanges, truth, stepInEngine, stepInView],
   );
   const undoEdit = useCallback(() => stepHistory('undo'), [stepHistory]);
   const redoEdit = useCallback(() => stepHistory('redo'), [stepHistory]);
+  const pageRevision = useCallback((page: number) => stateRef.current.edit.pageRevisions[page] ?? 0, []);
 
   /**
    * One page change (`pages.rotate`, `reorder`, `delete`, `insert_blank`) on
@@ -3533,10 +3613,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return warraqOwnsDocument(stateRef.current) ? { page, visible: [page] } : null;
   }, []);
 
-  // The steps the view has of its own, while it shows the file, and those of the document.
-  const stepping = state.edit.busy || state.organize.busy;
-  const canUndo = (embedShowing && embedHistory.canUndo) || (!stepping && canUndoStack(state.edit.stack));
-  const canRedo = (embedShowing && embedHistory.canRedo) || (!stepping && canRedoStack(state.edit.stack));
+  // The steps the view has of its own, while it shows the file, and those of
+  // the document. While a change is on its way too: a step asked for then is
+  // made after it (`stepHistory`).
+  const canUndo = (embedShowing && embedHistory.canUndo) || canUndoStack(state.edit.stack);
+  const canRedo = (embedShowing && embedHistory.canRedo) || canRedoStack(state.edit.stack);
   // EmbedPDF's own Undo and Redo — its keys, and the buttons on its toolbars — are these.
   useEffect(() => {
     if (!embed) return;
@@ -3723,12 +3804,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     saveForClose.current = () => save(false);
   }, [save]);
-  const saveDocument = useCallback(async () => {
-    await save(false);
-  }, [save]);
-  const saveToDevice = useCallback(async () => {
-    await save(true);
-  }, [save]);
+  const saveDocument = useCallback(() => save(false), [save]);
+  const saveToDevice = useCallback(() => save(true), [save]);
 
   const onFileInput = (event: ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files ? [...event.target.files] : [];
@@ -3831,7 +3908,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       commitParagraph,
       rememberFileChange,
       stillOpen,
-      changeUnderWay: underWay,
+      changeInTurn,
+      pageRevision,
       addText,
       undoEdit,
       redoEdit,
@@ -3927,7 +4005,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       commitParagraph,
       rememberFileChange,
       stillOpen,
-      underWay,
+      changeInTurn,
+      pageRevision,
       addText,
       undoEdit,
       redoEdit,

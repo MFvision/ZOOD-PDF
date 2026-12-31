@@ -1,5 +1,5 @@
 //! Pure-Rust backend on `hayro` (raster) and `hayro-interpret` (glyph device).
-use crate::{Bitmap, MarkedGlyphs, RenderDoc, RenderError};
+use crate::{Bitmap, MarkedGlyphs, RenderDoc, RenderError, MAX_NESTED};
 use hayro::vello_cpu::kurbo::{Affine, BezPath, Rect};
 use hayro::{render, RenderCache, RenderSettings};
 use hayro_interpret::font::Glyph;
@@ -229,6 +229,7 @@ struct RuleDevice {
     /// or dashed line is drawn as a row of them.
     dots: Vec<(f64, f64, f64, f64)>,
     pictures: Vec<[f32; 4]>,
+    letters: Vec<(f32, f32)>,
 }
 
 /// A filled rectangle no thicker than this is a line, not a box.
@@ -475,17 +476,31 @@ impl<'a> Device<'a> for RuleDevice {
     fn draw_glyph(
         &mut self,
         _: &Glyph<'a>,
-        _: Affine,
-        _: Affine,
+        transform: Affine,
+        glyph_transform: Affine,
         _: &Paint<'a>,
-        _: &GlyphDrawMode,
+        mode: &GlyphDrawMode,
     ) {
+        // A scan's own text layer is drawn so that nobody sees it.
+        if !matches!(mode, GlyphDrawMode::Invisible) && self.letters.len() < crate::MAX_LETTERS {
+            let c = (transform * glyph_transform).as_coeffs();
+            self.letters.push((c[4] as f32, c[5] as f32));
+        }
     }
-    fn draw_image(&mut self, _: Image<'a, '_>, transform: Affine) {
-        let r = transform.transform_rect_bbox(Rect::new(0.0, 0.0, 1.0, 1.0));
-        if self.pictures.len() < 1000 && r.width() > 2.0 && r.height() > 2.0 {
-            self.pictures
-                .push([r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32]);
+    fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
+        // The picture arrives in its own pixels, not as the square of one
+        // point it is in the file. Measured as that square, every picture
+        // was under half a point wide and none was ever reported (found
+        // with the scanned forms, 2026-12-31).
+        let (w, h) = (f64::from(image.width()), f64::from(image.height()));
+        let r = transform.transform_rect_bbox(Rect::new(0.0, 0.0, w, h));
+        if self.pictures.len() < crate::MAX_PICTURES && r.width() > 2.0 && r.height() > 2.0 {
+            let r = [r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32];
+            // Text some scanning programs put under their picture is hidden
+            // by it.
+            self.letters
+                .retain(|(x, y)| *x < r[0] || *x > r[2] || *y < r[1] || *y > r[3]);
+            self.pictures.push(r);
         }
     }
     fn pop_clip_path(&mut self) {}
@@ -496,9 +511,11 @@ impl<'a> Device<'a> for RuleDevice {
 #[derive(Default)]
 struct GlyphDevice {
     glyphs: Vec<PositionedGlyph>,
-    /// The marked-content sequences begun so far, and the ones open now.
+    /// The marked-content sequences begun so far, the ones open now, and how
+    /// many more are open inside those (`MAX_NESTED`).
     marked: MarkedGlyphs,
     open: Vec<u32>,
+    deeper: usize,
     /// A font's id, by the address of its bytes; valid only while `held`
     /// keeps those bytes alive (see `draw_glyph`).
     font_ids: HashMap<usize, u32>,
@@ -763,6 +780,9 @@ impl<'a> Device<'a> for GlyphDevice {
         // baseline direction of this run; device y grows downwards, so negate
         let angle = -(c[1] as f32).atan2(c[0] as f32);
         self.marked.inside.push(self.open.clone());
+        self.marked
+            .drawn_by
+            .push((self.marked.shows.len() as u32).saturating_sub(1));
         self.glyphs.push(PositionedGlyph {
             x: center.map(|p| p.0).unwrap_or(c[4] as f32),
             y: center.map(|p| p.1).unwrap_or(c[5] as f32),
@@ -778,11 +798,24 @@ impl<'a> Device<'a> for GlyphDevice {
     fn pop_clip_path(&mut self) {}
     fn pop_transparency_group(&mut self) {}
     fn begin_marked_content(&mut self, tag: &[u8], _mcid: Option<i32>) {
-        self.open.push(self.marked.tags.len() as u32);
+        if self.open.len() < MAX_NESTED {
+            self.open.push(self.marked.tags.len() as u32);
+        } else {
+            self.deeper += 1;
+        }
         self.marked.tags.push(tag.to_vec());
     }
     fn end_marked_content(&mut self) {
-        self.open.pop();
+        match self.deeper.checked_sub(1) {
+            Some(left) => self.deeper = left,
+            None => {
+                self.open.pop();
+            }
+        }
+    }
+    fn begin_show_text(&mut self, pen: Affine) {
+        let [.., x, y] = pen.as_coeffs();
+        self.marked.shows.push((x as f32, y as f32));
     }
 }
 
@@ -850,6 +883,10 @@ impl RenderDoc for HayroDoc {
         Ok(page.render_dimensions())
     }
 
+    fn content(&self, index: usize) -> Option<&[u8]> {
+        self.pdf.pages().get(index)?.page_stream()
+    }
+
     fn render(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
         let page = self
             .pdf
@@ -913,6 +950,7 @@ impl RenderDoc for HayroDoc {
         // form, 2026-12-21).
         interpret_page(page, &mut ctx, &mut dev);
         dev.marked.page_glyphs = dev.glyphs.len();
+        dev.marked.page_shows = dev.marked.shows.len();
         interpret_annotations(page, &mut ctx, &mut dev);
         let mut glyphs = dev.glyphs;
         shape_recover(&mut glyphs, &dev.font_data, &dev.skeleton_fonts);
@@ -969,6 +1007,7 @@ impl RenderDoc for HayroDoc {
         Ok(crate::Drawing {
             rules: if dev.overflow { Vec::new() } else { dev.rules },
             pictures: dev.pictures,
+            letters: dev.letters,
         })
     }
 }
@@ -1034,6 +1073,34 @@ mod tests {
             .filter(|r| !r.horizontal && r.to - r.from > 15.0)
             .count();
         assert!(columns >= 3, "left, middle and right borders: {columns}");
+    }
+
+    /// A scan is one picture over the whole page, and says so; the interpreter
+    /// hands a picture over in its own pixels, and reading that as a square of
+    /// one point left every page without pictures (2026-12-31).
+    #[test]
+    fn a_scanned_page_says_where_its_picture_lies() {
+        let read = |path: &str| {
+            std::fs::read(format!(
+                "{}/../../../tests/{path}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap()
+        };
+        let scan = HayroDoc::open(read("fixtures/forms-scanned/ar-lines.pdf"), None).unwrap();
+        let (w, h) = scan.page_size(0).unwrap();
+        let pictures = scan.drawing(0).unwrap().pictures;
+        assert_eq!(pictures.len(), 1, "{pictures:?}");
+        for (at, want) in pictures[0].iter().zip([0.0, 0.0, w, h]) {
+            assert!((at - want).abs() < 0.5, "{pictures:?}");
+        }
+        // A picture on part of a page, where it was put.
+        let part = HayroDoc::open(read("fixtures/forms-scanned/mixed.pdf"), None).unwrap();
+        let pictures = part.drawing(0).unwrap().pictures;
+        assert_eq!(pictures.len(), 1, "{pictures:?}");
+        for (at, want) in pictures[0].iter().zip([56.0, 440.0, 540.0, 770.0]) {
+            assert!((at - want).abs() < 0.5, "{pictures:?}");
+        }
     }
 
     #[test]

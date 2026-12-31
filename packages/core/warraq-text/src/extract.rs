@@ -36,6 +36,16 @@ pub fn with_actual_text(
     inside: &[Vec<u32>],
     texts: &[Option<String>],
 ) -> Vec<PositionedGlyph> {
+    with_actual_text_and_homes(glyphs, inside, texts).0
+}
+
+/// [`with_actual_text`], and for each of `glyphs` which of those returned
+/// says what it says; none for one that says nothing.
+pub fn with_actual_text_and_homes(
+    glyphs: Vec<PositionedGlyph>,
+    inside: &[Vec<u32>],
+    texts: &[Option<String>],
+) -> (Vec<PositionedGlyph>, Vec<Option<usize>>) {
     let span_of = |i: usize| -> Option<u32> {
         inside
             .get(i)?
@@ -52,6 +62,8 @@ pub fn with_actual_text(
     }
     let mut replaced: std::collections::HashMap<usize, Option<PositionedGlyph>> =
         Default::default();
+    // The glyph each of a merged run's stands with: its first.
+    let mut first_of: Vec<usize> = (0..glyphs.len()).collect();
     for (k, members) in &runs {
         let text = texts[*k as usize].clone().unwrap_or_default();
         let run: Vec<&PositionedGlyph> = members.iter().map(|&i| &glyphs[i]).collect();
@@ -88,16 +100,19 @@ pub fn with_actual_text(
         replaced.insert(members[0], merged);
         for &i in &members[1..] {
             replaced.insert(i, None);
+            first_of[i] = members[0];
         }
     }
-    glyphs
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, g)| match replaced.remove(&i) {
-            Some(merged) => merged,
-            None => Some(g),
-        })
-        .collect()
+    let mut out = Vec::with_capacity(glyphs.len());
+    let mut kept_at: Vec<Option<usize>> = vec![None; glyphs.len()];
+    for (i, g) in glyphs.into_iter().enumerate() {
+        if let Some(g) = replaced.remove(&i).unwrap_or(Some(g)) {
+            kept_at[i] = Some(out.len());
+            out.push(g);
+        }
+    }
+    let homes = first_of.into_iter().map(|i| kept_at[i]).collect();
+    (out, homes)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -117,6 +132,16 @@ pub struct TextLine {
     /// a crooked scan's text layer — where its chars were drawn, in the
     /// run's own frame; `None` for a level line, which has `spans`.
     pub turned: Option<Turned>,
+}
+
+impl TextLine {
+    /// The line with its letters taken to be of this size and to stand on
+    /// this baseline: its box from their top to a little below it, as
+    /// `reconstruct_lines` gives one. For a level line.
+    pub fn set_in(mut self, size: f32, baseline: f32) -> TextLine {
+        (self.y, self.height) = (baseline - size, size * 1.2);
+        self
+    }
 }
 
 /// Where a turned line's chars were drawn, in its run's own frame: turned
@@ -787,6 +812,15 @@ fn reading_keys(
 }
 
 pub fn reconstruct_lines(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
+    lines_and_glyphs(glyphs)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
+}
+
+/// [`reconstruct_lines`], with the glyphs each line is read from: their
+/// indices in `glyphs`, spaces and marks among them.
+pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>)> {
     // The slice is in CONTENT order, which carries information geometry does not:
     // a shaper emits a mark immediately next to the base it belongs to (before it
     // for right-to-left runs, after it for left-to-right ones) and positions it at
@@ -949,6 +983,7 @@ pub fn reconstruct_lines(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
     let mut base_indices: Vec<usize> = where_base.keys().copied().collect();
     base_indices.sort_unstable();
     let mut attached: Vec<LineGlyphs> = vec![vec![]; lines.len()];
+    let mut marks_of: Vec<Vec<usize>> = vec![vec![]; lines.len()];
     for (ci, m) in marks {
         let after = base_indices.partition_point(|b| *b < ci);
         let candidates: Vec<usize> = [
@@ -1013,6 +1048,7 @@ pub fn reconstruct_lines(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
         if let Some(bi) = chosen {
             let (li, pos) = where_base[&bi];
             attached[li].push((pos, m));
+            marks_of[li].push(ci);
         }
     }
 
@@ -1174,16 +1210,21 @@ pub fn reconstruct_lines(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
                 max_y - min_y + 2.0 * size,
             )
         };
-        out.push(TextLine {
-            text,
-            x: bx,
-            y: by,
-            width: bw,
-            height: bh,
-            direction,
-            spans,
-            turned,
-        });
+        let mut members: Vec<usize> = bases.iter().map(|(ci, _)| *ci).collect();
+        members.append(&mut marks_of[li]);
+        out.push((
+            TextLine {
+                text,
+                x: bx,
+                y: by,
+                width: bw,
+                height: bh,
+                direction,
+                spans,
+                turned,
+            },
+            members,
+        ));
     }
     out
 }

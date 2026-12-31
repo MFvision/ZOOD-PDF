@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { newProfile, withValue } from '../ai/profile/wallet';
+import type { Target } from '../ai/profile/wallet';
+import { boxOf, offersFor, turnedBack } from './blankOffers';
+import type { PageWord } from './blankOffers';
+import type { PageRect, Proposal } from './formTypes';
+
+const MINE: [Target, string][] = [
+  ['nameAr', 'سارة العتيبي'],
+  ['nameEn', 'Sara Alotaibi'],
+  ['phone', '0501234567'],
+  ['email', 'sara@example.sa'],
+  ['nationalId', '1023456789'],
+  ['birthDate', '1990-03-07'],
+];
+const me = MINE.reduce((profile, [target, value]) => withValue(profile, target, value), newProfile('Me'));
+
+/** A page as rows of words and places: a string is words, a string in an array is the label of a place after it. */
+type Cell = string | [label: string, more?: Partial<Proposal>];
+function page(rows: Cell[][]): { places: Proposal[]; words: PageWord[] } {
+  const places: Proposal[] = [];
+  const words: PageWord[] = [];
+  rows.forEach((cells, row) => {
+    const top = 40 + row * 30;
+    cells.forEach((cell, column) => {
+      const rtl = /[؀-ۿ]/.test(typeof cell === 'string' ? cell : cell[0]);
+      // Read from the right in Arabic: the first cell is the rightmost.
+      const left = rtl ? 400 - column * 180 : 40 + column * 180;
+      const text = typeof cell === 'string' ? cell : cell[0];
+      let x = rtl ? left + 170 : left;
+      for (const word of text.split(' ')) {
+        const wide = word.length * 5;
+        const bbox: PageRect = rtl ? [x - wide, top, x, top + 12] : [x, top, x + wide, top + 12];
+        words.push({ text: word, bbox });
+        x += rtl ? -(wide + 4) : wide + 4;
+      }
+      if (typeof cell === 'string') return;
+      const rect: PageRect = rtl ? [left, top, x - 4, top + 15] : [x + 4, top, left + 170, top + 15];
+      places.push({ id: `p${places.length + 1}`, page: 0, kind: 'text', name: text, tooltip: text, rect, rtl, source: 'line', pattern: null, named: true, ...cell[1] });
+    });
+  });
+  return { places, words };
+}
+
+/** What is offered, by label: the value, with a "?" where the person is asked. */
+function offered(rows: Cell[][]): Record<string, string> {
+  const { places, words } = page(rows);
+  const offers = offersFor(places, () => [words], me, {});
+  return Object.fromEntries(places.flatMap((place) => (offers.has(place.id) ? [[place.tooltip, `${offers.get(place.id)!.value}${offers.get(place.id)!.sure ? '' : '?'}`]] : [])));
+}
+
+describe('what My details offers for the places of a scanned form', () => {
+  it("the person's own, in Arabic and English", () => {
+    expect(offered([['استمارة تسجيل'], [['الاسم الكامل:']], [['رقم الجوال:'], ['تاريخ الميلاد:', { kind: 'date', pattern: 'dd/mm/yyyy' }]], [['ملاحظات:']]])).toEqual({
+      'الاسم الكامل:': 'سارة العتيبي',
+      'رقم الجوال:': '0501234567',
+      'تاريخ الميلاد:': '07/03/1990',
+    });
+    expect(offered([['Course registration'], [['Full name:'], ['Mobile:']]])).toEqual({ 'Full name:': 'Sara Alotaibi', 'Mobile:': '0501234567' });
+  });
+  it('nothing under a heading that names somebody else, and again after the next heading', () => {
+    expect(offered([[['Email:']], ['In an emergency we call'], [['Name'], ['Relationship'], ['Telephone']], ['About you'], [['ID number:']]])).toEqual({
+      'Email:': 'sara@example.sa',
+      'ID number:': '1023456789',
+    });
+    expect(offered([[['الاسم:']], ['بيانات ولي الأمر'], [['الاسم الكامل:']], [['رقم الجوال:']]])).toEqual({ 'الاسم:': 'سارة العتيبي' });
+  });
+  it("on one line after a manager's name, the phone is the manager's; on the lines below it is asked", () => {
+    expect(offered([[['اسم المدير المباشر:'], ['رقم الجوال:']], [['البريد الإلكتروني:']]])).toEqual({ 'البريد الإلكتروني:': 'sara@example.sa?' });
+  });
+  it('a label with a word it does not know is left empty', () => {
+    expect(offered([[["Fathcr's mobile:"]]])).toEqual({});
+  });
+  it('a label that stands there twice is asked each time; a second place for the same detail is asked', () => {
+    const { places, words } = page([[['Name:']], [['Name:']]]);
+    expect([...offersFor(places, () => [words], me, {}).values()].map((offer) => offer.sure)).toEqual([false, false]);
+    expect(offered([[['Full name:']], [['Name:']]])).toEqual({ 'Full name:': 'Sara Alotaibi', 'Name:': 'Sara Alotaibi?' });
+  });
+  it("a student's name is asked where a guardian signs, and is the student's own elsewhere", () => {
+    expect(offered([[['اسم الطالب']], ['سبب الخروج'], [['ولي الأمر']]])).toEqual({ 'اسم الطالب': 'سارة العتيبي?' });
+    expect(offered([[['Student name']], ['Signed by a parent or guardian']])).toEqual({ 'Student name': 'Sara Alotaibi?' });
+    expect(offered([[['اسم الطالب']], [['رقم الجوال']]])).toEqual({ 'اسم الطالب': 'سارة العتيبي', 'رقم الجوال': '0501234567' });
+  });
+  it('under a heading about somebody ZOOD does not know, the values are asked, not ticked', () => {
+    expect(offered([['بيانات القرطاس'], [['رقم الجوال']]])).toEqual({ 'رقم الجوال': '0501234567?' });
+    expect(offered([['Zorgle details'], [['Mobile']]])).toEqual({ Mobile: '0501234567?' });
+    expect(offered([['Second applicant'], [['Mobile']]])).toEqual({});
+    expect(offered([['Contact details'], [['Mobile']]])).toEqual({ Mobile: '0501234567' });
+    expect(offered([['البيانات الشخصية'], [['رقم الجوال']]])).toEqual({ 'رقم الجوال': '0501234567' });
+  });
+  // The second checker's clinic sheet, «تسجيل مراجع», was offered nothing: its title was taken for a heading about a reviewer (2026-12-31).
+  it('the title of the page says what the form is, not whose details it asks for', () => {
+    const ar: Cell[][] = [[['اسم المريض:']], [['رقم الجوال:']]];
+    const mine = { 'اسم المريض:': 'سارة العتيبي', 'رقم الجوال:': '0501234567' };
+    for (const title of ['تسجيل مراجع', 'نموذج زيارة الطبيب', 'مجمع الطبيب الحديث', 'سجل مراجعة العيادة', 'طلب إجازة - المدير المباشر', 'نموذج معلومات القرطاس']) expect([title, offered([[title], ...ar])]).toEqual([title, mine]);
+    // A number and a date above the title, and a letterhead over it.
+    expect(offered([[['الرقم:'], ['التاريخ:']], ['تسجيل مراجع'], ...ar])).toEqual(mine);
+    expect(offered([['مجمع الطبيب الحديث'], ['فرع الرياض'], ['تسجيل مراجع'], ...ar])).toEqual(mine);
+    for (const title of ['Doctor visit form', 'Manager training registration', 'Supplier information form']) expect([title, offered([[title], [['Full name:']], [['Mobile:']]])]).toEqual([title, { 'Full name:': 'Sara Alotaibi', 'Mobile:': '0501234567' }]);
+  });
+  // The first checker's third list: the first version of the title rule let these through (2026-12-31).
+  const under = (top: string) => Object.values(offered(/[؀-ۿ]/.test(top) ? [[top], [['الاسم:']], [['رقم الجوال:']]] : [[top], [['Name:']], [['Mobile:']]]));
+  it.each([
+    'Centre manager', 'Hospital director', 'Clinic doctor', 'Clinic nurse', 'Visit supervisor', 'Registration officer', 'Registration witness', 'Application guarantor', 'Manager approval request', 'Request for a companion', 'Manager - clinic', 'Clinic - doctor', 'Director of the hospital', 'Registration employee',
+    'Form received by', 'Application received by', 'Request approved by manager', 'Permit issued by', 'Checked by', 'To be completed by the office', 'For clinic use', 'For office use only', 'Hospital use only', 'For staff use only', 'Application auditor',
+    'مدير المركز', 'مشرف المركز', 'طبيب العيادة', 'ممرض العيادة', 'معلم المركز', 'مستلم الطلب', 'معتمد الطلب', 'مراجع الطلب', 'مدقق النموذج', 'موظف التسجيل', 'كفيل مقدم الطلب', 'مرافق الزيارة', 'المدير المعتمد للطلب', 'المدير - المركز', 'نموذج موافقة المدير',
+    'الموظف المختص', 'موظف الاستقبال', 'Reception staff', 'For use by the office', 'طلب توصية المدير',
+    'لاستخدام العيادة', 'للاستخدام الرسمي', 'خاص بالمستشفى', 'خاص بالإدارة', 'يعبأ من قبل الإدارة', 'لاستخدام الموظف المختص',
+  ])('under "%s" nothing is ticked', (top) => expect(under(top).filter((value) => !value.endsWith('?'))).toEqual([]));
+  it.each([
+    'Employee registration form', 'Clinic registration form', 'Visit request', 'Patient registration', 'Training application', 'Doctor visit form', 'Doctor visit', 'Doctor Saleh Clinic', 'Application for manager training', 'Leave request - direct manager', 'Form 12: doctor visit', 'Doctor visit form 2',
+    'Application details', 'Visit details', 'To be completed by the applicant', 'Application submitted by', 'Applications received by 5 March are considered', 'Form to be completed by hand', 'Please return this form to your manager',
+    'طلب إجازة', 'نموذج تسجيل مريض', 'تسجيل مراجع', 'نموذج زيارة الطبيب', 'مجمع الطبيب الحديث', 'بيانات الطلب', 'تفاصيل الزيارة', 'خاص بالمتقدم', 'خاص بمقدم الطلب', 'For use in Saudi Arabia', 'Payment received by cheque', 'يعبأ من قبل المتقدم', 'بيانات الموظف', 'Visit form نموذج زيارة الطبيب',
+  ])('under "%s" the person\'s own are ticked', (top) => expect([under(top).length, under(top).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  it('a box for the office beside the title does not empty the form', () => {
+    expect(offered([['For office use only'], ['Doctor visit form'], [['Name:']], [['Mobile:']]])).toEqual({ 'Name:': 'Sara Alotaibi', 'Mobile:': '0501234567' });
+    expect(offered([['For office use only'], ['Personal details'], [['Mobile:']]])).toEqual({ 'Mobile:': '0501234567' });
+    expect(offered([['Application form'], [['Name:']], ['For office use only'], [['Mobile:']]])).toEqual({ 'Name:': 'Sara Alotaibi' });
+  });
+  it('under a title about a relative, a guarantor or an emergency the values are asked, but for what is said to be the person', () => {
+    for (const title of ['Emergency contact form', 'Guarantor form']) expect([title, offered([[title], [['Employee name:']], [['Mobile:']]])]).toEqual([title, { 'Employee name:': 'Sara Alotaibi', 'Mobile:': '0501234567?' }]);
+    expect(offered([['نموذج الكفيل'], [['الاسم:']], [['رقم الجوال:']]])).toEqual({ 'الاسم:': 'سارة العتيبي?', 'رقم الجوال:': '0501234567?' });
+    expect(offered([['Emergency contact form'], ['Employee details'], [['Name:']], ['Emergency contact'], [['Telephone:']]])).toEqual({ 'Name:': 'Sara Alotaibi' });
+  });
+  it('a heading that is no title still counts, at the top of a page too', () => {
+    for (const heading of ['Guarantor', 'Doctor', 'Witness details', 'Second applicant']) expect([heading, offered([[heading], [['Name:']], [['Mobile:']]])]).toEqual([heading, {}]);
+    for (const heading of ['الكفيل', 'موافقة المدير', 'مندوب مقدم الطلب', 'المدير المباشر']) expect([heading, offered([[heading], [['الاسم:']], [['رقم الجوال:']]])]).toEqual([heading, {}]);
+    // Further down, a form's word makes no title of it.
+    expect(offered([[['Full name:']], [['Email:']], [['ID number:']], ['Doctor report'], [['Name:']], [['Mobile:']]])).toEqual({ 'Full name:': 'Sara Alotaibi', 'Email:': 'sara@example.sa', 'ID number:': '1023456789' });
+    expect(offered([['Guarantor'], ['Personal information'], [['Mobile:']]])).toEqual({});
+  });
+  it("after a doctor's name, the patient's own name is the person's, and so is what follows it", () => {
+    expect(offered([['العيادة'], [['اسم الطبيب:']], [['اسم المريض:']], [['رقم الجوال:']]])).toEqual({ 'اسم المريض:': 'سارة العتيبي', 'رقم الجوال:': '0501234567' });
+  });
+  it('a place with no words beside it, a tick box, a signature and a plain date are left empty', () => {
+    expect(offered([[['Name', { named: false }]], [['Email', { kind: 'checkbox' }]], [['Name of signatory', { kind: 'signature' }]], [['Date', { kind: 'date' }]]])).toEqual({});
+  });
+  it('a Hijri date is not given a Gregorian one', () => {
+    expect(offered([[['تاريخ الميلاد:', { kind: 'hijri', pattern: 'dd/mm/yyyy هـ' }]]])).toEqual({});
+  });
+  it('letter boxes: a date is its digits, and a number too long for them is not ticked', () => {
+    expect(boxOf({ kind: 'date', pattern: 'dd/mm/yyyy', comb: 8 })).toEqual({ maxLength: 8, datePattern: 'ddmmyyyy' });
+    expect(offered([[['Date of birth', { kind: 'date', comb: 8 }]], [['Mobile', { comb: 6 }]]])).toEqual({ 'Date of birth': '07031990', Mobile: '0501234567?' });
+  });
+  it('words read off a crooked scan are put back where they stand on it', () => {
+    const size = { width: 600, height: 800 };
+    const [word] = turnedBack([{ text: 'x', bbox: [595, 395, 605, 405] }], 2, size);
+    // The page leans counter-clockwise: what is level at the right edge stands higher on the scan.
+    expect((word!.bbox[1] + word!.bbox[3]) / 2).toBeCloseTo(400 - 300 * Math.sin(Math.PI / 90), 1);
+  });
+});

@@ -104,9 +104,9 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     kind: 'choice',
     choices: [
       { value: 'home', label: 'prefs.startWith.home', words: ['home', 'home screen', 'رئيسيه', 'شاشه رئيسيه'] },
-      { value: 'reopen', label: 'prefs.startWith.reopen', words: ['reopen', 'last files', 'last documents', 'اخر الملفات', 'اخر المستندات'] },
+      { value: 'reopen', label: 'prefs.startWith.reopen', words: ['reopen', 'last files', 'last documents', 'اخر الملفات', 'اخر المستندات', 'اخر ملف', 'رجع الملفات'] },
     ],
-    names: ['open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at launch', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'البدايه'],
+    names: ['open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at start', 'at launch', 'when zood starts', 'when zood opens', 'reopen my last files', 'open my last files', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'عند الفتح', 'عند البدء', 'البدايه'],
   },
   {
     id: 'quitAsks',

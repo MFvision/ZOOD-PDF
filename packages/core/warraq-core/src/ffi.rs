@@ -158,8 +158,10 @@ fn code_of(error: &CoreError) -> i32 {
         CoreError::UnknownOp(_) => WARRAQ_E_UNKNOWN_OP,
         CoreError::Index(_) => WARRAQ_E_INDEX,
         CoreError::Sign(_) => WARRAQ_E_SIGN,
-        // The reply's name, `E_OWN_FONT`, is what a host tells it by.
+        // The reply's name (`E_OWN_FONT`, `E_PICTURE`) is what a host tells
+        // these two by.
         CoreError::OwnFont => WARRAQ_E_FONT,
+        CoreError::Picture => WARRAQ_E_EDIT,
         CoreError::Pdf(_) | CoreError::Render(_) => match code_prefix(&error.to_string()) {
             "E_PARSE" => WARRAQ_E_PARSE,
             "E_PASSWORD" => WARRAQ_E_PASSWORD,
@@ -501,10 +503,15 @@ pub unsafe extern "C" fn warraq_metadata(doc: *mut WarraqDocument) -> WarraqRepl
 
 /// `{"paragraphs":[{"index","text","x","y","width","height","direction",
 /// "alignment","fontSize","lineCount","fontFamily","fontWeight","fontItalic",
-/// "fontClass","ownFont"}]}` in device space, for hit-testing. The font
-/// fields are the face the file names for the paragraph (`fontFamily` empty
-/// when it names none, `fontClass` "serif" | "sans" | "unknown") and whether
-/// its own font can draw its text (`warraq_replace_paragraph` with no font).
+/// "fontClass","ownFont","movable","added","run"}]}` in device space, for
+/// hit-testing. The font fields are the face the file names for the
+/// paragraph (`fontFamily` empty when it names none, `fontClass` "serif" |
+/// "sans" | "unknown") and whether its own font can draw its text
+/// (`warraq_replace_paragraph` with no font). `movable` is false for the
+/// invisible text over a scan's picture, `added` true for words that were
+/// added, changed or moved here, and `run` how wide its lines run before
+/// they wrap (null: into the free room beside them). The `text.*` operations
+/// of `warraq_call` move, scale, change and delete a paragraph.
 ///
 /// # Safety
 /// `doc` is an open handle.
@@ -544,6 +551,9 @@ pub unsafe extern "C" fn warraq_paragraphs(doc: *mut WarraqDocument, index: usiz
                             "fontItalic": font.face.as_ref().is_some_and(|f| f.italic),
                             "fontClass": font.face.as_ref().map_or("unknown", |f| f.class.as_str()),
                             "ownFont": font.own_font,
+                            "movable": font.movable,
+                            "added": font.added,
+                            "run": font.run,
                         })
                     })
                     .collect();
@@ -836,6 +846,9 @@ mod tests {
         assert_eq!(first["fontItalic"], false);
         assert_eq!(first["fontClass"], "sans");
         assert_eq!(first["ownFont"], false);
+        assert_eq!(first["movable"], true);
+        assert_eq!(first["added"], false);
+        assert_eq!(first["run"], serde_json::Value::Null, "a line of one");
 
         let (picture, blobs) = ok(unsafe { warraq_render_page(doc, 0, 0.25) });
         let (w, h) = (
@@ -1001,6 +1014,20 @@ mod tests {
         let text = unsafe { CStr::from_ptr(raw) }.to_str().unwrap().to_string();
         assert_eq!(text, "a\u{FFFD}b");
         drop(unsafe { CString::from_raw(raw) });
+    }
+
+    /// Two refusals share a number with others of their kind, and a host
+    /// that has something to do about them knows them by name.
+    #[test]
+    fn a_refusal_a_host_acts_on_is_told_by_its_name() {
+        for (error, number, name) in [
+            (CoreError::OwnFont, WARRAQ_E_FONT, "E_OWN_FONT"),
+            (CoreError::Picture, WARRAQ_E_EDIT, "E_PICTURE"),
+        ] {
+            let (code, named, message) = failed(error_out(&error));
+            assert_eq!((code, named.as_str()), (number, name));
+            assert!(message.starts_with(name), "{message}");
+        }
     }
 
     #[test]

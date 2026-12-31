@@ -790,6 +790,12 @@ pub struct ParagraphDto {
     pub font_class: &'static str,
     /// Whether the paragraph's own font can draw the text it has now.
     pub own_font: bool,
+    /// Whether moving the words moves what is seen, whether they were added,
+    /// changed or moved here, and how wide their lines run before they wrap
+    /// (null: into the free room beside them). See `ParagraphFont`.
+    pub movable: bool,
+    pub added: bool,
+    pub run: Option<f32>,
 }
 
 #[tauri::command(async)]
@@ -838,6 +844,9 @@ pub fn doc_paragraphs(
                 font_italic: font.face.as_ref().is_some_and(|f| f.italic),
                 font_class: font.face.as_ref().map_or("unknown", |f| f.class.as_str()),
                 own_font: font.own_font,
+                movable: font.movable,
+                added: font.added,
+                run: font.run,
             })
             .collect())
     })

@@ -19,6 +19,7 @@ import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
+import { installTextTool } from './textTool';
 import { installUpright } from './turnSelected';
 import { installRadioGroups } from '../forms/radioGroups';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
@@ -473,6 +474,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const journeys = installJourneys(registry);
         // Radio buttons drawn one after another are one question (radioGroups.ts).
         const radios = installRadioGroups(registry);
+        // Words typed on a page, where it was clicked and with tools of their own (textTool.ts, EmbedTextLayer.tsx).
+        const words = installTextTool(registry);
         // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
         const jumps = linkJumpsIn(registry);
         // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
@@ -493,6 +496,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           lie();
           radios();
           journeys();
+          words();
           jumps.stop();
           reach();
           word();

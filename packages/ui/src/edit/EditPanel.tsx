@@ -41,6 +41,7 @@ export function EditPanel() {
 
   const chooseKind = (next: EditKind) => {
     updateEditPdf({ kind: next, image: null, link: null, draft: null, pending: null, cropping: false });
+    dispatch({ type: 'EDIT_CHOOSE', block: null });
     // The page layers only exist in Edit mode.
     if (next !== 'text' && !active) dispatch({ type: 'EDIT_MODE', active: true });
   };
@@ -82,7 +83,7 @@ function TextControls() {
   const dispatch = useAppDispatch();
   const { undoEdit, redoEdit, document } = useServices();
   const hasDocument = state.view === 'viewer' && state.document !== null && state.switching === null;
-  const { stack, active, busy, placing, addSize, font, editing, pageRevisions } = state.edit;
+  const { stack, active, placing, addSize, font, editing, pageRevisions } = state.edit;
   const mod = modKeyLabel();
 
   return (
@@ -160,14 +161,14 @@ function TextControls() {
           label={t('edit.undo')}
           icon={<Icon of={Undo2} mirror />}
           showLabel
-          disabled={!hasDocument || busy || !canUndo(stack)}
+          disabled={!hasDocument || !canUndo(stack)}
           onClick={() => void undoEdit()}
         />
         <IconButton
           label={t('edit.redo')}
           icon={<Icon of={Redo2} mirror />}
           showLabel
-          disabled={!hasDocument || busy || !canRedo(stack)}
+          disabled={!hasDocument || !canRedo(stack)}
           onClick={() => void redoEdit()}
         />
       </div>
@@ -208,7 +209,9 @@ function ResolvedFont({
   revision: number;
 }) {
   const t = useT();
-  const paragraph = useParagraphs(document, page, revision)?.[paragraphIndex];
+  const { list, at } = useParagraphs(document, page, revision);
+  // Read before the last change, the list has other paragraphs under these numbers.
+  const paragraph = at === revision ? list?.[paragraphIndex] : undefined;
   if (!paragraph) return null;
   const face = faceOf(paragraph);
   // A face's name stays as it is written, isolated from the sentence.

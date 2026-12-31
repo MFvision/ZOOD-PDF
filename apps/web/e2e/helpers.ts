@@ -293,6 +293,9 @@ export async function useAction(page: Page, name: string): Promise<string> {
   return activeMode(page);
 }
 
+/** The box words are typed in on a page of the reading view; there once the page was clicked with the text tool. */
+export const typingOnPage = (page: Page): Locator => page.locator('.embed-text textarea');
+
 /** Marked but not yet applied redactions, as EmbedPDF counts them. */
 export async function pendingRedactions(page: Page): Promise<number> {
   return page.evaluate(async () => {
