@@ -140,7 +140,11 @@ struct PartBApp {
                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         let ready = poll(timeout: 10) { button.exists && button.isHittable }
-        XCTAssertTrue(ready, "\(identifier) can be pressed; it was at \(moves.joined(separator: ", ")), now \(button.exists ? "\(button.frame)" : "gone"), bar \(bar.exists ? "\(bar.frame)" : "gone"), page \(page.exists ? "\(page.frame)" : "gone"), sheets \(app.sheets.count), alerts \(app.alerts.count): \(tree)")
+        if !ready {
+            // What lies over it, line by line: a log keeps one line of a failure.
+            for line in app.debugDescription.split(separator: "\n").prefix(220) { print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(220))") }
+        }
+        XCTAssertTrue(ready, "\(identifier) can be pressed; it was at \(moves.joined(separator: ", ")), now \(button.exists ? "\(button.frame)" : "gone"), bar \(bar.exists ? "\(bar.frame)" : "gone"), page \(page.exists ? "\(page.frame)" : "gone"), sheets \(app.sheets.count), alerts \(app.alerts.count), menu \(app.menuItems.allElementsBoundByIndex.map(\.label)): \(tree)")
         button.tap()
     }
 
