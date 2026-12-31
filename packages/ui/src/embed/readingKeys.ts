@@ -1,5 +1,6 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability, commandActive, embedScroller } from './embedControl';
+import { MARGIN_PX } from './singlePage';
 
 /**
  * The reading keys in EmbedPDF's view, where its own layout leaves them
@@ -220,8 +221,8 @@ export function readOn(registry: PluginRegistry, reading: Reading, onPages: bool
       if (!turnPage(registry, reading === 'start' ? 'first' : 'last')) scroller.scrollTop = down ? scroller.scrollHeight : 0;
       return true;
     }
-    // A page zoomed taller than the window is read to its end first.
-    if (room(scroller, down) > 1) {
+    // A page zoomed taller than the window is read to its end first; a few pixels are the strip's margin.
+    if (room(scroller, down) > MARGIN_PX) {
       const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
       scroller.scrollTop += down ? step : -step;
       return true;
