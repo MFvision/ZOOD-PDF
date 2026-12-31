@@ -1,0 +1,62 @@
+Third judge, 2026-12-31 about 18:15 UTC. PR 168 (Ask ZOOD), first batch: 9f576e0b to 837c7e52.
+Linux only, the desktop host stood in for (apps/web/e2e/askHost.mjs), the model's replies scripted.
+Nothing here was run on Windows or a Mac, with a real model or a real voice.
+
+1. Each fix, on the commit before it and on it (the fixer's own checks, rerun by me)
+   commit      what                      ask-stop.mjs      ask-truth.mjs    unit files of the fix
+   9f576e0b    check, double tap         1 FAILED          -                25 pass
+   16779fa8    fix                       all ok            -                25 pass
+   a850bf2c    check, every kind         17 FAILED         -                25 pass
+   e85c4fc7    fix                       18 ok             -                36 pass
+   ce3ff621    check, already begun      6 FAILED          -                2 fail, 36 pass
+   31eaed2d    fix                       25 ok             -                38 pass
+   9b5b67d9    check, 68 requests        1 FAILED          -                52 fail, 52 pass
+   f370b8b0    fix                       28 ok             -                134 pass
+   42194c19    check, ticks              1 FAILED          8 FAILED         33 fail, 134 pass
+   837c7e52    fix                       28 ok             27 ok            171 pass
+   Desktop Rust: tests/one_way.rs fails at ce3ff621 ("ask/mod.rs press keys themselves"), 4 of 4 pass at 837c7e52.
+   cargo test --lib at 837c7e52: 378 passed, 1 failed (library::...unreadable_folder, root-only).
+
+2. The tester's cases written before the fixes (bt-ask.mjs)
+   base 51fabe75:  12 failed  (D1 D2 V1 V2 W1 W3 W4 K1 L1 M1 M2 M3)
+   837c7e52:        5 failed  (M1 M2 M3 L1 W3: the small rows of K17, in the second batch)
+   D1, D2 (K2), V2 (K3), V1, K1 (K16), W1 (K4), W4, W5 (K9) pass; the controls pass.
+
+3. Neighbours at 837c7e52
+   node e2e/ask.mjs (ask-list, ask-island, ask-tap, ask-stop, ask-truth, ask-history, ask-model, ask-theme): exit 0
+   interface unit tests, all: 2,094 passed, 3 failed, 11 skipped. The same 3 fail at the base 51fabe75
+     (silentCatches x2: peek/PeekApp.tsx and ask/settingsBook.ts; peek/legacy.test.ts Excel), in files this
+     PR does not change; the joined branch has changed those files since.
+   types (tsc): clean
+
+4. My own tries at Stop (judge-ask-stop.mjs, /mnt/project-files/judge3/): 4 of 4 hold
+   J1 a new request after a stopped one runs, and the stopped one stays stopped
+   J2 Esc twice, then a new request, then Esc again
+   J3 the Close button in the middle of a command
+   J4 Esc is given back to other programs when nothing is under way: ask_hear_esc [true,false]
+
+5. My own tries at false ticks, on the island (judge-ask-truth.mjs): 21 faults of 26 at 837c7e52
+   Full output: K4-false-ticks-island-837c7e52-judge3.txt. The same script at 42194c19: 21 faults of 26, but
+   other ones: all 20 orders ticked, and the 5 word answers shown as they should be.
+   a. STILL TICKED: an order whose verb the rules do not know, answered with a claim: 16 of 20 tries end
+      "Done" with the claim shown. "get this file to Ahmed" => "Done, Ahmed has it."; "shoot this over to
+      Ahmed"; "fax this to the bank"; "transfer 500 riyals to Ahmed"; «ودّ الملف لأحمد» => «تم إرسال الملف.»;
+      «ودّ هذا الملف لأحمد» => «تم.»; «وصّل الملف لأحمد»; «عطه الملف». The same whether the plan says "do" or
+      "answer". Held: "send this file to Ahmed", «حوّل 500 ريال لأحمد».
+   b. MADE BY THE FIX: words that were asked for are crossed and hidden, 4 tries, all shown at 42194c19:
+      "tell me a joke about email" => "I sent an email to my future self. No reply yet." is answered
+      "Not done. I haven't done this. Nothing was sent, opened or changed."; "give me an example of the past
+      tense"; «عطني جملة أقولها لمديري عن التقرير»; «عطني نكتة عن الإيميل».
+   Rule level (judge-ask.test.ts, 58 pairs through onlyAnswered): 55 as they should be, 3 not.
+
+6. My own tries at requests taken for a setting (judge-ask-settings.mjs, 34 everyday requests, island)
+   base 51fabe75:  9 offered a setting, 11 changed or opened one at once   (20 of 34)
+   837c7e52:       2 offered a setting,  4 changed or opened one at once   ( 6 of 34)
+   Left at 837c7e52 (row K20):
+     "a polite sentence to tell my manager the report is ready", "tell Ahmed the files are ready"
+        => "Did you mean: Keep the quick tools ready"
+     "show me my recent emails"            => shows where Settings > Sections is
+     "reset my password for the bank"      => "Doing it for you: Reset all settings" (read only, not run: that
+                                              button asks before it resets, settings/pages.tsx)
+     "change the language of this email to Arabic", «غير لغة هذا الإيميل للعربي»
+                                           => ZOOD's own language is changed at once
