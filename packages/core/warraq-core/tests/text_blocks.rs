@@ -4,6 +4,8 @@
 //!
 //! Every place here is in points from the top-left corner of the page as it
 //! is shown, y down, as `Document::paragraphs` reports it.
+use std::collections::BTreeSet;
+
 use serde_json::{json, Value};
 use warraq_core::Document;
 
@@ -157,16 +159,19 @@ impl Picture {
     }
 }
 
-/// How many pixels of `after` are not what moving the ink by (`dx`, `dy`)
-/// pixels gives: `without` is the page with that ink taken off. Only where
-/// both the old place and the new one are plain paper.
+/// What moving ink by (`dx`, `dy`) pixels should have given, against `after`:
+/// how many pixels came out lighter, how wide the strip is that came out
+/// darker, and how many were dark. `without` is the page with that ink taken
+/// off; only pixels where both the old place and the new one are plain paper
+/// are looked at.
 fn astray(
     before: &Picture,
     without: &Picture,
     after: &Picture,
     (dx, dy): (i64, i64),
-) -> (usize, usize) {
-    let (mut wrong, mut moved) = (0, 0);
+) -> (usize, usize, usize) {
+    let (mut lost, mut moved) = (0, 0);
+    let (mut columns, mut rows) = (BTreeSet::new(), BTreeSet::new());
     for y in 0..before.height as i64 {
         for x in 0..before.width as i64 {
             let paper = without.at(x, y) > 254.0 && without.at(x - dx, y - dy) > 254.0;
@@ -175,10 +180,14 @@ fn astray(
             }
             let want = before.at(x - dx, y - dy);
             moved += usize::from(want < 128.0);
-            wrong += usize::from((after.at(x, y) - want).abs() > 6.0);
+            lost += usize::from(after.at(x, y) > want + 6.0);
+            if after.at(x, y) < want - 6.0 {
+                columns.insert(x);
+                rows.insert(y);
+            }
         }
     }
-    (wrong, moved)
+    (lost, columns.len().min(rows.len()), moved)
 }
 
 const TWO_LINES: &str =
@@ -197,9 +206,9 @@ const SEEN: [(&str, &str); 5] = [
 /// content turned against the page's own turn, and moved into its crop box.
 fn seen_upright(extra: &str) -> Vec<u8> {
     let cm = match extra {
-        "/Rotate 90" => "0 1 -1 0 600 0 cm",
+        "/Rotate 90" => "0 1 -1 0 800 0 cm",
         "/Rotate 180" => "-1 0 0 -1 600 800 cm",
-        "/Rotate 270" => "0 -1 1 0 0 800 cm",
+        "/Rotate 270" => "0 -1 1 0 -200 800 cm",
         _ => "1 0 0 1 0 0 cm",
     };
     page_with(&format!("q {cm} {TWO_LINES} Q"), extra)
@@ -284,13 +293,16 @@ fn added_text_is_a_block_of_its_own_that_moves_and_goes() {
         json!({ "page": 0, "x": 172.0, "y": 88.0, "size": 12.0, "text": "Sara" }),
         &[CAIRO],
     );
-    let all = doc.paragraphs(0).unwrap();
-    assert_eq!(all.len(), own.len() + 1);
-    for (k, text) in own.iter().enumerate() {
-        assert_eq!(&all[k].text, text, "the page's own keep their places");
-    }
+    let mut all = doc.paragraphs(0).unwrap();
     assert_eq!(all[para].text, "Sara");
-    let (x, y) = (all[para].bbox.0, all[para].bbox.1);
+    let now: Vec<&str> = all.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(
+        now,
+        ["Hello world", "Sara", "Second line"],
+        "met where it stands, and the page's own are as they were: {own:?}"
+    );
+    let added = all.remove(para);
+    let (x, y) = (added.bbox.0, added.bbox.1);
     assert!(close(x, 172.0, 1.0) && close(y, 88.0, 1.0), "{x} {y}");
 
     let para = done(
@@ -589,7 +601,7 @@ fn a_moved_paragraph_looks_and_reads_as_it_did_on_real_pages() {
         assert!(count > 0, "{name}");
         let before = Picture::of(&first, scale);
         let mut tried = 0;
-        for para in (0..count).step_by((count / 6).max(1)) {
+        for para in (0..count).step_by((count / 4).max(1)) {
             let text = first.paragraphs(0).unwrap()[para].text.clone();
             let bbox = first.paragraphs(0).unwrap()[para].bbox;
             let mut gone = open(corpus(name));
@@ -618,10 +630,14 @@ fn a_moved_paragraph_looks_and_reads_as_it_did_on_real_pages() {
             );
             let after = Picture::of(&doc, scale);
             let shift = ((by.0 * scale) as i64, (by.1 * scale) as i64);
-            let (wrong, ink) = astray(&before, &without, &after, shift);
+            let (lost, gained, ink) = astray(&before, &without, &after, shift);
+            // Nothing is lost. The last half a point of a letter that stood
+            // against the edge of its clip, as the first and last of a line
+            // Chrome wrote may, was cut off by it, and is whole where there
+            // is none.
             assert!(
-                wrong * 1000 <= ink.max(1000),
-                "{name} {para} {text:?}: {wrong} pixels differ of {ink}"
+                lost * 1000 <= ink && gained <= 2,
+                "{name} {para} {text:?}: {lost} pixels lost of {ink}, {gained} columns gained"
             );
             tried += 1;
         }

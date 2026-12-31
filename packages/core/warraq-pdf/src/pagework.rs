@@ -172,18 +172,180 @@ impl PdfDocument {
 
     /// The page's own `/XObject` group, after `own_resources`.
     pub(crate) fn own_xobjects(&mut self, page_id: ObjectId) -> Result<&mut Dictionary> {
+        self.own_group(page_id, b"XObject")
+    }
+
+    /// A resource group of the page's own (`/Font`, `/XObject`…), after
+    /// `own_resources`: written in the page, so that what is added to it is
+    /// not added to every page that shared it.
+    pub(crate) fn own_group(
+        &mut self,
+        page_id: ObjectId,
+        category: &[u8],
+    ) -> Result<&mut Dictionary> {
+        let shared = self
+            .doc
+            .get_dictionary(page_id)
+            .and_then(|page| page.get(b"Resources"))
+            .and_then(Object::as_dict)
+            .and_then(|resources| resources.get(category))
+            .and_then(Object::as_reference)
+            .ok()
+            .map(|id| self.doc.get_dictionary(id).cloned().unwrap_or_default());
         let page = self.doc.get_dictionary_mut(page_id).map_err(parse)?;
         let resources = page
             .get_mut(b"Resources")
             .and_then(Object::as_dict_mut)
             .map_err(|_| Error::Edit("the page has no resources of its own".into()))?;
-        if !matches!(resources.get(b"XObject"), Ok(Object::Dictionary(_))) {
-            resources.set("XObject", Object::Dictionary(Dictionary::new()));
+        if let Some(group) = shared {
+            resources.set(category.to_vec(), Object::Dictionary(group));
+        }
+        if !matches!(resources.get(category), Ok(Object::Dictionary(_))) {
+            resources.set(category.to_vec(), Object::Dictionary(Dictionary::new()));
         }
         resources
-            .get_mut(b"XObject")
+            .get_mut(category)
             .and_then(Object::as_dict_mut)
             .map_err(parse)
+    }
+
+    /// Gives the page a resource: `object` in the group `category`, under a
+    /// fresh name that starts with `prefix`, or the name it has there
+    /// already. Returns the name.
+    pub(crate) fn bring_resource(
+        &mut self,
+        page_id: ObjectId,
+        category: &[u8],
+        prefix: &str,
+        object: Object,
+    ) -> Result<Vec<u8>> {
+        self.own_resources(page_id)?;
+        let id = match object {
+            Object::Reference(id) => id,
+            written_in_place => self.doc.add_object(written_in_place),
+        };
+        let group = self.own_group(page_id, category)?;
+        if let Some((name, _)) = group
+            .iter()
+            .find(|(_, held)| matches!(held, Object::Reference(other) if *other == id))
+        {
+            return Ok(name.clone());
+        }
+        let mut n = 1;
+        while group.has(format!("{prefix}{n}").as_bytes()) {
+            n += 1;
+        }
+        let name = format!("{prefix}{n}").into_bytes();
+        group.set(name.clone(), Object::Reference(id));
+        Ok(name)
+    }
+
+    /// Lets go of what a page no longer uses after its content changed: the
+    /// names of our own in its resources that nothing on it says any more,
+    /// and the objects only they, or `old`, its streams until now, held.
+    ///
+    /// Without this every edit left the content it replaced in the file, and
+    /// a font embedded for words that are gone.
+    pub(crate) fn tidy_page(&mut self, page_id: ObjectId, old: Vec<ObjectId>) {
+        let mut said: std::collections::BTreeSet<Vec<u8>> = Default::default();
+        for id in self.content_ids(page_id) {
+            let Ok(bytes) = self.stream_bytes(id) else {
+                return;
+            };
+            for op in crate::lex::ops(&bytes) {
+                for (operand, _) in op.operands {
+                    if let crate::lex::Operand::Name(name) = operand {
+                        said.insert(name);
+                    }
+                }
+            }
+        }
+        let mut gone = old;
+        if let Some(resources) = self
+            .doc
+            .get_dictionary_mut(page_id)
+            .and_then(|page| page.get_mut(b"Resources"))
+            .and_then(Object::as_dict_mut)
+            .ok()
+        {
+            for (category, group) in resources.iter_mut() {
+                // Written in the page: a group it shares is not its to tidy.
+                let Object::Dictionary(group) = group else {
+                    continue;
+                };
+                let ours: &[&str] = match category.as_slice() {
+                    b"Font" => &["FW", "ZT"],
+                    b"XObject" => &["ZF"],
+                    b"ExtGState" | b"ColorSpace" | b"Pattern" => &["ZT"],
+                    _ => continue,
+                };
+                let unused: Vec<Vec<u8>> = group
+                    .iter()
+                    .map(|(name, _)| name)
+                    .filter(|name| {
+                        !said.contains(*name)
+                            && ours.iter().any(|prefix| {
+                                name.strip_prefix(prefix.as_bytes()).is_some_and(|n| {
+                                    !n.is_empty() && n.iter().all(u8::is_ascii_digit)
+                                })
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                for name in unused {
+                    if let Some(Object::Reference(id)) = group.remove(&name) {
+                        gone.push(id);
+                    }
+                }
+            }
+        }
+        self.forget_unused(gone);
+    }
+
+    /// Drops the objects this session added that only `ids` lead to, when
+    /// nothing in the document leads to them any more.
+    pub(crate) fn forget_unused(&mut self, ids: Vec<ObjectId>) {
+        /// More than an edit adds: past it nothing is dropped.
+        const MAX_DROPPED: usize = 10_000;
+        let mut unused: std::collections::BTreeSet<ObjectId> = Default::default();
+        let mut next: Vec<ObjectId> = ids;
+        while let Some(id) = next.pop() {
+            if !self.is_addition(id) || !unused.insert(id) {
+                continue;
+            }
+            if unused.len() > MAX_DROPPED {
+                return;
+            }
+            if let Some(object) = self.doc.objects.get(&id) {
+                references(object, 0, &mut |r| next.push(r));
+            }
+        }
+        if unused.is_empty() {
+            return;
+        }
+        let mut used: Vec<ObjectId> = vec![];
+        for (id, object) in &self.doc.objects {
+            if !unused.contains(id) {
+                references(object, 0, &mut |r| {
+                    if unused.contains(&r) {
+                        used.push(r);
+                    }
+                });
+            }
+        }
+        for (_, value) in self.doc.trailer.iter() {
+            references(value, 0, &mut |r| used.push(r));
+        }
+        while let Some(id) = used.pop() {
+            if unused.remove(&id) {
+                if let Some(object) = self.doc.objects.get(&id) {
+                    references(object, 0, &mut |r| used.push(r));
+                }
+            }
+        }
+        for id in unused {
+            self.doc.objects.remove(&id);
+        }
     }
 
     /// Registers `id` in the page's own XObjects under a fresh name that
@@ -202,6 +364,33 @@ impl PdfDocument {
         let name = format!("{prefix}{n}").into_bytes();
         group.set(name.clone(), Object::Reference(id));
         Ok(name)
+    }
+}
+
+/// Every reference in an object, dictionaries and arrays walked into, no
+/// deeper than a parser goes.
+fn references(object: &Object, depth: usize, found: &mut dyn FnMut(ObjectId)) {
+    if depth > 100 {
+        return;
+    }
+    match object {
+        Object::Reference(id) => found(*id),
+        Object::Array(items) => {
+            for item in items {
+                references(item, depth + 1, found);
+            }
+        }
+        Object::Dictionary(dict) => {
+            for (_, value) in dict.iter() {
+                references(value, depth + 1, found);
+            }
+        }
+        Object::Stream(stream) => {
+            for (_, value) in stream.dict.iter() {
+                references(value, depth + 1, found);
+            }
+        }
+        _ => {}
     }
 }
 

@@ -1,0 +1,290 @@
+//! The free room beside a paragraph and under it, measured on the page as it
+//! is drawn: how far words may run on before they meet something.
+//!
+//! The page is looked at, not reasoned about: what is in the way may be
+//! text, a table's rule, the edge of a coloured cell or a picture, and on a
+//! scan it is all one picture. Ink is whatever is not the colour the
+//! paragraph sits on.
+use serde::Serialize;
+use warraq_pdf::Matrix;
+
+use crate::text::{turned_box, Rect};
+use crate::{CoreError, Document};
+
+/// How far a colour is from another (0 to 765) before it is something else.
+const INK: f32 = 96.0;
+/// The page's margin as its other text shows it is taken to be no less than
+/// the first and no more than the second, in points: a page of one short
+/// line says nothing about where its margin is.
+const MARGIN: std::ops::RangeInclusive<f32> = 18.0..=72.0;
+/// Text already in the margin may run this close to the page's edge.
+const EDGE: f32 = 9.0;
+/// A horizontal rule is thinner than this, in points.
+const RULE: f32 = 3.0;
+
+/// The free room of a paragraph, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Room {
+    /// From its start edge along the line.
+    pub width: f32,
+    /// From its top down.
+    pub height: f32,
+}
+
+/// The paragraph asked about, in the frame `upright` takes to the page.
+pub(crate) struct Asked {
+    pub upright: Matrix,
+    /// The left and right edges it is set between, and its box.
+    pub edges: (f32, f32),
+    pub bbox: Rect,
+    pub size: f32,
+    pub rtl: bool,
+    /// Whether its box is a guess, as a scan's text layer is: the ink of its
+    /// own letters may reach past it.
+    pub loose: bool,
+    /// Where it is about to be moved, across and down the page.
+    pub by: (f32, f32),
+    /// How wide it is about to be.
+    pub across: f32,
+}
+
+/// The page as drawn, looked at in the paragraph's frame.
+struct Seen {
+    rgba: Vec<u8>,
+    width: i64,
+    height: i64,
+    /// Pixels to a point.
+    px: f32,
+    upright: Matrix,
+    paper: [f32; 3],
+    /// The paragraph's own letters where they are now: not in the way.
+    own: Rect,
+}
+
+impl Seen {
+    fn colour(&self, x: f32, y: f32) -> Option<[f32; 3]> {
+        let (x, y) = self.upright.apply(x, y);
+        let (cx, cy) = ((x * self.px).floor() as i64, (y * self.px).floor() as i64);
+        if cx < 0 || cy < 0 || cx >= self.width || cy >= self.height {
+            return None;
+        }
+        let i = ((cy * self.width + cx) * 4) as usize;
+        let p = self.rgba.get(i..i + 4)?;
+        let a = f32::from(p[3]) / 255.0;
+        Some([0, 1, 2].map(|c| f32::from(p[c]) * a + 255.0 * (1.0 - a)))
+    }
+
+    fn ink(&self, x: f32, y: f32) -> bool {
+        let (ox, oy, ow, oh) = self.own;
+        if x >= ox && x <= ox + ow && y >= oy && y <= oy + oh {
+            return false;
+        }
+        self.colour(x, y)
+            .is_some_and(|c| (0..3).map(|k| (c[k] - self.paper[k]).abs()).sum::<f32>() > INK)
+    }
+}
+
+/// The colour most of the ring round a box is.
+fn paper(seen: &Seen, (x, y, w, h): Rect, pad: f32) -> [f32; 3] {
+    let step = 2.0 / seen.px;
+    let mut counts: std::collections::HashMap<[u8; 3], (usize, [f32; 3])> = Default::default();
+    let mut take = |x: f32, y: f32| {
+        if let Some(c) = seen.colour(x, y) {
+            let entry = counts
+                .entry(c.map(|v| (v as u8) >> 4))
+                .or_insert((0, [0.0; 3]));
+            entry.0 += 1;
+            for (sum, v) in entry.1.iter_mut().zip(c) {
+                *sum += v;
+            }
+        }
+    };
+    let across = ((w + 2.0 * pad) / step).clamp(1.0, 4000.0) as usize;
+    let down = ((h + 2.0 * pad) / step).clamp(1.0, 4000.0) as usize;
+    for k in 0..=across {
+        let at = x - pad + k as f32 * step;
+        take(at, y - pad);
+        take(at, y + h + pad);
+    }
+    for k in 0..=down {
+        let at = y - pad + k as f32 * step;
+        take(x - pad, at);
+        take(x + w + pad, at);
+    }
+    counts
+        .values()
+        .max_by_key(|(n, _)| *n)
+        .map_or([255.0; 3], |(n, sum)| sum.map(|v| v / *n as f32))
+}
+
+/// Measures the room of the paragraph `asked` on page `index`.
+pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Room, CoreError> {
+    let (page_width, page_height) = doc.page_size(index)?;
+    let (x, y, w, h) = asked.bbox;
+    let size = asked.size.clamp(1.0, 2000.0);
+    let nothing_more = Room {
+        width: asked.edges.1 - asked.edges.0,
+        height: h,
+    };
+    let back = asked.upright.invert();
+    let (Some(back), true) = (back, page_width > 1.0 && page_height > 1.0) else {
+        return Ok(nothing_more);
+    };
+    let (dx, dy) = back.apply_vector(asked.by.0, asked.by.1);
+    let (left, right) = (asked.edges.0 + dx, asked.edges.1 + dx);
+    let top = y + dy;
+    if ![left, right, top, w, h].iter().all(|v| v.is_finite()) {
+        return Ok(nothing_more);
+    }
+
+    let scale = (2400.0 / page_width.max(page_height)).clamp(0.5, 2.0);
+    let bitmap = doc.render_page(index, scale)?;
+    let slack = size * if asked.loose { 0.35 } else { 0.15 };
+    let mut seen = Seen {
+        px: bitmap.width as f32 / page_width,
+        width: i64::from(bitmap.width),
+        height: i64::from(bitmap.height),
+        rgba: bitmap.rgba,
+        upright: asked.upright,
+        paper: [255.0; 3],
+        own: (x - slack, y - 0.35 * size, w + 2.0 * slack, h + 0.7 * size),
+    };
+    if !(seen.px.is_finite() && seen.px > 0.0) {
+        return Ok(nothing_more);
+    }
+    seen.paper = paper(&seen, (x + dx, top, w, h), 0.35 * size);
+    let step = 1.0 / seen.px;
+
+    // The page's edges in the paragraph's frame, less its margins.
+    let page = turned_box(back, (0.0, 0.0, page_width, page_height));
+    let (mut limit_left, mut limit_right) =
+        (page.0 + MARGIN.start(), page.0 + page.2 - MARGIN.start());
+    let mut limit_down = page.1 + page.3 - MARGIN.start();
+    if asked.upright == Matrix::IDENTITY {
+        let lines = doc.all_lines(index)?;
+        let level = || lines.iter().filter(|l| l.turned.is_none());
+        let within = |margin: f32| margin.clamp(*MARGIN.start(), *MARGIN.end());
+        if level().next().is_some() {
+            let x0 = level().map(|l| l.x).fold(f32::MAX, f32::min);
+            let x1 = level().map(|l| l.x + l.width).fold(f32::MIN, f32::max);
+            let y1 = level().map(|l| l.y + l.height).fold(f32::MIN, f32::max);
+            limit_left = within(x0);
+            limit_right = page_width - within(page_width - x1);
+            limit_down = page_height - within(page_height - y1);
+        }
+    }
+    if left <= limit_left + 1.0 {
+        limit_left = page.0 + EDGE;
+    }
+    if right >= limit_right - 1.0 {
+        limit_right = page.0 + page.2 - EDGE;
+    }
+    if top + h >= limit_down - 1.0 {
+        limit_down = page.1 + page.3 - EDGE;
+    }
+
+    let width = across(
+        &seen,
+        asked.rtl,
+        (left, right),
+        (limit_left, limit_right),
+        (top, h),
+        size,
+    );
+    // Under it, as wide as it is about to be.
+    let run = asked.across.max(right - left);
+    let (from, to) = if asked.rtl {
+        ((right - run).max(page.0), right)
+    } else {
+        (left, (left + run).min(page.0 + page.2))
+    };
+    let least = if asked.loose { 4 } else { 2 };
+    let mut bottom = top + h;
+    while bottom < limit_down {
+        let mut inked = 0;
+        let mut at = from + step;
+        while at < to - step {
+            inked += usize::from(seen.ink(at, bottom + step / 2.0));
+            at += step;
+        }
+        if inked >= least {
+            bottom -= 0.1 * size;
+            break;
+        }
+        bottom += step;
+    }
+    Ok(Room {
+        width,
+        height: (bottom - top).max(h),
+    })
+}
+
+/// How far a line may run from its start edge before it meets something.
+fn across(
+    seen: &Seen,
+    rtl: bool,
+    (left, right): (f32, f32),
+    (limit_left, limit_right): (f32, f32),
+    (top, h): (f32, f32),
+    size: f32,
+) -> f32 {
+    let step = 1.0 / seen.px;
+    // From above its letters to under their tails.
+    let band = (h - 0.05 * size).max(2.0 * step);
+    let rows = ((band / step) as usize).clamp(2, 8000);
+    let start = if rtl { right } else { left };
+    let far = if rtl {
+        (start - limit_left).max(0.0)
+    } else {
+        (limit_right - start).max(0.0)
+    };
+    let columns = ((far / step) as usize).min(16_000);
+    let place = |k: usize| {
+        let along = (k as f32 + 0.5) * step;
+        if rtl {
+            start - along
+        } else {
+            start + along
+        }
+    };
+    let row = |r: usize| top + 0.05 * size + (r as f32 + 0.5) * step;
+    // A rule under the words is there to be written on, and so is a row of
+    // dots: neither stops a line. A rule's row is one long run of ink; dots
+    // are too low to count below.
+    let long = ((4.0 * size).max(36.0) / step) as usize;
+    let mut is_rule: Vec<bool> = (0..rows)
+        .map(|r| {
+            let (mut run, mut longest) = (0, 0);
+            for k in 0..columns {
+                run = if seen.ink(place(k), row(r)) {
+                    run + 1
+                } else {
+                    0
+                };
+                longest = longest.max(run);
+            }
+            longest >= long.min(columns.max(1))
+        })
+        .collect();
+    let thick = (RULE / step).ceil() as usize;
+    let mut r = 0;
+    while r < rows {
+        let end = (r..rows).find(|&k| !is_rule[k]).unwrap_or(rows);
+        if end - r > thick {
+            is_rule[r..end].fill(false);
+        }
+        r = end + 1;
+    }
+    let open: Vec<usize> = (0..rows).filter(|&r| !is_rule[r]).collect();
+    let enough = ((0.18 * open.len() as f32).ceil() as usize).max(3);
+    let mut before = false;
+    for k in 0..columns {
+        let inked = open.iter().filter(|&&r| seen.ink(place(k), row(r))).count();
+        if inked * 10 >= open.len() * 6 || (before && inked >= enough) {
+            let at = (k as f32 - f32::from(u8::from(before))) * step;
+            return (at - 0.3 * size).max(0.0);
+        }
+        before = inked >= enough;
+    }
+    far
+}

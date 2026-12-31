@@ -1,6 +1,7 @@
 //! PDF object model, fonts and text operations for Warraq (read, modify, write).
 pub mod appearance;
 pub mod attachments;
+pub mod blocks;
 pub mod compress;
 pub mod create;
 pub mod crypt;
@@ -21,6 +22,7 @@ pub mod ocr;
 pub mod ops;
 pub mod outline;
 pub mod ownfont;
+mod page_text;
 pub mod pages;
 mod pagework;
 pub mod picture;

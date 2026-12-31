@@ -161,13 +161,12 @@ pub fn call(
             let lines = if a.reading {
                 doc.text_lines(a.page)?
             } else {
-                doc.edit_view(a.page)?.0
+                doc.edit_view(a.page, crate::Reading::Page)?.0
             };
             let links = web_links(doc, a.page);
             // What each line is set in, as the file names it: a paragraph of
             // the editor may hold a heading and the body under it, so the
             // face and the size are asked of the line's own runs.
-            let (_, page_height) = doc.page_size(a.page)?;
             let mut fonts = warraq_pdf::ownfont::PageFonts::read(&doc.pdf, a.page).ok();
             let lines: Vec<Value> = lines
                 .iter()
@@ -180,12 +179,7 @@ pub fn call(
                         // line above when rows are set tight, and a
                         // table's first row was then said to be in its
                         // header's bold.
-                        let rect = (
-                            l.x,
-                            page_height - (l.y + l.height),
-                            l.width,
-                            l.height * 0.5,
-                        );
+                        let rect = (l.x, l.y + l.height * 0.5, l.width, l.height * 0.5);
                         if let Some(face) = fonts.line_face_in(rect) {
                             line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
                         }

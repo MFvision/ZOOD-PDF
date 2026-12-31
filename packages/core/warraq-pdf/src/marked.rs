@@ -21,6 +21,9 @@ pub struct MarkedSequence {
     /// One of Warraq's own page marks: an `/Artifact` whose properties
     /// carry `/WarraqMark` (see `marks`), not another program's artifact.
     pub warraq_mark: bool,
+    /// The number of the block of text of its own it is (see `blocks`): only
+    /// one in the page's own content, as a form's cannot be held.
+    pub block: Option<u32>,
 }
 
 /// The renderer (hayro, as vendored: `vendor/hayro-interpret/ZOOD-PATCHES.md`)
@@ -78,6 +81,7 @@ fn walk<'a>(
                 actual_text: None,
                 mcid: None,
                 warraq_mark: false,
+                block: None,
             }),
             "BDC" => {
                 let tag = op.operands.first()?.as_name().ok()?.to_vec();
@@ -102,11 +106,16 @@ fn walk<'a>(
                     .and_then(|m| m.as_i64().ok());
                 let warraq_mark =
                     tag == b"Artifact" && properties.is_some_and(|p| p.has(b"WarraqMark"));
+                let block = properties
+                    .filter(|_| depth == 0 && tag == crate::blocks::TAG)
+                    .and_then(|p| p.get(b"Id").ok()?.as_i64().ok())
+                    .and_then(|id| u32::try_from(id).ok());
                 out.push(MarkedSequence {
                     tag,
                     actual_text,
                     mcid,
                     warraq_mark,
+                    block,
                 });
             }
             "Do" => {

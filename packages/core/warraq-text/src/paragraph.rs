@@ -276,6 +276,12 @@ fn paragraphs_in(column: &[TextLine]) -> Vec<std::ops::Range<usize>> {
     parts
 }
 
+/// All of `lines` as one paragraph, whatever is between them: lines known to
+/// belong together, as those of a block of text of its own do.
+pub fn whole_paragraph(lines: &[TextLine]) -> Option<Paragraph> {
+    (!lines.is_empty()).then(|| paragraph_of(lines, 0..lines.len()))
+}
+
 /// The paragraph of `lines[range]`: its box, direction, alignment and text.
 fn paragraph_of(lines: &[TextLine], range: std::ops::Range<usize>) -> Paragraph {
     let group = &lines[range.clone()];
