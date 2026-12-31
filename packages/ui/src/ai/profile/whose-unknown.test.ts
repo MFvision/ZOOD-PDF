@@ -37,7 +37,33 @@ const NOT_NUMBERED: [string, string][] = [
   ['Applicant e-mail', 'email'], ["Applicant's e-mail", 'email'], ['Employee E-mail address', 'email'], ['Applicant A mobile', 'phone'], ['Applicant 1 mobile', 'phone'], ['ID number of applicant (10 digits)', 'nationalId'],
 ];
 
+/**
+ * Ordinary labels for the person's own details that stayed empty: the 14 of
+ * 165 the checker measured as the cost of the rule, those ZOOD never knew,
+ * and more of the same kinds (2026-12-31).
+ */
+const ORDINARY: [string, string][] = [
+  ['Daytime phone', 'phone'], ['Evening phone', 'phone'], ['STC mobile number', 'phone'], ['Policy holder mobile', 'phone'], ['Policyholder date of birth', 'birthDate'], ['Insured mobile', 'phone'], ['Subscriber mobile', 'phone'], ['Cardholder mobile', 'phone'],
+  ['User mobile', 'phone'], ['Registrant email', 'email'], ['Attendee mobile', 'phone'], ['Volunteer mobile', 'phone'], ['Citizen mobile', 'phone'], ['Resident phone', 'phone'], ['Complainant mobile', 'phone'], ['Borrower mobile', 'phone'], ['Best contact number', 'phone'],
+  ['WhatsApp', 'phone'], ['WhatsApp number', 'phone'], ['Mob. no.', 'phone'], ['Mobile (if any)', 'phone'], ['Office phone', 'phone2'], ['Phone (work)', 'phone2'], ['Business phone', 'phone2'], ['Alternate phone', 'phone2'], ['Alternative mobile', 'phone2'], ['Mobile 2', 'phone2'],
+  ['Work email', 'email'], ['Business e-mail', 'email'], ['Email to receive invoices', 'email'], ['D.O.B.', 'birthDate'], ['Applicant D.O.B.', 'birthDate'], ['Address line 1', 'address.text'], ['Home address (Riyadh)', 'address.text'], ['Billing address', 'address.text'], ['Address inside the Kingdom', 'address.text'],
+  ['Account holder mobile', 'phone'], ['Account holder ID number', 'nationalId'], ['Account holder address', 'address.text'], ['Account holder IBAN', 'bank.iban'], ['Account holder name', 'bank.holder'], ['Account holder', 'bank.holder'], ['Salary IBAN', 'bank.iban'], ['IBAN for salary transfer', 'bank.iban'], ['Saudi ID number', 'nationalId'],
+  ['جوال صاحب الحساب', 'phone'], ['هوية صاحب الحساب', 'nationalId'], ['اسم صاحب الحساب', 'bank.holder'], ['رقم الجوال داخل المملكة', 'phone'], ['العنوان داخل المملكة', 'address.text'], ['رقم الواتساب', 'phone'], ['واتساب', 'phone'], ['رقم الموبايل', 'phone'], ['تلفون', 'phone'], ['رقم التلفون', 'phone'], ['رقم التليفون', 'phone'], ['تلفون المنزل', 'phone'], ['جوال البيت', 'phone'],
+  ['جوال المؤمن له', 'phone'], ['جوال المواطن', 'phone'], ['جوال المقيم', 'phone'], ['جوال المستخدم', 'phone'], ['جوال المتطوع', 'phone'], ['جوال صاحب الوثيقة', 'phone'], ['رقم الجوال (إن وجد)', 'phone'], ['هاتف المكتب', 'phone2'], ['جوال بديل', 'phone2'], ['رقم جوال آخر', 'phone2'],
+  ['بريد الموظف', 'email'], ['بريدك الإلكتروني', 'email'], ['البريد الإلكتروني للعمل', 'email'], ['بريد العمل', 'email'], ['البريد الإلكتروني (إن وجد)', 'email'], ['مقر السكن', 'address.text'], ['عنوان السكن في الرياض', 'address.text'], ['تاريخ الولادة', 'birthDate'], ['آيبان الراتب', 'bank.iban'], ['رقم الآيبان لتحويل الراتب', 'bank.iban'], ['رقم بطاقة الأحوال', 'nationalId'],
+];
+/** The words learnt for those must not let anybody else through, nor a detail My details does not hold. */
+const STILL_EMPTY = [
+  'Patient 2 mobile', 'Candidate 2 email', 'Subscriber 2 mobile', 'Insured 2 date of birth', 'User 2 mobile', 'Attendee B email', 'Policy holder 2 mobile', 'Joint account holder mobile', 'Second account holder mobile', 'Account holder 2 ID number', 'Other subscriber mobile', "Account holder's wife mobile", "Insured's father mobile",
+  'Beneficiary mobile', 'Beneficiary IBAN', 'Beneficiary ID number', 'Alternate contact mobile', 'Alternate contact number', 'Work phone of supervisor', 'Office manager phone', 'Riyad mobile', 'Zain mobile', 'WhatsApp of guardian', 'Billing contact phone of Zorgle', 'Address line 2', 'Work address', 'Office address', 'Mailing address (if different)',
+  'Landline number', 'Alternative email', 'Company email', 'Previous address', 'Address outside the Kingdom', 'User name', 'Policy holder name', 'P.O. Box', 'Date of birth (Hijri)', 'National address (short)',
+  'جوال المريض ٢', 'جوال المشترك الثاني', 'جوال المستخدم ٢', 'جوال صاحب الحساب الثاني', 'جوال زوجة صاحب الحساب', 'جوال رياض', 'جوال مؤمن', 'جوال زين', 'عنوان جده', 'جوال الأهل', 'بريد المدير', 'بريد القرطاس', 'تلفون الكفيل', 'واتساب ولي الأمر', 'هاتف مكتب المحامي', 'مقر سكن الكفيل', 'آيبان المستفيد',
+  'العنوان خارج المملكة', 'عنوان العمل', 'صندوق البريد', 'رقم الهاتف الثابت', 'تاريخ الميلاد بالهجري', 'رقم جوال شخص آخر',
+];
+
 describe('a detail beside somebody ZOOD does not know', () => {
+  for (const [label, target] of ORDINARY) it(`"${label}" is filled`, () => expect(readLabel(label, {})).toBe(target));
+  for (const label of STILL_EMPTY) it(`"${label}" stays empty`, () => expect(['other', 'unsure', null]).toContain(readLabel(label, {})));
   for (const label of NUMBERED) it(`"${label}" is left empty`, () => expect(['other', 'unsure', null]).toContain(readLabel(label, {})));
   for (const [label, target] of NOT_NUMBERED) it(`"${label}" is the person's own`, () => expect(readLabel(label, {})).toBe(target));
   it('a label taught in Arabic digits is still found', () => expect(readLabel('جوال المتقدم ٢', { 'جوال المتقدم ٢': 'phone' })).toBe('phone'));
