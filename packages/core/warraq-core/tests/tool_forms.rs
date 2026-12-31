@@ -415,6 +415,40 @@ fn filled_by_name_a_choice_fills_in_what_follows_from_it() {
     assert_eq!(out["branch_code"], "JED", "{out}");
 }
 
+/// A tick typed in a field on the iPhone was stored, and drawn as the sign
+/// for a missing letter: Amiri has no ✓ and no Cyrillic (2026-12-31). More
+/// faces follow the first.
+#[test]
+fn filled_by_name_a_tick_and_other_letters_are_drawn() {
+    let face = |path: &str| std::fs::read(format!("{}/{path}", repo())).unwrap();
+    let drawn = |value: &str| {
+        let args = json!({ "values": [{ "name": "notes", "value": value }] });
+        let reply = call_static(
+            "forms.fill",
+            &args.to_string(),
+            vec![
+                fixture(RATING),
+                amiri(),
+                face("tests/fonts/Inter-Variable.ttf"),
+                face("packages/ui/public/fonts/NotoSansSymbols2-Subset.ttf"),
+            ],
+        )
+        .unwrap();
+        let doc = Document::open(reply.blobs[0].clone(), None).unwrap();
+        let lines = doc.text_lines(0).unwrap();
+        assert!(lines.iter().any(|l| l.text.contains(value)), "{value}");
+        doc.render_page(0, 2.0).unwrap().rgba
+    };
+    // No face has this one: it is what a missing letter looks like.
+    let missing = drawn("\u{E123}");
+    for value in ["✓", "П"] {
+        assert!(
+            drawn(value) != missing,
+            "{value} is drawn as a missing letter"
+        );
+    }
+}
+
 #[test]
 fn a_filled_form_is_flattened_into_the_page() {
     let values = json!({ "values": [
