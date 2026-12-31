@@ -1296,6 +1296,66 @@ fn the_same_words_are_set_to_another_width_and_moved_in_one_change() {
     assert_eq!(answer["linesDrawn"], 2, "{answer}");
 }
 
+/// A width the person sets is one they saw the lines at: the words keep their
+/// size and run down over whatever is there, at the foot of the page too.
+#[test]
+fn a_width_that_is_given_never_makes_the_letters_smaller() {
+    let words = "Name: someone with a longer name than that";
+    // Words added in the empty foot of the page, and the page's own line with
+    // another close under it.
+    let foot = |doc: &mut Document| {
+        done(
+            doc,
+            "text.add",
+            json!({ "page": 0, "x": 100.0, "y": 745.0, "size": 14.0, "text": "Name:" }),
+            &[CAIRO],
+        )
+    };
+    let own = |doc: &mut Document| paragraph(doc, "Hello world").0;
+    let places: [(&dyn Fn(&mut Document) -> usize, f32); 2] = [(&foot, 14.0), (&own, 12.0)];
+    for (place, size) in places {
+        for font in [vec![CAIRO], vec![]] {
+            let mut doc = open(page(TWO_LINES));
+            let para = place(&mut doc);
+            let was = doc.paragraphs(0).unwrap()[para].bbox;
+            // Its own font has only the letters that were typed.
+            let text = if font.is_empty() && size == 14.0 {
+                "Name: Name: Name: Name: Name: Name:"
+            } else {
+                words
+            };
+            // What the size is without anything to fit it into.
+            let args = json!({ "page": 0, "para": para, "text": "Name:" });
+            let free = call(&mut open(doc.save().unwrap()), "text.replace", args, &font);
+            let free = free.unwrap()["fontSize"].as_f64().unwrap() as f32;
+            assert!(free > 0.7 * size, "{free}");
+
+            let answer = call(
+                &mut doc,
+                "text.replace",
+                json!({ "page": 0, "para": para, "text": text, "width": 91.0 }),
+                &font,
+            )
+            .unwrap();
+            assert_eq!(answer["shrunk"], false, "{answer}");
+            assert!(
+                close(answer["fontSize"].as_f64().unwrap() as f32, free, 0.01),
+                "{answer} for {free}"
+            );
+            assert!(answer["linesDrawn"].as_u64().unwrap() >= 3, "{answer}");
+            let doc = open(doc.save().unwrap());
+            let (now, box_now) = paragraph(&doc, text);
+            let size_now = doc.paragraphs(0).unwrap()[now].font_size;
+            assert!(close(size_now, free, 0.05), "{size_now} for {free}");
+            assert!(
+                close(box_now.0, was.0, 1.5) && close(box_now.1, was.1, 1.5),
+                "{box_now:?} from {was:?}"
+            );
+            assert!(box_now.2 <= 91.5 && box_now.3 > 2.5 * free, "{box_now:?}");
+        }
+    }
+}
+
 #[test]
 fn a_move_off_the_page_and_numbers_that_are_none_are_refused() {
     let bytes = page(TWO_LINES);
