@@ -113,6 +113,42 @@ impl PdfDocument {
         }
     }
 
+    /// Gives a form the other engine wrote the list of fields every form has.
+    ///
+    /// Words typed on a page name their font in the form's `/DR`, so PDFium
+    /// makes an `/AcroForm` for them in a file that has none, and leaves out
+    /// `/Fields`, which is required (ISO 32000-1, table 218): strict readers
+    /// and checkers call the file damaged (the break-tests of 2026-12-31). A
+    /// form the file came with, and that nothing changed, is left as it is.
+    fn complete_their_form(&mut self) {
+        let root = self.doc.trailer.get(b"Root").and_then(Object::as_reference);
+        let Ok(root) = root else { return };
+        let held = self
+            .doc
+            .get_dictionary(root)
+            .and_then(|catalog| catalog.get(b"AcroForm"));
+        let owner = match held {
+            Ok(Object::Dictionary(_)) => root,
+            Ok(Object::Reference(id)) => *id,
+            _ => return,
+        };
+        if !self.is_addition(owner) && !self.touched.contains(&owner.0) {
+            return;
+        }
+        let Ok(mut form) = self.doc.get_dictionary_mut(owner) else {
+            return;
+        };
+        if owner == root {
+            let Ok(Object::Dictionary(inline)) = form.get_mut(b"AcroForm") else {
+                return;
+            };
+            form = inline;
+        }
+        if !form.has(b"Fields") {
+            form.set("Fields", Vec::<Object>::new());
+        }
+    }
+
     /// `rewritten` — this document as another engine wrote it whole — as an
     /// update of this file's own bytes: the objects it says differently, and
     /// the ones it adds. The file itself when nothing differs. `None` when
@@ -151,6 +187,7 @@ impl PdfDocument {
             }
         }
         self.doc.max_id = self.doc.max_id.max(theirs.doc.max_id);
+        self.complete_their_form();
         self.save_incremental().map(Some)
     }
 }
@@ -217,6 +254,48 @@ mod tests {
         let back = PdfDocument::open(saved, None).unwrap();
         assert_eq!(back.page_count(), 3);
         assert_eq!(squares(&back), 1);
+    }
+
+    /// The three pages as another engine writes them after giving them `form`.
+    fn with_form(form: Dictionary) -> Vec<u8> {
+        let mut doc = lopdf::Document::load_mem(&read(THREE)).unwrap();
+        let id = doc.add_object(form);
+        doc.catalog_mut().unwrap().set("AcroForm", id);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    fn fields(bytes: Vec<u8>) -> Option<usize> {
+        let doc = PdfDocument::open(bytes, None).unwrap().doc;
+        let id = doc.catalog().unwrap().get(b"AcroForm").unwrap();
+        let form = doc.get_dictionary(id.as_reference().unwrap()).unwrap();
+        Some(form.get(b"Fields").ok()?.as_array().unwrap().len())
+    }
+
+    #[test]
+    fn a_form_made_for_a_font_gets_its_list_of_fields() {
+        let mut doc = PdfDocument::open(read(THREE), None).unwrap();
+        let saved = doc
+            .rebase(
+                with_form(dictionary! { "DA" => Object::string_literal("/Helv 12 Tf") }),
+                None,
+            )
+            .unwrap()
+            .expect("rebased");
+        assert_eq!(fields(saved), Some(0));
+        // A list that is there is kept.
+        let mut doc = PdfDocument::open(read(THREE), None).unwrap();
+        let one = dictionary! { "Fields" => vec![Object::Reference((1, 0))] };
+        let saved = doc.rebase(with_form(one), None).unwrap().expect("rebased");
+        assert_eq!(fields(saved), Some(1));
+    }
+
+    #[test]
+    fn a_form_the_file_came_with_is_not_a_change() {
+        let original = with_form(dictionary! { "NeedAppearances" => false });
+        let mut doc = PdfDocument::open(original.clone(), None).unwrap();
+        assert_eq!(doc.rebase(original.clone(), None).unwrap(), Some(original));
     }
 
     #[test]
