@@ -1,0 +1,101 @@
+import UIKit
+import XCTest
+
+/// Files shared to the app, as the person meets them: one is open when they
+/// come in, with the quick options over it; several are at the top of Home,
+/// marked new. `-warraqShare <folder>` leaves the files in the Inbox as the
+/// share extension does. With WARRAQ_STORE_DIR set, each step is photographed.
+@MainActor
+final class ArrivalsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func launch(sharing files: [(fixture: String, name: String)], language: String) throws -> XCUIApplication {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for file in files {
+            let source = try XCTUnwrap(Bundle(for: ArrivalsUITests.self).url(forResource: file.fixture, withExtension: "pdf"))
+            try FileManager.default.copyItem(at: source, to: folder.appending(path: "\(file.name).pdf"))
+        }
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(\(language))",
+            "-AppleLocale", language == "ar" ? "ar_SA" : "en_US",
+            "-language", language,
+            "-appearance", "light",
+            "-theme", "zood",
+            "-warraqFresh", "1",
+            "-arrivalNoticeOffered", language == "ar" ? "NO" : "YES",
+            "-warraqShare", folder.path,
+        ]
+        app.launch()
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    /// What the screen says, for a failure read in a log.
+    private func onScreen(_ app: XCUIApplication) -> String {
+        app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label).joined(separator: " | ")
+    }
+
+    private func shot(_ name: String) {
+        guard let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"], !directory.isEmpty else { return }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
+        let folder = URL(filePath: directory, directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: "\(name).png"))
+    }
+
+    func testOneSharedFileIsOpenWithItsQuickOptions() throws {
+        for language in ["ar", "en"] {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", language == "ar" ? "نموذج طلب إجازة" : "Leave request form")], language: language)
+            XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 90), "the shared file is on screen")
+            XCTAssertTrue(app.buttons["quick.autofill"].waitForExistence(timeout: 10))
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+            for option in ["sign", "autofill", "summarize", "ask"] {
+                XCTAssertTrue(app.buttons["quick.\(option)"].waitForExistence(timeout: 10), option)
+                XCTAssertTrue(app.buttons["quick.\(option)"].isHittable, "\(option) is in sight, not past the edge")
+            }
+            XCTAssertEqual(element(app, "arrival.notice").exists, language == "ar", "the notification is offered once")
+            shot("shared-one-\(language)")
+
+            app.buttons["quick.summarize"].tap()
+            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "the summary starts by itself: \(onScreen(app))")
+            shot("shared-summary-\(language)")
+            app.buttons["sheet.done"].firstMatch.tap()
+
+            let sign = app.buttons["quick.sign"]
+            XCTAssertTrue(sign.waitForExistence(timeout: 10))
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+            sign.tap()
+            XCTAssertTrue(app.navigationBars.element(boundBy: 0).waitForExistence(timeout: 10))
+            shot("shared-sign-\(language)")
+            app.terminate()
+        }
+    }
+
+    func testSeveralSharedFilesAreAtTheTopOfHome() throws {
+        for language in ["ar", "en"] {
+            let arabic = language == "ar"
+            let app = try launch(sharing: [
+                ("coretext-sfarabic-mixed-invoice", arabic ? "فاتورة أكتوبر" : "October invoice"),
+                ("chrome-notonaskh-justified-3pages", arabic ? "تقرير الربع الثالث" : "Q3 report"),
+            ], language: language)
+            XCTAssertTrue(element(app, "home.justAdded").waitForExistence(timeout: 90))
+            let first = app.buttons["justAdded.\(arabic ? "فاتورة أكتوبر" : "October invoice")"]
+            XCTAssertTrue(first.waitForExistence(timeout: 10))
+            shot("shared-several-\(language)")
+            app.buttons["justAdded.options.\(arabic ? "فاتورة أكتوبر" : "October invoice")"].tap()
+            let summarize = app.buttons["justAdded.summarize"]
+            XCTAssertTrue(summarize.waitForExistence(timeout: 10))
+            shot("shared-several-options-\(language)")
+            summarize.tap()
+            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "opened, and summarized: \(onScreen(app))")
+            app.terminate()
+        }
+    }
+}

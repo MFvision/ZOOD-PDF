@@ -89,6 +89,16 @@ export function dropRecovery(tab: string): Promise<void> {
   return recovery.delete(tab);
 }
 
+/**
+ * Work brought back is on screen in tab `tab`: its copy, `from`, becomes
+ * that tab's own. Kept first and dropped after, so there is a copy at every
+ * moment of it.
+ */
+export async function adoptRecovery(from: string, tab: number, copy: Recovery): Promise<void> {
+  await keepRecovery(recoveryKey(tab), copy);
+  await dropRecovery(from);
+}
+
 /** What a run that did not end well left behind, newest first. */
 export async function pendingRecoveries(): Promise<(Recovery & { tab: string; at: number })[]> {
   const kept = (await recovery.list()).filter((entry) => isCopy(entry.value));

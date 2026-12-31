@@ -61,6 +61,10 @@ jobs:
       - run: |
           git fetch --no-tags origin +refs/heads/app:refs/remotes/origin/app
           scripts/ci/release-base.sh HEAD origin/app
+      # The models and voices people download after installing: a maker can
+      # replace a file at its address, and the app then refuses it (2026-11-21).
+      - name: every model and voice is still the file the app expects
+        run: node scripts/ci/model-addresses.mjs
 
   build:
     name: build (${{ matrix.platform }})

@@ -417,7 +417,9 @@ test.describe('one undo history for the document', () => {
     await reopens(page, () => pageMenu(page, 1, 'Rotate Right'));
     await page.getByRole('menubar').getByRole('menuitem', { name: 'File', exact: true }).click();
     await page.getByRole('menuitem', { name: /^Versions/ }).click();
-    await reopens(page, () => page.getByRole('dialog').getByRole('button', { name: /restore/i }).first().click());
+    await page.getByRole('dialog').getByRole('button', { name: /restore/i }).first().click();
+    // The page turned is not saved: it is asked about before it is replaced.
+    await reopens(page, () => page.getByRole('dialog').getByRole('button', { name: 'Restore this version' }).click());
     expect((await saved(page)).pages).toBe(3);
     await reopens(page, () => page.keyboard.press('ControlOrMeta+Z'));
     expect(await saved(page)).toMatchObject({ pages: 2, turns: [90, 0] });

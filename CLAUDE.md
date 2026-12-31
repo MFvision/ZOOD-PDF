@@ -549,6 +549,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A window working out positions itself (3 fixes, the last after "it came back") | `src-tauri/tests/one_way.rs`: only `geometry.rs`; `core/hostPoint.test.ts` for the page's side |
 | Browser tests on an old build, or on the stand-in engine (rule 4; twice) | `apps/web/e2e/freshBuild.ts` stops the run before the first test |
 | A release built from a branch without what `app` has (2026-10-31) | `scripts/ci/release-base.sh`, the first job of `desktop-release.yml` |
+| A model or voice the app can no longer download, because its maker replaced the file (2026-11-21, out for six weeks) | `scripts/ci/model-addresses.mjs`, in the first job of `desktop-release.yml`: every address, size and SHA-256, the iPhone's too |
 | A full artifact store turning a passing build red (3 fixes, a workflow at a time); a workflow on its own Rust version | `apps/web/src/workflows.test.ts`, over every workflow |
 | An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
 | A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |

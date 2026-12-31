@@ -96,7 +96,7 @@ async function engine() {
     const doc = docs.get(args.handle);
     if (!doc) return 'null';
     if (cmd === 'doc_page_count') return JSON.stringify(doc.page_count());
-    if (cmd === 'doc_page_size') return JSON.stringify([...Array.from(doc.page_size(args.index))]);
+    if (cmd === 'doc_page_sizes') return JSON.stringify(Array.from({ length: doc.page_count() }, (_, index) => Array.from(doc.page_size(index))));
     if (cmd === 'doc_metadata') return JSON.stringify(doc.metadata());
     if (cmd === 'doc_render_page') {
       const page = doc.render_page(args.index, args.scale);
@@ -197,26 +197,28 @@ async function openSplit(page: Page, lang: Lang, files: Record<string, number>):
   );
   await page.goto('/?quick=1');
   await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-  await expect(page.locator('.quick-options')).toBeVisible();
+  // The document is open: its pages are there to cut between.
+  await expect(page.locator('.quick-list')).toBeVisible();
   return quick;
 }
 
-const runButton = (page: Page, lang: Lang, count = 1) => page.getByRole('button', { name: say(lang, 'quick.run', { count }) });
+const runButton = (page: Page) => page.locator('.quick-do');
 const summary = (page: Page) => page.locator('.quick-summary');
 const closed = (page: Page) => page.evaluate(() => (window as unknown as { __closed: string[] }).__closed.length);
 const upTo = (count: number) => Array.from({ length: count }, (_, k) => k + 1);
 
-/** One file for each part written in the box. */
-async function writeParts(page: Page, parts: string) {
-  await page.locator('.quick-options input[type=radio]').nth(1).check();
-  await page.locator('.quick-options input[dir=ltr]').fill(parts);
-}
+/** One file for each part written in the list. */
+const writeParts = (page: Page, parts: string) => page.locator('.quick-list').fill(parts);
+
+/** A cut every so many pages: as many as the box says, one until it is changed. */
+const cutEvery = (page: Page, lang: Lang) => page.getByRole('button', { name: say(lang, 'quick.cut.do'), exact: true }).click();
 
 for (const lang of ['ar', 'en'] as const) {
   test.describe(`quick Split in ${lang === 'ar' ? 'Arabic' : 'English'}`, () => {
     test('620 pages, one page each: every page is in a file before it says all done', async ({ page, stayLocal: _ }) => {
       const quick = await openSplit(page, lang, { 'long.pdf': 620 });
-      await runButton(page, lang).click();
+      await cutEvery(page, lang);
+      await runButton(page).click();
       await expect(summary(page)).toHaveText(say(lang, 'quick.allDone'), { timeout: 90_000 });
       expect(quick.written.flat()).toEqual(upTo(620));
       expect(quick.written).toHaveLength(620);
@@ -232,7 +234,7 @@ for (const lang of ['ar', 'en'] as const) {
       await expect(box).toHaveValue('');
       await box.press('3');
       await expect(box).toHaveValue('3');
-      await runButton(page, lang).click();
+      await runButton(page).click();
       await expect(summary(page)).toHaveText(say(lang, 'quick.allDone'));
       expect(quick.written).toEqual([[1, 2, 3], [4, 5]]);
     });
@@ -240,7 +242,7 @@ for (const lang of ['ar', 'en'] as const) {
     test('a part with no pages in the file is named, and it is not "all done"', async ({ page, stayLocal: _ }) => {
       const quick = await openSplit(page, lang, { 'five.pdf': 5 });
       await writeParts(page, '1-2, 9-12');
-      await runButton(page, lang).click();
+      await runButton(page).click();
       await expect(summary(page)).toBeVisible();
       expect(quick.written).toEqual([[1, 2]]);
       await expect(summary(page)).not.toHaveText(say(lang, 'quick.allDone'));
@@ -253,7 +255,7 @@ for (const lang of ['ar', 'en'] as const) {
     test('a long list of parts is taken whole', async ({ page, stayLocal: _ }) => {
       const quick = await openSplit(page, lang, { 'many.pdf': 150 });
       await writeParts(page, upTo(150).join(', '));
-      await runButton(page, lang).click();
+      await runButton(page).click();
       await expect(summary(page)).toHaveText(say(lang, 'quick.allDone'));
       expect(quick.written).toEqual(upTo(150).map((number) => [number]));
     });
@@ -264,7 +266,8 @@ for (const lang of ['ar', 'en'] as const) {
         quick.hold(true);
         await route.fallback();
       }, { times: 1 });
-      await runButton(page, lang, 2).click();
+      await cutEvery(page, lang);
+      await runButton(page).click();
       await expect(page.locator('.quick-file').nth(1)).toContainText(say(lang, 'quick.split.detail', { part: 1, of: 3 }));
       await page.getByRole('button', { name: say(lang, 'batch.stop') }).click();
       quick.hold(false);

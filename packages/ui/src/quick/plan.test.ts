@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../i18n/en.json';
 import ar from '../i18n/ar.json';
-import { QUICK_TOOLS, combinedName, emptyParts, findQuickTool, partName, ringToolsFor, splitGroups, splitProblem, startingOptions, toolsFor } from './plan';
+import { QUICK_TOOLS, combinedName, emptyParts, findQuickTool, partName, ringToolsFor, splitGroups, splitProblem, startingOptions, toolsFor, windowOptions } from './plan';
 
 const ids = (names: string[]) => toolsFor(names).map((tool) => tool.id);
 
@@ -47,6 +47,13 @@ describe('the quick tools', () => {
     // Split has no batch step: it once started on {} and its window crashed.
     expect(startingOptions(findQuickTool('split')!)).toEqual({ how: 'every', every: 1, ranges: '' });
     expect(findQuickTool('format-disk')).toBeUndefined();
+  });
+
+  it('opens its window with nothing chosen where choosing is the whole job, and as the tool starts elsewhere', () => {
+    // It opened on every page chosen, and its button wrote the whole file again.
+    expect(windowOptions(findQuickTool('extract')!)).toEqual({ pages: { which: 'list', list: '' } });
+    expect(windowOptions(findQuickTool('split')!)).toEqual({ how: 'ranges', every: 1, ranges: '' });
+    for (const tool of QUICK_TOOLS.filter((one) => !['extract', 'split'].includes(one.id))) expect(windowOptions(tool), tool.id).toEqual(startingOptions(tool));
   });
 
   it('names a file made of several after the first', () => {

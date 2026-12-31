@@ -193,10 +193,10 @@ describe('Tauri host adapter', () => {
 describe('CoreClient host selection', () => {
   // One trip for each page made 2,000 of them to open a 2,000-page file.
   it('opens a long file in as many trips as a short one', async () => {
-    const calls = fakeHost({ doc_page_sizes: Array.from({ length: 2000 }, () => [595, 842]) });
+    const calls = fakeHost({ doc_page_sizes: Array.from({ length: 2000 }, (_, k) => [k + 1, 842]) });
     const opened = await new CoreClient().open(new ArrayBuffer(8));
     expect(opened.pageCount).toBe(2000);
-    expect(opened.pageSizes[1999]).toEqual([595, 842]);
+    expect(opened.pageSizes.every(([width], page) => width === page + 1)).toBe(true);
     expect(calls.map((call) => call.cmd)).toEqual(['doc_open', 'doc_page_sizes', 'doc_metadata']);
   });
 
@@ -458,6 +458,8 @@ describe('files opened from outside', () => {
     expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the file specified. (os error 2)'))).toBe('gone');
     expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the path specified. (os error 3)'))).toBe('gone');
     expect(openFailureOf(new Error('E_IO: /a.pdf: No such file or directory (os error 2)'))).toBe('gone');
+    expect(openFailureOf(new Error('E_AWAY: Z:\\a.pdf: The system cannot find the path specified. (os error 3)'))).toBe('away');
+    expect(openFailureOf(new Error('E_IO: \\\\server\\hr\\a.pdf: The network path was not found. (os error 53)'))).toBe('away');
     expect(openFailureOf(new Error('E_TOO_BIG: C:\\a.pdf is larger than the 2047 MB a file may be'))).toBe('tooBig');
     expect(openFailureOf(new Error('E_SCOPE: C:\\a.pdf was not chosen'))).toBe('unread');
     expect(openFailureOf('E_IO: Access is denied. (os error 5)')).toBe('unread');
