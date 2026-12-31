@@ -124,7 +124,7 @@ fn dir(d: Direction) -> &'static str {
 /// too: the editor keeps every line of a page whole when one of them cannot be
 /// edited in parts, and cuts none at a narrow gap.
 fn cell_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, CoreError> {
-    let lines = doc.edit_view(page)?.0;
+    let lines = doc.edit_view(page, crate::Reading::Page)?.lines;
     let (read, glyphs) = doc.lines_and_glyphs(page)?;
     let items = page_items(&read, &glyphs, &doc.drawing(page)?.rules);
     let tables: Vec<_> = items
@@ -210,7 +210,6 @@ pub fn call(
             // What each line is set in, as the file names it: a paragraph of
             // the editor may hold a heading and the body under it, so the
             // face and the size are asked of the line's own runs.
-            let (_, page_height) = doc.page_size(a.page)?;
             let mut fonts = warraq_pdf::ownfont::PageFonts::read(&doc.pdf, a.page).ok();
             // Where a word of it is set in something else.
             let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), fonts.as_ref());
@@ -225,12 +224,7 @@ pub fn call(
                         // line above when rows are set tight, and a
                         // table's first row was then said to be in its
                         // header's bold.
-                        let rect = (
-                            l.x,
-                            page_height - (l.y + l.height),
-                            l.width,
-                            l.height * 0.5,
-                        );
+                        let rect = (l.x, l.y + l.height * 0.5, l.width, l.height * 0.5);
                         if let Some(face) = fonts.line_face_in(rect) {
                             line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
                         }

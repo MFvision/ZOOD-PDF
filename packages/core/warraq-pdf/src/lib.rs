@@ -1,6 +1,7 @@
 //! PDF object model, fonts and text operations for Warraq (read, modify, write).
 pub mod appearance;
 pub mod attachments;
+pub mod blocks;
 pub mod compress;
 pub mod create;
 pub mod crypt;
@@ -23,6 +24,7 @@ pub mod ocr;
 pub mod ops;
 pub mod outline;
 pub mod ownfont;
+mod page_text;
 pub mod pages;
 mod pagework;
 pub mod picture;
@@ -59,6 +61,7 @@ pub use ocr::{OcrPage, OcrReport, OcrWord};
 pub use ops::{append_line, append_line_in_color, erase_area, replace_paragraph, replace_word};
 pub use outline::Bookmark;
 pub use pages::{combine, Margins};
+pub use pagework::PageBefore;
 pub use redaction::{RedactMark, RedactReport};
 pub use text_walk::{locate_show_runs, Matrix, ShowRun};
 

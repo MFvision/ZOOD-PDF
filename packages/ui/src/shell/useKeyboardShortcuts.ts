@@ -4,7 +4,7 @@ import { SHEET_QUERY } from './sheetDrag';
 import { comboOf, normalizeKeys, shortcutLetter } from './shortcutEcho';
 import { isApplePlatform, useMenuModel } from './menuModel';
 import type { MenuItemModel } from './menuModel';
-import { isEditable } from './typing';
+import { isCovered, isEditable } from './typing';
 import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { selectAllIn } from '../embed/selectAll';
@@ -96,7 +96,7 @@ export function useKeyboardShortcuts(): void {
         const target = event.composedPath()[0] as Element | undefined;
         const registry = services.embedRegistry;
         if (!hasDocument || !registry || event.defaultPrevented || !services.embedShowing || warraqOwnsDocument(current)) return;
-        if (isEditable(target) || target?.closest?.('select') || document.querySelector('dialog[open]') || remoteView().presenting || embedLayerOpen(registry)) return;
+        if (isEditable(target) || target?.closest?.('select') || isCovered() || embedLayerOpen(registry)) return;
         if (deleteSelectedMarks(registry)) event.preventDefault();
         return;
       }

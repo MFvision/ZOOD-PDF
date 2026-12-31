@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { FILL_FORM_COMMAND, watchCommand } from '../embed/embedControl';
+import { FILL_FORM_COMMAND, TYPE_COMMAND, watchCommand } from '../embed/embedControl';
 import { FormNotices } from '../forms/FormNotices';
 import { ScanBlanks } from '../forms/ScanBlanks';
 import { WalletFill } from '../ai/profile/WalletFill';
@@ -29,6 +29,15 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
     if (!watchesFill || !embedRegistry) return;
     return watchCommand(embedRegistry, FILL_FORM_COMMAND, setDesigning);
   }, [watchesFill, embedRegistry]);
+  // "Type on the page" is one too, on from one text to the next: pressed a
+  // second time to be sure, it was put down, and nothing said so (2026-12-31).
+  const [typing, setTyping] = useState(false);
+  const watchesTyping = (tool.actions ?? []).some((action) => action.command === TYPE_COMMAND);
+  useEffect(() => {
+    if (!watchesTyping || !embedRegistry) return;
+    return watchCommand(embedRegistry, TYPE_COMMAND, setTyping);
+  }, [watchesTyping, embedRegistry]);
+  const isOn: Partial<Record<string, boolean>> = { [FILL_FORM_COMMAND]: !designing, [TYPE_COMMAND]: typing };
   // A file that opened with a password: Protect's one button also takes it
   // off, which nothing said; it read "Set a password" (First Five, Rami).
   const locked = tool.id === 'protect' && documentPassword !== undefined && documentPassword !== '';
@@ -51,7 +60,7 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
             label={t(locked && action.command === 'document:protect' ? 'action.changePassword' : action.labelKey)}
             icon={<Icon of={action.icon} />}
             showLabel
-            pressed={action.command === FILL_FORM_COMMAND ? ready && !designing : undefined}
+            pressed={isOn[action.command] === undefined ? undefined : ready && isOn[action.command]}
             disabled={!ready}
             onClick={() => runEmbedCommand(action.command)}
           />
