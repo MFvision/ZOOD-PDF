@@ -26,7 +26,7 @@ use std::rc::Rc;
 use crate::blocks::{Area, Held};
 use crate::face::{face_of, OriginalFace};
 use crate::frame::Frame;
-use crate::page_text::{PageText, Run};
+use crate::page_text::{PageText, Run, MAX_LOOKED_AT};
 use crate::redaction::fonts::Font;
 use crate::{PdfDocument, Result};
 use lopdf::content::{Content, Operation};
@@ -37,10 +37,6 @@ use warraq_text::{typed_lines, Alignment};
 const MAX_TOUNICODE: usize = 4 << 20;
 /// Fonts of one page read at most; runs in others have no face.
 const MAX_PAGE_FONTS: usize = 512;
-/// Runs of about one size looked at to find those in one box: a line has
-/// hundreds, and on a made-up page of tens of thousands of lines, each over
-/// all the others, every one of them would be asked about every one.
-const MAX_LOOKED_AT: usize = 4_096;
 /// The gap drawn for a space when the font has no code for one, in ems.
 const SPACE_WITHOUT_CODE: f32 = 0.27;
 
@@ -489,15 +485,12 @@ impl<'a> PageFonts<'a> {
         })
     }
 
-    /// The runs of a paragraph: the ones replacing it would take off.
+    /// The runs of a paragraph.
     fn runs_of(&self, held: &Held) -> Vec<&Run> {
-        let doc = &self.pdf.doc;
-        let runs = match held {
-            // Asked of each paragraph whose operators could not be told.
-            Held::Box(area) => self.page.within(doc, &self.frame, *area, MAX_LOOKED_AT),
-            held => self.page.held(doc, &self.frame, held),
-        };
-        runs.into_iter().map(|k| &self.page.runs[k]).collect()
+        (self.page.looked_at(&self.pdf.doc, &self.frame, held))
+            .into_iter()
+            .map(|k| &self.page.runs[k])
+            .collect()
     }
 
     /// The runs that start in a box of the page as shown, blocks' too.

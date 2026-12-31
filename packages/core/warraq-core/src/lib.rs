@@ -1,7 +1,9 @@
 //! Warraq core façade: the one API every host uses (native and WASM).
+use std::rc::Rc;
+
 use serde::Serialize;
 use warraq_pdf::PdfDocument;
-use warraq_render::RenderDoc;
+use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
     find_in_lines, reconstruct_lines, with_actual_text_and_homes, PositionedGlyph,
     SearchNormalization, TextLine,
@@ -144,6 +146,8 @@ pub struct Document {
     lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
     edit_cache: edit_view::Cache,
     textless: std::cell::RefCell<Option<Textless>>,
+    /// The page last looked at for an edit, as it is drawn (`page_seen`).
+    seen: std::cell::RefCell<Option<(usize, Rc<Bitmap>)>>,
 }
 
 impl Document {
@@ -166,6 +170,7 @@ impl Document {
             lines_cache: Default::default(),
             edit_cache: Default::default(),
             textless: Default::default(),
+            seen: Default::default(),
         })
     }
 
@@ -186,6 +191,27 @@ impl Document {
         scale: f32,
     ) -> Result<warraq_render::Bitmap, CoreError> {
         Ok(self.render.render(index, scale.clamp(0.05, 8.0))?)
+    }
+
+    /// A page as it is drawn, for an edit that looks at what is round the
+    /// words: two pixels to a point, or fewer on a large page. An edit looks
+    /// for the room there is and for what a picture under the words shows,
+    /// and the interface asks for the room before that: the page is drawn
+    /// once for all of them.
+    pub(crate) fn page_seen(&self, index: usize) -> Result<Rc<Bitmap>, CoreError> {
+        if let Some((page, bitmap)) = &*self.seen.borrow() {
+            if *page == index {
+                return Ok(bitmap.clone());
+            }
+        }
+        let bitmap = Rc::new(self.render_page(index, self.scale_to_look_at(index)?)?);
+        *self.seen.borrow_mut() = Some((index, bitmap.clone()));
+        Ok(bitmap)
+    }
+
+    pub(crate) fn scale_to_look_at(&self, index: usize) -> Result<f32, CoreError> {
+        let (width, height) = self.page_size(index)?;
+        Ok((2400.0 / width.max(height)).clamp(0.5, 2.0))
     }
 
     /// The page's text, without Warraq's own page marks: what Edit,
@@ -388,7 +414,7 @@ impl Document {
         if tagged == 0 {
             return vec![];
         }
-        let blocks = self.pdf.text_blocks(index).unwrap_or_default();
+        let (_, blocks) = self.pdf.text_runs(index).unwrap_or_default();
         if blocks.len() != tagged {
             return vec![];
         }
@@ -519,6 +545,7 @@ impl Document {
         self.lines_cache.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();
+        self.seen.borrow_mut().take();
         &mut self.pdf
     }
 
@@ -553,6 +580,7 @@ impl Document {
         self.lines_cache.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();
+        self.seen.borrow_mut().take();
         Ok(())
     }
 }

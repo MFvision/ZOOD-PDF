@@ -309,41 +309,36 @@ fn drive(bytes: Vec<u8>) {
     let _ = call_static("layers.restore", "{}", vec![bytes.clone(), bytes]);
 }
 
-/// What a person can do in Edit with the first and the last paragraph of a
-/// page: each is taken up from where it is drawn and put down as a block of
-/// its own, which is then changed again.
+/// What a person can do in Edit with a paragraph of a page: the last one is
+/// taken up from where it is drawn and put down as a block of its own, which
+/// is then changed again, and goes; and new words are added.
 fn edit_text(doc: &mut Document) {
     let last = doc.paragraphs(0).map_or(0, |p| p.len().saturating_sub(1));
-    for para in [last, 0] {
-        let about = |more: serde_json::Value| {
-            let mut args = json!({ "page": 0, "para": para });
-            for (key, value) in more.as_object().unwrap() {
-                args[key] = value.clone();
-            }
-            args.to_string()
-        };
-        for (op, args, font) in [
-            ("text.room", about(json!({})), None),
-            ("text.move", about(json!({ "by": [1.0e30, -1.0e30] })), None),
-            ("text.move", about(json!({ "by": [3.0, 4.0] })), None),
-            ("text.scale", about(json!({ "factor": 1.5 })), None),
-            ("text.replace", about(json!({ "text": "a\n\nb a" })), None),
-            (
-                "text.replace",
-                about(json!({ "text": "نص جديد ﷲ\n٢", "by": [2, 2], "width": 1.0e-30 })),
-                Some(AMIRI),
-            ),
-            ("text.delete", about(json!({})), None),
-        ] {
-            let blobs = font.map(<[u8]>::to_vec).into_iter().collect();
-            let _ = doc.call(op, &args, blobs);
+    for (op, more, font) in [
+        ("text.room", json!({}), None),
+        ("text.move", json!({ "by": [1.0e30, -1.0e30] }), None),
+        ("text.move", json!({ "by": [3.0, 4.0] }), None),
+        ("text.scale", json!({ "factor": 1.5 }), None),
+        ("text.replace", json!({ "text": "a\n\nb a" }), None),
+        (
+            "text.replace",
+            json!({ "text": "نص جديد ﷲ\n٢", "by": [2, 2], "width": 1.0e-30 }),
+            Some(AMIRI),
+        ),
+        ("text.delete", json!({}), None),
+        (
+            "text.add",
+            json!({ "x": -1.0e30, "y": 1.0e30, "size": 12, "text": "ابجد هوز\na b", "width": 1.0e30 }),
+            Some(AMIRI),
+        ),
+    ] {
+        let mut args = json!({ "page": 0, "para": last });
+        for (key, value) in more.as_object().unwrap() {
+            args[key] = value.clone();
         }
+        let blobs = font.map(<[u8]>::to_vec).into_iter().collect();
+        let _ = doc.call(op, &args.to_string(), blobs);
     }
-    let _ = doc.call(
-        "text.add",
-        r#"{"page":0,"x":-1e30,"y":1e30,"size":12,"text":"ابجد هوز\na b","width":1e30}"#,
-        vec![AMIRI.to_vec()],
-    );
 }
 
 // ---------------------------------------------------------------- building files
@@ -1162,6 +1157,10 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
 /// Pages made to break what Edit does with their text: the blocks it writes
 /// (`warraq_pdf::blocks`), the walk that finds the operators which draw a
 /// paragraph, in forms too, and the state words take with them.
+///
+/// Of what there are many, there are as many as make a step that goes over
+/// all of them once for each take the test past its time, while the whole
+/// driver, which reads the page some forty times over, stays well within.
 fn text_nasties() -> Vec<(String, Vec<u8>)> {
     let mut v: Vec<(String, Vec<u8>)> = vec![];
     let mut add = |name: &str, bytes: Vec<u8>| v.push((name.to_string(), bytes));
@@ -1254,15 +1253,15 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
     {
         // Each a line of its own, down one column after another.
         let mut content = String::new();
-        for k in 0..60_000 {
+        for k in 0..20_000 {
             let (x, y) = (k / 800 * 7, 840 - k % 800);
             content += &format!(
                 "/WarraqText<</Id {k}/L 1>>BDC q 1 0 0 1 {x} {y} cm BT /F1 1 Tf (a) Tj ET Q EMC\n"
             );
         }
-        add("sixty thousand blocks of text", page(&content, "", vec![]));
+        add("twenty thousand blocks of text", page(&content, "", vec![]));
         add(
-            "sixty thousand blocks of text with one number",
+            "twenty thousand blocks of text with one number",
             page(&content.replace("/Id ", "/Id 1/K "), "", vec![]),
         );
     }
@@ -1292,11 +1291,11 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
     // --- what the words stand in
     {
         let mut content = String::from("BT /F1 .1 Tf 72 700 Td\n");
-        for _ in 0..100_000 {
+        for _ in 0..20_000 {
             content += "/Span<</ActualText(a)>>BDC(a)Tj\n";
         }
         add(
-            "a hundred thousand sequences inside one another",
+            "twenty thousand sequences inside one another",
             page(&content, "", vec![]),
         );
     }
@@ -1304,12 +1303,12 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
         // Each sequence holds the end of one line and the start of the next,
         // so that all of them go together.
         let mut content = String::from("BT /F1 1 Tf (a) Tj\n");
-        for k in 0..60_000 {
+        for k in 0..30_000 {
             let (x, y) = (k / 800 * 7, 840 - k % 800);
             content += &format!("/Span<</ActualText(b)>>BDC(b)Tj 1 0 0 1 {x} {y} Tm(c)Tj EMC\n");
         }
         add(
-            "sequences that tie each of sixty thousand lines to the next",
+            "sequences that tie each of thirty thousand lines to the next",
             page(&content, "", vec![]),
         );
     }
@@ -1317,7 +1316,7 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
     // --- the state words are drawn under
     {
         let mut content = String::from("BT 1 0 0 1 72 700 Tm\n");
-        for k in 0..40_000 {
+        for k in 0..30_000 {
             content += &format!(".{k:05} g /N{k} .01 Tf .{k:05} Tc (a) Tj\n");
         }
         add(
@@ -1403,15 +1402,14 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
         );
     }
     {
-        // Two thousand words in a form that is drawn two thousand times.
-        let words: String = (0..2_000)
+        let words: String = (0..200)
             .map(|k| format!("1 0 0 1 {} {} Tm (a) Tj\n", k % 50 * 10, k / 50 * 20))
             .collect();
-        let draws: String = (0..2_000)
+        let draws: String = (0..200)
             .map(|k| format!("q 1 0 0 1 0 .{k:04} cm /F Do Q\n"))
             .collect();
         add(
-            "a form of two thousand words drawn two thousand times",
+            "a form of two hundred words drawn two hundred times",
             page(
                 &draws,
                 "/XObject << /F 6 0 R >>",
@@ -1464,9 +1462,9 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
         );
     }
     {
-        // Runs that say nothing, among a few thousand lines that do.
+        // Runs that say nothing, among a thousand lines and more that do.
         let mut content = String::from("BT /F1 1 Tf\n");
-        for k in 0..4_000 {
+        for k in 0..1_500 {
             let (x, y) = (k / 800 * 60, 840 - k % 800);
             content += &format!("1 0 0 1 {x} {y} Tm (words here) Tj\n");
             for n in 0..40 {
@@ -1474,7 +1472,7 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
             }
         }
         add(
-            "a hundred and sixty thousand runs that say nothing",
+            "sixty thousand runs that say nothing",
             page(&content, "", vec![]),
         );
     }

@@ -98,6 +98,28 @@ pub(crate) fn size_matching_width(
     size * (was / now).clamp(0.75, 1.0)
 }
 
+/// What is asked of the page to know a paragraph's room where it stands, as
+/// wide as it is.
+fn asked_about(
+    how: &HeldText,
+    para: &Paragraph,
+    hidden: bool,
+    around: Option<Rect>,
+) -> room::Asked {
+    let (left, right) = how.edges();
+    room::Asked {
+        upright: how.upright,
+        edges: (left, right),
+        bbox: how.bbox,
+        size: how.first().0,
+        rtl: para.direction == Direction::Rtl,
+        loose: hidden,
+        by: (0.0, 0.0),
+        across: right - left,
+        text: around,
+    }
+}
+
 /// Whether a picture under a paragraph draws its words too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum PictureWords {
@@ -142,12 +164,13 @@ impl Document {
             .collect())
     }
 
-    /// The paragraph an edit names, and how it is held.
+    /// The paragraph an edit names, how it is held, and the box round all
+    /// of the page's level text.
     fn paragraph(
         &self,
         index: usize,
         para_index: usize,
-    ) -> Result<(Paragraph, HeldText), CoreError> {
+    ) -> Result<(Paragraph, HeldText, Option<Rect>), CoreError> {
         // `page_size` is the page check: an index out of range fails here.
         self.page_size(index)?;
         let mut text = self.edit_text(index)?;
@@ -157,9 +180,11 @@ impl Document {
             ))
             .into());
         }
+        let around = text.level_text();
         Ok((
             text.paragraphs.swap_remove(para_index),
             text.held.swap_remove(para_index),
+            around,
         ))
     }
 
@@ -219,7 +244,7 @@ impl Document {
         by: (f32, f32),
         width: Option<f32>,
     ) -> Result<(usize, ParagraphReplacement), CoreError> {
-        let (para, how) = self.paragraph(index, para_index)?;
+        let (para, how, around) = self.paragraph(index, para_index)?;
         let held = how.held.clone();
         self.stays_on_page(index, para.bbox, by)?;
         let (line_size, baseline) = how.first();
@@ -268,7 +293,16 @@ impl Document {
             if let Some(room) = room {
                 return Ok(room);
             }
-            let found = doc.room_for(index, &how, &para, hidden, by, across)?;
+            let asked = asked_about(&how, &para, hidden, around);
+            let found = room::measure(
+                doc,
+                index,
+                &room::Asked {
+                    by,
+                    across,
+                    ..asked
+                },
+            )?;
             room = Some(found);
             Ok(found)
         };
@@ -348,7 +382,7 @@ impl Document {
         para_index: usize,
         by: (f32, f32),
     ) -> Result<usize, CoreError> {
-        let (para, how) = self.paragraph(index, para_index)?;
+        let (para, how, _) = self.paragraph(index, para_index)?;
         self.stays_on_page(index, para.bbox, by)?;
         self.change_place(index, &para, &how, Matrix([1.0, 0.0, 0.0, 1.0, by.0, by.1]))
     }
@@ -369,7 +403,7 @@ impl Document {
                 SCALE.end()
             )));
         }
-        let (para, how) = self.paragraph(index, para_index)?;
+        let (para, how, _) = self.paragraph(index, para_index)?;
         let (size, _) = how.first();
         if !SIZE.contains(&(size * factor)) {
             return Err(warraq_pdf::Error::Edit(format!(
@@ -431,7 +465,7 @@ impl Document {
     /// covered in the picture's own colour; where nothing can cover them the
     /// answer is `E_PICTURE`, and nothing is changed.
     pub fn delete_text(&mut self, index: usize, para_index: usize) -> Result<(), CoreError> {
-        let (para, how) = self.paragraph(index, para_index)?;
+        let (para, how, _) = self.paragraph(index, para_index)?;
         let cover = match self.picture_words_of(index, &para, &how) {
             PictureWords::Under(cover) => Some(cover),
             PictureWords::Uncoverable if PageFonts::read(&self.pdf, index)?.hidden(&how.held) => {
@@ -448,37 +482,9 @@ impl Document {
     /// far down the paragraph may go from its top, before it meets other
     /// text, a picture's edge, or the page's own margin.
     pub fn text_room(&self, index: usize, para_index: usize) -> Result<Room, CoreError> {
-        let (para, how) = self.paragraph(index, para_index)?;
-        let hidden = PageFonts::read(&self.pdf, index)?.hidden(&how.held.clone());
-        let (left, right) = how.edges();
-        self.room_for(index, &how, &para, hidden, (0.0, 0.0), right - left)
-    }
-
-    fn room_for(
-        &self,
-        index: usize,
-        how: &HeldText,
-        para: &Paragraph,
-        hidden: bool,
-        by: (f32, f32),
-        across: f32,
-    ) -> Result<Room, CoreError> {
-        let (size, _) = how.first();
-        let (left, right) = how.edges();
-        room::measure(
-            self,
-            index,
-            &room::Asked {
-                upright: how.upright,
-                edges: (left, right),
-                bbox: how.bbox,
-                size,
-                rtl: para.direction == Direction::Rtl,
-                loose: hidden,
-                by,
-                across,
-            },
-        )
+        let (para, how, around) = self.paragraph(index, para_index)?;
+        let hidden = PageFonts::read(&self.pdf, index)?.hidden(&how.held);
+        room::measure(self, index, &asked_about(&how, &para, hidden, around))
     }
 
     /// Refuses a move that would take a paragraph off the page.
@@ -600,7 +606,7 @@ impl Document {
         if !(page_width > 0.0 && page_height > 0.0 && w > 0.0 && h > 0.0) {
             return None;
         }
-        let scale = (2400.0 / page_width.max(page_height)).clamp(0.5, 2.0);
+        let scale = self.scale_to_look_at(index).ok()?;
         let (bitmap, _) = self.render_without_text(index, scale).ok()?;
         let (bw, bh) = (bitmap.width as i64, bitmap.height as i64);
         if bitmap.rgba.len() < (bw * bh * 4) as usize {
@@ -653,7 +659,7 @@ impl Document {
         // Ink inside: the words in the picture. Most of what the page shows
         // there must be in the picture too, so an underline or a rule under
         // ordinary text is not taken for words.
-        let shown = self.render_page(index, scale).ok()?;
+        let shown = self.page_seen(index).ok()?;
         if shown.width != bitmap.width || shown.rgba.len() < bitmap.rgba.len() {
             return None;
         }

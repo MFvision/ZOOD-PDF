@@ -5,8 +5,11 @@
 //! text, a table's rule, the edge of a coloured cell or a picture, and on a
 //! scan it is all one picture. Ink is whatever is not the colour the
 //! paragraph sits on.
+use std::rc::Rc;
+
 use serde::Serialize;
 use warraq_pdf::Matrix;
+use warraq_render::Bitmap;
 
 use crate::edit_view::{turned_box, Rect};
 use crate::{CoreError, Document};
@@ -46,11 +49,13 @@ pub(crate) struct Asked {
     pub by: (f32, f32),
     /// How wide it is about to be.
     pub across: f32,
+    /// The box round the page's level text, this paragraph's too.
+    pub text: Option<Rect>,
 }
 
 /// The page as drawn, looked at in the paragraph's frame.
 struct Seen {
-    rgba: Vec<u8>,
+    page: Rc<Bitmap>,
     width: i64,
     height: i64,
     /// Pixels to a point.
@@ -69,7 +74,7 @@ impl Seen {
             return None;
         }
         let i = ((cy * self.width + cx) * 4) as usize;
-        let p = self.rgba.get(i..i + 4)?;
+        let p = self.page.rgba.get(i..i + 4)?;
         let a = f32::from(p[3]) / 255.0;
         Some([0, 1, 2].map(|c| f32::from(p[c]) * a + 255.0 * (1.0 - a)))
     }
@@ -151,13 +156,12 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         return Ok(nothing_more);
     }
 
-    let scale = (2400.0 / page_width.max(page_height)).clamp(0.5, 2.0);
-    let bitmap = doc.render_page(index, scale)?;
+    let bitmap = doc.page_seen(index)?;
     let mut seen = Seen {
         px: bitmap.width as f32 / page_width,
         width: i64::from(bitmap.width),
         height: i64::from(bitmap.height),
-        rgba: bitmap.rgba,
+        page: bitmap,
         upright: asked.upright,
         paper: [255.0; 3],
         own: (x - slack, y - 0.35 * size, w + 2.0 * slack, h + 0.7 * size),
@@ -171,18 +175,11 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
     // The page's edges, less its margins.
     let (mut limit_left, mut limit_right) = (page.0 + MARGIN.start(), page_right - MARGIN.start());
     let mut limit_down = page_foot - MARGIN.start();
-    if asked.upright == Matrix::IDENTITY {
-        let lines = doc.all_lines(index)?;
-        let level = || lines.iter().filter(|l| l.turned.is_none());
+    if let Some((x, y, w, h)) = asked.text.filter(|_| asked.upright == Matrix::IDENTITY) {
         let within = |margin: f32| margin.clamp(*MARGIN.start(), *MARGIN.end());
-        if level().next().is_some() {
-            let x0 = level().map(|l| l.x).fold(f32::MAX, f32::min);
-            let x1 = level().map(|l| l.x + l.width).fold(f32::MIN, f32::max);
-            let y1 = level().map(|l| l.y + l.height).fold(f32::MIN, f32::max);
-            limit_left = within(x0);
-            limit_right = page_width - within(page_width - x1);
-            limit_down = page_height - within(page_height - y1);
-        }
+        limit_left = within(x);
+        limit_right = page_width - within(page_width - (x + w));
+        limit_down = page_height - within(page_height - (y + h));
     }
     if left <= limit_left + 1.0 {
         limit_left = page.0 + EDGE;

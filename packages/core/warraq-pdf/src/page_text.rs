@@ -49,6 +49,10 @@ const MAX_RUNS: usize = 500_000;
 /// Marked-content sequences one inside the other at most, in one stream: a
 /// run in deeper ones is taken for one in the last of these.
 const MAX_NESTED: usize = 64;
+/// Runs of about one size looked at to find those in one box: a line has
+/// hundreds, and on a made-up page of tens of thousands of lines, each over
+/// all the others, every one of them would be asked about every one.
+pub(crate) const MAX_LOOKED_AT: usize = 4_096;
 /// What names of our own begin with in a page's resources: a form's copy, a
 /// graphics state, a colour space, a pattern and a font brought from a form.
 pub(crate) const FORM: &str = "ZF";
@@ -489,16 +493,9 @@ impl PageText {
         area: (f32, f32, f32, f32),
         most: usize,
     ) -> Vec<usize> {
-        let line = &self.together(doc).line;
-        let mut out: Vec<usize> = (self.starting_in(frame, area, most).into_iter())
-            .filter(|k| self.runs[*k].lead == *k && self.runs[*k].block.is_none())
-            .filter_map(|lead| line.get(&lead))
-            .flatten()
-            .copied()
-            .filter(|k| self.runs[*k].block.is_none())
-            .collect();
-        out.sort_unstable();
-        out
+        let starts = |k: &usize| self.runs[*k].lead == *k && self.runs[*k].block.is_none();
+        let found = self.starting_in(frame, area, most);
+        self.lines_of(&self.together(doc).line, found.iter().filter(|k| starts(k)))
     }
 
     /// The runs an edit is about.
@@ -513,6 +510,39 @@ impl PageText {
             Held::Box(area) => self.within(doc, frame, *area, usize::MAX),
             Held::Runs(leads) => self.led_by(doc, leads),
         }
+    }
+
+    /// The runs a paragraph is looked at by, to say what it is set in: of
+    /// those that start in its box `MAX_LOOKED_AT` at most, and without
+    /// those that only go with it because one text stands for both. Every
+    /// paragraph of a page is asked about, and a file can tie them all.
+    pub fn looked_at(
+        &self,
+        doc: &lopdf::Document,
+        frame: &crate::frame::Frame,
+        held: &Held,
+    ) -> Vec<usize> {
+        match held {
+            Held::Block(id) => self.of_block(*id),
+            Held::Box(area) => self.within(doc, frame, *area, MAX_LOOKED_AT),
+            Held::Runs(leads) => self.lines_of(&self.together(doc).line, leads.iter()),
+        }
+    }
+
+    /// The runs of the page's own lines that `leads` start.
+    fn lines_of<'a>(
+        &self,
+        line: &HashMap<usize, Vec<usize>>,
+        leads: impl Iterator<Item = &'a usize>,
+    ) -> Vec<usize> {
+        let mut out: Vec<usize> = leads
+            .filter_map(|lead| line.get(lead))
+            .flatten()
+            .copied()
+            .filter(|&k| self.runs[k].block.is_none())
+            .collect();
+        out.sort_unstable();
+        out
     }
 
     fn together(&self, doc: &lopdf::Document) -> &Together {
@@ -560,15 +590,7 @@ impl PageText {
                 }
             }
         }
-        let mut out: Vec<usize> = taken
-            .iter()
-            .filter_map(|lead| together.line.get(lead))
-            .flatten()
-            .copied()
-            .filter(|&k| self.runs[k].block.is_none())
-            .collect();
-        out.sort_unstable();
-        out
+        self.lines_of(&together.line, taken.iter())
     }
 
     /// The runs of the block `id`.

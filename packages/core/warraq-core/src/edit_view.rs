@@ -123,8 +123,10 @@ pub(crate) struct PageText {
     /// the top of the page down: what they draw has no text, or says that it
     /// has none.
     unread: Vec<(usize, (f32, f32))>,
-    /// The letters of each block, by its number, in the page's order.
+    /// The letters of each block, by its number, in the page's order, and
+    /// how each is set.
     blocks: Vec<(u32, Vec<PositionedGlyph>)>,
+    known: HashMap<u32, BlockInfo>,
 }
 
 /// The lines of a page as the editor takes them, their paragraphs (whose
@@ -389,6 +391,22 @@ fn round(lines: &[TextLine], otherwise: Rect) -> Rect {
     (left, top, right - left, bottom - top)
 }
 
+impl EditText {
+    /// The box round all of the page's level text, which shows where its
+    /// margins are.
+    pub fn level_text(&self) -> Option<Rect> {
+        let level = |h: &&HeldText| h.upright == Matrix::IDENTITY;
+        let boxes = || self.held.iter().filter(level).map(|h| h.bbox);
+        let left = boxes().map(|b| b.0).fold(f32::MAX, f32::min);
+        let top = boxes().map(|b| b.1).fold(f32::MAX, f32::min);
+        let right = boxes().map(|b| b.0 + b.2).fold(f32::MIN, f32::max);
+        let bottom = boxes().map(|b| b.1 + b.3).fold(f32::MIN, f32::max);
+        boxes()
+            .next()
+            .map(|_| (left, top, right - left, bottom - top))
+    }
+}
+
 /// The box round a box that is turned.
 pub(crate) fn turned_box(m: Matrix, (x, y, w, h): Rect) -> Rect {
     if m == Matrix::IDENTITY {
@@ -558,7 +576,7 @@ impl Document {
         let page = self.read_glyph_sets(index, &[reading])?;
         let set = page.sets.into_iter().next().unwrap_or_default();
         // A page whose content is too long to edit is still read.
-        let runs = self.pdf.text_runs(index).unwrap_or_default();
+        let (runs, blocks) = self.pdf.text_runs(index).unwrap_or_default();
         let run_of = paired(&runs, &page.shows);
         let lead_of = |glyph: usize| {
             let show = *page.drawn_by.get(glyph)?;
@@ -590,6 +608,7 @@ impl Document {
             letters,
             unread,
             blocks: page.blocks,
+            known: blocks.into_iter().map(|b| (b.id, b)).collect(),
         });
         let mut cache = self.edit_cache.borrow_mut();
         if cache.len() >= MAX_CACHED {
@@ -645,15 +664,9 @@ impl Document {
             });
             out.paragraphs.push(para);
         }
-        if page.blocks.is_empty() {
-            return Ok(out);
-        }
-        let known: HashMap<u32, BlockInfo> = (self.pdf.text_blocks(index)?.into_iter())
-            .map(|block| (block.id, block))
-            .collect();
         let mut before = view.lines.len();
         for (id, glyphs) in page.blocks.iter().take(MAX_BLOCKS) {
-            let Some(block) = known.get(id) else {
+            let Some(block) = page.known.get(id) else {
                 continue;
             };
             let (upright, scale) =

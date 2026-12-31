@@ -1049,35 +1049,22 @@ fn carry(
 
 impl PdfDocument {
     /// The operators of a page's content that show text, those of the forms
-    /// it draws among them, in the order they are met.
-    pub fn text_runs(&self, page_index: usize) -> Result<Vec<TextRun>> {
+    /// it draws among them, in the order they are met; and its blocks, in
+    /// the order of its content.
+    pub fn text_runs(&self, page_index: usize) -> Result<(Vec<TextRun>, Vec<BlockInfo>)> {
         let frame = self.display_frame(page_index)?;
         let page = PageText::read(self, page_index)?;
-        Ok(page
-            .runs
-            .iter()
-            .enumerate()
-            .map(|(k, run)| TextRun {
-                lead: run.lead,
-                at: (run.lead == k).then(|| frame.shown(run.x, run.y)),
-                block: run.block,
-            })
-            .collect())
-    }
-
-    /// The blocks of a page, in the order of its content.
-    pub fn text_blocks(&self, page_index: usize) -> Result<Vec<BlockInfo>> {
-        let frame = self.display_frame(page_index)?;
-        let page = PageText::read(self, page_index)?;
-        Ok(page
-            .blocks
-            .iter()
-            .map(|block| BlockInfo {
-                id: block.id,
-                layout: block.layout.clone(),
-                to_shown: space_of(block, &frame).then(to_shown(&frame)),
-            })
-            .collect())
+        let runs = page.runs.iter().enumerate().map(|(k, run)| TextRun {
+            lead: run.lead,
+            at: (run.lead == k).then(|| frame.shown(run.x, run.y)),
+            block: run.block,
+        });
+        let blocks = page.blocks.iter().map(|block| BlockInfo {
+            id: block.id,
+            layout: block.layout.clone(),
+            to_shown: space_of(block, &frame).then(to_shown(&frame)),
+        });
+        Ok((runs.collect(), blocks.collect()))
     }
 
     /// Changes a paragraph's place or size, as `change` moves the page as
