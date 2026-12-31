@@ -19,9 +19,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **The base is `app`, not #149's branch,** although the work stands on #149 at `3ff0143b`: that
   branch moved on with work that has not passed, it then conflicted, and GitHub starts no checks on
   a pull request that conflicts.
-- **#152 is in without its scan-reading commits** (`674a9a5b`, `7d2093d8`, `86f1d17c`), which broke
-  numbers. They were left out by merging around them, not by reverting, so #152 can be merged
-  normally once that is right.
+- **The quick tools (#162)** put every chosen file, page and picture in what they make, or say what
+  they left out: more than 500 files, Accessibility past 2,000 pages, a saved page list, the number
+  boxes. Quick Convert to PDF says the same things as the Create panel.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
