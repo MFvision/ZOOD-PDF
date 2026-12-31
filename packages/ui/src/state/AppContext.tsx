@@ -917,6 +917,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [changes, viewChanges, penSettled],
   );
 
+  /**
+   * Whether `bytes` are the file tab `key` was opened from, or last saved as:
+   * what is on the disk, whatever was done in the tab since. True when that
+   * is not known: nothing is then said to have changed.
+   */
+  const holds = useCallback(async (tab: DocTab<SaveTarget>, bytes: ArrayBuffer): Promise<boolean> => {
+    const own = tab.key === activeTabRef.current ? savedBytesRef.current : await (tab.saved ?? tab.parked)?.arrayBuffer();
+    return !own || sameBytes(own, bytes);
+  }, []);
+
   // The last file opened went to a window of its own: what follows an open
   // here (the tool a file from outside opens at) is that window's to do.
   const sentToWindow = useRef(false);
@@ -950,15 +960,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
           file = new File([file], recovered.beside, { type: file.type });
           open = undefined;
         }
+        // The file as it is on disk now is not the one the tab was opened
+        // from: someone else saved it since. The tab went on showing the old
+        // copy, and nothing said so (break-test, 2026-12-31). With nothing
+        // unsaved in it, the tab takes the file as it is now; else the work
+        // stays, and it is said.
+        let fresh = false;
+        if (open && !recovered && !open.lazy && nativePathOf(file) && !(await holds(open, await file.arrayBuffer()))) {
+          if (await unsavedIn(open.key)) dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.changedOnDisk', name: file.name });
+          else {
+            fresh = true;
+            password = open.password;
+          }
+        }
         if (open) {
           if (open.key === activeTabRef.current) {
-            if (!recovered) return true;
+            if (!recovered && !fresh) return true;
           } else if (open.parked) {
-            if (!recovered) {
+            if (!recovered && !fresh) {
               file = open.parked;
               password = open.password;
             }
-          } else if (!open.lazy && !recovered) return true;
+          } else if (!open.lazy && !recovered && !fresh) return true;
           // A tab brought back from the last run, not read yet: this file is it,
           // read just now (or work brought back after a crash, still unsaved).
           switching = open.key;
@@ -1023,9 +1046,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // back to, an edited document passed for the original, and the
         // original was in no version (break-test, 2026-12-31).
         const back = switching === undefined ? undefined : tabsRef.current.find((tab) => tab.key === switching);
-        let own = kept;
+        let own: ArrayBuffer | null = kept;
         if (back?.parked && (file === back.parked || options?.recovered)) own = await (back.saved ?? back.parked).arrayBuffer();
-        else if (options?.recovered && switching === activeTabRef.current) own = savedBytesRef.current ?? kept;
+        else if (options?.recovered && back && switching === activeTabRef.current) own = savedBytesRef.current ?? kept;
+        else if (options?.recovered && nativePathOf(file)) {
+          // No tab had read the file yet: as it is on disk, or not known.
+          own = await readChosenFile(nativePathOf(file)!).then((picked) => picked.bytes, () => null);
+        }
         const opened = await client.open(bytes, password);
         if (sequence !== openSequence.current) {
           void opened.free();
@@ -1050,7 +1077,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
-          if (back.page > 1) requestPage(back.page);
+          const page = Math.min(switching === activeTabRef.current ? stateRef.current.currentPage : back.page, opened.pageCount);
+          if (page > 1) requestPage(page);
         } else {
           live = nextTabKey.current++;
           // Without a tab to go back to, the live document is let go of here.
@@ -1134,7 +1162,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, unsavedIn],
+    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, unsavedIn, holds],
   );
 
   const unlockFile = useCallback(

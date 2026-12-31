@@ -3863,6 +3863,7 @@
   "readAloud.speechFailed": "Reading stopped: the voice did not answer. Try again, or choose another voice.",
   "readAloud.noneInstalled": "None installed",
   "tabs.gone": "“{name}” is no longer where it was (moved, renamed or deleted), so its tab was closed.",
+  "tabs.changedOnDisk": "“{name}” has changed on disk since you opened it here. This tab still shows your copy, with your unsaved changes. Save it under another name to keep both.",
   "tabs.menu": "Tab",
   "tabs.newGroup": "Add tab to a new group",
   "tabs.addTo": "Add to group “{name}”",
