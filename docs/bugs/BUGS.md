@@ -62,13 +62,13 @@ describes a bug list as such; the list's shape is this project's own.
 | A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | M | proven 12-31 on `3ff0143b`: "31/02/2026" in the saved file, Save button and Ctrl+S |
 | A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | M | proven 12-31 on `3ff0143b`: saved as "+966 50 12", nothing said |
 | A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | M | proven 12-31 on `3ff0143b` |
-| A11 | Pages dragged onto a password-protected document: saving removes the password, no warning | S `T12` | web, Linux | not known | R | reported |
-| A12 | "Discard" on the recovery banner also deletes the safety copy of today's unsaved background tab | S `T9` | web, Linux | not known | R | reported |
-| A13 | Work restored after a crash is lost if the app crashes again within about a minute | S `T4` | web, Linux | not known | R | reported |
-| A14 | Desktop "Restore" replaces newer unsaved edits in the same file without asking | S `T5` | stand-in desktop host | not known | R | reported |
-| A15 | Versions › Restore replaces unsaved work without asking, and Undo is off | S `T3` | web, Linux | not known | R | reported |
-| A16 | After visiting another tab, "Earlier versions" keeps the edited file, not the original | S `T2` (control `T2b`) | web, Linux | not known | R | reported |
-| A17 | Desktop: after Save as, the next Save suggests the original name; accepting overwrites the original | S `T10` | stand-in desktop host | not known | R | reported |
+| A11 | Pages dragged onto a password-protected document: saving removes the password, no warning | S `T12` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| A12 | "Discard" on the recovery banner also deletes the safety copy of today's unsaved background tab | S `T9` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| A13 | Work restored after a crash is lost if the app crashes again within about a minute | S `T4` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| A14 | Desktop "Restore" replaces newer unsaved edits in the same file without asking | S `T5` | stand-in desktop host | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| A15 | Versions › Restore replaces unsaved work without asking, and Undo is off | S `T3` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| A16 | After visiting another tab, "Earlier versions" keeps the edited file, not the original | S `T2` (control `T2b`) | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| A17 | Desktop: after Save as, the next Save suggests the original name; accepting overwrites the original | S `T10` | stand-in desktop host | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | A18 | Excel to PDF: thousands 1,000 times too big, hours over 24 lose days, leading zeros vanish, hidden values printed, some totals blank | S `bt.topdf.test.ts` with `files/formats.xlsx`; tests on PR 152 | converters run directly | number formats not applied as Excel shows them | C | fix pushed (`3b1b33d6`), check pending |
 | A19 | PDF to Excel and Word, Arabic table: salary lands under the deduction column | S `bt.tables.test.ts` with `files/ar.pdf` | converters run directly | columns guessed from text positions, not from the table's rules | C | fix pushed (`954e2060`); builder's own checker sent back tables with a joined heading row |
 | A20 | PDF to Excel: a note number (3) becomes -3 | S `bt.tables.test.ts` | converters run directly | brackets always read as a negative | C | fix pushed (`336a6305`); sent back by the builder's checker: a real loss (450) must stay negative |
@@ -79,10 +79,10 @@ describes a bug list as such; the list's shape is this project's own.
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| B1 | Desktop: a file changed by a colleague and opened again still shows the old copy, no word | S `T7` | stand-in desktop host | not known | R | reported |
-| B2 | Desktop: tabs of a network drive that is offline at start are closed and forgotten | S `T6` | stand-in | not known | R | reported |
-| B3 | Desktop: 14 documents open last time, 12 come back, no word | S `T11` | stand-in | not known | R | reported |
-| B4 | Web: a second file with the same name and size as an open one does not open | S `T1` | web, Linux | files told apart by name and size only | R | reported |
+| B1 | Desktop: a file changed by a colleague and opened again still shows the old copy, no word | S `T7` | stand-in desktop host | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| B2 | Desktop: tabs of a network drive that is offline at start are closed and forgotten | S `T6` | stand-in | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| B3 | Desktop: 14 documents open last time, 12 come back, no word | S `T11` | stand-in | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
+| B4 | Web: a second file with the same name and size as an open one does not open | S `T1` | web, Linux | files told apart by name and size only | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | B5 | Windows: a plain double-click on a PDF opening in the installed app is **not proven** (GitHub's machine gives PDFs to Edge; "Open with" passes) | `scripts/ci/open-check.ps1` step 7 | GitHub Windows machine | the check cannot take the file type from Edge | R, then the owner's PC | reported (owner's fault of 21 December) |
 | B6 | **Serious.** PDFs made with AI tools (Claude and others) show a black screen in Present, on the computer and from the phone; turning the phone's black-page option off does not bring the page back | the owner, 12-31; K is reproducing it; no test yet | his PC and phone | not known | K | reported |
 
@@ -193,6 +193,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2026-12-31 12:42 UTC: opening, saving and recovery rerun: A11 to A17 and B1 to B4 all proven (11 tests fail, the 2 controls pass). 27 rows proven so far, 1 fix checked in the engine.
 - 2026-12-31 12:37 UTC: the owner made this list the gate for version 1.0 (every known fault, big and small, no new features). Added B6 (black screen in Present), section H (earlier builds and promises not confirmed fixed, from the project notes, the handover, the backlog and the feature map) and section Z (his own devices, last). Builders started for My details (M), Undo (U) and Present (K).
 - 2026-12-31 12:33 UTC: checker's first runs, all on Linux (web build, engine, and the desktop interface on a stand-in host). Proven: A2, A6 to A10, A23, E1 to E5 (E4 in Edit only), G1 (signature), G3, G4. Checked in the engine: A1. Not reproduced: Ctrl+Y on marks. The break-test files are still outside the repository; each builder commits the failing test of its group before its fix.
 - 2026-12-31 12:25 UTC: list opened from the three break-tests, the owner's notes and the

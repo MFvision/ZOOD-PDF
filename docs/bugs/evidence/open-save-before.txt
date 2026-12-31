@@ -1,0 +1,260 @@
+
+    Expected substring: "Paper 1"
+    Received string:    "Sheet 1
+    Line 1 of sheet 1: the quarterly store count for branch 7 was checked twice.
+    Line 2 of sheet 1: the quarterly store count for branch 8 was checked twice.
+    Line 3 of sheet 1: the quarterly store count for branch 9 was checked twice.
+    Line 4 of sheet 1: the quarterly store count for branch 10 was checked twice.
+    Line 5 of sheet 1: the quarterly store count for branch 11 was checked twice.
+    Line 6 of sheet 1: the quarterly store count for branch 12 was checked twice.
+    Line 7 of sheet 1: the quarterly store count for branch 13 was checked twice.
+    Line 8 of sheet 1: the quarterly store count for branch 14 was checked twice.
+    Line 9 of sheet 1: the quarterly store count for branch 15 was checked twice.
+    Line 10 of sheet 1: the quarterly store count for branch 16 was checked twice.
+    Line 11 of sheet 1: the quarterly store count for branch 17 was checked twice.
+    Line 12 of sheet 1: the quarterly store count for branch 18 was checked twice.
+    Line 13 of sheet 1: the quarterly store count for branch 19 was checked twice.
+    Line 14 of sheet 1: the quarterly store count for branch 20 was checked twice.
+    Line 15 of sheet 1: the quarterly store count for branch 21 was checked twice.
+    Line 16 of sheet 1: the quarterly store count for branch 22 was checked twice.
+    Line 17 of sheet 1: the quarterly store count for branch 23 was checked twice.
+    Line 18 of sheet 1: the quarterly store count for branch 24 was checked twice.
+    Line 19 of sheet 1: the quarterly store count for branch 25 was checked twice.
+    Line 20 of sheet 1: the quarterly store count for branch 26 was checked twice.
+    Line 21 of sheet 1: the quarterly store count for branch 27 was checked twice.
+    Line 22 of sheet 1: the quarterly store count for branch 28 was checked twice.
+    Line 23 of sheet 1: the quarterly store count for branch 29 was checked twice.
+    Line 24 of sheet 1: the quarterly store count for branch 30 was checked twice.
+    Line 25 of sheet 1: the quarterly store count for branch 31 was checked twice.
+    Line 26 of sheet 1: the quarterly store count for branch 32 was checked twice.
+    Line 27 of sheet 1: the quarterly store count for branch 33 was checked twice.
+    Line 28 of sheet 1: the quarterly store count for branch 34 was checked twice.
+    Line 29 of sheet 1: the quarterly store count for branch 35 was checked twice.
+    Line 30 of sheet 1: the quarterly store count for branch 36 was checked twice.
+    Line 31 of sheet 1: the quarterly store count for branch 37 was checked twice.
+    Line 32 of sheet 1: the quarterly store count for branch 38 was checked twice.
+    Line 33 of sheet 1: the quarterly store count for branch 39 was checked twice.
+    Line 34 of sheet 1: the quarterly store count for branch 40 was checked twice.
+    Line 35 of sheet 1: the quarterly store count for branch 41 was checked twice.
+    Line 36 of sheet 1: the quarterly store count for branch 42 was checked twice."
+
+      27 |   const file = await readSaved(await dl(page));
+      28 |   console.log('tabs', await tabs(page).count(), 'on screen:', file.text[0]!.slice(0, 20));
+    > 29 |   expect(file.text[0]).toContain('Paper 1');
+         |                        ^
+      30 | });
+      31 |
+      32 | test('T2 the version kept is the file as it was before the save, though another tab was visited', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:29:24
+
+    Error Context: test-results/bt-state-T1-two-different--f5693-d-size-the-second-one-opens/error-context.md
+
+  2) e2e/bt-state.spec.ts:32:1 › T2 the version kept is the file as it was before the save, though another tab was visited 
+
+    Error: the five-page original is among the versions
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: 5
+    Received array: [4]
+
+      45 |   const kept = await Promise.all((await stored(page, 'zood-versions')).map(async (v) => (await readSaved(Buffer.from(v.text, 'latin1'))).pages));
+      46 |   console.log('pages of kept versions', kept);
+    > 47 |   expect(kept, 'the five-page original is among the versions').toContain(5);
+         |                                                                ^
+      48 | });
+      49 |
+      50 | test('T2b control: the same without the other tab', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:47:64
+
+    Error Context: test-results/bt-state-T2-the-version-ke-5df57-ugh-another-tab-was-visited/error-context.md
+
+  3) e2e/bt-state.spec.ts:61:1 › T3 Versions > Restore over unsaved work asks first, or can be undone 
+
+    Error: the four-page unsaved work can be had back
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      78 |   const undo = await page.getByRole('menuitem', { name: /^Undo/ }).first().getAttribute('aria-disabled');
+      79 |   console.log({ asked, status, after, undo });
+    > 80 |   expect(asked > 0 || after!.includes('of 4'), 'the four-page unsaved work can be had back').toBe(true);
+         |                                                                                              ^
+      81 | });
+      82 |
+      83 | test('T4 work restored after a crash survives a second crash straight after', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:80:94
+
+    Error Context: test-results/bt-state-T3-Versions-Resto-7dfc1-asks-first-or-can-be-undone/error-context.md
+
+  4) e2e/bt-state.spec.ts:83:1 › T4 work restored after a crash survives a second crash straight after 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 1
+    Received: 0
+
+       99 |   await page.waitForTimeout(2000);
+      100 |   console.log('copies left', (await stored(page, 'zood-recovery')).length, 'banner', await page.locator('.banner-recovery').count());
+    > 101 |   expect(await page.locator('.banner-recovery').count()).toBe(1);
+          |                                                          ^
+      102 | });
+      103 | async function deletePageClock(page: any, n: number, left: number) {
+      104 |   await deletePage(page, n, left);
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:101:58
+
+    Error Context: test-results/bt-state-T4-work-restored--0624a-second-crash-straight-after/error-context.md
+
+  5) e2e/bt-state.spec.ts:107:1 › T5 desktop: Restore does not throw away newer unsaved work in the same file 
+
+    Error: the newer work is asked about, or stays in a tab
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      124 |   const count = await tabs(page).count();
+      125 |   console.log({ asked, count, status: await documentStatus(page).textContent() });
+    > 126 |   expect(asked > 0 || count > 1, 'the newer work is asked about, or stays in a tab').toBe(true);
+          |                                                                                      ^
+      127 | });
+      128 |
+      129 | const net = (n: number) => `\\\\server\\finance\\file ${n}.pdf`;
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:126:86
+
+    Error Context: test-results/bt-state-T5-desktop-Restor-2333d-saved-work-in-the-same-file/error-context.md
+
+  6) e2e/bt-state.spec.ts:130:1 › T6 desktop: tabs of a network drive that is offline are not thrown away 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 0
+
+      138 |   const saved = await desk(page, (d) => d.calls.filter((c: any) => c.cmd === 'session_save').map((c: any) => JSON.stringify(c.args)));
+      139 |   console.log({ tabs: await tabs(page).count(), banner: await page.locator('.banner-error').allTextContents(), saved });
+    > 140 |   expect(await tabs(page).count()).toBe(3);
+          |                                    ^
+      141 | });
+      142 |
+      143 | test('T7 desktop: a file changed on disk by someone else, double-clicked again, shows as it is now', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:140:36
+
+    Error Context: test-results/bt-state-T6-desktop-tabs-o-b77e1-offline-are-not-thrown-away/error-context.md
+
+  7) e2e/bt-state.spec.ts:143:1 › T7 desktop: a file changed on disk by someone else, double-clicked again, shows as it is now 
+
+    Error: the new file, or a word about it
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      149 |   const banner = (await page.locator('.banner').allTextContents()).filter((b: string) => !b.includes('signatures'));
+      150 |   console.log({ status: await documentStatus(page).textContent(), banner, tabs: await tabs(page).count() });
+    > 151 |   expect((await documentStatus(page).textContent())!.includes('of 7') || banner.length > 0, 'the new file, or a word about it').toBe(true);
+          |                                                                                                                                 ^
+      152 | });
+      153 |
+      154 | test('T8 Versions > Restore in a protected file whose password was asked', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:151:129
+
+    Error Context: test-results/bt-state-T7-desktop-a-file-c3cf2-ed-again-shows-as-it-is-now/error-context.md
+
+  8) e2e/bt-state.spec.ts:173:1 › T9 Discard of last time's work leaves this time's copies alone ───
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 3
+    + Received  + 1
+
+    - Array [
+    -   "today.pdf",
+    - ]
+    + Array []
+
+      199 |   await page.waitForTimeout(2000);
+      200 |   console.log('RESULT T9', { left, banner: await page.locator('.banner-recovery').allTextContents() });
+    > 201 |   expect(left).toEqual(['today.pdf']);
+          |                ^
+      202 | });
+      203 |
+      204 | test('T12 pages dragged onto a protected document leave it protected', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:201:16
+
+    Error Context: test-results/bt-state-T9-Discard-of-las-749c9-es-this-time-s-copies-alone/error-context.md
+
+  9) e2e/bt-state.spec.ts:204:1 › T12 pages dragged onto a protected document leave it protected ───
+
+    Error: the saved file still asks for its password
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      230 |   const encrypted = b.toString('latin1').includes('/Encrypt');
+      231 |   console.log('RESULT T12', { said, status: await documentStatus(page).textContent(), encrypted, dialogs: await page.getByRole('dialog').allTextContents() });
+    > 232 |   expect(encrypted, 'the saved file still asks for its password').toBe(true);
+          |                                                                   ^
+      233 | });
+      234 |
+      235 | test('T10 desktop: saved as a new name, the next Save offers the new name, not the original', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:232:67
+
+    Error Context: test-results/bt-state-T12-pages-dragged-f5dab-document-leave-it-protected/error-context.md
+
+  10) e2e/bt-state.spec.ts:235:1 › T10 desktop: saved as a new name, the next Save offers the new name, not the original 
+
+    Error: the original contract still has its five pages
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 5
+    Received: 3
+
+      246 |   console.log(calls, await front(page).textContent());
+      247 |   const original = Buffer.from(await desk(page, (d, a) => d.files[a], A), 'base64');
+    > 248 |   expect((await readSaved(original)).pages, 'the original contract still has its five pages').toBe(5);
+          |                                                                                               ^
+      249 | });
+      250 |
+      251 | test('T11 desktop: fourteen documents open last time all come back, or it says which did not', async ({ page, stayLocal: _ }) => {
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:248:95
+
+    Error Context: test-results/bt-state-T10-desktop-saved-f3730-e-new-name-not-the-original/error-context.md
+
+  11) e2e/bt-state.spec.ts:251:1 › T11 desktop: fourteen documents open last time all come back, or it says which did not 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 14
+    Received: 12
+
+      255 |   await page.waitForTimeout(3000);
+      256 |   console.log(await tabs(page).count(), await page.locator('.banner, .toast').allTextContents());
+    > 257 |   expect(await tabs(page).count()).toBe(14);
+          |                                    ^
+      258 | });
+      259 |
+        at /home/user/ZOOD-PDF/apps/web/e2e/bt-state.spec.ts:257:36
+
+    Error Context: test-results/bt-state-T11-desktop-fourt-e2504-ck-or-it-says-which-did-not/error-context.md
+
+  11 failed
+    e2e/bt-state.spec.ts:19:1 › T1 two different files, same name and size: the second one opens ───
+    e2e/bt-state.spec.ts:32:1 › T2 the version kept is the file as it was before the save, though another tab was visited 
+    e2e/bt-state.spec.ts:61:1 › T3 Versions > Restore over unsaved work asks first, or can be undone 
+    e2e/bt-state.spec.ts:83:1 › T4 work restored after a crash survives a second crash straight after 
+    e2e/bt-state.spec.ts:107:1 › T5 desktop: Restore does not throw away newer unsaved work in the same file 
+    e2e/bt-state.spec.ts:130:1 › T6 desktop: tabs of a network drive that is offline are not thrown away 
+    e2e/bt-state.spec.ts:143:1 › T7 desktop: a file changed on disk by someone else, double-clicked again, shows as it is now 
+    e2e/bt-state.spec.ts:173:1 › T9 Discard of last time's work leaves this time's copies alone ────
+    e2e/bt-state.spec.ts:204:1 › T12 pages dragged onto a protected document leave it protected ────
+    e2e/bt-state.spec.ts:235:1 › T10 desktop: saved as a new name, the next Save offers the new name, not the original 
+    e2e/bt-state.spec.ts:251:1 › T11 desktop: fourteen documents open last time all come back, or it says which did not 
+  2 passed (1.8m)
