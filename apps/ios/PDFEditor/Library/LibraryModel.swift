@@ -373,7 +373,7 @@ final class LibraryModel {
                 // the same moment would take the message off the screen.
                 if let note = made.note { leftOut = LeftOut(note: note, url: url) }
             } catch {
-                self.error = LocalizedStringKey(error.localizedDescription)
+                self.error = PagesModel.describe(error)
             }
         }
     }
@@ -478,10 +478,10 @@ final class LibraryModel {
     func freeName(for fileName: String, in folder: URL) -> URL {
         let base = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension
-        var candidate = folder.appending(path: fileName)
+        var candidate = folder.appending(path: FileNames.fitting(base, ext: ext))
         var n = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = folder.appending(path: "\(base) \(n).\(ext)")
+            candidate = folder.appending(path: FileNames.fitting(base, suffix: " \(n)", ext: ext))
             n += 1
         }
         return candidate
@@ -838,7 +838,7 @@ final class LibraryModel {
                 await model.load()
                 if let note = made.note { error = LocalizedStringKey(note) }
             } catch {
-                self.error = LocalizedStringKey(error.localizedDescription)
+                self.error = PagesModel.describe(error)
             }
         }
     }

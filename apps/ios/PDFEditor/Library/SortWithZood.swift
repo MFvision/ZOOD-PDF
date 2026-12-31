@@ -131,11 +131,17 @@ enum SortPlan {
         return ""
     }
 
+    /// Where a new document starts is looked for on this many pages.
+    static let maxPagesRead = 400
+
     struct File: Identifiable, Sendable {
         let url: URL
         var id: URL { url }
         var name: String { url.deletingPathExtension().lastPathComponent }
+        /// The words of its first pages, as many as were read.
         var pages: [String] = []
+        /// All its pages, when more than were read.
+        var pageCount = 0
     }
 
     enum Suggestion: Identifiable, Equatable {
@@ -172,8 +178,11 @@ enum SortPlan {
         for file in files where !merged.contains(file.url) {
             let starts = documentStarts(file.pages)
             if file.pages.count >= 2, starts.count >= 2 {
+                // The last one takes every page that is left, read or not: a file
+                // of 100 pages was split into its first 40, and the rest put aside.
+                let end = max(file.pages.count, file.pageCount)
                 let parts = starts.enumerated().map { k, start in
-                    Array(start..<(k + 1 < starts.count ? starts[k + 1] : file.pages.count))
+                    Array(start..<(k + 1 < starts.count ? starts[k + 1] : end))
                 }
                 out.append(.split(file: file.url, parts: parts))
             }
@@ -188,6 +197,88 @@ enum SortPlan {
             if let topic { out.append(.folder(file: file.url, folder: topic.folder)) }
         }
         return out
+    }
+}
+
+/// Does what was suggested and chosen.
+@MainActor
+enum SortRun {
+    private struct PagesArgs: Encodable { let pages: [Int] }
+
+    /// `moves` and `made` are what Undo puts back; `left` names the files left
+    /// as they were.
+    static func apply(_ suggestions: [SortPlan.Suggestion], in library: LibraryModel) async -> (moves: [(URL, URL)], made: [URL], left: [String]) {
+        let folder = library.documentsFolder
+        var moves: [(URL, URL)] = []
+        var made: [URL] = []
+        var renamed: [URL: URL] = [:]
+        /// Files left as they were, because the whole of them could not be used.
+        var left: [String] = []
+        let fm = FileManager.default
+        let trash = folder.appending(path: ".zood-sort-undo", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        func current(_ url: URL) -> URL { renamed[url] ?? url }
+        func move(_ from: URL, to: URL) {
+            guard from != to, (try? fm.moveItem(at: from, to: to)) != nil else { return }
+            moves.append((from, to))
+        }
+        for suggestion in suggestions {
+            switch suggestion {
+            case let .merge(files, name):
+                // Every file, or none: one that could not be read was put aside
+                // with the others and was in no document at all.
+                let parts = files.compactMap { try? Data(contentsOf: current($0)) }
+                let target = library.freeName(for: "\(name).pdf", in: folder)
+                guard parts.count == files.count,
+                      let reply = try? await Core.callStatic(op: "pages.combine", args: "{}", blobs: parts),
+                      let bytes = reply.blobs.first,
+                      (try? bytes.write(to: target, options: .atomic)) != nil else {
+                    left += files.map { current($0).lastPathComponent }
+                    continue
+                }
+                made.append(target)
+                // The originals are kept aside, so Undo has them.
+                for file in files { move(current(file), to: trash.appending(path: UUID().uuidString + ".pdf")) }
+            case let .split(file, parts):
+                let base = file.deletingPathExtension().lastPathComponent
+                var pieces: [Data] = []
+                if let bytes = try? Data(contentsOf: current(file)), let core = try? await Core.open(bytes: bytes) {
+                    for pages in parts {
+                        if let reply = try? await core.call(op: "pages.extract", args: PagesArgs(pages: pages)), let part = reply.blobs.first {
+                            pieces.append(part)
+                        }
+                    }
+                    await core.close()
+                }
+                var written: [URL] = []
+                if pieces.count == parts.count {
+                    for (k, piece) in pieces.enumerated() {
+                        let target = library.freeName(for: "\(base) - \(k + 1).pdf", in: folder)
+                        if (try? piece.write(to: target, options: .atomic)) != nil { written.append(target) }
+                    }
+                }
+                guard !parts.isEmpty, written.count == parts.count else {
+                    for url in written { try? fm.removeItem(at: url) }
+                    left.append(current(file).lastPathComponent)
+                    continue
+                }
+                made += written
+                move(current(file), to: trash.appending(path: UUID().uuidString + ".pdf"))
+            case let .rename(file, to):
+                let target = library.freeName(for: "\(to).pdf", in: current(file).deletingLastPathComponent())
+                let from = current(file)
+                move(from, to: target)
+                renamed[file] = target
+            case let .folder(file, name):
+                let dir = folder.appending(path: name, directoryHint: .isDirectory)
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let from = current(file)
+                let target = library.freeName(for: from.lastPathComponent, in: dir)
+                move(from, to: target)
+                renamed[file] = target
+            }
+        }
+        return (moves, made, left)
     }
 }
 
@@ -303,8 +394,8 @@ struct SortView: View {
         for url in selected.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             var file = SortPlan.File(url: url)
             if let bytes = try? Data(contentsOf: url), let core = try? await Core.open(bytes: bytes) {
-                let count = await core.pageCount
-                for page in 0..<min(count, 40) {
+                file.pageCount = await core.pageCount
+                for page in 0..<min(file.pageCount, SortPlan.maxPagesRead) {
                     file.pages.append((try? await core.extractText(page: page)) ?? "")
                 }
                 await core.close()
@@ -316,73 +407,13 @@ struct SortView: View {
         if suggestions.isEmpty { done = String(localized: "These files are sorted already: ZOOD has nothing to suggest.") }
     }
 
-    private struct PagesArgs: Encodable { let pages: [Int] }
-
     private func apply() async {
         applying = true
         defer { applying = false }
-        let folder = library.documentsFolder
-        var moves: [(URL, URL)] = []
-        var made: [URL] = []
-        var renamed: [URL: URL] = [:]
-        let fm = FileManager.default
-        let trash = folder.appending(path: ".zood-sort-undo", directoryHint: .isDirectory)
-        try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
-        func current(_ url: URL) -> URL { renamed[url] ?? url }
-        func move(_ from: URL, to: URL) {
-            guard from != to, (try? fm.moveItem(at: from, to: to)) != nil else { return }
-            moves.append((from, to))
-        }
-        for suggestion in suggestions where chosen.contains(suggestion.id) {
-            switch suggestion {
-            case let .merge(files, name):
-                // All of them or none: the originals are put away afterwards,
-                // so a file left out of the PDF would be missed by nobody.
-                let parts = files.compactMap { try? Data(contentsOf: current($0)) }
-                if parts.count == files.count,
-                   let reply = try? await Core.callStatic(op: "pages.combine", args: "{}", blobs: parts),
-                   let bytes = reply.blobs.first {
-                    let target = library.freeName(for: "\(name).pdf", in: folder)
-                    if (try? bytes.write(to: target)) != nil {
-                        made.append(target)
-                        // The originals are kept aside, so Undo has them.
-                        for file in files { move(current(file), to: trash.appending(path: UUID().uuidString + ".pdf")) }
-                    }
-                }
-            case let .split(file, parts):
-                guard let bytes = try? Data(contentsOf: current(file)), let core = try? await Core.open(bytes: bytes) else { continue }
-                let base = file.deletingPathExtension().lastPathComponent
-                var written: [URL] = []
-                for (k, pages) in parts.enumerated() {
-                    if let reply = try? await core.call(op: "pages.extract", args: PagesArgs(pages: pages)), let part = reply.blobs.first {
-                        let target = library.freeName(for: "\(base) - \(k + 1).pdf", in: folder)
-                        if (try? part.write(to: target)) != nil { written.append(target) }
-                    }
-                }
-                await core.close()
-                // The original is put away only when every part of it is a file.
-                guard written.count == parts.count else {
-                    for file in written { try? fm.removeItem(at: file) }
-                    continue
-                }
-                made += written
-                move(current(file), to: trash.appending(path: UUID().uuidString + ".pdf"))
-            case let .rename(file, to):
-                let target = library.freeName(for: "\(to).pdf", in: current(file).deletingLastPathComponent())
-                let from = current(file)
-                move(from, to: target)
-                renamed[file] = target
-            case let .folder(file, name):
-                let dir = folder.appending(path: name, directoryHint: .isDirectory)
-                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                let from = current(file)
-                let target = library.freeName(for: from.lastPathComponent, in: dir)
-                move(from, to: target)
-                renamed[file] = target
-            }
-        }
-        undo = (moves, made)
-        done = String(localized: "Sorted. Undo puts everything back as it was.")
+        let result = await SortRun.apply(suggestions.filter { chosen.contains($0.id) }, in: library)
+        undo = (result.moves, result.made)
+        done = result.left.isEmpty ? String(localized: "Sorted. Undo puts everything back as it was.")
+            : String(localized: "Sorted, except these, which are as they were: \(result.left.joined(separator: ", "))")
         suggestions = []
         selected = []
         library.refresh()

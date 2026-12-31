@@ -290,6 +290,29 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
 
+## iPhone and iPad: page tools and making PDFs (2026-12-31, P12, P13, P16 to P20 and P27)
+
+The faults were shown on GitHub's Mac by `BreakTests` (pull request 166). `PDFEditorTests/PageToolsTests.swift`
+holds the test of each fix.
+
+- **Organize** runs one change after another (`PagesModel.perform`), and what is chosen or aimed at
+  follows its page through the changes before it (`PageChange`). Files brought in together keep
+  their order, a file with a password is asked about, one that cannot be read is named.
+- **Quick split** gives every page or says it failed; **Combine** (My files, Share, Shortcuts) is
+  made with every file in it or not at all, and names the file at fault. **File names** are cut to
+  the 255 bytes a device takes (`Export/FileNames.swift`): 120 chosen pages listed in a name were refused.
+- **Sort with ZOOD**, found on the way: a long file was split into its first 40 pages and then put
+  aside. It now splits all of it, or leaves the file where it was and says so.
+- **A PDF from Word, Excel, PowerPoint, a web page or text** is made by the computer's own readers
+  (`packages/ui/src/create`, run by `Export/OfficeConverter.swift`), so its Arabic can be searched
+  and copied, and a text file in Windows-1256 opens. `Batch/MakePDF.swift` says what still goes the
+  old way, through the system's viewer: .doc, .xls, .ppt and .rtf. The Arabic in those looks right
+  and may still not read back.
+- **After a change under `src/create` or `src/export`** run
+  `pnpm --filter @warraq/ui build:phone-converter`: `converter.test.ts` fails when it was forgotten.
+- **Tried, and where:** the conversion itself on Linux with the real engine. The Swift was only read
+  and checked for syntax when this was written; the pull request says what a Mac has run since.
+
 ## The iPhone and iPad app in Arabic (2026-12-31, same branch)
 
 - About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
@@ -422,6 +445,52 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
   to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
   whether N4 is about whole pages or about cutting out part of a page.
+
+## Charts on slides, and how fonts and tables come across (2026-12-31, rows H8 and H7)
+
+- **Charts were left out when PowerPoint became PDF**: the page had a gap where one was. They are
+  read now (`create/chart.ts`) and drawn as lines and shapes with real text (`create/chartDraw.ts`,
+  the engine's `drawing` block): columns, bars, lines, areas, pies, rings, points, bubbles, radar,
+  stock, stacks, a second axis, trend lines, error bars, labels, Arabic from right to left.
+  Compared by eye with LibreOffice's drawing of the same 27 charts, on Linux. PowerPoint's own
+  drawing was not at hand. Not drawn, and counted as left out: surface charts, the kinds of 2016
+  (waterfall, treemap, funnel…), charts whose numbers are only in their workbook, and every chart
+  in Word and Excel. 3D charts are drawn flat.
+- **PDF to Word and PowerPoint gave a paragraph one look**: a bold name, a red amount, a larger
+  word or the raised 2 of m² inside it came out plain, and flowing Word and the text-only slides
+  lost a table's shades, colours, bold and sides. The engine tells how each stretch of a line is
+  set (`export.lines`, `runs`; `warraq-core/src/line_looks.rs`, from what `warraq-render` draws),
+  and the exports write it (`export/looks.ts`). An Arabic word is never cut in two, and words are
+  never left in a colour that cannot be read on what is behind them.
+- **PowerPoint to PDF knew one table style.** The styles a file describes are read now
+  (`create/tableStyle.ts`), and the usual one in all six accents: colours, bold, and the lines
+  between cells, a cell's own over its style's. Shades were darker than PowerPoint's and are not
+  any more. A table's rows are as tall as on the slide, and a cell's words stand at its top,
+  middle or foot as they did; before, every table came out shorter than its place.
+- **Underlined and crossed-out words keep their line** in Word and PowerPoint text. A PDF draws
+  such a line beside the text, as it draws a table's rules and a form's lines, so it is known by
+  its place: it starts where a letter starts, ends where one ends, and is no side of a box. Over
+  the page's picture it is taken out of the picture (`export.picture`, `wordLines`), or it would
+  stay behind when the word is edited. Of the 189 PDFs in `tests/`, the website and the
+  break-tests, only words and links that are underlined on the page were called so.
+- **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
+  table in one of PowerPoint's other built-in styles that the file does not describe (files made
+  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
+- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
+  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
+  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
+  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
+  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
+  writing stay native. A fix to `src/export` reaches the iPhone with
+  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
+  that was forgotten, and compares the files part by part with the computer's. A file with no
+  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
+  own viewer and was not changed. On GitHub's Mac the app built with it and 79 of 82
+  tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
+  see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
+  tried on a real iPhone.
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 

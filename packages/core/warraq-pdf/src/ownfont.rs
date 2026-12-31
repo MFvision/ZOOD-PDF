@@ -431,6 +431,29 @@ impl<'a> PageFonts<'a> {
         face
     }
 
+    /// The face of the page's font whose `/BaseFont` is `base` (a subset's
+    /// tag aside); from the name alone when the page itself has no such font,
+    /// as for one only a form it draws uses.
+    pub fn face_called(&self, base: &str) -> Option<OriginalFace> {
+        let bare = |name: &str| match name.split_once('+') {
+            Some((tag, rest)) if tag.len() == 6 => rest.to_string(),
+            _ => name.to_string(),
+        };
+        self.fonts
+            .iter()
+            .flat_map(|fonts| fonts.iter())
+            .take(MAX_PAGE_FONTS)
+            .filter_map(|(_, f)| resolve(&self.pdf.doc, f).as_dict().ok())
+            .find(|f| {
+                f.get(b"BaseFont")
+                    .ok()
+                    .and_then(|b| resolve(&self.pdf.doc, b).as_name().ok())
+                    .is_some_and(|b| bare(&String::from_utf8_lossy(b)) == base)
+            })
+            .and_then(|f| face_of(&self.pdf.doc, f))
+            .or_else(|| crate::face::face_of_name(base))
+    }
+
     /// The size most of the text of the line in `rect` is set at, among the
     /// runs of the font most of it uses: what a line of mixed sizes is
     /// mostly set in.

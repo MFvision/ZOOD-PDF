@@ -38,7 +38,8 @@ apps/ios/
                          dark toolbar of the owner's design target, and PenPalette), NoteSheet, StampSheet
                          (marks.add), SignatureStore/Sheet/Placer (images.add), AnnotationsListSheet
     Organize/            PagesModel (pages.* ops), PagesGridView (lift-and-drop grid, the bar), CropSheet
-    Export/              Exporter, ExportSheet, DocxWriter, ZipWriter
+    Export/              Exporter, ExportSheet, OfficeConverter (the computer's converter,
+                         Resources/converter.js), PptxWriter (decks), ZipWriter
     Protect/             ProtectSheet (PDFKit's password writer; the core keeps it on appends)
     Compare/             Comparison (compare.text / compare.visual decoded, Comparer), CompareModel (the other
                          version chosen and unlocked, the run, Next/Previous), CompareView (choosing, the

@@ -108,4 +108,10 @@ enum PDFMaker {
     private static func isPDF(_ bytes: Data) -> Bool {
         bytes.prefix(1024).range(of: Data("%PDF-".utf8)) != nil
     }
+
+    /// The picture bounded in size and upright, as JPEG; nil for what is not
+    /// a picture.
+    static func prepare(_ bytes: Data) -> Data? {
+        PicturePages.read(bytes, maxPixels: maxPixels, room: .app)?.pages.first
+    }
 }
