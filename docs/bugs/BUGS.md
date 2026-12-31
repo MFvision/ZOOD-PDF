@@ -25,6 +25,9 @@ own work checked.
    it; nobody writes a second one over it.
 9. A check that finds the fix incomplete sends the row back to `fixing` with the failing
    command.
+10. **The checker is the judge** (12-31) for every fix outside the main fixing thread, which
+    keeps its own judge for its rows. A verdict is PASS or SENT BACK, with the commit and the
+    run. Nothing goes into the 1.0 installer without a PASS on its row.
 
 Taken from pstack's bug-fix playbook, its `interrogate` skill and its "benny" bug pack (read
 2026-12-31): reproduce on the matching surface, no confirmed reproduction means no fix, the
@@ -54,14 +57,14 @@ describes a bug list as such; the list's shape is this project's own.
 | A1 | Scan & OCR, added text or an edited line turns pages blank or loses the text on save, in PDFs that list fonts and pictures at document level or share one font list | S `M1`; engine test `page_resources.rs` on PR 152 | web, Linux | A page's inherited resource list was replaced, not extended (`warraq-pdf/src/ops.rs`) | C | **checked in the engine** 12-31: the tester's reproduction (`page-resources.mjs`, read back with poppler) loses the page or the new text in 6 of 12 cases before, 0 of 12 on `d9556068`. Click-through `M1` not rerun yet. Finding sent back: the committed test passes before the fix for every inherited layout, so it does not guard the blank scan (`evidence/A1-*`) |
 | A2 | Quick Split of 620 pages, one page each: 500 files written, pages 501 to 620 in none, says "All done" | E `Q2` | desktop interface on a stand-in host, Linux | `MAX_SPLIT_PARTS` cuts silently, `quick/plan.ts:226` (reported, not confirmed) | none | proven 12-31 on `3ff0143b`: 500 files for 620 pages, English and Arabic (`evidence/quick-split-and-M6-before.txt`) |
 | A3 | Quick Split by ranges past the end ("1-2, 9-12" on 5 pages): one file, "All done", the empty part never mentioned | E `Q4` (prints, does not assert: needs a real assertion) | same | with A2: the quick window reports success without comparing pages out with pages asked | none | reported: `Q4` passes because it asserts nothing; needs a real assertion before it can be proven |
-| A4 | Edit › Add text: words typed but not applied are dropped when Save, a paragraph, another tool or Add text is pressed | E `A1` | web, Linux | not known | R (part of N2) | reported |
-| A5 | Type on the page: click the words again and a second box "Insert text" lands on top and is saved into the file | E `S1`, `M4` | web, Linux | the tool stays on after typing | R (part of N2) | reported |
+| A4 | Edit › Add text: words typed but not applied are dropped when Save, a paragraph, another tool or Add text is pressed | E `A1` | web, Linux | not known | R (part of N2) | proven 12-31 on `3ff0143b`: `A1` fails for Save, a paragraph, Organize and Add text, both languages (`evidence/added-text-and-keys-before.txt`) |
+| A5 | Type on the page: click the words again and a second box "Insert text" lands on top and is saved into the file | E `S1`, `M4` | web, Linux | the tool stays on after typing | R (part of N2) | proven 12-31 on `3ff0143b`: `S1` and `M4` fail for both tools, both languages (`evidence/added-text-and-keys-before.txt`) |
 | A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | M | proven 12-31 on `3ff0143b`: 32 of 32 cases fail (`evidence/A6-A7-before.txt`) |
 | A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | M | proven 12-31 on `3ff0143b`, same run |
 | A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | M | proven 12-31 on `3ff0143b`: Phone got "1990-03-07" (`evidence/forms-e2e-before.txt`) |
 | A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | M | proven 12-31 on `3ff0143b`: "31/02/2026" in the saved file, Save button and Ctrl+S |
 | A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | M | proven 12-31 on `3ff0143b`: saved as "+966 50 12", nothing said |
-| A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | M | proven 12-31 on `3ff0143b` |
+| A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | M | **checked, PASS** 12-31: PR 155, 2 "Constructor" tests fail on `81f97c33`, pass on `8f680014` (`evidence/A23-*`). Linux unit test only |
 | A11 | Pages dragged onto a password-protected document: saving removes the password, no warning | S `T12` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | A12 | "Discard" on the recovery banner also deletes the safety copy of today's unsaved background tab | S `T9` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | A13 | Work restored after a crash is lost if the app crashes again within about a minute | S `T4` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
@@ -73,7 +76,7 @@ describes a bug list as such; the list's shape is this project's own.
 | A19 | PDF to Excel and Word, Arabic table: salary lands under the deduction column | S `bt.tables.test.ts` with `files/ar.pdf` | converters run directly | columns guessed from text positions, not from the table's rules | C | fix pushed (`954e2060`); builder's own checker sent back tables with a joined heading row |
 | A20 | PDF to Excel: a note number (3) becomes -3 | S `bt.tables.test.ts` | converters run directly | brackets always read as a negative | C | fix pushed (`336a6305`); sent back by the builder's checker: a real loss (450) must stay negative |
 | A21 | Word to PDF: pictures in table cells disappear, some cells under the wrong heading, first page's letterhead replaced | S `bt.topdf.test.ts` with `files/letter.docx` | converters run directly | cell content and first-page headers not read | C | fix pushed (`ea109684`, `8d3e7b9f`), check pending |
-| A22 | Add text: a long line runs off the page and is cut in print, nothing said | E `T1 long` | web, Linux | an added line never wraps | R (part of N2) | reported |
+| A22 | Add text: a long line runs off the page and is cut in print, nothing said | E `T1 long` | web, Linux | an added line never wraps | R (part of N2) | proven 12-31 on `3ff0143b` in English (`T1 long`); the Arabic run passed, so Arabic is not shown (`evidence/added-text-and-keys-before.txt`) |
 
 ## B. Wrong file shown, or tabs missing
 
@@ -121,8 +124,8 @@ describes a bug list as such; the list's shape is this project's own.
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| G1 | Delete and Backspace do nothing on a selected text box, rectangle, drawing, highlight, sticky note or signature | E `M5`, `M3`; F `F5` | web, Linux | one missing key handler for selected marks (reported) | R for the text box (N2); none for the rest | proven 12-31 for a signature (`F5`); marks (`M5`, `M3`) not rerun yet |
-| G2 | Escape does not put a drawing tool away | E `S2` | web, Linux | not known | none | reported |
+| G1 | Delete and Backspace do nothing on a selected text box, rectangle, drawing, highlight, sticky note or signature | E `M5`, `M3`; F `F5` | web, Linux | one missing key handler for selected marks (reported) | R for the text box (N2); none for the rest | proven 12-31 on `3ff0143b`: signature (`F5`), rectangle, arrow, drawing, highlight, note (`M3`, `M5`), both languages (`evidence/added-text-and-keys-before.txt`) |
+| G2 | Escape does not put a drawing tool away | E `S2` | web, Linux | not known | none | proven 12-31 on `3ff0143b`: `S2` fails in both languages (`evidence/added-text-and-keys-before.txt`) |
 | G3 | Quick Split "Pages in each file": Backspace then 3 gives 13 | E `Q3` | desktop interface, stand-in | the box snaps back to 1 when emptied | none | proven 12-31 on `3ff0143b`: "13" in both languages |
 | G4 | A drawn signature lands sideways on a turned page (a typed one is upright) | F `F6` | web, Linux | page rotation not applied to drawn signatures | none | proven 12-31 on `3ff0143b`: drawn signature at 90 degrees; the typed one (control) passes |
 | G5 | Seen, no test yet: Arabic digits not spread in one-box-per-digit fields; ✓ lost; signature stays loose after Flatten; hand-made radio buttons not grouped; the "Remember these" card covers the signing corner; an AcroForm without `/Fields` after Type on the page | break-test notes | web, Linux | not known | none | reported, each needs a test before it gets its own row |
@@ -193,6 +196,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2026-12-31 12:48 UTC: first verdict on a new builder: A23 PASS at `8f680014` (PR 155). Added text and keys on marks rerun: A4, A5, A22 (English), G1, G2 proven, 37 tests fail. The checker is now the judge for PR 150, 152, 154, 155, Present, Undo and speed.
 - 2026-12-31 12:42 UTC: opening, saving and recovery rerun: A11 to A17 and B1 to B4 all proven (11 tests fail, the 2 controls pass). 27 rows proven so far, 1 fix checked in the engine.
 - 2026-12-31 12:37 UTC: the owner made this list the gate for version 1.0 (every known fault, big and small, no new features). Added B6 (black screen in Present), section H (earlier builds and promises not confirmed fixed, from the project notes, the handover, the backlog and the feature map) and section Z (his own devices, last). Builders started for My details (M), Undo (U) and Present (K).
 - 2026-12-31 12:33 UTC: checker's first runs, all on Linux (web build, engine, and the desktop interface on a stand-in host). Proven: A2, A6 to A10, A23, E1 to E5 (E4 in Edit only), G1 (signature), G3, G4. Checked in the engine: A1. Not reproduced: Ctrl+Y on marks. The break-test files are still outside the repository; each builder commits the failing test of its group before its fix.
