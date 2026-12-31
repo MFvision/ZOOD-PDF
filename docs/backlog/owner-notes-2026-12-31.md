@@ -162,9 +162,10 @@ After the four problems he sent the way he wants the fixes done: **pstack**, a s
 rules for coding agents by Lauren Tan (`github.com/cursor/plugins`, folder `pstack`, MIT
 licence), and five large prompts that each end in a plain check.
 
-The plugin is not installed and none of its text is copied here. By default it hands work to
-several agents and models at once; this project runs one agent at a time, on the model the owner
-chose (`CLAUDE.md`, the cost rules). What is taken is the method, read on 2026-12-31 from the
+None of the plugin's text is copied here. By default it hands work to several agents and models
+at once, where this project runs one agent at a time (`CLAUDE.md`, the cost rules). *Changed later
+the same day:* he had the plugin installed on his Mac, and asked for many agents on this fix work,
+some building and others checking them, with a judge who runs every check again. What is taken is the method, read on 2026-12-31 from the
 plugin's README and its `poteto-mode` and `interrogate` skills (through a page reader that
 summarises, so not word for word).
 

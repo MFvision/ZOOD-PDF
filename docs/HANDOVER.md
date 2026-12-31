@@ -9,20 +9,26 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
-## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
 are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
 any of them.** They are written up, with what was tried and what a fix needs, in
-`docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
+`docs/backlog/owner-notes-2026-12-31.md`. He asked for the list first and said go the same day.
+Built is not released: each part goes into version 1.0 once a checker has passed it.
 
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
-  page draws, a scan draws one picture, and Fill & sign never runs detection anyway.
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
+  same day, the engine's part only: `forms.detect` looks into the page's picture
+  (`packages/core/API.md`, "Blanks on a scanned form"; its scores are in
+  `docs/testing/scanned-forms.md`). The screen that offers what it finds is made on another
+  branch: nothing of it shows in the app yet.*
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
   *Built the same day, with N3: "Text on a page is moved, changed and deleted", below.*
-- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
+- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job. *Built
+  the same day, with N2.*
 - **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
   pictures that cannot be clicked. He expects to pick the pages themselves. *Built the same day:
   "The scissors open the document", below.*
@@ -34,14 +40,14 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
   "none found, low": they now name the gap, and its count of high-risk features is 27.
 - **The method he asked for the fixes** (same day): the pstack rules for coding agents and five
-  prompts that each end in a check. The method is taken, the plugin is not installed, and it
-  stays one agent at a time. It is written out at the end of the notes file and, in short,
+  prompts that each end in a check. The method is taken. (Later that day he had the plugin
+  installed on his Mac, and for this fix work he asked for many agents that check each other's
+  work, in place of one at a time.) It is written out at the end of the notes file and, in short,
   under "Tests" in `CLAUDE.md`: steps first, reproduce before and after, every claim labelled
   measured, inferred or guessed, proof on Windows where the problems showed, a break-it review
   before "done", and his five checks.
-- **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
-  to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
-  whether N4 is about whole pages or about cutting out part of a page.
+- **Waits on the owner:** a try of each on his PC; what "like Acrobat" should cover beyond what
+  is built; whether N4 can also mean cutting out part of a page.
 
 ## Text on a page is moved, changed and deleted (N2 and N3, 2026-12-31, branch `fix/text-screen`)
 
