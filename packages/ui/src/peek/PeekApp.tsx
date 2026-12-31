@@ -14,7 +14,7 @@ import { IconButton } from '../components/IconButton';
 import { ZoodMark } from '../components/ZoodMark';
 import { getSharedCoreClient } from '../core/client';
 import type { CoreClient, RemoteDocument } from '../core/client';
-import { PEEK_HIDE_EVENT, PEEK_SHOW_EVENT, onHostEvent, peekClose, peekCurrent, peekOpen, readBatchFile, toPeekView } from '../core/host-tauri';
+import { PEEK_HIDE_EVENT, PEEK_SHOW_EVENT, onHostEvent, peekClose, peekCurrent, peekOpen, quickNote, readBatchFile, toPeekView } from '../core/host-tauri';
 import type { PeekView } from '../core/host-tauri';
 import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
 import { appCreateEnvironment } from '../create/environment';
@@ -92,10 +92,26 @@ const CARD_WORD: Record<Card, TKey> = {
 
 const isPasswordError = (error: unknown) => String((error as { code?: string })?.code ?? error).includes('E_PASSWORD');
 
+/** The last line sent to the log since the window opened. */
+let noted = '';
+
+/**
+ * Tells the host's log what is on the screen, once it is: "shows a picture",
+ * never a file's name. It is how a "nothing appears" report is read, and how
+ * the check on a real Windows desktop (`scripts/ci/peek-check.ps1`) knows
+ * the file was drawn. A held arrow key over files of one kind is one line.
+ */
+function noteShown(what: string): void {
+  if (what === noted) return;
+  noted = what;
+  void quickNote(`shows ${what}`).catch(() => undefined);
+}
+
 /** One page, drawn when it comes near the part of the window in view. */
-function Page({ doc, index, width, height }: { doc: RemoteDocument; index: number; width: number; height: number }) {
+function Page({ doc, index, width, height, onDrawn }: { doc: RemoteDocument; index: number; width: number; height: number; onDrawn?: () => void }) {
   const frame = useRef<HTMLLIElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const drawn = useRef(onDrawn);
   const [near, setNear] = useState(index < 2 || typeof IntersectionObserver !== 'function');
 
   useEffect(() => {
@@ -124,6 +140,7 @@ function Page({ doc, index, width, height }: { doc: RemoteDocument; index: numbe
         element.height = page.height;
         element.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(page.rgba), page.width, page.height), 0, 0);
         element.dataset.drawn = 'true';
+        drawn.current?.();
       })
       .catch(() => undefined);
     return () => {
@@ -138,7 +155,7 @@ function Page({ doc, index, width, height }: { doc: RemoteDocument; index: numbe
   );
 }
 
-function Pages({ doc }: { doc: RemoteDocument }) {
+function Pages({ doc, onDrawn }: { doc: RemoteDocument; onDrawn: () => void }) {
   const { t } = useI18n();
   const shown = Math.min(doc.pageCount, MAX_PAGES);
   return (
@@ -146,7 +163,7 @@ function Pages({ doc }: { doc: RemoteDocument }) {
       <ol className="peek-pages" aria-label={t('peek.pages', { count: doc.pageCount })}>
         {Array.from({ length: shown }, (_, index) => {
           const [width, height] = doc.pageSizes[index] ?? [612, 792];
-          return <Page key={index} doc={doc} index={index} width={width} height={height} />;
+          return <Page key={index} doc={doc} index={index} width={width} height={height} onDrawn={index === 0 ? onDrawn : undefined} />;
         })}
       </ol>
       {doc.pageCount > shown ? <p className="peek-more">{t('peek.morePages', { count: doc.pageCount - shown })}</p> : null}
@@ -246,7 +263,10 @@ function PeekWindow() {
       const next = toPeekView(payload);
       if (next) setView(next);
     });
-    const offHide = onHostEvent<unknown>(PEEK_HIDE_EVENT, () => setView(null));
+    const offHide = onHostEvent<unknown>(PEEK_HIDE_EVENT, () => {
+      noted = '';
+      setView(null);
+    });
     void peekCurrent()
       .then((current) => {
         if (live && current) setView((already) => already ?? current);
@@ -284,8 +304,14 @@ function PeekWindow() {
     };
   }, [key, client, allowOnline]);
 
-  const shown: Shown = result && result.key === key ? result.shown : { state: 'loading' };
+  const shown = useMemo<Shown>(() => (result && result.key === key ? result.shown : { state: 'loading' }), [result, key]);
   const unplayable = unplayableKey === key;
+
+  // Pages are noted when the first one is drawn (`Pages`).
+  useEffect(() => {
+    if (shown.state === 'loading' || shown.state === 'pages') return;
+    noteShown(shown.state === 'card' ? `a card (${shown.why})` : shown.state === 'media' ? shown.kind : shown.state);
+  }, [shown]);
 
   useEffect(() => {
     document.title = view ? view.name : t('peek.title');
@@ -351,7 +377,7 @@ function PeekWindow() {
 
       <section className="peek-body" aria-busy={shown.state === 'loading'}>
         {shown.state === 'loading' ? <div className="peek-loading" role="status" aria-label={t('peek.loading')} /> : null}
-        {shown.state === 'pages' ? <Pages doc={shown.doc} /> : null}
+        {shown.state === 'pages' ? <Pages key={key} doc={shown.doc} onDrawn={() => noteShown(shown.made ? 'pages made from a document' : 'pages of a PDF')} /> : null}
         {shown.state === 'picture' ? <img className="peek-picture" src={shown.url} alt={view.name} onError={() => setResult({ key, shown: { state: 'card', why: 'unknown', kind: 'picture' } })} /> : null}
         {shown.state === 'text' ? (
           <>

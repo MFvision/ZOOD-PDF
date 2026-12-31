@@ -270,6 +270,7 @@ pub fn close<R: Runtime>(app: &AppHandle<R>) {
             let _ = window.emit_to(LABEL, HIDE_EVENT, ());
             crate::parked::away(&window);
         }
+        log("quick view: closed");
     }
 }
 
@@ -389,6 +390,14 @@ pub fn peek_open<R: Runtime>(app: AppHandle<R>, how: String) -> Result<(), Strin
         return Err("E_NOT_FOUND: the file is gone".into());
     }
     close(&app);
+    log(&format!(
+        "quick view: {}",
+        if how == "editor" {
+            "opening in the editor"
+        } else {
+            "making a PDF"
+        }
+    ));
     match how.as_str() {
         "editor" => crate::open_in_editor_at(&app, Some(file), None),
         "topdf" => crate::quick::request(
