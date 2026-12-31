@@ -80,6 +80,10 @@ const t = sayAll([
   'Guest',
   'transparent',
   'px',
+  'Another field is already named "{0}". Link the two, so that both always hold the same answer?',
+  'Field name must not be empty.',
+  'That field name is used by multiple fields. Choose a unique name.',
+  'That field name is already used by a different widget type.',
 ]);
 
 /**
@@ -260,6 +264,18 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     find: '(null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
     replace: '(g.field.type===Vt.RADIOBUTTON||null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
   },
+  {
+    // It was asked in English in the Arabic app, and "Share this Text Field"
+    // does not say what will happen.
+    why: 'a field given the name of another: the question, in words and in the language on screen',
+    find: '"Share this ".concat(f,\' with the existing field "\').concat(e.fieldName,\'"?\')',
+    replace: `${t('Another field is already named "{0}". Link the two, so that both always hold the same answer?')}.replace("{0}",()=>e.fieldName)`,
+  },
+  ...['Field name must not be empty.', 'That field name is used by multiple fields. Choose a unique name.', 'That field name is already used by a different widget type.'].map((english) => ({
+    why: `why a field's new name is refused: ${english}`,
+    find: `gn.reject({code:pn.Unknown,message:${JSON.stringify(english)}})`,
+    replace: `gn.reject({code:pn.Unknown,message:${t(english)}})`,
+  })),
   // A drawn signature is ink, placed by a handler of its own that never asked
   // how the page is turned: on a turned page it lay on its side, where a typed
   // one stood upright (the break-test of 2026-12-31). Ink needs no picture, so
