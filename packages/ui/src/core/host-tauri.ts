@@ -264,13 +264,18 @@ export async function takeOpenRequests(): Promise<OpenRequest[]> {
   return requests;
 }
 
-/** Why a file opened from outside could not be read, for the words shown: gone, too big, or held (anything else). */
-export type OpenFailure = 'gone' | 'tooBig' | 'unread';
+/**
+ * Why a file could not be read, for the words shown: gone, on a drive that is
+ * not connected now (`away`), too big, or held (anything else).
+ */
+export type OpenFailure = 'gone' | 'away' | 'tooBig' | 'unread';
 
 /** The host's refusal of a read, as the reason to show. */
 export function openFailureOf(err: unknown): OpenFailure {
   const message = err instanceof Error ? err.message : String(err);
   if (message.startsWith('E_TOO_BIG')) return 'tooBig';
+  // The host found the file's whole drive missing (`drives.rs`), or Windows said the network was.
+  if (message.startsWith('E_AWAY') || /\(os error (51|53|64|67|121|1231)\)/.test(message)) return 'away';
   // The system's own "no such file" and "no such folder" (2 and 3 on Windows, 2 on the others).
   if (/\(os error [23]\)/.test(message) || /no such file|cannot find the (file|path)/i.test(message)) return 'gone';
   return 'unread';

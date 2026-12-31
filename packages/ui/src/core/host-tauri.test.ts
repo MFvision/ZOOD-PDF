@@ -449,6 +449,8 @@ describe('files opened from outside', () => {
     expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the file specified. (os error 2)'))).toBe('gone');
     expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the path specified. (os error 3)'))).toBe('gone');
     expect(openFailureOf(new Error('E_IO: /a.pdf: No such file or directory (os error 2)'))).toBe('gone');
+    expect(openFailureOf(new Error('E_AWAY: Z:\\a.pdf: The system cannot find the path specified. (os error 3)'))).toBe('away');
+    expect(openFailureOf(new Error('E_IO: \\\\server\\hr\\a.pdf: The network path was not found. (os error 53)'))).toBe('away');
     expect(openFailureOf(new Error('E_TOO_BIG: C:\\a.pdf is larger than the 2047 MB a file may be'))).toBe('tooBig');
     expect(openFailureOf(new Error('E_SCOPE: C:\\a.pdf was not chosen'))).toBe('unread');
     expect(openFailureOf('E_IO: Access is denied. (os error 5)')).toBe('unread');

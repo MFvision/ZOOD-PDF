@@ -61,6 +61,12 @@ function samePath(a: string, b: string): boolean {
   return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
 }
 
+/** The drive, network share or volume a path is on (`drives.rs` cuts it the same way). */
+export function driveOf(path: string): string {
+  const windows = /^(?:[\\/]{2}[^\\/]+[\\/]+[^\\/]+|[a-z]:)/i.exec(path);
+  return (windows ?? /^\/Volumes\/[^/]+/.exec(path))?.[0].toLowerCase() ?? '/';
+}
+
 /** The same file, byte for byte. */
 export function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
   if (a === b) return true;

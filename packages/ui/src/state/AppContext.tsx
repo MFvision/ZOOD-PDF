@@ -81,7 +81,7 @@ import { PLAIN_READING, recognizeFile } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
 import { requestPage, wantedPage } from '../home/pendingPage';
-import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
+import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, driveOf, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
 /** What Scan & OCR did. */
@@ -496,6 +496,7 @@ const ServicesContext = createContext<AppServices | null>(null);
 /** Why a file opened from outside could not be read, in the words shown (they name the file). */
 const OUTSIDE_FAILURES: Record<OpenFailure, TKey> = {
   gone: 'error.outsideGone',
+  away: 'error.outsideAway',
   tooBig: 'error.outsideBig',
   unread: 'error.outsideUnread',
 };
@@ -1258,13 +1259,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /**
    * Shows tab `key`: a parked one as it was left; one brought back from the
    * last run read from its file first. A file gone since (moved, renamed,
-   * deleted) loses its tab with a message that names it, and, when nothing
-   * is on screen, the tab beside it is tried instead.
+   * deleted) loses its tab with a message that names it. One that cannot be
+   * read now keeps its tab, to be chosen again: a network drive not connected
+   * yet at start took every tab of it, for good (break-test, 2026-12-31).
+   * Either way, when nothing is on screen, the tab beside it is tried
+   * instead, but none on a drive that did not answer.
    */
   const showTab = useCallback(
     async (first: number) => {
       let key: number | null = first;
-      for (let tries = 0; key !== null && tries <= MAX_TABS; tries += 1) {
+      const tried = new Set<number>();
+      const away = new Set<string>();
+      while (key !== null) {
         const tab = tabsRef.current.find((t) => t.key === key);
         if (!tab || key === activeTabRef.current) return;
         if (tab.parked) {
@@ -1272,23 +1278,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (!tab.lazy || !tab.path) return;
-        const picked = await readChosenFile(tab.path).catch(() => null);
+        const read = await readChosenFile(tab.path).then(
+          (picked) => ({ picked, failure: null }),
+          (error: unknown) => ({ picked: null, failure: openFailureOf(error) }),
+        );
+        const { picked } = read;
         // Still there, and not closed while it was read.
         if (picked && tabsRef.current.some((t) => t.key === key)) {
           await openFile(keepNativePath(new File([picked.bytes], picked.name, { type: 'application/pdf' }), tab.path), undefined, { recent: false, tab: key });
           return;
         }
-        if (picked) return;
+        if (read.failure === null) return;
+        const { failure } = read;
+        tried.add(key);
+        if (failure === 'away') away.add(driveOf(tab.path));
         const list = tabsRef.current;
-        const next: number | null = neighbourOf(list, key);
-        commitTabs(
-          list.filter((t) => t.key !== key),
-          activeTabRef.current,
+        // The one after it, then the ones before it.
+        const at = list.findIndex((t) => t.key === key);
+        const next = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0)).reverse()].find(
+          (t) => !tried.has(t.key) && !(t.lazy && t.path && away.has(driveOf(t.path))),
         );
-        if (activeTabRef.current === null && !documentRef.current && tabsRef.current.length === 0) changeDocument({ type: 'DOCUMENT_CLOSED' });
-        dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.gone', name: tab.name });
+        if (failure === 'gone') {
+          commitTabs(
+            list.filter((t) => t.key !== key),
+            activeTabRef.current,
+          );
+        }
+        const nothingShown: boolean = activeTabRef.current === null && !documentRef.current;
+        // The one closed before this is not left on screen when no other can take its place.
+        if (nothingShown && !next && (tabsRef.current.length === 0 || stateRef.current.document)) changeDocument({ type: 'DOCUMENT_CLOSED' });
+        dispatch({ type: 'DOCUMENT_FAILED', error: failure === 'gone' ? 'tabs.gone' : failure === 'away' ? 'tabs.away' : OUTSIDE_FAILURES[failure], name: tab.name });
         // With a document on screen, the person stays where they are.
-        key = activeTabRef.current === null && !documentRef.current ? next : null;
+        key = nothingShown ? (next?.key ?? null) : null;
       }
     },
     [commitTabs, openFile, changeDocument],
