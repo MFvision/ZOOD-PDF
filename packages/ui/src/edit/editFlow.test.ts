@@ -98,6 +98,10 @@ describe('paragraph editing over the worker protocol', () => {
       fontItalic: false,
       fontClass: 'serif',
       ownFont: false,
+      // This core does not say, so the words can be moved and are the page's own.
+      movable: true,
+      added: false,
+      run: null,
     });
   });
 
@@ -190,6 +194,111 @@ describe('paragraph editing over the worker protocol', () => {
     const after = handleRequest(runtime, { id: 4, kind: 'paragraphs', doc, index: 0 })
       .result as ResultMap['paragraphs'];
     expect(after[0]?.text).toBe('مرحبًا');
+  });
+});
+
+/** The operations on a block of text, as the interface asks for them (`text.*`, API.md). */
+describe('text blocks over the worker protocol', () => {
+  function open() {
+    const { runtime, doc } = openWith(createMockModule());
+    let id = 10;
+    const list = (page = 0) =>
+      handleRequest(runtime, { id: ++id, kind: 'paragraphs', doc, index: page }).result as ResultMap['paragraphs'];
+    const call = <T,>(op: string, args: object, blobs: ArrayBuffer[] = []): T => {
+      const { result } = handleRequest(runtime, { id: ++id, kind: 'call', doc, op, args: JSON.stringify(args), blobs });
+      return JSON.parse((result as ResultMap['call']).json) as T;
+    };
+    return { runtime, doc, list, call };
+  }
+
+  it('a line added is a block of its own, moved by exactly what is asked and answering with its new place', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 80, y: 600, size: 14, text: 'Name' }, [FONT]);
+    expect(list()[para]).toMatchObject({ text: 'Name', x: 80, y: 600, added: true, movable: true, lineCount: 1 });
+
+    // Up past the page's own paragraphs: the list is in reading order, so its number changes.
+    const moved = call<{ para: number }>('text.move', { page: 0, para, by: [12.5, -590] });
+    expect(moved.para).toBe(0);
+    expect(list()[0]).toMatchObject({ text: 'Name', x: 92.5, y: 10 });
+    expect(list().filter((one) => one.text === 'Name')).toHaveLength(1);
+
+    call('text.delete', { page: 0, para: moved.para });
+    expect(list().some((one) => one.text === 'Name')).toBe(false);
+  });
+
+  it('Arabic starts at the point and runs to the left of it, and grows about its right edge', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 400, y: 600, size: 10, text: 'سلام' }, [FONT]);
+    const line = list()[para]!;
+    expect(line.direction).toBe('rtl');
+    expect(line.x + line.width).toBe(400);
+    const { para: now, fontSize } = call<{ para: number; fontSize: number }>('text.scale', { page: 0, para, factor: 1.5 });
+    expect(fontSize).toBe(15);
+    expect(list()[now]!.x + list()[now]!.width).toBe(400);
+  });
+
+  it('a change of words and a move are one call, and a longer line keeps its size', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 80, y: 600, size: 14, text: 'Name' }, [FONT]);
+    const before = list()[para]!;
+    const room = call<{ width: number; height: number }>('text.room', { page: 0, para });
+    expect(room.width).toBeGreaterThan(before.width);
+    expect(() => call('text.replace', { page: 0, para, text: 'Name and more' }, [])).toThrow(/E_OWN_FONT/);
+    const done = call<{ para: number; shrunk: boolean }>('text.replace', { page: 0, para, text: 'Name and more', by: [0, -30] }, [FONT]);
+    expect(done.shrunk).toBe(false);
+    const after = list()[done.para]!;
+    expect(after).toMatchObject({ text: 'Name and more', x: 80, y: 570, fontSize: 14, lineCount: 1 });
+    expect(after.height).toBe(before.height);
+  });
+
+  it('a width the person chose is where the words wrap', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 80, y: 600, size: 10, text: 'one two three' }, [FONT]);
+    const { para: now } = call<{ para: number }>('text.replace', { page: 0, para, text: 'one two three', width: 40 }, [FONT]);
+    expect(list()[now]).toMatchObject({ lineCount: 2, run: 40 });
+    expect(list()[now]!.width).toBeLessThanOrEqual(40);
+    // And stay so when the words are changed again.
+    const { para: again } = call<{ para: number }>('text.replace', { page: 0, para: now, text: 'one two three four' }, [FONT]);
+    expect(list()[again]).toMatchObject({ lineCount: 3, run: 40 });
+  });
+
+  it('new text of several lines is one block, and wraps only where it is told to', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 400, y: 600, size: 10, text: 'سطر أول\nوسطر ثان' }, [FONT]);
+    expect(list()[para]).toMatchObject({ text: 'سطر أول\nوسطر ثان', lineCount: 2, height: 24, run: null });
+    expect(list()[para]!.x + list()[para]!.width).toBe(400);
+    const wide = call<{ para: number }>('text.add', { page: 0, x: 80, y: 640, size: 10, text: 'one two three', width: 40 }, [FONT]);
+    expect(list()[wide.para]).toMatchObject({ x: 80, lineCount: 2, run: 40, fontSize: 10 });
+  });
+
+  it('lines the person ended each run on into the free room', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 80, y: 600, size: 10, text: 'one' }, [FONT]);
+    expect(list()[para]!.run).toBeNull();
+    const { para: now } = call<{ para: number }>('text.replace', { page: 0, para, text: 'one\nand another line' }, [FONT]);
+    expect(list()[now]).toMatchObject({ text: 'one\nand another line', lineCount: 2, run: null });
+  });
+
+  it("a scan's words cannot be moved and say so, and can be deleted", () => {
+    const { list, call } = open();
+    expect(list(2)[0]).toMatchObject({ movable: false });
+    expect(() => call('text.move', { page: 2, para: 0, by: [5, 5] })).toThrow(/E_PICTURE/);
+    const count = list(2).length;
+    call('text.delete', { page: 2, para: 0 });
+    expect(list(2)).toHaveLength(count - 1);
+  });
+
+  it('what a save kept is there when it is opened again, which is what Undo puts back', () => {
+    const { runtime, doc, list, call } = open();
+    const before = handleRequest(runtime, { id: 1, kind: 'save', doc }).result as ResultMap['save'];
+    call('text.add', { page: 0, x: 80, y: 600, size: 14, text: 'Name' }, [FONT]);
+    const after = handleRequest(runtime, { id: 2, kind: 'save', doc }).result as ResultMap['save'];
+    const reopen = (bytes: Uint8Array) => {
+      const opened = handleRequest(runtime, { id: 3, kind: 'open', bytes: bytes.slice().buffer }).result as ResultMap['open'];
+      return handleRequest(runtime, { id: 4, kind: 'paragraphs', doc: opened.doc, index: 0 }).result as ResultMap['paragraphs'];
+    };
+    expect(reopen(before).some((one) => one.text === 'Name')).toBe(false);
+    expect(reopen(after)).toEqual(list());
   });
 });
 

@@ -15,20 +15,224 @@
   position: absolute;
   padding: 0;
   cursor: text;
+  user-select: none;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-s);
   transition: background-color var(--motion), border-color var(--motion);
+  -webkit-touch-callout: none;
 }
 
-.edit-box:hover:not(:disabled),
+.edit-box:hover:not([aria-disabled="true"]),
 .edit-box:focus-visible {
   background: var(--accent-soft);
   border-color: var(--accent);
 }
 
-.edit-box:disabled {
+.edit-box[aria-disabled="true"] {
   cursor: default;
+}
+
+/* The chosen text: a line round it, and nothing over its words. It can be taken
+   hold of at once; under a finger, any other text scrolls the page until it is held. */
+.edit-box[data-chosen] {
+  z-index: 2;
+  cursor: move;
+  background: transparent;
+  border-color: transparent;
+}
+
+.edit-box[data-chosen]::after {
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  content: "";
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-6);
+}
+
+.edit-box[data-chosen]:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-color: transparent;
+}
+
+.edit-box[data-chosen]:not([data-fixed]) {
+  touch-action: none;
+}
+
+.edit-box[data-fixed][data-chosen] {
+  cursor: text;
+}
+
+.edit-box[data-held],
+.edit-box[data-held]:hover {
+  cursor: grabbing;
+  background: transparent;
+  will-change: transform;
+}
+
+/* What is carried ---------------------------------------------------------- */
+
+/* The words themselves, as the page shows them, over everything on it. They lie
+   exactly where they will land; only a soft shadow says that they are held. */
+.edit-words {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.edit-words canvas,
+.edit-cover canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.edit-words[data-how="held"] {
+  filter: drop-shadow(0 4px 4px rgb(0 0 0 / 30%));
+  will-change: transform;
+}
+
+.edit-words[data-how="gone"] {
+  opacity: 0;
+}
+
+/* Paper over the words where they came from, and over nothing else: a table's
+   lines stay. Held, a trace of them is left there: that is where Escape puts
+   them. Let go, it is bare paper, as the page is about to be. */
+.edit-cover {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.edit-cover[data-how="held"] {
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .edit-words {
+    transition:
+      filter var(--duration-quick) var(--ease-out),
+      opacity var(--duration-quick) var(--ease-out);
+  }
+
+  .edit-cover {
+    transition: opacity var(--duration-quick) var(--ease-out);
+  }
+
+  .edit-words[data-how="returning"],
+  .edit-box[data-returning] {
+    transition: transform var(--duration-regular) var(--ease-out);
+  }
+}
+
+/* The tools beside a chosen text ------------------------------------------- */
+
+/* Placed by `BlockTools` in px from the page's corner. */
+.block-tools {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 6;
+  inline-size: max-content;
+}
+
+.block-tools-card {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  background: var(--elevated-background);
+  backdrop-filter: var(--blur-thick);
+  border-radius: var(--radius-10);
+  box-shadow: var(--glass-light), var(--shadow-popover);
+}
+
+/* The row stays next to the text, and what is said under it goes the other way. */
+.block-tools[data-side="above"] .block-tools-card {
+  flex-direction: column-reverse;
+}
+
+/* Beside Arabic in an English window, and the other way round, the row is at the far end of a wider line. */
+.block-tools[data-turned] .block-tools-row {
+  align-self: flex-end;
+}
+
+.block-tools-row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.block-tools:is([data-side="left"], [data-side="right"]) .block-tools-row {
+  flex-direction: column;
+}
+
+.block-tools-move {
+  cursor: grab;
+  touch-action: none;
+}
+
+.block-tools-move[aria-disabled="true"] {
+  cursor: default;
+}
+
+.block-tools[data-carried] .block-tools-move {
+  cursor: grabbing;
+}
+
+.block-tools-divider {
+  flex: none;
+  align-self: center;
+  inline-size: 1px;
+  block-size: 16px;
+  background: var(--separator);
+}
+
+.block-tools:is([data-side="left"], [data-side="right"]) .block-tools-divider {
+  inline-size: 16px;
+  block-size: 1px;
+}
+
+.block-tools-size {
+  min-inline-size: 26px;
+  font-size: var(--text-callout);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-label);
+  text-align: center;
+}
+
+.block-tools-note {
+  max-inline-size: 236px;
+  padding-block: var(--space-2) var(--space-3);
+  padding-inline: var(--space-4);
+  margin: 0;
+  font-size: var(--text-callout);
+  line-height: 1.4;
+  color: var(--secondary-label);
+}
+
+/* While the text itself is in the hand its tools would lie in its way. */
+.block-tools[data-away] {
+  pointer-events: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .block-tools {
+    transition: opacity var(--duration-quick) var(--ease-out);
+  }
+
+  .block-tools-card[data-arrives] {
+    animation: block-tools-in var(--duration-quick) var(--ease-out) backwards;
+  }
+}
+
+@keyframes block-tools-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 
 /* A form field in Edit text: not page text, so no text cursor; a dashed edge
@@ -57,52 +261,237 @@
   pointer-events: none;
 }
 
-.paragraph-editor {
+/* Typing on the page ------------------------------------------------------- */
+
+/* As large as the page's layer, so that what is in them is placed as the page
+   has it; only what they hold takes the pointer. */
+.paragraph-editor,
+.add-text-editor {
   position: absolute;
+  inset: 0;
   z-index: 5;
+  pointer-events: none;
 }
 
-.paragraph-editor-area {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  padding: 2px;
-  color: var(--fg);
-  background: var(--bg-panel);
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-s);
-  box-shadow: var(--shadow-2);
-  resize: none;
-
-  /* The box grows to fit what is typed; a scrollbar would only hide lines. */
-  overflow: hidden;
+.paragraph-editor > *,
+.add-text-editor > * {
+  pointer-events: auto;
 }
 
-.paragraph-editor-area:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
+/* The words on the page, out of the way of the ones being typed. */
+.paragraph-editor > .edit-cover {
+  z-index: auto;
 }
 
-.paragraph-editor-actions {
+/* `TypingBox`: as wide and as tall as its words, which lie where the page has
+   them, on its paper and in its ink whatever the look of the app. Its line is
+   a shadow and not a border: a browser rounds the width of a border, and the
+   words would move by that. The outline is for forced colours, which drop shadows. */
+.typing-box {
   position: absolute;
-  inset-block-start: calc(100% + 6px);
-  inset-inline-end: 0;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding-block: 4px;
-  padding-inline: 6px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow-2);
+  z-index: 7;
+  display: grid;
+  grid-template-columns: fit-content(var(--most));
+  inline-size: max-content;
+  padding: 4px;
+  font-optical-sizing: none;
+  letter-spacing: normal;
+  color: var(--ink, black);
+  background: var(--paper, var(--page-white));
+  border-radius: var(--radius-6);
+  outline: 1.5px solid transparent;
+  outline-offset: -1.5px;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
-.paragraph-editor-hint {
-  padding-inline-end: 4px;
-  font-size: 12px;
-  color: var(--fg-muted);
-  white-space: nowrap;
+.typing-box:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft);
+}
+
+/* Applied: the words are the page's by now, and look it. */
+.typing-box[data-still] {
+  box-shadow: none;
+}
+
+.typing-words,
+.typing-area {
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+}
+
+/* One empty line, never seen: where in it the letters stand is measured. */
+.typing-line {
+  position: absolute;
+  visibility: hidden;
+}
+
+.typing-line > span {
+  display: inline-block;
+}
+
+/* Never seen, it gives the box its size. `--rise` puts its baseline where the page has it. */
+.typing-words {
+  position: relative;
+  grid-area: 1 / 1;
+  inset-block-start: var(--rise);
+  visibility: hidden;
+}
+
+/* The width it has at the least, beside the words and not on them: with a least
+   width of their own they would not hold the box open for a long word. */
+.typing-box::before {
+  grid-area: 1 / 1;
+  inline-size: var(--least);
+  content: "";
+}
+
+/* For a moment, while it is asked which letter is under the pointer (`letterAt`). */
+.typing-words[data-asked] {
+  z-index: 1;
+  visibility: visible;
+}
+
+/* `--bleed`: a tall face reaches out of its line, and an area cuts off what is
+   outside it. It is a line taller than its words as well, out of sight: with
+   nowhere to go, it is never scrolled, and the words stay where they are. */
+.typing-area {
+  position: absolute;
+  inset-block: calc(var(--rise) - var(--bleed)) calc(0px - var(--rise) - var(--bleed) - var(--line));
+  inset-inline: 0;
+  inline-size: 100%;
+  padding-block: calc(4px + var(--bleed));
+  padding-inline: 4px;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  resize: none;
+  clip-path: inset(0 0 var(--line));
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.typing-area::placeholder {
+  color: color-mix(in srgb, var(--ink, black) 45%, transparent);
+  opacity: 1;
+}
+
+/* The end of the lines, to take hold of. */
+.typing-width {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -5px;
+  inline-size: 8px;
+  block-size: min(22px, 100%);
+  margin-block: auto;
+  cursor: ew-resize;
+  touch-action: none;
+  background: var(--accent);
+  border: 1.5px solid var(--page-white);
+  border-radius: var(--radius-6);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+.typing-width::before {
+  position: absolute;
+  inset: -6px -8px;
+  content: "";
+}
+
+.typing-width:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* How far a line may still run: the box grows into it as words are typed, and
+   it is gone when the words have reached its end. */
+.typing-room {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 100%;
+  inline-size: calc(var(--room) - 100%);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.typing-room::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -8px 0;
+  content: "";
+  border: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  border-start-end-radius: var(--radius-6);
+  border-end-end-radius: var(--radius-6);
+}
+
+@media (pointer: coarse) {
+  .typing-width::before {
+    inset: calc((22px - 44px) / 2) calc((8px - 44px) / 2);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .typing-box {
+    transition: box-shadow var(--duration-quick) var(--ease-out);
+  }
+
+  .typing-room {
+    animation: typing-room-in var(--duration-regular) var(--ease-out) backwards;
+  }
+}
+
+@keyframes typing-room-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* On the pages of the reading view ----------------------------------------- */
+
+/* A layer over one page, put among the viewer's own (`embed/EmbedText.tsx`).
+   Only what is in it takes the pointer: the page under it is the viewer's. */
+.embed-text {
+  z-index: 5;
+  pointer-events: none;
+}
+
+.embed-text > :where(.edit-box, .block-tools) {
+  pointer-events: auto;
+}
+
+/* The caret where the next text is typed, before there is a box for it: it blinks as the one in a box does. */
+.typing-next {
+  position: absolute;
+  inline-size: 1.5px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .typing-next {
+    animation: typing-next 1.06s step-end infinite;
+  }
+}
+
+@keyframes typing-next {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Each line of a text box in a file runs its own way. */
+.embed-text :is(.typing-words, .typing-area) {
+  unicode-bidi: plaintext;
+}
+
+/* A word longer than a line is broken there by what draws the file, unless it is Arabic. */
+.add-text-editor[data-splits] :is(.typing-words, .typing-area) {
+  overflow-wrap: anywhere;
+}
+
+/* Night reading turns the page dark, and the words typed on it light. */
+embedpdf-container[data-night] :is(.typing-area, .typing-next) {
+  filter: invert(92%) hue-rotate(180deg);
 }
 
 .edit-panel-intro {
@@ -146,44 +535,6 @@
   cursor: crosshair;
   background: color-mix(in srgb, var(--accent) 6%, transparent);
   border: 1px dashed var(--accent);
-}
-
-.add-text-editor {
-  position: absolute;
-  z-index: 2;
-  display: grid;
-  gap: 6px;
-
-  /* The point that was clicked is where the text starts, so the box hangs from
-     it rather than being centred on it. */
-  min-inline-size: 220px;
-  max-inline-size: 320px;
-  padding: 8px;
-  background: var(--bg-panel);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow-m, 0 6px 20px rgb(0 0 0 / 18%));
-  transform: translateY(-100%);
-}
-
-.add-text-input {
-  inline-size: 100%;
-  padding: 6px 8px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-}
-
-.add-text-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.add-text-note {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-xs, 11px);
 }
 
 .edit-size {

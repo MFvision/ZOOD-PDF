@@ -31,6 +31,7 @@ pub mod protect;
 pub mod redact;
 pub mod signatures;
 pub mod standards;
+pub mod text;
 pub mod view;
 
 /// What a tool operation answers: JSON for the UI, and bytes beside it.
@@ -74,6 +75,7 @@ pub fn call(
         Some(("links", name)) => links::call(doc, name, args, blobs),
         Some(("pages", name)) => pages::call(doc, name, args, blobs),
         Some(("redact", name)) => redact::call(doc, name, args, blobs),
+        Some(("text", name)) => text::call(doc, name, args, blobs),
         Some(("view", name)) => view::call(doc, name, args, blobs),
         _ => Err(CoreError::UnknownOp(op.into())),
     }

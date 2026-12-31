@@ -448,6 +448,18 @@ impl Iterator for Ops<'_> {
     }
 }
 
+/// A dictionary written in the content itself, as the properties of a
+/// marked-content sequence may be: `bytes` are those of its operand.
+pub(crate) fn dictionary(bytes: &[u8]) -> Option<lopdf::Dictionary> {
+    let as_operation = [bytes, b" BMC".as_slice()].concat();
+    let parsed = lopdf::content::Content::decode(&as_operation).ok()?;
+    let written = parsed.operations.into_iter().next()?.operands;
+    match written.into_iter().next()? {
+        lopdf::Object::Dictionary(dictionary) => Some(dictionary),
+        _ => None,
+    }
+}
+
 /// Every operation of `content`, in order, with its byte range; refused
 /// when the stream holds more than `MAX_TOKENS` operations and operands.
 pub(crate) fn lex(content: &[u8]) -> Result<Vec<Op>> {
