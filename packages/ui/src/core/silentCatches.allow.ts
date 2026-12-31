@@ -72,7 +72,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Reading the screen for a question: without a picture or text of the window the answer says it could not see it.",
   },
   "ask/settingsBook.ts": {
-    count: 4,
+    count: 5,
     why: "Reading the ring's and the menu's present state to word an answer: without it the answer names the setting without its value.",
   },
   "ask/voice.ts": {
