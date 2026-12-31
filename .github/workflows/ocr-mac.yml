@@ -15,7 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { which: before, ref: 3ff0143bbf92cd3b823c03905b564bc4ef50b877 }
           - { which: after, ref: '' }
     name: ${{ matrix.which }}
     steps:
