@@ -1,0 +1,57 @@
+D1 (N1), a scanned form in Fill & sign. PR 155, judged at 84bbb986. Second judge, 2026-12-31 19:59 UTC.
+Linux only: headless Chrome on the web build with its own engine (WebAssembly). Not Windows, not a Mac,
+not the iPhone, and not the owner's own scanned form (it is private and not in the project).
+
+Before and after (measured)
+  617624fe (tests only): scan-fill.spec.ts 6 failed, 1 passed (the one that passes is the guard "a printed
+    page with nothing to fill in offers nothing"); blankNames.test.ts and blankOffers.test.ts do not load
+    (their modules do not exist).
+  5a9bcd86: scan-fill 7 of 7.    1bb8b6ff: 11 of 11 (turned pages, a scanning app's stamp).
+  c4e02024, bd170186, 84bbb986: 11 of 11 each. The four tests added in 1bb8b6ff were not run on the
+    commit before them (inferred from the builder's note and from the screen saying nothing on my own
+    turned sheets at 5a9bcd86).
+  84bbb986: vitest src/forms src/ai 944 passed, 3 skipped (older skips, none added by these commits).
+
+Whose detail goes where: 16 made-up scans of my own (measured at 1bb8b6ff, c4e02024, bd170186, 84bbb986)
+  Drawn by /mnt/project-files/judge-finds/scan-fill/mk.py: one picture a page, turned 0.6 to 0.9 degrees,
+  speckled, JPEG. Six Arabic and six English sheets, 110 places: a school trip (student, guardian,
+  teacher), a visitor pass (visitor, person visited, host's phone), a transfer (sender, beneficiary),
+  a leave request (employee, manager, replacement), a clinic sheet (patient, doctor, next of kin) and
+  a sheet of other asks (passport, fax, work and home phone, P.O. box, sponsor, father, mother, spouse).
+  My details held: both names, ID, mobile, e-mail, birth date, nationality, employer.
+                     ticked   on somebody else's blank   shown, not ticked
+    1bb8b6ff           16              0                 host's phone and e-mail, P.O. box (got the e-mail),
+                                                         home phone, student name
+    c4e02024           16              0                 «جوال الموظف», home phone, student name
+    bd170186           19              0                 the same three kinds
+    84bbb986           19              0                 the same three kinds
+  At 84bbb986 by sheet: visitor 3 and 4 (name, mobile, ID; company in English), leave 2 and 2 (employee
+  name, mobile), clinic 3 and 3 (patient name, birth date, mobile), other asks 1 and 1 (full name).
+  Nothing is offered for: teacher, doctor, manager, replacement, host, beneficiary, next of kin, sponsor,
+  father, mother, spouse; nor for the dates of a trip, a visit, a leave, an issue or an expiry (the birth
+  date goes only under "Date of birth"); nor passport number, fax, work phone.
+  The Arabic clinic sheet got nothing at all up to c4e02024 (its title was read as a heading about
+  somebody else): reported to the builder, repaired in 5d3a9a30, now 3 of 3.
+  Turned sheets (two upside down, two on their side): "Page 1 was scanned on its side or upside down.
+  Turn it upright in Organize pages first" within 11 s, no marks, 4 of 4.
+  A page takes 9 to 16 s here to be looked at and read.
+
+In the same breath (measured at c4e02024 and again at 84bbb986, e2e/j-d1b.spec.ts of my own)
+  U1 Save while the page is still being looked at: the saved file has no fields; the 13 places still come.
+  U2 Another tool while it looks, then back: places come. Fill in, then Comment, Save: 13 fields, 6 filled;
+     back in Fill & sign: the same file.
+  U3 Fill in and Save at once: 13 fields and 6 values, or nothing (c4e02024 gave nothing, 84bbb986 all;
+     never half). Ctrl+Z at once: no fields. Redo at once: 13 and 6. Undo three times more: no fields,
+     and the places are offered again.
+  U4 A second scan opened in another tab while the first is looked at: each has its own places (13 and 18)
+     and its own list; after Fill in on the first, the second file has no fields and the first has 13 and 6.
+
+Neighbours (measured)
+  c4e02024: wallet form-fill prepare-form break-forms learn-details undo save-integrity lifecycle
+    edit-form-fields signatures: 115 passed.
+  84bbb986: wallet form-fill learn-details and my four tries: 26 passed.
+
+Left, small (row D6)
+  5 of 110 labels misread on my sheets («أسم» for «اسم», «صتدوق», «اسم ‎١‏لمستفيد», a stray quote, and
+  "Guardian signature" read as "Guardian 50134116"); the signature line of the Arabic school slip is not
+  marked; "Sender name" / «اسم المحول» and the student's name stay empty or unticked. Cautious, not wrong.
