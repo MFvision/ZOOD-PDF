@@ -217,6 +217,20 @@ test('in the toolbar’s page box, Delete and Backspace leave the selected mark 
   expect(await annotationTypes(page)).toContain(KIND.rectangle);
 });
 
+test('with the viewer’s Print window open, Delete and Backspace leave the selected mark behind it alone', async ({ page, stayLocal: _ }) => {
+  await start(page, 'en', 'tool.comment');
+  await makeAndSelect(page, 'en', 'rectangle');
+  const before = await annotationTypes(page);
+  await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+  await embed(page).getByRole('button', { name: 'Document Menu', exact: true }).first().click();
+  await embed(page).getByRole('menuitem', { name: 'Print' }).or(embed(page).getByRole('button', { name: 'Print', exact: true })).first().click();
+  const print = embed(page).getByRole('heading', { name: 'Print' });
+  await expect(print).toBeVisible();
+  for (const key of ['Delete', 'Backspace', 'Escape']) await page.keyboard.press(key);
+  await expect(print).toBeHidden();
+  expect(await annotationTypes(page)).toEqual(before);
+});
+
 for (const lang of ['en', 'ar'] as const) {
   test.describe(`Escape, ${lang}`, () => {
     for (const [tool, key] of [
