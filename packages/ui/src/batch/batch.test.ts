@@ -248,4 +248,23 @@ describe('running a batch', () => {
     expect(summary).toEqual({ done: 1, failed: 1, cancelled: 0 });
     expect(states.get(1)).toMatchObject({ state: 'failed', key: 'batch.error.write', message: 'E_IO: disk full' });
   });
+
+  it('says that a file is gone, or held by another program, and not that its result could not be saved', async () => {
+    const states = new Map<number, FileState>();
+    // The host's own words on Windows, a string as its commands reject.
+    const refused = (key: number, words: string) => ({ ...input(key, 1), read: () => Promise.reject(words) });
+    await runBatch({
+      inputs: [
+        refused(1, 'E_IO: C:\\a.pdf: The system cannot find the file specified. (os error 2)'),
+        refused(2, 'E_IO: C:\\b.pdf: The process cannot access the file because it is being used by another process. (os error 32)'),
+      ],
+      steps,
+      context: context([]),
+      signal: new AbortController().signal,
+      onState: (key, state) => states.set(key, state),
+      deliver: async (file) => file.name,
+    });
+    expect(states.get(1)).toMatchObject({ state: 'failed', key: 'batch.error.missing' });
+    expect(states.get(2)).toMatchObject({ state: 'failed', key: 'batch.error.read' });
+  });
 });

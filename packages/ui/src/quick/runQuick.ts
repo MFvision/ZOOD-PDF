@@ -12,6 +12,7 @@ import type { Recognizer } from '../ocr/engine';
 import { startPdfium } from '../batch/pdfium';
 import type { PdfiumTools } from '../batch/pdfium';
 import { friendlyError, rawMessage } from '../batch/friendlyError';
+import type { FailedPhase } from '../batch/friendlyError';
 import { runBatch } from '../batch/run';
 import type { FileState } from '../batch/run';
 import type { SequenceStep } from '../batch/steps';
@@ -54,10 +55,10 @@ export function quickSuffix(tool: QuickTool, t: (key: TKey) => string): string {
   return key in dictionaries.en ? t(key) : '';
 }
 
-const failure = (error: unknown): FileState => ({
+const failure = (error: unknown, phase?: FailedPhase): FileState => ({
   state: 'failed',
   step: null,
-  key: friendlyError(error),
+  key: friendlyError(error, phase),
   message: rawMessage(error),
 });
 
@@ -140,11 +141,17 @@ async function splitAll({ files, options, client, password, signal, onState, onO
       continue;
     }
     onState(key, { state: 'working', step: 0 });
+    let phase: FailedPhase = 'read';
     try {
       const open = await client.open(await readBatchFile(file.path), password || undefined);
+      phase = 'step';
       try {
         const groups = splitGroups(options as SplitOptions, open.pageCount);
-        if (!groups) throw new Error('E_SPLIT: no pages in these parts');
+        // One of several files, and too short for any of the parts.
+        if (!groups) {
+          onState(key, { state: 'failed', step: null, key: 'batch.error.noPages' });
+          continue;
+        }
         let first = '';
         for (const [index, pages] of groups.entries()) {
           if (signal.aborted) break;
@@ -168,7 +175,7 @@ async function splitAll({ files, options, client, password, signal, onState, onO
     } catch (error) {
       const message = String((error as Error)?.message ?? error);
       if (/^E_PASSWORD/.test(message)) onState(key, { state: 'failed', step: null, key: password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword' });
-      else onState(key, failure(error));
+      else onState(key, failure(error, phase));
     }
   }
 }

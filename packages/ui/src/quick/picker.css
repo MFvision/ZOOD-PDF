@@ -1,0 +1,397 @@
+/*
+ * The pages to choose from by pointing (PagePicker.tsx): sheets of paper on
+ * a desk. Each has a box of the same size, placed by sums (`pageGrid.ts`),
+ * so a row can come and go without moving the others.
+ *
+ * A chosen page is told by a tick, a frame, a small lift and its number
+ * filled in: never by colour alone.
+ */
+.page-picks {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--space-6);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--under-page-background);
+  border-radius: var(--radius-12);
+  outline: 0;
+
+  /* A finger scrolls up and down; along a row it chooses. */
+  touch-action: pan-y;
+}
+
+/* The list itself has the ring only where no page in it has. */
+.page-picks[role="list"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.page-picks-field {
+  position: relative;
+  flex: none;
+  margin: auto;
+}
+
+/* ---- A page --------------------------------------------------------------------------- */
+
+.page-pick {
+  position: absolute;
+  contain: layout style;
+}
+
+/* A page lower than its box stands at the foot of it, on its number. */
+.page-pick-box {
+  display: grid;
+  place-items: end center;
+}
+
+.page-pick-sheet {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--page-white);
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px var(--separator),
+    var(--shadow-page);
+}
+
+.page-pick-print {
+  display: block;
+  overflow: hidden;
+}
+
+.page-pick-picture {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.page-pick-number {
+  display: block;
+  inline-size: fit-content;
+  min-inline-size: 28px;
+  padding-inline: var(--space-4);
+  margin-block-start: var(--space-4);
+  margin-inline: auto;
+  font-size: var(--text-callout);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  color: var(--secondary-label);
+  text-align: center;
+  border-radius: var(--radius-capsule);
+}
+
+/* An empty ring until it is chosen, so that a page looks like what it is: something to tick. */
+.page-pick-tick {
+  position: absolute;
+  inset-block-start: -8px;
+  inset-inline-end: -8px;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--accent-contrast);
+  background: var(--window-background);
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1.5px var(--tertiary-label),
+    var(--shadow-small);
+}
+
+.page-pick-tick .lucide {
+  stroke-width: 3;
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+@media (hover: hover) {
+  .page-pick[role="option"]:hover:not(.is-chosen) .page-pick-sheet {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent),
+      var(--shadow-page);
+  }
+
+  .page-pick[role="option"]:hover:not(.is-chosen) .page-pick-tick {
+    box-shadow:
+      inset 0 0 0 2px var(--accent),
+      var(--shadow-small);
+  }
+}
+
+.page-pick.is-chosen .page-pick-sheet {
+  box-shadow:
+    0 0 0 3px var(--accent),
+    var(--shadow-popover);
+  transform: translateY(-3px);
+}
+
+.page-pick.is-chosen .page-pick-tick {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-contrast);
+}
+
+.page-pick.is-chosen .page-pick-tick .lucide {
+  opacity: 1;
+  transform: none;
+}
+
+.page-pick.is-chosen .page-pick-number {
+  font-weight: 600;
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
+/* The page in hand, while the keyboard moves. */
+.page-picks:is(:focus-visible, [data-by-keys="true"]:focus) .page-pick.is-active .page-pick-sheet {
+  outline: 3px solid var(--focus);
+  outline-offset: 5px;
+}
+
+/* On the paper itself, which is white in every look. */
+.page-pick-missing {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  font-size: var(--text-callout);
+  color: color-mix(in srgb, var(--page-white) 35%, black);
+  text-align: center;
+}
+
+.page-pick-mark {
+  position: absolute;
+  inset: 6%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.page-pick-mark[data-place^="top"] {
+  align-items: start;
+}
+
+.page-pick-mark[data-place^="bottom"] {
+  align-items: end;
+}
+
+/* ---- Split: the scissors between two pages ------------------------------------------------ */
+
+/* The pages of one new file lie on one strip, and a cut parts it. */
+.page-pick-strip {
+  position: absolute;
+  inset-block: calc(-1 * var(--space-4)) calc(-1 * var(--space-1));
+  z-index: -1;
+  background: var(--accent-soft);
+}
+
+.page-pick-strip.starts {
+  border-start-start-radius: var(--radius-12);
+  border-end-start-radius: var(--radius-12);
+}
+
+.page-pick-strip.ends {
+  border-start-end-radius: var(--radius-12);
+  border-end-end-radius: var(--radius-12);
+}
+
+.page-pick-file,
+.page-pick-out {
+  position: absolute;
+  padding-inline: var(--space-4);
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  border-radius: var(--radius-capsule);
+}
+
+.page-pick-file {
+  inset-block-start: -10px;
+  inset-inline-start: -8px;
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
+.page-pick-out {
+  color: var(--label);
+  background: var(--window-background);
+  box-shadow: var(--shadow-small);
+}
+
+.page-pick.is-out .page-pick-print,
+.page-pick.is-out .page-pick-number {
+  opacity: 0.3;
+}
+
+.page-cut {
+  position: absolute;
+  display: grid;
+  align-items: end;
+}
+
+.page-cut-middle {
+  display: grid;
+  place-content: center;
+}
+
+.page-cut::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
+  content: "";
+  border-inline-start: 2px dashed var(--control-border);
+}
+
+.page-cut-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  color: var(--secondary-label);
+  background: var(--window-background);
+  border-radius: 50%;
+  box-shadow: var(--shadow-small);
+}
+
+/* Pointing up the line they cut along, open until they have cut. */
+.page-cut-mark .lucide {
+  transform: rotate(-90deg);
+}
+
+.page-cut-mark .lucide > * {
+  transform-origin: 12px 12px;
+}
+
+.page-cut.is-near::before,
+.page-cut[aria-selected="true"]::before {
+  border-color: var(--accent);
+}
+
+.page-cut.is-near .page-cut-mark {
+  color: var(--accent);
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    var(--shadow-small);
+}
+
+.page-cut[aria-selected="true"] .page-cut-mark {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
+.page-cut[aria-selected="true"] .lucide > :is(:nth-child(1), :nth-child(2), :nth-child(5)) {
+  transform: rotate(-17deg);
+}
+
+.page-cut[aria-selected="true"] .lucide > :is(:nth-child(3), :nth-child(4)) {
+  transform: rotate(17deg);
+}
+
+.page-picks:is(:focus-visible, [data-by-keys="true"]:focus) .page-cut.is-active .page-cut-mark {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* ---- The work has begun: what it takes lifts off, the rest stays behind ---------------------- */
+
+.page-picks[data-leaving="true"][role="listbox"] .page-pick:not(.is-chosen) {
+  opacity: 0.3;
+}
+
+.page-picks[data-leaving="true"] .is-cutting .page-pick:not(.is-out) {
+  opacity: 1;
+}
+
+/* No higher than keeps the tick, or the name of the new file, inside the top of the list. */
+.page-picks[data-leaving="true"] .page-pick.is-chosen .page-pick-sheet {
+  transform: translateY(-6px) scale(1.01);
+}
+
+.page-picks[data-leaving="true"] .is-cutting .page-pick:not(.is-out) .page-pick-sheet {
+  box-shadow: var(--shadow-popover);
+  transform: translateY(-4px);
+}
+
+/* ---- Motion: only states change, so nothing moves when a page is merely scrolled into view ----- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-pick {
+    transition: opacity var(--duration-regular) var(--ease-out);
+  }
+
+  .page-pick-sheet {
+    transition:
+      transform var(--duration-regular) var(--spring),
+      box-shadow var(--duration-quick) var(--ease-out);
+  }
+
+  .page-pick[role="option"]:active .page-pick-sheet {
+    transform: scale(0.965);
+    transition-duration: var(--duration-press);
+  }
+
+  .page-pick-tick,
+  .page-pick-number {
+    transition:
+      background-color var(--duration-quick) var(--ease-out),
+      box-shadow var(--duration-quick) var(--ease-out),
+      color var(--duration-quick) var(--ease-out);
+  }
+
+  .page-pick-tick .lucide {
+    transition:
+      transform var(--duration-regular) var(--spring),
+      opacity var(--duration-press) var(--ease-out);
+  }
+
+  .page-pick-picture.is-new {
+    animation: page-pick-in var(--duration-regular) var(--ease-out);
+  }
+
+  .page-pick-strip {
+    transition:
+      inset-inline var(--duration-regular) var(--spring),
+      border-radius var(--duration-regular) var(--ease-out);
+  }
+
+  .page-cut-mark {
+    transition:
+      transform var(--duration-quick) var(--spring),
+      background-color var(--duration-quick) var(--ease-out),
+      box-shadow var(--duration-quick) var(--ease-out),
+      color var(--duration-quick) var(--ease-out);
+  }
+
+  .page-cut:active .page-cut-mark {
+    transform: scale(0.9);
+    transition-duration: var(--duration-press);
+  }
+
+  .page-cut-mark .lucide > * {
+    transition: transform var(--duration-regular) var(--spring);
+  }
+}
+
+@keyframes page-pick-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A system that draws its own few colours drops shadows and fills: the frame and the cut are drawn as lines. */
+@media (forced-colors: active) {
+  .page-pick.is-chosen .page-pick-sheet,
+  .page-cut[aria-selected="true"] .page-cut-mark {
+    outline: 3px solid Highlight;
+  }
+}

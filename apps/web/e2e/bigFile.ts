@@ -8,9 +8,9 @@ import { core } from './pdfBytes';
  * three pages at most, and what goes wrong between a change and a Save
  * pressed straight after it only shows when the file takes a moment to hand
  * from one engine to the other (a 95-page file saved its deleted page,
- * 2026-12-21).
+ * 2026-12-21). `boxes` gives the first pages other sheets than A4.
  */
-export function bigPdf(pages = 96): Buffer {
+export function bigPdf(pages = 96, boxes: readonly string[] = []): Buffer {
   const objects: string[] = [];
   const add = (body: string): number => {
     objects.push(body);
@@ -33,7 +33,7 @@ export function bigPdf(pages = 96): Buffer {
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     kids.push(
       add(
-        `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R` +
+        `<< /Type /Page /Parent ${tree} 0 R /MediaBox [${boxes[n - 1] ?? '0 0 595 842'}] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R` +
           (n === 1 ? ` /Annots [${field} 0 R]` : '') +
           ' >>',
       ),
