@@ -60,6 +60,27 @@ export function wantedHere(): number | null {
   return pendingHere ? pending : null;
 }
 
+/**
+ * The page the view is on its way to (`embed/journeys.ts`), null once it is
+ * there. The page the toolbar says is measured on the way and can be any.
+ */
+let heading: number | null = null;
+
+export function headFor(page: number | null): void {
+  if (heading === page) return;
+  heading = page;
+  for (const listener of listeners) listener();
+}
+
+/** The page asked for in the file on screen, waited for or on its way: what Next and Previous page count from. */
+export function headedPage(): number | null {
+  return wantedHere() ?? heading;
+}
+
+export function useHeadedPage(): number | null {
+  return useSyncExternalStore(subscribe, headedPage, headedPage);
+}
+
 /** The file on screen is being left: what was asked for in it goes with it. */
 export function forgetWantedHere(): void {
   if (!pendingHere || pending === null) return;
@@ -96,6 +117,12 @@ export function PendingPage(): null {
     let sent = 0;
     let arrived = false;
     const timer = setInterval(() => {
+      // Another page asked for since, and this look not stopped yet: that one is
+      // not to be let go of because this one was reached.
+      if (pending !== wanted) {
+        clearInterval(timer);
+        return;
+      }
       left -= 1;
       // The file is still settling: going there now would be undone.
       if (Date.now() < heldUntil && left > 0) return;

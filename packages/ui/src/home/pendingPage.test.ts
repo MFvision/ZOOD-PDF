@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetWantedHere, holdPages, pageRequests, pagesHeld, releasePages, requestPage, wantedHere, wantedPage } from './pendingPage';
+import { forgetWantedHere, headFor, headedPage, holdPages, pageRequests, pagesHeld, releasePages, requestPage, wantedHere, wantedPage } from './pendingPage';
 
 describe('a page asked for while its file is coming on screen', () => {
   afterEach(() => {
@@ -35,5 +35,16 @@ describe('a page asked for while its file is coming on screen', () => {
     expect(wantedHere(), 'not a page of the file on screen').toBeNull();
     forgetWantedHere();
     expect(wantedPage()).toBe(12);
+  });
+
+  it('is what Next page counts from, before the page the view is on its way to', () => {
+    expect(headedPage()).toBeNull();
+    headFor(40);
+    expect(headedPage()).toBe(40);
+    requestPage(7, true);
+    expect(headedPage()).toBe(7);
+    forgetWantedHere();
+    headFor(null);
+    expect(headedPage()).toBeNull();
   });
 });
