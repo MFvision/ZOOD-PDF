@@ -1472,12 +1472,20 @@ fn a_page_full_of_blocks_takes_no_more_and_stays_as_it_was() {
             n + 1
         ));
     }
-    let bytes = page(&content);
-    let mut doc = open(bytes.clone());
+    let mut doc = open(page(&content));
+    // Its content and a font are this session's own by now: the refused
+    // change lets go of the first, and must bring it back.
+    let args = json!({ "page": 0, "para": 0, "text": "b" });
+    done(&mut doc, "text.replace", args, &[CAIRO]);
+    let (before, looks) = (doc.save().unwrap(), Picture::of(&doc, 1.0));
     let (op, args) = added_at(json!({ "y": 20.0 }));
     let refused = call(&mut doc, op, args, &[CAIRO]).expect_err("there is no room for it");
     assert!(refused.starts_with("E_EDIT"), "{refused}");
-    assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
+    assert!(
+        doc.save().unwrap() == before,
+        "a refusal changes nothing in the file"
+    );
+    assert!(Picture::of(&doc, 1.0).grey == looks.grey, "nor on the page");
 }
 
 #[test]

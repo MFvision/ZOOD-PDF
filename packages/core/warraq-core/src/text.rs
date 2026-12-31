@@ -10,7 +10,7 @@ use serde::Serialize;
 use warraq_pdf::blocks::{Cover, Face, Layout, NewText};
 use warraq_pdf::ops::{Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
-use warraq_pdf::Matrix;
+use warraq_pdf::{Matrix, PdfDocument};
 use warraq_text::{Direction, Paragraph, TextLine};
 
 use crate::edit_view::{turned_box, HeldText, Rect};
@@ -21,6 +21,8 @@ use crate::{CoreError, Document};
 const SCALE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
 /// Letters smaller than this cannot be read, and larger ones have no page.
 const SIZE: std::ops::RangeInclusive<f32> = 0.5..=4000.0;
+/// No page is wider, so a line that may run further never wraps.
+const WIDEST: f32 = 5.0e4;
 /// Pixels looked at across a paragraph, and down it, to see whether it is
 /// seen.
 const LOOKED_AT: usize = 256;
@@ -101,6 +103,23 @@ pub(crate) fn size_matching_width(
         return size;
     }
     size * (was / now).clamp(0.75, 1.0)
+}
+
+/// Refuses letters of a size that nobody could read or see whole.
+fn usable(size: f32) -> Result<(), CoreError> {
+    if SIZE.contains(&size) {
+        return Ok(());
+    }
+    Err(warraq_pdf::Error::Edit(format!("letters of {size} points are not usable")).into())
+}
+
+/// How far a line of letters of `size` runs when it is given `width`: one
+/// letter at least.
+fn run_of(width: f32, size: f32) -> Result<f32, CoreError> {
+    if width.is_finite() && width > 0.0 {
+        return Ok(width.min(WIDEST).max(size));
+    }
+    Err(CoreError::Args("the width is not one".into()))
 }
 
 /// What is asked of the page to know a paragraph's room where it stands, as
@@ -313,11 +332,7 @@ impl Document {
             Ok(found)
         };
         let (edges, keep_edges) = if let Some(width) = width {
-            let least = size;
-            if !(width.is_finite() && width > 0.0) {
-                return Err(CoreError::Args("the width is not one".into()));
-            }
-            (run_from_start(width.max(least)), true)
+            (run_from_start(run_of(width, size)?), true)
         } else if let Some(edges) = how.wraps() {
             (edges, true)
         } else {
@@ -370,17 +385,14 @@ impl Document {
             upright: how.upright,
             by,
         };
-        let (id, lines_drawn) =
-            self.pdf_mut()
-                .set_text(index, Some(&held), &new, cover.as_ref())?;
-        self.refresh_after_edit()?;
-        let at = if lines_drawn > 0 {
-            self.paragraph_of_block(index, id)?
-        } else {
-            para_index
-        };
+        let mut lines_drawn = 0;
+        let at = self.changed(index, |pdf| {
+            let (id, lines) = pdf.set_text(index, Some(&held), &new, cover.as_ref())?;
+            lines_drawn = lines;
+            Ok((lines > 0).then_some(id))
+        })?;
         Ok((
-            at,
+            at.unwrap_or(para_index),
             ParagraphReplacement {
                 lines_drawn,
                 font_substituted: !font.is_empty(),
@@ -422,14 +434,7 @@ impl Document {
             )));
         }
         let (para, how, _) = self.paragraph(index, para_index)?;
-        let (size, _) = how.first();
-        if !SIZE.contains(&(size * factor)) {
-            return Err(warraq_pdf::Error::Edit(format!(
-                "letters of {} points are not usable",
-                size * factor
-            ))
-            .into());
-        }
+        usable(how.first().0 * factor)?;
         let (left, right) = how.edges();
         let start = if para.direction == Direction::Rtl {
             right
@@ -474,11 +479,38 @@ impl Document {
             direction: Some(para.direction),
             breaks: vec![],
         };
-        let id =
-            self.pdf_mut()
-                .move_text(index, &held, &layout, how.upright, change, cover.as_ref())?;
-        self.refresh_after_edit()?;
-        self.paragraph_of_block(index, id)
+        let upright = how.upright;
+        let at = self.changed(index, |pdf| {
+            pdf.move_text(index, &held, &layout, upright, change, cover.as_ref())
+                .map(Some)
+        })?;
+        Ok(at.unwrap_or_default())
+    }
+
+    /// Makes a change of a page whole or not at all. `write` answers the
+    /// number of the block it wrote, if it did; the answer is where that is
+    /// among the page's paragraphs now. When it cannot be written, or not
+    /// be found again, the page is as it was.
+    fn changed(
+        &mut self,
+        index: usize,
+        write: impl FnOnce(&mut PdfDocument) -> warraq_pdf::Result<Option<u32>>,
+    ) -> Result<Option<usize>, CoreError> {
+        let before = self.pdf_mut().page_before(index)?;
+        let written = write(self.pdf_mut()).map_err(CoreError::from);
+        let made = written.and_then(|block| {
+            self.refresh_after_edit()?;
+            block
+                .map(|id| self.paragraph_of_block(index, id))
+                .transpose()
+        });
+        if made.is_ok() {
+            self.pdf.settle();
+        } else {
+            self.pdf_mut().put_back(before);
+            self.refresh_after_edit()?;
+        }
+        made
     }
 
     /// Takes a paragraph off the page. Words that are part of a picture are
@@ -495,9 +527,11 @@ impl Document {
             _ => None,
         };
         drop(fonts);
-        self.pdf_mut()
-            .delete_text(index, &how.held, cover.as_ref())?;
-        self.refresh_after_edit()
+        self.changed(index, |pdf| {
+            pdf.delete_text(index, &how.held, cover.as_ref())
+                .map(|_| None)
+        })?;
+        Ok(())
     }
 
     /// How wide a line of a paragraph may run from its start edge, and how
@@ -522,23 +556,31 @@ impl Document {
         Ok(x >= -0.5 && y >= -0.5 && x + w <= width + 0.5 && y + h <= height + 0.5)
     }
 
-    /// Refuses a move that would take a paragraph off the page.
+    /// Refuses a move that would take a paragraph off the page. One that is
+    /// off it already may be changed where it is.
     fn stays_on_page(
         &self,
         index: usize,
         (x, y, w, h): Rect,
         (dx, dy): (f32, f32),
     ) -> Result<(), CoreError> {
-        let (width, height) = self.page_size(index)?;
-        let (x, y) = (x + dx, y + dy);
-        let seen = x + w >= KEPT_ON_PAGE
-            && y + h >= KEPT_ON_PAGE
-            && x <= width - KEPT_ON_PAGE
-            && y <= height - KEPT_ON_PAGE;
-        if (dx, dy) == (0.0, 0.0) || seen {
+        if (dx, dy) == (0.0, 0.0) {
             return Ok(());
         }
-        Err(warraq_pdf::Error::Edit("that would take the text off the page".into()).into())
+        self.meets_page(index, (x + dx, y + dy, w, h))
+    }
+
+    /// Refuses a place where nothing of the text would be on the page.
+    fn meets_page(&self, index: usize, (x, y, w, h): Rect) -> Result<(), CoreError> {
+        let (width, height) = self.page_size(index)?;
+        if x + w >= KEPT_ON_PAGE
+            && y + h >= KEPT_ON_PAGE
+            && x <= width - KEPT_ON_PAGE
+            && y <= height - KEPT_ON_PAGE
+        {
+            return Ok(());
+        }
+        Err(warraq_pdf::Error::Edit("that is off the page".into()).into())
     }
 
     /// Draw `text` on a page at a point the reader chose, in the bundled `font`.
@@ -592,21 +634,26 @@ impl Document {
     /// they are asked for, whatever is printed under them. Returns where the
     /// block is among the page's paragraphs.
     pub fn add_block(&mut self, index: usize, words: &Words<'_>) -> Result<usize, CoreError> {
-        let size = words.size;
-        if words.text.trim().is_empty() {
+        let Words { text, size, .. } = *words;
+        if text.trim().is_empty() {
             return Err(warraq_pdf::Error::Edit("there is no text to add".into()).into());
         }
-        if !(size.is_finite() && size > 0.0) {
-            return Err(warraq_pdf::Error::Edit(format!("font size {size} is not usable")).into());
-        }
-        if words.width.is_some_and(|w| !(w.is_finite() && w > 0.0)) {
-            return Err(CoreError::Args("the width is not one".into()));
-        }
-        // `page_size` is also the page check: an index out of range fails here.
-        self.page_size(index)?;
-        let id = warraq_pdf::ops::add_words(self.pdf_mut(), index, words)?;
-        self.refresh_after_edit()?;
-        self.paragraph_of_block(index, id)
+        usable(size)?;
+        let words = Words {
+            width: words.width.map(|width| run_of(width, size)).transpose()?,
+            ..*words
+        };
+        let (x, baseline) = words.at;
+        let across = Face::given(words.font, false)?.width(text) * size;
+        let left = match warraq_text::base_direction(text) {
+            Direction::Rtl => x - across,
+            Direction::Ltr => x,
+        };
+        self.meets_page(index, (left, baseline - size, across, size))?;
+        let at = self.changed(index, |pdf| {
+            warraq_pdf::ops::add_words(pdf, index, &words).map(Some)
+        })?;
+        Ok(at.unwrap_or_default())
     }
 
     /// Whether a paragraph's words are not what is seen where they are: the

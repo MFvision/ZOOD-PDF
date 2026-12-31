@@ -59,6 +59,7 @@ pub use ocr::{OcrPage, OcrReport, OcrWord};
 pub use ops::{append_line, append_line_in_color, erase_area, replace_paragraph, replace_word};
 pub use outline::Bookmark;
 pub use pages::{combine, Margins};
+pub use pagework::PageBefore;
 pub use redaction::{RedactMark, RedactReport};
 pub use text_walk::{locate_show_runs, Matrix, ShowRun};
 

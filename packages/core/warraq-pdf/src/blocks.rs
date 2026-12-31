@@ -1103,8 +1103,7 @@ impl PdfDocument {
                     }
                     let mut edits = Edits::default();
                     edits.put(0, whole.cm.clone(), format!("{} cm", matrix_text(matrix)));
-                    let brought = self.bring_patterns(&page, page_id, *id, change, &mut edits);
-                    self.or_tidy(page_id, brought)?;
+                    self.bring_patterns(&page, page_id, *id, change, &mut edits)?;
                     self.put_change(page_id, &page, edits, None, None)?;
                     return Ok(*id);
                 }
@@ -1138,21 +1137,10 @@ impl PdfDocument {
             page.blank(&page.runs[k], &mut edits);
         }
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
-        let lifted = lift.runs(&runs, &carried).map(|()| lift.out);
-        let block = self
-            .or_tidy(page_id, lifted)
-            .map(|inside| written(id, &layout, matrix, &inside))?;
+        lift.runs(&runs, &carried)?;
+        let block = written(id, &layout, matrix, &lift.out);
         self.put_change(page_id, &page, edits, cover, Some((None, block)))?;
         Ok(id)
-    }
-
-    /// What was made for a page, or the page without the resources that were
-    /// brought to it on the way.
-    fn or_tidy<T>(&mut self, page_id: ObjectId, made: Result<T>) -> Result<T> {
-        if made.is_err() {
-            self.tidy_page(page_id, vec![]);
-        }
-        made
     }
 
     /// Lays the patterns a block's words are filled with where its words are
@@ -1288,8 +1276,8 @@ impl PdfDocument {
             edges: (x0, x1),
             baseline,
         };
-        let drawn = (drawn.write(&mut lift, ink.as_ref())).map(|lines| (lines, lift.out));
-        let (written_lines, mut inside) = self.or_tidy(page_id, drawn)?;
+        let written_lines = drawn.write(&mut lift, ink.as_ref())?;
+        let mut inside = lift.out;
         let lines = written_lines.len();
         inside.extend_from_slice(b"Q");
 
@@ -1321,8 +1309,7 @@ impl PdfDocument {
         Ok((id, lines))
     }
 
-    /// The page's content with its changes, put on the page at once, so that
-    /// nothing of a change is there when the rest of it cannot be: `cover`
+    /// The page's content with its changes, put on the page at once: `cover`
     /// is painted over what the page draws, but under its blocks, and
     /// `block` is written in place of a range or after everything else.
     fn put_change(
@@ -1353,8 +1340,7 @@ impl PdfDocument {
             }
             None => {}
         }
-        let applied = page.apply(self, page_id, edits);
-        let mut content = self.or_tidy(page_id, applied)?;
+        let mut content = page.apply(self, page_id, edits)?;
         if !after.is_empty() {
             content = settled(content);
             if !content.ends_with(b"\n") {

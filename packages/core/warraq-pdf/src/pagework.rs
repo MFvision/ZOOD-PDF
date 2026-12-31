@@ -11,6 +11,14 @@ pub(crate) const MAX_STREAM: usize = 64 * 1024 * 1024;
 /// `/Contents` may list the same stream many times over.
 pub(crate) const MAX_PAGE_CONTENT: usize = 256 * 1024 * 1024;
 
+/// A page as it was before a change of its content (`page_before`).
+pub struct PageBefore {
+    id: ObjectId,
+    page: Object,
+    touched: std::collections::BTreeSet<u32>,
+    max_id: u32,
+}
+
 fn parse(e: impl std::fmt::Display) -> Error {
     Error::Parse(e.to_string())
 }
@@ -344,8 +352,41 @@ impl PdfDocument {
             }
         }
         for id in unused {
-            self.doc.objects.remove(&id);
+            if let (Some(object), Some(kept)) = (self.doc.objects.remove(&id), &mut self.let_go) {
+                kept.push((id, object));
+            }
         }
+    }
+
+    /// A page as it is before a change of its content, which `put_back`
+    /// takes back and `settle` makes good.
+    pub fn page_before(&mut self, index: usize) -> Result<PageBefore> {
+        let id = self.page_id(index)?;
+        let page = self.doc.get_object(id).map_err(parse)?.clone();
+        self.let_go = Some(vec![]);
+        Ok(PageBefore {
+            id,
+            page,
+            touched: self.touched.clone(),
+            max_id: self.doc.max_id,
+        })
+    }
+
+    /// The page as it was, and the file: what the change added is gone, and
+    /// what it let go of is back. Such a change writes only the page itself
+    /// and objects of its own.
+    pub fn put_back(&mut self, before: PageBefore) {
+        let let_go = self.let_go.take().unwrap_or_default();
+        self.doc.objects.extend(let_go);
+        self.doc.objects.retain(|id, _| id.0 <= before.max_id);
+        self.doc.objects.insert(before.id, before.page);
+        self.doc.max_id = before.max_id;
+        self.touched = before.touched;
+    }
+
+    /// The change stays: what it let go of is gone.
+    pub fn settle(&mut self) {
+        self.let_go = None;
     }
 
     /// Registers `id` in the page's own XObjects under a fresh name that
