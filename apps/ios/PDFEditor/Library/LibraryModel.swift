@@ -135,7 +135,7 @@ final class LibraryModel {
         }
         // Held here: its own view is going, and the work is in it.
         let screen = left.screen
-        guard screen.holdsWork else {
+        guard left.holdsWork else {
             letGo(left)
             return
         }
@@ -700,7 +700,7 @@ final class LibraryModel {
         let place = Self.place(of: url)
         return everyDocument.first { model in
             guard let own = model.url, Self.place(of: own) == place else { return false }
-            return model !== opened || model.isEdited || model.screen.holdsWork
+            return model !== opened || model.isEdited || model.holdsWork
         }
     }
 
@@ -1254,7 +1254,7 @@ final class LibraryModel {
     /// the answer is where it is open from, to open it again afterwards.
     private func openedPath(under urls: [URL]) throws -> String? {
         let mine = held(under: urls)
-        if mine.contains(where: { $0 !== opened || $0.isEdited || $0.screen.holdsWork }) {
+        if mine.contains(where: { $0 !== opened || $0.isEdited || $0.holdsWork }) {
             throw LibraryFileError.openWithChanges
         }
         return mine.first?.url.map(Self.place)

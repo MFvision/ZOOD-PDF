@@ -409,6 +409,9 @@ final class DocumentModel: Identifiable, Hashable {
 
     // MARK: - Saving
 
+    /// Whether `takeWorkInHand` has something to take.
+    var holdsWork: Bool { openScreen?.holdsWork == true }
+
     /// What the pages hold and the file does not have yet — the words in Edit
     /// PDF's field, the pen's strokes, a change still on its way — goes into
     /// the document.
