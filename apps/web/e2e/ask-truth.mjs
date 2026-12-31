@@ -249,7 +249,7 @@ for (const [words, what, locale] of [
       const page = await openIsland(browser, base, { answers: { ask_command: { ran: true } } }, { locale });
       await page.evaluate(() => {
         localStorage.setItem('zood.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('zood.settings') ?? '{}'), versions: 20, recentLimit: 50 }));
-        dispatchEvent(new StorageEvent('storage', { key: 'zood.settings' }));
+        globalThis.dispatchEvent(new globalThis.StorageEvent('storage', { key: 'zood.settings' }));
       });
       await type(page, words);
       await page.locator('.ask-guide-card .ask-do').waitFor();
