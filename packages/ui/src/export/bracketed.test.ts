@@ -34,6 +34,7 @@ describe('a number in brackets: a loss, or a note', () => {
   it('reads a loss as one: with decimals, grouped, with a currency, of three digits, or small among whole amounts', () => {
     expect(column('Amount', '(1,250.00)', '(450)', '(5.00)', '($7)', '(3%)')).toEqual(['Amount', -1250, -450, -5, -7, -0.03]);
     expect(column('SAR 000', '1,250', '(12)', '(3)')).toEqual(['SAR 000', 1250, -12, -3]);
+    expect(column('\u20C1 000', '1,250', '(12)', '(3)')).toEqual(['\u20C1 000', 1250, -12, -3]);
     expect(column('المبلغ', '١٬٢٥٠', '(٤٥٠)', '(٣)')).toEqual(['المبلغ', 1250, -450, -3]);
   });
 

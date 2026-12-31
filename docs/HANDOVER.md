@@ -839,6 +839,13 @@ unread. Not released.
   runs through several cells of a right-to-left row was written in its table and again under it.
   Words doubled on pages with tables: 364 before, 16 now, none lost. Not closed: the checker found
   22 more such rows in a file of its own, and a first repair of those lost numbers beside charts.
+- **The riyal's new sign, ⃁** (U+20C1, 2025; J27). PDF to Excel kept "⃁ 500" as text, so it could
+  not be added up; now it is a number shown with its sign. It was also lost from every PDF made
+  here, because no bundled face had it, and words put on a page, edited text and headers drew an
+  empty box for it and for ✓ ☐ ★ → and other signs. `scripts/fonts/add-signs.py` gives Amiri,
+  Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
+  same files. A sign or an emoji none of them has is still an empty box in added text. The sign
+  read from a scan was not tried.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 

@@ -682,6 +682,17 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
     });
   });
 
+  // The riyal's own sign (U+20C1, of 2025) was lost on the way to the PDF, and kept its amount from being a number on the way back (2026-12-31).
+  it.each(['ltr', 'rtl'])('an amount with the new riyal sign keeps it in the PDF, and is a number in Excel (%s)', async (dir) => {
+    const rows = [['Item', 'Amount'], ['Pen', '\u20C1 500'], ['Desk', '\u20C1 1,250.50'], ['Chair', '75 \u20C1']];
+    const html = `<html dir="${dir}"><body><table border="1">${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')}</table></body></html>`;
+    const made = await createPdf([{ name: 'riyal.html', bytes: strToU8(html).slice().buffer as ArrayBuffer }], DEFAULT_CREATE_OPTIONS, environment(module));
+    expect(made.report.missingGlyphs).toBe(0);
+    if (OUT) writeFileSync(`${OUT}/riyal-${dir}.pdf`, new Uint8Array(made.bytes));
+    const sheet = (await fromPdf(new Uint8Array(made.bytes), 'riyal.pdf', 'xlsx'))['xl/worksheets/sheet1.xml']!;
+    for (const value of ['500', '1250.5', '75']) expect(sheet).toContain(`<v>${value}</v>`);
+  });
+
   describe('Excel to PDF', () => {
     it('keeps an Arabic sheet right to left, its numbers as formatted', { timeout: 120_000 }, async () => {
       const made = await toPdf(`${root}tests/fixtures/create/budget-ar.xlsx`);

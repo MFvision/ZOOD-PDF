@@ -45,6 +45,13 @@ describe('numbers as numbers', () => {
     expect(formatCode(parseNumber('١٬٢٥٠ ر.س')!.format)).toBe('#,##0 "ر.س"');
   });
 
+  it('reads the riyal\'s own sign, U+20C1 (2025), as money too', () => {
+    for (const text of ['\u20C1 500', '500 \u20C1', '\u20C1500', '٥٠٠ \u20C1']) expect(parseNumber(text)?.value, text).toBe(500);
+    expect(['\u20C11,250.00', '-\u20C15', '(\u20C1 1,234.50)'].map((text) => parseNumber(text)?.value)).toEqual([1250, -5, -1234.5]);
+    expect(formatCode(parseNumber('\u20C1 1,250.00')!.format)).toBe('"\u20C1"#,##0.00');
+    expect(parseNumber('\u20C1')).toBeNull();
+  });
+
   it('keeps the decimal a percentage was written with', () => {
     expect(parseNumber('4.1%')?.value).toBe(0.041);
     expect(parseNumber('-6.1%')?.value).toBe(-0.061);
