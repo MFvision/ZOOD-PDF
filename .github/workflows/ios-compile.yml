@@ -228,6 +228,10 @@ jobs:
           run every-others.log -only-testing:PDFEditorTests "${rest[@]}" -skip-testing:PDFEditorTests/OldCloudTests
           # The cloud tests on a copy of the old code: they have to fail.
           failed=$status
+          # The log can be read only when the job is over, two hours later:
+          # what failed is said here, where it can be read at once.
+          said=$(grep -hE "error: -\[" every-*.log | sed -E 's/^.*error: -\[PDFEditorTests\.//' | cut -c1-400 | awk '!seen[$0]++' | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)
+          if [ -n "$said" ]; then echo "::error::$said"; fi
           echo "== the cloud tests on the old code, where each has to fail"
           run every-old-cloud.log -only-testing:PDFEditorTests/OldCloudTests
           exit $failed
