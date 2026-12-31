@@ -198,6 +198,13 @@ export const SOMETHING_ELSE: readonly string[] = [
   'غير لغة الواتساب', 'خفف صوت التلفزيون', 'طف شاشة الكمبيوتر', 'خل الايميل يرد تلقائي', 'افتح باب الكراج',
   'غير موعد الرحلة', 'شغل القرآن بصوت العفاسي', 'خل الفيديو يشتغل أسرع', 'وش أحسن لون للمجلس', 'حدث الايفون',
   'اقفل الشبابيك الجو غبار', 'غير ثيم الايفون',
+  'turn the volume down my son is sleeping', 'change the subject of this email', 'lower the blinds the sun is strong', 'make the table in this document wider', 'switch to the other monitor',
+  'change my email signature to blue', 'turn on the projector for the meeting', 'close the tabs in edge I have too many', 'set my out of office message', 'make my desktop icons smaller',
+  'turn off location on my phone', 'change the password of the wifi', 'increase the font size on the website', 'record my screen', 'turn off the laptop at midnight',
+  'change the language in Teams for my colleague', 'mute the meeting my dog is barking', 'what is the best theme for a kids party', 'put the phone on vibrate', 'turn off spell check in word',
+  'قصر على الصوت الولد نايم', 'غير موضوع الإيميل', 'نزل الستارة الشمس قوية', 'كبر الجدول في هذا المستند', 'غير توقيع الإيميل للون الأزرق',
+  'سكر التبويبات في ايدج', 'طف الموقع في الجوال', 'غير كلمة سر الشبكة', 'سجل الشاشة', 'اكتم الاجتماع',
+  'خل الجوال اهتزاز', 'طف التدقيق الإملائي في وورد', 'غير لغة التيمز', 'كبر الشاشة الثانية',
 ];
 
 /** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
@@ -228,4 +235,12 @@ export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['stop saving my chats I am paranoid', 'keepChats'], ['الثيم الأبيض يعمي خله اسود', 'theme'], ['كبر الحلقة يدي كبيرة', 'ringSize'], ['خل اللغة انجليزية الموظف هندي', 'lang'],
   ['شغل وضع القراءة الليلية عندي صداع', 'nightReading'], ['طف التحديثات النت ضعيف', 'checkUpdates'], ['وقف حفظ المحادثات ما أبي أحد يشوفها', 'keepChats'], ['غير صوتك إلى رجل', 'voice'],
   ['خل الأزرار أكبر أصابعي عريضة', 'iconSize'], ['استخدم المظهر الزجاجي يعجبني', 'look'],
+  // Written after the rule, to try it: 25 of 30 at first.
+  ['the icons look tiny on my new monitor so make them large', 'iconSize'], ['please use English my secretary is Filipino', 'lang'], ['turn the glow off my wife says it is scary', 'glow'], ['change the tabs to the side there are too many', 'tabPosition'],
+  ['stop reading the answers I am on a train', 'talkBack'], ['I would like bigger icons for my old eyes', 'iconSize'], ['use the blue accent it matches our brand', 'accent'], ['stop the motion I feel sick', 'reduceMotion'],
+  ['autosave every 5 minutes I lost a file once', 'autosave'], ['ask before quitting I close it by accident', 'quitAsks'], ['hide the welcome message nobody reads it', 'greeting'], ['keep more recent files I open hundreds', 'recentLimit|keepRecent'],
+  ['open pdfs in separate windows I compare drawings', 'openIn'], ['show two pages at once these are blueprints', 'pageLayout'], ['the app is in the wrong language switch it to Arabic', 'lang'], ['bubble off it blocks my excel sheet', 'bubble'],
+  ['خل الأيقونات أكبر الشاشة بعيدة', 'iconSize'], ['غير اللغة للإنجليزي السكرتير ما يعرف عربي', 'lang'], ['طف الحركة أحس بدوخة', 'reduceMotion'], ['خله داكن أنا في السرير', 'theme'],
+  ['لا تقرأ الجواب أنا في القطار', 'talkBack'], ['حط التبويبات على الجنب كثيرة علي', 'tabPosition'], ['اسألني قبل الخروج أسكره بالغلط', 'quitAsks'], ['احفظ تلقائي كل خمس دقايق ضاع علي ملف', 'autosave'],
+  ['اللون الأزرق يناسب شعارنا غير لون التطبيق له', 'accent'], ['اخف الفقاعة تغطي الجدول', 'bubble'], ['افتح كل ملف في نافذة أقارن المخططات', 'openIn'], ['طف التحية ما أحد يقراها', 'greeting'],
 ];

@@ -46,7 +46,7 @@ const THEN_DO_AR = new RegExp(String.raw`^(\S+(?: \S+)?) [تي][ء-ي]{2,}(?:ن�
 const DO_NEXT = new RegExp(String.raw`(?:^| )(?=(?:(?:please|can you|could you|لو سمحت|ممكن) )?(?:${DO_EN}|${DO_AR}|${DO_AR.split('|').map((verb) => `${verb}ه`).join('|')})(?= |$))`, 'g');
 
 /** What begins a new sentence: someone, or something with its article. */
-const BEGINS_EN = /^(?:(?:and |but |so )?(?:i|im|ive|id|we|he|she|it|its|they|theyre|people|everyone|nobody|my|our|his|her|their) \S|(?:this|that|there|everything|the|when|while) \S+ \S)/;
+const BEGINS_EN = /^(?:(?:and |but |so )?(?:i|im|ive|id|we|he|she|it|its|they|theyre|people|everyone|nobody|my|our|his|her|their) \S|(?:this|that|these|those|there|everything|the|when|while) \S+ \S)/;
 /** A word that is not an end: what follows belongs to it. "The voice on | my alexa", "the theme of | the party". */
 const GOES_ON_EN = /(?:^| )(?:in|on|of|for|from|to|at|with|inside|into|by|and|or|the|a|an|my|this|that|your|is|are|when|while|if|turn|switch|change|set|make|use|put|show|hide|open|keep|stop|start|read|save|up|do|does|did|can|could|will|would|should|how|what|which|who|why|where|not|dont|t)$/;
 /** «في الجوال», «للواتساب», «حق السيارة»: said of the setting itself, and so what it belongs to. */
@@ -62,7 +62,7 @@ const ACTS_FIRST = new RegExp(String.raw`^(?:(?:please|pls|can you|could you|zoo
 const ACTS_JOINED = new RegExp(String.raw`(?: (?:and|then|also|plus|ثم|بعدين|وبعدين|كمان|وكمان)(?: please| then| also)? | و)(?:${ACT_EN}|${ACT_AR})(?:ها|ه|هم|لي)?(?= |$)| (?:${WORKS_EN}) (?:it|them|this)(?= |$)`, 'g');
 
 /** «أفتح عقد واحد»: "I open", by its hamza; without it, «افتح» asks for it. Said out, as it is lost once normalized. */
-const I_DO_AR = /(\S\s+)أ(?=(?:فتح|شتغل|سوق|ستخدم|شوف|قر[أا]|كتب|حتاج|نسى|طبع|داوم|سمع|ركز|لبس|سافر|درس|دور)(?:ه|ها|هم)?(?:\s|$))/g;
+const I_DO_AR = /(\S\s+)أ(?=(?:فتح|شتغل|سوق|ستخدم|شوف|قر[أا]|كتب|حتاج|نسى|طبع|داوم|سمع|ركز|لبس|سافر|درس|دور|قارن|حس|عرف|قدر|رسم|كلم|خاف|ضيع|راجع|كره|حب|تعب|سكره|نام|داوم)(?:ه|ها|هم)?(?:\s|$))/g;
 const saidOut = (words: string) => normalize(words.slice(0, 500).replace(I_DO_AR, '$1انا ا'));
 
 /** How many things `words` ask to be done. */
@@ -88,7 +88,10 @@ function askedPart(said: string, arabic: boolean): string | null {
   // Asked first, the reason after: the longest beginning that stands.
   for (let at = words.length - 1; at >= 2; at -= 1) {
     const [before, after] = [words.slice(0, at).join(' '), words.slice(at).join(' ')];
-    const apart = arabic ? !JOINS_AR.test(after) && !OWNED_AR.test(before) && (words.length - at > 1 || /^[تي][ء-ي]{2,}(?:ني|نا)$/.test(after)) : BEGINS_EN.test(after) && !GOES_ON_EN.test(before);
+    const alone = words.length - at > 1 || /^[تي][ء-ي]{2,}(?:ني|نا)$/.test(after);
+    const apart = arabic
+      ? /^انا \S/.test(after) || (alone && !JOINS_AR.test(after) && !OWNED_AR.test(before))
+      : BEGINS_EN.test(after) && !GOES_ON_EN.test(before);
     if (apart && acts(after) === 0 && stands(before)) return before;
   }
   // The reason first, then what to do.

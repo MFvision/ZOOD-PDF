@@ -605,7 +605,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     on: 'always',
     off: 'never',
     host: true,
-    names: ['speak the answers', 'speak your answers', 'talk back', 'talking back', 'speak answers', 'spoken answers', 'voice answers', 'read answers aloud', 'answer out loud', 'الرد بالصوت', 'الرد الصوتي', 'رد بالصوت', 'ترد بالصوت', 'ترد علي بالصوت', 'تكلم', 'تتكلم', 'الكلام'],
+    names: ['تقرا الجواب', 'تقرا الاجوبه', 'reading the answers', 'speak the answers', 'speak your answers', 'talk back', 'talking back', 'speak answers', 'spoken answers', 'voice answers', 'read answers aloud', 'answer out loud', 'الرد بالصوت', 'الرد الصوتي', 'رد بالصوت', 'ترد بالصوت', 'ترد علي بالصوت', 'تكلم', 'تتكلم', 'الكلام'],
     desktop: true,
   },
   {

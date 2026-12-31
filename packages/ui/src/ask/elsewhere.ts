@@ -118,7 +118,7 @@ const OF_ANOTHER_EN = new RegExp(
     // Windows itself, and the computer or the phone as a whole: "turn off windows updates", "make my computer dark".
     String.raw`\bwindows (?:updates?|animations?|security|defender|firewall|password|account|notifications?|language|theme|sounds?|search|explorer|licen[cs]e|key|store|10|11)\b|(?<!\b(?:files?|documents?|pdfs?|tabs?|pages?|open|separate)\b.*)\b(?:in|on|for) windows$`,
     String.raw`\b(?:put|make|set|turn|switch|keep|restart|lock|unlock|clean|speed up|slow down|shut|mute|reset|restore|update|connect) (?:off |on |down )?(?:my|the|this) (?:computer|pc|mac|macbook|desktop|phone|mobile|tablet)\b`,
-    String.raw`\blanguage (?:of|for|on|in) (?:my|the|this) keyboard\b|\b(?:brightness|resolution) of (?:my|the|this) (?:screen|monitor|display)\b|\bscreen brightness\b|\bhidden files\b|\b(?:mouse|headphones?|speakers?|webcam|usb)\b`,
+    String.raw`\blanguage (?:of|for|on|in) (?:my|the|this) keyboard\b|\b(?:brightness|resolution) of (?:my|the|this) (?:screen|monitor|display)\b|\bscreen brightness\b|\bhidden files\b|\b(?:record|share|capture) (?:my|the|this) screen\b|\b(?:other|second|next) (?:monitor|screen|display)\b|\b(?:projector|headset volume)\b|\b(?:table|picture|image|photo|title|heading|paragraph|logo|column|row|cell|chart) (?:in|on|of|from) (?:this|the|my|that)\b|\b(?:mouse|headphones?|speakers?|webcam|usb)\b`,
     String.raw`\bmy status\b|\bin (?:this|my|the|that) (?:word|excel|powerpoint|google) (?:file|document|doc|sheet|slide)\b|\b(?:in|of|inside) (?:this|the|my) (?:\S+ )?(?:e-?mail|message|letter|chat|browser|website|video)\b`,
   ].join('|'),
 );
@@ -134,7 +134,7 @@ const OF_ANOTHER_AR = new RegExp(
     String.raw`(?:^| )خلفيه (?:ال)?(?:جهاز|كمبيوتر|لابتوب|جوال|سطح المكتب|شاشه)(?= |$)|(?:^| )(?:لغه|اعدادات|صوت|شاشه|خط|ثيم) (?:ال)?(?:جوال|جوالي|ايفون|ايباد|لابتوب)(?= |$)`,
     // «خل الجوال ليلي», «خل الكمبيوتر داكن»: the phone or the computer itself. As a remote it is ZOOD's.
     String.raw`(?:^| )(?:خل|خلي|حول|حط|شغل|طف|طفي|اطفي|قفل|اقفل|سرع|نظف|حدث|اشحن|صفر)(?: ال| )(?:جوال|جوالي|موبايل|تلفون|هاتف|ايفون|ايباد|تابلت|كمبيوتر|كمبيوتري|لابتوب|لابتوبي|ماك)(?= |$)(?!.*(?:ريموت|تحكم))`,
-    String.raw`(?:^| )(?:خفف|ارفع|زيد|زود|نقص|قلل|قوي|نزل|غير|عدل) (?:ال)?(?:اضاءه|سطوع|نور|دقه) (?:ال)?(?:شاشه|جهاز|كمبيوتر)(?= |$)|(?:^| )(?:ال)?ماوس(?= |$)|(?:^| )(?:ال|لل)?ويندوز(?= |$)`,
+    String.raw`(?:^| )(?:خفف|ارفع|زيد|زود|نقص|قلل|قوي|نزل|غير|عدل) (?:ال)?(?:اضاءه|سطوع|نور|دقه) (?:ال)?(?:شاشه|جهاز|كمبيوتر)(?= |$)|(?:^| )(?:ال)?ماوس(?= |$)|(?:^| )(?:سجل|صور|شارك) (?:ال)?شاشه(?= |$)|(?:^| )(?:ال)?شاشه (?:ال)?(?:ثانيه|تانيه|اخرى|اخري)(?= |$)|(?:^| )(?:ال|لل)?ويندوز(?= |$)`,
     // In a PDF editor «النموذج» is the form in front, and only in its settings a model: «امسح النموذج» empties the form.
     String.raw`^(?:امسح|فضي|فرغ|نظف|احذف|عب|عبي|املا|اطبع|احفظ|ارسل) (?:ال|هال|هذا ال)?نموذج$`,
     String.raw`(?:^| )(?:في|من|داخل) (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رساله|بريد|محادثه|فيديو)(?= |$)`,

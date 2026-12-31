@@ -73,7 +73,14 @@ fixed, each with a test that fails on the commit before its fix.
   steps, and Flatten form, were done at once: they are said and asked now. Home's own "Clear" link
   still clears at once, being pressed by hand.
 - **A sentence with a word that no setting has** ("reset my phone") is not a setting
-  (`ask/vocabulary.ts`).
+  (`ask/vocabulary.ts`). By itself that rule lost real settings: "use the gold theme", "turn off the
+  glow, it distracts me". So what is asked for is first read apart from why (`ask/reason.ts`): the
+  part that names a setting by itself, with a new sentence beside it. Measured on wordings written
+  after the rule: 25 of 30 settings found and 29 of 34 requests about something else left alone;
+  the misses were then mended. A new wording can still miss, and then goes to the model.
+- **"Should I do it?" is answered with the keys too**: "yes" or «نعم», said or typed, goes on with
+  what was asked; "no", Esc or another request lets go of it (`held` in `Island.tsx`). The question
+  says that a step may send, delete, pay or sign only where it may.
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
 - **An example of its own instructions** ("The capital of France is Paris") given as the answer to
