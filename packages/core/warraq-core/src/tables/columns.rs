@@ -1,0 +1,677 @@
+//! Tables without rules: columns of text that line up, one line under
+//! another.
+//!
+//! What parts two columns is room no line writes in. One line alone cannot
+//! tell it from a word space — "12 عبدالله" may be a number and the name in
+//! the next column — so a narrow gap counts only where the file draws no
+//! space in it and the lines above and below leave it open too. A text goes
+//! under the column it stands over; when it stands over none it gets a
+//! column of its own, and is never moved to the nearest.
+use warraq_text::{PositionedGlyph, TextLine};
+
+use super::ink::{self, Spaces, Stretch};
+use super::{
+    cut_line, direction_of_all, grow, line_cells, FoundTable, LineCell, PageItem, TableCell,
+};
+
+/// Lines further apart than this many line heights end a table.
+const ROW_GAP: f32 = 2.5;
+/// Room between two texts, in ems, that may part two columns.
+const NARROW: f32 = 0.15;
+/// More columns than this are no table.
+const MOST_COLUMNS: usize = 200;
+/// The page's width is looked at in at most this many steps.
+const STEPS: usize = 4_000;
+
+/// A line that may be a row.
+struct Row {
+    line: TextLine,
+    /// Its cells by its wide gaps alone.
+    cells: Vec<LineCell>,
+    /// Its texts as the file draws them, left to right, and the text of each
+    /// when they lie over one another and the line cannot tell them apart.
+    drawn: Vec<Stretch>,
+    /// Its narrow gaps: between two texts drawn apart, no space between them.
+    narrow: Vec<(f32, f32)>,
+    apart: Option<Vec<LineCell>>,
+}
+
+/// A text of `line` read from its own glyphs.
+fn alone(line: &TextLine, s: &Stretch, glyphs: &[PositionedGlyph]) -> Option<LineCell> {
+    let read = ink::read(glyphs, s.glyphs());
+    let text: Vec<&str> = read.iter().map(|l| l.text.trim()).collect();
+    let text = text.join(" ");
+    (!text.is_empty()).then(|| LineCell {
+        direction: super::direction_of(&text, line.direction),
+        text,
+        x0: s.x0,
+        x1: s.x1,
+    })
+}
+
+impl Row {
+    fn of(
+        line: TextLine,
+        own: &[&Stretch],
+        glyphs: &[PositionedGlyph],
+        spaces: Spaces,
+        narrow: f32,
+    ) -> Row {
+        let cells = line_cells(&line);
+        let mut own: Vec<&Stretch> = own.to_vec();
+        own.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        let over = own
+            .windows(2)
+            .any(|w| w[0].last() - w[1].x0 > 0.3 * w[0].size.min(w[1].size));
+        let apart = over.then(|| own.iter().filter_map(|s| alone(&line, s, glyphs)).collect());
+        let size = (line.height / 1.2).max(1.0);
+        let narrow = own
+            .windows(2)
+            .filter(|w| spaces.tell(w[0], w[1]))
+            .map(|w| (w[0].x1, w[1].x0))
+            .filter(|(a, b)| b - a >= narrow * size)
+            .filter(|(a, b)| cells.iter().any(|c| c.x0 < *a && c.x1 > *b))
+            .collect();
+        Row {
+            narrow,
+            drawn: own.into_iter().cloned().collect(),
+            line,
+            cells,
+            apart,
+        }
+    }
+
+    /// Whether its wide gaps alone part it.
+    fn wide(&self) -> bool {
+        self.cells.len() >= 2
+    }
+
+    /// Its cells, cut at those of its narrow gaps that `parts` two columns.
+    fn cut(&self, parts: impl Fn((f32, f32)) -> bool) -> Vec<LineCell> {
+        if let Some(apart) = &self.apart {
+            return apart.clone();
+        }
+        let gaps: Vec<(f32, f32)> = self.narrow.iter().copied().filter(|g| parts(*g)).collect();
+        if gaps.is_empty() {
+            return self.cells.clone();
+        }
+        let mut runs: Vec<(f32, f32)> = Vec::new();
+        for cell in &self.cells {
+            let mut from = cell.x0;
+            for (a, b) in gaps.iter().filter(|(a, b)| cell.x0 < *a && cell.x1 > *b) {
+                runs.push((from, *a));
+                from = *b;
+            }
+            runs.push((from, cell.x1));
+        }
+        cut_line(&self.line, &runs)
+    }
+}
+
+/// How many lines write at, or leave open, each step across the page.
+struct Across {
+    from: f32,
+    step: f32,
+    count: Vec<usize>,
+}
+
+impl Across {
+    fn over(from: f32, to: f32) -> Across {
+        let step = 0.5f32.max((to - from) / STEPS as f32);
+        let steps = ((to - from) / step).ceil().clamp(1.0, STEPS as f32) as usize;
+        Across {
+            from,
+            step,
+            count: vec![0; steps + 1],
+        }
+    }
+
+    fn at(&self, x: f32) -> usize {
+        (((x - self.from) / self.step).max(0.0) as usize).min(self.count.len() - 1)
+    }
+
+    fn add(&mut self, a: f32, b: f32) {
+        let (a, b) = (self.at(a), self.at(b));
+        for n in &mut self.count[a..=b.max(a)] {
+            *n += 1;
+        }
+    }
+}
+
+/// Lines one after another laid out as a table; `None` when they are not.
+fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let from = rows.iter().map(|r| r.line.x).fold(f32::MAX, f32::min) - 1.0;
+    let to = rows
+        .iter()
+        .flat_map(|r| r.cells.iter().map(|c| c.x1))
+        .fold(f32::MIN, f32::max)
+        + 1.0;
+    if !(to > from && (to - from).is_finite()) {
+        return None;
+    }
+    // Where the lines' gaps begin and end, wide and narrow, and what they write over.
+    let (mut begins, mut ends) = (Vec::new(), Vec::new());
+    let mut written = Across::over(from, to);
+    for row in rows {
+        let wide = row.cells.windows(2).map(|w| (w[0].x1, w[1].x0));
+        for (a, b) in wide.chain(row.narrow.iter().copied()) {
+            begins.push(a);
+            ends.push(b);
+        }
+        for cell in &row.cells {
+            let mut start = cell.x0;
+            for (a, b) in row
+                .narrow
+                .iter()
+                .filter(|(a, b)| cell.x0 < *a && cell.x1 > *b)
+            {
+                written.add(start, *a);
+                start = *b;
+            }
+            written.add(start, cell.x1);
+        }
+    }
+    begins.sort_by(f32::total_cmp);
+    ends.sort_by(f32::total_cmp);
+    // A narrow gap parts two columns when other lines have a gap that begins
+    // or ends just there, and hardly a line writes across it.
+    let often = 2.max(rows.len().div_ceil(3));
+    let parts = |(a, b): (f32, f32)| {
+        ink::near(&begins, a).max(ink::near(&ends, b)) >= often
+            && (written.at(a)..=written.at(b)).any(|k| written.count[k] <= rows.len() / 10)
+    };
+    let mut cells: Vec<Vec<LineCell>> = rows.iter().map(|r| r.cut(parts)).collect();
+    let mut bands = bands(&cells, from, to)?;
+    part_touching(rows, &mut cells, &bands, glyphs);
+    fuse(&mut bands, &cells);
+    let mut placed: Vec<Vec<(usize, usize)>> = cells.iter().map(|c| places(c, &bands)).collect();
+    if under_headings(&mut bands, &placed, &cells) {
+        placed = cells.iter().map(|c| places(c, &bands)).collect();
+    }
+    let cols = bands.len();
+    if !(2..=MOST_COLUMNS).contains(&cols) {
+        return None;
+    }
+    let mut grid: Vec<Vec<Option<TableCell>>> = Vec::with_capacity(rows.len());
+    for ((row, cells), placed) in rows.iter().zip(&cells).zip(&placed) {
+        let line = &row.line;
+        let mut out: Vec<Option<TableCell>> = vec![
+            Some(TableCell {
+                text: String::new(),
+                rows: 1,
+                columns: 1,
+                bounds: None,
+            });
+            cols
+        ];
+        for (cell, (first, last)) in cells.iter().zip(placed) {
+            let bounds = [cell.x0, line.y, cell.x1, line.y + line.height];
+            let Some(to) = out[*first].as_mut() else {
+                continue;
+            };
+            if !to.text.is_empty() {
+                to.text.push(' ');
+            }
+            to.text.push_str(&cell.text);
+            to.bounds = grow(to.bounds, bounds);
+            to.columns = to.columns.max(last - first + 1);
+            for covered in &mut out[first + 1..=*last] {
+                *covered = None;
+            }
+        }
+        grid.push(out);
+    }
+    let direction = direction_of_all(cells.iter().flatten().map(|c| c.text.as_str()));
+    let mut widths: Vec<f32> = bands.windows(2).map(|w| w[1].0 - w[0].0).collect();
+    widths.push(bands[cols - 1].1 - bands[cols - 1].0);
+    // A row reaches down to the next; the last, to the foot of its line.
+    let heights = rows
+        .iter()
+        .enumerate()
+        .map(|(k, row)| match rows.get(k + 1) {
+            Some(next) => (next.line.y - row.line.y).max(row.line.height),
+            None => row.line.height,
+        })
+        .collect();
+    Some(FoundTable {
+        top: rows[0].line.y,
+        left: bands[0].0,
+        widths,
+        heights,
+        grid,
+        direction,
+        ruled: false,
+        placed: true,
+    })
+}
+
+/// A text that reaches over its column and touches the next one's, parted
+/// from it where the columns' other texts begin or end.
+fn part_touching(
+    rows: &[Row],
+    cells: &mut [Vec<LineCell>],
+    bands: &[(f32, f32)],
+    glyphs: &[PositionedGlyph],
+) {
+    let (mut starts, mut ends): (Vec<Vec<f32>>, Vec<Vec<f32>>) =
+        (vec![Vec::new(); bands.len()], vec![Vec::new(); bands.len()]);
+    let mut wide: Vec<(usize, usize)> = Vec::new();
+    for (r, row) in cells.iter().enumerate() {
+        for (k, cell) in row.iter().enumerate() {
+            match over(cell, bands)[..] {
+                [band] => {
+                    starts[band].push(cell.x0);
+                    ends[band].push(cell.x1);
+                }
+                _ => wide.push((r, k)),
+            }
+        }
+    }
+    if wide.is_empty() {
+        return;
+    }
+    let shared =
+        |of: Vec<Vec<f32>>| -> Vec<f32> { of.into_iter().filter_map(ink::shared_edge).collect() };
+    let (starts, ends) = (shared(starts), shared(ends));
+    // From the last, so that the places before it stay as they are.
+    for (r, k) in wide.into_iter().rev() {
+        let cell = &cells[r][k];
+        let mut runs: Vec<(f32, f32)> = Vec::new();
+        let mut seams: Vec<(f32, f32)> = Vec::new();
+        let mut texts: Vec<Stretch> = Vec::new();
+        let mut over_each_other = false;
+        let mut from = cell.x0;
+        for s in &rows[r].drawn {
+            if s.x0 < cell.x0 - 0.5 || s.x1 > cell.x1 + 0.5 {
+                continue;
+            }
+            let parts = s.clone().split_at_columns(&starts, &ends, &[]);
+            seams.extend(parts.windows(2).map(|w| (w[0].x1, w[1].x0)));
+            over_each_other |= seams.last().is_some_and(|(a, b)| parts.len() > 1 && a > b);
+            texts.extend(parts);
+        }
+        if over_each_other {
+            // The line's letters lie among each other: each text is read alone.
+            let line = &rows[r].line;
+            let parts: Vec<LineCell> = texts
+                .iter()
+                .filter_map(|s| alone(line, s, glyphs))
+                .collect();
+            cells[r].splice(k..=k, parts);
+            continue;
+        }
+        // And at a narrow gap with a column of its own on either side.
+        let band = |x0: f32, x1: f32| {
+            let part = LineCell {
+                x0,
+                x1,
+                ..cell.clone()
+            };
+            over(&part, bands)
+        };
+        for (a, b) in rows[r]
+            .narrow
+            .iter()
+            .filter(|(a, b)| cell.x0 < *a && cell.x1 > *b)
+        {
+            if let (Some(l), Some(r)) = (band(cell.x0, *a).last(), band(*b, cell.x1).first()) {
+                if l < r {
+                    seams.push((*a, *b));
+                }
+            }
+        }
+        seams.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (a, b) in seams {
+            runs.push((from, a));
+            from = b;
+        }
+        if !runs.is_empty() && rows[r].apart.is_none() {
+            runs.push((from, cell.x1));
+            let parts = cut_line(&rows[r].line, &runs);
+            cells[r].splice(k..=k, parts);
+        }
+    }
+}
+
+/// The columns: where the fuller lines write, parted by the room they leave.
+/// A few lines may write across that room (a total, a long name).
+fn bands(cells: &[Vec<LineCell>], from: f32, to: f32) -> Option<Vec<(f32, f32)>> {
+    let most = cells.iter().map(Vec::len).max()?;
+    let full: Vec<&Vec<LineCell>> = cells
+        .iter()
+        .filter(|c| c.len() >= 2.max(most.div_ceil(2)))
+        .collect();
+    let few = match full.len() {
+        0..=3 => 0,
+        4..=9 => 1,
+        n => n / 10,
+    };
+    let mut written = Across::over(from, to);
+    for cell in full.iter().copied().flatten() {
+        written.add(cell.x0, cell.x1);
+    }
+    let mut bands: Vec<(f32, f32)> = Vec::new();
+    let mut start: Option<usize> = None;
+    for k in 0..=written.count.len() {
+        let inside = written.count.get(k).is_some_and(|n| *n > few);
+        match (inside, start) {
+            (true, None) => start = Some(k),
+            (false, Some(s)) => {
+                let x = |k: usize| written.from + k as f32 * written.step;
+                bands.push((x(s), x(k)));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    // Text over no column stands in one of its own.
+    let mut alone: Vec<(f32, f32)> = full
+        .iter()
+        .copied()
+        .flatten()
+        .map(|c| (c.x0, c.x1))
+        .filter(|(a, b)| !bands.iter().any(|(x, y)| a < y && b > x))
+        .collect();
+    alone.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (a, b) in alone {
+        match bands.last_mut().filter(|_| start.is_some()) {
+            Some(last) if a < last.1 => last.1 = last.1.max(b),
+            _ => bands.push((a, b)),
+        }
+        // From here on the last band is one of these.
+        start = Some(0);
+    }
+    bands.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (bands.len() >= 2 && bands.len() <= MOST_COLUMNS).then_some(bands)
+}
+
+/// The bands `cell` stands over: the first and the last.
+fn over(cell: &LineCell, bands: &[(f32, f32)]) -> Vec<usize> {
+    let share = |(a, b): &(f32, f32)| cell.x1.min(*b) - cell.x0.max(*a);
+    let over: Vec<usize> = (0..bands.len())
+        .filter(|k| {
+            let (a, b) = bands[*k];
+            share(&bands[*k]) > 0.3 * (b - a).min(cell.x1 - cell.x0).max(0.5)
+        })
+        .collect();
+    if !over.is_empty() {
+        return over;
+    }
+    // Barely over one, or between two: the one it shares most with, else
+    // the nearest. (Every text of a full line is over one: see `bands`.)
+    let away = |k: &usize| {
+        let (a, b) = bands[*k];
+        (a - cell.x1).max(cell.x0 - b)
+    };
+    (0..bands.len())
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .into_iter()
+        .collect()
+}
+
+/// Two neighbouring bands that more lines write across than write in both
+/// of are one column.
+fn fuse(bands: &mut Vec<(f32, f32)>, cells: &[Vec<LineCell>]) {
+    let mut across = vec![0usize; bands.len()];
+    let mut both = vec![0usize; bands.len()];
+    for row in cells {
+        let mut holds = vec![false; bands.len()];
+        let mut joined = vec![false; bands.len()];
+        for cell in row {
+            let over = over(cell, bands);
+            if let (Some(a), Some(b)) = (over.first(), over.last()) {
+                holds[*a..=*b].fill(true);
+                joined[*a..*b].fill(true);
+            }
+        }
+        for k in 1..bands.len() {
+            across[k - 1] += usize::from(joined[k - 1]);
+            both[k - 1] += usize::from(!joined[k - 1] && holds[k - 1] && holds[k]);
+        }
+    }
+    let mut out: Vec<(f32, f32)> = Vec::with_capacity(bands.len());
+    for (k, band) in bands.iter().enumerate() {
+        match out.last_mut() {
+            Some(last) if across[k - 1] > both[k - 1] => last.1 = band.1,
+            _ => out.push(*band),
+        }
+    }
+    *bands = out;
+}
+
+/// The columns each cell of a line takes, first and last. A cell over
+/// several takes them all, unless another text of the line stands in one.
+fn places(cells: &[LineCell], bands: &[(f32, f32)]) -> Vec<(usize, usize)> {
+    let over: Vec<Vec<usize>> = cells.iter().map(|c| over(c, bands)).collect();
+    let share = |cell: &LineCell, k: usize| cell.x1.min(bands[k].1) - cell.x0.max(bands[k].0);
+    let mut held = vec![false; bands.len()];
+    for own in over.iter().filter(|o| o.len() == 1) {
+        held[own[0]] = true;
+    }
+    cells
+        .iter()
+        .zip(over)
+        .map(|(cell, own)| {
+            if own.len() == 1 {
+                return (own[0], own[0]);
+            }
+            let free = |k: &usize| !held[*k];
+            let best = own
+                .iter()
+                .copied()
+                .filter(free)
+                .max_by(|a, b| share(cell, *a).total_cmp(&share(cell, *b)))
+                .or(own.first().copied())
+                .unwrap_or(0);
+            let (mut first, mut last) = (best, best);
+            while first > 0 && own.contains(&(first - 1)) && !held[first - 1] {
+                first -= 1;
+            }
+            while own.contains(&(last + 1)) && !held[last + 1] {
+                last += 1;
+            }
+            for k in &mut held[first..=last] {
+                *k = true;
+            }
+            (first, last)
+        })
+        .collect()
+}
+
+/// Most bands without a heading that are looked at together.
+const MOST_UNHEADED: usize = 12;
+
+/// A column's texts may be set at both its sides — the heading at one and
+/// the figures at the other, an Arabic name at the right and an English one
+/// at the left — and then come out as bands of their own, one of them with
+/// a heading over it. Bands side by side are one column when no line has
+/// text in two of them and one heading stands over them all; and they are
+/// taken so only where that can be read in one way.
+fn under_headings(
+    bands: &mut Vec<(f32, f32)>,
+    placed: &[Vec<(usize, usize)>],
+    cells: &[Vec<LineCell>],
+) -> bool {
+    // Words over figures: a heading, and not the first of the rows.
+    let digits = |c: &LineCell| {
+        c.text.chars().any(char::is_numeric) && !c.text.chars().any(char::is_alphabetic)
+    };
+    let Some((first, rest)) = cells.split_first() else {
+        return false;
+    };
+    if first.len() < 2 || first.iter().any(digits) || !rest.iter().flatten().any(digits) {
+        return false;
+    }
+    let count = bands.len();
+    let mut headed = vec![false; count];
+    let mut filled = vec![0usize; count];
+    // Whether some line has text in both of two bands.
+    let mut together = vec![vec![false; count]; count];
+    for (r, row) in placed.iter().enumerate() {
+        let mut holds: Vec<usize> = row.iter().flat_map(|(a, b)| *a..=*b).collect();
+        holds.dedup();
+        if r == 0 {
+            holds.iter().for_each(|k| headed[*k] = true);
+            continue;
+        }
+        for a in &holds {
+            filled[*a] += 1;
+            for b in &holds {
+                together[*a][*b] = true;
+            }
+        }
+    }
+    let unheaded: Vec<usize> = (0..count).filter(|k| !headed[*k]).collect();
+    if unheaded.is_empty() || unheaded.len() > MOST_UNHEADED {
+        return false;
+    }
+    // Each goes to the heading on its left or on its right, past only
+    // others without one.
+    let mut answer: Option<Vec<usize>> = None;
+    for choice in 0..1u32 << unheaded.len() {
+        let mut home: Vec<usize> = (0..count).collect();
+        let fits = unheaded.iter().enumerate().all(|(n, k)| {
+            let to = if choice >> n & 1 == 0 {
+                (0..*k).rev().find(|h| headed[*h])
+            } else {
+                (k + 1..count).find(|h| headed[*h])
+            };
+            to.is_some_and(|to| {
+                home[*k] = to;
+                // Those between go to the same one.
+                (to.min(*k) + 1..to.max(*k)).all(|b| {
+                    let bit = unheaded.iter().position(|u| *u == b);
+                    bit.is_some_and(|bit| (choice >> bit & 1) == (choice >> n & 1))
+                })
+            })
+        });
+        let alone = |a: usize| (0..count).all(|b| b == a || home[a] != home[b] || !together[a][b]);
+        let covered = (0..count)
+            .filter(|k| headed[*k] && filled[*k] == 0)
+            .all(|h| unheaded.iter().any(|k| home[*k] == h));
+        if fits && covered && (0..count).all(alone) {
+            if answer.is_some() {
+                return false;
+            }
+            answer = Some(home);
+        }
+    }
+    let Some(home) = answer else {
+        return false;
+    };
+    let mut out: Vec<(f32, f32)> = Vec::with_capacity(count);
+    for (k, band) in bands.iter().enumerate() {
+        match out.last_mut() {
+            Some(last) if home[k] == home[k - 1] => last.1 = band.1,
+            _ => out.push(*band),
+        }
+    }
+    *bands = out;
+    true
+}
+
+/// Whether `rows[at]`, a line of one text between lines of several, is a row
+/// of their table with one cell filled: it stands over one column.
+fn sits_in(rows: &[Row], at: usize, glyphs: &[PositionedGlyph]) -> bool {
+    let Some(whole) = table(rows, glyphs) else {
+        return false;
+    };
+    let one = |t: &FoundTable, r: usize| {
+        t.grid.get(r).is_some_and(|row| {
+            row.iter()
+                .flatten()
+                .filter(|c| !c.text.is_empty())
+                .all(|c| c.columns == 1)
+        })
+    };
+    let before = table(&rows[..at], glyphs).map_or(0, |t| t.widths.len());
+    one(&whole, at) && whole.widths.len() >= before
+}
+
+fn as_line(line: TextLine, cells: Vec<LineCell>) -> PageItem {
+    PageItem::Line {
+        y: line.y,
+        text: line.text.trim().to_string(),
+        direction: line.direction,
+        cells,
+    }
+}
+
+/// Lines outside every ruled table: runs of lines of several cells, close
+/// together, are tables; everything else is a line.
+pub(super) fn items(
+    lines: Vec<TextLine>,
+    stretches: &[&Stretch],
+    glyphs: &[PositionedGlyph],
+) -> Vec<PageItem> {
+    let mut own: Vec<Vec<&Stretch>> = vec![Vec::new(); lines.len()];
+    // Without drawn spaces a narrow gap says nothing.
+    let spaces = Spaces::of(glyphs);
+    // More than the letters of one text stand apart.
+    let narrow = NARROW.max(ink::apart(glyphs).0 + 0.02);
+    if spaces.any() {
+        let homes = ink::homes(
+            &lines,
+            stretches.iter().map(|s| (s.middle(), s.baseline, s.size)),
+        );
+        for (s, home) in stretches.iter().zip(homes) {
+            if let Some(line) = home {
+                own[line].push(s);
+            }
+        }
+    }
+    let mut items: Vec<PageItem> = Vec::new();
+    let flush = |run: &mut Vec<Row>, items: &mut Vec<PageItem>| {
+        match table(run, glyphs) {
+            Some(table) => items.push(PageItem::Table(table)),
+            None => items.extend(run.drain(..).map(|r| as_line(r.line, r.cells))),
+        }
+        run.clear();
+    };
+    let near =
+        |a: &TextLine, b: &TextLine| b.y - (a.y + a.height) <= ROW_GAP * a.height.max(b.height);
+    let mut run: Vec<Row> = Vec::new();
+    let mut rows = lines
+        .into_iter()
+        .zip(own)
+        .map(|(line, own)| Row::of(line, &own, glyphs, spaces, narrow))
+        .peekable();
+    while let Some(row) = rows.next() {
+        if run.last().is_some_and(|last| !near(&last.line, &row.line)) {
+            flush(&mut run, &mut items);
+        }
+        if row.wide() {
+            run.push(row);
+            continue;
+        }
+        // One text, in a row of a table that goes on below.
+        let goes_on = run.len() >= 2
+            && run.len() <= super::MAX_GRID.0
+            && rows
+                .peek()
+                .is_some_and(|next| next.wide() && near(&row.line, &next.line));
+        if goes_on {
+            if let Some(next) = rows.next() {
+                let at = run.len();
+                run.push(row);
+                run.push(next);
+                if sits_in(&run, at, glyphs) {
+                    continue;
+                }
+                let next = run.pop();
+                let row = run.pop();
+                flush(&mut run, &mut items);
+                items.extend(row.map(|r| as_line(r.line, r.cells)));
+                run.extend(next);
+                continue;
+            }
+        }
+        flush(&mut run, &mut items);
+        items.push(as_line(row.line, row.cells));
+    }
+    flush(&mut run, &mut items);
+    items
+}
