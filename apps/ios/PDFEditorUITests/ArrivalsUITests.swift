@@ -54,8 +54,11 @@ final class ArrivalsUITests: XCTestCase {
         for language in ["ar", "en"] {
             let app = try launch(sharing: [("acroform-pdflib-arabic-fields", language == "ar" ? "نموذج طلب إجازة" : "Leave request form")], language: language)
             XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 90), "the shared file is on screen")
+            XCTAssertTrue(app.buttons["quick.autofill"].waitForExistence(timeout: 10))
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
             for option in ["sign", "autofill", "summarize", "ask"] {
                 XCTAssertTrue(app.buttons["quick.\(option)"].waitForExistence(timeout: 10), option)
+                XCTAssertTrue(app.buttons["quick.\(option)"].isHittable, "\(option) is in sight, not past the edge")
             }
             XCTAssertEqual(element(app, "arrival.notice").exists, language == "ar", "the notification is offered once")
             shot("shared-one-\(language)")
