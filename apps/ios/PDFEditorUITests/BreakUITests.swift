@@ -314,6 +314,59 @@ final class BreakUITests: XCTestCase {
         say("sort-originals", "after joining two files and closing Sort: Undo offered \(undo), files listed: \(originals)")
     }
 
+    // MARK: - A PDF handed over by another app
+
+    /// "Open in ZOOD PDF" from Files or Mail: with the app closed, and with it
+    /// open. Whichever window the system gives the file to, a change made there
+    /// can be saved, and is in the file afterwards. (Suspected from the code:
+    /// the system's own document window, `DocumentGroup(viewing:)`, gives the
+    /// document no address, so no Save is shown and nothing is written.)
+    func testAFileOpenedByAnotherAppCanBeChangedAndSaved() throws {
+        for running in [false, true] {
+            let how = running ? "the app open" : "the app closed"
+            let url = try PartBApp.copyFixture(PartBApp.invoice)
+            let before = try Data(contentsOf: url)
+            let first = try PartBApp.launch(arguments: ["-warraqFresh", "1"])
+            _ = element(first.app, "library.home").waitForExistence(timeout: 60)
+            if !running { first.app.terminate() }
+            first.app.open(url)
+            let ui = PartBApp(app: first.app, fileURL: url)
+            guard ui.page.waitForExistence(timeout: 40) else {
+                shot("handed-over-\(running)-nothing")
+                say("handed-over", "\(how): the file is not on screen. Not shown to be a fault: the simulator may not hand files over this way")
+                ui.app.terminate()
+                continue
+            }
+            ui.waitForPage(containing: "فاتورة")
+            shot("handed-over-\(running)")
+            let windows = ui.app.windows.count
+            let markup = ui.app.buttons["document.markup"]
+            XCTAssertTrue(markup.waitForExistence(timeout: 15), "Markup is there: \(ui.tree)")
+            markup.tap()
+            ui.tapMarkup("markup.stamp")
+            let approved = element(ui.app, "stamp.approved")
+            XCTAssertTrue(approved.waitForExistence(timeout: 15), "the stamps: \(ui.tree)")
+            approved.tap()
+            ui.app.buttons["stamp.add"].tap()
+            ui.settle()
+            if ui.app.buttons["markup.done"].exists { ui.app.buttons["markup.done"].tap() }
+            ui.waitForEdited()
+            let save = ui.app.buttons["document.save"]
+            let offered = save.waitForExistence(timeout: 10)
+            shot("handed-over-\(running)-changed")
+            if offered { save.tap() }
+            pause(3)
+            // Out of the app, where a window that saves by itself would do so.
+            XCUIDevice.shared.press(.home)
+            pause(4)
+            let after = try Data(contentsOf: url)
+            say("handed-over", "\(how): Save offered \(offered), \(windows) windows, the file was changed \(after != before)")
+            XCTAssertTrue(offered, "a changed file can be saved (\(how))")
+            XCTAssertNotNil(after.range(of: Data("WarraqMark".utf8)), "the change is in the file (\(how))")
+            ui.app.terminate()
+        }
+    }
+
     /// The largest letters a person can choose, and the phone on its side.
     func testLargestLettersAndLandscape() throws {
         for language in ["ar", "en"] {

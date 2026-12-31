@@ -307,7 +307,13 @@ final class BreakTests: XCTestCase {
         say("typed-words-save", "Save while typing: the words are in the file: \(text.contains("كتبته")); draft still open: \(edit.editing != nil)")
         XCTAssertTrue(text.contains("كتبته"), "Save takes the words on screen")
 
-        // Back to the Library.
+        // Save took the words, so there is nothing left to ask about: more is
+        // typed, then back to the Library with the field still open. (Found by
+        // the thread that fixed this: without it a right app fails here.)
+        await edit.read(page: 0)
+        let more = try XCTUnwrap(edit.paragraphs(onPage: 0)?.first)
+        edit.begin(editing: more, onPage: 0)
+        edit.draft = "كلمات أخرى بعد الحفظ"
         library.opened = nil
         try await Task.sleep(for: .milliseconds(800))
         say("typed-words-leave", "documents asked about after leaving: \(library.leftUnsaved.count) (1 expected)")
