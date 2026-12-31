@@ -5,7 +5,9 @@
 // (no pointer drawn). Words come from the app's own messages through `t`, so
 // the same recipe takes the Arabic and the English picture. A recipe with
 // `host` pictures the desktop app (the stand-in in desktop-host.mjs); with
-// `window` too, one of its small windows, shown on a plain desktop.
+// `window` too, one of its small windows, shown on a plain desktop. A window
+// that needs more than that opens itself (`window.open`).
+import { readFileSync } from 'node:fs';
 import { desktopHost } from './desktop-host.mjs';
 
 const THREE_PAGES = 'chrome-notonaskh-justified-3pages.pdf';
@@ -24,6 +26,25 @@ const FILES = {
   ],
 };
 const desktop = (lang) => desktopHost(PEOPLE[lang], FILES[lang]);
+
+/** One file whose pages are easy to tell apart, put together by the engine from the made-up samples. */
+async function report() {
+  const built = new URL('../../packages/ui/src/core-wasm/', import.meta.url);
+  const engine = await import(new URL('warraq_core.js', built).href);
+  await engine.default({ module_or_path: readFileSync(new URL('warraq_core_bg.wasm', built)) });
+  const files = ['corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf', `corpus/arabic/generated/${THREE_PAGES}`, 'fixtures/convert-quality/deck-fonts.pdf', 'corpus/arabic/generated/chrome-vazirmatn-persian-prose.pdf'].map((name) => readFileSync(new URL(`../../tests/${name}`, import.meta.url)));
+  return engine.call_static('pages.combine', JSON.stringify({ passwords: files.map(() => null) }), files).blobs[0];
+}
+
+/**
+ * The scissors' window, as the ring opens it. It shows the file itself, so the
+ * table of answers in desktop-host.mjs is not enough: the browser specs' stand-in
+ * has the real engine behind it.
+ */
+async function scissors(page, lang) {
+  const { openQuick } = await import('../../apps/web/e2e/quickHost.ts');
+  await openQuick(page, { tool: 'extract', lang, files: [{ name: lang === 'ar' ? 'تقرير المشروع.pdf' : 'Project report.pdf', bytes: await report() }] });
+}
 
 /** Files thrown on ZOOD, and what the host read in them, for the Sort window's pictures. */
 const SORTED = {
@@ -327,8 +348,26 @@ export const SHOTS = {
   },
   'quick-window': {
     host: desktop,
-    window: { width: 680, height: 620, query: '?quick', ready: '.quick-grid' },
+    window: { width: 920, height: 720, query: '?quick', ready: '.quick-grid' },
     run: async (s) => ({ mark: s.page.locator('.quick-grid button', { hasText: s.t('quick.tool.compress') }).first() }),
+  },
+  'quick-pages': {
+    window: { width: 920, height: 720, open: scissors, ready: '.page-pick-picture' },
+    async motion(s, frame) {
+      const chosen = [2, 3, 5].map((number) => s.page.locator(`[role="listbox"] [data-item="${number - 1}"] .page-pick-sheet`));
+      const middle = async (sheet) => {
+        const box = await sheet.boundingBox();
+        return { x: box.x + box.width * 0.5, y: box.y + box.height * 0.55 };
+      };
+      await frame({ at: await middle(chosen[0]), ms: 1100, settle: 1200 });
+      for (const sheet of chosen) {
+        const at = await middle(sheet);
+        await s.page.mouse.click(at.x, at.y);
+        await frame({ at, ms: 900 });
+      }
+      // The first moment with a mark is the still: the three pages, and the button that says so.
+      await frame({ mark: [s.page.locator('.quick-do'), ...chosen], ms: 2200 });
+    },
   },
   'quick-menu-setting': desktopSetting('quick', (s, dialog) => dialog.locator('.prefs-row', { hasText: s.t('quick.settings.menu') }).first()),
   'quick-ring-setting': desktopSetting('quick', (s, dialog) => dialog.locator('.prefs-row', { hasText: s.t('quick.settings.ring') }).first()),

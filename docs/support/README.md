@@ -57,7 +57,9 @@ holds them to it.
    the real app to that step and says what to light up; the words come from the
    app's own messages, so one recipe takes both languages. Desktop-only windows
    (Settings › Quick tools, the ring, the phone remote) run against a stand-in
-   for the native side, `scripts/support/desktop-host.mjs`. Retake them after
+   for the native side, `scripts/support/desktop-host.mjs`; the scissors' window,
+   which shows the file's own pages, against the browser specs' stand-in, which
+   has the real engine (`apps/web/e2e/quickHost.ts`). Retake them after
    the screens they show change:
 
    ```
