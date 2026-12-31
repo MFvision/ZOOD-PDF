@@ -457,6 +457,7 @@
   "failure.signaturesRead": "Your saved signatures could not be read just now. They are still stored and nothing was changed. Try again; if this keeps happening, restart your computer.",
   "failure.signaturesSave": "The signature could not be kept, so it will not be offered next time. Try saving it again.",
   "failure.quitGuard": "The app could not record that you have unsaved changes. Save your work before closing or updating.",
+  "failure.phonePageOld": "The page on your phone is from an older version of ZOOD PDF, so what you type there does not arrive. Reload the page on your phone, then type again.",
   "failure.chatRead": "The earlier conversation about this file could not be read just now. It is still stored, and what you ask now will not be saved over it. Open the file again later to see it.",
   "failure.storage": "This device's storage for the app could not be opened, so safety copies, earlier versions, chats and signatures will not be kept after you close the app. Save your work, then restart the app.",
   "failure.linkInline": "This link could not be opened. Copy the address and paste it in your browser:",

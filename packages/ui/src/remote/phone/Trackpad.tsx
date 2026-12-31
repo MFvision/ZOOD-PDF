@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import type { PcControl } from '../protocol';
 import { ps } from './strings';
+import { change, units } from './typing';
+import type { TypingQueue, TypingState } from './typing';
 
 type Send = (message: PcControl) => boolean;
 type Mode = 'pad' | 'keys' | 'media';
@@ -40,6 +42,14 @@ const TAP_SLOP = 8;
 const HOLD_MS = 420;
 /** Pixels of finger per scroll step. */
 const SCROLL_STEP = 14;
+/** The typing field is emptied past this length: it only shows what was just typed. */
+const FIELD_KEEPS = 2000;
+
+/** What did not arrive, short enough to read: its end, which was typed last. */
+function shorten(text: string): string {
+  const all = units(text.trim());
+  return all.length > 120 ? `…${all.slice(-120).join('')}` : all.join('');
+}
 
 /** Pointer speed: slow moves stay precise, fast ones cross the screen. */
 function accelerate(d: number): number {
@@ -55,7 +65,22 @@ function accelerate(d: number): number {
  * two-finger tap is a right-click, and a held touch drags. Under it, the
  * everyday shortcuts (copy, paste, undo, switch app) in the PC's own keys.
  */
-export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send: Send; enabled: boolean; mac?: boolean; typingHere?: number }) {
+export function Trackpad({
+  send,
+  enabled,
+  mac = false,
+  typingHere = 0,
+  queue,
+  onItsWay,
+}: {
+  send: Send;
+  enabled: boolean;
+  mac?: boolean;
+  typingHere?: number;
+  /** Letters and keys go through here: in order, and none lost with the link. */
+  queue: Pick<TypingQueue, 'edit' | 'press'>;
+  onItsWay: TypingState;
+}) {
   const surface = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [mode, setMode] = useState<Mode>('pad');
@@ -63,6 +88,16 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
   const input = useRef<HTMLInputElement | null>(null);
   /** What the field held after the last input, to tell what the next one added or removed. */
   const typed = useRef('');
+  /** The PC's cursor is no longer where the field's text ends: the field starts afresh. */
+  const startAfresh = () => {
+    if (input.current) input.current.value = '';
+    typed.current = '';
+  };
+  // Letters given up on are not on the PC: deleting them here must not delete others there.
+  const { lost, waiting } = onItsWay;
+  useEffect(() => {
+    if (lost !== null) startAfresh();
+  }, [lost]);
 
   // The dots: drawn once per size, the glow follows the fingers.
   const fingers = useRef(new Map<number, { x: number; y: number; startX: number; startY: number; at: number }>());
@@ -116,6 +151,11 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
     const element = surface.current as (HTMLDivElement & { redraw?: () => void }) | null;
     glow.current = [...fingers.current.values()].map((f) => ({ x: f.x, y: f.y }));
     element?.redraw?.();
+  };
+
+  const click = (b: 'left' | 'right') => {
+    send({ t: 'pc', k: 'click', b });
+    startAfresh();
   };
 
   const local = (event: React.PointerEvent) => {
@@ -195,7 +235,7 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
         g.dragging = false;
       } else if (!g.moved && quick) {
         buzz(6);
-        send({ t: 'pc', k: 'click', b: g.two ? 'right' : 'left' });
+        click(g.two ? 'right' : 'left');
       }
       g.two = false;
     }
@@ -206,12 +246,28 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
 
   const key = (k: Extract<PcControl, { k: 'key' }>['key']) => () => {
     buzz(6);
+    queue.press({ t: 'pc', k: 'key', key: k });
+    startAfresh();
+  };
+
+  /** Volume and music: now or not at all, never minutes later when the link is back. */
+  const media = (k: Extract<PcControl, { k: 'key' }>['key']) => () => {
+    buzz(6);
     send({ t: 'pc', k: 'key', key: k });
+  };
+
+  /** ⌫: the last letter goes, here and on the PC. */
+  const erase = () => {
+    buzz(6);
+    queue.edit({ erase: 1, text: '' });
+    typed.current = units(typed.current).slice(0, -1).join('');
+    if (input.current) input.current.value = typed.current;
   };
 
   const shortcut = (name: ShortcutName) => () => {
     buzz(6);
-    send({ t: 'pc', k: 'shortcut', key: name });
+    queue.press({ t: 'pc', k: 'shortcut', key: name });
+    startAfresh();
   };
 
   const pick = (value: Mode) => {
@@ -269,29 +325,21 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
-          send({ t: 'pc', k: 'key', key: 'enter' });
-          event.currentTarget.value = '';
-          typed.current = '';
+          queue.press({ t: 'pc', k: 'key', key: 'enter' });
+          startAfresh();
         } else if (event.key === 'Backspace' && event.currentTarget.value === '') {
           // Nothing left in the field to delete: the PC's character goes.
-          send({ t: 'pc', k: 'key', key: 'backspace' });
+          queue.edit({ erase: 1, text: '' });
         }
       }}
       onInput={(event) => {
         // What changed since the last input, sent as keystrokes: this
         // also catches Android's word-at-a-time keyboards and dictation.
         const now = event.currentTarget.value;
-        const before = typed.current;
-        let same = 0;
-        while (same < now.length && same < before.length && now[same] === before[same]) same += 1;
-        for (let i = 0; i < Math.min(50, before.length - same); i += 1) send({ t: 'pc', k: 'key', key: 'backspace' });
-        const added = now.slice(same);
-        if (added) send({ t: 'pc', k: 'text', s: added });
+        queue.edit(change(typed.current, now));
         typed.current = now;
-        if (now.length > 200) {
-          event.currentTarget.value = '';
-          typed.current = '';
-        }
+        // Not in the middle of a word the phone's keyboard is still making.
+        if (now.length > FIELD_KEEPS && !(event.nativeEvent as InputEvent).isComposing) startAfresh();
       }}
     />
   );
@@ -304,7 +352,15 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
         {field}
         {typing && (
           <>
-            {typingHere > 0 ? (
+            {lost !== null ? (
+              <p className="phone-note phone-type-lost" role="alert">
+                {lost.trim() ? ps('typingLost', { text: shorten(lost) }) : ps('typingLostKeys')}
+              </p>
+            ) : waiting ? (
+              <p className="phone-note" role="status">
+                {ps('typingWaits')}
+              </p>
+            ) : typingHere > 0 ? (
               <p className="phone-note" role="status">
                 {ps('typingHere')}
               </p>
@@ -314,7 +370,7 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
             <div className="phone-type-keys">
               <button type="button" className="phone-key phone-key-label" onClick={key('escape')}>Esc</button>
               <button type="button" className="phone-key phone-key-label" onClick={key('tab')}>Tab</button>
-              <button type="button" className="phone-key" aria-label="⌫" onClick={key('backspace')}><Delete /></button>
+              <button type="button" className="phone-key" aria-label="⌫" onClick={erase}><Delete /></button>
               <button type="button" className="phone-key phone-key-wide" aria-label="↵" onClick={key('enter')}><CornerDownLeft /></button>
             </div>
             <div className="phone-arrows" aria-label={ps('arrows')}>
@@ -334,10 +390,10 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
             <p className="phone-pad-hint">{ps('trackpadHint')}</p>
           </div>
           <div className="phone-clicks">
-            <button type="button" className="phone-click" onClick={() => send({ t: 'pc', k: 'click', b: 'left' })}>
+            <button type="button" className="phone-click" onClick={() => click('left')}>
               {ps('left')}
             </button>
-            <button type="button" className="phone-click" onClick={() => send({ t: 'pc', k: 'click', b: 'right' })}>
+            <button type="button" className="phone-click" onClick={() => click('right')}>
               {ps('right')}
             </button>
           </div>
@@ -347,14 +403,14 @@ export function Trackpad({ send, enabled, mac = false, typingHere = 0 }: { send:
       {mode === 'media' && (
         <div className="phone-media-deck">
           <div className="phone-media-main">
-            <button type="button" className="phone-round" aria-label={ps('previous')} onClick={key('prev')}><SkipBack /></button>
-            <button type="button" className="phone-round phone-round-big" aria-label={ps('play')} onClick={key('play')}><Play /></button>
-            <button type="button" className="phone-round" aria-label={ps('next')} onClick={key('next')}><SkipForward /></button>
+            <button type="button" className="phone-round" aria-label={ps('previous')} onClick={media('prev')}><SkipBack /></button>
+            <button type="button" className="phone-round phone-round-big" aria-label={ps('play')} onClick={media('play')}><Play /></button>
+            <button type="button" className="phone-round" aria-label={ps('next')} onClick={media('next')}><SkipForward /></button>
           </div>
           <div className="phone-volume">
-            <button type="button" className="phone-key" aria-label={ps('volDown')} onClick={key('voldown')}><Volume1 /></button>
-            <button type="button" className="phone-key" aria-label={ps('mute')} onClick={key('mute')}><VolumeX /></button>
-            <button type="button" className="phone-key" aria-label={ps('volUp')} onClick={key('volup')}><Volume2 /></button>
+            <button type="button" className="phone-key" aria-label={ps('volDown')} onClick={media('voldown')}><Volume1 /></button>
+            <button type="button" className="phone-key" aria-label={ps('mute')} onClick={media('mute')}><VolumeX /></button>
+            <button type="button" className="phone-key" aria-label={ps('volUp')} onClick={media('volup')}><Volume2 /></button>
           </div>
           <p className="phone-muted phone-media-hint">{ps('mediaHint')}</p>
           <div className="phone-arrows phone-arrows-slides" aria-label={ps('arrows')}>
