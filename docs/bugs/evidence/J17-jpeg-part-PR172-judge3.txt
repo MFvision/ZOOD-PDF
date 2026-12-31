@@ -1,0 +1,79 @@
+J17, the JPEG part: a JPEG photo or scan damaged in its middle is named (draft PR 172)
+Third judge, 2026-12-31, about 22:00 to 22:45 UTC. Branch claude/project-thread-ulkm9v: tests b826e674, fix fe1e0b14,
+head 7b4c66c8 (the fix, the newest version 1.0 joined in, and one changed test in text_blocks.rs).
+Linux cloud container, the engine natively; the web build in headless Chromium for the app part.
+NOTHING ran on Windows, on a Mac or on a phone.
+My files: /mnt/project-files/judge3/j17/ (judge_scans.rs, make.py, make_intact.py, sum.py, the tables).
+
+VERDICT: PASS at 7b4c66c8, and it may join. The limits its fixer named are real and small; they are written below.
+
+1. The fixer's tests (cargo test -p warraq-core --test tool_create --test hostile)
+   b826e674 (tests only): tool_create 39 passed, 2 failed.     fe1e0b14 (fix): 41 passed, hostile 7 passed.
+   7b4c66c8 (head): 41 passed, hostile 8 passed.
+
+2. Is a WHOLE file ever called damaged? (the fault that would be worse than the one fixed)
+   The new check reads a JPEG's codes itself, so it could trip over a kind of JPEG it does not know.
+   - 179 whole JPEG files written every way Pillow and ImageMagick can (11 sizes from 1x1 to 2000x31; RGB, grey, CMYK,
+     YCCK; every colour sampling; baseline, progressive, optimised tables, arithmetic coding; restart marks every 1 to
+     100 blocks and every 1 to 5 rows; EXIF, a 140 KB colour profile in two parts, comments; bytes and a second picture
+     after the end; FF padding before marks and before the end).
+   - 67 real JPEG files from the internet (public Hugging Face datasets: 37 baseline, 29 progressive, one phone-style
+     double picture), each one opened whole by Pillow first.
+   - my earlier 39 scanner files and 16 photos.
+   Called damaged: 0 of 301. Refused: 0. The same 0 on the commit before the fix.
+
+3. Is a damaged one named? The same files with 600 bytes written over at 20, 40, 60 and 80% of the file, with 0x5A,
+   zeros, 0xFF and random bytes (judge_scans.rs; "wrong" = the page differs to the eye from the whole file's page)
+   My earlier sets, 1,015 tries:            at 8af3ddd5 (before this part)     at 7b4c66c8
+     a scan stored as JPEG inside a TIFF     20 of 48 not named                 0 of 48
+     photos                                  137 of 336 not named               1 of 336
+     other scans (fax, LZW, PackBits ...)    15 of 576 not named                4 of 576 (all four: an uncompressed scan)
+   New sets, 235 files (179 made, 56 real under 400 KB), 3,760 tries:
+                                             at b826e674 (before)               at 7b4c66c8
+     not named, and a page is wrong          1,368                              11
+     named                                   1,443                              3,065
+     refused as unreadable                   672                                672
+     not named, no page looks wrong          277                                12
+   Damage that falls in a colour profile or after the picture's end is not named, and the page is right: correct.
+   A file cut off at 30, 60, 90 or 99%: named as before (1,175 tries, the same on both).
+   The 11 left: ten with zeros and one with 0xFF, each in a different file. The damaged stretch happens to hold as many
+   blocks as the whole one did, which is the limit the fixer described.
+
+4. Small damage: 8 bytes written over (3,760 tries on the new sets)
+     not named, and a page is wrong          1,473 before                       139 after
+   So about 1 small damage in 27 still passes unnamed with a visible fault. No honest check is known for the rest: a
+   JPEG has no checksum, and a damaged stretch that still holds the right number of blocks is a valid JPEG.
+
+5. Not covered, as its fixer says: an uncompressed scan (4 of 16 tries, a thin dark line), BMP, a lossy WebP (4 of 6,
+   unchanged), arithmetic-coded and lossless JPEG (only "does it reach its end" is asked of those). The other picture
+   kinds (PNG, GIF, WebP, BMP: 77 tries) answer exactly as before the fix.
+
+6. Files built to cost time (the check reads every block: can a small hostile file hold the app?)
+   One conversion (create.images), release build, the test program's start included (about 0.1 s):
+                                             before (b826e674)   after (7b4c66c8)
+     flat 4000x4000, progressive, 188 KB        0.42 s              0.50 s
+     flat 6000x4000, progressive, 282 KB        0.54 s              0.69 s
+     noise 4000x3000, baseline, 9.5 MB          0.51 s              0.86 s
+     noise 4000x3000, progressive, 8.5 MB       0.89 s              1.43 s
+     a picture with its scans said 300 times, 41 MB   0.29 s        0.34 s (and it is named damaged)
+     header claims 65535 x 65535                refused in 0.14 s on both
+   So the check costs up to about half a second more for the heaviest 12-megapixel photo, and nothing holds the app.
+   Found on the way, older (row J26): a picture over 40 megapixels is refused, and the app only says "The PDF could
+   not be made from these files." (j17/judge-big-picture.spec.ts; 7000x7000 refused, 6000x4000 made).
+
+7. The changed version 1.0 test (7b4c66c8, text_blocks.rs)
+   Two kinds of page (content with no length, or a length that is nowhere) were in the test "a page that was not read
+   whole is left as it is": an edit was refused. Since the blank-page fix such a page is read whole, so they moved to a
+   new test that asks more: after add, move, scale, replace and delete, the saved file holds just what the same change
+   leaves of a sound page. That is a stronger test, not a weaker one, and it is right. text_blocks: 49 passed.
+
+8. The neighbours at 7b4c66c8
+   Engine: text_blocks, tool_create, hostile, robustness, damaged_pages, golden, ocr_find_pages: 116 passed, 0 failed.
+   The engine compiles for the browser (wasm32 check).
+   Format check: clean. Clippy with the project's own Rust version (1.100.1): ONE error, and it is not this fix's:
+   warraq-pdf/src/letters.rs:257 "manual implementation of .is_multiple_of()", a line that came with 9d8e5273 (H25's
+   fix, already in version 1.0's tree at af2ab7ec). With that one lint set aside clippy passes over the whole
+   engine, jpeg.rs included. Row L36; the joiner was told at 22:40 UTC. (Clippy 1.101, the newer one in this container,
+   objects instead to two lines of September in picture.rs and tiff.rs, which CI's version does not.)
+   In the app (engine and web build at 7b4c66c8): my own browser spec for damaged scans (judge-scan-damage.spec.ts, 8
+   tests) and create.spec.ts: 19 passed.
