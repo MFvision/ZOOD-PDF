@@ -26,7 +26,7 @@ const MENU: ReadonlyArray<readonly [string, TKey, TKey]> = [
   ['open', 'file.open', 'menu.file'], ['save', 'file.save', 'menu.file'], ['versions', 'versions.menu', 'menu.file'],
   ['save-device', 'cloud.menu.saveToDevice', 'menu.file'], ['print', 'file.print', 'menu.file'], ['close', 'file.close', 'menu.file'],
   ['undo', 'edit.undo', 'menu.edit'], ['redo', 'edit.redo', 'menu.edit'], ['edit-mode', 'edit.mode', 'menu.edit'],
-  ['find', 'edit.find', 'menu.edit'], ['goto', 'edit.goToPage', 'menu.edit'],
+  ['find', 'edit.find', 'menu.edit'], ['goto', 'edit.goToPage', 'menu.edit'], ['flatten', 'forms.flatten', 'menu.edit'],
   ['zoom-in', 'view.zoomIn', 'menu.view'], ['zoom-out', 'view.zoomOut', 'menu.view'], ['fit-width', 'view.fitWidth', 'menu.view'],
   ['fit-page', 'view.fitPage', 'menu.view'], ['actual', 'view.actualSize', 'menu.view'], ['left-pane', 'view.leftPane', 'menu.view'],
   ['pane-bookmarks', 'view.bookmarks', 'menu.view'], ['pane-attachments', 'view.attachments', 'menu.view'], ['pane-layers', 'view.layers', 'menu.view'],

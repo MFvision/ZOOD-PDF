@@ -34,6 +34,8 @@ export const PHRASES: Array<[string, string]> = [
   ['suggest an idea', 'book:ideas'], ['start the tour', 'book:tour'], ['keyboard shortcuts', 'book:shortcuts|setting:shortcuts'], ['go home', 'book:home'],
   ['earlier versions of this file', 'book:versions'], ['save a copy', 'book:save-device'], ['two pages side by side', 'book:layout-two|setting:pageLayout=two'],
   ['rotate the pages then compress it', 'book:tool-organize+tool-compress'], ['save and print', 'book:save+print'],
+  ['flatten the form', 'book:flatten'], ['flatten this pdf', 'book:flatten'], ['flatten it', 'book:flatten'], ['make the form final', 'book:flatten'],
+  ['ثبت النموذج', 'book:flatten'], ['ثبت الفورم', 'book:flatten'], ['تثبيت النموذج', 'book:flatten'], ['سطح النموذج', 'book:flatten'],
   // Tools EN
   ['compress', 'book:tool-compress'], ['compress this file', 'book:tool-compress'], ['make the file smaller', 'book:tool-compress'],
   ['merge files', 'book:tool-combine'], ['combine pdfs', 'book:tool-combine'], ['convert to word', 'book:tool-export'], ['export to excel', 'book:tool-export'],

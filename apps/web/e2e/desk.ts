@@ -93,6 +93,8 @@ export interface DeskFiles {
 export interface Desk {
   files: Record<string, string>;
   savePath: string | null;
+  /** The save panel stays open: it answers nothing. */
+  holdPanel?: boolean;
   calls: { cmd: string; args: Record<string, unknown> }[];
   arrive: (paths: string[]) => void;
   /** An event of the host, to everything that listens for it. */
@@ -120,6 +122,7 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
     const desk = {
       files,
       savePath: start.savePath ?? null,
+      holdPanel: false,
       calls: [] as { cmd: string; args: unknown }[],
       arrive: (paths: string[]) => {
         for (const path of paths) {
@@ -149,6 +152,7 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
           case 'session_load':
             return Promise.resolve(start.session ?? null);
           case 'plugin:dialog|save':
+            if (desk.holdPanel) return new Promise(() => undefined);
             return Promise.resolve(desk.savePath === '=' ? given.options?.defaultPath : desk.savePath);
           case 'save_file': {
             let text = '';
