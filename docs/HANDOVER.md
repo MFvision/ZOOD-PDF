@@ -9,6 +9,29 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Keys on marks, signatures and filled forms (2026-12-31, branch `claude/project-thread-v2rmua`)
+
+Rows G1, G2, G4 and G5 of the bug list (`docs/bugs/BUGS.md`), for version 1.0. Each has a test
+committed before its fix, failing there and passing after.
+
+- **Delete and Backspace** remove the selected mark, text box or signature; **Escape** puts the
+  drawing tool away (`embed/markKeys.ts`, `e2e/mark-keys.spec.ts`).
+- **A drawn signature** is upright on a turned page (`vite/embedPatches.ts`), as a typed or
+  picture one was already (`e2e/signature-saved.spec.ts`).
+- **Filled forms in the saved file** (`e2e/form-written.spec.ts`): Arabic digits stand one in each
+  box; ✓ and letters the form's own font lacks are drawn; Flatten takes in the signature, stamps
+  and words typed on the page, and leaves comments; radio buttons drawn one after another are one
+  question (a new one starts when the tool is put away and taken again); a file that gains a form
+  through typed words has its list of fields.
+- **"Remember these for next time?"** steps aside while a signature or mark is being put on the
+  page (`e2e/learn-details.spec.ts`).
+- **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
+  Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
+  next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
+  field there is as before.
+- **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
+  `--fully-parallel`: its tests write to the same file names and read each other's files.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
