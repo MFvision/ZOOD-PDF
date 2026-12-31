@@ -328,9 +328,19 @@ struct Walk<'a> {
 
 impl PageText {
     pub fn read(pdf: &PdfDocument, page_index: usize) -> Result<PageText> {
+        let content = pdf.page_content(pdf.page_id(page_index)?)?;
+        PageText::of(pdf, page_index, content)
+    }
+
+    /// The same for an edit: refused when the page was not read whole.
+    pub fn read_to_change(pdf: &PdfDocument, page_index: usize) -> Result<PageText> {
+        PageText::of(pdf, page_index, pdf.content_to_change(page_index)?)
+    }
+
+    fn of(pdf: &PdfDocument, page_index: usize, content: Vec<u8>) -> Result<PageText> {
         let page_id = pdf.page_id(page_index)?;
         let mut kept = 0;
-        let text = Rc::new(read(pdf.page_content(page_id)?, &mut kept)?);
+        let text = Rc::new(read(content, &mut kept)?);
         let resources = pdf
             .page_resources(page_id)
             .map(|r| vec![Rc::new(r.clone())])

@@ -119,6 +119,11 @@ pub trait RenderDoc {
         &self,
         index: usize,
     ) -> Result<(Vec<PositionedGlyph>, MarkedGlyphs), RenderError>;
+    /// The page's content as it was read to be drawn, white space between
+    /// its streams; `None` when there is none, or it is not known.
+    fn content(&self, _index: usize) -> Option<&[u8]> {
+        None
+    }
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;

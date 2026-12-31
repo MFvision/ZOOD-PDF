@@ -811,6 +811,10 @@ impl RenderDoc for HayroDoc {
         Ok(page.render_dimensions())
     }
 
+    fn content(&self, index: usize) -> Option<&[u8]> {
+        self.pdf.pages().get(index)?.page_stream()
+    }
+
     fn render(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
         let page = self
             .pdf

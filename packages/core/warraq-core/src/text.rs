@@ -490,6 +490,24 @@ impl Document {
         Ok(at.unwrap_or_default())
     }
 
+    /// Refuses a page whose content is not the one that is drawn. It is
+    /// written again from what the PDF side read of it, and from a damaged
+    /// file the renderer may have read more.
+    fn read_as_drawn(&self, index: usize) -> Result<(), CoreError> {
+        fn said(content: &[u8]) -> impl Iterator<Item = &u8> {
+            content.iter().filter(|b| !b.is_ascii_whitespace())
+        }
+        let read = self.pdf.content_to_change(index)?;
+        let drawn = self.render.content(index);
+        if drawn.is_none_or(|drawn| said(drawn).eq(said(&read))) {
+            return Ok(());
+        }
+        Err(
+            warraq_pdf::Error::Edit("the page is drawn from more than was read of it".into())
+                .into(),
+        )
+    }
+
     /// Makes a change of a page whole or not at all. `write` answers the
     /// number of the block it wrote, if it did; the answer is where that is
     /// among the page's paragraphs now. When it cannot be written, or not
@@ -499,6 +517,7 @@ impl Document {
         index: usize,
         write: impl FnOnce(&mut PdfDocument) -> warraq_pdf::Result<Option<u32>>,
     ) -> Result<Option<usize>, CoreError> {
+        self.read_as_drawn(index)?;
         let before = self.pdf_mut().page_before(index)?;
         let written = write(self.pdf_mut()).map_err(CoreError::from);
         let made = written.and_then(|block| {

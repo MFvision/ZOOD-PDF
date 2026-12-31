@@ -1056,7 +1056,7 @@ impl PdfDocument {
     /// the order of its content.
     pub fn text_runs(&self, page_index: usize) -> Result<(Vec<TextRun>, Vec<BlockInfo>)> {
         let frame = self.display_frame(page_index)?;
-        let page = PageText::read(self, page_index)?;
+        let page = PageText::read_to_change(self, page_index)?;
         let runs = page.runs.iter().enumerate().map(|(k, run)| TextRun {
             lead: run.lead,
             at: (run.lead == k).then(|| frame.shown(run.x, run.y)),
@@ -1086,7 +1086,7 @@ impl PdfDocument {
     ) -> Result<u32> {
         let frame = self.display_frame(page_index)?;
         let page_id = self.page_id(page_index)?;
-        let page = PageText::read(self, page_index)?;
+        let page = PageText::read_to_change(self, page_index)?;
         let change = to_shown(&frame).then(change).then(frame.display_to_user());
         let (runs, id, layout, space) = match held {
             Held::Block(id) => {
@@ -1189,7 +1189,7 @@ impl PdfDocument {
     ) -> Result<usize> {
         let frame = self.display_frame(page_index)?;
         let page_id = self.page_id(page_index)?;
-        let page = PageText::read(self, page_index)?;
+        let page = PageText::read_to_change(self, page_index)?;
         let cover = cover.map(|c| c.painted(&frame)).transpose()?;
         let mut edits = Edits::default();
         let runs = take_off(self, &page, &frame, held, &mut edits)?;
@@ -1210,7 +1210,7 @@ impl PdfDocument {
     ) -> Result<(u32, usize)> {
         let frame = self.display_frame(page_index)?;
         let page_id = self.page_id(page_index)?;
-        let page = PageText::read(self, page_index)?;
+        let page = PageText::read_to_change(self, page_index)?;
         let block = match held {
             Some(Held::Block(id)) => Some(
                 page.blocks

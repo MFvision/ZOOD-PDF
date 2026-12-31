@@ -1,8 +1,10 @@
 //! The page plumbing that page marks, placed images and links share: a
 //! page's content streams, its own resources, and streams read and written
 //! with limits.
+use lopdf::xref::XrefEntry;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
+use crate::page_text::resolve;
 use crate::{Error, PdfDocument, Result};
 
 /// A content stream is not decoded past this many bytes (as `hidden`).
@@ -42,6 +44,58 @@ impl PdfDocument {
             Ok(Object::Array(array)) => refs(array),
             _ => vec![],
         }
+    }
+
+    /// A page's content for whoever is about to write it again. That is done
+    /// from what was read of it, so it is refused when any of it was not:
+    /// one word was added to a page, and the rest of the page was gone.
+    ///
+    /// `lopdf` says nothing when it has nothing of a stream (a damaged file
+    /// may give it no length, or one that is nowhere), or only its packed
+    /// bytes (its packing named in short, by reference or in an empty list).
+    pub fn content_to_change(&self, index: usize) -> Result<Vec<u8>> {
+        let unread = || Error::Edit("the page could not be read whole".into());
+        let page = self
+            .doc
+            .get_dictionary(self.page_id(index)?)
+            .map_err(parse)?;
+        let contents = page.get(b"Contents").ok();
+        let streams: Vec<&Object> = match contents.map(|c| resolve(&self.doc, c)) {
+            Some(Object::Array(streams)) => streams.iter().collect(),
+            _ => contents.into_iter().collect(),
+        };
+        let mut content = vec![];
+        for stream in streams {
+            match resolve(&self.doc, stream) {
+                Object::Stream(stream) => {
+                    let left = crate::document::MAX_PAGE_CONTENT.saturating_sub(content.len());
+                    content.extend(self.unpacked(stream, left).ok_or_else(unread)?);
+                    content.push(b'\n');
+                }
+                // One that the file has, and that was too broken to load.
+                Object::Reference(id) => match self.doc.reference_table.get(id.0) {
+                    Some(XrefEntry::Normal { .. } | XrefEntry::Compressed { .. }) => {
+                        return Err(unread());
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        Ok(content)
+    }
+
+    /// What a stream holds, when all of it was read.
+    fn unpacked(&self, stream: &Stream, most: usize) -> Option<Vec<u8>> {
+        let length = stream.dict.get(b"Length").ok();
+        let length = length.and_then(|l| resolve(&self.doc, l).as_i64().ok());
+        let found = !stream.content.is_empty() || stream.start_position.is_none();
+        let known = match stream.dict.get(b"Filter") {
+            Err(_) | Ok(Object::Null) => true,
+            Ok(_) => stream.filters().is_ok_and(|names| !names.is_empty()),
+        };
+        ((found || length == Some(0)) && known)
+            .then(|| stream.decompressed_content_with_limit(most).ok())?
     }
 
     /// Replaces the page's `/Contents`.
