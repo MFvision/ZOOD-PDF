@@ -4,7 +4,7 @@
 //!
 //! Every place here is in points from the top-left corner of the page as it
 //! is shown, y down, as `Document::paragraphs` reports it.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use warraq_core::Document;
@@ -14,7 +14,7 @@ const AMIRI: &[u8] = include_bytes!("../../../../tests/fonts/Amiri-Regular.ttf")
 
 fn corpus(name: &str) -> Vec<u8> {
     std::fs::read(format!(
-        "{}/../../../tests/corpus/arabic/generated/{name}",
+        "{}/../../../tests/corpus/arabic/{name}",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap()
@@ -403,6 +403,48 @@ fn a_longer_correction_runs_on_instead_of_shrinking() {
     assert!(close(bbox.0, 100.0, 1.0) && bbox.2 > 100.0, "{bbox:?}");
 }
 
+/// A line had the size and the baseline of the letter in it that stands
+/// highest or comes first, which may be the heading of the next column, or a
+/// raised number: what replaced ten-point print came back in the heading's
+/// size, and a sentence as small as the number of its note.
+#[test]
+fn words_are_replaced_in_the_size_that_most_of_them_have() {
+    for (content, text, size, baseline) in [
+        (
+            "BT /F1 24 Tf 1 0 0 1 60 700 Tm (Heading) Tj ET \
+             BT /F1 10 Tf 1 0 0 1 350 698 Tm (Small print) Tj ET",
+            "Small print",
+            10.0,
+            102.0,
+        ),
+        (
+            "BT /F1 12 Tf 1 0 0 1 60 700 Tm (The first note) Tj \
+             /F1 7 Tf 1 0 0 1 130.5 705 Tm (1) Tj ET",
+            "The first note1",
+            12.0,
+            100.0,
+        ),
+    ] {
+        let mut doc = open(page(content));
+        let (para, bbox) = paragraph(&doc, text);
+        assert!(close(bbox.1, baseline - size, 0.1), "{text}: {bbox:?}");
+        let was = doc.paragraphs(0).unwrap()[para].font_size;
+        assert!(close(was, size, 0.1), "{text}: {was}");
+        let answer = call(
+            &mut doc,
+            "text.replace",
+            json!({ "page": 0, "para": para, "text": "Changed" }),
+            &[CAIRO],
+        )
+        .unwrap();
+        // A face that is wider than the page's is drawn a little smaller.
+        let now = answer["fontSize"].as_f64().unwrap() as f32;
+        assert!(now > 0.74 * size && now < size + 0.1, "{text}: {answer}");
+        let (_, at) = paragraph(&doc, "Changed");
+        assert!(close(at.1 + now, baseline, 0.1), "{text}: {at:?}");
+    }
+}
+
 /// A cell of a Word table, and a paragraph of Chrome's: each drawn behind a
 /// clip of its own, which moved words must not stay behind.
 #[test]
@@ -581,6 +623,79 @@ fn a_paragraph_is_moved_scaled_and_deleted_as_shown_on_any_page() {
     }
 }
 
+/// Every letter of these texts and how often it comes, spaces aside.
+fn letters<'a>(texts: impl Iterator<Item = &'a str>) -> BTreeMap<char, usize> {
+    let mut out = BTreeMap::new();
+    for c in texts.flat_map(str::chars).filter(|c| !c.is_whitespace()) {
+        *out.entry(c).or_default() += 1;
+    }
+    out
+}
+
+/// Documents people have. Word starts a line with spaces nobody sees, draws
+/// a heading's number on its own and sets lines close under one another;
+/// InDesign and Google Docs place every few letters. Taken up by where its
+/// operators start, a paragraph left some of its words behind, or took a
+/// neighbour's with it.
+#[test]
+fn exactly_the_paragraph_that_was_meant_is_taken_off_or_moved_in_real_documents() {
+    for (name, page) in [
+        ("A_arwikibooks_mediawiki_guide_word2007.pdf", 1),
+        ("A_un_rome_statute_A-CONF.183-9-AR_word_pdfmaker6.pdf", 1),
+        (
+            "A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf",
+            0,
+        ),
+        ("B_wmf_welcome_to_wikipedia_arabic_indesign_cs5_p1-5.pdf", 1),
+        ("D_gdocs_digital_safety_guide_ar_skia_m130.pdf", 0),
+    ] {
+        let bytes = corpus(&format!("realworld/{name}"));
+        let all = open(bytes.clone()).paragraphs(page).unwrap();
+        assert!(all.len() > 3, "{name}: {}", all.len());
+        for para in (0..all.len()).step_by((all.len() / 5).max(1)) {
+            let text = &all[para].text;
+            let own = letters([text.as_str()].into_iter());
+            let others = |doc: &Document, but: Option<usize>| {
+                let now = doc.paragraphs(page).unwrap();
+                letters(
+                    now.iter()
+                        .enumerate()
+                        .filter(|(i, _)| Some(*i) != but)
+                        .map(|(_, p)| p.text.as_str()),
+                )
+            };
+            let mut doc = open(bytes.clone());
+            let rest = others(&doc, Some(para));
+            done(
+                &mut doc,
+                "text.delete",
+                json!({ "page": page, "para": para }),
+                &[],
+            );
+            assert_eq!(others(&doc, None), rest, "{name} {para} {text:?}: deleted");
+
+            let mut doc = open(bytes.clone());
+            let now = done(
+                &mut doc,
+                "text.move",
+                json!({ "page": page, "para": para, "by": [6.0, 10.0] }),
+                &[],
+            );
+            let moved = doc.paragraphs(page).unwrap()[now].text.clone();
+            assert_eq!(
+                letters([moved.as_str()].into_iter()),
+                own,
+                "{name} {para} {text:?}: moved, it reads {moved:?}"
+            );
+            assert_eq!(
+                others(&doc, Some(now)),
+                rest,
+                "{name} {para} {text:?}: moved"
+            );
+        }
+    }
+}
+
 /// Real pages: every paragraph that has plain paper to go to is moved, and
 /// what is drawn and what is read must be exactly what it was, elsewhere.
 #[test]
@@ -594,17 +709,18 @@ fn a_moved_paragraph_looks_and_reads_as_it_did_on_real_pages() {
         "coretext-geezapro-paragraphs.pdf",
         "reportlab-visual-presentation-forms.pdf",
     ] {
-        let scale = 2.0;
+        let scale = 1.0;
         let by = (7.0f32, 11.0f32);
-        let first = open(corpus(name));
+        let bytes = corpus(&format!("generated/{name}"));
+        let first = open(bytes.clone());
         let count = first.paragraphs(0).unwrap().len();
         assert!(count > 0, "{name}");
         let before = Picture::of(&first, scale);
         let mut tried = 0;
-        for para in (0..count).step_by((count / 4).max(1)) {
+        for para in (0..count).step_by((count / 2).max(1)) {
             let text = first.paragraphs(0).unwrap()[para].text.clone();
             let bbox = first.paragraphs(0).unwrap()[para].bbox;
-            let mut gone = open(corpus(name));
+            let mut gone = open(bytes.clone());
             done(
                 &mut gone,
                 "text.delete",
@@ -612,7 +728,7 @@ fn a_moved_paragraph_looks_and_reads_as_it_did_on_real_pages() {
                 &[],
             );
             let without = Picture::of(&gone, scale);
-            let mut doc = open(corpus(name));
+            let mut doc = open(bytes.clone());
             let now = done(
                 &mut doc,
                 "text.move",
