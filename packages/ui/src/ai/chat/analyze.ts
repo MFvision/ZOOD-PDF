@@ -24,8 +24,8 @@ export interface Analysis {
 }
 
 export type Progress =
-  /** Reading (summarizing) the chunk that covers these pages. */
-  | { stage: 'reading'; from: number; to: number; pageCount: number; done: number; total: number }
+  /** Reading (summarizing) the chunk that covers these pages. `straight`: read to answer from, with no notes made or kept. */
+  | { stage: 'reading'; from: number; to: number; pageCount: number; done: number; total: number; straight?: boolean }
   | { stage: 'combining'; done: number; total: number }
   | { stage: 'outline' };
 
