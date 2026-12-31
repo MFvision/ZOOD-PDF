@@ -945,7 +945,7 @@ impl<'a> Typesetter<'a> {
         let (setup, section) = (page.setup, page.section);
         let carries = self.sections.get(section);
         let first = page.first && carries.is_some_and(|f| f.first.is_some());
-        let even = page.number % 2 == 0 && !first && carries.is_some_and(|f| f.even.is_some());
+        let even = page.number.is_multiple_of(2) && !first && carries.is_some_and(|f| f.even.is_some());
         self.area = area_of(&setup);
         let key = (
             section,
@@ -2315,7 +2315,7 @@ impl<'a> Typesetter<'a> {
             let Some(furniture) = self.sections.get(page.section) else {
                 continue;
             };
-            let (header, footer) = furniture.of_page(page.first, page.number % 2 == 0);
+            let (header, footer) = furniture.of_page(page.first, page.number.is_multiple_of(2));
             let number = furniture.numbers.write(page.number);
             let header = numbered(header, &number, total);
             let footer = numbered(footer, &number, total);

@@ -19,7 +19,7 @@
 //! over the whole page, and its words are then written level.
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Object, ObjectId, Stream};
-use warraq_text::{ShapedGlyph, Shaper};
+use warraq_text::{Direction, ShapedGlyph, Shaper};
 
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::ops::{add_font_resource, mark_page_objects, reset_state_ops};
@@ -84,6 +84,109 @@ const SCAN_COVERS: f32 = 0.85;
 const SIZE_OF_BOX: f32 = 0.9;
 /// Where the baseline sits, as a share of the box height up from its bottom.
 const BASELINE_UP: f32 = 0.22;
+/// No gap between two words on a line is written as a space wider than this,
+/// in line heights: a wider one is a column's, and stays empty.
+const WIDEST_SPACE: f32 = 1.0;
+
+/// The space between two words on a line, in points.
+struct Space {
+    wide: f32,
+    /// How far along the line it is drawn from the word's edge: a space
+    /// wider than the gap sits over the middle of it.
+    shift: f32,
+    /// It lies to the word's left: the next word is there.
+    left: bool,
+}
+
+/// The space between `word` and the `next`. `None` when they are not
+/// beside each other on one line.
+///
+/// A reader goes by the spaces in a text first. Told apart by the gap alone,
+/// words ran together ("werereceived"): the boxes are taller than the print
+/// and grown at the edges, so the gap is small beside the size it is judged by.
+fn space_after(word: [f32; 4], next: [f32; 4]) -> Option<Space> {
+    let height = (word[3] - word[1]).abs().max(1.0);
+    let (above, below) = (word[1].max(next[1]), word[3].min(next[3]));
+    if below - above < 0.5 * height.min((next[3] - next[1]).abs()) {
+        return None;
+    }
+    let left = next[0] + next[2] < word[0] + word[2];
+    let gap = if left {
+        word[0].min(word[2]) - next[0].max(next[2])
+    } else {
+        next[0].min(next[2]) - word[0].max(word[2])
+    };
+    if gap > WIDEST_SPACE * height || gap < -height {
+        return None;
+    }
+    // Boxes that touch or cross still hold two words.
+    let wide = gap.max(0.1 * height);
+    let over = (wide - gap) / 2.0;
+    Some(Space {
+        wide,
+        shift: if left { over } else { -over },
+        left,
+    })
+}
+
+/// `text` without the direction marks a recogniser puts around numbers: the
+/// layer's own order says as much, and a font draws them with its space, which
+/// then read as nothing everywhere.
+fn spoken(text: &str) -> String {
+    let mark = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    text.replace(mark, "").trim().to_string()
+}
+
+/// How many words before and after one are looked at for its line's direction.
+const NEAR: usize = 24;
+
+/// Whether word `k` is on a line with Arabic letters on it.
+fn in_arabic_line(words: &[OcrWord], k: usize) -> bool {
+    let [_, top, _, bottom] = words[k].bbox;
+    words[k.saturating_sub(NEAR)..words.len().min(k + NEAR + 1)]
+        .iter()
+        .any(|w| {
+            let shared = bottom.min(w.bbox[3]) - top.max(w.bbox[1]);
+            shared > 0.5 * (bottom - top)
+                && w.text.chars().any(|c| {
+                    c.is_alphabetic()
+                        && matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}')
+                })
+        })
+}
+
+/// `word` laid out as it stands on the page.
+///
+/// An Arabic-Indic number `in_line` with Arabic words stands in a
+/// right-to-left line, whatever is just beside it: a sign written before it is on its right («+٩٦٦», «٢٥٪»). Numbers
+/// joined by hyphens («٠٥٠-١٢٣٤٥٦٧») were read off the page from left to
+/// right; laid out as one they would come out last group first (UAX #9 puts
+/// them so) and be read back that way: each group is laid out alone and set
+/// after the one before.
+fn shape_word(shaper: &Shaper, word: &str, in_line: bool) -> Vec<ShapedGlyph> {
+    let digit = |c: char| ('\u{0660}'..='\u{0669}').contains(&c);
+    if !word.contains(digit) || word.contains(char::is_alphabetic) {
+        return shaper.shape_line(word);
+    }
+    let grouped = word.contains('-') && word.starts_with(digit) && word.ends_with(digit);
+    if !grouped {
+        return shaper.shape_line_in(word, in_line.then_some(Direction::Rtl));
+    }
+    let mut out = Vec::new();
+    let mut at = 0;
+    for part in word.split_inclusive('-') {
+        let digits = part.trim_end_matches('-');
+        for piece in [digits, &part[digits.len()..]] {
+            let start = at;
+            at += piece.len();
+            out.extend(shaper.shape_line(piece).into_iter().map(|g| ShapedGlyph {
+                offset: g.offset + start,
+                ..g
+            }));
+        }
+    }
+    out
+}
 
 impl PdfDocument {
     /// Whether page `index` already carries a text layer from Warraq.
@@ -143,11 +246,21 @@ impl PdfDocument {
             .map(|page| {
                 page.words
                     .iter()
-                    .map(|w| shaper.shape_line(w.text.trim()))
+                    .enumerate()
+                    .map(|(k, w)| {
+                        shape_word(&shaper, &spoken(&w.text), in_arabic_line(&page.words, k))
+                    })
                     .collect()
             })
             .collect();
-        let all: Vec<ShapedGlyph> = shaped.iter().flatten().flatten().cloned().collect();
+        let space = shaper.shape_line(" ");
+        let all: Vec<ShapedGlyph> = shaped
+            .iter()
+            .flatten()
+            .flatten()
+            .chain(&space)
+            .cloned()
+            .collect();
         let subset = FontSubset::build(font, &shaper, &all)?;
         let font_id = embed_subset_font(&mut self.doc, &shaper, &subset, "WarraqOcr");
 
@@ -171,7 +284,7 @@ impl PdfDocument {
             ops.push(Operation::new("BMC", vec![Object::Name(MARK.to_vec())]));
             ops.push(Operation::new("BT", vec![]));
             ops.push(Operation::new("Tr", vec![3.into()]));
-            for (word, glyphs) in page.words.iter().zip(words) {
+            for (k, (word, glyphs)) in page.words.iter().zip(words).enumerate() {
                 if glyphs.is_empty() {
                     continue;
                 }
@@ -185,6 +298,24 @@ impl PdfDocument {
                     1.0
                 };
                 let baseline = bottom.max(top) - height * BASELINE_UP;
+                let mut glyphs = glyphs.clone();
+                let mut from = x0.min(x1);
+                let next = page.words.get(k + 1).filter(|n| !n.text.trim().is_empty());
+                let after = next.and_then(|n| space_after(word.bbox, n.bbox));
+                if let (Some(gap), [space]) = (after, space.as_slice()) {
+                    let em = size * stretch.max(0.01) / 1000.0;
+                    let space = ShapedGlyph {
+                        x_advance: gap.wide / em,
+                        x_offset: gap.shift / em,
+                        ..space.clone()
+                    };
+                    if gap.left {
+                        glyphs.insert(0, space);
+                        from -= gap.wide;
+                    } else {
+                        glyphs.push(space);
+                    }
+                }
                 ops.push(Operation::new(
                     "Tf",
                     vec![Object::Name(name.clone()), Object::Real(size)],
@@ -196,8 +327,8 @@ impl PdfDocument {
                     &subset,
                     &shaper,
                     &ShownLine {
-                        glyphs,
-                        matrix: frame.text_matrix(x0.min(x1), baseline, stretch),
+                        glyphs: &glyphs,
+                        matrix: frame.text_matrix(from, baseline, stretch),
                         size,
                         space_stretch: 0.0,
                         groups: &[],

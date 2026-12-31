@@ -12,6 +12,7 @@ import {
   doubtful,
   flattenLine,
   mergeEnglish,
+  numbersOnly,
   readingOrder,
   regionsOf,
   scaleBoxes,
@@ -193,6 +194,16 @@ describe('English where Arabic failed', () => {
     expect(cell([['ريم', 92]], '1559', 96)).toEqual(['ريم']);
     expect(cell([['(أ', 73], ['!', 86], ['آ', 29]], '(1711)', 50)).toEqual(['(أ', '!', 'آ']);
     expect(cell([['واب', 22]], '5,05)', 53)).toEqual(['واب']);
+    // A letter among the figures of a whole amount is no letter; a word of letters is one.
+    expect(cell([['9م221', 55]], '22,144.29', 61)).toEqual(['22,144.29']);
+    expect(cell([['9م221', 55]], '22144', 61)).toEqual(['9م221']);
+    expect(cell([['مبلغ221', 55]], '22,144.29', 61)).toEqual(['مبلغ221']);
+  });
+
+  it('takes the numbers alone from the English model where English was not asked for', () => {
+    const arabic = [w('08980', 0, 60, 79), w('خالد', 80, 120, 93), w('1081', 130, 170, 48)];
+    const english = [w('0523846710', 0, 60, 96), w('aJls', 80, 120, 30), w('that', 130, 170, 96)];
+    expect(texts(mergeEnglish(arabic, numbersOnly(english)))).toEqual(['0523846710', 'خالد', '1081']);
   });
 
   it('has an amount that lost its point looked at again, however sure the model was', () => {
