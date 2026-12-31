@@ -206,8 +206,11 @@ test.describe('The Library searches across every document that was added', () =>
     }
     // And each is named by what it turned out to be, not by its extension:
     // the PDF with no text of its own is a scan, the photograph a picture.
-    const kinds = (await hits.locator('.library-hit-where').allInnerTexts()).join(' ');
-    for (const kind of ['PDF', 'Scan', 'Picture', 'Word']) expect(kinds, kind).toContain(kind);
+    // Read once the list is there: it steps aside while the search that follows
+    // the typing answers, a moment after the one the button asked for.
+    for (const kind of ['PDF', 'Scan', 'Picture', 'Word']) {
+      await expect.poll(async () => (await hits.locator('.library-hit-where').allInnerTexts()).join(' '), kind).toContain(kind);
+    }
 
     // Open one, at the page its match is on.
     const chosen = hits.locator('li', { hasText: 'chrome-notonaskh-justified-3pages.pdf' }).first();

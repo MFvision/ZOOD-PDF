@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import ar from '../../../packages/ui/src/i18n/ar.json' with { type: 'json' };
 import en from '../../../packages/ui/src/i18n/en.json' with { type: 'json' };
-import { activeMode, openPdf, pageBox } from './helpers';
+import { activeMode, openPdf, pageBox, showWholePage } from './helpers';
 import { core } from './pdfBytes';
 
 /**
@@ -44,6 +44,8 @@ export async function start(page: Page, lang: Lang, file: string): Promise<void>
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   }
   await openPdf(page, file);
+  // Points are given in parts of the page: all of it has to be on screen.
+  await showWholePage(page);
 }
 
 export const pane = (page: Page) => page.locator('.pane-end');
