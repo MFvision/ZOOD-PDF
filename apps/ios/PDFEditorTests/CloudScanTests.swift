@@ -90,8 +90,8 @@ final class CloudScanTests: XCTestCase {
     /// OneDrive for work: a drive's number is some 66 letters, the same for
     /// every file in it; the file's own comes after.
     private static let workDrive = "b!Xk3v9QmT7kW1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV2wX3yZ4aB5cD6eF7gH8iJ"
-    private let first = OneDriveClient.key(drive: workDrive, item: "01ABCDEFGHIJKLMNOPQRSTUVWX234567AA")
-    private let second = OneDriveClient.key(drive: workDrive, item: "01ZYXWVUTSRQPONMLKJIHGFEDC765432BB")
+    private var first: String { OneDriveClient.key(drive: Self.workDrive, item: "01ABCDEFGHIJKLMNOPQRSTUVWX234567AA") }
+    private var second: String { OneDriveClient.key(drive: Self.workDrive, item: "01ZYXWVUTSRQPONMLKJIHGFEDC765432BB") }
 
     private func drive() -> FakeDrive {
         FakeDrive([first: .init(name: "Invoice.pdf", version: 1, bytes: Data("first".utf8)),
