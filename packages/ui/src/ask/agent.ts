@@ -332,6 +332,21 @@ export function asksToRemember(words: string): boolean {
   return TO_REMEMBER.test(said) && !ASKS_TO_BE_TOLD.test(said);
 }
 
+// "Remind me at 9", «نبهني», "don't forget to call Sara": somebody is to speak up later. "Remember that Sara sends the reminders" is a fact.
+const TO_BE_REMINDED =
+  /\b(?:remind|alert|notify|wake) (?:me|us)\b|\blet me forget\b|\b(?:set|give|send)(?: me)? (?:an? |the )?(?:reminder|alarm|alert)\b|\b(?:don ?t forget|do not forget|remember) to\b|(?:^|\s)و?ت?(?:ذكرني|ذكريني|ذكرنا|نبهني|نبهيني|صحني|صحيني|قومني)(?=\s|$)|(?:تخليني|تخلني|تخلوني) انس/u;
+
+/**
+ * Whether the words ask to be reminded. Nothing in ZOOD speaks up at a time:
+ * such a request is kept as a note, and says so. "Remind me tomorrow at 9 to
+ * call Sara" was ticked "Done", and 9 o'clock would have passed in silence
+ * (the tester, 2026-12-31).
+ */
+export function asksToBeReminded(words: string): boolean {
+  const said = normalize(words);
+  return TO_BE_REMINDED.test(said) && !ASKS_TO_BE_TOLD.test(said);
+}
+
 // "remember that…", «تذكر إن…»: what stands in front of the fact itself.
 const REMEMBER_LEAD = /^(?:(?:please|and|also|then)\s+)*(?:remember|note|keep in mind|make a note|don['’]?t forget|do not forget)(?:\s+that)?[\s:,]+/i;
 const REMEMBER_LEAD_AR =

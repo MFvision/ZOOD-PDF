@@ -115,7 +115,7 @@ import type { Shortcut } from './shortcuts';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
-import { PLANNER_PROMPT, arrange, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
+import { PLANNER_PROMPT, arrange, asksToBeReminded, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
 import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
@@ -1368,6 +1368,11 @@ function Island() {
     }
     keepFact(fact, Date.now());
     const kept = factVerdict(fact, readJournal(), language);
+    if (kept.end === 'done' && asksToBeReminded(words)) {
+      // Kept, and never "done": nothing here speaks up when the time comes.
+      verdict.current = answered(translate(language, 'ask.check.fact.noReminder'));
+      return sayOnly(words, translate(language, 'ask.plan.noReminder', { fact }), spoken);
+    }
     verdict.current = kept;
     return sayOnly(words, kept.end === 'done' ? translate(language, 'ask.plan.remembered', { fact }) : kept.note, spoken);
   };
@@ -1866,7 +1871,9 @@ function Island() {
       got = await write(false);
     }
     if (era.current !== mine) return;
-    let fault = answerFault(cleanAnswer(got.text), whole, language, got);
+    const last = lastTurn.current;
+    const before = stillFresh(last, Date.now()) ? `${last.words} ${last.say}` : '';
+    let fault = answerFault(cleanAnswer(got.text), whole, language, { ...got, before });
     // An answer that does not hold is written once more: an empty one without the notes, a cut one
     // shorter, one in the wrong language told its language again.
     const again = secondTry(fault, got.timedOut);
@@ -1875,7 +1882,7 @@ function Island() {
       try {
         const next = await write(again !== 'plain', retryLine(again, language));
         if (era.current !== mine) return;
-        const nextFault = answerFault(cleanAnswer(next.text), whole, language, next);
+        const nextFault = answerFault(cleanAnswer(next.text), whole, language, { ...next, before });
         const closer = language === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);
         if (nextFault === null || (fault === 'empty' && nextFault !== 'empty') || (fault === 'language' && nextFault === 'language' && closer)) {
           got = next;
@@ -1892,6 +1899,11 @@ function Island() {
       uiLog('ask: the model wrote nothing');
       verdict.current = answerVerdict('empty', language, minutes);
       return sayOnly(whole, translate(language, 'ask.answer.nothing'), spoken);
+    }
+    if (fault === 'example') {
+      // Twice an example instead of an answer: said so, and not read out as if it were one.
+      verdict.current = answerVerdict(fault, language, minutes);
+      return sayOnly(whole, translate(language, 'ask.check.answer.off'), spoken);
     }
     const all = [decision.say, decision.text].filter(Boolean).join('\n');
     if (answeredOnly(whole, decision, spoken)) return;

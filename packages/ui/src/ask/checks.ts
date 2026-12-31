@@ -91,23 +91,38 @@ const OTHER_LANGUAGE =
   /\b(?:arabic|english|french|spanish|german|urdu|hindi|turkish|translate|translation|formula|code|command|email address|link|url)\b|(?:انجليزي|انقليزي|انكليزي|الانجليزيه|عربي|العربيه|فرنسي|اردو|ترجم|ترجمه|معادله|كود|رابط)/;
 
 /** What is wrong with a written answer, when something is. */
-export type AnswerFault = 'empty' | 'time' | 'cut' | 'language';
+export type AnswerFault = 'empty' | 'time' | 'cut' | 'language' | 'example';
+
+/**
+ * The examples a model is given in its instructions (`ANSWER_PROMPT`), and
+ * what a request that they do answer has in it. A small model hands one over
+ * as the answer now and then: «احكي لي عن غزوة أحد» got "The capital of France
+ * is Paris" (the real model, 2026-12-31).
+ */
+const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
+  [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capital|eiffel)\b|فرنس|باريس|عاصم|ايفل/],
+  [/^مرحبا احمد شكرا جزيلا علي مساعدتك قدرتها كثيرا$/, /احمد|شكر|زميل|\b(?:ahmed|ahmad|thank)/],
+];
 
 /**
  * Whether an answer holds: something was written, the engine was not
  * stopped by its time limit, the reply was not cut at its length, and it is
- * in the language the person used (unless they asked for another).
+ * in the language the person used (unless they asked for another), and it
+ * is no example out of its instructions. `before`: the turn it may go on from.
  */
 export function answerFault(
   written: string,
   asked: string,
   language: Language,
-  how: { cutOff?: boolean; timedOut?: boolean } = {},
+  how: { cutOff?: boolean; timedOut?: boolean; before?: string } = {},
 ): AnswerFault | null {
   const text = written.trim();
   if (!text) return 'empty';
   if (how.timedOut) return 'time';
   if (how.cutOff) return 'cut';
+  const said = normalize(text).replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const about = normalize(`${how.before ?? ''} ${asked}`);
+  if (EXAMPLES.some(([example, answers]) => example.test(said) && !answers.test(about))) return 'example';
   if (OTHER_LANGUAGE.test(normalize(asked))) return null;
   const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
   const latin = text.match(LATIN_LETTER)?.length ?? 0;
@@ -130,6 +145,7 @@ export function arabicShare(text: string): number {
 export function answerVerdict(fault: AnswerFault | null, language: Language, minutes = 0): Verdict {
   if (fault === 'empty') return failed(translate(language, 'ask.check.answer.empty'));
   if (fault === 'time') return failed(translate(language, 'ask.check.answer.time', { minutes: Math.max(1, minutes) }));
+  if (fault === 'example') return failed(translate(language, 'ask.check.answer.off'));
   if (fault === 'cut') return failed(translate(language, 'ask.check.answer.cut'));
   return answered();
 }

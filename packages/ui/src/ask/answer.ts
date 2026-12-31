@@ -105,9 +105,10 @@ export function answerTurn(asked: string, whole: string | null, moment: AnswerMo
  * not hold (`checks.ts`): one cut at its length is asked for shorter, one in
  * the wrong language is told the language again. Nothing for a plain retry.
  */
-export function retryLine(how: 'plain' | 'shorter' | 'language', language: 'ar' | 'en'): string {
+export function retryLine(how: 'plain' | 'shorter' | 'language' | 'off', language: 'ar' | 'en'): string {
   if (how === 'shorter')
     return 'Your last reply was too long and was cut off before its end. Reply again in at most 120 words, and finish your last sentence.';
+  if (how === 'off') return 'Important: your last reply was only an example, not about this message. Answer this message itself.';
   if (how === 'language')
     return language === 'ar'
       ? 'Important: write the whole reply in Arabic (العربية), not in English.'

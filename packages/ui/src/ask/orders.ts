@@ -104,6 +104,15 @@ export function asksForReply(asked: string): boolean {
   return /^(?:reply|respond|answer|رد|ردلي|جاوب)(?:ه|ها|هم)? /.test(strip(asked));
 }
 
+/** Mail and messages with what they are to say: "email Ahmed that I am late", "send Omar a message saying…". "Email Ahmed that file" is a file to be sent. */
+const WHO_EN = `(?!(?:this|that|these|those|it|me|us)\\b|(?:\\S+ ){0,2}(?:${FILES_EN}|attachments?|link)\\b)(?:my |the )?\\S+(?: (?!to\\b|that\\b|about\\b)\\S+)?`;
+const SAYS_EN = '(?:that|saying|telling|asking|about|to (?:say|tell|ask|let|thank)|and (?:say|tell|ask|thank|let)) \\S';
+const LETTER_EN = '(?:an? |the )?(?:\\S+ )?(?:e-?mail|message|text|note|reply)';
+const MAIL_SAYS_EN = new RegExp(`^(?:(?:e-?mail|mail) ${WHO_EN}|(?:send|drop|shoot) (?:${WHO_EN} ${LETTER_EN}|${LETTER_EN} (?:to|for) ${WHO_EN})) ${SAYS_EN}`);
+const MAIL_SAYS_AR = new RegExp(
+  `^و?(?:ارسل|ابعث|طرش|دز|رسل) (?:(?:رساله|ايميل|مسج|بريد|واتساب) )?(?:ل(?!نا |هذا)\\S{2,}|الي \\S+|حق \\S+)(?: (?!(?:ال)?(?:${FILES_AR})(?= |$))\\S+){0,2}? (?:ب?ان(?:ي|ه|ها|هم|نا|ك|كم)?|عن|[اينت]قول(?:ه|ها|هم)?|فيها|فيه) \\S`,
+);
+
 /**
  * Words for someone: "tell Ali I am free", «بلغ سارة إني متأخر». They are
  * written where the cursor is. "Email this to Ahmed" and "turn off the
@@ -112,7 +121,8 @@ export function asksForReply(asked: string): boolean {
  */
 export function asksToSayTo(asked: string): boolean {
   const said = strip(asked);
-  return /^(?:tell|let|text|message|whatsapp|ask|inform|notify|remind|dm|slack|ping|answer) (?!me\b|us\b|this\b|that\b|the \S+ (?:to|on)\b|it\b)\S+ (?!(?:this|that|the|my) (?:\S+ )?(?:file|document|pdf|contract|invoice|link|photo)s?\b)(?!to\b)\S/.test(said)
+  return MAIL_SAYS_EN.test(said) || MAIL_SAYS_AR.test(said)
+    || /^(?:tell|let|text|message|whatsapp|ask|inform|notify|remind|dm|slack|ping|answer) (?!me\b|us\b|this\b|that\b|the \S+ (?:to|on)\b|it\b)\S+ (?!(?:this|that|the|my) (?:\S+ )?(?:file|document|pdf|contract|invoice|link|photo)s?\b)(?!to\b)\S/.test(said)
     || /^(?:(?:قل|قول) ل(?!ي |نا )\S+|(?:بلغ|خبر|علم|اخبر|راسل|كلم|ذكر|اسال)(?:ه|ها|هم)?) (?:\S+ )?(?:ان|اني|انه|انها|اننا|عن|اذا|هل|ب\S+|يقول)(?= |$|\S)/.test(said);
 }
 
