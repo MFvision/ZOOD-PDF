@@ -618,7 +618,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [truth, tellDocument],
   );
   const [document, setDocument] = useState<RemoteDocument | null>(null);
-  const [documentBytes, setDocumentBytes] = useState<ArrayBuffer | null>(null);
+  const [documentBytes, drawDocumentBytes] = useState<ArrayBuffer | null>(null);
   const documentBytesRef = useRef<ArrayBuffer | null>(null);
   useEffect(() => {
     documentBytesRef.current = documentBytes;
@@ -738,6 +738,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const switchInFlight = useRef(false);
   /** The generation each file handed to a tool was read at (`readFile`), by the bytes themselves. */
   const readAt = useRef(new WeakMap<ArrayBuffer, number>());
+  // The bytes EmbedPDF was given, and whether redaction marks were made on
+  // them since: saves are kept as an update of those bytes, but not after a
+  // redaction, whose point is that nothing under it survives anywhere.
+  const embedBytesRef = useRef<ArrayBuffer | null>(null);
+  const redactedRef = useRef(false);
+  /**
+   * The view is given another file (null: it is closed). The only way to do
+   * it: from here a read takes these bytes, until the view has loaded them
+   * (`readView`). At once, and never again when React draws them: an effect
+   * did that as well, and with two steps of Undo pressed quickly the first
+   * one's ran after the second one's bytes were given. The view was then
+   * taken to be up to date with the older file, and Save read it: it failed,
+   * or wrote the file without the last step and called it saved (2026-12-31).
+   */
+  const giveView = useCallback(
+    (bytes: ArrayBuffer | null) => {
+      embedBytesRef.current = bytes;
+      truth.viewGiven(bytes);
+      redactedRef.current = false;
+      drawDocumentBytes(bytes);
+    },
+    [truth],
+  );
   /** The files on the other side of each step of the undo history (`edit.stack`). */
   const [copies] = useState(createFileCopies);
   /** The histories of the documents in the background tabs. */
@@ -1145,8 +1168,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setDocumentPassword(password);
         // At once: from here the view's side of the file is these bytes,
         // not the document it still shows (`docTruth.ts`).
-        truth.viewGiven(kept);
-        setDocumentBytes(kept);
+        giveView(kept);
         savedBytesRef.current = own;
         setOpenedFile(file);
         forgetLayerView();
@@ -1196,7 +1218,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds],
+    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds, giveView],
   );
 
   const unlockFile = useCallback(
@@ -1273,12 +1295,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void documentRef.current?.free();
     documentRef.current = null;
     setDocument(null);
-    setDocumentBytes(null);
+    giveView(null);
     setDocumentPassword(undefined);
     setOpenedFile(null);
     forgetLayerView();
     setSaveTarget(null);
-  }, [leaveDocument, forgetLayerView, setSaveTarget, noteEmbedEdits]);
+  }, [leaveDocument, forgetLayerView, setSaveTarget, noteEmbedEdits, giveView]);
 
   /**
    * Shows tab `key`: a parked one as it was left; one brought back from the
@@ -1928,16 +1950,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * update sealed with the file's own key. A file with nothing to redraw comes
    * back as it was, and a failure never costs the save.
    */
-  // The bytes EmbedPDF was given, and whether redaction marks were made on
-  // them since: saves are kept as an update of those bytes, but not after a
-  // redaction, whose point is that nothing under it survives anywhere.
-  const embedBytesRef = useRef<ArrayBuffer | null>(null);
-  const redactedRef = useRef(false);
-  useEffect(() => {
-    embedBytesRef.current = documentBytes;
-    truth.viewGiven(documentBytes);
-    redactedRef.current = false;
-  }, [documentBytes, truth]);
   useEffect(() => {
     if (pendingRedactions === 0) return;
     redactedRef.current = true;
@@ -2263,16 +2275,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const handBack = saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength);
       // At once, not when the effect runs: from here these bytes are the
       // view's side of the file, until it has loaded them (`readView`).
-      embedBytesRef.current = handBack;
-      truth.viewGiven(handBack);
       // Done when EmbedPDF has opened these bytes: `embedOpened`.
-      setDocumentBytes(handBack);
+      giveView(handBack);
     };
     void truth.handOverInTurn(carryOut).catch(() => {
       switchInFlight.current = false;
       dispatch({ type: 'DOCUMENT_FAILED', error: 'error.open' });
     });
-  }, [warraqOwns, readView, client, truth, changes, changeDocument, commitTabs, historyWithView, setHistory]);
+  }, [warraqOwns, readView, client, truth, changes, changeDocument, commitTabs, historyWithView, setHistory, giveView]);
 
   const clearRecent = useCallback(() => {
     clearStoredRecent();
@@ -3136,9 +3146,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       // At once, not when the effect runs: a read straight after this takes
       // these, until the view has loaded them (`readView`).
-      embedBytesRef.current = shown;
-      truth.viewGiven(shown);
-      setDocumentBytes(shown);
+      giveView(shown);
       changeDocument({
         type: 'DOCUMENT_RESHAPED',
         pageCount: opened.pageCount,
@@ -3147,7 +3155,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...(stack && { stack }),
       });
     },
-    [client, copies, forgetLayerView, keepLayerOwn, truth, changeDocument, historyWith, historyWithView, withOwnLayers],
+    [client, copies, forgetLayerView, keepLayerOwn, changeDocument, historyWith, historyWithView, withOwnLayers, giveView],
   );
   useEffect(() => {
     replaceLive.current = replaceCurrentFile;
@@ -3170,11 +3178,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       layersShownRef.current = [...visible];
       setLayersShown([...visible]);
       returnToPage.current = stateRef.current.currentPage;
-      embedBytesRef.current = blobs[0];
-      truth.viewGiven(blobs[0]);
-      setDocumentBytes(blobs[0]);
+      giveView(blobs[0]);
     },
-    [client, readFile, keepLayerOwn, truth],
+    [client, readFile, keepLayerOwn, giveView],
   );
 
   /** The layers shown now become the file's own: it is changed, to be saved. */
@@ -3194,10 +3200,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setHistory(EMPTY_EDIT_STACK);
     if (!own) return;
     returnToPage.current = stateRef.current.currentPage;
-    embedBytesRef.current = own;
-    truth.viewGiven(own);
-    setDocumentBytes(own);
-  }, [readFile, forgetLayerView, truth, setHistory]);
+    giveView(own);
+  }, [readFile, forgetLayerView, setHistory, giveView]);
 
   /**
    * `bytes`, made from the document as it was at `generation`, take its
