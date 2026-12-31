@@ -1,5 +1,6 @@
 import { normalize } from '../ai/chat/commands';
 import { asksToRemember } from './agent';
+import { strangeWords } from './vocabulary';
 
 /**
  * Requests for something no setting does: a file sent, opened or put away,
@@ -93,7 +94,7 @@ export function asksSomethingElse(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');
   if (!said || SETTING.test(said) || AT_START.test(said)) return false;
   if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said)) return true;
-  return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|don ?t forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
+  return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|wake me|alert me|don ?t forget|don ?t let me forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
 }
 
 /**
@@ -108,10 +109,11 @@ export function asksSomethingElse(words: string): boolean {
 const PROGRAM_EN = String.raw`(?:(?:microsoft|ms|google|apple) )?(?:outlook|gmail|e-?mail app|excel|word|power ?point|onenote|teams|slack|skype|webex|chrome|safari|firefox|edge|whatsapp|telegram|signal|snapchat|instagram|facebook|twitter|linkedin|tiktok|youtube|netflix|spotify|maps|photoshop|figma|canva|notion|notepad|calculator|task manager|control panel|the (?:browser|terminal|start menu|taskbar|app store))`;
 const OF_ANOTHER_EN = new RegExp(
   [
-    String.raw`\b(?:in|inside|on|of|from|for|my|the|open|launch|start|close|quit) (?:my |the )?${PROGRAM_EN}\b(?! (?:count|list|by word)\b)`,
+    String.raw`\b(?:in|inside|on|of|from|for|my|the|open|launch|start|close|quit) (?:my |the )?${PROGRAM_EN}\b(?! (?:count|list|by word|files?|documents?|sheets?)\b)`,
     String.raw`\b(?:outlook|gmail|excel|powerpoint|teams|chrome|safari|firefox|whatsapp|telegram|youtube|router|modem|wi-?fi|bluetooth) (?:settings?|preferences|options|app|window|tab)s?\b`,
     String.raw`\b(?:english|arabic|french|urdu|other|on-?screen) keyboard\b|\bkeyboard (?:language|layout|input|to (?:english|arabic))\b|\bkeyboard(?:'s)? (?:light|backlight)\b`,
     String.raw`\b(?:the|my|our|on|off) (?:router|modem|wi-?fi|bluetooth|hotspot|music|song|radio|tv|television|lights|air ?con(?:ditioner)?|ac|car|alarm|wallpaper|taskbar|screensaver|ringtone|volume of the (?:music|song|video)|airplane mode)\b|\b(?:desktop|screen|phone|computer|mac|pc) (?:wallpaper|background)\b|^(?:play|pause|stop|skip) (?:the |some |this )?(?:music|song|radio|video)\b|\bwi-?fi\b|\bbluetooth\b`,
+    String.raw`\b(?:switch|change|set|turn|update|restart|shut down) windows\b(?! (?:mode|or tabs)\b)|\b(?:two|2|both) windows\b|\bdesktop icons?\b|\b(?:my|the|this) (?:iphone|ipad|phone|android|laptop|watch)\b(?! as\b)`,
     String.raw`\bmy status\b|\b(?:in|of|inside) (?:this|the|my) (?:\S+ )?(?:e-?mail|message|letter|chat|browser|website|video)\b`,
   ].join('|'),
 );
@@ -124,16 +126,20 @@ const OF_ANOTHER_AR = new RegExp(
     String.raw`(?:^| )(?:بال|ال)${PROGRAM_AR}(?= |$)`,
     String.raw`(?:^| )(?:و|ب|ل|لل|بال|ال)?${THING_AR}(?= |$)`,
     String.raw`(?:^| )لغه (?:ال)?(?:لوحه (?:ال)?مفاتيح|كتابه بالكيبورد)|(?:^| )(?:حول|غير|بدل)(?: ال| )لوحه (?:ال)?مفاتيح (?:ل|لل|الي)\S`,
-    String.raw`(?:^| )خلفيه (?:ال)?(?:جهاز|كمبيوتر|لابتوب|جوال|سطح المكتب|شاشه)(?= |$)`,
+    String.raw`(?:^| )خلفيه (?:ال)?(?:جهاز|كمبيوتر|لابتوب|جوال|سطح المكتب|شاشه)(?= |$)|(?:^| )(?:لغه|اعدادات|صوت|شاشه|خط|ثيم) (?:ال)?(?:جوال|جوالي|ايفون|ايباد|لابتوب)(?= |$)`,
     String.raw`(?:^| )(?:في|من|داخل) (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رساله|بريد|محادثه|فيديو)(?= |$)`,
   ].join('|'),
 );
 /** A question no word at its start gives away: «من كتب…», and one asked at the end, «صوتي تعبان وش أشرب». */
-const ASKED_AR = /^(?:من|مين) (?!(?:اليوم|الحين|الان|بكره|بعد|قبل|هنا|غير|دون|فضلك|ال)(?= |$|\S))[ء-ي]{3,}(?= )| (?:وش|ايش|شو) (?:ا|ن)[ء-ي]{2,5}$/;
+const ASKED_AR = /^(?:من|مين) (?!(?:اليوم|الحين|الان|بكره|بعد|قبل|هنا|غير|دون|فضلك|وين|اين|فين|خلال|ال))[ء-ي]{3,}(?= )| (?:وش|ايش|شو) (?:ا|ن)[ء-ي]{2,5}$/;
 
-/** Whether `words` are about another program or the computer itself, and not about ZOOD's settings. */
+/**
+ * Whether `words` are about another program or the computer itself, and not
+ * about ZOOD's settings: one is named, or a word is among them that none of
+ * ZOOD's settings and commands has (`vocabulary.ts`).
+ */
 export function asksOfAnother(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');
   if (!said || /\bzood\b|زود/.test(said)) return false;
-  return OF_ANOTHER_EN.test(said) || OF_ANOTHER_AR.test(said) || ASKED_AR.test(said);
+  return OF_ANOTHER_EN.test(said) || OF_ANOTHER_AR.test(said) || ASKED_AR.test(said) || strangeWords(said).length > 0;
 }

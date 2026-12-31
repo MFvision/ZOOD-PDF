@@ -21,6 +21,7 @@ import * as research from './research';
 import * as settingsBook from './settingsBook';
 import * as shortcuts from './shortcuts';
 import * as today from './today';
+import { strangeWords } from './vocabulary';
 import * as commands from '../ai/chat/commands';
 import * as sortPlan from '../sort/plan';
 import * as sortVoice from '../sort/voice';
@@ -67,6 +68,7 @@ const READERS: Record<string, (s: string) => unknown> = {
   asksToSayTo: orders.asksToSayTo,
   asksSomethingElse: elsewhere.asksSomethingElse,
   asksOfAnother: elsewhere.asksOfAnother,
+  strangeWords,
   asksToBeReminded: agent.asksToBeReminded,
   unprovenDetails: (words) => draft.unprovenDetails(words, words.slice(5)),
   answerFault: (words) => checks.answerFault(words, words, 'en', { before: words }),

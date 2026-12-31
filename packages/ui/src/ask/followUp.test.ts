@@ -168,8 +168,8 @@ describe('the languages a short spoken answer is heard as', () => {
   });
   it('an English question answered in Arabic: what was no yes and no no is read once more, as Arabic', () => {
     // «لا» came out as "La." and "Love.", «نعم» as "Nam." and "Now." (the tester's recordings, 2026-12-31).
-    for (const heard of ['La.', 'Love.', 'Nam.', 'name.', 'Now.', '', 'No.', 'no']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, ['ar']]);
-    for (const heard of ['Yes.', 'Sure, go ahead.', 'لا', 'نعم.', 'open the last file instead']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, null]);
+    for (const heard of ['La.', 'Love.', 'Nam.', 'name.', 'Now.', '', 'No.', 'no', 'Yeah.', 'Yes.']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, ['ar']]);
+    for (const heard of ['Sure, go ahead.', 'لا', 'نعم.', 'open the last file instead']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, null]);
     expect(readAgainAs(['ar'], 'كلام')).toBeNull();
     expect(readAgainAs(null, 'La.')).toBeNull();
   });
@@ -184,5 +184,8 @@ describe('the languages a short spoken answer is heard as', () => {
     // 5 of 30 people saying «نعم» were heard "No.": the host gives nothing for a «نعم» that English hears as "no".
     expect(settledAnswer('No.', 'نعم.')).toBe('');
     expect(settledAnswer('No.', '')).toBe('');
+    // And one «لا» was heard "Yeah." (the third judge's recordings): a no is never taken for a yes.
+    expect(settledAnswer('Yeah.', 'لا.')).toBe('');
+    for (const second of ['yes.', 'نعم.', 'ya', '']) expect(settledAnswer('Yes.', second)).toBe('Yes.');
   });
 });

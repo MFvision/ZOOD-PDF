@@ -56,11 +56,17 @@ fixed, each with a test that fails on the commit before its fix.
   search that finds nothing is a cross. `e2e/ask-truth.mjs`.
 - **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
   `ask/coverage.cases.ts` lists what must never be one. "Open my last files at start" is one
-  (`AT_START` in `ask/elsewhere.ts`).
+  (`AT_START` in `ask/elsewhere.ts`). A request that names another program or the computer's own
+  things ("open a new window in Excel", «حوّل الكيبورد للعربي») changes no setting (`asksOfAnother`).
+- **A reminder is only a note.** Nothing in ZOOD speaks up at a time, so "remind me at 9" is kept
+  as a note, gets no tick, and says so (`asksToBeReminded` in `ask/agent.ts`). Real reminders would
+  be a new feature.
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
-- **A reply with a phone or other long number, a web, email or street address, or a date (Hijri
-  too) found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
+- **An example of its own instructions** ("The capital of France is Paris") given as the answer to
+  something else is asked for again, and a second time is a cross (`EXAMPLES` in `ask/checks.ts`).
+- **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
+  or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
   them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.

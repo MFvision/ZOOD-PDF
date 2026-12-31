@@ -363,16 +363,29 @@ export function answerLanguages(turn: LastTurn | null, seconds: number, now: num
 }
 
 /**
- * The language a short answer is read in once more, or nothing: what came
- * out of both languages as no yes and no no. People here answer an English
- * question in Arabic too, and with English allowed beside it «لا» was
- * written "La." or "Love.", and «نعم» "Nam." or "Now.". Held to Arabic it
- * is heard as said. Only a yes or a no is taken from the second reading:
- * anything else stays as it was first heard.
+ * The language a short answer is read in once more, or nothing. People here
+ * answer an English question in Arabic too, and with English allowed beside
+ * it «لا» was written "La." or "Love.", and «نعم» "Nam.", "Now." or "No.".
+ * Of 57 recordings of Arabic speakers 20 were right; with the second reading
+ * 49 are, 8 are asked again, and none is taken for the opposite (the larger
+ * hearing model, 2026-12-31). Of 80 in English, 2 are asked again.
  */
 export function readAgainAs(langs: readonly string[] | null, heard: string): string[] | null {
-  if (!langs || langs.length < 2 || isYes(heard) || isNo(heard)) return null;
+  if (!langs || langs.length < 2 || /[ء-ي]/.test(heard)) return null;
   return heard.trim().split(/\s+/).length <= 2 ? ['ar'] : null;
+}
+
+/**
+ * What was said, from both readings. Only a yes or a no is taken from the
+ * second. Where the two are opposite, nothing was heard and the person is
+ * asked again: «نعم» was heard "No.", and once «لا» was "Yeah.", which would
+ * have let something be done. The host itself gives nothing for a «نعم»
+ * that English hears as "no".
+ */
+export function settledAnswer(first: string, second: string): string {
+  if (isYes(first)) return isNo(second) ? '' : first;
+  if (isNo(first)) return second.trim() === '' || isYes(second) ? '' : first;
+  return isYes(second) || isNo(second) ? second : first;
 }
 
 /**

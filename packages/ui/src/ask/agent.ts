@@ -324,17 +324,11 @@ const TO_REMEMBER =
 const ASKS_TO_BE_TOLD =
   /\b(?:remind me|remember) (?:what|when|where|who|which|why|how|if|whether)\b|(?:ذكرني|ذكريني|تذكر) (?:وش|ايش|متي|وين|مين|كيف|كم|ليش|هل|اذا)(?=\s|$)/u;
 const STARTS_REMEMBER =
-  /^(?:remember|remind me|don ?t forget|do not forget|note that|note down|keep in mind|make a note)(?= |$)|^و?(?:ذكرني|ذكريني|تذكر|تذكري|لا تنس|لا تنسي|لاتنس|سجل عندك|احفظ عندك|خل في بالك|خلي في بالك|(?:احفظ|سجل)(?: لي| عندك)? ان(?:ه|ي|ها|هم|نا)?)(?= |$)/;
-
-/** Whether the words ask for something to be kept for later. */
-export function asksToRemember(words: string): boolean {
-  const said = normalize(words);
-  return TO_REMEMBER.test(said) && !ASKS_TO_BE_TOLD.test(said);
-}
+  /^(?:remember|remind me|wake me|alert me|(?:set|give me|send me) (?:an? |the )?(?:reminder|alarm|alert)|don ?t let me forget|don ?t forget|do not forget|note that|note down|keep in mind|make a note)(?= |$)|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني انس[يى]?|تذكر|تذكري|لا تنس|لا تنسي|لاتنس|سجل عندك|احفظ عندك|خل في بالك|خلي في بالك|(?:احفظ|سجل)(?: لي| عندك)? ان(?:ه|ي|ها|هم|نا)?)(?= |$)/;
 
 // "Remind me at 9", «نبهني», "don't forget to call Sara": somebody is to speak up later. "Remember that Sara sends the reminders" is a fact.
 const TO_BE_REMINDED =
-  /\b(?:remind|alert|notify|wake) (?:me|us)\b|\blet me forget\b|\b(?:set|give|send)(?: me)? (?:an? |the )?(?:reminder|alarm|alert)\b|\b(?:don ?t forget|do not forget|remember) to\b|(?:^|\s)و?ت?(?:ذكرني|ذكريني|ذكرنا|نبهني|نبهيني|صحني|صحيني|قومني)(?=\s|$)|(?:تخليني|تخلني|تخلوني) انس/u;
+  /\b(?:remind|alert|wake) (?:me|us)\b|\blet me forget\b|\b(?:set|give|send)(?: me)? (?:an? |the )?(?:reminder|alarm|alert)\b|\b(?:don ?t forget|do not forget|remember) to\b|(?:^|\s)و?ت?(?:ذكرني|ذكريني|ذكرنا|نبهني|نبهيني|صحني|صحيني|قومني)(?=\s|$)|(?:تخليني|تخلني|تخلوني) انس/u;
 
 /**
  * Whether the words ask to be reminded. Nothing in ZOOD speaks up at a time:
@@ -345,6 +339,12 @@ const TO_BE_REMINDED =
 export function asksToBeReminded(words: string): boolean {
   const said = normalize(words);
   return TO_BE_REMINDED.test(said) && !ASKS_TO_BE_TOLD.test(said);
+}
+
+/** Whether the words ask for something to be kept for later. */
+export function asksToRemember(words: string): boolean {
+  const said = normalize(words);
+  return (TO_REMEMBER.test(said) || TO_BE_REMINDED.test(said)) && !ASKS_TO_BE_TOLD.test(said);
 }
 
 // "remember that…", «تذكر إن…»: what stands in front of the fact itself.
