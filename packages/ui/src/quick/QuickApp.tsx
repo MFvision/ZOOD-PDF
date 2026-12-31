@@ -188,6 +188,11 @@ function QuickWindow() {
     }
   };
 
+  /** What the main button does, and Enter among the pages or in their list. */
+  const go = () => {
+    if (tool && ready) void run(tool, options, retry.length > 0 ? retry : undefined);
+  };
+
   /** Runs the tool again on the files that failed, and only those. */
   const tryAgain = () => {
     const failed = [...states.entries()].filter(([, state]) => state.state === 'failed').map(([key]) => key);
@@ -408,6 +413,7 @@ function QuickWindow() {
                 setPassword(given);
                 setAttempt((count) => count + 1);
               }}
+              onEnter={go}
               leaving={phase !== 'options'}
               hintId={hintId}
             />
@@ -427,7 +433,7 @@ function QuickWindow() {
         {phase === 'options' ? (
           <>
             {work && (picks === 'pages' || picks === 'cuts') ? (
-              <PagesList picks={picks} options={options} onOptions={setOptions} work={work} count={pageCount} problemId={problemId} note={saved} />
+              <PagesList picks={picks} options={options} onOptions={setOptions} onEnter={go} work={work} count={pageCount} problemId={problemId} note={saved} />
             ) : null}
             <IconButton
               label={
@@ -445,7 +451,7 @@ function QuickWindow() {
               className="quick-do"
               aria-describedby={retry.length > 0 ? undefined : waitsFor}
               disabled={!ready}
-              onClick={() => tool && void run(tool, options, retry.length > 0 ? retry : undefined)}
+              onClick={go}
             />
           </>
         ) : null}

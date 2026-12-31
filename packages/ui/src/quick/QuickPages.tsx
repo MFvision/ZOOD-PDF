@@ -51,13 +51,15 @@ export interface QuickPagesProps {
   name: string;
   several: boolean;
   onPassword: (password: string) => void;
+  /** Enter among the pages: what the main button does. */
+  onEnter: () => void;
   /** The work has begun. */
   leaving: boolean;
   /** The id of the line that says how to choose, for the button that waits for it. */
   hintId: string;
 }
 
-export function QuickPages({ tool, picks, options, onOptions, work, file, name, several, onPassword, leaving, hintId }: QuickPagesProps) {
+export function QuickPages({ tool, picks, options, onOptions, work, file, name, several, onPassword, onEnter, leaving, hintId }: QuickPagesProps) {
   const { t, lang } = useI18n();
   if (file.is === 'locked') {
     // Protect and Unlock ask for passwords of their own, beside this.
@@ -117,6 +119,7 @@ export function QuickPages({ tool, picks, options, onOptions, work, file, name, 
         chosen={chosen}
         onChoose={(pages) => onOptions(pointedAt(picks, options, pages, count, several))}
         onAll={() => onOptions(picks === 'cuts' ? cutEvery(options, 1) : wholeChoice(options, 'all'))}
+        onEnter={onEnter}
         fileOf={work?.fileOf}
         paper={tool.id === 'resize' ? PAPER_SIZES[(options as ResizeStep).paper] : null}
         mark={mark}
@@ -203,7 +206,7 @@ const TYPING_MS = 500;
  * The same choice as a list of page numbers, for those who would rather
  * type it. Beside it stands what is wrong with it, or else `note`.
  */
-export function PagesList({ picks, options, onOptions, work, count, problemId, note }: { picks: 'pages' | 'cuts'; options: unknown; onOptions: (options: unknown) => void; work: PageWork; count: number; problemId: string; note: ReactNode }) {
+export function PagesList({ picks, options, onOptions, onEnter, work, count, problemId, note }: { picks: 'pages' | 'cuts'; options: unknown; onOptions: (options: unknown) => void; onEnter: () => void; work: PageWork; count: number; problemId: string; note: ReactNode }) {
   const { t } = useI18n();
   const id = useId();
   const { trouble } = work;
@@ -229,6 +232,7 @@ export function PagesList({ picks, options, onOptions, work, count, problemId, n
         value={work.typed}
         aria-invalid={trouble !== null}
         onChange={(event) => onOptions(typedList(picks, options, event.target.value))}
+        onKeyDown={(event) => event.key === 'Enter' && onEnter()}
       />
       {trouble && said === trouble ? (
         <p id={problemId} className="quick-problem" role="alert">

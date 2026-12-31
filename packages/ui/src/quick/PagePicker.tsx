@@ -74,6 +74,8 @@ export interface PagePickerProps {
   onChoose: (chosen: ReadonlySet<number>) => void;
   /** Ctrl+A or Cmd+A. */
   onAll: () => void;
+  /** Enter: what the window's main button does. */
+  onEnter: () => void;
   /** Split: which new file each page goes in. */
   fileOf?: readonly (number | null)[] | null;
   /** Resize: the paper the chosen pages go on, upright, in points. */
@@ -237,7 +239,7 @@ interface Sweep {
   moved: boolean;
 }
 
-export function PagePicker({ label, doc, picks, chosen, onChoose, onAll, fileOf = null, paper = null, mark = null, leaving = false }: PagePickerProps) {
+export function PagePicker({ label, doc, picks, chosen, onChoose, onAll, onEnter, fileOf = null, paper = null, mark = null, leaving = false }: PagePickerProps) {
   const { dir } = useI18n();
   const rtl = dir === 'rtl';
   const id = useId();
@@ -496,7 +498,13 @@ export function PagePicker({ label, doc, picks, chosen, onChoose, onAll, fileOf 
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     if (!grid || leaving || picks === 'look' || items === 0 || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key === ' ' || event.key === 'Enter') {
+    // Not one more press on the page in hand: whoever clicks the last page and then Enter means "go".
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      onEnter();
+      return;
+    }
+    if (event.key === ' ') {
       event.preventDefault();
       setByKeys(true);
       turn(active);

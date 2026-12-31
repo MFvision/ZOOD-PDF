@@ -344,7 +344,7 @@ test.describe('Extract pages, the scissors', () => {
   });
 
   test('pages of sizes no honest file has are there to choose, and do not keep the ones after them from being drawn', async ({ page, stayLocal: _ }) => {
-    const nines = '9'.repeat(60);
+    const nines = `${'9'.repeat(60)}.0`;
     // A line, a thread, a dot, nothing at all, and wider than numbers go.
     const boxes = ['0 0 100000 10', '0 0 10 100000', '0 0 1 1', '0 0 0 0', `0 0 ${nines} 842`, `0 0 ${nines} ${nines}`];
     const quick = await open(page, { tool: 'extract', files: [{ name: 'report.pdf', bytes: bigPdf(9, boxes) }] });

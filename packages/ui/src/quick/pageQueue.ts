@@ -34,16 +34,19 @@ export class PageQueue<T> {
     while (!this.stopped && this.under.size < this.atOnce && this.wanted.length > 0) {
       const page = this.wanted.shift()!;
       this.under.add(page);
-      const settle = (hand: () => void) => {
-        this.under.delete(page);
-        if (this.stopped) return;
-        hand();
-        this.next();
-      };
-      this.draw(page).then(
-        (picture) => settle(() => this.drawn(page, picture)),
-        (error: unknown) => settle(() => this.failed(page, error)),
-      );
+      void this.draw(page)
+        .then((picture) => {
+          if (!this.stopped) this.drawn(page, picture);
+        })
+        // Refused by the engine, or drawn as something that cannot be put up (a page so thin that its picture is no
+        // pixels high): this one has no picture, and the next still gets its turn.
+        .catch((error: unknown) => {
+          if (!this.stopped) this.failed(page, error);
+        })
+        .then(() => {
+          this.under.delete(page);
+          this.next();
+        });
     }
   }
 }
