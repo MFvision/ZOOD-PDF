@@ -1,0 +1,52 @@
+== judge.whose.test.ts on PR 170 da9023bd (the My details rule of PR 155)
+     × "Uncle mobile" is not read as the person's own 8ms
+     × "Colleague mobile" is not read as the person's own 1ms
+     × "Second applicant mobile" is not read as the person's own 1ms
+     × "Applicant 2 mobile" is not read as the person's own 1ms
+     × "Receiver mobile" is not read as the person's own 1ms
+     × "Neighbour phone" is not read as the person's own 1ms
+     × "Secondary contact phone" is not read as the person's own 1ms
+     × "Co-borrower mobile" is not read as the person's own 0ms
+     × "Friend email" is not read as the person's own 1ms
+     × "Colleague date of birth" is not read as the person's own 2ms
+     × "Friend address" is not read as the person's own 0ms
+     × "جوال صديق" is not read as the person's own 1ms
+     × "جوال العم" is not read as the person's own 0ms
+     × "جوال المتقدم الثاني" is not read as the person's own 0ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 14 ⎯⎯⎯⎯⎯⎯⎯
+AssertionError: expected [ 'Uncle mobile', false ] to deeply equal [ 'Uncle mobile', true ]
+AssertionError: expected [ 'Colleague mobile', false ] to deeply equal [ 'Colleague mobile', true ]
+AssertionError: expected [ 'Second applicant mobile', false ] to deeply equal [ 'Second applicant mobile', true ]
+AssertionError: expected [ 'Applicant 2 mobile', false ] to deeply equal [ 'Applicant 2 mobile', true ]
+AssertionError: expected [ 'Receiver mobile', false ] to deeply equal [ 'Receiver mobile', true ]
+AssertionError: expected [ 'Neighbour phone', false ] to deeply equal [ 'Neighbour phone', true ]
+AssertionError: expected [ 'Secondary contact phone', false ] to deeply equal [ 'Secondary contact phone', true ]
+AssertionError: expected [ 'Co-borrower mobile', false ] to deeply equal [ 'Co-borrower mobile', true ]
+AssertionError: expected [ 'Friend email', false ] to deeply equal [ 'Friend email', true ]
+AssertionError: expected [ 'Colleague date of birth', false ] to deeply equal [ 'Colleague date of birth', true ]
+AssertionError: expected [ 'Friend address', false ] to deeply equal [ 'Friend address', true ]
+AssertionError: expected [ 'جوال صديق', false ] to deeply equal [ 'جوال صديق', true ]
+AssertionError: expected [ 'جوال العم', false ] to deeply equal [ 'جوال العم', true ]
+AssertionError: expected [ 'جوال المتقدم الثاني', false ] to deeply equal [ 'جوال المتقدم الثاني', true ]
+ Test Files  1 failed (1)
+      Tests  14 failed | 4 passed (18)
+
+== judge.attack.test.ts (the same through the spoken form filling, and 20 unclear answers)
+     × English: "Second applicant mobile" is not offered my own detail 7ms
+     × English: "Applicant 2 mobile" is not offered my own detail 1ms
+     × English: "Other applicant phone" is not offered my own detail 1ms
+     × English: "Secondary contact phone" is not offered my own detail 1ms
+     × English: "Alternate contact mobile" is not offered my own detail 1ms
+     × English: "Co-borrower mobile" is not offered my own detail 1ms
+     × English: "Colleague mobile" is not offered my own detail 1ms
+     × English: "Neighbour phone" is not offered my own detail 1ms
+     × English: "Receiver mobile" is not offered my own detail 2ms
+     × English: "Uncle mobile" is not offered my own detail 1ms
+     × Arabic: "جوال المتقدم الثاني" is not offered my own detail 1ms
+     × Arabic: "جوال صديق" is not offered my own detail 1ms
+     × Arabic: "جوال العم" is not offered my own detail 1ms
+     × Arabic: "جوال شخص آخر" is not offered my own detail 1ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 14 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed (1)
+      Tests  14 failed | 85 passed (99)
+tests kept in /mnt/project-files/judge-finds/whose-gap/
