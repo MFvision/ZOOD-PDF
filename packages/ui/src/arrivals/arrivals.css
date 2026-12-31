@@ -1,25 +1,38 @@
 /* The quick options over a file that was just shared to the app. */
-.quick-options {
+.arrival-options {
   padding-block: var(--space-2);
   padding-inline: var(--space-4);
 }
 
 /* One line on the narrowest phone: the options scroll, the cross stays. */
-.quick-options-row {
+.arrival-options-row {
   display: flex;
   flex: 1;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-inline-size: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.quick-options-row > * {
+.arrival-options-row > * {
   flex: none;
 }
 
+/* Tight enough on a phone that all four are seen, or the last is seen to go on. */
+@media (width <= 640px) {
+  .arrival-options {
+    gap: var(--space-2);
+    padding-inline: var(--space-3) 0;
+  }
+
+  .arrival-options .arrival-options-row .icon-btn-labeled {
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+}
+
 @media (pointer: coarse) {
-  .quick-options .icon-btn {
+  .arrival-options .icon-btn {
     min-block-size: 44px;
     min-inline-size: 44px;
   }

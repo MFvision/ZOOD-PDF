@@ -142,7 +142,7 @@ export function WalletFill() {
         </label>
       )}
       {!profileHasDetails(profile) && <p className="tool-panel-note">{t('wallet.fill.empty')}</p>}
-      <StartWhenAsked start={() => profileHasDetails(profile) && void start('fill')} />
+      <StartWhenAsked start={() => profileHasDetails(profile) && void start('fill')} answered={review !== null || note !== null} />
       <div className="tool-actions">
         <IconButton label={t('wallet.fill.start')} icon={<Icon of={PenLine} />} showLabel disabled={busy || !profileHasDetails(profile)} onClick={() => void start('fill')} />
         <IconButton label={t('wallet.learn.start')} icon={<Icon of={BookmarkPlus} />} showLabel disabled={busy} onClick={() => void start('learn')} />
@@ -212,10 +212,15 @@ export function WalletFill() {
   );
 }
 
-/** Starts the fill asked for from the quick options, now that the form and the details are both here. */
-function StartWhenAsked({ start }: { start: () => void }) {
+/**
+ * Starts the fill asked for from the quick options, now that the form and the
+ * details are both here, and brings its answer into view: it is below the
+ * tool's own buttons, out of sight on a phone.
+ */
+function StartWhenAsked({ start, answered }: { start: () => void; answered: boolean }) {
   const latest = useRef(start);
   const here = useRef<HTMLSpanElement>(null);
+  const asked = useRef(false);
   useEffect(() => {
     latest.current = start;
   });
@@ -223,10 +228,15 @@ function StartWhenAsked({ start }: { start: () => void }) {
     () =>
       onWalletFillRequest(() => {
         latest.current();
-        // The review is below the tool's own buttons, out of sight on a phone.
         here.current?.parentElement?.scrollIntoView({ block: 'start' });
+        asked.current = true;
       }),
     [],
   );
+  useEffect(() => {
+    if (!asked.current || !answered) return;
+    here.current?.parentElement?.scrollIntoView({ block: 'start' });
+    asked.current = false;
+  }, [answered]);
   return <span ref={here} hidden />;
 }

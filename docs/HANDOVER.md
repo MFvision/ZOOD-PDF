@@ -9,6 +9,27 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Files shared to ZOOD (2026-12-31)
+
+- The owner's report: a file shared on the iPhone showed a check mark, then was found low in the
+  list when he opened the app. Cause: the share extension and `takeInbox()` kept the file's own
+  modification date, and My documents sorts newest first by that date. A shared file is now
+  stamped with the time it arrived (`Shared/Arrivals.swift`).
+- iPhone and iPad: one new file opens by itself when ZOOD is opened, unless the person is busy in
+  another; several stand first on Home under "Just added", each marked New until opened. The check
+  mark says to open ZOOD. Apple gives a share extension no supported way to open its app, so it
+  offers an optional notification instead (asked once, off until allowed, also in Settings).
+- Over a file that just came in, on iPhone, iPad and Android: Sign, Autofill, Summarize, Ask AI.
+  Nothing is summarized until the person presses it. On the iPhone, Autofill works with no AI
+  model too (`WordListEngine`, the desktop's word list); before, its button did nothing.
+- Android: several PDFs shared at once each open in a tab; they used to go to Combine
+  (`packages/ui/src/arrivals/`). There is no "Just added" list there: the tabs are that list.
+- Proven in a phone-sized Chromium by `e2e/shared-files.spec.ts`, with a stand-in for the Android
+  host. The iPhone side is checked by `ArrivalsTests` and `ArrivalsUITests` in the `iOS compile`
+  workflow; see the pull request for its result. Not tried on a real iPhone, iPad or Android
+  phone. The share sheet itself is not driven by a test.
+- Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
+
 ## Reliability round of 2026-12-21 (PR #147, carrying #146)
 
 - The owner's eight reports (double-click open, form drop-downs, Settings layout, signature

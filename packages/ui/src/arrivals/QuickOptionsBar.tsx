@@ -42,8 +42,8 @@ export function QuickOptionsBar({ onClose }: { onClose: () => void }) {
   const ask = () => dispatch({ type: 'SET_ACTIVE_TOOL', tool: 'ai' });
 
   return (
-    <div className="banner quick-options" role="group" aria-label={t('quickOptions.title')}>
-      <div className="quick-options-row">
+    <div className="banner arrival-options" role="group" aria-label={t('quickOptions.title')}>
+      <div className="arrival-options-row">
         <IconButton label={t('quickOptions.sign')} icon={<Icon of={FileSignature} />} showLabel onClick={sign} />
         {fillable && <IconButton label={t('quickOptions.autofill')} icon={<Icon of={PenLine} />} showLabel onClick={autofill} />}
         <IconButton label={t('quickOptions.summarize')} icon={<Icon of={TextQuote} />} showLabel onClick={summarize} />
