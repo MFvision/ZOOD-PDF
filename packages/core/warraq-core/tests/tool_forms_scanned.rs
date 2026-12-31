@@ -45,6 +45,17 @@ fn the_scanned_forms_are_found_well() {
     holds(&scores);
 }
 
+/// Forms drawn after the detector was written: other sizes, line weights,
+/// layouts and fonts, a photo of a sheet, a copier's pure black and white.
+/// What it found of them before it was made better on them, and after, is in
+/// docs/testing/scanned-forms.md.
+#[test]
+fn the_forms_drawn_after_it_was_written_are_found_as_well() {
+    let scores = run(&folder(), "held-out", false);
+    assert_eq!(scores.len(), 30, "ten pages, clean and worn two ways");
+    holds(&scores);
+}
+
 #[test]
 fn a_page_that_is_one_picture_says_where_its_blanks_are() {
     let page = detect(scan("ar-lines.pdf"), json!({}));
@@ -151,6 +162,18 @@ fn the_words_a_host_read_name_the_blanks() {
         "{} of {} of the right kind",
         all.typed,
         all.labelled
+    );
+    let mut all = Score::default();
+    for s in run(&folder(), "held-out", true) {
+        all.add(&s);
+    }
+    assert!(all.labelled > 500, "{}", all.labelled);
+    assert!(
+        all.named as f32 >= 0.9 * all.labelled as f32,
+        "{} of {} named in the second set; {:#?}",
+        all.named,
+        all.labelled,
+        all.misnamed
     );
     // Arabic from the right of its line, English from the left of its own.
     let layout = &truth.layouts["ar-lines"];
