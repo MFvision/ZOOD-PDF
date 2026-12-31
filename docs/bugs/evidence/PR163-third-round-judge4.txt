@@ -58,3 +58,17 @@ embed/pageStrip.ts) -> 5b467043 (G12) -> abab28af (H16's tests) -> ce1b9f91 -> 3
    computer": 16 runs with 8 browsers at once on 4 cores, each slowed 6 times: 0 pass on 34486c66; 11 ran out of
    their 120 s, 5 lost a key (Page Up 20 ms after End 3 times, Page Down 20 ms and 40 ms after Home).
    8 runs with 4 at once, load 25: 8 of 8 pass. G6 and G12 stand; this is beyond what they promised.
+
+6. Added 23:58 UTC: a fault that is new with G14's change, in the Arabic interface (row G17)
+   judge4-strip4.spec.ts: "One page at a time", the hundred-page file opened, then reader.pdf (6 pages) opened as
+   a second file; page on screen and page box read each half second; 5 rounds at 800x600, 1366x768, 1920x1080
+   and 2560x1080 in each language (notes strip4-notes-34486c66.txt and strip4-notes-965fffac.txt).
+                                         34486c66 (with the change)    965fffac (before it)
+     Arabic, second file on its LAST page      10 of 20                    0 of 18
+     Arabic, box says 6 over page 1             1 of 20                    0 of 18
+     Arabic, first file left on page 100        1 of 20                    0 of 18
+     English, anything wrong                    0 of 20                    only the old G14 fault (page 2 at
+                                                                           1920 and 2560 wide, 8 of 16)
+   Page 100 also shows for half a second on the way in 8 Arabic rounds of 20 with the change (3 of 18 before,
+   in the page box only). Arabic is the interface most of the company uses; "One page at a time" is a setting,
+   the usual layout (continuous) is not touched by this.
