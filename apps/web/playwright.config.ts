@@ -17,6 +17,8 @@ const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
+  // Stops when `dist` or the engine in it is not built from this tree.
+  globalSetup: './e2e/freshBuild.ts',
   timeout: 120_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,
