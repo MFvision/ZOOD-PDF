@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { annotationTypes, chooseTool, openPdf, pageBox, test, useAction } from './helpers';
-import { core } from './pdfBytes';
+import { annotationTypes, chooseTool, corpus, openPdf, pageBox, test, useAction } from './helpers';
+import { callOn, core } from './pdfBytes';
 
 /**
  * What a form shows in another reader after it was filled here: the last
@@ -147,4 +147,50 @@ test('Flatten makes the signature and the words typed on the page part of it, an
   await page.goto('/');
   await openPdf(page, flat);
   await expect.poll(() => annotationTypes(page)).toEqual([5]);
+});
+
+/** The groups of radio buttons in a file: how many buttons each has, and the values they stand for. */
+async function radioGroups(path: string): Promise<{ buttons: number; states: number; value: string }[]> {
+  type Field = { type: string; value: string; states: string[]; widgets: unknown[] };
+  const { result } = await callOn<{ fields: Field[] }>('forms.inspect', path, { password: null });
+  return result.fields.filter((f) => f.type === 'radio').map((f) => ({ buttons: f.widgets.length, states: new Set(f.states).size, value: f.value }));
+}
+
+test('radio buttons drawn one after another are one question, and only one of them can be on', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
+  await chooseTool(page, 'Prepare form');
+  const sheet = await pageBox(page);
+  const put = async (x: number, y: number) => {
+    const before = (await annotationTypes(page)).length;
+    await page.mouse.click(sheet.x + sheet.width * x, sheet.y + sheet.height * y);
+    await expect.poll(async () => (await annotationTypes(page)).length).toBe(before + 1);
+  };
+  const radio = page.locator('.pane-end').getByRole('button', { name: 'Radio button', exact: true });
+  await useAction(page, 'Radio button');
+  for (const x of [0.3, 0.4, 0.5]) await put(x, 0.75);
+  // The tool put away and taken again: another question.
+  await radio.click();
+  await useAction(page, 'Radio button');
+  for (const x of [0.3, 0.4]) await put(x, 0.85);
+  await radio.click();
+  await page.waitForTimeout(500);
+  const drawn = await save(page, 'radios');
+  expect(await radioGroups(drawn)).toEqual([
+    { buttons: 3, states: 3, value: '' },
+    { buttons: 2, states: 2, value: '' },
+  ]);
+
+  // Filled: the second of the first question, then its third, and one of the other question.
+  await page.goto('/');
+  await openPdf(page, drawn);
+  await chooseTool(page, 'Fill & sign');
+  const buttons = embed(page).locator('input[type="radio"]');
+  await expect(buttons).toHaveCount(5);
+  await buttons.nth(1).click();
+  await buttons.nth(2).click();
+  await buttons.nth(3).click();
+  const chosen = await save(page, 'radios-chosen');
+  const { result } = await callOn<{ fields: { value: string; states: string[] }[] }>('forms.inspect', chosen, { password: null });
+  expect(result.fields.map((f) => f.states.indexOf(f.value))).toEqual([2, 0]);
 });
