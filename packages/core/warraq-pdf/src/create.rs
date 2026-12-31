@@ -217,6 +217,8 @@ pub struct TableCell {
     pub bare: bool,
     /// Its rules, in a table that has only those its cells list.
     pub borders: CellBorders,
+    /// Where its words stand when its row is taller than they are.
+    pub anchor: FrameAnchor,
 }
 
 /// A rule: its colour and width.
@@ -252,6 +254,9 @@ pub struct TableBlock {
     /// Only the rules its cells list are drawn, and no shade is put behind
     /// its header; otherwise every cell has a thin grey box.
     pub own_borders: bool,
+    /// Points each row is at least tall; a row without one is as tall as
+    /// its words.
+    pub heights: Vec<f32>,
 }
 
 /// A picture of the document: `index` into the pictures handed over, at its
@@ -687,6 +692,11 @@ struct LaidCell {
     /// Merged down rows it is taller than the first of: it is drawn over
     /// them all, once they are, and its own row is not made tall for it.
     spread: bool,
+    anchor: FrameAnchor,
+    /// What its row is at least tall, without the room round its words.
+    least: f32,
+    /// The height of the rows under its own that it is merged down.
+    under: f32,
 }
 
 /// A line, a picture or a table row of a cell's blocks: what a page break
@@ -1844,10 +1854,18 @@ impl<'a> Typesetter<'a> {
         } else {
             10.0
         };
+        // How tall a row may be: the page, or what the cell this table is in
+        // may take of one.
+        let tallest = match self.cell_room {
+            Some(room) => room,
+            None => self.area.top - self.area.bottom,
+        };
         let mut laid: Vec<Vec<LaidCell>> = Vec::with_capacity(t.rows.len());
         for (r, row) in t.rows.iter().enumerate() {
             let mut from = 0;
             let mut cells = Vec::new();
+            let least = t.heights.get(r).copied().filter(|h| h.is_finite());
+            let least = least.unwrap_or(0.0).min(tallest) - 2.0 * CELL_PAD.1;
             for c in row {
                 let n = c.span.max(1).min(columns - from.min(columns));
                 if from >= columns || n == 0 {
@@ -1910,6 +1928,9 @@ impl<'a> Typesetter<'a> {
                         })
                     }),
                     spread: false,
+                    anchor: c.anchor,
+                    least,
+                    under: 0.0,
                 });
                 from += n;
             }
@@ -1947,12 +1968,6 @@ impl<'a> Typesetter<'a> {
             self.faces[0].line(size, 1.0).0
         };
         let header_rows = t.header_rows.min(laid.len());
-        // How tall a row may be: the page, or what the cell this table is in
-        // may take of one.
-        let tallest = match self.cell_room {
-            Some(room) => room,
-            None => self.area.top - self.area.bottom,
-        };
         // A heading that would leave little of each page to the rows under it
         // is not repeated: one nearly a page tall left them one line a page.
         let mut repeated = header_rows;
@@ -2001,6 +2016,27 @@ impl<'a> Typesetter<'a> {
             line_h,
             tallest - header_h,
         );
+        // A cell merged down rows that stay on one page has the room of them
+        // all to stand its words in.
+        if self.framed {
+            let tall: Vec<f32> = laid
+                .iter()
+                .zip(&more)
+                .map(|(cells, more)| row_height(cells, line_h) + more)
+                .collect();
+            for r in (1..laid.len()).rev() {
+                let (above, below) = laid.split_at_mut(r);
+                for c in above[r - 1].iter_mut().filter(|c| c.open_bottom) {
+                    let same = |b: &&LaidCell| {
+                        b.open_top && (b.x - c.x).abs() < 0.01 && (b.width - c.width).abs() < 0.01
+                    };
+                    c.under = below[0]
+                        .iter()
+                        .find(same)
+                        .map_or(0.0, |b| tall[r] + b.under);
+                }
+            }
+        }
         let head = &laid[..repeated];
         if !self.at_top() {
             self.y -= t.space_before.max(0.0);
@@ -2038,7 +2074,10 @@ impl<'a> Typesetter<'a> {
                 let needed = laid[r]
                     .iter()
                     .zip(&from)
-                    .map(|(c, f)| c.height(*f, c.len().saturating_sub(*f), line_h))
+                    .map(|(c, f)| {
+                        let least = if *f == 0 { c.least } else { 0.0 };
+                        c.height(*f, c.len().saturating_sub(*f), line_h).max(least)
+                    })
                     .fold(0.0f32, f32::max)
                     + more[r]
                     + 2.0 * CELL_PAD.1;
@@ -2081,7 +2120,8 @@ impl<'a> Typesetter<'a> {
                 if kept == 1 {
                     for (row, k, top) in waiting.drain(..) {
                         let c = &laid[row][k];
-                        self.cell_content(c, 0, usize::MAX, line_h, top);
+                        let room = top - self.y;
+                        self.cell_content(c, 0, usize::MAX, line_h, top, room);
                     }
                     self.cut();
                 }
@@ -2112,12 +2152,34 @@ impl<'a> Typesetter<'a> {
             self.y -= h;
         }
         for (c, top) in waiting {
-            self.cell_content(c, 0, usize::MAX, line_h, top);
+            let room = top - self.y;
+            self.cell_content(c, 0, usize::MAX, line_h, top, room);
         }
     }
 
-    /// `take` of a cell's lines or pieces after `from`, under the row's top edge.
-    fn cell_content(&mut self, c: &LaidCell, from: usize, take: usize, line_h: f32, top: f32) {
+    /// `take` of a cell's lines or pieces after `from`, under the row's top
+    /// edge; all of them in one piece stand in `room` where the cell says.
+    fn cell_content(
+        &mut self,
+        c: &LaidCell,
+        from: usize,
+        take: usize,
+        line_h: f32,
+        top: f32,
+        room: f32,
+    ) {
+        let whole = from == 0 && take >= c.lines.len().max(c.pieces.len());
+        let slack = if whole {
+            (room - c.whole(line_h)).max(0.0)
+        } else {
+            0.0
+        };
+        let top = top
+            - match c.anchor {
+                FrameAnchor::Top => 0.0,
+                FrameAnchor::Middle => slack / 2.0,
+                FrameAnchor::Bottom => slack,
+            };
         if let (Some(first), Some(page)) = (c.pieces.get(from), self.pages.get_mut(self.current)) {
             let dy = top - CELL_PAD.1 - first.top;
             for piece in c.pieces.iter().skip(from).take(take) {
@@ -2167,10 +2229,18 @@ impl<'a> Typesetter<'a> {
         line_h: f32,
         header: bool,
     ) -> f32 {
+        // All of the row in one piece: it is as tall as it asks to be.
+        let whole = cells
+            .iter()
+            .zip(from.iter().zip(take))
+            .all(|(c, (f, n))| *f == 0 && *n >= c.len());
         let height = cells
             .iter()
             .zip(from.iter().zip(take))
-            .map(|(c, (f, n))| c.height(*f, *n, line_h))
+            .map(|(c, (f, n))| {
+                let least = if whole { c.least } else { 0.0 };
+                c.height(*f, *n, line_h).max(least)
+            })
             .fold(line_h, f32::max)
             + 2.0 * CELL_PAD.1
             + more;
@@ -2187,7 +2257,7 @@ impl<'a> Typesetter<'a> {
                 self.draw(Draw::Fill { rect, color });
             }
             if !c.spread {
-                self.cell_content(c, from[k], take[k], line_h, top);
+                self.cell_content(c, from[k], take[k], line_h, top, height + c.under);
             }
             if c.borders.is_none() && !c.open_top && !c.open_bottom {
                 self.draw(Draw::Border {
@@ -2412,8 +2482,9 @@ fn spread_merged(
         .iter()
         .map(|cells| {
             let own = cells.iter().filter(|c| !c.open_bottom || c.open_top);
+            let row = cells.first().map_or(0.0, |c| c.least);
             own.map(|c| c.whole(line_h))
-                .fold(line_h + 2.0 * CELL_PAD.1, f32::max)
+                .fold(line_h.max(row) + 2.0 * CELL_PAD.1, f32::max)
         })
         .collect();
     let mut r = 0;
@@ -2479,7 +2550,7 @@ fn spread_merged(
 fn row_height(cells: &[LaidCell], line_h: f32) -> f32 {
     cells
         .iter()
-        .map(|c| c.height(0, c.len(), line_h))
+        .map(|c| c.height(0, c.len(), line_h).max(c.least))
         .fold(line_h, f32::max)
         + 2.0 * CELL_PAD.1
 }

@@ -1,9 +1,10 @@
 import { mergeRuns } from './blocks';
-import type { Block, BlockAlign, FrameBlock, ReadDocument, SourcePicture, TableCell, TextBlock, TextRun } from './blocks';
+import type { Block, BlockAlign, FrameBlock, ReadDocument, SourcePicture, CellBorders, TableCell, TextBlock, TextRun } from './blocks';
 import { readChart } from './chart';
 import { drawChart } from './chartDraw';
-import { ARABIC_LETTER, EMU, colourOf, hex, num, readTheme, rgb, tinted, typefaceOf } from './drawingml';
+import { ARABIC_LETTER, EMU, colourOf, hex, num, readTheme, typefaceOf } from './drawingml';
 import type { Theme } from './drawingml';
+import { sharedLine, tableLook } from './tableStyle';
 import { attr, childElements, firstChild, parseXml, textOf } from './xml';
 import type { XmlElement } from './xml';
 import { hasPart, partText, pictureMime, readParts, relsPath, resolvePart } from './zip';
@@ -331,102 +332,6 @@ function paragraphs(
   return out;
 }
 
-/**
- * PowerPoint's own "Medium Style 2", one for each accent of the theme; the
- * first is what every new table gets. PowerPoint knows its styles by these
- * names and other programs' files often use one without describing it.
- */
-const MEDIUM_STYLE_2 = [
-  '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}',
-  '{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}',
-  '{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}',
-  '{00A15C55-8517-42AA-B614-E9B94910E393}',
-  '{7DF18680-E054-41AD-8BC1-D1AEF772440D}',
-  '{93296810-A885-4BE3-A3E7-6D5BEEA58F35}',
-];
-
-/** What a table's style gives a cell that says nothing itself. */
-interface TableLook {
-  /** `null`: none, whatever the parts under it say. */
-  fill?: string | null;
-  color?: string;
-  bold?: boolean;
-}
-
-/** Where a cell is in its table. */
-interface CellPlace {
-  row: number;
-  rows: number;
-  column: number;
-  columns: number;
-}
-
-/** The parts of a table's style that apply to a cell, each drawn over the ones before it. */
-function styleParts(tblPr: XmlElement | null, { row, rows, column, columns }: CellPlace): string[] {
-  const flag = (name: string) => ['1', 'true'].includes(attr(tblPr, name) ?? '');
-  const top = flag('firstRow') && row === 0;
-  const bottom = flag('lastRow') && row === rows - 1 && !top;
-  const first = flag('firstCol') && column === 0;
-  const last = flag('lastCol') && column === columns - 1 && !first;
-  const out = ['wholeTbl'];
-  // Bands count from the first row or column that is not a heading.
-  if (flag('bandCol') && !first && !last) out.push((column - (flag('firstCol') ? 1 : 0)) % 2 === 0 ? 'band1V' : 'band2V');
-  if (flag('bandRow') && !top && !bottom) out.push((row - (flag('firstRow') ? 1 : 0)) % 2 === 0 ? 'band1H' : 'band2H');
-  if (last) out.push('lastCol');
-  if (first) out.push('firstCol');
-  if (bottom) out.push('lastRow');
-  if (top) out.push('firstRow');
-  if (top || bottom) {
-    const side = first ? 'w' : last ? 'e' : '';
-    if (side) out.push(`${top ? 'n' : 's'}${side}Cell`);
-  }
-  return out;
-}
-
-/** The style a table names: described in the table, or in the file's list of the styles it uses. */
-function tableStyle(tblPr: XmlElement | null, context: SlideContext): XmlElement | null {
-  const inside = firstChild(tblPr, 'tableStyle');
-  if (inside) return inside;
-  const id = textOf(firstChild(tblPr, 'tableStyleId')).trim().toUpperCase();
-  return id ? (context.tableStyles.get(id) ?? null) : null;
-}
-
-/**
- * How the table's style sets a cell: by the style as the file describes it;
- * by what is known of PowerPoint's usual one (a header in an accent with
- * white bold text, rows banded in two tints of it) where it does not; and
- * under any other, a first or last row marked as such is bold and the rest
- * is plain.
- */
-function tableLook(tblPr: XmlElement | null, style: XmlElement | null, theme: Theme, parts: readonly string[]): TableLook {
-  if (style) {
-    const look: TableLook = {};
-    const ground = firstChild(style, 'tblBg');
-    const under = colourOf(firstChild(firstChild(ground, 'fill'), 'solidFill'), theme) ?? colourOf(firstChild(ground, 'fillRef'), theme);
-    if (under) look.fill = under;
-    for (const name of parts) {
-      const part = firstChild(style, name);
-      const text = firstChild(part, 'tcTxStyle');
-      const color = colourOf(text, theme);
-      if (color) look.color = color;
-      const b = attr(text, 'b');
-      if (b === 'on' || b === 'off') look.bold = b === 'on';
-      const cell = firstChild(part, 'tcStyle');
-      const own = firstChild(cell, 'fill');
-      const fill = colourOf(firstChild(own, 'solidFill'), theme) ?? colourOf(firstChild(cell, 'fillRef'), theme);
-      if (fill) look.fill = fill;
-      else if (firstChild(own, 'noFill')) look.fill = null;
-    }
-    return look;
-  }
-  const strong = ['firstRow', 'lastRow', 'firstCol', 'lastCol'].some((name) => parts.includes(name));
-  const known = MEDIUM_STYLE_2.indexOf(textOf(firstChild(tblPr, 'tableStyleId')).trim().toUpperCase());
-  const accent = theme.colors.get(`accent${known + 1}`);
-  if (known < 0 || !accent) return parts.includes('firstRow') || parts.includes('lastRow') ? { bold: true } : {};
-  if (strong) return { fill: `#${accent}`, color: `#${theme.colors.get('lt1') ?? 'ffffff'}`, bold: true };
-  return { fill: hex(tinted(rgb(accent), parts.some((name) => name.startsWith('band1')) ? 0.4 : 0.2)) };
-}
-
 /** A table's cells, as a table block. */
 function tableOf(tbl: XmlElement, context: SlideContext): Block {
   const widths = childElements(firstChild(tbl, 'tblGrid'), 'gridCol').map((c) => (num(attr(c, 'w')) ?? 0) * EMU);
@@ -437,23 +342,19 @@ function tableOf(tbl: XmlElement, context: SlideContext): Block {
   const families = new Map<string, number>();
   let size: number | undefined;
   const trs = childElements(tbl, 'tr');
-  const style = tableStyle(tblPr, context);
-  // Worked out once for each kind of place in the table, not for each cell.
-  const looks = new Map<string, TableLook>();
-  const lookAt = (place: CellPlace): TableLook => {
-    const applied = styleParts(tblPr, place);
-    const key = applied.join(' ');
-    const look = looks.get(key) ?? tableLook(tblPr, style, context.theme, applied);
-    looks.set(key, look);
-    return look;
+  const look = tableLook(tbl, context.tableStyles, context.theme);
+  const cellsOf = trs.map((tr) => childElements(tr, 'tc'));
+  const placeOf = (row: number, column: number) => ({ row, rows: trs.length, column, columns: cellsOf[row]!.length });
+  const edgesOf = (row: number, column: number) => {
+    const tc = cellsOf[row]?.[column];
+    return tc ? look.edges(placeOf(row, column), firstChild(tc, 'tcPr')) : undefined;
   };
-  trs.forEach((tr, r) => {
+  trs.forEach((_, r) => {
     const row: TableCell[] = [];
-    const tcs = childElements(tr, 'tc');
-    for (const [c, tc] of tcs.entries()) {
+    for (const [c, tc] of cellsOf[r]!.entries()) {
       // A cell another spans across is left out; one it spans down stays, empty.
       if (attr(tc, 'hMerge') === '1') continue;
-      const look = lookAt({ row: r, rows: trs.length, column: c, columns: tcs.length });
+      const style = look.cell(placeOf(r, c));
       const body = firstChild(tc, 'txBody');
       const paragraphs = childElements(body, 'p');
       const runs = paragraphs.flatMap((p) => childElements(p).filter((c) => c.local === 'r' || c.local === 'fld'));
@@ -471,12 +372,26 @@ function tableOf(tbl: XmlElement, context: SlideContext): Block {
       const span = num(attr(tc, 'gridSpan'));
       if (span && span > 1) cell.span = span;
       const tcPr = firstChild(tc, 'tcPr');
-      const fill = firstChild(tcPr, 'noFill') ? undefined : (colourOf(firstChild(tcPr, 'solidFill'), context.theme) ?? look.fill ?? undefined);
+      const fill = firstChild(tcPr, 'noFill') ? undefined : (colourOf(firstChild(tcPr, 'solidFill'), context.theme) ?? style.fill ?? undefined);
       if (fill) cell.fill = fill;
-      const color = colourOf(firstChild(first, 'solidFill'), context.theme) ?? look.color;
+      const color = colourOf(firstChild(first, 'solidFill'), context.theme) ?? style.color;
       if (color) cell.color = color;
       const b = attr(first, 'b');
-      if (b === '1' || (b === undefined && look.bold)) cell.bold = true;
+      if (b === '1' || (b === undefined && style.bold)) cell.bold = true;
+      const anchor = attr(tcPr, 'anchor');
+      if (anchor === 'ctr' || anchor === 'b') cell.anchor = anchor === 'ctr' ? 'middle' : 'bottom';
+      if (look.ruled) {
+        const [own, end] = [edgesOf(r, c), c + (span && span > 1 ? span : 1) - 1];
+        const borders: CellBorders = {};
+        const sides = {
+          top: sharedLine(own?.top, edgesOf(r - 1, c)?.bottom),
+          bottom: sharedLine(own?.bottom, edgesOf(r + 1, c)?.top),
+          start: sharedLine(own?.start, edgesOf(r, c - 1)?.end),
+          end: sharedLine(edgesOf(r, end)?.end, edgesOf(r, end + 1)?.start),
+        };
+        for (const side of ['top', 'bottom', 'start', 'end'] as const) if (sides[side]) borders[side] = sides[side];
+        if (Object.keys(borders).length > 0) cell.borders = borders;
+      }
       const rtl = attr(firstChild(paragraphs[0] ?? null, 'pPr'), 'rtl') === '1' || /[\u0600-\u06ff]/.test(cell.text);
       if (rtl) cell.dir = 'rtl';
       const align = alignOf(attr(firstChild(paragraphs[0] ?? null, 'pPr'), 'algn'), rtl);
@@ -511,6 +426,8 @@ function tableOf(tbl: XmlElement, context: SlideContext): Block {
     size: size ? size / 100 : 18,
     spaceBefore: 0,
     spaceAfter: 0,
+    heights: trs.map((tr) => (num(attr(tr, 'h')) ?? 0) * EMU),
+    ...(look.ruled ? { ownBorders: true } : {}),
   };
   const main = [...families].sort((a, b) => b[1] - a[1])[0]?.[0];
   if (main) table.font = main;

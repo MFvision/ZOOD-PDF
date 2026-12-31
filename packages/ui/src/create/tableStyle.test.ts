@@ -20,8 +20,8 @@ const part = (name: string, text: string, ground: string) => `<a:${name}>${text}
 const words = (color: string, bold = false) => `<a:tcTxStyle${bold ? ' b="on"' : ''}><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef>${scheme(color)}</a:tcTxStyle>`;
 const styles = (id: string, parts: string) => `<a:tblStyleLst xmlns:a="${A}" def="${id}"><a:tblStyle styleId="{OTHER}" styleName="Other">${part('wholeTbl', words('lt1'), fill(scheme('dk1')))}</a:tblStyle><a:tblStyle styleId="${id}" styleName="Used">${parts}</a:tblStyle></a:tblStyleLst>`;
 
-function table(id: string, flags: string, list?: string, rows = 4, cell = ''): TableBlock {
-  const row = `<a:tr h="370840">${'<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/><a:t>x</a:t></a:r></a:p></a:txBody><a:tcPr>CELL</a:tcPr></a:tc>'.replace('CELL', cell).repeat(3)}</a:tr>`;
+function table(id: string, flags: string, list?: string, rows = 4, cell = '', cellProps = ''): TableBlock {
+  const row = `<a:tr h="370840">${'<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/><a:t>x</a:t></a:r></a:p></a:txBody><a:tcPr PROPS>CELL</a:tcPr></a:tc>'.replace('CELL', cell).replace('PROPS', cellProps).repeat(3)}</a:tr>`;
   const frame = `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="6096000" cy="1483360"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tblPr ${flags}><a:tableStyleId>${id}</a:tableStyleId></a:tblPr><a:tblGrid>${'<a:gridCol w="2032000"/>'.repeat(3)}</a:tblGrid>${row.repeat(rows)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
   const rel = (n: number, type: string, target: string) => `<Relationship Id="rId${n}" Type="${R}/${type}" Target="${target}"/>`;
   const rels = (inside: string) => strToU8(`<Relationships xmlns="${RELS}">${inside}</Relationships>`);
@@ -91,6 +91,36 @@ describe('a table in one of PowerPoint’s styles', () => {
   it('darkens a colour as PowerPoint does: half of the first accent is the edge of its shapes', () => {
     const shade = '<a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr>';
     expect(column(table('{MINE}', '', styles('{MINE}', part('wholeTbl', '', fill(shade))), 1))).toEqual(['#2f528f']);
+  });
+
+  it('has the lines its style has between cells, a cell’s own in place of them, and no others', () => {
+    const line = (color: string, width: number) => `<a:ln w="${width}"><a:solidFill>${color}</a:solidFill></a:ln>`;
+    const edges = (inside: string) => `<a:tcStyle><a:tcBdr>${inside}</a:tcBdr></a:tcStyle>`;
+    const list = styles(
+      '{MINE}',
+      `<a:wholeTbl>${edges(`<a:top>${line(scheme('dk1'), 25400)}</a:top><a:insideH>${line(scheme('accent1'), 12700)}</a:insideH><a:insideV><a:ln><a:noFill/></a:ln></a:insideV>`)}</a:wholeTbl><a:firstRow>${edges(`<a:bottom>${line(scheme('accent2'), 38100)}</a:bottom>`)}</a:firstRow>`,
+    );
+    const t = table('{MINE}', 'firstRow="1"', list, 3);
+    expect(t.ownBorders).toBe(true);
+    const [dark, blue, orange] = [{ color: '#000000', width: 2 }, { color: '#4472c4', width: 1 }, { color: '#ed7d31', width: 3 }];
+    expect(t.rows.map((row) => row[1]!.borders)).toEqual([{ top: dark, bottom: orange }, { bottom: blue }, undefined].map((b, k) => (k === 0 ? b : k === 1 ? { top: orange, ...b } : { top: blue })));
+    const own = '<a:lnL w="6350"><a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill></a:lnL><a:lnB><a:noFill/></a:lnB>';
+    expect(table('{MINE}', '', list, 1, own).rows[0]![2]!.borders).toEqual({ top: dark, start: { color: '#abcdef', width: 0.5 } });
+    // PowerPoint's usual style: white between the cells, a thicker white line under the header.
+    const usual = table('{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}', 'firstRow="1" bandRow="1"');
+    expect(usual.rows[0]![0]!.borders).toMatchObject({ bottom: { color: '#ffffff', width: 3 }, end: { color: '#ffffff', width: 1 } });
+    // "No Style, No Grid", and "No Style, Table Grid".
+    expect(table('{2D5ABB26-0587-4C30-8999-92F81FD0307C}', '').rows[0]![0]!.borders).toBeUndefined();
+    expect(table('{5940675A-B579-460E-94D1-54222C63F5DA}', '').rows[1]![1]!.borders).toEqual({ top: { color: '#000000', width: 1 }, bottom: { color: '#000000', width: 1 }, start: { color: '#000000', width: 1 }, end: { color: '#000000', width: 1 } });
+  });
+
+  it('keeps the slide’s row heights, and where a cell’s words stand in it', () => {
+    const t = table(ORANGE, '', undefined, 2, '');
+    // 370840 EMU: PowerPoint's own row, 29.2 points.
+    expect(t.heights!.map((h) => Math.round(h * 10) / 10)).toEqual([29.2, 29.2]);
+    expect(t.rows[0]![0]!.anchor).toBeUndefined();
+    expect(table(ORANGE, '', undefined, 1, '', 'anchor="ctr"').rows[0]![0]!.anchor).toBe('middle');
+    expect(table(ORANGE, '', undefined, 1, '', 'anchor="b"').rows[0]![0]!.anchor).toBe('bottom');
   });
 
   it('lets a cell’s own shade win, and is plain where the style is not known', () => {

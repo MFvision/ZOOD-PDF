@@ -218,10 +218,14 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   set (`export.lines`, `runs`; `warraq-core/src/line_looks.rs`, from what `warraq-render` draws),
   and the exports write it (`export/looks.ts`). An Arabic word is never cut in two, and words are
   never left in a colour that cannot be read on what is behind them.
-- **PowerPoint to PDF knew one table style.** The styles a file describes are read now, and the
-  usual one in all six accents; its shades were darker than PowerPoint's and are not any more.
-- **Still so:** the lines between a slide table's cells are grey, whatever its style says (Word's
-  are read in PR 152, whose way of drawing them this can use once it is joined); underlined and
+- **PowerPoint to PDF knew one table style.** The styles a file describes are read now
+  (`create/tableStyle.ts`), and the usual one in all six accents: colours, bold, and the lines
+  between cells, a cell's own over its style's. Shades were darker than PowerPoint's and are not
+  any more. A table's rows are as tall as on the slide, and a cell's words stand at its top,
+  middle or foot as they did; before, every table came out shorter than its place.
+- **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
+  table in one of PowerPoint's other built-in styles that the file does not describe (files made
+  by other programs) stays plain with grey lines; underlined and
   struck words come out without the line; the faces the app does not carry are stood in for; the
   iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
 

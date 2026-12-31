@@ -77,6 +77,8 @@ export interface TableCell {
   bare?: boolean;
   /** Its borders, in a table with `ownBorders`. */
   borders?: CellBorders;
+  /** Where its words stand in a row taller than they are; the top when absent. */
+  anchor?: 'middle' | 'bottom';
 }
 
 /** A border: `#rrggbb`, and points. */
@@ -110,6 +112,8 @@ export interface TableBlock {
    * rows (a Word table); otherwise every cell has a thin grey box.
    */
   ownBorders?: boolean;
+  /** Points each row is at least tall. */
+  heights?: number[];
 }
 
 export interface ImageBlock {

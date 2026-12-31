@@ -74,7 +74,8 @@ checked in Word with the layout kept, flowing Word, slides over the page's pictu
 text-only slides. **Before: 0 of 9 checks. After: 9 of 9.**
 
 A slide's table in other styles than PowerPoint's usual one (`create/tableStyle.test.ts`):
-**before 1 of 6, after 6 of 6.** The shades asked for are the ones PowerPoint is known to draw
+**before 1 of 8, after 8 of 8** (colours,
+lines, row heights, where words stand in a cell). The shades asked for are the ones PowerPoint is known to draw
 in the Office theme (#cfd5ea and #e9ebf5 for the usual bands, #2f528f for half of the first
 accent); LibreOffice draws the same. PowerPoint itself was not at hand.
 
@@ -90,7 +91,8 @@ Said plainly, by direction. None of these is hidden by a test.
 - There is no monospaced face: Courier New is set in Inter.
 - A table's style is read when the file describes it, as PowerPoint's own files do, and
   PowerPoint's usual one is known in its six accents. Under any other, the table keeps its text,
-  merges and direction, but not the style's colours.
+  merges and direction, but not the style's colours, and its lines are thin grey ones.
+- A cell's own margins are not read, and a dashed or double line is drawn plain.
 - SmartArt and gradient fills were not measured. Charts on slides are, since 2026-12-31: `charts.pptx` in
   `export/roundtrip.quality.test.ts` (their words, and the size of their bars and slices on the page).
 
@@ -126,8 +128,8 @@ Said plainly, by direction. None of these is hidden by a test.
   fonts and wide sheets were not measured in this round.
 
 **All directions**
-- What a line is set in is found by its place on the page. A turned page or a page whose crop
-  box does not start at zero was not measured; there the line falls back on the editor's
-  paragraph, as before.
+- What a line is set in is found by its place on the page. Tried by hand on `mixed-looks.pdf`
+  turned, cropped and shifted: the same words are found bold, red and larger. Text that stands
+  sideways to the reader keeps one look.
 - The iPhone and iPad app has its own PDF to Word, Excel and PowerPoint code in Swift. It was
   not changed here and still behaves as "Before".

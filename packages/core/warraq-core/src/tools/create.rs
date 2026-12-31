@@ -97,6 +97,16 @@ enum Anchor {
     Bottom,
 }
 
+impl From<Anchor> for FrameAnchor {
+    fn from(anchor: Anchor) -> Self {
+        match anchor {
+            Anchor::Top => FrameAnchor::Top,
+            Anchor::Middle => FrameAnchor::Middle,
+            Anchor::Bottom => FrameAnchor::Bottom,
+        }
+    }
+}
+
 fn eleven() -> f32 {
     11.0
 }
@@ -164,6 +174,9 @@ struct Cell {
     /// Its rules, in a table with `ownBorders`.
     #[serde(default)]
     borders: Borders,
+    /// Where its words stand in a row taller than they are.
+    #[serde(default)]
+    anchor: Anchor,
 }
 
 #[derive(Deserialize, Default)]
@@ -302,6 +315,9 @@ enum BlockArgs {
         /// Only the rules its cells list, and no shade behind its header.
         #[serde(default)]
         own_borders: bool,
+        /// Points each row is at least tall.
+        #[serde(default)]
+        heights: Vec<f32>,
     },
     Image {
         /// Into the pictures listed in `pictures`.
@@ -551,6 +567,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             space_after,
             face,
             own_borders,
+            heights,
         } => Block::Table(TableBlock {
             widths,
             rows: rows
@@ -574,6 +591,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
                                 .collect(),
                             bare: c.bare,
                             borders: c.borders.into(),
+                            anchor: c.anchor.into(),
                         })
                         .collect()
                 })
@@ -585,6 +603,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             space_after,
             face,
             own_borders,
+            heights,
         }),
         BlockArgs::Image {
             index,
@@ -622,11 +641,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             fill: fill.as_deref().and_then(colour),
             line: line.and_then(|l| Some((colour(&l.color)?, l.width))),
             inset,
-            anchor: match anchor {
-                Anchor::Top => FrameAnchor::Top,
-                Anchor::Middle => FrameAnchor::Middle,
-                Anchor::Bottom => FrameAnchor::Bottom,
-            },
+            anchor: anchor.into(),
             turn,
             blocks: blocks.into_iter().filter_map(|b| block(b, true)).collect(),
         }),

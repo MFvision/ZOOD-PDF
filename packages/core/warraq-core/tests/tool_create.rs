@@ -1297,3 +1297,64 @@ fn page_numbers_start_again_where_a_section_says() {
         assert!(page.contains(says), "{says} in {page}");
     }
 }
+
+/// A slide's table: rows as tall as the slide has them, taller where their
+/// words need it, and each cell's words at its top, middle or foot.
+#[test]
+fn a_tables_rows_are_as_tall_as_it_says_and_words_stand_where_it_says() {
+    let table = |heights: Value| {
+        let up = json!({ "mergeUp": true });
+        let (pdf, _) = document_of(
+            json!({ "page": { "width": 400, "height": 400, "margins": [0, 0, 0, 0] }, "fonts": [0], "blocks": [
+                { "type": "frame", "x": 0, "y": 0, "width": 400, "height": 300, "inset": [0, 0, 0, 0], "blocks": [
+                    { "type": "table", "dir": "ltr", "size": 12, "spaceBefore": 0, "heights": heights, "rows": [
+                        [{ "text": "one" }, { "text": "mid", "anchor": "middle" }, { "text": "foot", "anchor": "bottom" }, { "text": "over", "anchor": "bottom" }],
+                        [{ "text": "two" }, { "text": "" }, { "text": "" }, up],
+                        [{ "text": "a\nb\nc\nd\ne" }, { "text": "long", "anchor": "middle" }, { "text": "" }, { "text": "" }],
+                        [{ "text": "last" }, { "text": "" }, { "text": "" }, { "text": "" }],
+                    ] }] }] }),
+            vec![],
+        );
+        pdf
+    };
+    let at = |pdf: &[u8], word: &str| -> f32 {
+        let mut doc = Document::open(pdf.to_vec(), None).unwrap();
+        let v = value(&doc.call("export.lines", r#"{"page":0}"#, vec![]).unwrap());
+        let lines = v["lines"].as_array().unwrap();
+        let line = lines
+            .iter()
+            .find(|l| l["text"].as_str().unwrap().contains(word))
+            .unwrap_or_else(|| panic!("no {word} in {v}"));
+        line["y"].as_f64().unwrap() as f32
+    };
+    let pdf = table(json!([60, 40, 20, 30]));
+    let top = at(&pdf, "one");
+    let line = at(&pdf, "b") - at(&pdf, "a");
+    let near = |a: f32, b: f32, what: &str| assert!((a - b).abs() < 1.0, "{what}: {a} and {b}");
+    near(at(&pdf, "two") - top, 60.0, "the first row");
+    near(at(&pdf, "a") - top, 100.0, "the second");
+    // Five lines do not go in 20 points: the row is as tall as they are.
+    near(
+        at(&pdf, "last") - at(&pdf, "a"),
+        5.0 * line + 6.0,
+        "the third",
+    );
+    let slack = 60.0 - 6.0 - line;
+    near(at(&pdf, "mid") - top, slack / 2.0, "in the middle");
+    near(at(&pdf, "foot") - top, slack, "at the foot");
+    // Merged down two rows: the foot of both.
+    near(at(&pdf, "over") - top, slack + 40.0, "over two rows");
+    near(
+        at(&pdf, "long") - at(&pdf, "a"),
+        2.0 * line,
+        "beside five lines",
+    );
+    // Heights that are none, or no page could hold.
+    for bad in [
+        json!([]),
+        json!([-5, 1e38, 0]),
+        json!([1e30, 1e30, 1e30, 1e30, 1e30]),
+    ] {
+        assert!(text(&table(bad))[0].contains("last"));
+    }
+}
