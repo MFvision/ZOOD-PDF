@@ -1,6 +1,5 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability } from './embedControl';
-import { headingOf } from './heading';
 
 /**
  * A page asked for is reached, though the view changes size on the way.
@@ -15,12 +14,6 @@ import { headingOf } from './heading';
  *
  * So the page is gone to again, at once, after each change of zoom until the
  * view has come to rest, or the person moves it.
- *
- * Until then the page is the one being gone to. EmbedPDF says it at once, and
- * then, when anything moves the view a little (a zoom fitted again), the page
- * it is still passing: the page box went 2, 1, 2, and what a phone had drawn
- * for page 2 was cleared (`remote-desk.spec.ts`, 2026-12-31). `heading.ts`
- * holds it, for `watch` (embedControl.ts) to follow the page by.
  */
 
 /** The view is at rest when nothing has scrolled for this long. */
@@ -35,9 +28,6 @@ interface Destination {
   behavior?: ScrollBehavior;
 }
 interface ScrollPlugin {
-  /** Next and previous do not go through `scrollToPage`. */
-  scrollToNextPage?(behavior?: ScrollBehavior, documentId?: string): void;
-  scrollToPreviousPage?(behavior?: ScrollBehavior, documentId?: string): void;
   /** Every way to a page goes through it: links, bookmarks, search results, Go to page. */
   scrollToPage(to: Destination, documentId?: string): void;
 }
@@ -47,26 +37,15 @@ export function installJourneys(registry: PluginRegistry): () => void {
   const plugin = registry.getPlugin('scroll') as unknown as ScrollPlugin | null;
   const viewport = capability<{ onScrollChange?: On<{ documentId: string }> }>(registry, 'viewport');
   const zoom = capability<{ onZoomChange?: On<{ documentId: string }> }>(registry, 'zoom');
-  const scroll = capability<{ getCurrentPage?(): number; onPageChange?: On<{ documentId: string; pageNumber: number }> }>(registry, 'scroll');
+  const scroll = capability<{ onPageChange?: On<{ documentId: string; pageNumber: number }> }>(registry, 'scroll');
   const documents = capability<{ getActiveDocumentId(): string | null }>(registry, 'document-manager');
   if (typeof plugin?.scrollToPage !== 'function') return () => undefined;
 
-  let going: { to: Destination; documentId: string; from: number } | null = null;
+  let going: { to: Destination; documentId: string } | null = null;
   let rest: ReturnType<typeof setTimeout> | undefined;
-  const heading = headingOf(registry);
   const stop = () => {
-    clearTimeout(rest);
-    if (!going) return;
     going = null;
-    heading.page = null;
-    for (const listener of heading.over) listener();
-  };
-  const currentPage = (): number => {
-    try {
-      return scroll?.getCurrentPage?.() ?? 1;
-    } catch {
-      return 1;
-    }
+    clearTimeout(rest);
   };
   const restIn = (wait: number) => {
     clearTimeout(rest);
@@ -76,24 +55,11 @@ export function installJourneys(registry: PluginRegistry): () => void {
   const original = plugin.scrollToPage;
   const travelling = (to: Destination, documentId?: string) => {
     const id = documentId ?? documents?.getActiveDocumentId();
-    // Set out again on the way: it is still coming from where it was.
-    going = id ? { to, documentId: id, from: going?.from ?? currentPage() } : null;
-    heading.page = going ? to.pageNumber : null;
+    going = id ? { to, documentId: id } : null;
     restIn(START_MS);
     original.call(plugin, to, documentId);
   };
   plugin.scrollToPage = travelling;
-  const { scrollToNextPage, scrollToPreviousPage } = plugin;
-  const turning = (turn: typeof scrollToNextPage) =>
-    turn &&
-    ((behavior?: ScrollBehavior, documentId?: string) => {
-      stop();
-      turn.call(plugin, behavior, documentId);
-    });
-  const next = turning(scrollToNextPage);
-  const previous = turning(scrollToPreviousPage);
-  if (next) plugin.scrollToNextPage = next;
-  if (previous) plugin.scrollToPreviousPage = previous;
 
   const subscriptions = [
     viewport?.onScrollChange?.((event) => {
@@ -104,11 +70,9 @@ export function installJourneys(registry: PluginRegistry): () => void {
       restIn(REST_MS);
       original.call(plugin, { ...going.to, behavior: 'instant' }, going.documentId);
     }),
-    // Another page than the ones on the way: somebody went there.
+    // The next or previous page, which EmbedPDF goes to another way.
     scroll?.onPageChange?.((event) => {
-      if (going?.documentId !== event.documentId) return;
-      const { from, to } = going;
-      if (event.pageNumber < Math.min(from, to.pageNumber) || event.pageNumber > Math.max(from, to.pageNumber)) stop();
+      if (going?.documentId === event.documentId && event.pageNumber !== going.to.pageNumber) stop();
     }),
   ];
 
@@ -127,8 +91,6 @@ export function installJourneys(registry: PluginRegistry): () => void {
   return () => {
     stop();
     if (plugin.scrollToPage === travelling) plugin.scrollToPage = original;
-    if (next && plugin.scrollToNextPage === next) plugin.scrollToNextPage = scrollToNextPage;
-    if (previous && plugin.scrollToPreviousPage === previous) plugin.scrollToPreviousPage = scrollToPreviousPage;
     subscriptions.forEach((unsubscribe) => unsubscribe?.());
     window.removeEventListener('wheel', stop, listen);
     window.removeEventListener('touchmove', stop, listen);

@@ -87,7 +87,7 @@ import type { OcrLanguage } from '../ocr/engine';
 import { PLAIN_READING, movedTo, readScans, writeRead } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
-import { HOLD_MS, holdPages, pagesHeld, requestPage, wantedPage } from '../home/pendingPage';
+import { requestPage, wantedPage } from '../home/pendingPage';
 import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, driveOf, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
@@ -1216,8 +1216,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         savedBytesRef.current = own;
         setOpenedFile(file);
         forgetLayerView();
-        // The page box is there before the pages are: from here a page asked for waits for them.
-        holdPages(HOLD_MS);
         changeDocument({
           type: 'DOCUMENT_OPENED',
           ...(history && { stack: history }),
@@ -3605,12 +3603,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // EmbedPDF's view not attached yet: nothing can move. Saying the page
     // changed anyway would tell a waiting search hit it had arrived.
     if (embedShowingRef.current) {
-      // The file is still settling, and its opening zoom would undo it: the
-      // page waits as a search hit's does (a number typed at once was lost).
-      // So does one asked for while another still waits: it takes its place.
-      const waiting = wantedPage();
-      if (!registry || pagesHeld() || (waiting !== null && waiting !== page)) requestPage(page);
-      else scrollToPage(registry, page, behavior);
+      if (registry) scrollToPage(registry, page, behavior);
     } else dispatch({ type: 'SCROLL_TO_PAGE', page });
   }, []);
 

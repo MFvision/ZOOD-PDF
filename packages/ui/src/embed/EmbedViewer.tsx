@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import standardStamps from '../../public/stamps/en/manifest.json';
 import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
-import { HOLD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
+import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
@@ -35,6 +35,9 @@ import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar
  * the strict CSP would block those requests anyway — silently, as a viewer
  * that never renders.
  */
+
+/** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
+const HOLD_MS = 4250;
 
 /** Windows charset of Arabic in PDFium's fallback table (`FontCharset.ARABIC`). */
 const ARABIC_CHARSET = 178;
@@ -362,8 +365,6 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             focusPagesIfIdle();
           }, 160);
         } else if (same) {
-          // Held since the file was opened, when that was not seen to be the one on screen.
-          releasePages();
           // An edit keeps the view the file was in: its page thumbnails, then its zoom.
           if (keptPanel !== null) setPagePanel(registry, keptPanel);
           if (keptZoom !== null) setZoom(registry, keptZoom);
