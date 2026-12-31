@@ -152,6 +152,60 @@ dropped that hamza as if it were a vowel, so شؤون became شوون and was no
 - A word without a hamza is still another word: سوال does not find سؤال.
 - Not done: the text the page gives when it is copied or converted keeps ى and its hamza as the
   file has them. The iPhone app has the same rule (`joinedLetters`), written here and not built.
+## Whose detail is it: a word ZOOD does not know leaves the box empty (A33, 2026-12-31)
+
+"Uncle mobile", «جوال العم» and "Applicant 2 mobile" were read as the person's own phone: the rule
+left a box alone only when it knew the other person's word. It is turned round (`ai/profile/wallet.ts`,
+`readLabel`): beside a phone, email, address or birth date, every word of the label must be one the
+rule knows to be the person's own or to say nothing about whose it is; anything else leaves the box
+empty. A name taught by hand still stands. What that costs: a box with an unusual word beside it stays
+empty until the person fills it once. If one is reported, add its word to `CONTEXT`, not an exception.
+The checker measured it: 14 of 165 ordinary labels had gone empty ("Daytime phone", "Subscriber
+mobile", «جوال صاحب الحساب»). Those are learnt, with some 60 more ZOOD never knew («تلفون», "WhatsApp
+number", "D.O.B."), beside 57 that must stay empty. What a form calls the person is one list (`SELF`),
+so a word added there is also somebody else's with a number or a letter after it ("Patient 2", «المتقدم ٢»,
+"Applicant B"). A second or office phone is `phone2`. "Account holder mobile" used to get the holder's name.
+
+- A heading counts too, on ordinary forms as on scans (`forms/blankOffers.ts`, `aboutOthers`): a field
+  under "Guarantor details", or after "Manager's name" on its line, is shown and never ticked.
+- A title is no heading: "Doctor visit form" or «تسجيل مراجع» near the top of a page had left the whole
+  form empty (`titleAbout`). It is told from a person by its main word, the last in English and the
+  first in Arabic: "Clinic doctor" and «مدير المركز» are somebody else. A title about a relative, a
+  guarantor or an emergency has its values asked, but for a label that names the person ("Employee name").
+- The office's part ("Application received by", "For clinic use", «لاستخدام العيادة», `headsTheOffice`)
+  gets nothing, unless the title or "Personal details" stands between it and the field.
+- Talking through a form asks for such a box and does not offer the person's own detail, nor remember
+  the answer as theirs (`ai/talk/formQuestions.ts`).
+- Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
+  the commit after it.
+- Run on Linux only (web build). Not on Windows or a Mac. The iPhone app fills forms with its own
+  Swift code and was not checked for this.
+
+## A scanned form is filled in from My details (N1, 2026-12-31, branch `claude/project-thread-si28d2`)
+
+A scan has no fields, so Fill & sign had nothing to offer on it. The engine now finds its lines and
+boxes (`forms.detect`), and Fill & sign (`forms/ScanBlanks.tsx`) marks them on the page, shows what
+My details has for each, and writes nothing until the person presses Fill in. The fields and values
+go in as one change, so one Undo takes both back. "Let me type in them" makes them empty fields.
+
+- **How a label is read** (`forms/scanBlanks.ts`, `forms/blankNames.ts`): up to three readings of the
+  page, compared place by place, because no one of them reads every label. Measured on eight
+  made-up scans, labels right of 125: 48 as the page is, 66 in black and white, 99 all three
+  compared, 105 with the scan reading of PR 152 joined.
+- **What is ticked** (`forms/blankOffers.ts`): only a label whose every word is known, asked once, and
+  not under a heading, on a line or after a name that is somebody else's. A reading that names
+  somebody else wins over the others. Anything less sure is shown and not ticked, or left empty.
+  On 55 made-up scans with a full set of details, every ticked value was on the blank it belongs
+  to but one: "student's name" on a slip a guardian signs, now asked and not ticked.
+- **A scan a phone app stamped** ("Scanned with ...") is read too, and a page that lies on its side or
+  upside down says so and asks to be turned first: what is written there would stand the wrong way.
+  On a scan where nothing is found, one page is read to tell (some 15 seconds in the cloud, in the
+  background).
+- **Tried and dropped:** cutting out and enlarging the paper beside unread places. It read two labels
+  more and gave some places their neighbour's.
+- **Not covered:** the iPhone app (its own code). Not tried on Windows, a Mac or a phone, nor on a
+  real form: the forms are made up (`tests/fixtures/forms-scanned`). Reading takes 20 to 30 seconds
+  a page on the cloud machine; the time on a real PC was not measured.
 
 ## Undo and Redo: one history for the document (2026-12-31, E1 to E6 of `docs/bugs/BUGS.md`)
 
@@ -383,7 +437,8 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 `docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
 
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
-  page draws, a scan draws one picture, and Fill & sign never runs detection anyway.
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
+  same day: see "A scanned form is filled in from My details" above.*
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.

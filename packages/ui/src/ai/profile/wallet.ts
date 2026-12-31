@@ -365,18 +365,24 @@ export function labelKey(label: string): string {
     .slice(0, 120);
 }
 
+/**
+ * A label as its words are read: `labelKey`, with ٢ as 2. Kept apart from it
+ * because what the person taught is stored under `labelKey`'s own form.
+ */
+const readKey = (label: string): string => labelKey(label).replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
+
 /** Words that mean a detail, in Arabic and English, written as `labelKey` writes them. The longest match wins. */
 const WORDS: readonly [Target, readonly string[]][] = [
   ['nameEn', ['english name', 'name in english', 'الاسم بالانجليزي', 'الاسم بالانجليزيه', 'الاسم باللغه الانجليزيه', 'full name english']],
   ['nameAr', ['arabic name', 'name in arabic', 'الاسم بالعربي', 'الاسم بالعربيه', 'الاسم باللغه العربيه']],
-  ['nationalId', ['رقم الهويه', 'الهويه الوطنيه', 'رقم الاقامه', 'رقم الهويه الاقامه', 'رقم الهويه الوطنيه', 'رقم السجل المدني', 'السجل المدني', 'رقم الهويه او الاقامه', 'هويه', 'الهويه', 'اقامه', 'iqama', 'iqama no', 'iqama number', 'national id', 'national id number', 'national id no', 'id number', 'id no', 'id iqama', 'civil id', 'nationalid', 'idnumber']],
+  ['nationalId', ['رقم الهويه', 'الهويه الوطنيه', 'رقم الاقامه', 'رقم الهويه الاقامه', 'رقم الهويه الوطنيه', 'رقم السجل المدني', 'السجل المدني', 'رقم الهويه او الاقامه', 'هويه', 'الهويه', 'اقامه', 'iqama', 'iqama no', 'iqama number', 'national id', 'national id number', 'national id no', 'id number', 'id no', 'id iqama', 'saudi id', 'saudi id number', 'resident id', 'resident id number', 'بطاقه الاحوال', 'رقم بطاقه الاحوال', 'civil id', 'nationalid', 'idnumber']],
   ['passportExpiry', ['passport expiry', 'passport expiration', 'expiry of passport', 'passport expiry date', 'passport valid until', 'تاريخ انتهاء الجواز', 'انتهاء الجواز', 'تاريخ انتهاء جواز السفر', 'انتهاء جواز السفر', 'صلاحيه الجواز', 'صلاحيه جواز السفر']],
   ['passportNo', ['passport', 'passport no', 'passport number', 'جواز', 'الجواز', 'رقم الجواز', 'جواز السفر', 'رقم جواز السفر']],
-  ['nationality', ['nationality', 'الجنسيه', 'جنسيه']],
-  ['birthDate', ['date of birth', 'birth date', 'birthdate', 'birthday', 'dob', 'تاريخ الميلاد', 'الميلاد']],
-  ['phone2', ['other phone', 'alternative phone', 'work phone', 'هاتف العمل', 'هاتف اخر']],
-  ['phone', ['mobile', 'mobile number', 'mobile no', 'cell', 'cell phone', 'contact number', 'contact no', 'phone', 'phone number', 'phone no', 'telephone', 'tel', 'جوال', 'الجوال', 'رقم الجوال', 'هاتف', 'رقم الهاتف', 'الهاتف', 'رقم التواصل', 'رقم الاتصال', 'الهاتف المحمول', 'رقم الهاتف المحمول', 'موبايل']],
-  ['email', ['email', 'e mail', 'email address', 'e mail address', 'mail address', 'البريد', 'البريد الالكتروني', 'بريد الكتروني', 'الايميل', 'ايميل']],
+  ['nationality', ['nationality', 'الجنسيه', 'جنسيه', 'جنسيتك']],
+  ['birthDate', ['date of birth', 'birth date', 'birthdate', 'birthday', 'dob', 'd o b', 'تاريخ الولاده', 'تاريخ الميلاد', 'تاريخ ميلاد', 'تاريخ ميلادك', 'الميلاد']],
+  ['phone2', ['other phone', 'other mobile', 'alternative phone', 'alternative mobile', 'alternative number', 'alternate phone', 'alternate mobile', 'alternate number', 'secondary phone', 'secondary mobile', 'second phone', 'second mobile', 'mobile 2', 'mobile number 2', 'mobile no 2', 'phone 2', 'phone number 2', 'phone no 2', 'work phone', 'work phone number', 'work telephone', 'work mobile', 'phone work', 'office phone', 'office phone number', 'office telephone', 'phone office', 'business phone', 'هاتف العمل', 'رقم هاتف العمل', 'جوال العمل', 'هاتف المكتب', 'رقم هاتف المكتب', 'هاتف اخر', 'رقم هاتف اخر', 'جوال اخر', 'رقم جوال اخر', 'جوال بديل', 'رقم جوال بديل', 'هاتف بديل', 'رقم بديل', 'الجوال الثاني', 'رقم الجوال الثاني', 'رقم الجوال 2', 'الجوال 2', 'جوال 2']],
+  ['phone', ['mobile', 'mobile number', 'mobile no', 'cell', 'cell phone', 'contact number', 'contact no', 'phone', 'phone number', 'phone no', 'telephone', 'tel', 'جوال', 'الجوال', 'رقم الجوال', 'جوالك', 'رقم جوالك', 'رقم جوال', 'هاتف', 'رقم الهاتف', 'الهاتف', 'رقم التواصل', 'رقم الاتصال', 'الهاتف المحمول', 'رقم الهاتف المحمول', 'موبايل', 'الموبايل', 'رقم الموبايل', 'تلفون', 'التلفون', 'رقم التلفون', 'تليفون', 'التليفون', 'رقم التليفون', 'mob', 'mob no', 'whatsapp', 'whatsapp number', 'whatsapp no', 'واتساب', 'الواتساب', 'رقم الواتساب', 'واتس اب', 'رقم الواتس اب']],
+  ['email', ['email', 'e mail', 'email address', 'e mail address', 'mail address', 'work email', 'work e mail', 'business email', 'business e mail', 'بريد', 'بريدك', 'بريدك الالكتروني', 'بريد العمل', 'البريد الالكتروني للعمل', 'البريد', 'البريد الالكتروني', 'بريد الكتروني', 'الايميل', 'ايميل']],
   ['jobTitle', ['job title', 'jobtitle', 'position', 'occupation', 'designation', 'profession', 'المسمي الوظيفي', 'الوظيفه', 'المهنه', 'مسمي الوظيفه']],
   ['employeeNo', ['employee no', 'employee number', 'employee id', 'staff id', 'staff no', 'staff number', 'badge number', 'الرقم الوظيفي', 'رقم الموظف']],
   ['employer', ['employer', 'company', 'company name', 'organization', 'organisation', 'place of work', 'جهه العمل', 'اسم الشركه', 'الشركه', 'المنشاه', 'اسم المنشاه', 'مكان العمل', 'اسم جهه العمل']],
@@ -388,9 +394,9 @@ const WORDS: readonly [Target, readonly string[]][] = [
   ['address.city', ['city', 'town', 'المدينه', 'مدينه']],
   ['address.postcode', ['postal code', 'postcode', 'post code', 'zip', 'zip code', 'الرمز البريدي']],
   ['address.additional', ['additional number', 'additional no', 'الرقم الاضافي']],
-  ['address.text', ['address', 'العنوان', 'العنوان الوطني', 'national address']],
+  ['address.text', ['address', 'مقر السكن', 'محل السكن', 'مكان السكن', 'العنوان', 'عنوان', 'عنوانك', 'العنوان الوطني', 'national address']],
   ['bank.iban', ['iban', 'iban number', 'iban no', 'ايبان', 'الايبان', 'رقم الايبان', 'رقم الايبان الدولي', 'رقم الحساب البنكي', 'رقم الحساب', 'رقم الحساب الدولي', 'account number', 'account no']],
-  ['bank.holder', ['account holder', 'account name', 'beneficiary', 'اسم صاحب الحساب', 'اسم المستفيد']],
+  ['bank.holder', ['account holder', 'account name', 'beneficiary', 'اسم صاحب الحساب', 'اسم صاحب الحساب البنكي', 'اسم المستفيد']],
   ['bank.bank', ['bank', 'bank name', 'البنك', 'اسم البنك']],
 ];
 
@@ -405,23 +411,51 @@ const list = (words: string): string[] => words.trim().split(/\s+/);
  * contact number" was filled with the person's own number, and "Manager
  * name" with their own name, because one known word in a label was enough
  * (2026-12-31).
+ *
+ * «الجد» is not here: a scan's «الجوال» is read so, and `readLabel` leaves
+ * «جوال الجد» empty without it, as it does any word it does not know.
  */
-const OTHERS = new Set(
+const PEOPLE = new Set(
   list(`
     manager supervisor boss director head chief father mother parent guardian spouse husband wife son daughter child children kid
     dependent dependant brother sister sibling relative kin emergency guarantor sponsor kafeel witness referee partner
     approver approved reviewer reviewed verified doctor physician nurse teacher landlord lessor tenant lessee buyer seller owner
     agent representative delegate deputy lawyer attorney officer signatory companion escort heir inheritor donor
+    uncle aunt cousin nephew niece grandfather grandmother grandparent grandson granddaughter grandchild stepfather stepmother
+    fiance fiancee bride groom friend colleague coworker neighbour neighbor roommate housemate flatmate classmate
+    recipient receiver addressee payee sender beneficiary nominee trustee caregiver carer nanny maid housemaid driver
+    coapplicant coborrower cosigner cosignatory introducer testator auditor inspector clerk receptionist registrar coordinator
+    مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء اولاد طفل اطفال قريب اقارب اقرب
+    معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد شهود شريك وكيل ولي وصي وريث مستفيد
+    عم عمه خال خاله حفيد حفيده خطيب خطيبه صديق صديقه اصدقاء زميل زميله زملاء مستلم مرسل موكل مورث
+    سائق عامله خادمه مربيه حاضنه
+    مدقق مفتش منسق مختص معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر موجر مستاجر مالك بائع مشتري
+  `),
+);
+/** What a form calls the person who fills it in. Kept in one place: each is theirs alone, and somebody else's with a number after it. */
+const SELF = 'applicant borrower passenger traveller traveler member employee staff participant guest visitor customer client student trainee patient candidate requester requestor subscriber insured policyholder cardholder holder registrant attendee volunteer user citizen resident complainant claimant';
+const SELF_AR = 'متقدم متقدمه مسافر مسافره موظف موظفه عضو مشارك مشترك مشتركه زائر ضيف عميل عميله طالب طالبه متدرب متدربه مريض مريضه مرشح مستخدم مستخدمه مواطن مواطنه مقيم مقيمه متطوع متطوعه';
+/** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني». The first is the person. */
+const ROLE = `(?:${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
+const ANOTHER = '(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))';
+/** The second on, by number or letter: "Applicant B", «الطرف ب». Not the start of "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)". */
+const NUMBERED = '(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])';
+const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|contact (?:[2-9]|[bc]))(?: |$)`);
+
+/** The one to call about something: «شخص الاتصال», "Billing contact". */
+const CONTACT_PERSON = /(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)/;
+
+/** Those people, and the bodies and things a form asks about beside them. */
+const OTHERS = new Set([
+  ...PEOPLE,
+  ...list(`
     supplier vendor contractor subcontractor manufacturer consultant distributor
     school university college hospital clinic insurance insurer department branch project product item party
     previous former last old
-    مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء اولاد طفل اطفال قريب اقارب اقرب
-    معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد شهود شريك وكيل ولي وصي وريث مستفيد
-    معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر موجر مستاجر مالك بائع مشتري
     مورد موردين مقاول استشاري موزع مصنع مدرسه جامعه مستشفي عياده تامين قسم اداره فرع مشروع منتج صنف طرف
     سابق سابقه قديم قديمه
   `),
-);
+]);
 /** The same, in more than one word, found in the label as `labelKey` writes it. */
 const OTHER_PHRASES = ['contact person', 'person to contact', 'next of kin', 'صاحب العمل', 'رب العمل', 'رب الاسره'];
 
@@ -473,8 +507,103 @@ function bare(word: string): string[] {
   return out;
 }
 /** «ام» is also "or", «اب» a month and «اخ» short: read as a relative only with «ال» before them. */
-const NEEDS_THE = new Set(['ام', 'اب', 'اخ', 'ابو']);
+const NEEDS_THE = new Set(['ام', 'اب', 'اخ', 'ابو', 'عم', 'خال']);
 const isOther = (word: string): boolean => (NEEDS_THE.has(word) ? false : bare(word).some((w) => OTHERS.has(w)));
+/** Whether these words name a person other than the one filling the form in: a heading that does says whose the places under it are. */
+export function namesAnotherPerson(text: string): boolean {
+  const key = readKey(text);
+  return ONE_OF_SEVERAL.test(key) || CONTACT_PERSON.test(key) || OTHER_PHRASES.some((phrase) => ` ${key} `.includes(` ${phrase} `)) || key.split(' ').some((word) => !NEEDS_THE.has(word) && bare(word).some((w) => PEOPLE.has(w)));
+}
+
+/** People a form is named after without being about them: "Doctor visit form", «طلب إجازة - المدير المباشر», «تسجيل مراجع» (a clinic's word for who comes to it). */
+const OF_THE_OFFICE = new Set(list('manager supervisor director doctor physician nurse teacher مدير مشرف طبيب ممرض معلم مدرس مراجع'));
+/** What a form calls itself, and the places forms come from. */
+const FORM_WORDS = new Set(list('form application request registration enrolment enrollment admission visit questionnaire survey permit نموذج استماره طلب تسجيل زياره استبيان تصريح سجل'));
+const PLACE_WORDS = new Set(list('clinic hospital centre center عياده مستشفي مجمع مركز مستوصف'));
+const STAFF = new Set(list('employee staff موظف موظفه'));
+const COUNTERS = new Set(list('reception counter hr office استقبال اداره موارد'));
+const APPROVAL = /(^| )(approval|approve|authori[sz]ation|recommendation|(?:ال)?(?:موافقه|اعتماد|توصيه|تزكيه))( |$)/;
+const isIn = (words: ReadonlySet<string>, word: string | undefined): boolean => word !== undefined && bare(word).some((w) => words.has(w));
+
+/** The words of one script and the one they are all about: the last in English, up to "for" or "of" ("Clinic doctor", "Doctor visit form"), the first in Arabic («طبيب العيادة», «نموذج زيارة الطبيب»). */
+function byScript(text: string): { words: string[]; main: string | undefined }[] {
+  // «مندوب مقدم الطلب» is a person, not a request; "Form 12" is a form.
+  const words = readKey(text).replace(/(مقدمه?|صاحبه?) الطلب/g, '$1').split(' ').filter((word) => /\p{L}{2}/u.test(word));
+  const arabic = words.filter(hasArabic);
+  const latin = words.filter((word) => !hasArabic(word));
+  const end = latin.findIndex((word, at) => at > 0 && /^(for|of|to|by|from|with|in|at)$/.test(word));
+  return [{ words: arabic, main: arabic[0] }, { words: latin, main: (end < 0 ? latin : latin.slice(0, end)).at(-1) }].filter((part) => part.words.length > 0);
+}
+
+/**
+ * Whose details the title of a page is about: it says what the form is, so
+ * "Doctor visit form" says nothing (`null`), and "Emergency contact form"
+ * that they may be another person's (`'maybe'`). `undefined` for words that
+ * are no title: "Guarantor" at the top of a page heads what is under it, and
+ * so does "Clinic doctor", whose main word is the doctor.
+ */
+export function titleAbout(text: string): 'maybe' | null | undefined {
+  const [first = '', ...after] = text.split(/\s[-–—]\s|[|:/،,()]/).filter((part) => part.trim());
+  const parts = byScript(first);
+  const forms = parts.some((part) => isIn(FORM_WORDS, part.main));
+  if (!forms && !parts.some((part) => isIn(PLACE_WORDS, part.main))) return undefined;
+  if (parts.some((part) => !isIn(FORM_WORDS, part.main) && !isIn(PLACE_WORDS, part.main) && namesAnotherPerson(part.words.join(' ')))) return undefined;
+  // "Clinic - doctor": the place, and then whose part this is.
+  if (!forms && namesAnotherPerson(after.join(' '))) return undefined;
+  if (!namesAnotherPerson(text)) return null;
+  const others = byScript(text).flatMap((part) => part.words).filter((word) => !isIn(OF_THE_OFFICE, word));
+  return APPROVAL.test(readKey(text)) || namesAnotherPerson(others.join(' ')) ? 'maybe' : null;
+}
+
+/** "Application received by", "To be completed by the office": not "received by 5 March", nor "completed by hand". */
+const DONE_BY =
+  /(?:^| )(?:received|approved|issued|verified|reviewed|checked|processed|authori[sz]ed|endorsed|completed|filled|for use)(?: in| out)? by(?: (?!\d|the end|hand|cheque|check|cash|card|bank transfer|post|mail|e mail|email|fax|courier|phone|january|february|march|april|may|june|july|august|september|october|november|december|sunday|monday|tuesday|wednesday|thursday|friday|saturday)(.+))?$|(?:^| )من قبل (.+)$/;
+const FOR_USE = /(?:^| )(?:use only|for (?:\S+ ){1,2}use|(?:official|office|internal) use)(?: |$)|(?:^| )(?:ل|لل|ال)?(?:استخدام|استعمال) |(?:^| )خاصه? ب/;
+/** Whether a heading keeps what follows for whoever takes the form in: "For clinic use", «موظف التسجيل», «لاستخدام العيادة». */
+export function headsTheOffice(text: string): boolean {
+  const key = readKey(text);
+  const by = DONE_BY.exec(key);
+  if (by) return !namesTheFiller(by[1] ?? by[2] ?? '');
+  // Staff take forms in as well as fill them in: "For staff use only".
+  if (FOR_USE.test(key)) return !namesTheFiller(key.replace(/(خاصه?) ب/, '$1 ')) || (/(^| )(use|استخدام|لاستخدام|للاستخدام|لاستعمال|للاستعمال)( |$)/.test(key) && key.split(' ').some((word) => isIn(STAFF, word)));
+  return byScript(text).some(({ words, main }) => isIn(STAFF, main) && words.some((word) => [FORM_WORDS, PLACE_WORDS, COUNTERS].some((set) => isIn(set, word))));
+}
+const FILLER = new Set(list(`${SELF} ${SELF_AR} your my personal شخصي شخصيه`));
+/** Whether these words say they are about the person who fills the form in: "Employee name", «اسم المريض», "Your details". */
+export function namesTheFiller(text: string): boolean {
+  const key = readKey(text);
+  // «مقدم الطلب», not «مقدم الخدمة».
+  return (/(^| )(مقدمه?|صاحبه?) الطلب( |$)/.test(key) || key.split(' ').some((word) => bare(word).some((w) => FILLER.has(w)))) && !namesAnotherPerson(text);
+}
+
+/**
+ * What may stand beside a phone, an address or a date of birth and leave it
+ * the person's own: which of theirs it is, how it is written, what it is for.
+ * Any other word may be somebody — "Uncle mobile", «جوال الكفيل», a name — and
+ * no list holds everybody, so a word this does not know leaves the box empty
+ * (2026-12-31).
+ */
+const CONTEXT = new Set(
+  list(`
+    ${SELF} ${SELF_AR}
+    daytime day evening night best stc mobily inside within billing invoice invoices salary payroll riyadh jeddah makkah dammam khobar
+    داخل بيت راتب فاتوره فواتير الرياض مكه الدمام الخبر الزامي اجباري
+    home house residence residential residing permanent current present mailing postal correspondence main primary preferred active private
+    registered registration absher whatsapp sms otp linked local international saudi arabia ksa kingdom area region
+    including incl without starting starts begins example eg xxxxxxxx dd mm yy yyyy month year gregorian ad characters character digit
+    where can reach we contact details detail information info data mobile phone telephone email mail first 1st one tel cell detailed exact
+    live living lives stay based used use receive notifications verification communication
+    منزل منزلي سكن سكني اقامه دائم دائمه مراسلات مراسله تواصل اتصال واتساب واتس ابشر مسجل مسجله مرتبط اساسي اساسيه رئيسي رئيسيه
+    بدون مع يبدا مثال مثل ارقام خانه خانات حرف يوم شهر سنه ميلادي ميلاديه محلي سعودي سعوديه مملكه منطقه خاص خاصه فعال مفعل
+    تفصيلي تفصيل تفصيلا بيانات معلومات جوال هاتف محمول بريد الكتروني نقال اول اولي لديك معك عليه استلام اشعارات رسائل لغرض ام
+  `),
+);
+/** Words that name nobody together and could apart, taken out before the rest is read: how a number is written, whether there is one, what an account is for. */
+const ASIDES = /(^| )(country code|international code|area code|مفتاح الدوله|رمز الدوله|المفتاح الدولي|if any|if available|ان وجد|ان وجدت|line 1|for salary transfer|salary transfer|لتحويل الراتب|تحويل الراتب|لايداع الراتب)(?= |$)/g;
+/** The person by what they hold. Beside a name they stay: whose account it is, is asked there. */
+const HOLDER = /(^| )(policy holder|card holder|(?:ال)?مؤمن له|(?:ال)?مؤمن عليه|صاحب الحساب|صاحبه الحساب|صاحب الوثيقه|صاحب البطاقه)(?= |$)/g;
+const inContext = (word: string): boolean => /^(05)?x+$|^05\p{N}*x*$/u.test(word) || bare(word).some((w) => CONTEXT.has(w));
+
 const isPlain = (word: string): boolean => /^\p{N}+$/u.test(word) || word.length === 1 || bare(word).some((w) => PLAIN.has(w));
 
 /** Every phrase of `WORDS`, the longest first. */
@@ -502,20 +631,26 @@ export type Reading = Target | 'other' | 'unsure' | null;
  * the wrong person's details may be sent.
  */
 export function readLabel(label: string, learned: Readonly<Record<string, Target>>): Reading {
-  const key = labelKey(label);
-  if (!key) return null;
-  const taught = own(learned, key);
+  const taught = own(learned, labelKey(label));
   if (taught) return taught;
+  const key = readKey(label);
+  if (!key) return null;
 
-  let rest = ` ${key} `;
+  const asksName = key.split(' ').some((word) => bare(word).some((w) => NAME_WORDS.has(w)));
+  const said = key.replace(ASIDES, '$1');
+  let rest = ` ${asksName ? said : said.replace(HOLDER, '$1')} `.replace(/ +/g, ' ');
+  if (ONE_OF_SEVERAL.test(key) || CONTACT_PERSON.test(key)) return 'other';
   if (OTHER_PHRASES.some((phrase) => rest.includes(` ${phrase} `))) return 'other';
-  const found: { target: Target; phrase: string }[] = [];
+  let found: { target: Target; phrase: string }[] = [];
   for (const { target, phrase } of PHRASES) {
     if (!rest.includes(` ${phrase} `)) continue;
     found.push({ target, phrase });
     // A bar, so that words either side of it do not come to read as a phrase.
     rest = rest.replaceAll(` ${phrase} `, ' | ');
   }
+  // "Account holder mobile" asks for the mobile: the holder's name went there. A beneficiary may be whoever is paid.
+  if (found.length > 1 && found.some((one) => one.phrase === 'beneficiary')) return 'other';
+  if (!asksName && found.some((one) => one.target !== 'bank.holder' && one.target !== 'bank.bank')) found = found.filter((one) => one.target !== 'bank.holder');
   const left = rest.split(' ').filter((word) => word !== '' && word !== '|');
   const named = left.some((word) => NAME_WORDS.has(word) || bare(word).some((w) => NAME_WORDS.has(w)));
   // «لقب», "last name", "first name": a part of the name, and My details holds the whole.
@@ -531,7 +666,12 @@ export function readLabel(label: string, learned: Readonly<Record<string, Target
   if (named && papers) return left.some((word) => bare(word).some((w) => AS_IN.has(w))) && left.every(isPlain) ? asName : 'unsure';
   if (named && (best.target === 'phone' || best.target === 'phone2' || best.target === 'email')) return 'unsure';
 
-  const particulars = left.some((word) => bare(word).some((w) => PARTICULARS.has(w)));
+  // Every word is one that leaves it the person's: a name nobody here knows may be anybody's.
+  const theirs = left.every((word) => isPlain(word) || inContext(word) || bare(word).some((w) => PARTICULARS.has(w)));
+  const particulars = left.some((word) => !inContext(word) && bare(word).some((w) => PARTICULARS.has(w)));
+  // «رقم السجل التجاري للشركة»: a company's numbers are asked for as the company's.
+  const company = OF_THE_COMPANY.includes(best.target) && left.every((word) => isPlain(word) || inContext(word) || bare(word).some((w) => /^(company|شركه|منشاه|مؤسسه)$/.test(w)));
+  if (!theirs && !company) return 'unsure';
   const birth = has('birthDate');
   if (birth) {
     // Kept as a Gregorian date: it is not the answer to a Hijri one.
@@ -553,6 +693,84 @@ export function readLabel(label: string, learned: Readonly<Record<string, Target
 }
 
 /**
+ * Whether every word of a label is one this knows. Read off a scan, a word
+ * may be misread — "Fathcr's mobile" — and the one that is not known may be
+ * the one that says whose number is asked for. So may a run of digits:
+ * "Contact name" was read "001301 name".
+ */
+export function readsWhole(label: string): boolean {
+  let rest = ` ${readKey(label)} `;
+  for (const { phrase } of PHRASES) rest = rest.replaceAll(` ${phrase} `, ' | ');
+  return rest.split(' ').every((word) => word === '' || word === '|' || (isPlain(word) && !/^\p{N}{3,}$/u.test(word)));
+}
+
+/** Words of a heading about the person's own particulars, whatever part of them. */
+const PARTS = new Set(list('job work employment career bank banking education qualification medical health general basic وظيفه وظيفيه عمل بنك بنكي بنكيه تعليم تعليميه مؤهل مؤهلات عامه اساسيه صحيه طبيه'));
+/**
+ * Whether a heading says whose or what details follow and names something
+ * this does not know: "Nanny details", «بيانات القرطاس». What is under it may
+ * be about them.
+ */
+export function headsAnUnknown(text: string): boolean {
+  const key = readKey(text);
+  if (!/(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key)) return false;
+  let rest = ` ${key} `;
+  for (const { phrase } of PHRASES) rest = rest.replaceAll(` ${phrase} `, ' | ');
+  return rest.split(' ').some((word) => word !== '' && word !== '|' && word !== 'particulars' && !isPlain(word) && !inContext(word) && !bare(word).some((w) => PARTS.has(w) || FORM_WORDS.has(w)));
+}
+
+/** Every word of the phrases above and of `PLAIN`, long enough that one letter does not make it another. */
+const KNOWN_WORDS: readonly string[] = [...new Set([...PHRASES.flatMap(({ phrase }) => phrase.split(' ')), ...PLAIN])].filter((word) => word.length >= 4);
+
+/** Ways to put a label right that are tried: more of them, and it is too far gone to guess. */
+const MAX_GUESSES = 20;
+
+/** Whether two words are one letter apart: one changed, missing or too many. */
+function oneLetterApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start += 1;
+  let end = 0;
+  while (end < Math.min(a.length, b.length) - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end += 1;
+  return Math.max(a.length, b.length) - start - end === 1;
+}
+
+/**
+ * A label read off a scan with a letter wrong, as it most likely is on the
+ * paper — «رقم الحوية» is «رقم الهوية» — or `null`: when a word is more than
+ * a letter away from every word this knows, is as near to two of them, or is
+ * as near to one that names somebody else. It is a guess: what comes of it
+ * is shown to the person, never ticked for them.
+ */
+export function nearestLabel(label: string): string | null {
+  if (readsWhole(label)) return null;
+  let phrases = ` ${labelKey(label)} `;
+  for (const { phrase } of PHRASES) phrases = phrases.replaceAll(` ${phrase} `, ' | ');
+  const unknown = new Set(phrases.split(' ').filter((word) => word !== '' && word !== '|' && !isPlain(word)));
+  let guesses: string[][] = [[]];
+  for (const word of label.trim().split(/\s+/)) {
+    const key = labelKey(word);
+    let near = [word];
+    if (unknown.has(key) && !KNOWN_WORDS.includes(key)) {
+      if (key.length < 3 || isOther(key)) return null;
+      // As near to somebody else's word, with its «ال» or without.
+      if ([...OTHERS].some((other) => other.length >= 4 && bare(key).slice(0, 2).some((w) => oneLetterApart(w, other)))) return null;
+      near = KNOWN_WORDS.filter((known) => oneLetterApart(key, known));
+      // The lists are written without the taa marbuta; a label is not.
+      if (/ة[^\p{L}]*$/u.test(word)) near = near.map((known) => (known.endsWith('ه') ? `${known.slice(0, -1)}ة` : known));
+    }
+    guesses = guesses.flatMap((guess) => near.map((one) => [...guess, one]));
+    if (guesses.length === 0 || guesses.length > MAX_GUESSES) return null;
+  }
+  // «الرم البريدي» is as near to «الرقم» as to «الرمز»: only one of them makes a label.
+  const known = guesses.map((guess) => guess.join(' ')).filter((guess) => {
+    const reading = readLabel(guess, {});
+    return readsWhole(guess) && reading !== null && reading !== 'other' && reading !== 'unsure';
+  });
+  return known.length === 1 ? known[0]! : null;
+}
+
+/**
  * The detail of the person's own a form label asks for: a plain "name" is
  * the Arabic name under an Arabic label and the English one under an
  * English label. `null` when it asks for none, or for somebody else's.
@@ -568,6 +786,8 @@ export interface FieldToFill extends Box {
   current: string;
   /** The field's own hint in the file, when it has one. */
   tooltip?: string;
+  /** What stands over it says it may be about somebody else. */
+  asked?: boolean;
 }
 
 /** A field's name as words: `fullName`, `mobile_no` and `ID.Number` read as their labels would. */
@@ -596,6 +816,8 @@ export interface Proposal {
   field: string;
   target: Target;
   value: string;
+  /** Shown and not ticked: it may be somebody else's. */
+  asked?: boolean;
 }
 
 /**
@@ -618,7 +840,7 @@ export function proposeFill(fields: readonly FieldToFill[], profile: WalletProfi
     if (!value && target === 'nameAr') value = valueOf(profile, 'nameEn');
     if (!value && target === 'nameEn') value = valueOf(profile, 'nameAr');
     if (field.hijri && (target === 'birthDate' || target === 'passportExpiry')) continue;
-    if (value) out.push({ field: field.name, target, value: fitted(value, field) });
+    if (value) out.push({ field: field.name, target, value: fitted(value, field), ...(field.asked ? { asked: true } : {}) });
   }
   return out;
 }
@@ -641,7 +863,7 @@ export function newDetails(fields: readonly FieldToFill[], profile: WalletProfil
     const value = field.datePattern ? dateFrom(shown, field.datePattern) : shown;
     if (valueOf(profile, target) === value) continue;
     seen.add(target);
-    out.push({ field: field.name, target, value: value.slice(0, LIMITS.value) });
+    out.push({ field: field.name, target, value: value.slice(0, LIMITS.value), ...(field.asked ? { asked: true } : {}) });
   }
   return out;
 }

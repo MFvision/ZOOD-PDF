@@ -216,6 +216,26 @@
   opacity: 1;
 }
 
+/* What will be written there, before it is. */
+.proposal-value {
+  position: absolute;
+  inset: 0;
+  padding-inline: var(--space-2);
+  overflow: hidden;
+  line-height: 1.4;
+
+  /* The paper is white in every look, the dark ones too, where the accent is pale. */
+  color: color-mix(in srgb, var(--accent) 60%, black);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.proposal-layer.is-locked .proposal {
+  pointer-events: none;
+  opacity: 0.6;
+}
+
 /* Resizes from the far corner; shown on the chosen proposal. */
 .proposal-handle {
   position: absolute;
@@ -232,4 +252,23 @@
 
 .proposal.is-selected .proposal-handle {
   display: block;
+}
+
+/* Fill & sign on a file with no fields: the places found, and what goes in them. */
+.scan-blanks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.scan-blanks h4 {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-callout);
+}
+
+.scan-blanks .is-selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
