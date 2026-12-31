@@ -2251,3 +2251,581 @@ fn words_in_a_form_are_changed_in_their_own_font() {
     );
     assert_eq!(doc.extract_text(1).unwrap(), "Hello world\nSecond line");
 }
+
+/// Lines under words and through them. A page draws them beside its text, as
+/// it draws a table's rules, and nothing in the file says whose they are;
+/// taken for nobody's, one stayed behind when its words were moved, changed
+/// or deleted.
+mod word_lines {
+    use super::*;
+
+    const VISIT: &str = "BT /F1 12 Tf 1 0 0 1 100 700 Tm (Terms of the visit) Tj \
+                         0 -60 Td (Second line) Tj ET";
+    const COME: &str =
+        "BT /F1 12 Tf 1 0 0 1 60 700 Tm (Please come by Thursday noon and not on Friday) Tj ET";
+
+    /// Where `words` stand on a page of `content`: their left and right ends
+    /// and their baseline, up from the page's foot.
+    fn at(content: &str, words: &str) -> [f32; 3] {
+        let doc = open(page(content));
+        let lines = doc.text_lines(0).unwrap();
+        let line = lines.iter().find(|l| l.text.contains(words)).expect(words);
+        let before = line.text[..line.text.find(words).unwrap()].chars().count();
+        let own = &line.spans[before..before + words.chars().count()];
+        let left = own.iter().map(|s| s.0).fold(f32::MAX, f32::min);
+        let right = own.iter().map(|s| s.1).fold(f32::MIN, f32::max);
+        [left, right, 800.0 - line.y - line.height / 1.2]
+    }
+
+    /// A line as Word draws it, `down` under a baseline.
+    fn boxed([left, right, y]: [f32; 3], down: f32) -> String {
+        format!("{left} {} {} 0.6 re f*", y - down - 0.3, right - left)
+    }
+
+    /// The words of page 0 that have a line under them, or through them.
+    fn lined(doc: &mut Document) -> Vec<(String, &'static str)> {
+        let answer = call(doc, "export.lines", json!({ "page": 0 }), &[]).unwrap();
+        let mut out: Vec<(String, &'static str)> = vec![];
+        for line in answer["lines"].as_array().unwrap() {
+            let units: Vec<u16> = line["text"].as_str().unwrap().encode_utf16().collect();
+            let mut last = None;
+            for run in line["runs"].as_array().into_iter().flatten() {
+                let has = |key: &str| run[key].as_bool() == Some(true);
+                let how = match (has("underline"), has("strike")) {
+                    (false, false) => continue,
+                    (true, false) => "under",
+                    (false, true) => "through",
+                    (true, true) => "both",
+                };
+                let place = |key: &str| run[key].as_u64().unwrap() as usize;
+                let words = String::from_utf16(&units[place("from")..place("to")]).unwrap();
+                match out.last_mut() {
+                    Some(before) if last == Some((place("from"), how)) => before.0 += &words,
+                    _ => out.push((words, how)),
+                }
+                last = Some((place("to"), how));
+            }
+        }
+        for (words, _) in &mut out {
+            *words = words.trim().to_string();
+        }
+        out
+    }
+
+    /// The same, of the file as it is saved and opened again.
+    fn lined_when_opened(doc: &mut Document) -> Vec<(String, &'static str)> {
+        lined(&mut open(doc.save().unwrap()))
+    }
+
+    fn under(words: &str) -> Vec<(String, &'static str)> {
+        vec![(words.into(), "under")]
+    }
+
+    /// How many boxes and strokes a page paints, those of its blocks too.
+    fn painted(doc: &mut Document) -> usize {
+        let content = content_of(&doc.save().unwrap());
+        let paints = |word: &&str| matches!(*word, "f" | "f*" | "F" | "S" | "s" | "B" | "B*");
+        content.split_ascii_whitespace().filter(paints).count()
+    }
+
+    /// How many dark pixels the page has outside these boxes.
+    fn ink_outside(doc: &Document, boxes: &[(f32, f32, f32, f32)]) -> usize {
+        let picture = Picture::of(doc, 2.0);
+        let within = boxes.iter().map(|area| picture.ink(2.0, *area));
+        picture.ink(2.0, (0.0, 0.0, 600.0, 800.0)) - within.sum::<usize>()
+    }
+
+    #[test]
+    fn a_line_goes_with_its_words_however_it_was_drawn() {
+        type Draw = fn([f32; 3]) -> String;
+        let ways: [(&str, Draw); 7] = [
+            ("Word", |at| boxed(at, 1.6)),
+            ("a web page", |[a, b, y]| {
+                let (top, foot) = (y - 1.2, y - 1.8);
+                format!("{a} {top} m {b} {top} l {b} {foot} l {a} {foot} l h f")
+            }),
+            ("LibreOffice", |[a, b, y]| {
+                let [a, b, y] = [a, b, y - 1.5].map(|v| v * 10.0);
+                format!("q 0.1 0 0 0.1 0 0 cm 6 w 0 0 0 RG {a} {y} m {b} {y} l S Q")
+            }),
+            ("TeX", |[a, b, y]| {
+                let (y, w) = (y - 1.5, b - a);
+                format!("q 1 0 0 1 {a} {y} cm []0 d 0 J 0.6 w 0 0 m {w} 0 l S Q")
+            }),
+            ("there and back", |[a, b, y]| {
+                let y = y - 1.5;
+                format!("0.6 w {a} {y} m {b} {y} l s")
+            }),
+            ("in pieces", |[a, b, y]| {
+                let middle = (a + b) / 2.0;
+                let (one, two) = (boxed([a, middle, y], 1.6), boxed([middle, b, y], 1.6));
+                format!("{one} {two}")
+            }),
+            ("through them", |[a, b, y]| boxed([a, b, y], -3.4)),
+        ];
+        let words = "Terms of the visit";
+        for (n, (who, draw)) in ways.into_iter().enumerate() {
+            let line = draw(at(VISIT, words));
+            // Drawn after its words, or before them.
+            let content = match n % 2 {
+                0 => format!("{VISIT} {line}"),
+                _ => format!("{line} {VISIT}"),
+            };
+            println!("{who}: {content}");
+            let bytes = page(&content);
+            let how = match who {
+                "through them" => "through",
+                _ => "under",
+            };
+            let mut doc = open(bytes.clone());
+            assert_eq!(lined(&mut doc), [(words.to_string(), how)]);
+
+            let (para, _) = paragraph(&doc, words);
+            let (_, second) = paragraph(&doc, "Second line");
+            let args = json!({ "page": 0, "para": para });
+            done(&mut doc, "text.delete", args, &[]);
+            assert_eq!(ink_outside(&doc, &[second]), 0, "nothing of it is left");
+            assert_eq!(painted(&mut doc), 0);
+
+            moves_as_it_looks(&bytes, words);
+            let mut doc = open(bytes);
+            let args = json!({ "page": 0, "para": para, "by": [150.0, 200.0] });
+            done(&mut doc, "text.move", args, &[]);
+            assert_eq!(lined_when_opened(&mut doc), [(words.to_string(), how)]);
+        }
+    }
+
+    /// One path may paint the lines of several texts, and only what is under
+    /// the words that go may go.
+    #[test]
+    fn a_line_painted_together_with_anothers_leaves_it() {
+        let [first, second] = ["Terms of the visit", "Second line"].map(|w| at(VISIT, w));
+        let both = [first, second].map(|at| boxed(at, 1.6).replace(" f*", ""));
+        let bytes = page(&format!("{VISIT} {} f*", both.join(" ")));
+        let mut doc = open(bytes.clone());
+        assert_eq!(lined(&mut doc).len(), 2);
+        let (para, _) = paragraph(&doc, "Terms of the visit");
+        done(
+            &mut doc,
+            "text.delete",
+            json!({ "page": 0, "para": para }),
+            &[],
+        );
+        assert_eq!(lined_when_opened(&mut doc), under("Second line"));
+        let second = paragraph(&doc, "Second line").1;
+        assert_eq!(ink_outside(&doc, &[second]), 0);
+        moves_as_it_looks(&bytes, "Terms of the visit");
+        moves_as_it_looks(&bytes, "Second line");
+    }
+
+    /// What only looks like one: a table's rule, a line to write on, another
+    /// word's, the sides of a box.
+    #[test]
+    fn a_line_that_is_not_the_words_own_stays_where_it_is() {
+        let words = "Terms of the visit";
+        let [left, right, y] = at(VISIT, words);
+        let other = at(VISIT, "Second line");
+        let beside = [
+            ("a rule", boxed([60.0, 540.0, y], 2.0)),
+            ("a line to write on", boxed([right + 4.0, 400.0, y], 2.0)),
+            ("another's", boxed(other, 1.6)),
+            (
+                "a box",
+                format!("0.6 w {left} {} {} 16 re S", y - 3.0, right - left),
+            ),
+            (
+                "a bar under a heading",
+                format!("{left} {} {} 5 re f", y - 8.0, right - left),
+            ),
+        ];
+        for (what, line) in beside {
+            println!("{what}: {line}");
+            let bare = Picture::of(&open(page(&line)), 2.0);
+            let there = bare.ink(2.0, (0.0, 0.0, 600.0, 800.0));
+            assert!(there > 50, "{there}");
+            for (op, more) in [
+                ("text.delete", json!({})),
+                ("text.move", json!({ "by": [0.0, 300.0] })),
+                ("text.replace", json!({ "text": "Terms" })),
+            ] {
+                let mut doc = open(page(&format!("{VISIT} {line}")));
+                let mut args = json!({ "page": 0, "para": paragraph(&doc, words).0 });
+                let more = more.as_object().unwrap().clone();
+                args.as_object_mut().unwrap().extend(more);
+                done(&mut doc, op, args, &[]);
+                let after = Picture::of(&doc, 2.0);
+                let gone = bare.grey.iter().zip(&after.grey);
+                let gone = gone.filter(|(was, is)| **was < 128.0 && **is > 160.0);
+                assert_eq!(gone.count(), 0, "{op}");
+                assert_eq!(painted(&mut doc), 1, "{op}");
+            }
+        }
+    }
+
+    /// Words typed on a form's line, just as long as it is: the line is the
+    /// form's.
+    #[test]
+    fn a_line_that_words_were_typed_on_is_not_theirs() {
+        let typed = |bytes: Vec<u8>| {
+            let mut doc = open(bytes);
+            let args =
+                json!({ "page": 0, "x": 200.0, "y": 300.0, "size": 12.0, "text": "Sara Ali" });
+            let para = done(&mut doc, "text.add", args, &[CAIRO]);
+            (doc, para)
+        };
+        let (doc, para) = typed(page(""));
+        let (x, y, w, h) = doc.paragraphs(0).unwrap()[para].bbox;
+        let baseline = 800.0 - y - h / 1.2;
+        let line = boxed([x, x + w, baseline], 1.6);
+        for (op, more) in [
+            ("text.delete", json!({})),
+            ("text.move", json!({ "by": [0.0, 100.0] })),
+            ("text.replace", json!({ "text": "Sara" })),
+        ] {
+            let (mut doc, para) = typed(page(&line));
+            assert_eq!(lined(&mut doc), under("Sara Ali"), "it does look like one");
+            let mut args = json!({ "page": 0, "para": para });
+            let more = more.as_object().unwrap().clone();
+            args.as_object_mut().unwrap().extend(more);
+            let blobs: &[&[u8]] = if op == "text.replace" { &[CAIRO] } else { &[] };
+            done(&mut doc, op, args, blobs);
+            let there = Picture::of(&doc, 4.0).ink(4.0, (x + 1.0, 800.0 - baseline, w - 2.0, 3.0));
+            assert!(there as f32 > 4.0 * (w - 2.0), "{op}: {there}");
+        }
+    }
+
+    /// A heading that is changed is still underlined, as far as its new words
+    /// go: in its own font and in another, longer and shorter.
+    #[test]
+    fn a_heading_that_is_changed_is_underlined_as_far_as_it_goes() {
+        let line = boxed(at(VISIT, "Terms of the visit"), 1.6);
+        for blobs in [&[] as &[&[u8]], &[CAIRO]] {
+            let mut doc = open(page(&format!("{VISIT} {line}")));
+            let mut para = paragraph(&doc, "Terms of the visit").0;
+            for text in [
+                "Terms",
+                "Terms of the next visit to the yard",
+                "Conditions",
+                "Conditions",
+            ] {
+                let args = json!({ "page": 0, "para": para, "text": text });
+                para = done(&mut doc, "text.replace", args, blobs);
+                assert_eq!(lined_when_opened(&mut doc), under(text));
+                assert_eq!(
+                    painted(&mut doc),
+                    1,
+                    "{text}: one line, and the old one is gone"
+                );
+                let (_, (x, y, w, h)) = paragraph(&doc, text);
+                let (_, second) = paragraph(&doc, "Second line");
+                let round = (x - 1.0, y - 1.0, w + 2.0, h + 2.0);
+                let outside = ink_outside(&doc, &[round, second]);
+                assert_eq!(outside, 0, "{text}: it goes no further than its words");
+            }
+            // Moved and changed in one, then deleted: it is where they are.
+            let args =
+                json!({ "page": 0, "para": para, "text": "Terms again", "by": [50.0, 200.0] });
+            let para = done(&mut doc, "text.replace", args, blobs);
+            assert_eq!(lined_when_opened(&mut doc), under("Terms again"));
+            done(
+                &mut doc,
+                "text.delete",
+                json!({ "page": 0, "para": para }),
+                &[],
+            );
+            assert_eq!(painted(&mut doc), 0);
+        }
+    }
+
+    /// A line under some of a paragraph's words stays under those, whatever
+    /// is changed beside them, and goes when they do.
+    #[test]
+    fn a_line_under_some_words_stays_under_those() {
+        let (noon, friday) = (at(COME, "Thursday noon"), at(COME, "Friday"));
+        let lines = format!("{} {}", boxed(noon, 1.6), boxed(friday, -3.4));
+        let through = |words: &str| (words.to_string(), "through");
+        let mut doc = open(page(&format!("{COME} {lines}")));
+        assert_eq!(
+            lined(&mut doc),
+            [under("Thursday noon")[0].clone(), through("Friday")]
+        );
+        let mut para = 0;
+        for (text, lined, lines) in [
+            // Beside them.
+            (
+                "Please arrive early by Thursday noon and not on Friday",
+                vec![under("Thursday noon")[0].clone(), through("Friday")],
+                2,
+            ),
+            // The words themselves.
+            (
+                "Please arrive early by Sunday evening and not on Friday",
+                vec![under("Sunday evening")[0].clone(), through("Friday")],
+                2,
+            ),
+            // One letter of them, and the other ones.
+            (
+                "Please arrive early by Sunday evenings and not on Monday",
+                vec![under("Sunday evenings")[0].clone(), through("Monday")],
+                2,
+            ),
+            (
+                "Please arrive early by Sunday evenings",
+                under("Sunday evenings"),
+                1,
+            ),
+            ("Please arrive early", vec![], 0),
+        ] {
+            let args = json!({ "page": 0, "para": para, "text": text });
+            para = done(&mut doc, "text.replace", args, &[]);
+            assert_eq!(paragraph(&doc, text).0, para);
+            assert_eq!(lined_when_opened(&mut doc), lined, "{text}");
+            assert_eq!(painted(&mut doc), lines, "{text}");
+        }
+    }
+
+    fn real_page() -> Document {
+        let path = "../../../tests/fixtures/convert-quality/lined-words.pdf";
+        let path = format!("{}/{path}", env!("CARGO_MANIFEST_DIR"));
+        open(std::fs::read(path).unwrap())
+    }
+
+    /// A page LibreOffice made: Arabic, a line broken over two rows, and a
+    /// table's words beside its rules.
+    #[test]
+    fn a_page_of_a_word_processor_keeps_every_line_with_its_words() {
+        let mut doc = real_page();
+        let all = lined(&mut doc);
+        let rest = |but: &[&str]| -> Vec<(String, &'static str)> {
+            let mut rest = all.clone();
+            rest.retain(|(words, _)| !but.contains(&words.as_str()));
+            rest
+        };
+        let words_of = |doc: &Document, start: &str| -> (usize, String) {
+            let all = doc.paragraphs(0).unwrap();
+            let k = all.iter().position(|p| p.text.contains(start));
+            let k = k.unwrap_or_else(|| panic!("{start}: {all:?}"));
+            (k, all[k].text.clone())
+        };
+
+        // Arabic: another day, and what is crossed out stays crossed out.
+        let (para, text) = words_of(&doc, "الخميس");
+        assert!(all.contains(&("الخميس ظهرا".into(), "under")), "{all:?}");
+        assert!(all.contains(&("الجمعة".into(), "through")), "{all:?}");
+        let args =
+            json!({ "page": 0, "para": para, "text": text.replace("الخميس", "الأحد القادم") });
+        done(&mut doc, "text.replace", args, &[AMIRI]);
+        let now = lined_when_opened(&mut doc);
+        let mut want = rest(&["الخميس ظهرا", "الجمعة"]);
+        want.push(("الأحد القادم ظهرا".into(), "under"));
+        want.push(("الجمعة".into(), "through"));
+        let sorted = |mut lines: Vec<(String, &'static str)>| {
+            lines.sort();
+            lines
+        };
+        assert_eq!(sorted(now), sorted(want));
+
+        // English: more words before them, so that the line breaks elsewhere.
+        let mut doc = real_page();
+        let (para, text) = words_of(&doc, "Please come by");
+        let longer = text.replace("Please come by", "Please come to the office by");
+        let args = json!({ "page": 0, "para": para, "text": longer });
+        done(&mut doc, "text.replace", args, &[CAIRO]);
+        let joined = |lines: Vec<(String, &'static str)>, how: &str| -> String {
+            let of = lines.into_iter().filter(|(_, h)| *h == how);
+            of.map(|(words, _)| words).collect::<Vec<_>>().join(" ")
+        };
+        let now = lined_when_opened(&mut doc);
+        for how in ["under", "through"] {
+            assert_eq!(joined(now.clone(), how), joined(all.clone(), how));
+        }
+
+        // A cell of the table: its words go with their line, and every rule
+        // of the table stays.
+        let mut doc = real_page();
+        let (_, whole) = paragraph(&doc, "750");
+        let rules = painted(&mut doc);
+        let (para, _) = paragraph(&doc, "750");
+        done(
+            &mut doc,
+            "text.delete",
+            json!({ "page": 0, "para": para }),
+            &[],
+        );
+        assert_eq!(painted(&mut doc), rules - 1);
+        assert_eq!(sorted(lined_when_opened(&mut doc)), sorted(rest(&["750"])));
+        assert_eq!(Picture::of(&doc, 2.0).ink(2.0, whole), 0);
+    }
+
+    /// The pixels of a colour in a row of the page, as stretches: a dashed
+    /// line has many.
+    fn stretches(doc: &Document, y: f32, is: impl Fn(&[u8]) -> bool) -> Vec<usize> {
+        let bitmap = doc.render_page(0, 4.0).unwrap();
+        let width = bitmap.width as usize;
+        let row = (y * 4.0).round() as usize * width * 4;
+        let dots = bitmap.rgba[row..row + width * 4].chunks_exact(4);
+        let mut out = vec![];
+        let mut on = false;
+        for dot in dots {
+            let is = is(dot);
+            match (is, on) {
+                (true, false) => out.push(1),
+                (true, true) => *out.last_mut().unwrap() += 1,
+                _ => {}
+            }
+            on = is;
+        }
+        out
+    }
+
+    /// A line keeps the colour it has, and its dashes, which are not those of
+    /// the words.
+    #[test]
+    fn a_line_keeps_its_own_colour_and_its_dashes() {
+        let [left, right, y] = at(VISIT, "Terms of the visit");
+        let red = |dot: &[u8]| dot[0] > 180 && dot[1] < 90 && dot[2] < 90;
+        for (what, line, at_least) in [
+            (
+                "a box",
+                format!("q 1 0 0 rg {left} {} {} 1 re f Q", y - 2.0, right - left),
+                1,
+            ),
+            (
+                "dashes",
+                format!(
+                    "q 2 0 0 2 0 0 cm 1 0 0 RG 0.5 w [1.5 1] 0 d {} {} m {} {} l S Q",
+                    left / 2.0,
+                    (y - 1.5) / 2.0,
+                    right / 2.0,
+                    (y - 1.5) / 2.0
+                ),
+                15,
+            ),
+        ] {
+            let mut doc = open(page(&format!("0 0 1 rg {VISIT} {line}")));
+            let was = stretches(&doc, 100.0 + 1.5, red);
+            assert!(was.len() >= at_least, "{what}: {was:?}");
+            let para = paragraph(&doc, "Terms of the visit").0;
+            // The same number of words, one of them other letters as wide.
+            let args = json!({ "page": 0, "para": para, "text": "Terms of the tisiv" });
+            let para = done(&mut doc, "text.replace", args, &[]);
+            assert_eq!(stretches(&doc, 100.0 + 1.5, red), was, "{what}, changed");
+            let args = json!({ "page": 0, "para": para, "by": [0.0, 100.0] });
+            let para = done(&mut doc, "text.move", args, &[]);
+            assert_eq!(stretches(&doc, 200.0 + 1.5, red), was, "{what}, moved");
+            assert_eq!(stretches(&doc, 100.0 + 1.5, red), [] as [usize; 0]);
+            let args = json!({ "page": 0, "para": para, "text": "Terms" });
+            done(&mut doc, "text.replace", args, &[]);
+            let shorter = stretches(&doc, 200.0 + 1.5, red);
+            let sum = |of: &[usize]| of.iter().sum::<usize>() as f32;
+            let share = sum(&shorter) / sum(&was);
+            assert!((0.3..0.45).contains(&share), "{what}, shorter: {share}");
+            assert!(shorter.len() * 4 >= was.len(), "{what}: {shorter:?}");
+        }
+    }
+
+    /// Words and their line in a form that a page draws twice: the use that
+    /// was changed loses both, the other keeps both.
+    #[test]
+    fn a_line_in_a_form_goes_with_its_words_in_the_use_that_changed() {
+        let line = boxed(at(VISIT, "Terms of the visit"), 1.6);
+        let bytes = page_of(
+            "q /Fm Do Q q 1 0 0 1 0 -300 cm /Fm Do Q",
+            "/XObject<</Fm 6 0 R>>",
+            "",
+            &[stream(
+                "/Type/XObject/Subtype/Form/BBox[80 600 400 760]\
+                 /Resources<</Font<</F1 5 0 R>>>>",
+                &format!("{VISIT} {line}"),
+            )],
+        );
+        let twice = |words: &str| [under(words), under("Terms of the visit")].concat();
+        let mut doc = open(bytes);
+        assert_eq!(lined(&mut doc), twice("Terms of the visit"));
+        let (para, _) = paragraph(&doc, "Terms of the visit");
+        let args = json!({ "page": 0, "para": para, "by": [150.0, 50.0] });
+        let para = done(&mut doc, "text.move", args, &[]);
+        assert_eq!(lined_when_opened(&mut doc), twice("Terms of the visit"));
+        let args = json!({ "page": 0, "para": para, "text": "Terms" });
+        let para = done(&mut doc, "text.replace", args, &[]);
+        assert_eq!(lined_when_opened(&mut doc), twice("Terms"));
+        done(
+            &mut doc,
+            "text.delete",
+            json!({ "page": 0, "para": para }),
+            &[],
+        );
+        assert_eq!(lined_when_opened(&mut doc), under("Terms of the visit"));
+        // Of the first use only its other words are left.
+        let (x, y, w, h) = paragraph(&doc, "Second line").1;
+        let first = Picture::of(&doc, 2.0);
+        let above = (0.0, 0.0, 600.0, 390.0);
+        assert_eq!(first.ink(2.0, above), first.ink(2.0, (x, y, w, h)));
+    }
+
+    /// A line far under its words, as under Arabic, is not in their way when
+    /// they need a second row.
+    #[test]
+    fn a_line_of_its_own_takes_no_room_from_a_text() {
+        let [left, right, y] = at(VISIT, "Terms of the visit");
+        let text = "Terms of the visit that everyone has to read before the gate is opened \
+                    to them, and once more after it, with whoever comes along";
+        let mut rows = vec![];
+        for line in [String::new(), boxed([left, right, y], 7.5)] {
+            let mut doc = open(page(&format!("{VISIT} {line}")));
+            let para = paragraph(&doc, "Terms of the visit").0;
+            let args = json!({ "page": 0, "para": para, "text": text });
+            let answer = call(&mut doc, "text.replace", args, &[]).unwrap();
+            rows.push((
+                answer["fontSize"].clone(),
+                answer["linesDrawn"].clone(),
+                answer["shrunk"].clone(),
+            ));
+        }
+        assert!(rows[0].1.as_u64() >= Some(2), "{rows:?}");
+        assert_eq!(rows[0], rows[1]);
+    }
+
+    /// A drawing of tens of thousands of boxes, and paths that make no sense:
+    /// the words are changed as ever, and what is no line of theirs stays.
+    #[test]
+    fn drawings_and_broken_paths_are_left_as_they_are() {
+        let line = boxed(at(VISIT, "Terms of the visit"), 1.6);
+        let mut boxes = String::new();
+        for k in 0..60_000 {
+            let (x, y) = (k % 500, 100 + k / 500);
+            boxes.push_str(&format!("{x} {y} 0.8 0.4 re f\n"));
+        }
+        let odd = [
+            "100 698 m 200 698 l h 50 50 l f",
+            "100 698.1 97 0.6 re W n",
+            "100 698.1 97 0.6 re q f Q",
+            "99999999999999999999 698 m -99999999999999999999 698 l S",
+            "100 698 m 100 698 200 698 200 698 c S",
+        ]
+        .join("\n");
+        for (what, content) in [
+            ("a drawing", format!("{VISIT} {line}\n{boxes}")),
+            ("broken paths", format!("{VISIT} {line}\n{odd}")),
+        ] {
+            let mut doc = open(page(&content));
+            let (para, _) = paragraph(&doc, "Terms of the visit");
+            let args = json!({ "page": 0, "para": para, "by": [0.0, 200.0] });
+            let para = done(&mut doc, "text.move", args, &[]);
+            let args = json!({ "page": 0, "para": para, "text": "Terms" });
+            let para = done(&mut doc, "text.replace", args, &[]);
+            done(
+                &mut doc,
+                "text.delete",
+                json!({ "page": 0, "para": para }),
+                &[],
+            );
+            let content = content_of(&doc.save().unwrap());
+            if what == "a drawing" {
+                assert_eq!(content.matches("0.8 0.4 re").count(), 60_000);
+            } else {
+                assert!(content.contains(&odd), "{content}");
+            }
+        }
+    }
+}
