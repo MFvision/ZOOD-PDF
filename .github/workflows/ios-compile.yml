@@ -119,10 +119,45 @@ jobs:
           for kind in "${kinds[@]}"; do
             device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
             echo "== $kind, simulator $device"
+            # Screens asked for alone: where the app's time goes in its first
+            # ten seconds, each time it starts (the start held the iPad's
+            # screen for 14 s, 2026-12-31).
+            sampler=""
+            if [ "${#kinds[@]}" = 2 ]; then
+              ( seen=0; n=0
+                while sleep 0.1; do
+                  pid=$(pgrep -nx PDFEditor || true)
+                  if [ -n "$pid" ] && [ "$pid" != "$seen" ]; then
+                    seen=$pid; n=$((n + 1))
+                    sample "$pid" 10 10 -mayDie -file "sample-$kind-$n.txt" > /dev/null 2>&1 || true
+                  fi
+                done ) &
+              sampler=$!
+            fi
             xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
               -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${tests[@]}" \
               test-without-building > "test-$kind.log" 2>&1 || status=$?
             grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST|HOLDUPS" "test-$kind.log" | sort -u | head -150 || true
+            [ -z "$sampler" ] || kill "$sampler" || true
+            for file in sample-$kind-[123].txt; do
+              [ -f "$file" ] || continue
+              echo "SAMPLE $file"
+              # The main thread's tree, without what took under a thirtieth of it.
+              python3 - "$file" <<'PY' || true
+          import re, sys
+          lines = open(sys.argv[1], errors="replace").read().split("Call graph:")[-1].split("Total number in stack")[0].splitlines()
+          total = shown = 0
+          for line in lines:
+              m = re.match(r"^([ +!:|]*)(\d+) (.*)$", line)
+              if not m: continue
+              if "Thread_" in m[3]:
+                  if total: break
+                  total = int(m[2])
+              if int(m[2]) * 30 >= total and shown < 170:
+                  shown += 1
+                  print(len(m[1]) // 2, m[2], re.sub(r"\s+\(in ([^)]*)\).*", r" [\1]", m[3])[:170])
+          PY
+            done
           done
           exit $status
       # Files shared to the app, in the app itself: one opens by itself with its
