@@ -41,6 +41,15 @@ export const DIGIT_ALONE_SURE = 0.98;
  * it («40,330» on a page of Latin numbers looked like «٤٠،٣٣٠», at 0.63).
  */
 const QUITE_SURE = 0.9;
+/**
+ * To the network a speck, a scratch and a ring are ٠, ١, ٥, ٦ and ٩, and dirt
+ * beside a good table was written as «٠٠١» (2026-12-31). A number of those
+ * digits alone has to be this sure: 86 of 90 printed ones are (١٥٠, ٥٠, ١٠٠ in
+ * five faces), and 4 of those dirt made on 96 pages.
+ */
+const DIRT_SURE = 0.97;
+/** Another digit, or a mark with digits on both sides of it: dirt was neither, this sure. */
+const NOT_DIRT = /[٢-٤٧٨۲-۴۷۸]|[٠-٩۰-۹][٬٫،,/][٠-٩۰-۹]{2}/;
 
 const DIGIT = /[٠-٩۴-۶]/;
 const DIGITS = /[٠-٩۴-۶]/g;
@@ -263,7 +272,7 @@ export function withNumbers(words: readonly LineWord[], runs: readonly DigitRun[
   let taken = false;
   for (const run of runs) {
     const digits = run.text.match(DIGITS)?.length ?? 0;
-    if (run.sure < (digits > 1 ? DIGIT_SURE : DIGIT_ALONE_SURE)) continue;
+    if (run.sure < (digits < 2 ? DIGIT_ALONE_SURE : NOT_DIRT.test(run.text) ? DIGIT_SURE : DIRT_SURE)) continue;
     const at = (x: number) => Math.max(left, Math.min(right, left + (x - DIGIT_EDGE) / line.scale));
     const box: Box = [at(run.x0), top, at(run.x1), bottom];
     const under = out.filter((word) => shared(word.box, box) > 0.5 * Math.min(spread(word.box), spread(box)));

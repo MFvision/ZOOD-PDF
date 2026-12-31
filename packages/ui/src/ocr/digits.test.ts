@@ -123,6 +123,13 @@ describe('numbers in the place of what was read there', () => {
     expect(said(withNumbers([word('4018', 600, 760, 71)], [run('٤٥١٨', 605, 758, 0.95)], line))).toBe('٤٥١٨');
     expect(said(withNumbers([word('15/07/7077', 600, 760, 5)], [run('١٥/٠٣/٢٠٢٦', 605, 758, 0.7)], line))).toBe('١٥/٠٣/٢٠٢٦');
   });
+  it('is not taken from dirt: of the digits a speck looks like, it has to be as sure as print is', () => {
+    for (const [text, sure] of [['٠٠١', 0.91], ['١١٥٠', 0.69], ['٥١٥', 0.95]] as const) expect(withNumbers([], [run(text, 300, 400, sure)], line)).toEqual([]);
+    expect(said(withNumbers([], [run('١٥٠', 300, 400, 0.98)], line))).toBe('١٥٠');
+    expect(said(withNumbers([], [run('٢٥٠', 300, 400, 0.7)], line))).toBe('٢٥٠');
+    expect(said(withNumbers([], [run('٦٦٥٬٥٥٩٫٦٠', 300, 600, 0.9)], line))).toBe('٦٦٥٬٥٥٩٫٦٠');
+  });
+
   it('is added where nothing was read, but not one digit alone', () => {
     const words = [word('الهاتف', 800, 950, 93), word('شكرا', 100, 200, 93)];
     expect(said(withNumbers(words, [run('٠٥٠١٢٣٤٥٦٧', 300, 700)], line))).toBe('الهاتف ٠٥٠١٢٣٤٥٦٧ شكرا');

@@ -8,6 +8,7 @@ import type { CleanupOptions } from './cleanup';
 import { skewAngle, straighten } from './deskew';
 import { startRecognizer } from './engine';
 import type { OcrLanguage, ReadWord, Recognizer } from './engine';
+import { saysAnything } from './lines';
 import type { Box } from './lines';
 import { writeTextLayer } from './layer';
 
@@ -330,6 +331,7 @@ export async function readPagesWith(doc: RemoteDocument, how: ReadPagesOptions):
       }
       const offset = straight?.offset;
       discard(straight);
+      if (!saysAnything(words)) words = [];
       const found = toPoints(words, scale, offset);
       const kept = besideOwn(found, own, angle, size);
       // Only a page that was changed is worth putting in the scan's place;

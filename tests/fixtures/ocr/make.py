@@ -8,11 +8,12 @@ stamped.pdf   an English scan with "Scanned with CamScanner" as real text under 
 footer.pdf    an English scan with three lines of small print, some 360 letters, as real text along its foot
 numbers.pdf   Arabic with Arabic-Indic numbers, and Latin ones, at 200 dpi
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
+dirty.pdf     the Arabic table of columns.pdf with specks of dirt on it, then four blank sheets with dirt
 columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
-import io, os, zlib
+import io, os, random, zlib
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, '../../fonts/static/')
@@ -96,6 +97,20 @@ def noisy(im):
     return Image.fromarray(np.clip(np.asarray(im).astype(np.float32) + rng.normal(0, 6, (im.size[1], im.size[0])), 0, 255).astype(np.uint8))
 
 
+def dirty(seed):
+    dice = random.Random(seed)
+    im = Image.new('L', (W, H), 255)
+    d = ImageDraw.Draw(im)
+    for _ in range(dice.choice([20, 60, 150, 400, 900])):
+        x, y, r = dice.randrange(W), dice.randrange(H), dice.choice([1, 1, 2, 2, 3, 4, 6])
+        d.ellipse((x - r, y - r, x + r * dice.choice([1, 1, 2, 4, 8]), y + r), fill=0)
+    x, y = 300, dice.randrange(200, 2000)
+    for _ in range(dice.choice([4, 8, 15])):
+        x += dice.randrange(18, 40)
+        d.ellipse((x, y + dice.randrange(-8, 8), x + dice.randrange(3, 16), y + dice.randrange(8, 22)), fill=0)
+    return im
+
+
 def strokes():
     im = Image.new('L', (W, H), 235)
     d = ImageDraw.Draw(im)
@@ -111,6 +126,7 @@ write('stamped.pdf', [english], stamp='Scanned with CamScanner')
 write('numbers.pdf', [page(NUMBERS)])
 write('faint.pdf', [noisy(page(ENGLISH, 190, 235)), noisy(strokes())], grey=True)
 write('columns.pdf', [columns(3), columns(4)])
+write('dirty.pdf', [ImageChops.darker(columns(3), dirty(3)), dirty(2), dirty(7), dirty(23), dirty(6)])
 write('footer.pdf', [english], stamp='\n'.join(['Green Valley Garden Tools Limited, registered in the eastern district under number 4400123, capital fully paid, and all of its branches open daily',
       'Goods stay ours until they are paid for in full; claims for damage are taken within seven days of the date of delivery stated on this page',
       'Head office: 12 Orchard Road, second floor, next to the public library. Letters to the office are answered in the order they come in, mostly by post']))

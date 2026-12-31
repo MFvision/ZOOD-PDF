@@ -144,8 +144,15 @@ numbers) with every digit and sign right:
   wrong, and of those it was 60 % sure of or more, 4.4 %. A number is taken from
   60 % (`DIGIT_SURE`), since Tesseract's reading is wrong every time. On 360 lines
   without such a number it was never that sure of one.
+- Dirt, which the lines it learned from had too little of: on 96 blank or good
+  pages with drawn specks it read numbers of ٠, ١, ٥, ٦ and ٩, up to 99 % sure,
+  so a number of those digits alone is taken from 97 % (`DIRT_SURE`). 86 of 90
+  short printed ones (١٥٠, ٥٠, ١٠٠) are that sure; dirt was 4 times. A blank
+  page whose dirt is all that was read has no text (`saysAnything`, lines.ts).
 
-Known limits: it does not read handwriting; a faint ٠ at the end of a number
+Known limits: it does not read handwriting; a short number of ٠, ١, ٥, ٦ and ٩
+is left out when the print is unclear, and on a very dirty page a speck can
+still, seldom, be one; a faint ٠ at the end of a number
 can be lost (1 of 448 above); a ٬ and a ٫ that look the same are told apart by
 the digits around them, and where those leave it open (١٢٬٧٥٠ or ١٢٫٧٥٠) and
 the network is unsure, the old reading stays.

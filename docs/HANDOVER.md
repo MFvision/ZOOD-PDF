@@ -106,7 +106,8 @@ unread. Not released.
   lost them all), with English ticked or not. Arabic digits (٤٥٨) are read for the first time, by
   a small network of our own (`packages/ui/models/README.md`: how it was made, what it reads and
   what it does not). Words have spaces between them when copied. A page with small print along its
-  foot is still a scan, and a page deleted while the scan is read stays deleted.
+  foot is still a scan, and a page deleted while the scan is read stays deleted. Dirt on a page is
+  not read as words or numbers, and a blank page with only dirt on it is named as not read.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.
@@ -120,7 +121,7 @@ unread. Not released.
   the test page by a pixel or two shows the same misses on Linux: do that before calling a change
   to `ocr/lines.ts` done.
 - **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
-  not read.
+  not read; on a very dirty page a speck can still, seldom, be read as a number.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 

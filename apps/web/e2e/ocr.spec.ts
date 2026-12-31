@@ -277,6 +277,16 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(said).toContain('No text could be read on these pages: 2.');
   });
 
+  test('dirt is not read as words or numbers, on a table or on blank pages', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'dirty');
+    // The page is of Latin numbers: every Arabic-Indic one was a speck («٠٠١», «٠٥٠ ٠١ ٥٠٠١١١»).
+    expect(text[0]).toContain('0512203197');
+    expect(text.map((t) => t.match(/[٠-٩]{2,}/g) ?? [])).toEqual([[], [], [], [], []]);
+    expect(text.slice(1).map((t) => t.trim())).toEqual(['', '', '', '']);
+    expect(said).toContain('Text layer added: 1 pages');
+    expect(said).toContain('No text could be read on these pages: 2–5.');
+  });
+
   test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {
     const { text } = await readFixture(page, 'footer');
     for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));

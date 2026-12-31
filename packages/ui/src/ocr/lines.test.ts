@@ -17,6 +17,7 @@ import {
   numbersOnly,
   readingOrder,
   regionsOf,
+  saysAnything,
   scaleBoxes,
   sheetChunks,
   sheetLine,
@@ -336,5 +337,28 @@ describe('strengthenLine', () => {
     const bare = { width: 4, height: 1, data: new Uint8Array([240, 250, 245, 251]) };
     strengthenLine(bare);
     expect([...bare.data]).toEqual([240, 250, 245, 251]);
+  });
+});
+
+describe('a page with nothing on it but dirt', () => {
+  const page = (...words: [string, number][]) => saysAnything(words.map(([text, confidence]) => ({ text, confidence })));
+
+  it('says nothing, whatever its specks were read as', () => {
+    expect(page()).toBe(false);
+    expect(page(['.', 87], ['-', 92], ['٠', 94], ['LJ', 76], ['PS', 80], ['في', 78], ['[]', 77])).toBe(false);
+    expect(page(['الل', 57], ['249004', 52], ['#ا\'', 44])).toBe(false);
+    expect(page(['٥٥١', 98], ['٦٥', 94], ['٥١', 99], ['٠٥٠', 87], ['٠١', 93])).toBe(false);
+  });
+
+  it('says nothing when two words among hundreds of specks were read by chance', () => {
+    const specks = Array.from({ length: 200 }, (): [string, number] => ['-', 88]);
+    expect(page(...specks, ['زوب', 65], ['Teo', 61])).toBe(false);
+  });
+
+  it('is not a page with one word or number on it', () => {
+    expect(page(['.', 87], ['مرفق', 71])).toBe(true);
+    expect(page(['12', 95])).toBe(true);
+    expect(page(['٢٠٢٦', 88])).toBe(true);
+    expect(page(['١٥٠', 100])).toBe(true);
   });
 });

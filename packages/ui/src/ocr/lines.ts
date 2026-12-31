@@ -650,6 +650,26 @@ export function sureness(words: readonly LineWord[]): number {
 }
 
 /**
+ * Whether a page was read, or only its dirt: the back of a sheet with specks
+ * on it came out as «.», «LJ» and «٠٥٠», a page read as far as the person was
+ * told, and hidden nonsense in its text (2026-12-31). Counted are words of
+ * three letters or digits read fairly surely, and shorter ones read surely; a
+ * number of the digits dirt looks like has to be as sure as print is. One is
+ * enough on a page of little; among hundreds of specks two were read by
+ * chance, so they have to be a tenth of all that was read. Measured: a third
+ * or more on 45 real pages the right way up, 2 of 509 and none on 84 blank
+ * ones with dirt.
+ */
+export function saysAnything(words: readonly Pick<LineWord, 'text' | 'confidence'>[]): boolean {
+  const read = words.filter(({ text, confidence }) => {
+    const signs = text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+    if (!/[\p{L}0-9٢-٤٧٨۲-۴۷۸]/u.test(text)) return signs >= 3 && confidence >= 99;
+    return (signs >= 3 && confidence >= 60) || (signs >= 2 && confidence >= 90);
+  });
+  return read.length > 0 && read.length >= words.length / 10;
+}
+
+/**
  * A reading this sure was read the right way up. Measured on 45 pages in both
  * directions: 53 to 95 the right way up, 20 to 43 upside down.
  */
