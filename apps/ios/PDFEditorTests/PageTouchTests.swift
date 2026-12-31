@@ -68,6 +68,7 @@ final class PageTouchTests: XCTestCase {
             }.sorted() + ["scrolls \(scroller.isScrollEnabled)"]
         }
         let before = ownGestures()
+        print("TOUCH zoom: \(view.minScaleFactor) to \(view.maxScaleFactor), now \(view.scaleFactor), pinch \(String(describing: scroller.pinchGestureRecognizer?.isEnabled)) \(scroller.minimumZoomScale) to \(scroller.maximumZoomScale), \(type(of: scroller))")
 
         for tool in [AnnotationTool.highlight, .ink] {
             controller.rootView = shown(pdf, tool: tool, host: host)

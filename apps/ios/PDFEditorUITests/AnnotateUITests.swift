@@ -155,12 +155,24 @@ final class AnnotateUITests: XCTestCase {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
             return ui.page.screenshot().pngRepresentation
         }
+        /// Whether two fingers zoom, said in the log for each state.
+        func zooms(_ when: String) -> Bool {
+            let seen = looks()
+            ui.page.pinch(withScale: 2, velocity: 1.5)
+            let changed = looks() != seen
+            print("TOUCH two fingers zoom \(when): \(changed), page \(ui.page.frame)")
+            ui.page.pinch(withScale: 0.4, velocity: -1.5)
+            return changed
+        }
+        let first = zooms("with no tool")
         ui.app.buttons["document.markup"].tap()
         ui.tapMarkup("markup.highlight")
-        var seen = looks()
-        ui.page.pinch(withScale: 2, velocity: 1.5)
-        XCTAssertNotEqual(looks(), seen, "two fingers zoom with a tool in hand")
-        ui.page.pinch(withScale: 0.4, velocity: -1.5)
+        let marking = zooms("with the highlighter")
+        ui.tapMarkup("markup.ink")
+        let drawing = zooms("with the pen")
+        ui.tapMarkup("markup.ink")
+        let resting = zooms("with the bar open and no tool")
+        XCTAssertTrue(first && marking && drawing && resting, "two fingers zoom: with no tool \(first), the highlighter \(marking), the pen \(drawing), the bar alone \(resting)")
         ui.app.buttons["markup.done"].tap()
         XCTAssertTrue(waitFor { !ui.app.buttons["markup.done"].exists }, "the tool is put away")
 
@@ -173,10 +185,7 @@ final class AnnotateUITests: XCTestCase {
         XCTAssertTrue(selected, "a word is selected: \(ui.tree)")
         ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
 
-        seen = looks()
-        ui.page.pinch(withScale: 2, velocity: 1.5)
-        XCTAssertNotEqual(looks(), seen, "and the page zooms")
-        ui.page.pinch(withScale: 0.4, velocity: -1.5)
+        XCTAssertTrue(zooms("after the tool"), "and the page zooms")
         // On a tall iPad the last page never comes to the middle, so page 2
         // is enough.
         for _ in 0..<6 where ui.status.label.contains("Page 1 of") { ui.page.swipeUp() }
