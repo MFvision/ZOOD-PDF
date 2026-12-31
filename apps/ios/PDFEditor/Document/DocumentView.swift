@@ -143,23 +143,36 @@ struct DocumentView: View {
         FormAutofillModel(model: model, engine: AIEngines.current().engine ?? WordListEngine(), profile: ProfileStore().load())
     }
 
-    private var stack: some View {
-        VStack(spacing: 0) {
-            if showsQuickOptions {
-                QuickStrip(model: model, run: runQuick,
-                           add: canAddToLibrary && !screen.libraryOfferClosed ? addToLibrary : nil) {
-                    screen.quickOptionsClosed = true
-                    screen.libraryOfferClosed = true
-                }
-                .transition(.move(edge: .top).combined(with: .opacity))
-                if !noticeOffered, library != nil, !ArrivalNotice.isOn {
-                    ArrivalNoticeOffer { noticeOffered = true }
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            } else if canAddToLibrary, !screen.libraryOfferClosed, !editing, !markup {
-                AddToLibraryStrip(add: addToLibrary) { screen.libraryOfferClosed = true }
+    /// The Library's offer, inside the quick options while they show.
+    private var offerToAdd: (() -> Void)? {
+        guard canAddToLibrary, !screen.libraryOfferClosed else { return nil }
+        return { addToLibrary() }
+    }
+
+    /// What stands over a file that came in from outside. On its own: inside
+    /// the stack it was one branch too many for the compiler.
+    @ViewBuilder
+    private var arrivalStrips: some View {
+        if showsQuickOptions {
+            QuickStrip(model: model, run: runQuick,
+                       add: offerToAdd) {
+                screen.quickOptionsClosed = true
+                screen.libraryOfferClosed = true
+            }
+            .transition(.move(edge: .top).combined(with: .opacity))
+            if !noticeOffered, library != nil, !ArrivalNotice.isOn {
+                ArrivalNoticeOffer { noticeOffered = true }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+        } else if canAddToLibrary, !screen.libraryOfferClosed, !editing, !markup {
+            AddToLibraryStrip(add: addToLibrary) { screen.libraryOfferClosed = true }
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    private var stack: some View {
+        VStack(spacing: 0) {
+            arrivalStrips
             if showingSearch, model.isReady, !readerMode {
                 SearchBar(search: search, model: model) {
                     closeSearch()
