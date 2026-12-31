@@ -233,11 +233,19 @@ final class CloudCenter {
             if quietly { clearSaving() } else { status = .failed(words) }
             return false
         }
-        guard let bytes = try? Data(contentsOf: folder.appending(path: place)) else {
-            // The copy is gone (deleted from the recents): nothing to send.
+        let file = folder.appending(path: place)
+        guard FileManager.default.fileExists(atPath: file.path) else {
+            // The copy was deleted here: nothing to send.
             links[place] = nil
             persist()
-            return failed(CloudError.notFound.localizedDescription)
+            return false
+        }
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: file)
+        } catch {
+            // There, and not to be read now (a locked phone): sent later.
+            return failed(error.localizedDescription)
         }
         let cloud = drive(link.provider)
         status = .saving(title)
