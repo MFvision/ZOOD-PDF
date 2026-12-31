@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { deleteSelectedMarks, embedLayerOpen, putToolAway, watchHandOnPage } from './markKeys';
+import { deleteSelectedMarks, embedLayerOpen, putToolAway, toolInHand, watchHandOnPage } from './markKeys';
 
 /** EmbedPDF's plugins, as far as the keys use them. */
 function viewer({ selected = [] as string[], locked = [] as string[], pending = false, documentOpen = true, tool = null as string | null, mode = 'pointerMode', menus = 0, modal = false } = {}) {
@@ -81,6 +81,16 @@ describe('Escape on the page', () => {
     expect(embedLayerOpen(viewer().registry)).toBe(false);
     expect(embedLayerOpen(viewer({ menus: 1 }).registry)).toBe(true);
     expect(embedLayerOpen(viewer({ modal: true }).registry)).toBe(true);
+  });
+});
+
+describe('the tool in the hand', () => {
+  it('is named as EmbedPDF names it, and neither the pointer nor the hand that moves the page is one', () => {
+    expect(toolInHand(viewer({ tool: 'freeText', mode: 'freeText' }).registry)).toBe('freeText');
+    expect(toolInHand(viewer({ mode: 'marqueeRedact' }).registry)).toBe('marqueeRedact');
+    for (const none of [viewer(), viewer({ mode: 'panMode' }), viewer({ documentOpen: false, tool: 'ink' })]) {
+      expect(toolInHand(none.registry)).toBeNull();
+    }
   });
 });
 

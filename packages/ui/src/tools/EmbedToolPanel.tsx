@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { FILL_FORM_COMMAND, watchCommand } from '../embed/embedControl';
+import { putToolAway, watchToolInHand } from '../embed/markKeys';
 import { FormNotices } from '../forms/FormNotices';
 import { useFormRuntime } from '../forms/FormRuntime';
 import { WalletFill } from '../ai/profile/WalletFill';
@@ -8,7 +9,7 @@ import { IconButton } from '../components/IconButton';
 import { useT } from '../i18n/useT';
 import { useAppState, useServices } from '../state/AppContext';
 import { warraqOwnsDocument } from '../state/appReducer';
-import type { ToolDefinition } from './tools';
+import type { ToolAction, ToolDefinition } from './tools';
 import { OpenFirst } from './OpenFirst';
 import { TurnSelected } from './TurnSelected';
 
@@ -29,6 +30,23 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
     if (!watchesFill || !embedRegistry) return;
     return watchCommand(embedRegistry, FILL_FORM_COMMAND, setDesigning);
   }, [watchesFill, embedRegistry]);
+  // The tool in the hand is the one shown as on. Filling is what the pointer
+  // does with nothing in the hand: "Fill form fields" was shown as on beside
+  // whatever was, and pressed to get back to it, it switched the filling off
+  // (row L8 of the bug list, 2026-12-31).
+  const [inHand, setInHand] = useState<string | null>(null);
+  useEffect(() => {
+    if (!embedRegistry) return;
+    return watchToolInHand(embedRegistry, setInHand);
+  }, [embedRegistry]);
+  const isOn = (action: ToolAction): boolean | undefined => {
+    if (action.command === FILL_FORM_COMMAND) return ready && !designing && inHand === null;
+    return action.hand && ready && inHand !== null && action.hand.includes(inHand);
+  };
+  const run = (action: ToolAction) => {
+    if (action.command === FILL_FORM_COMMAND && embedRegistry && putToolAway(embedRegistry) && !designing) return;
+    runEmbedCommand(action.command);
+  };
   // A file that opened with a password: Protect's one button also takes it
   // off, which nothing said; it read "Set a password" (First Five, Rami).
   const locked = tool.id === 'protect' && documentPassword !== undefined && documentPassword !== '';
@@ -54,9 +72,9 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
             label={t(locked && action.command === 'document:protect' ? 'action.changePassword' : action.labelKey)}
             icon={<Icon of={action.icon} />}
             showLabel
-            pressed={action.command === FILL_FORM_COMMAND ? ready && !designing : undefined}
+            pressed={isOn(action)}
             disabled={!ready}
-            onClick={() => runEmbedCommand(action.command)}
+            onClick={() => run(action)}
           />
         ))}
       </div>
