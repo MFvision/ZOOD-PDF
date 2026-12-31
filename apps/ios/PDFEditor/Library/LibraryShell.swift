@@ -958,9 +958,9 @@ struct DocumentGrid: View {
         }
         .contextMenu {
             starButton(library.url(of: recent))
-            if supportsMultipleWindows, let url = library.url(of: recent), let reference = DocumentReference(url: url) {
+            if supportsMultipleWindows, let url = library.url(of: recent) {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                    openWindow(id: "document", value: reference)
+                    openWindow(id: "document", value: DocumentReference(url: url))
                 }
             }
             if let url = library.url(of: recent), !library.isInLibrary(url) {
@@ -972,7 +972,7 @@ struct DocumentGrid: View {
                 library.forget(recent)
             }
         }
-        .draggableToNewWindow(library.url(of: recent).flatMap(DocumentReference.init(url:)), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(library.url(of: recent), enabled: supportsMultipleWindows)
         .accessibilityIdentifier("recent.\(recent.id.uuidString)")
     }
 
@@ -987,9 +987,9 @@ struct DocumentGrid: View {
         }
         .contextMenu {
             starButton(local.url)
-            if supportsMultipleWindows, let reference = DocumentReference(url: local.url) {
+            if supportsMultipleWindows {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                    openWindow(id: "document", value: reference)
+                    openWindow(id: "document", value: DocumentReference(url: local.url))
                 }
             }
             if let indexed {
@@ -1001,7 +1001,7 @@ struct DocumentGrid: View {
                 pendingDelete = local
             }
         }
-        .draggableToNewWindow(DocumentReference(url: local.url), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(local.url, enabled: supportsMultipleWindows)
         .accessibilityIdentifier("document.\(local.name)")
     }
 
@@ -1052,9 +1052,10 @@ extension View {
     /// edge opens its document in a new window (the `document` scene takes
     /// a `DocumentReference`).
     @ViewBuilder
-    func draggableToNewWindow(_ reference: DocumentReference?, enabled: Bool) -> some View {
-        if enabled, let reference {
-            draggable(reference)
+    func draggableToNewWindow(_ url: URL?, enabled: Bool) -> some View {
+        if enabled, let url {
+            // Not made until the drag begins (`draggable` keeps the closure).
+            draggable(DocumentReference(url: url))
         } else {
             self
         }

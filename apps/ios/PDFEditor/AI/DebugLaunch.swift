@@ -29,7 +29,10 @@ enum DebugLaunch {
     /// did not answer for a quarter of a second or more: when, for how long,
     /// and how much the app computed meanwhile. A test on a slow Mac timed out
     /// while a shared file opened (iPad, 2026-12-31), and nothing told a busy
-    /// app from a busy Mac: a held thread with little computed is the Mac.
+    /// app from a busy Mac: a held thread with little computed is the Mac,
+    /// or the app waiting for something. After two seconds it leaves its
+    /// number in `/tmp/warraq-held`, and `ios-compile.yml` then writes down
+    /// what the thread was doing.
     static func watchHoldups() {
         #if DEBUG
         guard let path = UserDefaults.standard.string(forKey: "warraqHoldups"), !path.isEmpty else { return }
@@ -53,7 +56,10 @@ enum DebugLaunch {
                 func said(_ word: String) -> String {
                     String(format: "at %.1f s %@ %.2f s, computed %.2f s", asked.timeIntervalSince(begun), word, Date().timeIntervalSince(asked), computed() - before)
                 }
-                while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after")) }
+                if answered.wait(timeout: .now() + 2) == .timedOut {
+                    try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8)
+                    while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after")) }
+                }
                 if Date().timeIntervalSince(asked) >= 0.25 { write(said("held")) }
                 Thread.sleep(forTimeInterval: 0.05)
             }
