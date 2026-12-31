@@ -1,5 +1,5 @@
 import type { CoreClient } from '../../core/client';
-import { tableSheets, valueOf } from '../../export/tables';
+import { tableSheets, tableValues } from '../../export/tables';
 import type { PageItem, Sheet, SheetCell, TableItem } from '../../export/tables';
 import { buildXlsx } from '../../export/xlsx';
 import { fields, int, jsonIn, list, str } from './json';
@@ -124,7 +124,8 @@ export function sheetOf(table: Table, name: string): Sheet {
     if (sheet) return sheet;
   }
   const rtl = table.rows.some((row) => row.some((cell) => ARABIC.test(cell)));
-  const rows = table.rows.map((row) => row.map((text): SheetCell | null => (text.trim() === '' ? null : { value: valueOf(text) })));
+  const values = tableValues(table.rows.map((row) => row.map((text) => (text.trim() === '' ? null : text))));
+  const rows = values.map((row) => row.map((value): SheetCell | null => value && { value }));
   return { name, rtl, rows, widths: [] };
 }
 
