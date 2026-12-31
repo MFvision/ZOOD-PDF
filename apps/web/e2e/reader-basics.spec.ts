@@ -508,6 +508,45 @@ test('End and Home pressed while Page Up or Page Down still glides are not lost,
   await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }).toBeGreaterThan(100);
 });
 
+/**
+ * Up to half a second after End or Home a slow and busy computer gave up the
+ * next key as well: Shift+Space after End did nothing about one time in ten
+ * (G12, 2026-12-31). It cannot be made to happen each time, so this asks what
+ * cures it: in that time ZOOD moves the pages itself, and later the browser.
+ */
+test('the key after End or Home is done by ZOOD until the pages have long been still, Shift+Space too', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  await page.evaluate(() => {
+    // After ZOOD's own listener, which was there first.
+    window.addEventListener('keydown', (event) => { (window as Any).taken = event.defaultPrevented; }, true);
+  });
+  const taken = () => page.evaluate(() => (window as Any).taken as boolean);
+  for (const wait of [0, 150, 450, 800]) {
+    for (const key of ['Shift+Space', 'PageUp'] as const) {
+      await page.keyboard.press('End');
+      await page.waitForTimeout(wait);
+      await page.keyboard.press(key);
+      expect(await taken(), `${key} ${wait} ms after End`).toBe(true);
+      const at = await settled(page);
+      expect(at.maxTop - at.top, `${key} ${wait} ms after End`).toBeGreaterThan(100);
+      expect(at.maxTop - at.top, `${key} ${wait} ms after End: one screen`).toBeLessThan(1000);
+    }
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('Space');
+    expect(await taken(), `Space ${wait} ms after Home`).toBe(true);
+    const at = await settled(page);
+    expect(at.top, `Space ${wait} ms after Home`).toBeGreaterThan(100);
+    expect(at.top, `Space ${wait} ms after Home: one screen`).toBeLessThan(1000);
+  }
+  // Long after, the key is the browser's again, which glides.
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('Space');
+  expect(await taken()).toBe(false);
+  expect((await settled(page)).top).toBeGreaterThan(1000);
+});
+
 for (const layout of ['continuous', 'two', 'book'] as const satisfies readonly Layout[]) {
   test.describe(`viewing: ${layout}`, () => {
     test('the wheel and the reading keys move through the file, and back', async ({ page, stayLocal: _ }) => {
