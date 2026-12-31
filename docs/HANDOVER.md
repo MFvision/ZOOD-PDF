@@ -63,6 +63,12 @@ released.
 - **A number alone** (an ID number, a date) has no letter that says which way it runs: it stands as
   the text nearest to it does, so in an Arabic form it ends at the click and not on the label.
   "Type on the page" stays on from one text to the next, and its button in the panel says so.
+- **Whose key it is.** The chosen text hears Delete, Backspace, Enter and Escape with the keyboard
+  nowhere in particular, but never while something is open over the pages: a window, a menu, a
+  pop-over, the slides while presenting, or one of the viewer's own menus and windows
+  (`isCovered` in `shell/typing.ts`, `isForPages` in `embed/textView.ts`). Until it asked, Delete
+  took the text away behind the open Print window, and Backspace, which turns back a page while
+  presenting, did the same.
 - **How it is built.** In the file, a text that is added, changed or moved is a marked block of
   its own at the end of the page (`text.add`, `text.move`, `text.delete`, `text.scale`,
   `text.replace`, `text.room`: `packages/core/API.md`; `warraq-pdf/src/text_blocks`), so moving it
