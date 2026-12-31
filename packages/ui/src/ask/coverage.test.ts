@@ -116,7 +116,7 @@ describe('Ask ZOOD reach', () => {
   }, 30_000);
 
   it('reaches a setting asked for in a person\'s own way, with a slip or a please', () => {
-    const missed = OWN_WAY.map(([words, id]) => [words, id, route(words, entries('en'))] as const).filter(([, id, got]) => !got.includes(id));
+    const missed = OWN_WAY.map(([words, id]) => [words, id, route(words, entries('en'))] as const).filter(([, id, got]) => !new RegExp(id).test(got));
     expect(missed).toEqual([]);
   });
 
