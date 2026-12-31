@@ -103,7 +103,7 @@ export const NOTICES: Notice[] = [
   {
     fileName: 'onnxruntime-web-LICENSE.txt',
     path: () => ui('models/onnxruntime-LICENSE.txt'),
-    header: 'ONNX Runtime, compiled to WebAssembly in onnxruntime-web (ort-wasm-simd-threaded.wasm), which runs the line finder:',
+    header: 'ONNX Runtime, compiled to WebAssembly in onnxruntime-web (ort-wasm-simd-threaded.wasm), which runs the line finder and the reader of Arabic-Indic numbers (ocr/digits.onnx, our own):',
   },
 ];
 

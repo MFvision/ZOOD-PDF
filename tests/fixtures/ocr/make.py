@@ -5,6 +5,7 @@
 english.pdf   one page of English print and one line of Arabic with an English name
 turned.pdf    the same Arabic page upside down, the English one on its left side and on its right
 stamped.pdf   an English scan with "Scanned with CamScanner" as real text under it
+numbers.pdf   Arabic with Arabic-Indic numbers, and Latin ones, at 200 dpi
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
 """
 import io, os, zlib
@@ -16,6 +17,7 @@ FONTS = os.path.join(HERE, '../../fonts/static/')
 W, H = 1654, 2339  # A4 at 200 dpi
 ENGLISH = ['Delivery certificate', 'This confirms that the garden tools', 'were received in good order at the store', 'and counted by the evening team', 'Order number 4518 of 12/03/2026', 'Signed by the store manager']
 ARABIC = ['شهادة استلام', 'نفيد بأن أدوات الحديقة وصلت كاملة', 'وتم عدها في المستودع مساء اليوم', 'رقم الطلب 4518 بتاريخ 12/03/2026', 'مدير المستودع']
+NUMBERS = ['سند استلام مبلغ', 'رقم الطلب ٤٥١٨ بتاريخ ١٥/٠٣/٢٠٢٦', 'المبلغ المستحق ١٢٬٧٥٠٫٦٥ ريال', 'رقم الجوال ٠٥٠١٢٣٤٥٦٧', 'رقم الهوية ١٠٨٩٦٤٣٢٥٧', 'رقم الفاتورة 4518 بتاريخ 12/03/2026']
 MIXED = 'المورد Green Valley Trading Company'
 
 
@@ -84,4 +86,5 @@ english, arabic = page(ENGLISH), page(ARABIC)
 write('english.pdf', [page(ENGLISH + [MIXED])])
 write('turned.pdf', [arabic.rotate(180), english.rotate(90, expand=True), english.rotate(-90, expand=True)])
 write('stamped.pdf', [english], stamp='Scanned with CamScanner')
+write('numbers.pdf', [page(NUMBERS)])
 write('faint.pdf', [noisy(page(ENGLISH, 190, 235)), noisy(strokes())], grey=True)

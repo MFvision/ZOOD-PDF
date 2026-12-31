@@ -25,7 +25,8 @@ import {
   turnedBack,
 } from './lines';
 import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
-import type { DetectAnswer, DetectJob } from './detect.worker';
+import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
+import { digitLine, surest, withNumbers } from './digits';
 
 /**
  * Tesseract (Apache-2.0) in a worker, with everything it needs served from
@@ -136,6 +137,63 @@ function lineFinder(): typeof finder {
 /** How long a page's line finding may take before the page is read the old way. */
 const FIND_TIMEOUT_MS = 60_000;
 
+/** One job for the line finder's worker, and its answer: a failure when it takes too long. */
+function ask<Job extends Omit<DetectJob, 'id'> | Omit<DigitJob, 'id'>>(lines: NonNullable<typeof finder>, job: Job, move: Transferable[]): Promise<DetectAnswer> {
+  const id = lines.next++;
+  return new Promise<DetectAnswer>((resolve) => {
+    const timer = setTimeout(() => {
+      lines.waiting.delete(id);
+      // A finder that hung once would cost every later page the same wait: it is off until the app restarts.
+      finderBroken = true;
+      finder = null;
+      lines.worker.terminate();
+      for (const done of lines.waiting.values()) done({ id: -1, ok: false, message: 'E_OCR_LINES: the line finder stopped' });
+      lines.waiting.clear();
+      resolve({ id, ok: false, message: 'E_OCR_LINES: timed out' });
+    }, FIND_TIMEOUT_MS);
+    lines.waiting.set(id, (done) => {
+      clearTimeout(timer);
+      resolve(done);
+    });
+    lines.worker.postMessage({ ...job, id }, move);
+  });
+}
+
+/** How many lines are looked at for numbers in one job: a page's lines never add up to a job that times out. */
+const NUMBER_LINES = 50;
+
+/**
+ * The page's words with its Arabic-Indic numbers read by the network made for
+ * them (`digits.ts`): each line looked at as it is and with its contrast
+ * stretched, and the surer of the two taken. When the network cannot run,
+ * the words as they were.
+ */
+async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<LineWord[][]> {
+  const said = [...byLine];
+  const lines = lineFinder();
+  if (!lines) return said;
+  const started = Date.now();
+  for (let from = 0; from < boxes.length; from += NUMBER_LINES) {
+    const cuts = boxes.slice(from, from + NUMBER_LINES).flatMap((box, k) => {
+      const [plain, strong] = [digitLine(grey, box, false), digitLine(grey, box, true)];
+      return plain && strong ? [{ plain, strong, number: from + k }] : [];
+    });
+    if (cuts.length === 0) continue;
+    const sent = cuts.flatMap(({ plain, strong }) => [plain, strong]).map(({ line }) => ({ width: line.width, data: line.data }));
+    const answer = await ask<Omit<DigitJob, 'id'>>(lines, { model: absolute('ocr/digits.onnx'), lines: sent }, []);
+    if (!answer.ok || !('runs' in answer)) {
+      uiLog(`ocr: numbers not read (${answer.ok ? 'no answer' : answer.message}); the first reading stands`);
+      return said;
+    }
+    cuts.forEach(({ plain: { box, scale }, number }, k) => {
+      const runs = surest(answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
+      said[number] = withNumbers(said[number]!, runs, { number, box, scale });
+    });
+  }
+  uiLog(`ocr: numbers looked for on ${boxes.length} lines in ${Date.now() - started} ms`);
+  return said;
+}
+
 /** The boxes of the lines on `image`, in its pixels, in reading order; `null` when they could not be found. */
 async function findLines(image: HTMLCanvasElement, rightToLeft: boolean): Promise<Box[] | null> {
   const lines = lineFinder();
@@ -152,27 +210,9 @@ async function findLines(image: HTMLCanvasElement, rightToLeft: boolean): Promis
     context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, size.width, size.height);
     const rgba = context.getImageData(0, 0, size.width, size.height).data;
-    const id = lines.next++;
-    const job: DetectJob = { id, model: absolute('ocr/lines.onnx'), width: size.width, height: size.height, rgba };
-    const answer = await new Promise<DetectAnswer>((resolve) => {
-      const timer = setTimeout(() => {
-        lines.waiting.delete(id);
-        // A finder that hung once would cost every later page the same wait: it is off until the app restarts.
-        finderBroken = true;
-        finder = null;
-        lines.worker.terminate();
-        for (const done of lines.waiting.values()) done({ id: -1, ok: false, message: 'E_OCR_LINES: the line finder stopped' });
-        lines.waiting.clear();
-        resolve({ id, ok: false, message: 'E_OCR_LINES: timed out' });
-      }, FIND_TIMEOUT_MS);
-      lines.waiting.set(id, (done) => {
-        clearTimeout(timer);
-        resolve(done);
-      });
-      lines.worker.postMessage(job, [rgba.buffer]);
-    });
-    if (!answer.ok) {
-      uiLog(`ocr: lines not found (${answer.message}); Tesseract finds them`);
+    const answer = await ask<Omit<DetectJob, 'id'>>(lines, { model: absolute('ocr/lines.onnx'), width: size.width, height: size.height, rgba }, [rgba.buffer]);
+    if (!answer.ok || !('boxes' in answer)) {
+      uiLog(`ocr: lines not found (${answer.ok ? 'no boxes' : answer.message}); Tesseract finds them`);
       return null;
     }
     return readingOrder(scaleBoxes(answer.boxes, image.width / size.width, image.height / size.height), rightToLeft);
@@ -420,7 +460,8 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
         }
         uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${wide ? ', cut wider' : ''}; ${better} of them better`);
       }
-      words = byLine.flat();
+      // The Arabic model does not know Arabic-Indic digits.
+      words = (languages.includes('ara') ? await readNumbers(grey, boxes, byLine) : byLine).flat();
       // A page the lines did not suit (its lines turned, say, where the
       // straightening could not measure it) reads with little confidence:
       // it is read the old way too, and the better reading kept.

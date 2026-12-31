@@ -28,14 +28,23 @@ const modelPath = (code: string) =>
  */
 const LINES_MODEL = fileURLToPath(new URL('../models/ppocrv5-mobile-det.onnx', import.meta.url));
 
+/**
+ * The reader of Arabic-Indic numbers (`src/ocr/digits.ts`), our own, served
+ * as `ocr/digits.onnx`. How it was trained and its hash: `models/README.md`.
+ */
+const DIGITS_MODEL = fileURLToPath(new URL('../models/arabic-digits.onnx', import.meta.url));
+
+const NETWORKS: Record<string, string> = { lines: LINES_MODEL, digits: DIGITS_MODEL };
+
 export function ocrModels(): Plugin {
   return {
     name: 'warraq:ocr-models',
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (/\/ocr\/lines\.onnx$/.test(request.url ?? '')) {
+        const network = NETWORKS[/\/ocr\/(lines|digits)\.onnx$/.exec(request.url ?? '')?.[1] ?? ''];
+        if (network) {
           response.setHeader('Content-Type', 'application/octet-stream');
-          response.end(readFileSync(LINES_MODEL));
+          response.end(readFileSync(network));
           return;
         }
         const match = /\/ocr\/([a-z]{3})\.traineddata\.gz$/.exec(request.url ?? '');
@@ -46,7 +55,9 @@ export function ocrModels(): Plugin {
       });
     },
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'ocr/lines.onnx', source: readFileSync(LINES_MODEL) });
+      for (const [name, file] of Object.entries(NETWORKS)) {
+        this.emitFile({ type: 'asset', fileName: `ocr/${name}.onnx`, source: readFileSync(file) });
+      }
       for (const code of OCR_LANGUAGES) {
         this.emitFile({ type: 'asset', fileName: `ocr/${code}.traineddata.gz`, source: readFileSync(modelPath(code)) });
       }

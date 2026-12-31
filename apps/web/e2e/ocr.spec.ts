@@ -232,6 +232,26 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     await expect(outcome(page)).toContainText('No page needed recognizing', { timeout: 60_000 });
   });
 
+  test('Arabic-Indic numbers are read as printed, kept in reading order and found by search; Latin ones stay', async ({ page, stayLocal: _ }) => {
+    const { text } = await readFixture(page, 'numbers');
+    // Order on the line, words apart: each number stands after its label.
+    for (const said of [
+      'رقم الطلب ٤٥١٨ بتاريخ ١٥/٠٣/٢٠٢٦',
+      'المبلغ المستحق ١٢٬٧٥٠٫٦٥ ريال',
+      'رقم الجوال ٠٥٠١٢٣٤٥٦٧',
+      'رقم الهوية ١٠٨٩٦٤٣٢٥٧',
+      'رقم الفاتورة 4518 بتاريخ 12/03/2026',
+    ])
+      expect(text[0]).toContain(said);
+    await page.keyboard.press('ControlOrMeta+f');
+    const field = page.locator('embedpdf-container [data-sidebar-id="search-panel"]').getByPlaceholder('Search');
+    for (const number of ['٠٥٠١٢٣٤٥٦٧', '١٥/٠٣/٢٠٢٦', '١٢٬٧٥٠٫٦٥']) {
+      await field.fill('');
+      await field.fill(number);
+      await expect(page.locator('embedpdf-container').getByText('Matches: 1', { exact: true }), number).toBeVisible();
+    }
+  });
+
   test('faint print is read, and a page nothing could be read on is named', async ({ page, stayLocal: _ }) => {
     const { said, text } = await readFixture(page, 'faint');
     for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));

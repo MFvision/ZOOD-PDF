@@ -274,6 +274,21 @@ export function cutOf(page: GreyLine, box: Box): Box | null {
   return x1 - x0 < 2 || y1 - y0 < 2 ? null : [x0, y0, x1, y1];
 }
 
+/** The line at `box` cut out of `page`, its light evened out and, if asked, its ink made black. */
+export function cutLine(page: GreyLine, box: Box, strengthen: boolean): { box: Box; line: GreyLine } | null {
+  const cut = cutOf(page, box);
+  if (!cut) return null;
+  const [x0, y0, x1, y1] = cut;
+  const w = x1 - x0;
+  const h = y1 - y0;
+  const data = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) data.set(page.data.subarray((y0 + y) * page.width + x0, (y0 + y) * page.width + x1), y * w);
+  const line = { width: w, height: h, data };
+  flattenLine(line);
+  if (strengthen) strengthenLine(line);
+  return { box: cut, line };
+}
+
 /**
  * The lines of `page` (grey, in page pixels) cut out, each evened out
  * (`flattenLine`), scaled to one height and stacked right-aligned with white
@@ -283,18 +298,11 @@ export function cutOf(page: GreyLine, box: Box): Box | null {
 export function buildSheet(page: GreyLine, boxes: readonly Box[], strengthen = false): { sheet: GreyLine; placements: Placement[] } {
   const cuts: { box: Box; line: GreyLine; scale: number; width: number }[] = [];
   for (const raw of boxes) {
-    const cut = cutOf(page, raw);
+    const cut = cutLine(page, raw, strengthen);
     if (!cut) continue;
-    const [x0, y0, x1, y1] = cut;
-    const w = x1 - x0;
-    const h = y1 - y0;
-    const data = new Uint8Array(w * h);
-    for (let y = 0; y < h; y += 1) data.set(page.data.subarray((y0 + y) * page.width + x0, (y0 + y) * page.width + x1), y * w);
-    const line = { width: w, height: h, data };
-    flattenLine(line);
-    if (strengthen) strengthenLine(line);
+    const { width: w, height: h } = cut.line;
     const scale = Math.min(SHEET_LINE / h, SHEET_MAX_WIDTH / w);
-    cuts.push({ box: [x0, y0, x1, y1], line, scale, width: Math.max(1, Math.round(w * scale)) });
+    cuts.push({ ...cut, scale, width: Math.max(1, Math.round(w * scale)) });
   }
   const width = Math.max(1, ...cuts.map((c) => c.width)) + 2 * SHEET_MARGIN;
   const height = SHEET_MARGIN * 2 + cuts.length * (SHEET_LINE + SHEET_GAP);
@@ -311,7 +319,7 @@ export function buildSheet(page: GreyLine, boxes: readonly Box[], strengthen = f
 }
 
 /** `line` drawn into `into` (row width `stride`) at `x, y`, `w` by `h`, bilinear. */
-function drawScaled(line: GreyLine, into: Uint8Array, stride: number, x: number, y: number, w: number, h: number): void {
+export function drawScaled(line: GreyLine, into: Uint8Array, stride: number, x: number, y: number, w: number, h: number): void {
   const sx = line.width / w;
   const sy = line.height / h;
   for (let j = 0; j < h; j += 1) {
@@ -383,7 +391,7 @@ const ENGLISH = /^[\p{ASCII}\u2018\u2019\u201C\u201D\u2013\u2014\u2022\u2026\u00
 const hasArabicWord = (word: LineWord) => ARABIC_LETTERS.test(word.text.replace(MARKS, '')) && !/\d/.test(word.text);
 
 /** An Arabic word the Arabic model was sure of. */
-function sureArabic(word: LineWord): boolean {
+export function sureArabic(word: LineWord): boolean {
   return word.confidence >= 60 && hasArabicWord(word);
 }
 
