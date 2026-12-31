@@ -262,6 +262,7 @@ pub(crate) fn add_letters(
         texts.push((id as u16, text));
         id as u16
     };
+    let thousandth = u32::from(u16_at(head, 18)? / 1000).max(1);
     let mut made = glyphs;
     for letter in letters {
         if cids.contains_key(letter) {
@@ -320,13 +321,17 @@ pub(crate) fn add_letters(
         let said: Vec<char> = letter.text.chars().rev().collect();
         let is_mark = |c: char| warraq_text::normalize::is_mark_or_control(c);
         let wide = said.iter().filter(|c| !is_mark(**c)).count().max(1) as u32;
-        let share = |k: u32| u32::from(letter.advance) * k / wide;
+        // A mark has a hair of a width: pdfminer lost the order of some with none.
+        let marks = (said.len() as u32).saturating_sub(wide);
+        let hair = thousandth.min(u32::from(letter.advance) / (2 * marks.max(1)));
+        let room = u32::from(letter.advance) - hair * marks;
+        let share = |k: u32| room * k / wide;
         let mut placed = 0u32;
         let mut ids = Vec::with_capacity(said.len());
         for (i, &c) in said.iter().enumerate() {
             let last = i + 1 == said.len();
             let width = if is_mark(c) && !(last && placed == 0) {
-                0
+                hair as u16
             } else {
                 placed += 1;
                 (share(placed) - share(placed - 1)) as u16
