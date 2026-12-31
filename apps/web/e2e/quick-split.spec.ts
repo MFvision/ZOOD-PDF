@@ -96,7 +96,7 @@ async function engine() {
     const doc = docs.get(args.handle);
     if (!doc) return 'null';
     if (cmd === 'doc_page_count') return JSON.stringify(doc.page_count());
-    if (cmd === 'doc_page_size') return JSON.stringify([...Array.from(doc.page_size(args.index))]);
+    if (cmd === 'doc_page_sizes') return JSON.stringify(Array.from({ length: doc.page_count() }, (_, index) => Array.from(doc.page_size(index))));
     if (cmd === 'doc_metadata') return JSON.stringify(doc.metadata());
     if (cmd === 'doc_render_page') {
       const page = doc.render_page(args.index, args.scale);
