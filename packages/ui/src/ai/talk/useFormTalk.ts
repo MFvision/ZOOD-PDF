@@ -6,7 +6,7 @@ import { own } from '../../core/own';
 import { formScope, showPagePoint } from '../../forms/embedForms';
 import type { FormModel } from '../../forms/formTypes';
 import { useI18n } from '../../i18n/useT';
-import type { TKey } from '../../i18n/messages';
+import type { Lang, TKey } from '../../i18n/messages';
 import { lessonsFromForm } from '../profile/learn';
 import type { TypedField } from '../profile/learn';
 import { offerLessons } from '../profile/learnQueue';
@@ -16,9 +16,10 @@ import { shownText, spokenPieces } from './aloud';
 import { restore, writeAnswer } from './fillForm';
 import { questionsOf, readForm } from './formQuestions';
 import type { Values } from './formQuestions';
-import { begin, ended, heard, kept, refused, wrote } from './formTalk';
+import { answersIn, begin, ended, heard, kept, refused, wrote } from './formTalk';
 import type { FormTalk, Step } from './formTalk';
 import { QUIET_AFTER_ANSWER_MS, QUIET_AFTER_YES_MS } from './host';
+import type { Hearing } from './host';
 import type { Voice } from './useVoice';
 
 export interface FormTalkState {
@@ -42,6 +43,12 @@ export interface FormTalkDeps {
   password: string | undefined;
   bytes: () => Promise<ArrayBuffer | null>;
 }
+
+/** How the answer to the question on hand is listened for. */
+const hearing = (talk: FormTalk, lang: Lang): Hearing => ({
+  patience: talk.stage === 'confirm' || talk.questions[talk.at]?.kind === 'tick' ? QUIET_AFTER_YES_MS : QUIET_AFTER_ANSWER_MS,
+  langs: answersIn(talk, lang),
+});
 
 const empty = (value: string | undefined) => value === undefined || value.trim() === '' || value.toLowerCase() === 'off';
 
@@ -129,7 +136,7 @@ export function useFormTalk(deps: FormTalkDeps) {
           voice.show('over');
           return;
         }
-        const words = await voice.hear(now.talk.stage === 'confirm' || question?.kind === 'tick' ? QUIET_AFTER_YES_MS : QUIET_AFTER_ANSWER_MS);
+        const words = await voice.hear(hearing(now.talk, lang));
         if (words === null || !now.alive()) return;
         answer = words;
         step = heard(now.talk, words, { lang, today: new Date() });
@@ -155,7 +162,10 @@ export function useFormTalk(deps: FormTalkDeps) {
       const [{ model, linesOf }, wallet] = await Promise.all([
         readForm(client, file, password),
         // Without My details every question is simply asked; that they could not be read is said by `loadWallet`.
-        loadWallet(t('wallet.me')).catch(() => null),
+        loadWallet(t('wallet.me')).catch((error: unknown) => {
+          onlyLogged('reading My details for the form')(error);
+          return null;
+        }),
       ]);
       if (!alive()) return;
       const live = form.getFormValues();
@@ -185,7 +195,7 @@ export function useFormTalk(deps: FormTalkDeps) {
     const now = going.current;
     if (!now || now.talk.stage === 'over' || now.talk.stage === 'writing') return;
     voice.hold();
-    const words = await voice.hear(now.talk.stage === 'confirm' ? QUIET_AFTER_YES_MS : QUIET_AFTER_ANSWER_MS);
+    const words = await voice.hear(hearing(now.talk, lang));
     if (words !== null && now.alive()) await run(heard(now.talk, words, { lang, today: new Date() }), words);
   }, [voice, run, lang]);
 

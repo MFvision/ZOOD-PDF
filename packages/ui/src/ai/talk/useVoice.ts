@@ -3,7 +3,7 @@ import { BARS, pushLevel } from '../../ask/listen';
 import type { TKey } from '../../i18n/messages';
 import { hush, sayAloud } from './aloud';
 import { listenOnce, notReady } from './host';
-import type { Heard, Listening, NotReady } from './host';
+import type { Heard, Hearing, Listening, NotReady } from './host';
 
 /** What the conversation is doing, as the person sees it. */
 export type Phase = 'off' | 'reading' | 'speaking' | 'opening' | 'listening' | 'understanding' | 'thinking' | 'paused' | 'over';
@@ -21,7 +21,7 @@ export interface Voice {
   /** Says the stretches. False when the conversation ended meanwhile. */
   say(pieces: readonly string[]): Promise<boolean>;
   /** Listens once. Null when nothing was said to act on: the conversation is paused, and says why. */
-  hear(patience?: number): Promise<string | null>;
+  hear(how?: Hearing): Promise<string | null>;
   /** The person is done speaking; or, while ZOOD speaks, would rather answer now. */
   done(): void;
   /** Everything stops: the voice, the microphone, the conversation. */
@@ -96,7 +96,7 @@ export function useVoice(): Voice {
     [show],
   );
   const hear = useCallback(
-    async (patience?: number) => {
+    async (how?: Hearing) => {
       const mine = round.current;
       const at = step.current;
       const mineStill = () => round.current === mine && step.current === at;
@@ -115,7 +115,7 @@ export function useVoice(): Voice {
           level: (level) => mineStill() && setBars((now) => pushLevel(now, level)),
           understanding: () => mineStill() && setPhase('understanding'),
         },
-        patience,
+        how,
       );
       ear.current = listening;
       const heard = await listening.heard;

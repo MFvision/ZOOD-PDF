@@ -5,6 +5,7 @@
  */
 import type { Lang, TKey, TParams } from '../../i18n/messages';
 import { languageOf } from '../../ask/plan';
+import { onlyLogged } from '../../core/failures';
 import { stopSpeaking, talk } from '../../ask/voice';
 import { speechEngine } from '../../speech/engines';
 import { splitSentences } from '../../speech/sentences';
@@ -57,10 +58,15 @@ export function firstPart(text: string): { text: string; more: boolean } {
 
 /** Whether this computer can say anything in `lang`. */
 export async function hasVoice(lang: Lang): Promise<boolean> {
-  const engine = await speechEngine().catch(() => null);
-  if (!engine) return false;
-  if (engine.kind === 'apple') return true;
-  return pickVoice(await engine.voices().catch(() => []), lang, null) !== null;
+  try {
+    const engine = await speechEngine();
+    if (!engine) return false;
+    return engine.kind === 'apple' || pickVoice(await engine.voices(), lang, null) !== null;
+  } catch (error) {
+    // The panel says that the words are only shown.
+    onlyLogged('looking for a voice')(error);
+    return false;
+  }
 }
 
 let round = 0;

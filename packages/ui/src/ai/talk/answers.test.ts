@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountSaid, choiceSaid, codeSaid, confirmation, daySaid, digitsSaid, emailSaid, isoOf, wordIn, withoutLead } from './answers';
+import { amountSaid, choiceSaid, codeSaid, confirmation, daySaid, digitsSaid, emailSaid, isoOf, wholeIban, wordIn, withoutLead } from './answers';
 
 const TODAY = new Date(2026, 11, 31);
 const day = (words: string, hijri = false) => {
@@ -103,4 +103,34 @@ describe('one of a list', () => {
     expect(choiceSaid('five', ['3', '4', '5'])).toEqual({ at: 2, sure: true });
     expect(choiceSaid('نعم', ['Yes', 'No'])).toEqual({ at: 0, sure: true });
   });
+});
+
+/** Said to the real hearing model (Qwen3-ASR 1.7B, 2026-12-31) and written down as it heard them: digits by real speakers, the rest by a synthetic voice. */
+describe('what the hearing model really writes', () => {
+  it.each([
+    ['أربعة خمسة اثنان ثمانية تسعة ثلاثة اثنان اثنان صفر ثمانية', '4528932208'],
+    ['واحد ستة واحد ستة ثمانية ستة تسعة واحد واحد ثمانية', '1616869118'],
+    ['It is o five five nine eight seven six five four three.', '0559876543'],
+    // "صفر" cut short: asked again, never guessed.
+    ['صف ثمانية تسعة اثنان أربعة أربعة أربعة ثمانية ثمانية خمسة.', null],
+  ])('%s', (heard, digits) => expect(digitsSaid(heard)).toBe(digits));
+  it.each([
+    ['Twelve thousand five hundred reels.', '12500'],
+    ['اثنا عشر ألفا وخمسمائة ريال.', '12500'],
+  ])('%s', (heard, amount) => expect(amountSaid(heard)).toBe(amount));
+  it('asks about a choice heard a little wrong, and is never sure of it', () => {
+    expect(choiceSaid('Riad, please.', ['Riyadh', 'Jeddah', 'Dammam'])).toEqual({ at: 0, sure: false });
+    expect(choiceSaid('أثنين.', ['الرياض', 'جدة', 'الدمام'])).toEqual({ at: 1, sure: false });
+    expect(choiceSaid('Paris', ['Riyadh', 'Jeddah', 'Dammam'])).toBeNull();
+  });
+  it('takes neither a yes nor a no from words that are neither', () => {
+    for (const heard of ['نام', 'دف.', 'لأ валют.', 'بالفعل.', 'Perfect.', 'La.', 'Nam.', 'ألو.', '']) expect(confirmation(heard)).toBeNull();
+    expect(confirmation('No, that is wrong.')).toEqual({ yes: false, instead: '' });
+  });
+});
+
+it('knows a whole IBAN from one with a digit missed or misheard', () => {
+  expect(wholeIban('SA0380000000608010167519')).toBe(true);
+  expect(wholeIban('GB82WEST12345698765432')).toBe(true);
+  for (const wrong of ['S03800000608010167519', 'SA038000000060801016751', 'SA0380000000608010167518', 'SA0308000000608010167519', '']) expect(wholeIban(wrong)).toBe(false);
 });

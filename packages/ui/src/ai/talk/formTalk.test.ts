@@ -7,7 +7,7 @@ import { spokenPieces } from './aloud';
 import { asksToFill } from './converse';
 import { questionsOf } from './formQuestions';
 import type { FormQuestions, Values } from './formQuestions';
-import { begin, ended, heard, refused, wrote } from './formTalk';
+import { answersIn, begin, ended, heard, refused, wrote } from './formTalk';
 import type { Step } from './formTalk';
 
 const HEARING = { lang: 'en' as const, today: new Date(2026, 11, 31) };
@@ -277,6 +277,17 @@ describe('filling a form in by talking', () => {
     expect(left.talk.written).toEqual([]);
     // What is heard while a value is on its way decides nothing.
     expect(says(writing, 'no').say).toEqual([]);
+  });
+
+  it('listens for the languages the answer can be in', () => {
+    const at = (index: number, stage: 'ask' | 'confirm' = 'ask') => ({ ...start().talk, at: index, stage, pending: null });
+    // A name for an English label, asked in Arabic: either. A yes: Arabic only.
+    expect(answersIn(at(0), 'ar')).toEqual(['ar', 'en']);
+    expect(answersIn(at(0, 'confirm'), 'ar')).toEqual(['ar']);
+    expect(answersIn(at(1), 'ar')).toEqual(['ar']);
+    expect(answersIn(at(3), 'ar')).toEqual(['ar']);
+    expect(answersIn(at(4), 'ar')).toEqual(['ar', 'en']);
+    expect(answersIn(at(0), 'en')).toEqual(['en']);
   });
 
   it('says an ID from My details by its last four digits only', () => {

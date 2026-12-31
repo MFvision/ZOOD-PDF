@@ -6,6 +6,7 @@
  */
 import { invokeHost, onHostEvent } from '../../core/host-tauri';
 import { onlyLogged } from '../../core/failures';
+import type { Lang } from '../../i18n/messages';
 import { NOTHING_SAID_MS, quietEnough, watchQuiet } from '../../ask/listen';
 import { machineMemoryGiB } from '../device/useDeviceModel';
 import { askAccess, readAskPreferences, readyEar, voiceAvailable } from '../../ask/settings';
@@ -46,8 +47,15 @@ export interface Listening {
   stop(): void;
 }
 
-/** Listens once. `patience` is how long a quiet ends it; not given, as long as for a question. */
-export function listenOnce(on: { level(level: number): void; opened(): void; understanding(): void }, patience?: number): Listening {
+export interface Hearing {
+  /** How long a quiet ends it; not given, as long as for a question. */
+  patience?: number;
+  /** The languages the answer can be in; not given, any. A lone short word says too little for the model to tell. */
+  langs?: readonly Lang[];
+}
+
+/** Listens once. */
+export function listenOnce(on: { level(level: number): void; opened(): void; understanding(): void }, { patience, langs }: Hearing = {}): Listening {
   let stopped = false;
   let finish: (() => void) | null = null;
   let wantsDone = false;
@@ -111,7 +119,7 @@ export function listenOnce(on: { level(level: number): void; opened(): void; und
         return { kind: 'stopped' };
       }
       request = `talk-${(requests += 1)}`;
-      const text = String(await invokeHost('talk_transcribe', { id: request, model: ear.id, words: readAskPreferences().words, turn })).trim();
+      const text = String(await invokeHost('talk_transcribe', { id: request, model: ear.id, words: readAskPreferences().words, langs: langs ?? null, turn })).trim();
       if (stopped) return { kind: 'stopped' };
       return text ? { kind: 'said', text } : { kind: 'nothing' };
     } catch (error) {

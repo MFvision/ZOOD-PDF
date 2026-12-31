@@ -22,10 +22,13 @@ export type Word = 'yes' | 'no' | 'skip' | 'back' | 'repeat' | 'stop' | 'undo';
 const SETS: Record<Word, readonly string[]> = {
   yes: [
     'yes', 'yeah', 'yea', 'yep', 'yup', 'yes please', 'yes it is', 'yes that s right', 'yes correct', 'yes that is correct', 'correct', 'that s correct', 'that is correct', 'right', 'that s right', 'that is right', 'exactly', 'sure', 'ok', 'okay', 'true', 'tick it', 'yes tick it', 'write it',
+    // English said in the middle of Arabic, as the hearing model writes it.
+    'يس', 'اوكيه', 'اوكى',
     'نعم', 'ايوه', 'ايوا', 'ايه', 'اي', 'اي نعم', 'ايه نعم', 'نعم صحيح', 'نعم صح', 'ايوه صح', 'ايه صح', 'صح', 'صحيح', 'اكيد', 'تمام', 'مضبوط', 'بالضبط', 'طيب', 'اوكي', 'اوك', 'نعم اكتبه', 'اكتبه', 'علمها', 'اجل', 'بلي',
   ],
   no: [
-    'no', 'nope', 'nah', 'no thanks', 'no thank you', 'no it s not', 'no it isn t', 'not right', 'that s wrong', 'that s not right', 'that s not correct', 'no that s wrong', 'no that s not right', 'wrong', 'incorrect', 'no wrong', 'not correct', 'false',
+    'no', 'nope', 'nah', 'no thanks', 'no thank you', 'no it s not', 'no it isn t', 'not right', 'that s wrong', 'that s not right', 'that s not correct', 'no that s wrong', 'no that s not right', 'wrong', 'incorrect', 'no wrong', 'not correct', 'false', 'that is wrong', 'that is not right', 'that is not correct', 'it is wrong', 'it is not', 'no that is wrong', 'no that is not right', 'no that is not correct', 'no it is wrong', 'no it is not',
+    'نو',
     'لا', 'لا لا', 'لا شكرا', 'لا غلط', 'غلط', 'خطا', 'لا خطا', 'مو صح', 'مو صحيح', 'لا مو صح', 'لا مو صحيح', 'ليس صحيحا', 'غير صحيح', 'لا غير صحيح', 'كلا', 'مب صحيح',
   ],
   skip: [
@@ -169,12 +172,12 @@ num(200, 'ميتين مئتين مائتين مئتان مائتان');
 });
 num(2000, 'الفين الفان');
 for (const word of ['hundred', 'ميه', 'مئه', 'مائه', 'مايه']) NUMBER_WORDS.set(word, { k: 'times', by: 100 });
-for (const word of ['thousand', 'الف', 'الاف']) NUMBER_WORDS.set(word, { k: 'times', by: 1000 });
+for (const word of ['thousand', 'الف', 'الفا', 'الاف']) NUMBER_WORDS.set(word, { k: 'times', by: 1000 });
 
 const FILLERS = new Set([
   'the', 'number', 'is', 'it', 's', 'its', 'then', 'um', 'uh', 'er', 'a', 'dash', 'hyphen', 'space', 'رقم', 'الرقم', 'هو', 'هي', 'ثم', 'بعدين', 'بعدها', 'شرطه', 'داش', 'مسافه', 'يعني',
 ]);
-const UNITS_OF_MONEY = new Set(['riyal', 'riyals', 'sar', 'sr', 'dollar', 'dollars', 'usd', 'percent', 'ريال', 'ريالات', 'سعودي', 'ر', 'دولار', 'بالميه', 'years', 'year', 'old', 'سنه', 'سنوات']);
+const UNITS_OF_MONEY = new Set(['riyal', 'riyals', 'rial', 'rials', 'real', 'reals', 'reels', 'sar', 'sr', 'dollar', 'dollars', 'usd', 'percent', 'ريال', 'ريالات', 'سعودي', 'ر', 'دولار', 'بالميه', 'years', 'year', 'old', 'سنه', 'سنوات']);
 /** «و» before a number joins it to the one before: «خمسة وعشرين» is 25, «خمسة عشرين» is 5 and 20. */
 const EN_AND = 'and';
 
@@ -304,9 +307,17 @@ export function digitsSaid(words: string): string | null {
   return said && /^\+?\d+$/.test(said) ? said : null;
 }
 
+/** Whether the letters and digits are a whole IBAN: its own two check digits tell a digit missed from one heard. */
+export function wholeIban(code: string): boolean {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(code) || (code.startsWith('SA') && code.length !== 24)) return false;
+  let rest = 0;
+  for (const letter of code.slice(4) + code.slice(0, 4)) rest = Number(`${rest}${parseInt(letter, 36)}`) % 97;
+  return rest === 1;
+}
+
 /** An amount or a count: "twelve hundred and fifty", "12.5", «ألف وخمسمية ريال». */
 export function amountSaid(words: string): string | null {
-  const said = numbersIn(words, true);
+  const said = numbersIn(tidied(words), true);
   if (!said) return null;
   const at = said.indexOf('.');
   const whole = at < 0 ? said : said.slice(0, at);
@@ -561,8 +572,11 @@ export function choiceSaid(words: string, choices: readonly string[]): { at: num
   const place = key.replace(/^(?:the|number|option|choice|رقم|الخيار|الاختيار) /, '').replace(/ (?:one|option|choice)$/, '');
   const nth = place === 'last' || place === 'الاخير' ? choices.length : ((Object.hasOwn(ORDINALS, place) ? ORDINALS[place] : undefined) ?? (place !== key ? Number(digitsSaid(place) ?? 0) : 0));
   if (nth >= 1 && nth <= choices.length) return { at: nth - 1, sure: false };
+  // Asked back, so a letter or two misheard is worth offering: "Riad" for Riyadh, «أثنين» for the second.
+  const second = /^ا?ثنين$/.test(place) && choices.length >= 2 ? 1 : null;
+  if (second !== null) return { at: second, sure: false };
   if (key.length >= 4) {
-    const most = Math.floor(key.length / 4);
+    const most = Math.max(Math.floor(key.length / 4), key.length <= 6 ? 2 : 0);
     const near = only((one) => one.length <= 60 && apart(key, one, most) <= most);
     if (near !== null) return { at: near, sure: false };
   }

@@ -8,7 +8,7 @@
 import type { Lang } from '../../i18n/messages';
 import type { Box } from '../profile/fit';
 import { dateAs, fitted, tooLong } from '../profile/fit';
-import { amountSaid, codeSaid, daySaid, digitsSaid, emailSaid, isoOf, withoutLead } from './answers';
+import { amountSaid, codeSaid, daySaid, digitsSaid, emailSaid, isoOf, wholeIban, withoutLead } from './answers';
 
 /** What a text field takes. */
 export type Takes = 'text' | 'email' | 'phone' | 'digits' | 'code' | 'iban' | 'amount' | 'date' | 'hijri';
@@ -42,6 +42,7 @@ export function answerFor(words: string, takes: Takes, box: TextBox, today: Date
     case 'code':
     case 'iban': {
       const value = codeSaid(withoutLead(words));
+      if (value && takes === 'iban' && !wholeIban(value)) return null;
       return value ? { value: fitted(value, box) } : null;
     }
     case 'amount': {

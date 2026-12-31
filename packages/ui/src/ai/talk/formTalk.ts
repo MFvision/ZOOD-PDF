@@ -15,6 +15,7 @@
  * - "Undo" takes back the last thing written, and asks it again.
  */
 import type { Lang, TKey } from '../../i18n/messages';
+import { languageOf } from '../../ask/plan';
 import { tooLong } from '../profile/fit';
 import type { Target } from '../profile/wallet';
 import { choiceSaid, confirmation, tidied, wordIn } from './answers';
@@ -282,3 +283,17 @@ export function kept(talk: FormTalk, lang: Lang): Step {
 
 /** Ended by the person's own Stop button: what was filled and what is left, as "stop" says it. */
 export const ended = (talk: FormTalk, lang: Lang): Step => over(talk, lang);
+
+/**
+ * The languages the answer to the question on hand can be in: the one the
+ * person is asked in, and the form's own where it is the other — an English
+ * name for an English label. An e-mail address and a code are said in Latin
+ * letters by everybody. A yes or a no is in the language it was asked in.
+ */
+export function answersIn(talk: FormTalk, lang: Lang): Lang[] {
+  const question = talk.questions[talk.at];
+  if (!question || talk.stage !== 'ask' || question.kind === 'tick') return [lang];
+  const words = question.kind === 'choice' ? question.choices.map((choice) => choice.label) : question.takes === 'text' ? [question.label] : [];
+  const others = question.kind === 'text' && (question.takes === 'email' || question.takes === 'code' || question.takes === 'iban') ? (['en'] as const) : [];
+  return [...new Set<Lang>([lang, ...others, ...words.filter((word) => /\p{L}/u.test(word)).map(languageOf)])];
+}

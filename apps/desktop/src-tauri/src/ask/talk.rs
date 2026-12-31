@@ -204,17 +204,76 @@ pub async fn talk_transcribe<R: Runtime>(
     id: String,
     model: String,
     words: Option<Vec<String>>,
+    langs: Option<Vec<String>>,
     turn: u64,
 ) -> Result<String, String> {
     let sound = state
         .take(window.label(), turn)
         .ok_or_else(|| "E_ASIDE: that turn is over".to_string())?;
-    super::words_of(&app, &ai_state, sound, id, model, words.unwrap_or_default()).await
+    super::words_of(
+        &app,
+        &ai_state,
+        sound,
+        id,
+        model,
+        words.unwrap_or_default(),
+        spoken_in(&langs.unwrap_or_default()),
+    )
+    .await
+}
+
+/// Holds the hearing model to the languages an answer can be in: it names
+/// the language before it writes the words, and a lone short word gives it
+/// too little to go by. Of 38 recordings of Arabic speakers saying «نعم» or
+/// «لا», 7 were read as said when it chose freely (the rest came out as
+/// Hindi, Chinese, or an English "No."), and 37 when held to Arabic
+/// (2026-12-31, the larger model). "None" is its own word for a sound that
+/// is no speech. Nothing asked for, or a language not known here: no hold.
+///
+/// The expected words are not given to it as context, which looks like the
+/// easier way: told to expect «نعم», it heard «لا» as «نعم».
+pub fn spoken_in(langs: &[String]) -> Option<String> {
+    let names: Vec<&str> = langs
+        .iter()
+        .take(2)
+        .map(|lang| match lang.as_str() {
+            "ar" => Some("Arabic"),
+            "en" => Some("English"),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    if names.is_empty() {
+        return None;
+    }
+    let named: Vec<String> = names
+        .iter()
+        .map(|name| format!("\"language {name}<asr_text>\" [^<]*"))
+        .collect();
+    Some(format!(
+        "root ::= {} | \"language None<asr_text>\"",
+        named.join(" | ")
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_is_held_to_known_languages_only() {
+        let of =
+            |langs: &[&str]| spoken_in(&langs.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&["ar", "fr"]), None);
+        assert_eq!(of(&["\" [^x]* "]), None);
+        assert_eq!(
+            of(&["ar"]).unwrap(),
+            "root ::= \"language Arabic<asr_text>\" [^<]* | \"language None<asr_text>\""
+        );
+        assert!(of(&["ar", "en"])
+            .unwrap()
+            .contains("language English<asr_text>"));
+    }
 
     fn kept(window: &str, turn: u64) -> TalkState {
         let state = TalkState::default();

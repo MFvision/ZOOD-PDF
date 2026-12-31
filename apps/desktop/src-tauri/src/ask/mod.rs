@@ -1268,10 +1268,20 @@ pub async fn ask_transcribe<R: Runtime>(
         .ok()
         .and_then(|m| m.sound.clone())
         .ok_or_else(|| "E_ASK: nothing was heard".to_string())?;
-    words_of(&app, &ai_state, sound, id, model, words.unwrap_or_default()).await
+    words_of(
+        &app,
+        &ai_state,
+        sound,
+        id,
+        model,
+        words.unwrap_or_default(),
+        None,
+    )
+    .await
 }
 
-/// `sound` as text: the island's words, and the chat's (`talk.rs`).
+/// `sound` as text: the island's words, and the chat's (`talk.rs`), which
+/// may hold the model to the languages an answer can be in (`talk::spoken_in`).
 async fn words_of<R: Runtime>(
     app: &AppHandle<R>,
     ai_state: &State<'_, AiState>,
@@ -1279,6 +1289,7 @@ async fn words_of<R: Runtime>(
     id: String,
     model: String,
     words: Vec<String>,
+    grammar: Option<String>,
 ) -> Result<String, String> {
     if !ai::model_spec(&model)?.hears {
         return Err("E_ARGS: that model does not hear".to_string());
@@ -1291,7 +1302,7 @@ async fn words_of<R: Runtime>(
         id,
         model,
         messages: transcribe_messages(&words),
-        grammar: None,
+        grammar,
         max_tokens: 400,
         context_tokens: Some(4096),
         keep_instructions: false,
