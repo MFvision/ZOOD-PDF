@@ -32,9 +32,18 @@ log() {
 names() { local out="" f; for f in "$@"; do out="$out${out:+, }\"$f\""; done; printf '[%s]' "$out"; }
 # "A window is showing": a file the stand-in for the window list looks for.
 show() { : > "$STAND_IN_STATE/window.$$"; }
+# A file's name as the system hands it over. macOS sends it with its marks
+# apart: "إ" (one letter) arrives as "ا" and a hamza of its own (U+0655), so
+# that is how the app's log spells it there. The first real run on a Mac
+# (2026-12-31) failed a correct app over this: the check looked for the name
+# as it is typed, and this stand-in had said it that way too.
+as_handed_over() {
+  if [ "$mode" != mac ]; then printf '%s' "$1"; return; fi
+  python3 -c 'import sys, unicodedata; sys.stdout.buffer.write(unicodedata.normalize("NFD", sys.argv[1]).encode("utf-8"))' "$1"
+}
 checked=0
 opened() {
-  local f="$1" name; name="$(basename "$f")"
+  local f="$1" name; name="$(as_handed_over "$(basename "$f")")"
   if [ ! -f "$f" ]; then log "ui: outside: $name could not be read: gone"; return; fi
   show
   [ "$fault" = "no-front:$name" ] || log "ui: outside: $name opened in front"

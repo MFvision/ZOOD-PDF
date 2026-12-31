@@ -119,8 +119,16 @@ editor shows), `lib.rs` (`second_launch`, `open_requests`, setup), `quick.rs` (`
 | `scripts/ci/open-check.ps1`, run by `ci.yml` on every pull request, `desktop-release.yml` and `desktop-windows.yml` (no continue-on-error) | On a real Windows machine, with the installer installed: the file class or its `"%1"` command not registered; a PDF opened through the shell not in front when the app is closed, running, in the tray, or started with `--background` and a file; three at once; an Arabic name; a long path; open, change, save, read back and open again (`WARRAQ_SELFCHECK=open-save`). |
 | `tests/desktop_contract.rs`, `files_opened_from_outside_are_heard_and_checked_on_real_machines` | The check unwired from a workflow or given continue-on-error; the words the check waits for no longer said by the app (the interface's, the host's own lines, the viewer's); the program read up to the first space of a command registered without quotes. |
 
-**What a machine cannot prove, and the check on the PC.** `open-check.ps1` has not run yet
-on Windows (written on 2026-12-21 with GitHub's builds stopped). Its own logic has run: on
+**What a machine cannot prove, and the check on the PC.** `open-check.ps1` ran for the first
+time on a real Windows machine on 2026-12-31 (GitHub's, with the installer that pull request
+149 built) and passed every step. It opened the files as "Open with > ZOOD PDF" does, because
+that machine's account comes with Edge chosen for `.pdf`: so that run did not prove the
+double-click itself. Step 7 was added the same day. It takes the machine's ready-made choice
+back (`-TakeBackChoice`, never on a person's computer), so that Windows gives `.pdf` to ZOOD
+by what the installer registered, and then double-clicks a PDF with the mouse in an Explorer
+window, with the app closed and again while it runs. What the machine cannot do is reported
+as "NOT PROVEN here", with the reason, on the run's page; read that line before saying that
+the double-click works. Before its first real run its own logic had been tried here: on
 2026-12-26 the script ran whole and unchanged under PowerShell 7.4 on Linux, with only the
 Windows calls stood in for (the shell, the registry, the list of programs running) and the
 app played by a script that writes the app's log lines. That run found two mistakes, each of
@@ -129,13 +137,10 @@ to the first space (Tauri's installer registers it without quotes, in the folder
 and the last step waited for the saved file to be "opened in front", which the app says only
 of a file from outside. Corrected, the script passes with a correct stand-in and fails with
 one that does not bring a file to the front or cannot save. That run is kept as one command,
-`scripts/ci/dry-run/open-checks.sh` (both checks, three stand-in apps each, about three
-minutes), and GitHub runs it on Linux for every pull request: run it after any change to a
-check, or to the words the app writes to its log. The installer, the registry, the shell and
-the app itself stay unproven until the first run on Windows. On a
-runner Windows may give `.pdf` to Edge, and the check then opens files as "Open with > ZOOD
-PDF" does rather than by a plain double-click; the log says which. Before a release, on the
-owner's PC with ZOOD PDF the default app for PDFs:
+`scripts/ci/dry-run/open-checks.sh` (both checks, three or four stand-in apps each, about
+three minutes), and GitHub runs it on Linux for every pull request: run it after any change to
+a check, or to the words the app writes to its log. Before a release, on the owner's PC with
+ZOOD PDF the default app for PDFs:
 
 1. ZOOD closed: double-click a PDF with an Arabic name. It opens as the tab in front.
 2. ZOOD open behind another program: double-click another PDF. The window comes to the front
@@ -170,16 +175,20 @@ run started in the background.
 | `tests/desktop_contract.rs`, `files_opened_from_outside_are_heard_and_checked_on_real_machines` | The `Opened` handler or the wait for setup removed. |
 | `scripts/ci/open-check.sh`, run by `ci.yml` on every pull request and by `desktop-release.yml`, on the Mac (no continue-on-error) | On a real Mac, with the built app: `open -a` with a PDF not in front when the app is closed, running or in the background; three at once; an Arabic name; open, change, save, read back and open again. |
 
-**What a machine cannot prove, and the check on the Mac.** `open-check.sh` has not run yet
-on a Mac. Its own logic has run: on 2026-12-26 the script ran whole and unchanged on Linux,
+**What a machine cannot prove, and the check on the Mac.** `open-check.sh` ran for the first
+time on a real Mac on 2026-12-31 (GitHub's, pull request 149). The app opened every file in
+front; the check itself failed one step, the Arabic name, because macOS hands a file's name
+over with its marks apart ("إ" as "ا" and a hamza of its own) and the check looked for it as
+it is typed. It now composes both before comparing, and the stand-in app of the dry run
+writes names the way macOS does, which failed the old script the same way. Before that, its
+own logic had been tried here: on 2026-12-26 the script ran whole and unchanged on Linux,
 with `open`, `plutil`, `pgrep` and Launch Services stood in for and the app played by a
 script that writes the app's log lines. That run found three mistakes, each of which would
 have failed a correct app: it looked for the rank "Alternate" where the released app
 declares "Default", it waited for "opened by the system" where this host says "finder
 opened", and its last step waited for the saved file to be "opened in front". Corrected, it
 passes with a correct stand-in and fails with a faulty one (the same command as for Windows,
-`scripts/ci/dry-run/open-checks.sh`). Launch Services, the bundle and the app itself stay
-unproven until the first run on a Mac.
+`scripts/ci/dry-run/open-checks.sh`).
 It uses `open -a`, which is the same event Finder sends, but not Finder itself. Before a
 release, on a Mac: right-click a PDF in Finder > Open With > ZOOD PDF, once with the app
 closed and once with it open; then drag a PDF onto the Dock icon. Each time the file is the

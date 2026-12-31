@@ -57,7 +57,19 @@ check() { # check <exit status of the test> <what>
 shot() { screencapture -x "$out/$1.png" 2>/dev/null || echo "no screenshot for $1"; }
 mark() { if [ -f "$debug" ]; then wc -c < "$debug" | tr -d ' '; else echo 0; fi; }
 # said <from byte> <plain text>: did the log say this since then?
-said() { [ -f "$debug" ] && tail -c "+$(($1 + 1))" "$debug" | grep -qF -- "$2"; }
+# Names are compared as a person reads them, not byte by byte. macOS hands a
+# file's name over with its marks apart ("إ" as "ا" and a hamza of its own,
+# U+0655), so the app's log spells it that way, and a search for the name as it
+# is typed here failed a correct app on this check's first real run
+# (2026-12-31). Both are composed first (NFC), which leaves plain text alone.
+said() {
+  [ -f "$debug" ] || return 1
+  tail -c "+$(($1 + 1))" "$debug" | python3 -c '
+import sys, unicodedata
+composed = lambda text: unicodedata.normalize("NFC", text)
+log = sys.stdin.buffer.read().decode("utf-8", "replace")
+sys.exit(0 if composed(sys.argv[1]) in composed(log) else 1)' "$2"
+}
 # wait_said <seconds> <from byte> <plain text>
 wait_said() {
   local tries=$(($1 * 2))
