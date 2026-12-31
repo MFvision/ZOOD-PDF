@@ -1235,6 +1235,8 @@
   "present.next": "Next page",
   "present.end": "End presentation",
   "present.black": "The screen is black",
+  "present.waiting": "Getting the page ready…",
+  "present.failed": "This page could not be shown. Turn to another page, or press Esc to go back to the document.",
   "remote.menu": "Phone remote…",
   "remote.button": "Phone remote",
   "remote.connectedButton": "Phone remote: connected",

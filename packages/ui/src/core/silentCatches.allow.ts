@@ -215,10 +215,6 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     count: 1,
     why: "Closing or freeing a handle, a recogniser or an engine that is no longer needed: nothing the person did or kept depends on it.",
   },
-  "remote/PresentMode.tsx": {
-    count: 1,
-    why: "Telling the desktop host about a window's state (move, hide, warm a model, pause, watch clicks): the next call says it again, and nothing is kept.",
-  },
   "remote/TwinCard.tsx": {
     count: 1,
     why: "The card's first read of its status: the status event that follows fills it.",

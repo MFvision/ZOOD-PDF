@@ -3,6 +3,8 @@ import type { RemoteDocument } from '../core/client';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { onPhoneMessage, onRemoteStatus, remoteAvailable, remoteStatus, sendToPhone, setFullscreen } from './host';
+import { onlyLogged } from '../core/failures';
+import { URGENCY, pageQueue } from './pageQueue';
 import { inkPng, jpegUrl, placement } from './pictures';
 import { MAX_FILE_BYTES, fromBase64, readPhoneMessage, toBase64 } from './protocol';
 import type { PcMessage, PhoneMessage } from './protocol';
@@ -24,13 +26,14 @@ interface Note {
 /** Picture requests kept while the reading copy opens: a strip's worth and the page, several phones. */
 const MAX_WAITING = 64;
 
-export function useRemoteController(): { reading: RemoteDocument | null; page: number; turnTo: (page: number) => void; present: (on: boolean) => void } {
+export function useRemoteController(): { reading: RemoteDocument | null; unreadable: boolean; page: number; pageCount: number; turnTo: (page: number) => void; present: (on: boolean) => void } {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const services = useServices();
   const { lang } = useI18n();
   const view = useRemoteView();
   const [reading, setReading] = useState<RemoteDocument | null>(null);
+  const [unreadable, setUnreadable] = useState(false);
   const [notes, setNotes] = useState<Note[][]>([]);
   const pictures = useRef(new Map<string, string>());
   /** Pictures the phone asked for before the reading copy was open. */
@@ -57,9 +60,13 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
     let opened: RemoteDocument | null = null;
     pictures.current.clear();
     void (async () => {
-      const bytes = await readFile();
-      if (!bytes || cancelled) return;
       try {
+        const bytes = await readFile();
+        if (cancelled) return;
+        if (!bytes) {
+          setUnreadable(true);
+          return;
+        }
         opened = await client.open(bytes.slice(0), documentPassword);
         if (cancelled) {
           void opened.free();
@@ -75,13 +82,17 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
         const byPage: Note[][] = [];
         for (const note of result.notes) (byPage[note.page] ??= []).push({ text: note.text, author: note.author });
         setNotes(byPage);
-      } catch {
-        // No pictures and no notes; the remote still turns pages.
+      } catch (error) {
+        // No pictures, or no notes; the remote still turns pages. Without the
+        // copy there is no page to present, and Present mode says so.
+        onlyLogged('reading the file for Present and the phone')(error);
+        if (!cancelled && !opened) setUnreadable(true);
       }
     })();
     return () => {
       cancelled = true;
       setReading(null);
+      setUnreadable(false);
       setNotes([]);
       if (opened) void opened.free();
     };
@@ -183,7 +194,8 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
     let url = pictures.current.get(key);
     if (!url) {
       const [pageWidth] = from.pageSizes[at - 1] ?? [612, 792];
-      const drawn = await from.render_page(at - 1, Math.min(4, width / Math.max(1, pageWidth)));
+      const drawn = await pageQueue(from).draw(at - 1, Math.min(4, width / Math.max(1, pageWidth)), URGENCY.phone);
+      if (!drawn) return;
       url = jpegUrl(drawn);
       if (pictures.current.size > 120) pictures.current.clear();
       pictures.current.set(key, url);
@@ -339,7 +351,7 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
     return () => window.removeEventListener('keydown', onKey, true);
   }, [view.presenting, rtl, page, pageCount, turnTo, present]);
 
-  return { reading, page, turnTo, present };
+  return { reading, unreadable, page, pageCount, turnTo, present };
 }
 
 /** Present mode from the PC's own controls. */

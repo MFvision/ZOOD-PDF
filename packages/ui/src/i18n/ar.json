@@ -1235,6 +1235,8 @@
   "present.next": "الصفحة التالية",
   "present.end": "إنهاء العرض",
   "present.black": "الشاشة سوداء",
+  "present.waiting": "جارٍ تجهيز الصفحة…",
+  "present.failed": "تعذّر عرض هذه الصفحة. انتقل إلى صفحة أخرى، أو اضغط Esc للعودة إلى المستند.",
   "remote.menu": "التحكم من الجوال…",
   "remote.button": "التحكم من الجوال",
   "remote.connectedButton": "التحكم من الجوال: متصل",
