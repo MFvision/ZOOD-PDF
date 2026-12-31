@@ -88,6 +88,11 @@ describe('a table in one of PowerPoint’s styles', () => {
     expect(fills(table('{MINE}', 'bandCol="1" firstCol="1"', list, 1))).toEqual([[undefined, '#4472c4', '#ed7d31']]);
   });
 
+  it('darkens a colour as PowerPoint does: half of the first accent is the edge of its shapes', () => {
+    const shade = '<a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr>';
+    expect(column(table('{MINE}', '', styles('{MINE}', part('wholeTbl', '', fill(shade))), 1))).toEqual(['#2f528f']);
+  });
+
   it('lets a cell’s own shade win, and is plain where the style is not known', () => {
     const own = '<a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill>';
     expect(column(table(ORANGE, 'firstRow="1"', undefined, 2, own))).toEqual(['#abcdef', '#abcdef']);
