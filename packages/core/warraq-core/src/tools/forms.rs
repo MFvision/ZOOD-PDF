@@ -400,7 +400,8 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
     match name {
         // blobs: the PDF, then the face to draw with (a bundled one), then —
         // optionally — the file as it was opened: when that is signed, only
-        // what changed since is redrawn.
+        // what changed since is redrawn. Any after that (the third may be
+        // empty) are faces for letters and signs the first one lacks.
         "fix_appearances" => {
             let a: Password = args(json)?;
             let (Some(pdf), Some(font)) = (blobs.next(), blobs.next()) else {
@@ -413,10 +414,11 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 .filter(|b| !b.is_empty())
                 .and_then(|b| warraq_pdf::PdfDocument::open(b, a.password.as_deref()).ok());
             let mut doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
-            let report = match &opened {
-                Some(opened) => doc.fix_arabic_appearances_since(&font, opened)?,
-                None => doc.fix_arabic_appearances(&font)?,
-            };
+            let more: Vec<Vec<u8>> = blobs.filter(|b| !b.is_empty()).collect();
+            let faces: Vec<&[u8]> = std::iter::once(font.as_slice())
+                .chain(more.iter().map(Vec::as_slice))
+                .collect();
+            let report = doc.fix_appearances_with(&faces, opened.as_ref())?;
             let answer = |fixed: bool| {
                 serde_json::json!({
                     "fields": if fixed { report.fields } else { 0 },
