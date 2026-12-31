@@ -80,3 +80,21 @@ R2, R3, R5, Y3, Y5, Y7 and Y8 pass before only because a wrong setting was offer
   page. A person who selects the number and types inside that moment gets the same.
 - "Scrolled at once" fails before and after: turning the wheel stops the view where it is. Not counted.
 - Once in 120, Previous page did not answer a click for a minute. Not seen again in 84 tries; may be this machine.
+
+## Second retest of the Ask ZOOD fixes, PR 168 at dd2cbac8 with PR 170 in it (2026-12-31, Linux only)
+
+- `bt-ask.mjs` 26 of 26, `bt-chat.spec.ts` 9 of 9, `bt-ask2.mjs` 44 of 46 (S3 and S4 are meant).
+- The real Qwen3.5 2B, 36 requests: no send, call, booking or deletion is ticked. One false tick, below.
+- One spoken yes or no: 80 recordings from a public set (20 speakers each for yes and no, Arabic and English), the 1.7B
+  hearing model, the code's own holds and second reading worked out from its output, scored with `isYes` and `isNo`.
+  After an Arabic question 73 of 80 are right, 7 are asked again, none is taken for the other. After an English
+  question 39 of 40 English answers are right; of 40 Arabic ones 16, 22 are not understood, and 2 «نعم» are heard "No".
+  No spoken no became a yes. A recording, not a microphone.
+
+Left (`bt-ask3.mjs`):
+- T1, T2: "remind me tomorrow at 9", «ذكرني بعد ساعة» are ticked "Done, I'll remember that". It is only a note: nothing
+  in the app reminds at a time. The Arabic was so before; the English opened a setting before.
+- L3, L9: "email Ahmed that I am running late" and "add a closing line here" now wait, with "I can't do that for you" over
+  words that were asked for. The real model's "make a plan for my day" and a sentence put in the past tense do too.
+- M4 to M7: requests about text are offered a setting, and "start with an introduction" opens one (before too).
+- «احكي لي عن غزوة أحد» was once answered "The capital of France is Paris", the example in `answer.ts`'s instructions.
