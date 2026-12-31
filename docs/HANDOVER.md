@@ -24,7 +24,7 @@ are of those days.
   (`core/host-tauri.ts` listened to all): a dropped file or a macOS menu command could act in every
   window. It listens as its own window now.
 - **"Allow this phone?" was not shown in Present mode** and was gone after it. It stays, and no key
-  of the presenter answers it.
+  that turns a page answers it (Esc does, with "Don't allow").
 - **Smaller phone faults, the same day:** a phone whose Wi-Fi blinked before Allow was refused, and
   remembered with a key it never got (`server::Asking` keeps the question for it); pairing one
   phone again and again pushed the others out; a damaged list of phones was written over; the

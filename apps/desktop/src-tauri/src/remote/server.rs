@@ -694,6 +694,9 @@ async fn connect<H: Host>(
                 .await;
             return;
         };
+        // The code is spent from here on, whatever the answer: the panel
+        // stops showing it, and offers a new one.
+        shared.changed();
         let waiting = json!({ "t": "waiting" }).to_string();
         if sink
             .send(Message::Text(waiting.clone().into()))

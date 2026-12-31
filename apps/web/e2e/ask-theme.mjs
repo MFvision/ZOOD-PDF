@@ -394,8 +394,13 @@ const said = (weakest, most = 4) =>
 {
   const windows = await app('light');
   await windows.choose({ look: 'zood', theme: 'light' });
-  const page = await windows.open('askbubble=1', { label: 'ask-bubble' }, { width: 72, height: 72, listens: 3 });
+  const page = await windows.open('askbubble=1', { label: 'ask-bubble' }, { width: 72, height: 72, listens: 2 });
   await shows(page, { look: 'zood', theme: 'light' });
+  // It glows while Ask ZOOD listens, and no longer: the host says both.
+  for (const on of [true, false]) {
+    await page.evaluate((listening) => globalThis.__emit('ask://listen', listening), on);
+    await expect(page.locator('.ask-bubble.is-listening')).toHaveCount(on ? 1 : 0);
+  }
   const drawn = () =>
     page.evaluate(() => {
       const doc = globalThis.document;
@@ -611,7 +616,7 @@ const said = (weakest, most = 4) =>
 
   // The bubble, the glow and the pointer.
   await windows.choose({ look: 'garden', theme: 'dark' });
-  const bubble = await windows.open('askbubble=1', { label: 'ask-bubble' }, { width: 72, height: 72, listens: 3 });
+  const bubble = await windows.open('askbubble=1', { label: 'ask-bubble' }, { width: 72, height: 72, listens: 2 });
   await shows(bubble, { look: 'garden', theme: 'dark' });
   const round = () =>
     bubble.evaluate(() => {

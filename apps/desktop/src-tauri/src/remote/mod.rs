@@ -1250,6 +1250,8 @@ mod tests {
         later: watch::Sender<Option<bool>>,
         /// How many times "Allow this phone?" was asked.
         asked: std::sync::atomic::AtomicU32,
+        /// What the panel shows: the last status it was told.
+        panel: Mutex<Value>,
     }
 
     impl TestHost {
@@ -1286,6 +1288,8 @@ mod tests {
         fn tell(&self, event: &str, payload: Value) {
             if event == MESSAGE_EVENT {
                 let _ = self.told.lock().unwrap().send(payload);
+            } else if event == STATUS_EVENT {
+                *self.panel.lock().unwrap() = payload;
             }
         }
 
@@ -1375,6 +1379,7 @@ mod tests {
                 typed: std::env::temp_dir().join(format!("zood-typed-{}", seal::random_id())),
                 later: watch::channel(None).0,
                 asked: Default::default(),
+                panel: Default::default(),
             },
             port: listener.local_addr().unwrap().port(),
             addresses: Mutex::new(vec![Ipv4Addr::LOCALHOST]),
@@ -1683,6 +1688,10 @@ mod tests {
         // Nothing remembered, and the code cannot be tried again.
         assert!(shared.phones.lock().unwrap().list().is_empty());
         assert!(shared.code().is_none());
+        // Nor is it shown any more: the panel kept it up as still good.
+        let panel = shared.host.panel.lock().unwrap().clone();
+        assert!(panel["running"] == true && panel["qr"].is_null(), "{panel}");
+        assert_eq!(panel["codeUsed"], true);
     }
 
     #[test]
