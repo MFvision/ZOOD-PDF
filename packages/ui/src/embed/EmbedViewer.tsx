@@ -33,12 +33,8 @@ import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar
  * that never renders.
  */
 
-/**
- * How long EmbedPDF takes, at the least, to lay a newly opened file out and
- * set its own zoom: the view is not set sooner. A file that takes longer is
- * waited for (`whenLaidOut`).
- */
-const OPEN_SETTLE_MS = 250;
+/** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
+const HOLD_MS = 4250;
 
 /** Windows charset of Arabic in PDFium's fallback table (`FontCharset.ARABIC`). */
 const ARABIC_CHARSET = 178;
@@ -262,7 +258,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // would undo it. Let go of below once the view has settled, or at most
     // a few seconds on.
     const arriving = !same;
-    if (arriving) holdPages(OPEN_SETTLE_MS + 4000);
+    if (arriving) holdPages(HOLD_MS);
     let documentId: string;
     let loaded: Promise<boolean>;
     try {
@@ -315,13 +311,13 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // A slow load outlasts the hold above: a page asked for waits from the
     // load's end as well, until the opening zoom is set.
     void loaded.then((ok) => {
-      if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(OPEN_SETTLE_MS + 4000);
+      if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(HOLD_MS);
     });
     // The view is set once EmbedPDF has loaded the file, laid it out and set
-    // its own starting zoom, and no sooner than it used to be. Before that
+    // its own starting zoom, and at once then: a quarter of a second allowed
+    // on top drew every page at a zoom that was then replaced. Before that
     // it takes nothing: see `whenLaidOut`.
-    const settle = new Promise<void>((resolve) => setTimeout(resolve, OPEN_SETTLE_MS));
-    void Promise.all([loaded, whenLaidOut(registry, documentId), settle]).then(([isLoaded, laidOut]) => {
+    void Promise.all([loaded, whenLaidOut(registry, documentId)]).then(([isLoaded, laidOut]) => {
       // Closed, or new bytes opened since: that open sets the view.
       if (!isLoaded || !laidOut || openedRef.current !== documentId) return;
       const owed = owedRef.current?.name === currentName ? owedRef.current : null;

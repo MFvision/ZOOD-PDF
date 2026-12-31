@@ -140,6 +140,22 @@ const DRAWS_ITSELF =
 
 export const EMBED_PATCHES: EmbedPatch[] = [
   {
+    // Nothing of a file is drawn before its first zoom, and that zoom waited until the view had
+    // kept one size for 150 ms: every open and every switch of tab was blank that much longer.
+    // The first size is taken as it comes. A size that changes after it is still waited for; one
+    // that did not is not zoomed again, which could take back a page gone to meanwhile.
+    why: 'a file on its way in is given its first zoom as soon as its view has a size',
+    find: 'this.viewport.onViewportResize(e=>this.recalcAuto(e.documentId,ns.Top),{',
+    replace:
+      'this.firstSize=new Map,this.viewport.onViewportResize(e=>{const n=e.documentId;' +
+      'if(!this.viewport.hasGate("zoom",n))return;this.recalcAuto(n,ns.Top);' +
+      'if(this.viewport.hasGate("zoom",n))return;const o=this.viewport.forDocument(n).getMetrics();' +
+      'this.firstSize.set(n,o.clientWidth+"x"+o.clientHeight)}),' +
+      'this.viewport.onViewportResize(e=>{const n=e.documentId,o=this.firstSize.get(n);this.firstSize.delete(n);' +
+      'const i=o&&this.viewport.forDocument(n).getMetrics();' +
+      'i&&o===i.clientWidth+"x"+i.clientHeight||this.recalcAuto(n,ns.Top)},{',
+  },
+  {
     why: 'its loading screens',
     find: 'text:"Initializing PDF engine..."',
     replace: `text:${t('Initializing PDF engine...')}`,
