@@ -165,11 +165,18 @@ struct WordListEngine: AIEngine {
         word.count == 1 || word.allSatisfy(\.isNumber) || bare(word).contains(where: plainWords.contains)
     }
 
+    /// The yaa without dots, or the Persian one, and a hamza after it are ئ, as
+    /// a file can store it. Unicode's own forms join the other letters, not
+    /// these (`join_two_part_letters` in the engine).
+    static func joinedLetters(_ text: String) -> String {
+        text.replacingOccurrences(of: "[\\u0649\\u06CC]([\\u064B-\\u0652\\u0670]*)\\u0654", with: "\u{0626}$1", options: .regularExpression)
+    }
+
     /// A label as it is compared: no tashkeel or tatweel, one form of alef,
     /// yaa and taa marbuta, lower case, words only.
     static func labelKey(_ label: String) -> String {
         var out = ""
-        for scalar in label.precomposedStringWithCompatibilityMapping.lowercased().unicodeScalars.prefix(400) {
+        for scalar in joinedLetters(label).precomposedStringWithCompatibilityMapping.lowercased().unicodeScalars.prefix(400) {
             switch scalar.value {
             case 0x064B...0x065F, 0x0670, 0x0640: continue
             case 0x0622, 0x0623, 0x0625, 0x0671: out.unicodeScalars.append("ا")

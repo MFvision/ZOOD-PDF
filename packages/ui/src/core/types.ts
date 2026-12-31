@@ -159,6 +159,9 @@ export interface TextRunData {
   color?: string;
   /** Smaller and off the line: 1 above it, -1 under it. */
   raised?: number;
+  /** A line is drawn under it, or through it. */
+  underline?: boolean;
+  strike?: boolean;
 }
 
 /** Letters `from` up to `to` (UTF-16 offsets into the text) link to `uri`. */

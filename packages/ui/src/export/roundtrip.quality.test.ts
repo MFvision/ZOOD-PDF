@@ -394,6 +394,115 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
     }, 120_000);
   });
 
+  describe('underlined and crossed-out words', () => {
+    const made: Record<string, string> = {};
+    let doc: Open;
+    beforeAll(async () => {
+      const bytes = fixture('lined-words.pdf');
+      doc = openDoc(module, bytes);
+      made.word = (await fromPdf(bytes, 'lined-words.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'lined-words.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'lined-words.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'lined-words.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+    afterAll(() => doc?.free());
+
+    for (const name of ['word', 'flowing', 'slide', 'bare'] as const) {
+      const word = name === 'word' || name === 'flowing';
+      /** The lines through and under the run of exactly these words. */
+      const lines = (words: string) => {
+        const found = new RegExp(word ? `<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?(?:<w:br/>)?<w:t[^>]*>\\s?${words}\\s?</w:t>` : `<a:rPr ([^>]*)>(?:(?!</a:rPr>).)*</a:rPr><a:t>\\s?${words}\\s?</a:t>`).exec(made[name]!);
+        expect(found, words).not.toBeNull();
+        const has = found![1] ?? '';
+        return `${/<w:u w:val="single"\/>| u="sng"/.test(has) ? 'under' : ''}${/<w:strike\/>| strike="sngStrike"/.test(has) ? 'through' : ''}`;
+      };
+
+      it(`${name}: keep their lines, in English and in Arabic, and the words beside them have none`, () => {
+        expect(lines('Terms of the visit')).toBe('under');
+        expect(lines('Thursday noon')).toBe('under');
+        expect(lines('and not on')).toBe('');
+        expect(lines('Friday')).toBe('through');
+        expect(lines('signed and stamped by the landlord')).toBe('under');
+        expect(lines('before the end.')).toBe('');
+        expect(lines('الخميس ظهرا')).toBe('under');
+        expect(lines('وليس')).toBe('');
+        expect(lines('الجمعة')).toBe('through');
+      });
+
+      it(`${name}: a table’s rules and a line to write on are no underline`, () => {
+        expect(lines('Name: Ahmed')).toBe('');
+        for (const plain of ['Riyals', 'Old fee', 'New fee']) expect(lines(plain)).toBe('');
+        expect([lines('Fee'), lines('900'), lines('750')]).toEqual(['under', 'through', 'under']);
+      });
+    }
+
+    it('takes the lines out of the page’s picture behind text that has them, and no other line', async () => {
+      const dark = async (wordLines: boolean) => {
+        const { result, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: 0, scale: 2, wordLines });
+        const rgba = new Uint8Array(blobs[0]!);
+        // A dot at x, y points from the top-left corner, or just over or under it.
+        return (x: number, y: number) => [-1, 0, 1].some((d) => rgba[((Math.round(y * 2) + d) * result.width + Math.round(x * 2)) * 4]! < 128);
+      };
+      const line = async (words: string) => (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result.lines.find((l) => l.text.includes(words))!;
+      const [kept, taken] = [await dark(true), await dark(false)];
+      const title = await line('Terms');
+      const under: [number, number] = [title.x + 30, title.y + title.height / 1.2 + 1.3];
+      expect([kept(...under), taken(...under)]).toEqual([true, false]);
+      const name = await line('Ahmed');
+      const rule = Array.from({ length: 10 }, (_, k): [number, number] => [name.x + 300, name.y + name.height / 1.2 + k]);
+      expect(rule.some((at) => kept(...at))).toBe(true);
+      expect(rule.map((at) => taken(...at))).toEqual(rule.map((at) => kept(...at)));
+    });
+  });
+
+  describe('lines that are not all words’ own', () => {
+    const made: Record<string, string> = {};
+    let doc: Open;
+    beforeAll(async () => {
+      const bytes = fixture('lined-form.pdf');
+      doc = openDoc(module, bytes);
+      made.word = (await fromPdf(bytes, 'lined-form.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'lined-form.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'lined-form.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'lined-form.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+    afterAll(() => doc?.free());
+
+    for (const name of ['word', 'flowing', 'slide', 'bare'] as const) {
+      it(`${name}: the words of a table’s last column keep their look, in a wide table and in a tight one`, () => {
+        const word = name === 'word' || name === 'flowing';
+        const looks = (words: string) =>
+          [...made[name]!.matchAll(new RegExp(word ? `<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?<w:t[^>]*>${words}</w:t>` : `<a:rPr ((?:(?!</a:rPr>).)*)</a:rPr><a:t>${words}</a:t>`, 'g'))].map((m) => m[1] ?? '');
+        const under = word ? /<w:u w:val="single"\/>/ : /u="sng"/;
+        const through = word ? /<w:strike\/>/ : /strike="sngStrike"/;
+        for (const [words, ...wanted] of [['new', under], ['120', through], ['urgent', word ? /<w:b\/>/ : /b="1"/, /C00000/]] as const) {
+          expect(looks(words), words).toHaveLength(2);
+          for (const look of looks(words)) for (const one of wanted) expect(look, words).toMatch(one);
+        }
+        for (const plain of ['Desk', '450', 'Chair']) for (const look of looks(plain)) expect(look, plain).not.toMatch(under);
+      });
+    }
+
+    it('leaves in the page’s picture what no text says: a line to sign on, and half an Arabic word’s', async () => {
+      const { result, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: 0, scale: 2, wordLines: false });
+      const rgba = new Uint8Array(blobs[0]!);
+      const { lines } = (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result;
+      /** How many points along the foot of the line of these words the picture is dark. */
+      const inked = (words: string) => {
+        const line = lines.find((l) => l.text.includes(words))!;
+        let count = 0;
+        for (let x = Math.round(line.x * 2); x < (line.x + line.width) * 2; x += 1) {
+          const rows = Array.from({ length: 16 }, (_, k) => Math.round((line.y + line.height / 1.2 - 1) * 2) + k);
+          if (rows.some((y) => rgba[(y * result.width + x) * 4]! < 128)) count += 0.5;
+        }
+        return count;
+      };
+      // Four tabs, from the end of "Signature: " on.
+      expect(inked('Signature')).toBeGreaterThan(80);
+      expect(inked('يوم')).toBeGreaterThan(5);
+    });
+  });
+
   describe('words of another look inside a paragraph, and a coloured table', () => {
     const made: Record<string, string> = {};
     beforeAll(async () => {

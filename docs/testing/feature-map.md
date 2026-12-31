@@ -30,8 +30,8 @@ The list comes from the product itself, not from older documents: the tool regis
 
 | | Count |
 |---|---|
-| Features listed | 206 |
-| Proven by a real click in a browser spec | 151 |
+| Features listed | 207 |
+| Proven by a real click in a browser spec | 152 |
 | Clicked, but against a faked desktop host | 11 |
 | Unit tests only | 44 |
 | Nothing | 0 |
@@ -183,11 +183,12 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | Only the button is tested. Moving, changing and deleting the text are not; the Delete key does nothing on it (owner's notes of 2026-12-31, N2) | high |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167; one-tool-on.spec (which tool is shown as on) | none found | low |
+| A scanned form: its places marked, filled from My details once approved, one Undo | Fill & sign | **click spec**: scan-fill.spec (11, a stamped scan and pages on their side among them), blankNames.test, blankOffers.test | Made-up scans only (`tests/fixtures/forms-scanned`), on Linux. Small labels are still misread: 105 of 125 right on 8 scans; those places stay empty. Not on the iPhone | medium |
 | Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (12: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back, two rows of a list clicked quickly), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **click spec**: signature-saved.spec (drawn, typed), stamp-and-signature-kinds.spec (picture, typed in Arabic) | none found | high |
 | Place signature | Fill & sign | **click spec**: signature-saved.spec, stamp-and-signature-kinds.spec | none found | high |
 | Stamp | Fill & sign | **click spec**: stamp-and-signature-kinds.spec | The stamps are in English only, in the Arabic app too | medium |
-| Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec:55,99; ai-device.spec:64; ai-extras.spec:130 | Uses a scripted model | medium |
+| Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec (3, another person's boxes among them), ai-device.spec:64; ai-extras.spec:130; whose-unknown.test (whose detail a label asks for) | Uses a scripted model | medium |
 
 ### Protect
 
@@ -201,7 +202,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
-| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (7) | none found | low |
+| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (8) | none found | low |
 | Redact an area | Redact | **click spec**: tools.spec | none found | medium |
 | Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
@@ -209,9 +210,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look) | Not opened in Microsoft Word | medium |
+| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look, underlined and crossed-out words) | Not opened in Microsoft Word | medium |
 | Excel (tables, right-to-left) | Export | **click spec**: export-office.spec:36 | none found | medium |
-| PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look) | Not opened in PowerPoint | medium |
+| PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look, underlined and crossed-out words) | Not opened in PowerPoint | medium |
 | Text, Markdown, Web page, Page images | Export | **click spec**: export.spec:113,289 | none found | low |
 | Progress, Stop, runs on after leaving the panel | Export | **click spec**: export.spec:205,227 | none found | low |
 | Redacted / edited / protected content respected | Export | **click spec**: export.spec:252,304,321 | none found | low |
@@ -258,7 +259,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: two buttons with one name both stayed chosen; missing from pictures like the tick | medium |
 | Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled | medium |
 | Add list box | Prepare form | **click spec**: form-field-kinds.spec | none found | medium |
-| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Finds nothing on a scanned page, even after OCR, and Fill & sign never offers it (owner's notes of 2026-12-31, N1) | medium |
+| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Prepare form itself was not tried on a scanned page again; Fill & sign offers a scan's places (N1) | medium |
 | Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
 
 ### Page marks
@@ -298,7 +299,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (6), library-ingest.spec (2) | none found | low |
+| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (7), library-ingest.spec (2) | none found | low |
 | Watch real folders, scan, keep the index on disk *(desktop only)* | host: library_* | **unit tests only**: library.rs 15, places.rs 4 tests | none found | medium |
 
 ### AI
@@ -316,7 +317,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Other providers: Anthropic key, local server, LM Studio; wrong key; key kept or forgotten | AI tool | **click spec**: ai.spec:120,314,337,389,423,492 | none found | low |
 | Redacted text never sent | AI tool | **click spec**: ai.spec:444 | none found | low |
 | OCR correction, personal information finder, tables to Excel/CSV | AI extras | **click spec**: ai-extras.spec (4) | none found | low |
-| My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (2), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
+| My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (3), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
 | Memory ("remember that") | AI chat | **click spec**: wallet.spec:131 | Learning from past files does not exist as a feature | medium |
 | Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **click spec**: kept-settings.spec, settings-behaviour.spec | none found | low |
 
@@ -417,11 +418,11 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
-| Command book: 42 app commands in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs; ask/book.test, coverage.test | none found | medium |
+| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
+| Command book: the app's commands, Flatten form and Save's own ending with them, in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs, ask-editor.spec; ask/book.test, coverage.test | none found | medium |
 | Settings book: 73 settings changed by asking *(desktop only)* | ask/settingsBook.ts | **unit tests only**: ask/settingsBook.test, coverage.test | none found | medium |
 | History of requests *(desktop only)* | ask | **click spec, faked desktop host**: ask-history.mjs | none found | low |
-| Model choice and download *(desktop only)* | ask | **click spec, faked desktop host**: ask-model.mjs; decide.rs 6 | none found | medium |
+| Model choice and download *(desktop only)* | ask | **click spec, faked desktop host**: ask-model.mjs, model-download.spec; decide.rs 6 | none found | medium |
 | Theme follows the app *(desktop only)* | ask | **click spec, faked desktop host**: ask-theme.mjs | none found | low |
 | Look at the screen, point, guide, click for me (other apps) *(desktop only)* | host: ask::guide, eye, hands | **unit tests only**: guide.rs 3, eye.rs 5, hands.rs 3 | desktop-windows.yml ask-check, windows-build branch only | high |
 | Voice in / voice out (transcribe, speak) *(desktop only)* | host: ask_transcribe, speech, neural | **unit tests only**: ear.rs 2, speech.rs 3, neural 20 | voice-lab.yml is a lab, not a gate | high |

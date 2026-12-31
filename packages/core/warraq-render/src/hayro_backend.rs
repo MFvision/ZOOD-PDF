@@ -971,7 +971,7 @@ impl RenderDoc for HayroDoc {
         let mut dev = crate::looks::LookDevice::default();
         interpret_page(page, &mut ctx, &mut dev);
         interpret_annotations(page, &mut ctx, &mut dev);
-        Ok(dev.looks)
+        Ok(dev.finish())
     }
 
     fn drawing(&self, index: usize) -> Result<crate::Drawing, RenderError> {

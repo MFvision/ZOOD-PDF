@@ -1,3 +1,4 @@
+import { joinTwoPartLetters } from '../../i18n/arabicLetters';
 import type { ToolId } from '../../tools/tools';
 
 /**
@@ -29,8 +30,7 @@ export const NO_FILE_TOOLS: readonly ToolId[] = ['batch', 'library', 'create', '
 
 /** As compared: no tashkeel or tatweel, one alef, yaa and taa marbuta, Western digits, lower case, single spaces. */
 export function normalize(text: string): string {
-  return text
-    .normalize('NFKC')
+  return joinTwoPartLetters(text.normalize('NFKC'))
     .replace(/[ً-ٰٟـ]/g, '')
     .replace(/[إأآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')

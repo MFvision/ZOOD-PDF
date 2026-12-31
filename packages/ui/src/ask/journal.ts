@@ -1,4 +1,5 @@
 import { normalize } from '../ai/chat/commands';
+import type { StepEnd } from './checks';
 
 /**
  * What Ask ZOOD remembers, kept on this computer only: the conversations
@@ -49,7 +50,7 @@ export function keptAnswer(text: string): string {
 /** A step of a request as History shows it: what it was, how it ended, and the proof or the reason. */
 export interface TurnStep {
   label: string;
-  end: 'done' | 'failed' | 'stopped';
+  end: StepEnd;
   note: string;
 }
 
@@ -97,7 +98,7 @@ function store(): Store | null {
 const isText = (value: unknown, most: number): value is string =>
   typeof value === 'string' && value.length <= most;
 
-const ENDS = new Set(['done', 'failed', 'stopped']);
+const ENDS = new Set<StepEnd>(['done', 'answered', 'failed', 'stopped']);
 
 /** A turn's steps as kept: only well-formed ones, cut to what History shows. */
 function stepsOf(value: unknown): TurnStep[] {

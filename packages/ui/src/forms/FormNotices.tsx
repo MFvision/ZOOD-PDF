@@ -5,6 +5,7 @@ import { IconButton } from '../components/IconButton';
 import { useT } from '../i18n/useT';
 import { useAppDispatch, useServices } from '../state/AppContext';
 import { useFormRuntime } from './FormRuntime';
+import { useFlatten } from './useFlatten';
 import './forms.css';
 
 /**
@@ -18,7 +19,9 @@ export function FormNotices() {
   const dispatch = useAppDispatch();
   const services = useServices();
   const { model } = useFormRuntime();
-  const [busy, setBusy] = useState(false);
+  const [dropping, setBusy] = useState(false);
+  const { can: fillable, busy: flattening, flatten } = useFlatten();
+  const busy = dropping || flattening;
   if (!model) return null;
 
   const dropXfa = async () => {
@@ -32,21 +35,6 @@ export function FormNotices() {
       setBusy(false);
     }
   };
-
-  // The form drawn into the pages for good: what was filled in looks the
-  // same in every reader, and can no longer be changed. One step back undoes it.
-  const flatten = async () => {
-    setBusy(true);
-    try {
-      await services.transformFile('forms.flatten', {}, { font: true });
-      dispatch({ type: 'TOAST', key: 'forms.flatten.done' });
-    } catch {
-      dispatch({ type: 'DOCUMENT_FAILED', error: 'forms.failed' });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const fillable = model.xfa !== 'dynamic' && model.fields.some((field) => field.widgets.length > 0);
 
   const where = (n: (typeof model.notRun)[number]) =>
     n.place === 'field'

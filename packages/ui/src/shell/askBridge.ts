@@ -42,7 +42,10 @@ interface CommandRequest {
 /** What the island is told after a step. */
 export interface CommandDone {
   ran: boolean;
-  /** Why not: `missing` (no such command now), `disabled`, `stopped`, `hidden` (Show me found no button). */
+  /**
+   * Why not: `missing` (no such command now), `disabled`, `stopped`, `hidden` (Show me found no button), `failed` (tried,
+   * and it did not work or was cancelled), `going` (still at work, or waiting for the person in its own window).
+   */
   reason?: string;
   /** Show me: the menu the person was pointed to first, by its name. */
   menu?: string;
@@ -52,6 +55,8 @@ export interface CommandDone {
 
 /** How long Do it for me lights a button before running it. */
 const LIT_MS = 650;
+/** How long a command may work before the island is told that it is still going: the host waits 10 s for the answer (`ask/book.rs`). */
+const WORKS_MS = 8000;
 /** How long Show me waits for the person's click. */
 const SHOW_WAITS_MS = 5 * 60_000;
 
@@ -193,6 +198,8 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
   });
   /** The Show me step waiting for a click: ends it. */
   const waiting = useRef<((done: CommandDone) => void) | null>(null);
+  /** Counts the times a step was told to stop: one that waited meanwhile is not run. */
+  const stopped = useRef(0);
 
   useEffect(() => {
     if (!isTauriHost()) return;
@@ -204,7 +211,7 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       return current.view === 'viewer' && current.document !== null;
     };
 
-    const run = (step: BookStep): CommandDone => {
+    const run = async (step: BookStep): Promise<CommandDone> => {
       const { menus: current, dispatch: send, services: doing, state: app } = now.current;
       if (step.id === 'home') {
         if (homeShown()) send({ type: 'SHOW_HOME', shown: true });
@@ -225,8 +232,11 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       const item = current.flatMap((menu) => menu.items).find((one) => one.id === step.id);
       if (!item?.onSelect) return { ran: false, reason: 'missing' };
       if (item.disabled) return { ran: false, reason: 'disabled' };
-      item.onSelect();
-      return { ran: true };
+      // Save and the like are done when they say so: "done" was once answered with the save panel cancelled.
+      const work = item.onSelect();
+      if (!work) return { ran: true };
+      const ended = await Promise.race([work, sleep(WORKS_MS)]);
+      return ended === undefined ? { ran: false, reason: 'going' } : ended ? { ran: true } : { ran: false, reason: 'failed' };
     };
 
     const show = (step: BookStep): Promise<CommandDone> =>
@@ -298,6 +308,8 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       });
 
     const setting = async (step: BookStep, mode: 'do' | 'show'): Promise<CommandDone> => {
+      const turn = stopped.current;
+      const gone = () => stopped.current !== turn;
       const { dispatch: send, t: say, state: app, lang: language, setLang: changeLang } = now.current;
       const page = step.setting?.startsWith('page:') ? (step.setting.slice(5) as SectionId) : null;
       const entry = page ? undefined : settingEntry(step.setting ?? '');
@@ -307,8 +319,10 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         send({ type: 'DIALOG', dialog: null });
         await sleep(60);
       }
+      if (gone()) return { ran: false, reason: 'stopped' };
       openSettingsAt(entry?.section ?? page ?? 'general', () => send({ type: 'DIALOG', dialog: 'settings' }));
       await sleep(350);
+      if (gone()) return { ran: false, reason: 'stopped' };
       if (!entry) return { ran: true };
       const name = say(entry.label);
       const row = settingRow(name);
@@ -335,6 +349,7 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         return { ran: true, before };
       }
       await sleep(LIT_MS);
+      if (gone()) return { ran: false, reason: 'stopped', before };
       if (before === step.value) {
         await sleep(SETTING_SHOWN_MS - LIT_MS);
         unlight();
@@ -361,15 +376,17 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         void (async () => {
           if (step.id === 'setting') return reply(request, await setting(step, mode).catch((error: unknown) => ({ ran: false, reason: String(error) })));
           if (mode === 'show') return reply(request, await show(step));
+          const turn = stopped.current;
           const button = buttonOf(step.id, step.label);
           if (button) {
             light(button, step.label.replace(/…/g, ''));
             await sleep(LIT_MS);
             unlight();
+            if (stopped.current !== turn) return reply(request, { ran: false, reason: 'stopped' });
           }
           let done: CommandDone;
           try {
-            done = run(step);
+            done = await run(step);
           } catch (error) {
             done = { ran: false, reason: String(error) };
           }
@@ -377,6 +394,7 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         })();
       }),
       onHostEvent<null>(COMMAND_STOP_EVENT, () => {
+        stopped.current += 1;
         waiting.current?.({ ran: false, reason: 'stopped' });
         unlight();
       }),

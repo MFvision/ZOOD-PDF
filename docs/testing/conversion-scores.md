@@ -79,6 +79,13 @@ lines, row heights, where words stand in a cell). The shades asked for are the o
 in the Office theme (#cfd5ea and #e9ebf5 for the usual bands, #2f528f for half of the first
 accent); LibreOffice draws the same. PowerPoint itself was not at hand.
 
+## Underlined and crossed-out words (2026-12-31)
+
+`lined-words.docx` and its PDF by LibreOffice (`make_lines.py`): words underlined and crossed out
+in English and Arabic, a whole line, a stretch over two lines, and in a table; beside them a line
+to write on, and the table's own rules. In Word and in PowerPoint, with the layout kept and as
+text. **Before: 0 of 9 checks. After: 9 of 9.**
+
 ## What still falls short
 
 Said plainly, by direction. None of these is hidden by a test.
@@ -97,8 +104,8 @@ Said plainly, by direction. None of these is hidden by a test.
   `export/roundtrip.quality.test.ts` (their words, and the size of their bars and slices on the page).
 
 **PDF to PowerPoint**
-- Underlined and struck words come out without the line in the text itself; over the page's
-  picture the line is still drawn.
+- An underline is always a plain single one, in the word's colour; a wavy, double or dotted one
+  is not told apart.
 - The font name is the PDF's own (for example "Liberation Sans"). When the computer does not
   have that font, PowerPoint picks its own stand-in.
 - A table's shading and rules stay in the page's picture behind it; the table over them is

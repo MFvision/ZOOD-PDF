@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use sha2::{Digest, Sha256};
 
+use warraq_text::{normalize::has_letter_parts, strip_marks};
+
 use super::rules::Rule;
 use super::tokens::tokenize;
 use crate::CoreError;
@@ -335,6 +337,7 @@ impl Index {
             index.words += u64::from(words);
             index.text_bytes += bytes;
         }
+        index.rejoin_letters();
         for (term, postings) in &index.terms {
             index.term_bytes += term.len() as u64;
             index.positions += postings
@@ -609,6 +612,79 @@ impl Index {
             lines,
             docs: Vec::new(),
         })
+    }
+
+    /// An index written before 1.0 has شوون where the text stores the hamza of
+    /// شؤون as a character of its own, and a file that did not change is never
+    /// read again. Its words are put under the names they have now; a second
+    /// time finds nothing to move.
+    fn rejoin_letters(&mut self) {
+        // Places by the name they are under and the one they belong under.
+        type Moves = BTreeMap<(String, String), BTreeMap<u32, Vec<u64>>>;
+        let mut moves: Moves = BTreeMap::new();
+        for (slot, content) in self.contents.iter().enumerate() {
+            let lines = content.iter().flat_map(|c| c.lines.iter().enumerate());
+            for (line, text) in lines.filter(|(_, l)| has_letter_parts(&l.text)) {
+                // The marks were dropped then, which moved no word's place.
+                let before = tokenize(&strip_marks(&text.text));
+                for (ordinal, (was, is)) in before.iter().zip(tokenize(&text.text)).enumerate() {
+                    if was.text != is.text {
+                        moves
+                            .entry((was.text.clone(), is.text))
+                            .or_default()
+                            .entry(slot as u32)
+                            .or_default()
+                            .push(position(line as u32, ordinal as u32));
+                    }
+                }
+            }
+        }
+        for ((was, is), places) in moves {
+            if !self.terms.contains_key(is.as_str()) && self.terms.len() >= MAX_TERMS {
+                continue;
+            }
+            // Postings just read are in the order of their texts, and stay so.
+            for (content, wanted) in places {
+                let Some(postings) = self.terms.get_mut(was.as_str()) else {
+                    break;
+                };
+                let Ok(at) = postings.binary_search_by_key(&content, |p| p.content) else {
+                    continue;
+                };
+                // Only what the index holds is moved, so the caps still stand.
+                let (moved, kept): (Vec<u64>, Vec<u64>) = postings[at]
+                    .positions
+                    .iter()
+                    .partition(|p| wanted.binary_search(p).is_ok());
+                if moved.is_empty() {
+                    continue;
+                }
+                if kept.is_empty() {
+                    postings.remove(at);
+                } else {
+                    postings[at].positions = kept;
+                }
+                if postings.is_empty() {
+                    self.terms.remove(was.as_str());
+                }
+                let postings = self.terms.entry(is.as_str().into()).or_default();
+                match postings.binary_search_by_key(&content, |p| p.content) {
+                    Ok(at) => {
+                        let positions = &mut postings[at].positions;
+                        positions.extend(moved);
+                        positions.sort_unstable();
+                        positions.dedup();
+                    }
+                    Err(at) => postings.insert(
+                        at,
+                        Posting {
+                            content,
+                            positions: moved,
+                        },
+                    ),
+                }
+            }
+        }
     }
 
     /// Put a freshly read text in a slot and index every word of it.

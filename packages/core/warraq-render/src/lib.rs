@@ -4,7 +4,7 @@
 //! (feature `pdfium`, native; the reference rasterizer per ADR-0003).
 pub mod hayro_backend;
 mod looks;
-pub use looks::{GlyphLook, Looks};
+pub use looks::{GlyphLook, LookLine, Looks};
 #[cfg(feature = "pdfium")]
 pub mod pdfium_backend;
 

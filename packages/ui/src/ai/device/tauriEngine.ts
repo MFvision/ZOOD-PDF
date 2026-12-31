@@ -1,3 +1,4 @@
+import { onlyLogged } from '../../core/failures';
 import { invokeHost, onHostEvent } from '../../core/host-tauri';
 import type { ChatMessage, DeviceEngine, Generated, GenerateOptions, ModelState, Runtime } from './engine';
 import { modelBytes } from './models';
@@ -28,8 +29,17 @@ interface Done {
 let requests = 0;
 
 export function tauriEngine(model: DeviceModel): DeviceEngine {
+  const onDownload = (listener: (received: number, total: number) => void) =>
+    onHostEvent<{ id: string; received: number; total: number }>('warraq://ai-download', (progress) => {
+      if (progress.id === model.id) listener(progress.received, progress.total);
+    });
+  const stopDownload = async () => {
+    await invokeHost('ai_model_cancel_download', { id: model.id });
+  };
   return {
     model,
+    onDownload,
+    stopDownload,
     runtime: async () => ((await invokeHost('ai_runtime')) === 'metal' ? 'metal' : 'cpu') as Runtime,
     memoryGiB: async () => {
       const bytes = await invokeHost('ai_memory_bytes');
@@ -42,15 +52,21 @@ export function tauriEngine(model: DeviceModel): DeviceEngine {
       return { kind: 'missing' } as ModelState;
     },
     download: async (onProgress, signal) => {
-      const stop = onHostEvent<{ id: string; received: number; total: number }>('warraq://ai-download', (progress) => {
-        if (progress.id === model.id) onProgress(progress.received, progress.total);
-      });
-      const cancel = () => void invokeHost('ai_model_cancel_download', { id: model.id }).catch(() => undefined);
+      if (signal.aborted) throw new Error('E_CANCELLED: the download was stopped');
+      const stop = onDownload(onProgress);
+      let again: ReturnType<typeof setInterval> | undefined;
+      const cancel = () => {
+        const ask = () => void stopDownload().catch(onlyLogged('stopping the download'));
+        ask();
+        // Asked in the instant it began, the host may not have the download yet: asked again until it has ended.
+        again = setInterval(ask, 500);
+      };
       signal.addEventListener('abort', cancel);
       try {
         await invokeHost('ai_model_download', { id: model.id });
       } finally {
         signal.removeEventListener('abort', cancel);
+        clearInterval(again);
         stop();
       }
     },

@@ -14,6 +14,8 @@ import type { Lang } from './markProof';
 const SQUARE = 5;
 
 const sheet = (page: Page) => page.locator('dialog.versions-dialog');
+/** The open documents' tabs: the comments' list beside the page has tabs of its own. */
+const tabs = (page: Page) => page.getByRole('tablist', { name: /Open documents|المستندات المفتوحة/ }).getByRole('tab');
 const items = (page: Page) => sheet(page).locator('.versions-item');
 const squares = async (page: Page) => (await marksOn(page)).filter((mark) => mark.type === SQUARE).length;
 
@@ -54,9 +56,9 @@ for (const lang of ['en', 'ar'] as const) {
 
     // The older one opens in a tab of its own: the file with nothing drawn on it.
     await items(page).nth(1).getByRole('button', { name: words(lang, 'versions.open'), exact: true }).click();
-    await expect(page.getByRole('tablist', { name: words(lang, 'tabs.label') }).getByRole('tab')).toHaveCount(2);
+    await expect(tabs(page)).toHaveCount(2);
     await expect.poll(() => squares(page)).toBe(0);
-    await page.getByRole('tablist', { name: words(lang, 'tabs.label') }).getByRole('tab').first().click();
+    await tabs(page).first().click();
     await expect.poll(() => squares(page)).toBe(2);
 
     // The newer one put back: one rectangle, and the document says it is not saved.
@@ -88,7 +90,7 @@ test('the oldest version kept is the opened file, byte for byte', async ({ page,
   await openVersions(page, 'en');
   await expect(items(page)).toHaveCount(1);
   await items(page).first().getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(page.getByRole('tablist', { name: words('en', 'tabs.label') }).getByRole('tab')).toHaveCount(2);
+  await expect(tabs(page)).toHaveCount(2);
   await expect.poll(() => squares(page)).toBe(0);
   const copy = await save(page, 'versions-bytes-copy');
   expect(readFileSync(copy).equals(readFileSync(ENGLISH))).toBe(true);
