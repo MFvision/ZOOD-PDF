@@ -5,6 +5,7 @@
 english.pdf   one page of English print and one line of Arabic with an English name
 turned.pdf    the same Arabic page upside down, the English one on its left side and on its right
 stamped.pdf   an English scan with "Scanned with CamScanner" as real text under it
+footer.pdf    an English scan with three lines of small print, some 360 letters, as real text along its foot
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
 columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
@@ -71,8 +72,8 @@ def write(name, pages, stamp=None, grey=False):
         objects.append(f'<< /Type /XObject /Subtype /Image /Width {im.size[0]} /Height {im.size[1]} {how} /Length {len(data)} >>\nstream\n'.encode() + data + b'\nendstream')
         scan = len(objects)
         draw = f'q {w} 0 0 {h} 0 0 cm /Im0 Do Q'
-        if stamp:
-            draw += f' BT /F1 9 Tf 20 14 Td ({stamp}) Tj ET'
+        for k, line in enumerate((stamp or '').splitlines()):
+            draw += f' BT /F1 {9 if stamp == line else 7} Tf 20 {14 + 9 * k} Td ({line}) Tj ET'
         objects.append(f'<< /Length {len(draw)} >>\nstream\n{draw}\nendstream'.encode())
         objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Resources << /XObject << /Im0 {scan} 0 R >> /Font << /F1 3 0 R >> >> /Contents {len(objects)} 0 R >>'.encode())
         kids.append(f'{len(objects)} 0 R')
@@ -107,3 +108,6 @@ write('turned.pdf', [arabic.rotate(180), english.rotate(90, expand=True), englis
 write('stamped.pdf', [english], stamp='Scanned with CamScanner')
 write('faint.pdf', [noisy(page(ENGLISH, 190, 235)), noisy(strokes())], grey=True)
 write('columns.pdf', [columns(3), columns(4)])
+write('footer.pdf', [english], stamp='\n'.join(['Green Valley Garden Tools Limited, registered in the eastern district under number 4400123, capital fully paid, and all of its branches open daily',
+      'Goods stay ours until they are paid for in full; claims for damage are taken within seven days of the date of delivery stated on this page',
+      'Head office: 12 Orchard Road, second floor, next to the public library. Letters to the office are answered in the order they come in, mostly by post']))

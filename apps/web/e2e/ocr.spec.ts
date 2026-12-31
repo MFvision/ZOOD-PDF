@@ -248,4 +248,32 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(said).toContain('Text layer added: 1 pages');
     expect(said).toContain('No text could be read on these pages: 2.');
   });
+
+  test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {
+    const { text } = await readFixture(page, 'footer');
+    for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));
+    expect(tight(text[0]).match(/4400123/g)).toHaveLength(1);
+  });
+
+  test('a page deleted while the scan is read is gone, and the other pages keep what was read', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/ocr/turned.pdf', import.meta.url)));
+    await chooseTool(page, 'Scan & OCR');
+    await panel(page).getByRole('button', { name: 'Recognize text', exact: true }).click();
+    await expect(panel(page).getByRole('status').first()).toContainText('of 3', { timeout: 30_000 });
+    // From the page's own menu in the page panel (`reading-pages.spec.ts`), Scan & OCR still open and reading.
+    const at = await page.evaluate(() => {
+      const root = document.querySelector('embedpdf-container')?.shadowRoot;
+      const label = [...(root?.querySelectorAll('span') ?? [])].find((span) => span.textContent?.trim() === '1' && span.parentElement?.previousElementSibling?.querySelector('img'));
+      const rect = label?.parentElement?.previousElementSibling?.getBoundingClientRect();
+      return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+    });
+    expect(at).not.toBeNull();
+    await page.mouse.click(at!.x, at!.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete Page' }).click();
+    await expect(outcome(page)).toContainText('Text layer added: 2 pages', { timeout: 180_000 });
+    const text = (await readSaved(await saveAs(page, 'test-results/ocr-deleted.pdf'))).text;
+    expect(text).toHaveLength(2);
+    for (const line of ENGLISH) for (const k of [0, 1]) expect(tight(text[k])).toContain(tight(line));
+  });
 });
