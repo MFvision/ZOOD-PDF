@@ -90,20 +90,21 @@ final class IntentsTests: XCTestCase {
             UIColor.black.setFill()
             context.fill(CGRect(x: 40, y: 40, width: 200, height: 20))
         }
-        let bytes = try await PDFMaker.pdf(fromFiles: [
+        let made = try await PDFMaker.make(fromFiles: [
             (name: "invoice.pdf", bytes: fixture("coretext-sfarabic-mixed-invoice")),
             (name: "photo.jpg", bytes: photo),
             (name: "symbol.png", bytes: picture),
         ])
-        let core = try await Core.open(bytes: bytes)
+        XCTAssertNil(made.note, "nothing is missing from it")
+        let core = try await Core.open(bytes: made.bytes)
         let pages = await core.pageCount
         XCTAssertEqual(pages, 3, "one page from the PDF, one from each picture")
         let text = try await core.extractText(page: 0)
         XCTAssertTrue(text.contains("فاتورة"), "the PDF's Arabic is intact")
 
         // A picture on its own makes a one-page PDF too.
-        let one = try await PDFMaker.pdf(fromPictures: [photo])
-        XCTAssertTrue(one.starts(with: Data("%PDF".utf8)))
+        let one = try await PDFMaker.make(fromFiles: [(name: "photo.jpg", bytes: photo)])
+        XCTAssertTrue(one.bytes.starts(with: Data("%PDF".utf8)))
     }
 
     /// Each opening intent posts its route; the host app takes it the moment

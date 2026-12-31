@@ -250,14 +250,28 @@ final class FormTests: XCTestCase {
     func testAMarkKeepsWhatWasFilledInOnThePage() async throws {
         let model = try await PartB.loadedModel("choices-calc", in: folder)
         let editor = AnnotationEditor(model: model)
-        try widget("qty", in: model).widgetStringValue = "7"
+        try widget("qty", in: model).widgetStringValue = "2"
         model.typing.began(in: UIView())
         editor.addShape(.rectangle, in: CGRect(x: 40, y: 40, width: 60, height: 30), on: 0)
         await editor.settle()
         XCTAssertNil(editor.error)
         let kept = try await values(in: model)
-        XCTAssertEqual(kept["qty"], "7")
+        XCTAssertEqual(kept["qty"], "2")
         XCTAssertEqual(editor.annotations.count, 1)
+        model.close()
+    }
+
+    /// One answer the form does not take is said, and the others are kept.
+    func testAnAnswerTheFormRefusesDoesNotTakeTheOthersWithIt() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        try widget("qty", in: model).widgetStringValue = "7"
+        try widget("price", in: model).widgetStringValue = "250"
+        model.typing.began(in: UIView())
+        await model.typing.keep()
+        XCTAssertNotNil(model.typing.refusal, "a list of 1 to 5 has no 7")
+        let kept = try await values(in: model)
+        XCTAssertEqual(kept["price"], "250")
+        XCTAssertNotEqual(kept["qty"], "7")
         model.close()
     }
 

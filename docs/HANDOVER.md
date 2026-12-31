@@ -243,6 +243,39 @@ committed before its fix, failing there and passing after.
   (below).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 
+## The iPhone and iPad app in Arabic (2026-12-31, same branch)
+
+- About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
+  guides, Quick tools, Sort with ZOOD, Ask ZOOD, the AI sheet, cloud drives. Xcode does not call
+  that an error. All have it now, in the words the desktop uses.
+- `scripts/ios/check-arabic.py` fails when any text in the Swift source has no Arabic, or when the
+  Arabic takes other values than the English. It needs no Mac: the `web` job runs it on Linux, and
+  `iOS compile` runs it again over the keys the compiler itself found (`--stringsdata`).
+- What the engine refuses was shown as its own English with its code ("E_EDIT: …"). It is said in
+  words now, in both languages (`CoreError.errorDescription`); the code stays for the tests.
+- Signing's "Place" was the Arabic for "put it here"; it is its own text now ("Location", المكان).
+- Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
+- What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
+  in English.
+
+## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
+
+- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- The App Store pictures of 0.2.0 showed the old code name in the sample pages. They have papers of
+  their own now (`scripts/ios/store-samples.mjs`, `tests/fixtures/store/`), and the pictures of the
+  phone remote, sharing and Settings from PR 125 are in. Taking them is a run of the
+  `App Store screenshots` workflow; nothing goes to a store by itself.
+
 ## Forms and marks on iPhone and iPad (2026-12-31, PR 159)
 
 Rows I1 to I5 and H11 of `docs/bugs/BUGS.md`, and two faults found on the way. Built on PR 154 and
@@ -252,6 +285,13 @@ joined with PR 160. Each has a test committed before its fix.
   left empty (`AI/FormLabel.swift`), two boxes on one line each get their own label, a value too
   long for its box is shown and not cut, and a date is written in the order the box asks
   (`AI/FormBox.swift`). A date the form itself would refuse is not saved (`Forms/FormChecks.swift`).
+- **A box about somebody ZOOD does not know** (A33) takes nothing of the person's: beside a detail,
+  every word of the label must be known (`FormLabel.read`), as on the desktop. A box under another
+  person's heading ("Guarantor details") shows the person's detail turned off, with a line saying
+  why (`AI/FormSections.swift`). Arabic digits count as digits («المتقدم ٢» is the second applicant),
+  and so does a letter after a role ("Applicant B"). The rule and its words are the desktop's of
+  c4e02024 (PR 155): "Policy holder mobile", «جوال المقيم» and "WhatsApp number" are the person's,
+  a second or work number is not their first, and "Account holder mobile" asks for the mobile.
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to

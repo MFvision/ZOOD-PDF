@@ -28,9 +28,28 @@ env:
 
 jobs:
   compile:
-    name: iOS app compiles
+    # Test runs only (PR 166): this file is never merged. Three Macs side by
+    # side, each saying what it found as soon as it ends, because a log can be
+    # read only then and one Mac ran out of its time (2026-12-31).
+    name: ${{ matrix.part }}
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: iPhone
+            kind: iPhone
+            unit: 'yes'
+            suites: BreakUITests AIAndReadAloudTests ScanTests ExportUITests ProtectUITests CompareBatchUITests AnnotateUITests EditUITests RedactUITests FormUITests FormTypingUITests SigningUITests OrganizeUITests ViewUITests SettingsUITests LibraryUITests ArrivalsUITests ArabicScreensUITests
+          - part: iPad, every screen of a document
+            kind: iPad
+            unit: ''
+            suites: IPadDocumentUITests BreakUITests AnnotateUITests EditUITests
+          - part: iPad, the older tests
+            kind: iPad
+            unit: ''
+            suites: ExportUITests ProtectUITests RedactUITests FormUITests FormTypingUITests OrganizeUITests ViewUITests SigningUITests AIAndReadAloudTests CompareBatchUITests ScanTests SettingsUITests LibraryUITests ArrivalsUITests ArabicScreensUITests
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,18 +103,50 @@ jobs:
           fi
           grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | sort -u | head -200 || true
           exit $status
-      # Round two of 2026-12-31: only what round one left open. The finger on
-      # the page is being asked by the thread of PR 159.
-      - name: What round one left open
+      - name: Every unit test, the break-tests first
+        if: ${{ matrix.unit != '' }}
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b > /dev/null
           status=0
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -destination "id=$device" \
-            -only-testing:PDFEditorTests/BreakTests/testReadAloudDoesNotSkipAScannedPageSilently \
-            -only-testing:PDFEditorTests/BreakTests/testReadAloudEndsQuietlyOnABlankLastPage \
-            -only-testing:PDFEditorUITests/ScanTests/testBookModeSplitsASpreadIntoTwoPages \
-            test-without-building > break-round-two.log 2>&1 || status=$?
-          grep -E "^BREAK|Test Case .*(passed|failed)|error:|Fatal error|\*\* TEST" break-round-two.log | awk '!seen[$0]++' | cut -c1-1500 | head -80 || true
+          run() {
+            log="$1"; shift
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -destination "id=$device" "$@" \
+              test-without-building > "$log" 2>&1 || status=$?
+          }
+          for suite in BreakTests ZBreakCrashTests; do
+            run "break-$suite.log" -only-testing:PDFEditorTests/$suite
+            grep -E "^BREAK|Test Case .*(passed|failed)|error:|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" "break-$suite.log" | awk '!seen[$0]++' | cut -c1-1200 | head -200 || true
+          done
+          run break-units.log -only-testing:PDFEditorTests -skip-testing:PDFEditorTests/BreakTests -skip-testing:PDFEditorTests/ZBreakCrashTests
+          grep -E "Test Case .*failed|error:|TOUCH|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" break-units.log | awk '!seen[$0]++' | cut -c1-900 | head -150 || true
+          exit $status
+      # One suite at a time, the ones that matter most first: whatever the time
+      # allows is known. A test that hangs is ended after 25 minutes.
+      - name: The app itself
+        if: ${{ !cancelled() }}
+        env:
+          KIND: ${{ matrix.kind }}
+          SUITES: ${{ matrix.suites }}
+        run: |
+          status=0
+          began=$(date +%s)
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl addmedia "$device" tests/fixtures/create/photo-arabic.jpg || echo "BREAK setup: the photo could not be added"
+          for suite in $SUITES; do
+            # Nothing is started that the job's own limit would cut short.
+            if [ $(( $(date +%s) - began )) -gt 7200 ]; then
+              echo "BREAK not-run: $KIND $suite, no time left"; status=1; continue
+            fi
+            TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$KIND" \
+              xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" -only-testing:PDFEditorUITests/$suite \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -maximum-test-execution-time-allowance 1500 \
+              test-without-building > "ui-test-$KIND-$suite.log" 2>&1 || status=$?
+            echo "-- $KIND $suite"
+            grep -E "^BREAK|TYPED|WARRAQ_AI|Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ test|\*\* TEST" "ui-test-$KIND-$suite.log" | awk '!seen[$0]++' | cut -c1-900 | head -120 || true
+          done
           exit $status
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
@@ -107,7 +158,7 @@ jobs:
           import glob, json, os
           files = sorted(glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")), key=os.path.getmtime)
           print(len(files), "crash reports")
-          for path in files[-4:]:
+          for path in files[-6:]:
               head, _, body = open(path, errors="replace").read().partition("\n")
               print("CRASH", os.path.basename(path), head[:300])
               try:
@@ -135,9 +186,9 @@ jobs:
           [ -d shots ] || exit 0
           mkdir -p small
           for kind in iPhone iPad iPhone-published; do
-            for file in shots/$kind/*.png; do
+            for file in shots/$kind/*.png shots/$kind/*.jpg; do
               [ -f "$file" ] || continue
-              sips -Z 640 -s format jpeg -s formatOptions 50 "$file" --out "small/$kind-$(basename "$file" .png).jpg" > /dev/null
+              sips -Z 640 -s format jpeg -s formatOptions 50 "$file" --out "small/$kind-$(basename "${file%.*}").jpg" > /dev/null
             done
           done
           echo "::group::pictures"
@@ -152,7 +203,7 @@ jobs:
         continue-on-error: true
         with:
           retention-days: 7
-          name: ios-build-log
+          name: ios-build-log-${{ strategy.job-index }}
           path: |
             build.log
             build-published.log

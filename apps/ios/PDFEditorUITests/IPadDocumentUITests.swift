@@ -69,15 +69,15 @@ final class IPadDocumentUITests: XCTestCase {
 
     /// Looks at the screen that is open: each of `ids` can be used, nothing
     /// speaks English to an Arabic reader, no code is shown.
-    private func look(_ ui: PartBApp, _ name: String, language: String, needs ids: [String], words: Bool = true) {
+    private func look(_ ui: PartBApp, _ name: String, language: String, needs ids: [String], words read: Bool = true) {
         let troubles = ids.compactMap { trouble(ui, $0) }
         shot("\(name)-\(language)")
         XCTAssertTrue(troubles.isEmpty, "\(name) (\(language)): \(troubles.joined(separator: "; "))")
         var said: [String] = []
-        if words {
-            let texts = Set(ui.app.staticTexts.allElementsBoundByIndex.map(\.label) + ui.app.buttons.allElementsBoundByIndex.map(\.label))
+        if read {
+            let texts = words(on: ui)
             if language == PartBApp.arabic {
-                said = texts.filter(isEnglish).sorted()
+                said = texts.filter { isEnglish($0) }.sorted()
                 XCTAssertTrue(said.isEmpty, "\(name) speaks English in the Arabic app: \(said.joined(separator: " | "))")
             } else {
                 // The iPad is not an iPhone.
@@ -90,6 +90,22 @@ final class IPadDocumentUITests: XCTestCase {
         say("screen", "\(name) \(language): \(troubles.isEmpty ? "all in reach" : troubles.joined(separator: "; "))\(said.isEmpty ? "" : "; words: \(said.joined(separator: " | "))")")
     }
 
+    /// Every text and button on the screen, taken in one look: asked one at a
+    /// time, a list of a hundred of them takes minutes.
+    private func words(on ui: PartBApp) -> Set<String> {
+        guard let whole = try? ui.app.snapshot() else {
+            XCTFail("the screen could not be read")
+            return []
+        }
+        var found = Set<String>()
+        var left: [any XCUIElementSnapshot] = [whole]
+        while let one = left.popLast() {
+            if [.staticText, .button].contains(one.elementType), !one.label.isEmpty { found.insert(one.label) }
+            left.append(contentsOf: one.children)
+        }
+        return found
+    }
+
     /// Two words or more in Latin letters with no Arabic among them.
     private func isEnglish(_ text: String) -> Bool {
         guard text.contains(" "), !["ZOOD PDF", "Google Drive", "Apple Intelligence"].contains(text) else { return false }
@@ -100,9 +116,9 @@ final class IPadDocumentUITests: XCTestCase {
     /// Taps `id` where it can be tapped; what was in the way is a failure.
     @discardableResult
     private func press(_ ui: PartBApp, _ id: String) -> Bool {
-        if let trouble = trouble(ui, id) {
-            XCTFail("to press: \(trouble)")
-            say("press", trouble)
+        if let why = trouble(ui, id) {
+            XCTFail("to press: \(why)")
+            say("press", why)
             return false
         }
         element(ui, id).tap()

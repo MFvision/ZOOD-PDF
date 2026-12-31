@@ -496,6 +496,19 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/scan/whiteboard.jpg
         buildPhase: resources
+      # The papers in the App Store's pictures (scripts/ios/store-samples.mjs).
+      - path: ../../tests/fixtures/store/store-guide.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-invoice.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-leave.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-poem.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-quote.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-report.pdf
+        buildPhase: resources
       # The signing test signs a corpus file with this before it launches the
       # app on it, so the interface is shown a real signature to report on.
       # Compare's other version: the three-page file with one line added
