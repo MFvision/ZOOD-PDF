@@ -36,7 +36,11 @@ interface TypingBoxProps {
   top: number;
   /** The width of the layer, in px. */
   across: number;
-  /** The narrowest and the widest its lines may be, in px: between them it is as wide as its words. */
+  /**
+   * The narrowest and the widest its lines may be, in px: between them it is
+   * as wide as its words. A word longer than a line is not broken, and the box
+   * is as wide as that.
+   */
   least: number;
   most: number;
   /** What the words are set in, as CSS has it. */
@@ -53,7 +57,7 @@ interface TypingBoxProps {
  * The box a person types in, over the page: the words lie where the page has
  * them or will have them, in the same size, and the box grows with them. It
  * is as wide as its longest line up to `most`, and then goes on to the next
- * line, as the core will.
+ * line, as the core will: at a space.
  *
  * A plain `<textarea>` cannot be as wide as its words, so the same words are
  * set once more under it, unseen, and they give the box its size.
@@ -119,13 +123,13 @@ export function TypingBox(props: TypingBoxProps) {
         {
           insetInlineStart: edge,
           insetBlockStart: top - PAD,
-          minInlineSize: least + SPARE + 2 * PAD,
-          maxInlineSize: most + SPARE + 2 * PAD,
           ...props.face,
           fontSize: set.fontSize,
           lineHeight: `${set.lineHeight}px`,
           textAlign: alignment,
           transform: by[0] !== 0 || by[1] !== 0 ? `translate3d(${by[0]}px, ${by[1]}px, 0)` : undefined,
+          '--least': `${least}px`,
+          '--most': `${most + SPARE}px`,
           '--line': `${set.lineHeight}px`,
           '--bleed': `${Math.ceil(set.bleed) + 1}px`,
         } as CSSProperties

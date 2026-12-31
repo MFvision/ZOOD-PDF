@@ -35,7 +35,7 @@ export const BlockBox = memo(function BlockBox({ number, text, x, y, width, heig
       data-fixed={!movable || undefined}
       // The label carries the text, so the paragraph is identifiable
       // without sight; the number alone would not be.
-      aria-label={t('edit.openParagraph', { index: number + 1, text })}
+      aria-label={t('edit.openParagraph', { index: number + 1, text: text.replaceAll('\n', ' ') })}
       title={t('edit.openParagraphShort', { index: number + 1 })}
       aria-disabled={waiting || undefined}
       style={{

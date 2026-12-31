@@ -285,6 +285,8 @@
 .typing-box {
   position: absolute;
   z-index: 7;
+  display: grid;
+  grid-template-columns: fit-content(var(--most));
   inline-size: max-content;
   padding: 4px;
   font-optical-sizing: none;
@@ -308,7 +310,7 @@
 .typing-words,
 .typing-area {
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: normal;
 }
 
 /* One empty line, never seen: where in it the letters stand is measured. */
@@ -324,8 +326,17 @@
 /* Never seen, it gives the box its size. `--rise` puts its baseline where the page has it. */
 .typing-words {
   position: relative;
+  grid-area: 1 / 1;
   inset-block-start: var(--rise);
   visibility: hidden;
+}
+
+/* The width it has at the least, beside the words and not on them: with a least
+   width of their own they would not hold the box open for a long word. */
+.typing-box::before {
+  grid-area: 1 / 1;
+  inline-size: var(--least);
+  content: "";
 }
 
 /* For a moment, while it is asked which letter is under the pointer (`letterAt`). */

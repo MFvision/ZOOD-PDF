@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CoreClientError } from '../core/client';
 import type { ParagraphData } from '../core/types';
-import { canMove, textFailure, whereIs } from './textBlocks';
+import { canMove, keptTo, textFailure, whereIs } from './textBlocks';
 
 const block = (index: number, text: string, x: number, y: number, extra: Partial<ParagraphData> = {}): ParagraphData => ({
   index, text, x, y, width: 100, height: 20, direction: 'ltr', alignment: 'start', fontSize: 12, lineCount: 1, ...extra,
@@ -18,6 +18,18 @@ describe('which block the person means', () => {
     const list = [block(0, 'Date', 80, 100), block(1, 'Date', 400, 100), block(2, 'Date', 80, 700)];
     expect(whereIs({ text: 'Date', box: { x: 390, y: 110, width: 100, height: 20 } }, list)).toBe(1);
     expect(whereIs({ text: 'Date', box: { x: 100, y: 650, width: 100, height: 20 } }, list)).toBe(2);
+  });
+});
+
+describe('how far the lines of a block run', () => {
+  it('is what the engine says, and null where they run on into the free room', () => {
+    expect(keptTo(block(0, 'a', 0, 0, { run: 240 }))).toBe(240);
+    expect(keptTo(block(0, 'a\nb', 0, 0, { run: null, lineCount: 2 }))).toBeNull();
+  });
+
+  it('from a core that does not say, several lines keep their width and one runs on', () => {
+    expect(keptTo(block(0, 'a b', 0, 0, { lineCount: 2 }))).toBe(100);
+    expect(keptTo(block(0, 'a', 0, 0))).toBeNull();
   });
 });
 

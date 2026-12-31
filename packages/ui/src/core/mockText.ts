@@ -20,6 +20,8 @@ export interface MockBlock {
   lines: number;
   added: boolean;
   movable: boolean;
+  /** The width its lines are kept to; `null` where they run on into the free room. */
+  run: number | null;
 }
 
 interface PageBox {
@@ -104,6 +106,7 @@ export class MockText {
       line_count: block.lines,
       movable: block.movable,
       added: block.added,
+      run: block.run,
       free: () => undefined,
     }));
   }
@@ -163,7 +166,7 @@ export class MockText {
     // `x` is where the line starts, so an Arabic one runs to the left of it.
     const left = direction === 'rtl' ? x - width : x;
     return this.put(page, {
-      text, x: left, y, width, height: size * LINE, direction, alignment: 'start', size, lines: 1, added: true, movable: true,
+      text, x: left, y, width, height: size * LINE, direction, alignment: 'start', size, lines: 1, added: true, movable: true, run: null,
     });
   }
 
@@ -184,7 +187,8 @@ export class MockText {
     const width = block.width * factor;
     const x = block.direction === 'rtl' ? block.x + block.width - width : block.x;
     this.take({ page, para });
-    const { para: now } = this.put(page, { ...block, x, width, height: block.height * factor, size: block.size * factor, added: true });
+    const run = block.run === null ? null : block.run * factor;
+    const { para: now } = this.put(page, { ...block, x, width, height: block.height * factor, size: block.size * factor, run, added: true });
     return { para: now, fontSize: block.size * factor };
   }
 
@@ -196,10 +200,10 @@ export class MockText {
     // No font asks for the paragraph's own, which draws only the words it already has.
     if (font.byteLength === 0 && text !== block.text) throw mockError('E_OWN_FONT', "the paragraph's own font cannot draw this text");
     if (by && !block.movable) throw mockError('E_PICTURE', 'these words are part of a picture');
-    const run = width ?? (block.lines === 1 ? this.room({ page, para }).width : block.width);
+    const keptTo = width ?? block.run;
+    const run = keptTo ?? this.room({ page, para }).width;
     const lines = wrap(text, block.size, run);
-    const widest = Math.max(...lines.map((line) => widthOf(line, block.size)));
-    const wide = block.lines > 1 && width === undefined ? block.width : Math.min(Math.max(widest, 1), Math.max(run, 1));
+    const wide = Math.max(...lines.map((line) => widthOf(line, block.size)), 1);
     const start = block.direction === 'rtl' ? block.x + block.width - wide : block.x;
     this.take({ page, para });
     const { para: now } = this.put(page, {
@@ -210,6 +214,8 @@ export class MockText {
       width: wide,
       height: Math.max(1, lines.length) * (block.height / Math.max(1, block.lines)),
       lines: Math.max(1, lines.length),
+      // A line that has used up its room is kept to it from then on.
+      run: keptTo ?? (lines.length > text.split('\n').length ? run : null),
       added: true,
     });
     const linesDrawn = text.length === 0 ? 0 : lines.length;

@@ -51,6 +51,8 @@ export interface ParagraphInfo {
   readonly movable?: boolean;
   /** Added, changed or moved with ZOOD: a block of its own, kept as one through a save. */
   readonly added?: boolean;
+  /** How far its lines run from where they start before they go on to the next; none when they run on into the free room beside them. */
+  readonly run?: number | null;
   free(): void;
 }
 
@@ -189,8 +191,18 @@ export interface ParagraphData {
    * (a core that does not say) means they can be moved.
    */
   movable?: boolean;
-  /** Added, changed or moved with ZOOD: a block of its own, kept as one through a save. */
+  /**
+   * Added, changed or moved with ZOOD: a block of its own, kept as one through
+   * a save. Its text has a line break where the person typed one; the lines
+   * of the page's own paragraphs are joined with spaces.
+   */
   added?: boolean;
+  /**
+   * How far its lines run from where they start before they go on to the
+   * next, in points; `null` when they run on into the free room beside them
+   * (`text.room`). Absent from a core that does not say.
+   */
+  run?: number | null;
 }
 
 /** Parsed result of `replace_paragraph`. */

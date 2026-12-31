@@ -84,6 +84,17 @@ export function leadingOf(height: number, lineCount: number, size: number): numb
   return each > size * 0.5 ? each : own;
 }
 
+/**
+ * What was typed from its first words on, and how many empty lines stood
+ * above them: the core leaves those out, and the words are to stay where they
+ * were typed.
+ */
+export function fromFirstWords(text: string): { words: string; above: number } {
+  const lines = text.split('\n');
+  const above = Math.max(0, lines.findIndex((line) => line.trim() !== ''));
+  return { words: lines.slice(above).join('\n'), above };
+}
+
 /** Letters that run right to left, and letters that run left to right; digits and signs are neither. */
 const RTL_LETTER = /[\u0590-\u05ff\u0600-\u065f\u066e-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 const LTR_LETTER = /\p{L}/u;

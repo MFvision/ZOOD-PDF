@@ -17,12 +17,12 @@ import { closestBundled, faceOf } from './fontMatch';
 import type { ParagraphBox } from './geometry';
 import { carried, carry, putBack, takeAgain, takeUp } from './lift';
 import type { Lift } from './lift';
-import { canMove } from './textBlocks';
+import { canMove, keptTo } from './textBlocks';
 import type { TextRoom, WithWords } from './textBlocks';
 import { MoveButton, ToolCard, useMoveNote } from './ToolCard';
 import { ROUND_WORDS, TypingBox } from './TypingBox';
 import type { Typed } from './TypingBox';
-import { leadingOf, matchedTo, typeset, useFace } from './typeset';
+import { fromFirstWords, leadingOf, matchedTo, typeset, useFace } from './typeset';
 import type { SetLine } from './typeset';
 import { useHand, useNow } from './useHand';
 import type { Carriable } from './useHand';
@@ -116,10 +116,9 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
   const leading = Math.max(leadingOf(paragraph.height, paragraph.lineCount, size), size * (oneLine ? 1.2 : 1.15));
   const set = typeset(size, leading, matched, face, scale);
 
-  // One line runs on into the free room beside it; several keep the width they have.
-  const free = oneLine ? Math.max(paragraph.width, room?.width ?? 0) : paragraph.width;
-  const least = width ?? paragraph.width;
-  const most = width ?? free;
+  // Kept to a width, by the person or by the page; or running on into the free room beside it.
+  const kept = width ?? keptTo(paragraph);
+  const free = Math.max(paragraph.width, room?.width ?? 0);
 
   /** The words' box as typed so far and as it was moved `by`, in points. */
   const boxAt = (by: Shift): ParagraphBox | null => {
@@ -161,7 +160,9 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
     setSent(leave ? 'left' : 'stays');
     // Undo and the arrows are about the page from here on.
     if (!leave && layer.current) scrollerOf(layer.current)?.focus({ preventScroll: true });
-    const made = await onCommit(getText(), { by: getLift().by, width: getWidth() ?? undefined, leave });
+    const { words, above } = movable ? fromFirstWords(getText()) : { words: getText(), above: 0 };
+    const [dx, dy] = getLift().by;
+    const made = await onCommit(words, { by: [dx, dy + above * leading], width: getWidth() ?? undefined, leave });
     if (made) return;
     // It has been said why. What was typed is still here, back where the words are.
     setSent(null);
@@ -258,8 +259,8 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
         start={(paragraph.direction === 'rtl' ? paragraph.x + paragraph.width : paragraph.x) * scale}
         top={paragraph.y * scale}
         across={sheet.width * scale}
-        least={least * scale}
-        most={most * scale}
+        least={(kept ?? paragraph.width) * scale}
+        most={(kept ?? free) * scale}
         face={{ fontFamily: stack, fontWeight: weight, fontStyle: italic ? 'italic' : undefined }}
         set={set}
         by={[lift.by[0] * scale, lift.by[1] * scale]}
@@ -268,7 +269,7 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
         {!still && (
           <>
             {/* As far as the words may run, where they are not kept to a width. */}
-            {(pulling || (oneLine && width === null)) && room && (
+            {(pulling || kept === null) && room && (
               <span className="typing-room" aria-hidden="true" style={{ '--room': `${free * scale + ROUND_WORDS}px` } as CSSProperties} />
             )}
             <WidthHandle
@@ -278,7 +279,7 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
               direction={paragraph.direction}
               size={size}
               box={() => boxAt(getLift().by)}
-              width={width ?? paragraph.width}
+              width={kept ?? paragraph.width}
               most={paragraph.direction === 'rtl' ? paragraph.x + paragraph.width + lift.by[0] : sheet.width - paragraph.x - lift.by[0]}
               onWidth={setWidth}
               onPull={(state) => {

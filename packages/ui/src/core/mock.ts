@@ -171,6 +171,7 @@ function ownBlocks(page: number): MockBlock[] {
     lines: 3,
     added: false,
     movable: page < MOCK_PAGE_COUNT - 1,
+    run: MOCK_PAGE_WIDTH - 120,
   }));
 }
 

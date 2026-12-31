@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directionOf, leadingOf, linesIn, matchedTo, typeset } from './typeset';
+import { directionOf, fromFirstWords, leadingOf, linesIn, matchedTo, typeset } from './typeset';
 import type { FaceMetrics } from './typeset';
 
 /** A face half a letter wide for every character. */
@@ -54,6 +54,12 @@ describe('letters in the typing box', () => {
     expect(directionOf('(a) الاسم')).toBe('ltr');
     expect(directionOf('٢٠٢٦ ,')).toBeNull();
     expect(directionOf('')).toBeNull();
+  });
+
+  it('are put where they were typed, under the empty lines above them', () => {
+    expect(fromFirstWords('Name')).toEqual({ words: 'Name', above: 0 });
+    expect(fromFirstWords('\n  \nName\n\nDate')).toEqual({ words: 'Name\n\nDate', above: 2 });
+    expect(fromFirstWords(' \n ')).toEqual({ words: ' \n ', above: 0 });
   });
 
   it('lines are as far apart as on the page', () => {

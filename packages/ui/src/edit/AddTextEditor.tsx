@@ -13,8 +13,11 @@ import type { NewLine } from './textBlocks';
 import { ToolCard } from './ToolCard';
 import { TypingBox } from './TypingBox';
 import type { Typed } from './TypingBox';
-import { directionOf, typeset, useFace } from './typeset';
+import { directionOf, fromFirstWords, typeset, useFace } from './typeset';
 import { useNow } from './useHand';
+
+/** From one line of new text to the next, in sizes of its letters. */
+const LEADING = 1.2;
 
 interface AddTextEditorProps {
   /** Where the page was clicked. */
@@ -63,13 +66,13 @@ export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit
 
   const commit = async () => {
     if (still) return;
-    const words = getText().trimEnd();
+    const { words, above } = fromFirstWords(getText().trimEnd());
     if (words.trim() === '') return onCancel();
     setSent(true);
     if (layer.current) scrollerOf(layer.current)?.focus({ preventScroll: true });
     // Several lines are set between the edges they are typed between; a little over, so that a rounding never wraps one.
     const several = words.includes('\n') || longest > most;
-    const made = await onCommit({ x, y, size, text: words, width: several ? Math.min(most, longest * 1.002 + 0.5) : undefined });
+    const made = await onCommit({ x, y: y + above * size * LEADING, size, text: words, width: several ? Math.min(most, longest * 1.002 + 0.5) : undefined });
     if (made) return;
     setSent(false);
     typed.current?.focus();
@@ -117,7 +120,7 @@ export function AddTextEditor({ at, size, sheet, scale, layer, settled, onCommit
         least={0}
         most={most * scale}
         face={{ fontFamily: stack }}
-        set={typeset(size, size * 1.2, 1, face, scale)}
+        set={typeset(size, size * LEADING, 1, face, scale)}
         still={still}
       />
       <ToolCard beside={() => typed.current?.box() ?? null} direction={direction} carried={null} note={null}>

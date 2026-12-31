@@ -57,6 +57,17 @@ export function canMove(block: ParagraphData): boolean {
   return block.movable !== false;
 }
 
+/**
+ * How far the lines of a block run from where they start before they go on to
+ * the next, in points: the width it was set to, or that of the page's own
+ * lines where they are several. `null` where they run on into the free room
+ * beside them (`text.room`).
+ */
+export function keptTo(block: ParagraphData): number | null {
+  if (block.run !== undefined) return block.run;
+  return block.lineCount > 1 ? block.width : null;
+}
+
 /** A block as the person means it: these words, about here. */
 export interface Meant {
   text: string;

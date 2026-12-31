@@ -101,6 +101,7 @@ describe('paragraph editing over the worker protocol', () => {
       // This core does not say, so the words can be moved and are the page's own.
       movable: true,
       added: false,
+      run: null,
     });
   });
 
@@ -254,8 +255,19 @@ describe('text blocks over the worker protocol', () => {
     const { list, call } = open();
     const { para } = call<{ para: number }>('text.add', { page: 0, x: 80, y: 600, size: 10, text: 'one two three' }, [FONT]);
     const { para: now } = call<{ para: number }>('text.replace', { page: 0, para, text: 'one two three', width: 40 }, [FONT]);
-    expect(list()[now]).toMatchObject({ lineCount: 2 });
+    expect(list()[now]).toMatchObject({ lineCount: 2, run: 40 });
     expect(list()[now]!.width).toBeLessThanOrEqual(40);
+    // And stay so when the words are changed again.
+    const { para: again } = call<{ para: number }>('text.replace', { page: 0, para: now, text: 'one two three four' }, [FONT]);
+    expect(list()[again]).toMatchObject({ lineCount: 3, run: 40 });
+  });
+
+  it('lines the person ended each run on into the free room', () => {
+    const { list, call } = open();
+    const { para } = call<{ para: number }>('text.add', { page: 0, x: 80, y: 600, size: 10, text: 'one' }, [FONT]);
+    expect(list()[para]!.run).toBeNull();
+    const { para: now } = call<{ para: number }>('text.replace', { page: 0, para, text: 'one\nand another line' }, [FONT]);
+    expect(list()[now]).toMatchObject({ text: 'one\nand another line', lineCount: 2, run: null });
   });
 
   it("a scan's words cannot be moved and say so, and can be deleted", () => {
