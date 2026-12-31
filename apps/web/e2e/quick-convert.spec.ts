@@ -29,7 +29,7 @@ for (const lang of ['ar', 'en'] as const) {
   test(`a scan with a damaged page, in ${lang === 'ar' ? 'Arabic' : 'English'}: the PDF is made, and the scan is named, not "All done"`, async ({ page, stayLocal: _ }) => {
     const quick = await openQuick(page, lang, 'topdf', { 'one.png': PICTURE, 'scan.tiff': damagedScan() });
     await page.getByRole('checkbox', { name: say(lang, 'quick.onePdf') }).check();
-    await runButton(page, lang, 2).click();
+    await runButton(page).click();
     await expect(summary(page)).toBeVisible();
     expect(quick.written.map((pages) => pages.length), 'the picture and the page that reads').toEqual([2]);
     await expect(summary(page)).toContainText(say(lang, 'create.cutShort', { names: 'scan.tiff' }));
