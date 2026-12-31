@@ -4,21 +4,23 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 22:15 UTC, 12-31; 229 rows)
+## Count (updated 22:21 UTC, 12-31; 232 rows)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 114 | 3 (K4, A35, H16) | 14 | 85 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 5 (I6, I7, H14, J13, L18) |
+| 114 | 3 (K4, A35, H16) | 14 | 88 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 5 (I6, I7, H14, J13, L18) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
-## Most serious open (kept by the checker, 21:57 UTC)
+## Most serious open (kept by the checker, 22:21 UTC)
 
 1. **P31: on iPhone and iPad with iOS 26 a finger on the page does nothing** (highlight, draw, add a line of text). Proven on GitHub's simulators; older than today's work. With the fix the touch reaches the tool again on every simulator; drawing, redacting and placing a signature are not through their tests yet.
 2. P1 to P7 and P9: work lost on iPhone and iPad (a white signature in dark mode, unsaved changes dropped, Save over another app's changes, a long scan closing the app). Being fixed on PR 171.
-3. L13 and L14: a field deleted in Prepare form stays in the saved file, and Undo gives it back damaged. Being fixed.
-4. A35: My details ticks the person's own name under a heading about someone it does not know. A second fix is with the checker.
-5. L10: pages taken out of a protected file open without a password and nothing says so. Being fixed.
+3. P34 and P35, iPad: the app stops answering after a signature is placed and in Redact (cause not known), and work kept when the app is ended is not shown or announced. Proven on GitHub's simulators; with the iPhone saving thread.
+4. L28 and L29: correcting one word in Edit text runs an address's or a column's lines together, and paints a white patch over a dark table heading. Reported with files; being fixed.
+5. L13 and L14: a field deleted in Prepare form stays in the saved file, and Undo gives it back damaged. Being fixed.
+6. A35: My details ticks the person's own name under a heading about someone it does not know. A second fix is with the checker.
+7. L10: pages taken out of a protected file open without a password and nothing says so. Being fixed.
 
 ## Rules
 
@@ -366,7 +368,10 @@ Run 52994363821 on GitHub's Mac, on PR 159's branch at `c8c97f63` with the tests
 | P31 | **Whole tools dead, iPhone and iPad on iOS 26.** A finger on the page does nothing: highlighting, drawing and adding a line of text do not work. Older than today's work: the same on `app` (`2dd90d54`) and on the 1.0 branch (`8b8d99f5`), its builder reports | `PageTouchTests.testAFingerOnThePageReachesTheToolInHand`, both `AnnotateUITests`, `EditUITests.testALineOfArabicIsAddedWhereTheFingerLands`; first seen in the older screen tests of the break-test's run | iPhone and iPad simulators with iOS 26.4.1 on GitHub's Mac, run 53021951814 at `1c7adbde` | PDFKit's page view is switched off for touches on iOS 26; the touch reaches the tool once PDFKit's markup mode is on (from the run's log, its builder) | thread "Fix iPhone autofill using wrong details" (PR 159) | **proven** 12-31 20:21 UTC, read from GitHub's log by the checker: the four tests fail on both simulators at `1c7adbde`. **Fix built, not proven:** `d87de0ff` (markup mode while a tool is in hand), run 53031990668 waits for a Mac; it also covers every iOS from 18 on. J8 stays held with it. Whether a real iPhone with iOS 26 shows it is for section Z **21:57 UTC, run 53031990668 at `cb41378e`, read from the log by the checker:** the touch test now passes on every simulator (iOS 26.2, 26.4.1, 26.5); drawing, the marks test (stops at the signature), a field drawn by hand and redacting a tapped word still fail somewhere in that run. Not passed: its builder has four things open and a further fix `39ce4739` (a drag began up to 14 points late) waiting for a Mac |
 | P32 | Scanning one book spread gave a third page | older `ScanTests` book spread, same run | iPhone and iPad simulators on GitHub's Mac | not known | thread "Fix iPhone cloud copies and scanning" | **reported, open**: the tester's second round prints the pages |
 | P33 | What is left of P18: on iPhone and iPad a PDF made in Quick tools from an old Office file (.doc, .xls, .ppt) or .rtf is drawn by Apple's viewer; it looks right, but its Arabic may read back broken, so it could not be searched or copied. Not a fault on the computer: Create does not take these four kinds (its builder, measured on Linux) | test written, not run: `PageToolsTests.testOldOfficeFilesMadePDFsReadBack`, `04e1711c`, in the shared iPhone run on PR 171 | not run; inferred from P18 | Apple's viewer writes the PDF's text | thread "Fix leftover faults from earlier builds" | **reported, not proven**. Same thread: P12, P13, P16 to P20 and P27 are built and in the same shared run, not compiled on a Mac yet |
-| P34 | iPad: opening one shared file with its quick options hangs the screen test on PR 159's branch ("Failed to get matching snapshots: Timed out while evaluating UI query"): failed at `75102945` and `188e5e3e`, passed on PR 154 alone at `1a608e55` and `620b144f`, and on the iPhone every time | `ArrivalsUITests.testOneSharedFileIsOpenWithItsQuickOptions`, iPad simulator, runs 52985215272 and 53011001532 (read from the logs by the checker) | iPad simulator on GitHub's Mac | not known; its builder no longer calls it a one-off | thread "Fix iPhone autofill using wrong details" (PR 159) | **reported, open**: seen twice on one branch and never on the other; not yet known whether the app or the test |
+| P34 | **Serious, iPad: the app stops answering.** First seen when one shared file is opened with its quick options (PR 159's branch, `75102945` and `188e5e3e`); now also after a signature is placed (2 of 2 tests) and in Redact after a word is tapped, on PR 171 at `7fea217e`. Each time: "Failed to get matching snapshots: Timed out while evaluating UI query". Not seen on the iPhone so far | `ArrivalsUITests.testOneSharedFileIsOpenWithItsQuickOptions` (runs 52985215272, 53011001532); `UnsavedWorkUITests` and `BreakUITests.testASignatureMadeInDarkModeShowsOnThePage`, `RedactUITests.testATappedWordIsMarkedNamedAndTakenOut` (run 53024763879), all read from the logs by the checker: `evidence/P34-P36-ipad-7fea217e.txt` | iPad simulator on GitHub's Mac | not known. The finder says the signature test ended normally on the older build `22fb6a06`, so probably new since then (inferred) | thread "Fix iPhone saving, undo and signing" (PR 171); first seen by thread "Fix iPhone autofill using wrong details" | **proven as a fault that comes back** 12-31 22:21 UTC (five sightings in three runs, three screens); cause not known; run 53047003657 records what the app was doing |
+| P35 | **Work looks lost, iPad.** End the app with unsaved words: a copy is kept, but the app opens the original without them and nothing on screen says a copy was kept (the line saying so stays about 3 seconds) | `BreakUITests.testWordsTypedInEditSurviveTheAppClosing` and `testAChangeSurvivesTheAppEndingInFront` fail while the builder's tests of the same names pass in the same job; picture `iPad-break-after-closing-while-typing.jpg`; `evidence/P34-P36-ipad-7fea217e.txt` | iPad simulator on GitHub's Mac, PR 171 at `7fea217e` | by the finder's reading: the notice is shown for 3 seconds and the kept copy is not opened | thread "Fix iPhone saving, undo and signing" (PR 171) | **proven** 12-31 22:21 UTC, read from GitHub's log by the checker (run 53024763879); the finder's sharper test at `213c8086` has not run |
+| P36 | Small: the kept copy's name says "(recovered)" in English in the Arabic app; the computer says «(مسترجع)» | `ArabicScreensUITests.testHelpSpeaksArabic` ("help speaks English in the Arabic app: … (recovered)"); picture `iPad-arabic-help.jpg` | iPad simulator on GitHub's Mac, PR 171 at `7fea217e` | a fixed text in `LibraryModel.recover` (the finder's reading) | thread "Fix iPhone saving, undo and signing" (PR 171) | **proven** 12-31 22:21 UTC, read from GitHub's log by the checker (run 53024763879) |
+| P37 | iPad: the app closed by itself once while Settings was scrolled after many files were added | thread "Break-test the iPhone and iPad app": seen once in run 53024763879, no test | iPad simulator on GitHub's Mac, PR 171 at `7fea217e` | not known | thread "Fix iPhone cloud copies and scanning" | **reported, not proven** (seen once) |
 
 ## I. iPhone and iPad: the My details faults in the phone's own code
 
@@ -425,6 +430,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2026-12-31 22:21 UTC: iPad, from the logs of run 53024763879 (PR 171 at `7fea217e`): P34 is now a proven fault that comes back (the app stops answering after a signature is placed and in Redact, besides the shared file); P35 new and proven (work kept when the app is ended is not shown or announced); P36 new, small (the kept copy's name is English in the Arabic app); P37 new, seen once (the app closed by itself). `evidence/P34-P36-ipad-7fea217e.txt`.
 
 - 2026-12-31 22:15 UTC: L28 to L30 added, three faults of Edit text found by the main fixing thread (lines run together, a white patch over a dark table heading, a paragraph loses its bold and colours). Two damage the page. Not yet rerun by the checker.
 

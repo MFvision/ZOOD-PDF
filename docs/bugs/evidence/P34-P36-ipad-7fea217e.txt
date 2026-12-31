@@ -1,0 +1,44 @@
+P34, P35, P36 on the iPad: read from GitHub's Mac log by the first judge
+=========================================================================
+Run 53024763879 (PR 171 at 7fea217e), jobs "iPad older tests" (164186410971) and
+"iPad screens" (164186411242), both ended "failure". The iPhone job was still running.
+Read 12-31 about 22:35 UTC with `gh api repos/mfvision/zood-pdf/actions/jobs/<id>/logs`.
+Nothing here was run by the judge: simulators on GitHub's Mac, read from the logs.
+P32's fix (the finger on iOS 26) is not in this commit, so tests that touch the page fail
+here for that reason and say nothing new.
+
+P34: the app stops answering ("Failed to get matching snapshots: Timed out while
+evaluating UI query"), three times in this run, measured:
+  PartBSupport.swift:127  UnsavedWorkUITests.testASignatureMadeInDarkModeShowsOnThePage
+  PartBSupport.swift:127  BreakUITests.testASignatureMadeInDarkModeShowsOnThePage
+  PartBSupport.swift:65   RedactUITests.testATappedWordIsMarkedNamedAndTakenOut
+The same words as the row's first two sightings (PR 159's branch, a shared file opened
+with its quick options). So it is not one screen: it is the app going silent, seen now
+after a signature is placed and in Redact. Cause not known (the finder's next run,
+53047003657, records what the app was doing).
+
+P35: work kept when the app is ended is not shown, measured:
+  BreakUITests.swift:174  testWordsTypedInEditSurviveTheAppClosing
+     "XCTAssertTrue failed - the words typed come back in a recovered copy"
+  PartBSupport.swift:138 and BreakUITests.swift:198  testAChangeSurvivesTheAppEndingInFront
+     "the document says edited: no"; "the change comes back, as it does on the computer"
+The builder's own test of the same name passes in the same job
+(UnsavedWorkUITests.testWordsTypedInEditSurviveTheAppClosing, 66.9 s; and
+UnsavedWorkUITests.testAChangeSurvivesTheAppEndingInFront, 100.3 s). So the copy is kept,
+and the two tests differ in what they look at after the app starts again: the finder's
+looks at what a person sees (the original opens, nothing says a copy was kept, picture
+iPad-break-after-closing-while-typing.jpg in
+/mnt/project-files/break-test-1231/iphone/run-53024763879/). Inferred from the two results
+and the picture; the judge did not read the two tests line by line.
+
+P36: the kept copy's name is English in the Arabic app, measured:
+  ArabicScreensUITests.swift:58  testHelpSpeaksArabic
+     "help speaks English in the Arabic app: chrome-notonaskh-justified-3pages (recovered)"
+
+Other iPad failures in these two jobs, not judged here: the AI and read-aloud tests (3),
+Batch with a broken file, Export (Word, text, compressed, PDF/A), a field drawn by hand,
+a scan found through text recognition, Protect, Redact's find button (2), Scan (3),
+Settings (delete everything; app lock), iPad document tests (5: turn, every marking tool,
+printing, keyboard shortcuts, two pages), "words typed in Edit are not dropped by another
+button". Many touch the page and wait for the finger fix; which of the others are faults
+of the app is not known from this log alone.
