@@ -13,6 +13,7 @@ import {
   cutOf,
   detectSize,
   looser,
+  maybeEleven,
   mergeEnglish,
   numbersOnly,
   readingOrder,
@@ -29,6 +30,7 @@ import {
 import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
 import { digitLine, surest, withNumbers } from './digits';
+import type { DigitRun } from './digits';
 
 /**
  * Tesseract (Apache-2.0) in a worker, with everything it needs served from
@@ -189,6 +191,7 @@ async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readon
     }
     cuts.forEach(({ plain: { box, scale }, number }, k) => {
       const runs = surest(answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
+      traceRuns(number, said[number]!, answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
       said[number] = withNumbers(said[number]!, runs, { number, box, scale });
     });
   }
@@ -333,6 +336,17 @@ function traceNumbers(arabic: readonly LineWord[], english: readonly LineWord[],
   }
 }
 
+/** Temporary, with `traceNumbers`: the Arabic numbers the network read, how sure it was and what stood there, only where the trace is switched on. */
+function traceRuns(line: number, words: readonly LineWord[], plain: readonly DigitRun[], strong: readonly DigitRun[]): void {
+  try {
+    if (plain.length + strong.length === 0 || !globalThis.localStorage?.getItem('warraq.ocr.trace')) return;
+    const say = (runs: readonly DigitRun[]) => runs.map((run) => `${run.text}·${run.sure.toFixed(2)}`).join(' ');
+    console.info(`ocr: Arabic numbers, line ${line}: plain [${say(plain)}] strong [${say(strong)}] words [${words.map((w) => `${w.text}·${Math.round(w.confidence)}`).join(' ')}]`);
+  } catch {
+    // No storage here: nothing to trace.
+  }
+}
+
 /** What a reading is worth: its words, each counted by how sure Tesseract was of it. */
 function weight(words: readonly { confidence: number }[]): number {
   return words.reduce((sum, word) => sum + Math.max(0, word.confidence), 0);
@@ -450,7 +464,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       const byLine: LineWord[][] = boxes.map(() => []);
       for (const word of words) byLine[word.line]?.push(word);
       for (const wide of [false, true]) {
-        const unsure = byLine.flatMap((line, k) => (sureness(line) < UNSURE_LINE ? [k] : []));
+        const unsure = byLine.flatMap((line, k) => (sureness(line) < UNSURE_LINE || maybeEleven(line) ? [k] : []));
         if (unsure.length === 0) break;
         const again = (await readByLines(grey, unsure.map((k) => (wide ? looser(boxes[k]!) : boxes[k]!)), true)) ?? [];
         let better = 0;

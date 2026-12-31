@@ -64,8 +64,8 @@ unread. Not released.
   and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
   the test page by a pixel or two shows the same misses on Linux: do that before calling a change
   to `ocr/lines.ts` done.
-- **Known limits:** about 1 in 23 Arabic-digit numbers is not read or read wrong; handwriting is
-  not read; 11/11/2026 in a narrow face can lose its first 1.
+- **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
+  not read.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 

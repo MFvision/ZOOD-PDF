@@ -213,7 +213,7 @@ async function convertAll({ files, client, onePdf, lang, signal, t, onState, onO
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));
       onOutput(group[0]!, written);
       const leftOut = leftOutOf(result.report, lang);
-      group.forEach((key, k) => onState(key, { state: 'done', output: baseName(written), ...(k === 0 && leftOut ? { leftOut } : {}) }));
+      group.forEach((key, k) => onState(key, { state: 'done', output: baseName(written), ...(k === 0 && leftOut ? { leftOut: group.length < files.length ? { ...leftOut, of: files[key]!.name } : leftOut } : {}) }));
     } catch (error) {
       group.forEach((key) => onState(key, failure(error)));
     }

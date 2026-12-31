@@ -448,11 +448,20 @@ function betterNumber(word: LineWord, others: readonly LineWord[]): boolean {
 }
 
 /**
+ * Whether a line is a date alone with a day or month of 1: it may have been
+ * 11, its two strokes taken for one («11/11/2026» came back as «1/11/2026» at
+ * 94, in a narrow typeface). It is worth a second look however sure it is.
+ */
+export function maybeEleven(line: readonly LineWord[]): boolean {
+  return line.length === 1 && WHOLE.test(line[0]!.text) && /(?:^|\/)1\//.test(line[0]!.text);
+}
+
+/**
  * Whether a line read `again`, its contrast strengthened, is the better
  * reading of it: the surer one. But a number standing alone that came out a
  * whole amount or date once is not given up for one with fewer digits, sure
  * or not: a thin 1 and its comma get lost («22,144.29» at 63, «2244.29» at
- * 73), and do not come from nothing.
+ * 73), and do not come from nothing. So does one 1 of two in a date.
  */
 export function betterReading(again: readonly LineWord[], before: readonly LineWord[]): boolean {
   const [a, b] = [again, before].map((line) => (line.length === 1 && NUMBER.test(line[0]!.text) ? line[0]! : null));
@@ -460,6 +469,8 @@ export function betterReading(again: readonly LineWord[], before: readonly LineW
     const [whole, other] = WHOLE.test(a.text) ? [a, b] : [b, a];
     if (digits(whole.text) > digits(other.text)) return whole === a;
   }
+  const ones = (text: string) => text.replace(/11/g, '1');
+  if (a && b && a.text !== b.text && WHOLE.test(a.text) && WHOLE.test(b.text) && ones(a.text) === ones(b.text)) return a.text.length > b.text.length;
   return sureness(again) > sureness(before);
 }
 

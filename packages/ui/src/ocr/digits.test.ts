@@ -89,9 +89,9 @@ describe('the numbers in what the network says', () => {
   });
 });
 
-it('of two looks at a line the surer is taken, and neither when they are sure of different things', () => {
+it('of two looks at a line the surer is taken', () => {
   expect(surest([run('١٢', 0, 40, 0.7)], [run('١٣', 2, 41, 0.95)]).map((r) => r.text)).toEqual(['١٣']);
-  expect(surest([run('١٢', 0, 40, 0.95)], [run('١٣', 2, 41, 0.97)])).toEqual([]);
+  expect(surest([run('١٢', 0, 40, 0.95)], [run('١٣', 2, 41, 0.97)]).map((r) => r.text)).toEqual(['١٣']);
   expect(surest([run('١٢', 0, 40, 0.95)], [run('١٢', 2, 41, 0.95), run('٧', 90, 99)]).map((r) => r.text)).toEqual(['١٢', '٧']);
 });
 
@@ -111,12 +111,17 @@ describe('numbers in the place of what was read there', () => {
   });
   it('is not taken when the network was not sure', () => {
     const words = [word('1165', 600, 760)];
-    expect(withNumbers(words, [run('١٢٧', 605, 758, 0.6)], line)).toEqual(words);
+    expect(withNumbers(words, [run('١٢٧', 605, 758, 0.55)], line)).toEqual(words);
     expect(withNumbers(words, [run('٧', 605, 758, 0.95)], line)).toEqual(words);
   });
   it('never takes the place of a word, or of a Latin number that looks the same', () => {
     for (const words of [[word('المبلغ', 600, 760, 93)], [word('11', 600, 760, 95)], [word('المبلغ:12', 300, 760, 60)]])
       expect(withNumbers(words, [run('١١', 605, 758)], line)).toEqual(words);
+  });
+  it('takes the place of a half read Latin number only when it is quite sure', () => {
+    expect(said(withNumbers([word('40,330.12', 600, 760, 72)], [run('٤٠،٣٣٠', 605, 758, 0.63)], line))).toBe('40,330.12');
+    expect(said(withNumbers([word('4018', 600, 760, 71)], [run('٤٥١٨', 605, 758, 0.95)], line))).toBe('٤٥١٨');
+    expect(said(withNumbers([word('15/07/7077', 600, 760, 5)], [run('١٥/٠٣/٢٠٢٦', 605, 758, 0.7)], line))).toBe('١٥/٠٣/٢٠٢٦');
   });
   it('is added where nothing was read, but not one digit alone', () => {
     const words = [word('الهاتف', 800, 950, 93), word('شكرا', 100, 200, 93)];

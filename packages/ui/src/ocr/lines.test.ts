@@ -12,6 +12,7 @@ import {
   detectorInput,
   doubtful,
   flattenLine,
+  maybeEleven,
   mergeEnglish,
   numbersOnly,
   readingOrder,
@@ -216,6 +217,12 @@ describe('English where Arabic failed', () => {
     expect(betterReading(one('22,144.29', 79), one('22,144.28', 60))).toBe(true);
     expect(betterReading(one('22,144.29', 63), one('0522144290', 80))).toBe(false);
     expect(betterReading(one('خالد', 60), one('22,144.29', 63))).toBe(false);
+    // Two strokes taken for one, in a date.
+    expect(maybeEleven(one('1/11/2026', 94))).toBe(true);
+    expect(maybeEleven(one('11/12/2026', 94))).toBe(false);
+    expect(betterReading(one('11/11/2026', 85), one('1/11/2026', 94))).toBe(true);
+    expect(betterReading(one('1/11/2026', 94), one('11/11/2026', 85))).toBe(false);
+    expect(betterReading(one('12/11/2026', 85), one('1/11/2026', 94))).toBe(false);
     // As many stray digits, less sure.
     expect(texts(mergeEnglish(one('2220013', 71), one('23,631.13', 75)))).toEqual(['23,631.13']);
   });

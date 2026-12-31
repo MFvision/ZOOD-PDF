@@ -26,12 +26,21 @@ export const DIGIT_EDGE = 12;
 export const DIGIT_MAX_WIDTH = 3200;
 
 /**
- * A number is taken only when its least sure sign is at least this sure; one
- * digit alone, which a stroke or a dot may look like, must be surer. Measured
- * on typefaces the network never saw (`models/README.md`).
+ * A number is taken when its least sure sign is at least this sure; one digit
+ * alone, which a stroke or a dot may look like, must be much surer. Measured
+ * on typefaces the network never saw (`models/README.md`): of 360 lines
+ * without such a number none reached it. It is no higher because what stays
+ * otherwise is Tesseract's reading, which is always wrong and looks right
+ * («١٥/٠٣/٢٠٢٦» stood in a file as «15/07/7077»).
  */
-export const DIGIT_SURE = 0.9;
+export const DIGIT_SURE = 0.6;
 export const DIGIT_ALONE_SURE = 0.98;
+/**
+ * So sure of a mark between digits that the digits around it are not asked,
+ * and so sure of a number that a Latin one Tesseract half read gives way to
+ * it («40,330» on a page of Latin numbers looked like «٤٠،٣٣٠», at 0.63).
+ */
+const QUITE_SURE = 0.9;
 
 const DIGIT = /[٠-٩۴-۶]/;
 const DIGITS = /[٠-٩۴-۶]/g;
@@ -101,7 +110,7 @@ function settled(run: Said[]): Said[] {
     if (!s.mark) return s;
     const fraction = i === marks[marks.length - 1] && tail !== 3;
     // A mark it is sure of stands, unless other marks show it to be of the other kind; the Arabic comma is how many typefaces draw «٬».
-    if (s.sure >= DIGIT_SURE && s.sign !== '،' && (groups.length === 2 || !fraction || FRACTION.includes(s.sign))) return s;
+    if (s.sure >= QUITE_SURE && s.sign !== '،' && (groups.length === 2 || !fraction || FRACTION.includes(s.sign))) return s;
     return { ...s, sign: fraction ? s.mark.fraction : s.mark.thousands, sure: s.mark.sure };
   });
 }
@@ -175,13 +184,12 @@ function inkAround(line: GreyLine, x0: number, x1: number, min: number, max: num
 
 /**
  * One list from the network's two looks at a line, as it is and with its
- * contrast stretched: of two readings of one place the surer, and neither
- * when both are sure of something else.
+ * contrast stretched: of two readings of one place the surer.
  */
 export function surest(plain: readonly DigitRun[], strong: readonly DigitRun[]): DigitRun[] {
   const meets = (a: DigitRun, b: DigitRun) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.3 * Math.min(a.x1 - a.x0, b.x1 - b.x0);
   const beats = (run: DigitRun, others: readonly DigitRun[], ties: boolean) =>
-    others.every((other) => !meets(run, other) || (other.text === run.text ? run.sure > other.sure || (ties && run.sure === other.sure) : run.sure > other.sure && other.sure < DIGIT_SURE));
+    others.every((other) => !meets(run, other) || (other.text === run.text ? run.sure > other.sure || (ties && run.sure === other.sure) : run.sure > other.sure));
   return [...plain.filter((run) => beats(run, strong, true)), ...strong.filter((run) => beats(run, plain, false))];
 }
 
@@ -266,7 +274,7 @@ export function withNumbers(words: readonly LineWord[], runs: readonly DigitRun[
           // A word, or a longer stretch the number is only a part of.
           sureArabic(word) ||
           (LETTERS.test(word.text) && (spread(word.box) > 1.5 * spread(box) || word.confidence >= 80)) ||
-          (plain && /[0-9]/.test(word.text) && word.confidence >= 80),
+          (/[0-9]/.test(word.text) && (plain ? word.confidence >= 80 : run.sure < QUITE_SURE && word.confidence >= 60)),
       )
     )
       continue;

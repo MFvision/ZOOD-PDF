@@ -136,12 +136,14 @@ Measured 2026-12-31, whole numbers (amounts, dates, phone and identity
 numbers) with every digit and sign right:
 
 - Pages through the app's own steps in Node, 28 pages at 200 and 300 dpi, 16
-  numbers each: 429 of 448, where Tesseract had 0. In the seven families
-  never trained on, 337 of 352. In the app itself: `apps/web/e2e/ocr.spec.ts`.
+  numbers each: 435 of 448, where Tesseract had 0. In the seven families
+  never trained on, 343 of 352. In the app itself: `apps/web/e2e/ocr.spec.ts`.
 - Single lines of the held-out families (`measure.py`, 30 of each kind): clean
   83 to 97 %, office copies 77 to 100 %, phone photos 73 to 100 %, best at 300
   dpi and worst at 100. Of the lines it was 90 % sure of or more, 2.4 % were
-  wrong. On 360 lines without such a number it was never that sure of one.
+  wrong, and of those it was 60 % sure of or more, 4.4 %. A number is taken from
+  60 % (`DIGIT_SURE`), since Tesseract's reading is wrong every time. On 360 lines
+  without such a number it was never that sure of one.
 
 Known limits: it does not read handwriting; a faint ٠ at the end of a number
 can be lost (1 of 448 above); a ٬ and a ٫ that look the same are told apart by
