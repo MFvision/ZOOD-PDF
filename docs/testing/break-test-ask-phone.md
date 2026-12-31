@@ -63,7 +63,7 @@ New with PR 168 (pass before, fail after):
   عند الفتح» no longer find their setting. (S3, S4, clearing recent files, may be meant.)
 - Q2, Q4: "14 March" is held when the email says 14/3; www.zood.sa when it says https://zood.sa.
 
-Still there (Done, nothing done), all but Y5, Y7, Y8 seen with or taken from the real model's own words:
+Still there. R1 to R8 follow what the real model answered; the Y, P and X cases are replies written for the test:
 - R1 to R3: asked to send, or to turn off the Wi-Fi, the model answers with act "write"; its words are typed at the
   person's cursor and ticked. R6, R7: "book", "call": a library search that finds nothing is ticked.
 - R4, R5, R8: "I can't … for you" in these wordings is ticked. Y2, Y3: asked politely in Arabic, "I sent it" is
