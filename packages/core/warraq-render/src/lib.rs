@@ -6,6 +6,7 @@ pub mod hayro_backend;
 #[cfg(feature = "pdfium")]
 pub mod pdfium_backend;
 
+use std::sync::Arc;
 use warraq_text::PositionedGlyph;
 
 #[derive(Debug, thiserror::Error)]
@@ -112,7 +113,13 @@ pub trait RenderDoc {
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;
 }
 
-pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Box<dyn RenderDoc>, RenderError> {
+/// `bytes` are shared, not copied: a 268 MB file was held once by the object
+/// model and once or twice more by the rasterizers.
+pub fn open(
+    bytes: impl Into<Arc<Vec<u8>>>,
+    password: Option<&str>,
+) -> Result<Box<dyn RenderDoc>, RenderError> {
+    let bytes = bytes.into();
     #[cfg(feature = "pdfium")]
     {
         if let Ok(d) = pdfium_backend::PdfiumDoc::open(bytes.clone(), password) {

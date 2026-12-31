@@ -597,6 +597,7 @@ pub fn run() {
             core_bridge::doc_close,
             core_bridge::doc_page_count,
             core_bridge::doc_page_size,
+            core_bridge::doc_page_sizes,
             core_bridge::doc_render_page,
             core_bridge::doc_extract_text,
             core_bridge::doc_text_lines,
