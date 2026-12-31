@@ -19,6 +19,9 @@ export interface OwnLook {
   color?: string;
   /** Above the line (a power, a footnote's number), or under it. */
   raised?: 1 | -1;
+  /** A line under it, or through it. */
+  underline?: true;
+  strike?: true;
 }
 
 /** Letters `from` up to `to` of a text, and what they have of their own. */
@@ -133,13 +136,15 @@ export function ownRuns(line: Pick<TextLineData, 'text' | 'runs'>, main: MainLoo
     if (run.raised) look.raised = run.raised > 0 ? 1 : -1;
     else if (main.size !== undefined && Math.abs(run.size - main.size) > SAME.size) look.size = run.size;
     if (run.color && main.color && !near(run.color, main.color)) look.color = run.color;
+    if (run.underline) look.underline = true;
+    if (run.strike) look.strike = true;
     if (Object.keys(look).length > 0) add(out, { from, to, look });
   }
   return out;
 }
 
 function alike(a: OwnLook, b: OwnLook): boolean {
-  return sameFont(a.font, b.font) && a.size === b.size && a.color === b.color && a.raised === b.raised;
+  return sameFont(a.font, b.font) && a.size === b.size && a.color === b.color && a.raised === b.raised && a.underline === b.underline && a.strike === b.strike;
 }
 
 /** Puts `run` after the others, as one with the last where they meet and look the same. */

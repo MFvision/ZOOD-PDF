@@ -205,9 +205,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look) | Not opened in Microsoft Word | medium |
+| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look, underlined and crossed-out words) | Not opened in Microsoft Word | medium |
 | Excel (tables, right-to-left) | Export | **click spec**: export-office.spec:36 | none found | medium |
-| PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look) | Not opened in PowerPoint | medium |
+| PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look, underlined and crossed-out words) | Not opened in PowerPoint | medium |
 | Text, Markdown, Web page, Page images | Export | **click spec**: export.spec:113,289 | none found | low |
 | Progress, Stop, runs on after leaving the panel | Export | **click spec**: export.spec:205,227 | none found | low |
 | Redacted / edited / protected content respected | Export | **click spec**: export.spec:252,304,321 | none found | low |

@@ -41,9 +41,18 @@ struct Lines {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Picture {
     page: usize,
     scale: f32,
+    /// Whether the lines under and through words stay in it: not for text
+    /// that is given its own.
+    #[serde(default = "yes")]
+    word_lines: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -239,7 +248,13 @@ pub fn call(
         }
         "picture" => {
             let a: Picture = args(json)?;
-            let (bitmap, hidden) = doc.render_without_text(a.page, a.scale)?;
+            let (mut bitmap, hidden) = doc.render_without_text(a.page, a.scale)?;
+            if !a.word_lines && !hidden {
+                let lines = doc.edit_view(a.page)?.0;
+                let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), None);
+                let (width, _) = doc.page_size(a.page)?;
+                looks.without_word_lines(&lines, &mut bitmap, width);
+            }
             Ok(Reply::of(&serde_json::json!({
                 "width": bitmap.width, "height": bitmap.height, "textHidden": hidden,
             }))?
@@ -314,6 +329,12 @@ fn run_json(run: &LineRun) -> Value {
     }
     if run.raised != 0 {
         out["raised"] = json!(run.raised);
+    }
+    if run.under {
+        out["underline"] = json!(true);
+    }
+    if run.through {
+        out["strike"] = json!(true);
     }
     out
 }

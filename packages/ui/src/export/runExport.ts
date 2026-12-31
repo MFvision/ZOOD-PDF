@@ -268,7 +268,8 @@ async function layoutPages(
       doc.call<{ lines: TextLineData[] }>('export.lines', { page: index }),
       doc.paragraphs(index),
       withPicture
-        ? doc.call<{ width: number; height: number; textHidden: boolean }>('export.picture', { page: index, scale })
+        ? // The lines under and through words are the words' own: they would stay behind when one is edited.
+          doc.call<{ width: number; height: number; textHidden: boolean }>('export.picture', { page: index, scale, wordLines: false })
         : Promise.resolve({ result: { width: 0, height: 0, textHidden: false }, blobs: [] as ArrayBuffer[] }),
       withTables ? doc.call<{ items: PageItem[] }>('export.tables', { page: index }).then((reply) => reply.result.items) : Promise.resolve([] as PageItem[]),
     ]);

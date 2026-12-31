@@ -223,10 +223,15 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   between cells, a cell's own over its style's. Shades were darker than PowerPoint's and are not
   any more. A table's rows are as tall as on the slide, and a cell's words stand at its top,
   middle or foot as they did; before, every table came out shorter than its place.
+- **Underlined and crossed-out words keep their line** in Word and PowerPoint text. A PDF draws
+  such a line beside the text, as it draws a table's rules and a form's lines, so it is known by
+  its place: it starts where a letter starts, ends where one ends, and is no side of a box. Over
+  the page's picture it is taken out of the picture (`export.picture`, `wordLines`), or it would
+  stay behind when the word is edited. Of the 189 PDFs in `tests/`, the website and the
+  break-tests, only words and links that are underlined on the page were called so.
 - **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
   table in one of PowerPoint's other built-in styles that the file does not describe (files made
-  by other programs) stays plain with grey lines; underlined and
-  struck words come out without the line; the faces the app does not carry are stood in for; the
+  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for; the
   iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)

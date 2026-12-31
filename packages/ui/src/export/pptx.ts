@@ -177,7 +177,7 @@ function runLook(look: RunLook, scale: number, hidden: boolean, links: SlideLink
   return (tag, uri, own) => (own ? lookProperties({ ...look, ...own }, scale, hidden, links) : properties)(tag, uri);
 }
 
-function lookProperties(look: RunLook & Pick<OwnLook, 'raised'>, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string) => string {
+function lookProperties(look: RunLook & Pick<OwnLook, 'raised' | 'underline' | 'strike'>, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string) => string {
   // To a tenth of a point: a PDF's 43.99 is the 44 its writer set, and PowerPoint shows the number.
   const size = Math.round(Math.min(400, Math.max(1, look.size * scale)) * 10) * 10;
   const fill = hidden
@@ -185,9 +185,10 @@ function lookProperties(look: RunLook & Pick<OwnLook, 'raised'>, scale: number, 
     : `<a:solidFill><a:srgbClr val="${/^[0-9a-f]{6}$/i.test(look.color) ? look.color.toUpperCase() : '000000'}"/></a:solidFill>`;
   const font = xmlAttribute(slideFamily(look.font));
   const weight = `${(look.font?.weight ?? 400) >= 600 ? ' b="1"' : ''}${look.font?.italic ? ' i="1"' : ''}`;
+  const lines = `${look.underline ? ' u="sng"' : ''}${look.strike ? ' strike="sngStrike"' : ''}`;
   const raised = look.raised ? ` baseline="${look.raised > 0 ? 30_000 : -25_000}"` : '';
   return (tag, uri) =>
-    `<a:${tag} lang="${look.direction === 'rtl' ? 'ar-SA' : 'en-US'}" sz="${size}"${weight}${raised} dirty="0">${fill}<a:latin typeface="${font}"/><a:cs typeface="${font}"/>` +
+    `<a:${tag} lang="${look.direction === 'rtl' ? 'ar-SA' : 'en-US'}" sz="${size}"${weight}${lines}${raised} dirty="0">${fill}<a:latin typeface="${font}"/><a:cs typeface="${font}"/>` +
     `${uri ? `<a:hlinkClick r:id="${links.id(uri)}"/>` : ''}</a:${tag}>`;
 }
 

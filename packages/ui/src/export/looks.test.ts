@@ -17,6 +17,16 @@ describe('words of another look', () => {
     expect(ownRuns(line, main)).toEqual([{ from: 4, to: 7, look: { font: bold, color: 'C00000' } }]);
   });
 
+  it('gives words the line under them and the line through them, and a whole line its own', () => {
+    const line = { text: 'by noon not Friday', runs: [run(0, 3), run(3, 8, { underline: true }), run(8, 12), run(12, 18, { strike: true })] };
+    expect(ownRuns(line, main)).toEqual([
+      { from: 3, to: 7, look: { underline: true } },
+      { from: 12, to: 18, look: { strike: true } },
+    ]);
+    const all = { text: 'Terms', runs: [run(0, 5, { underline: true })] };
+    expect(ownRuns(all, main)).toEqual([{ from: 0, to: 5, look: { underline: true } }]);
+  });
+
   it('counts from the first letter, not from the spaces before it', () => {
     const line = { text: '  pay 300 ', runs: [run(0, 6), run(6, 10, { font: bold })] };
     expect(ownRuns(line, main)).toEqual([{ from: 4, to: 7, look: { font: bold } }]);
