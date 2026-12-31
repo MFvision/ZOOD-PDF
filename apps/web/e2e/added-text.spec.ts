@@ -941,6 +941,68 @@ test.describe('a text that is taken up again', () => {
     expect(Math.abs(landed.x - from.x - 50)).toBeLessThan(2);
     expect(Math.abs(landed.y - from.y + 60)).toBeLessThan(2);
   });
+
+  /**
+   * Dragged by `by`, and pressed again at once where it was let go; the hand stays still until the page has caught up,
+   * and only then goes on by `on`. Answers how far its outline is from the hand before it is let go.
+   */
+  const pressedTooSoon = (text: Locator, by: [number, number], on: [number, number]): Promise<[number, number]> =>
+    text.evaluate(
+      async (box: HTMLElement, { by, on }) => {
+        const middle = () => {
+          const at = box.getBoundingClientRect();
+          return [at.left + at.width / 2, at.top + at.height / 2] as const;
+        };
+        const [x, y] = middle();
+        const mouse = (type: string, dx: number, dy: number, buttons: number) =>
+          box.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: x + dx, clientY: y + dy }),
+          );
+        const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        const drag = async (from: [number, number], by: [number, number]) => {
+          for (const part of [0.3, 0.6, 1]) {
+            mouse('pointermove', from[0] + by[0] * part, from[1] + by[1] * part, 1);
+            await drawn();
+          }
+        };
+        mouse('pointerdown', 0, 0, 1);
+        await drag([0, 0], by);
+        mouse('pointerup', ...by, 0);
+        await new Promise((done) => setTimeout(done));
+        if (!document.querySelector('.edit-words')) throw new Error('the page has caught up already');
+        mouse('pointerdown', ...by, 1);
+        while (document.querySelector('.edit-words')) await drawn();
+        await drag(by, on);
+        const held = middle();
+        mouse('pointerup', by[0] + on[0], by[1] + on[1], 0);
+        return [held[0] - x - by[0] - on[0], held[1] - y - by[1] - on[1]] as [number, number];
+      },
+      { by, on },
+    );
+
+  test('pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Sample line', { x: 0.2, y: 0.3 });
+    const text = block(first, 'Sample line');
+    const before = await onPage(first, text);
+
+    const off = await pressedTooSoon(text, [60, -40], [50, 30]);
+    expect(Math.hypot(...off), 'its outline is in the hand').toBeLessThan(2);
+    await expect.poll(() => movedBy(first, text, before)).toEqual([110, -10]);
+    await expect(first.locator('.edit-words')).toHaveCount(0);
+
+    // Further up than the page goes: it could go past the edge by as much as the first drag had moved it (row D8).
+    await pressedTooSoon(text, [0, -50], [0, -2000]);
+    const top = Math.round(before.y);
+    await expect.poll(() => movedBy(first, text, before)).toEqual([110, -top]);
+    await expect(first.locator('.edit-words')).toHaveCount(0);
+    for (const place of [[110, -60], [110, -10], [60, -40], [0, 0]]) {
+      await step(page, 'Undo');
+      await expect.poll(() => movedBy(first, text, before)).toEqual(place);
+    }
+  });
 });
 
 test.describe('on a zoomed and scrolled page at 200% scaling', () => {
