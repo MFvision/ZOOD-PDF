@@ -41,20 +41,23 @@ final class FormTypingUITests: XCTestCase {
         print("TYPED box opened at \(opened.map { "\($0)" } ?? "nowhere"); page \(page.frame)")
         try XCTSkipIf(opened == nil, "no box on the page takes typing: only Fill form and Autofill write into a form")
         // The box is PDFKit's own, not in the accessibility tree, so the
-        // keys are pressed as a finger does.
+        // keys are pressed as a finger does. A real word: the keyboard made
+        // "Ken" of the letters k, w, k.
         let before = (page.value as? String) ?? ""
-        for letter in ["k", "w", "k"] {
+        for letter in ["c", "a", "t"] {
             let key = app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch
             XCTAssertTrue(key.waitForExistence(timeout: 5), "the keyboard has \(letter)")
             key.tap()
         }
-        XCTAssertFalse(before.lowercased().contains("kwk"))
+        XCTAssertFalse(before.lowercased().contains("cat"))
         // Leave the box: a tap on the page's empty right-hand edge.
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
         let said = (page.value as? String) ?? ""
         print("TYPED page says: \(said.replacingOccurrences(of: "\n", with: " | ")); save shown: \(element(app, "document.save").exists)")
-        XCTAssertTrue(said.lowercased().contains("kwk"), "what was typed is in the document")
+        // A box of one square a letter has them apart on the page.
+        let together = said.lowercased().filter { !$0.isWhitespace }
+        XCTAssertTrue(together.contains("cat"), "what was typed is in the document")
         XCTAssertTrue(element(app, "document.save").exists, "and there is something to save")
     }
 }

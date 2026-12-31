@@ -145,7 +145,15 @@ final class PageTyping {
                     done()
                     return
                 }
-                let refused = try await FormChecks.refused(wanted, in: model)
+                var refused = try await FormChecks.refused(wanted, in: model)
+                // A list takes its own options only. The core refuses the
+                // whole fill for one that is not, and the rest would go too.
+                for field in fields where field.type == "choice" && field.editable != true {
+                    guard let value = wanted[field.name], !value.isEmpty, field.options?.contains(value) != true,
+                          !refused.contains(where: { $0.field == field.name }) else { continue }
+                    let title = field.tooltip.flatMap { $0.isEmpty ? nil : $0 } ?? field.name
+                    refused.append(FormChecks.Refusal(field: field.name, title: title, value: value, limit: nil))
+                }
                 for one in refused { wanted[one.field] = nil }
                 var result = bytes
                 if !wanted.isEmpty { result = try await Self.filled(wanted, in: bytes, password: model.password) }
