@@ -1,0 +1,85 @@
+PR 160 "Fix signature and mark shortcut faults", second batch: L3, L4, L8, J24, J25
+Third judge, 2026-12-31, about 20:40 to 22:15 UTC. Branch claude/project-thread-v2rmua, head 27c2c138 (kept still by the fixer).
+Everything below ran in a Linux cloud container (4 cores): the engine natively and as WebAssembly, the web build in
+headless Chromium. NOTHING ran on Windows, on a Mac, on paper, or at his 200% screen.
+My files: /mnt/project-files/judge3/ (pr160/, j24/, l3/, judge-*.spec.ts). Raw outputs were in /tmp/ev7 (scratch).
+
+VERDICT: all five PASS at 27c2c138. Three smaller faults found on the way are new rows (L28, L29, L30).
+
+1. The fixer's own tests, on the commit before each fix and on the head
+   L3   cargo test --release -p warraq-core --test nested_marks
+        077cec18 (test only): stopped, out of memory (limit 5 GB).        27c2c138: 2 passed, 11.85 s
+   J24  cargo test -p warraq-core --test drawn_states
+        4a62b426 (test only): 3 failed, 2 passed.                         27c2c138: 5 passed
+   L4   e2e/off-buttons.spec.ts
+        754bc075 (test only): 1 failed (258 readings too faint, 1.06 to 1.95 to 1).   head: passed
+   L8   e2e/one-tool-on.spec.ts (the head's corrected spec, run on 339647d5)
+        339647d5: 4 failed.                                               head: 4 passed
+   J25  e2e/field-properties.spec.ts (the head's spec, run on 51a00f86)
+        51a00f86: 8 failed ("formTextField" stays in the hand).           head: 8 passed
+   At the head the 13 click-through tests pass together in 1.6 minutes.
+   Note: print.spec passes 3 of 3 before AND after. Its paper-only test cannot fail before the fix, because NoView was
+   ignored then, so it proves nothing about J24 on paper. My own print spec (below) does fail before.
+
+2. L3, my own tries (l3/make.py, make2.py, time.mjs, answers.mjs; WebAssembly engine in node)
+   51 pages of my own making. "nested-with-text-each-100000" (100,000 marks, one inside the other, a letter in each):
+                         before (077cec18)        after (27c2c138)
+     standards.preflight   10.1 s                   1.7 s (1.1 s on a quiet machine)
+     accessibility.check    6.0 s                   0.3 s
+     accessibility.plan     stopped, out of memory  1.2 s, 278 MB
+     standards pdfa         stopped                 0.7 s
+   10,000 marks: plan 8.3 s and 609 MB before, 0.19 s and 33 MB after.
+   Control (is nesting still dearer than the same marks side by side?): no. 100,000: 1.09 s nested, 1.12 s side by side;
+   300,000: 3.6 s and 3.4 s. One million letters on one page take 60 to 73 s nested AND side by side: an older cost of a
+   very long page, not of nesting (not a row; no real page has a million marked letters).
+   Are the answers still right? 212 pages where a nested mark MEANS something (an /ActualText, an /MCID, an Artifact,
+   at depths 1 to 40), four questions each = 848 answers, before against after: 838 the same. The 10 that differ are 5
+   pages with an /ActualText in the MIDDLE of more than 32 nested marks ("Total" is read as the letters under it). That
+   is the limit the fix states (it keeps the 16 outermost and the 16 innermost marks). Up to depth 32, and every /MCID
+   and Artifact at any depth, are answered as before. No real writer nests 33 marks; left as a stated limit.
+
+3. J24, my own tries (j24/make.py, render.mjs, compare.py, words.py, judge-print.spec.ts)
+   144 files: 8 kinds of mark and form box, each with its flag written 18 ways (Hidden, NoView, Print, both, none,
+   by reference, as a real number, negative, beyond 32 bits ...). The rule read from ISO 32000 and from poppler.
+   On screen: drawn against the rule 30 of 144 before (21 NoView boxes drawn, 9 a Square with no look of its own),
+   9 of 144 after. The 9 left are the Square with no look of its own: the engine draws no look where the file gives
+   none, poppler draws one. Older, small, not what J24 is about.
+   The fourth judge's two files (case-on-noview.pdf, case-one-picture-noview.pdf): wrong before, right after.
+   On paper (printing by pages in the browser, judge-print.spec.ts): before, 3 failed (a box meant for paper only was
+   printed nowhere; a NoView box printed). After: 2 passed, 1 failed, see L28. Printing twice gives the same sheet; the
+   file on screen and its "changed" state are untouched by printing.
+   The fixer's extra find (a ticked box whose picture carries marks makes the page lose its words): 138 pages of mine,
+   44 lost their words before, 12 after. The 12 are all an odd flag (by reference with NoView, negative, beyond 32
+   bits, the real number 32.0); all 12 lost them before too. In L28.
+
+4. L4, my own tries (judge-off-buttons.spec.ts, pictures in pr160/)
+   60 switched-off buttons with words in 10 of the 20 tool panels, 13 looks, light and dark, English; Zood and Glass
+   in Arabic too: 900 readings before and 900 after.
+   By the colours the page computes: below 3.5 to 1: 886 before (lowest 1.06), 0 after.
+   By the pixels of a screenshot (4 looks, 360 readings): below 3.5 to 1: 277 before, 26 after. Lowest after: 2.61
+   (Glass, light, over a see-through panel); Zood light lowest 3.37. Pixels of thin letters always read lower than the
+   computed colour. None is hard to tell from the same button switched on. I looked at the pictures myself.
+   Not measured: Settings, Home, the phone's page, the drop zone, Sort with ZOOD.
+
+5. L8, my own tries (judge-tools-on.spec.ts)
+   Which tool is in the hand against which button shows as on, after each press, in Comment (8 tools), Fill & sign,
+   Redact and Prepare form, in English and Arabic, the same button twice, Escape, after a mark is drawn, across panels
+   and two open files. Wrong 42 of 68 before; 10 of 76 after. All 10 are Prepare form (text field, check box, radio
+   button, drop-down, list box, both languages): the tool is in the hand and no button shows as on. Same before the
+   fix; the fix did not cover that panel. Row L29. Fill & sign, the fault that was reported, is right in every try.
+
+6. J25, my own tries (judge-field-props.spec.ts, judge-field-delete.spec.ts; the fourth judge's judge4-forms.spec.ts)
+   30 tries: Escape with the cursor in the name of a text field, check box, drop-down, list box, radio button, English
+   and Arabic; in Default value, Max length and the three option boxes; ten quick bursts of Undo and Redo after a
+   rename; the saved file read back. 28 wrong before, 30 right after (bursts: 7 of 10 wrong before, 0 after). The saved
+   file has the name that is on screen. The fourth judge's own six form tries: 6 pass.
+   Found beside it, older (same on 51a00f86 and on the head): a field that was renamed and then deleted does not come
+   back with Undo. Not renamed: Undo brings it back. Renamed once: three Undos do nothing, Redo then shows it with its
+   FIRST name. Renamed twice: nothing brings it back. Row L30.
+   Naming a second field like the first showed no question my probe could see; not judged (L11, L15, L16 cover linking).
+
+7. The neighbours, on 27c2c138
+   Engine, whole suite (cargo test, debug): 37 groups, 790 passed, 0 failed. Arabic reading gate (acid): 49 files,
+   0 failures, 0 changed. Interface unit tests for what changed (embed, tools, shell, i18n, styles): 233 passed.
+   Lint: clean. Typecheck: clean.
+   Click-through, 27 neighbouring specs (224 tests): 224 passed in 26.7 minutes, none rerun.
