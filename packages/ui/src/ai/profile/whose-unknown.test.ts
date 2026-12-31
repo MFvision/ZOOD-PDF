@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { namesAnotherPerson, readLabel } from './wallet';
+import { headsAnUnknown, namesAnotherPerson, readLabel } from './wallet';
 
 /**
  * A detail beside a person ZOOD does not know (A33 of the bug list): "Uncle
@@ -26,7 +26,26 @@ const OWN: [string, string][] = [
   ['عنوان المنزل بالتفصيل', 'address.text'], ['العنوان الدائم في المملكة', 'address.text'], ['رقم الهوية الوطنية / الإقامة', 'nationalId'], ['رقم هوية مقدم الطلب', 'nationalId'], ['جنسية الموظف', 'nationality'], ['رقم الآيبان (24 خانة)', 'bank.iban'], ['رقم الجوال 1', 'phone'], ['Mobile 1', 'phone'],
 ];
 
+/** The same person told by a number in Arabic digits, or by a letter (found on the iPhone's copy of the rule, 2026-12-31). */
+const NUMBERED = [
+  'جوال المتقدم ٢', 'رقم هوية المتقدم ٢', 'الاسم (المتقدم ٢)', 'المسافر ٣ رقم الجواز', 'جوال المتقدم ۲', 'اسم الطرف ب', 'هوية الطرف ب', 'جوال المتقدم (ج)', 'جوال المتقدم رقم ٢',
+  'Applicant B mobile', 'Name of applicant B', 'Party B ID number', 'Applicant (C) e-mail', 'Applicant E mobile', 'Applicant 02 mobile', 'Passenger 20 passport number', 'Applicant II mobile', 'Contact 2 mobile', 'Applicant no. 2 name',
+];
+/** Digits and letters that number nobody. */
+const NOT_NUMBERED: [string, string][] = [
+  ['رقم الجوال (٠٥xxxxxxxx)', 'phone'], ['رقم الجوال ١', 'phone'], ['رقم الهوية (١٠ أرقام)', 'nationalId'], ['رقم هوية الموظف (١٠ أرقام)', 'nationalId'], ['رقم الآيبان (٢٤ خانة)', 'bank.iban'], ['جوال المتقدم ١', 'phone'], ['جوال المتقدم (أ)', 'phone'],
+  ['Applicant e-mail', 'email'], ["Applicant's e-mail", 'email'], ['Employee E-mail address', 'email'], ['Applicant A mobile', 'phone'], ['Applicant 1 mobile', 'phone'], ['ID number of applicant (10 digits)', 'nationalId'],
+];
+
 describe('a detail beside somebody ZOOD does not know', () => {
+  for (const label of NUMBERED) it(`"${label}" is left empty`, () => expect(['other', 'unsure', null]).toContain(readLabel(label, {})));
+  for (const [label, target] of NOT_NUMBERED) it(`"${label}" is the person's own`, () => expect(readLabel(label, {})).toBe(target));
+  it('a label taught in Arabic digits is still found', () => expect(readLabel('جوال المتقدم ٢', { 'جوال المتقدم ٢': 'phone' })).toBe('phone'));
+  it('a heading numbers people in either digits, or by a letter', () => {
+    for (const heading of ['بيانات المتقدم ٢', 'المتقدم ٢', 'الطرف ب', 'Applicant B', 'Applicant B details', 'Party B', 'Applicant II', 'Applicant two']) expect([heading, namesAnotherPerson(heading)]).toEqual([heading, true]);
+    for (const heading of ['بيانات المتقدم ١', 'المتقدم أ', 'Applicant A', 'Applicant e-mail', 'Applicant D.O.B.', 'القسم ٢', 'القسم ب', 'Section B', 'الموظف والعمل']) expect([heading, namesAnotherPerson(heading)]).toEqual([heading, false]);
+    expect(headsAnUnknown('بيانات الجوال ٢')).toBe(false);
+  });
   for (const label of OTHERS) it(`"${label}" is left empty`, () => expect(['other', 'unsure', null]).toContain(readLabel(label, {})));
   for (const [label, target] of OWN) it(`"${label}" is the person's own`, () => expect(readLabel(label, {})).toBe(target));
   it('what the person taught stands, whatever the words', () => expect(readLabel('Uncle mobile', { 'uncle mobile': 'phone' })).toBe('phone'));
