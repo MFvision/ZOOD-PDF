@@ -592,7 +592,7 @@ struct ScanView: View {
                 over = true
                 break
             }
-            let read = file.map { ScanPipeline.loadImages(from: $0) } ?? ([], 1)
+            let read: (images: [CGImage], missing: Int) = file.map { ScanPipeline.loadImages(from: $0) } ?? ([], 1)
             images += read.images
             missing += read.missing
         }
