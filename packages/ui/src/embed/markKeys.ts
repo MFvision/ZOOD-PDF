@@ -98,6 +98,11 @@ export function toolInHand(registry: PluginRegistry): string | null {
   }, null);
 }
 
+/** Whether the tool in the hand makes form fields: EmbedPDF names each of those "form…". */
+export function formToolInHand(registry: PluginRegistry): boolean {
+  return toolInHand(registry)?.startsWith('form') === true;
+}
+
 /** Calls back with that now and each time it changes; returns the unsubscribe. */
 export function watchToolInHand(registry: PluginRegistry, onChange: (tool: string | null) => void): () => void {
   let last = toolInHand(registry);

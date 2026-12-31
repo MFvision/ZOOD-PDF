@@ -252,27 +252,28 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   // time anything about it was drawn, and one change is still being written
   // when the next is typed: "Jeddah" typed over "Option 2" became "Option
   // 2eddah", or was lost (2026-12-31). A box now keeps what is typed in it,
-  // and is made anew when the field's own words change.
+  // and takes the field's own words again once the cursor is out of it: after
+  // Undo it went on showing the name taken back, and wrote it again when left.
   {
     why: 'typing a field name while an earlier change is written lost letters (text field)',
     find: 'type:"text",class:Gk,value:o.name,onBlur',
-    replace: 'type:"text",class:Gk,defaultValue:o.name,key:"value:"+o.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:o.name,ref:e=>{e&&e.getRootNode().activeElement!==e&&(e.value=o.name)},onBlur',
   },
   {
     why: 'the same, the other kinds of field',
     find: 'type:"text",class:Gk,value:t.name,onBlur',
-    replace: 'type:"text",class:Gk,defaultValue:t.name,key:"value:"+t.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:t.name,ref:e=>{e&&e.getRootNode().activeElement!==e&&(e.value=t.name)},onBlur',
     count: 3,
   },
   {
     why: 'the same, the default value of a text field',
     find: 'type:"text",class:Gk,value:null!==(n=o.value)&&void 0!==n?n:"",maxLength',
-    replace: 'type:"text",class:Gk,defaultValue:null!==(n=o.value)&&void 0!==n?n:"",key:"value:"+(null!==(n=o.value)&&void 0!==n?n:""),maxLength',
+    replace: 'type:"text",class:Gk,defaultValue:null!==(n=o.value)&&void 0!==n?n:"",ref:e=>{e&&e.getRootNode().activeElement!==e&&(e.value=o.value??"")},maxLength',
   },
   {
     why: 'the same, the choices of a list',
     find: 'type:"text",class:Gk+" flex-1",value:e.label,onBlur',
-    replace: 'type:"text",class:Gk+" flex-1",defaultValue:e.label,key:"value:"+e.label,onBlur',
+    replace: 'type:"text",class:Gk+" flex-1",defaultValue:e.label,ref:t=>{t&&t.getRootNode().activeElement!==t&&(t.value=e.label)},onBlur',
   },
   {
     // Two radio buttons of one name are one question in every form (ISO
@@ -281,6 +282,28 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     why: 'a radio button given the name of another joins it without a question',
     find: '(null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
     replace: '(g.field.type===Vt.RADIOBUTTON||null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
+  },
+  {
+    // A new name was written and never put on the history: Undo left it, and
+    // took back the step before it, which was the field itself (row J25,
+    // 2026-12-31). The first run of a step is the rename already made.
+    why: 'a new name of a field is a step Undo takes back',
+    find: 'this.syncFieldBatch(o,n),l.resolve({outcome:"renamed"})',
+    replace:
+      'this.syncFieldBatch(o,n);const f=a.widget.field.name,h=t=>{const n=this.getCoreDocumentOrThrow(o).document,i=n&&this.resolveWidgetPage(e,o,n);if(!i)return;' +
+      'const r=new qn(new It);r.execute(async()=>{const a=this.getFieldGroup(e,o);await r.run(()=>this.engine.renameWidgetField(n,i.page,i.widget,t));' +
+      'this.syncFieldBatch(o,await this.readFieldWidgets(n,a,r,!1))},e=>({code:pn.Unknown,message:String(e)}))};let p=!0;' +
+      'this.history&&this.history.forDocument(o).register({execute:()=>{p?p=!1:h(i)},undo:()=>h(f)},this.FORM_HISTORY_TOPIC);' +
+      'l.resolve({outcome:"renamed"})',
+  },
+  {
+    // Every box of a field's properties wrote its value back when it was left,
+    // changed or not, and each time was a step of Undo that did nothing
+    // (2026-12-31).
+    why: 'a box of a field\'s properties left as it was is not a change',
+    find: 'w=Re(function(e){b({field:h(h({},g.field),e)})},[b,g.field])',
+    replace:
+      'w=Re(function(e){Object.keys(e).every(t=>JSON.stringify(e[t]??"")===JSON.stringify(g.field[t]??""))||b({field:h(h({},g.field),e)})},[b,g.field])',
   },
   {
     // It was asked in English in the Arabic app, and "Share this Text Field"

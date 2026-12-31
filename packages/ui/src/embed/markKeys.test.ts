@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { deleteSelectedMarks, embedLayerOpen, putToolAway, toolInHand, watchHandOnPage } from './markKeys';
+import { deleteSelectedMarks, embedLayerOpen, formToolInHand, putToolAway, toolInHand, watchHandOnPage } from './markKeys';
 
 /** EmbedPDF's plugins, as far as the keys use them. */
 function viewer({ selected = [] as string[], locked = [] as string[], pending = false, documentOpen = true, tool = null as string | null, mode = 'pointerMode', menus = 0, modal = false } = {}) {
@@ -91,6 +91,11 @@ describe('the tool in the hand', () => {
     for (const none of [viewer(), viewer({ mode: 'panMode' }), viewer({ documentOpen: false, tool: 'ink' })]) {
       expect(toolInHand(none.registry)).toBeNull();
     }
+  });
+
+  it('makes form fields, or does not', () => {
+    expect(formToolInHand(viewer({ tool: 'formTextField', mode: 'formTextField' }).registry)).toBe(true);
+    for (const other of [viewer({ tool: 'freeText' }), viewer()]) expect(formToolInHand(other.registry)).toBe(false);
   });
 });
 
