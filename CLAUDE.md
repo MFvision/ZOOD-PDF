@@ -396,6 +396,19 @@ Tests:
   `e2e/save-integrity.spec.ts` and `e2e/lifecycle.spec.ts` before it is called done. They press
   Save, another tool or another tab in the same breath as a change, which is where an older
   copy of the file used to be written (0.4.45 passed 14 of the first one's 29 tests).
+- **The owner's method for fix work (2026-12-31)**, from the pstack rules he sent (the method
+  only: the plugin is not installed, and it stays one agent at a time). Write the job's steps
+  into the checklist first, and leave a skipped step on it with its reason. Reproduce before
+  fixing, and run the same reproduction after. Say of every claim whether it was measured,
+  inferred or guessed. Prove a fix on the real thing where the problem showed (his are on
+  Windows, at 200% scaling), and say so when that could not be done. Before a fix is called
+  done, a fresh reviewer tries to break it, and only what a command shows failing counts.
+  Never hand him a check you could run. His five checks: a speed claim reruns the committed
+  benchmark cold on a production build (`scripts/bench/`); before code is deleted, three of its
+  lines are broken to see the tests go red; a bug's test fails on the commit before its fix; an
+  unwritten rule of a module is proven, or has a failing test as its counterexample; a
+  smoothness claim has a frame-time profile before and after on the same device. The whole of
+  it: `docs/backlog/owner-notes-2026-12-31.md`.
 
 Git: one branch per job from `app`; commit subjects in plain words that say what changed for
 the person ("Compress: a smaller copy is only offered for the document it was made from");

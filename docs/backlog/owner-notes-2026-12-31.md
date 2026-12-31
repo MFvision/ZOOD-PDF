@@ -138,3 +138,47 @@ same kind of window and should be looked at in the same job.
 
 One reading to confirm with him: if "cut things out" meant cutting out *part of a page* rather
 than whole pages, that is a different tool (crop), and the ring has none.
+
+## The method he asked for the fix work (same day)
+
+After the four problems he sent the way he wants the fixes done: **pstack**, a set of working
+rules for coding agents by Lauren Tan (`github.com/cursor/plugins`, folder `pstack`, MIT
+licence), and five large prompts that each end in a plain check.
+
+The plugin is not installed and none of its text is copied here. By default it hands work to
+several agents and models at once; this project runs one agent at a time, on the model the owner
+chose (`CLAUDE.md`, the cost rules). What is taken is the method, read on 2026-12-31 from the
+plugin's README and its `poteto-mode` and `interrogate` skills (through a page reader that
+summarises, so not word for word).
+
+**What it adds to the rules in `CLAUDE.md`:**
+
+1. **The steps are written first.** Each job gets the steps of its kind on the checklist before
+   any work. A bug is reproduced, traced to where it first goes wrong, fixed there, and the same
+   reproduction is run again. A speed job has a baseline, a change and a second measurement. A
+   step that is skipped stays on the list with its reason.
+2. **Every claim says how it is known:** measured, inferred or guessed. A check that could not
+   decide is not a pass. A report shows the failing output, then the passing output.
+3. **Proof on the real thing, where the problem showed.** The four problems above showed in the
+   installed Windows app, N2 perhaps only at 200% scaling. Until a fix has run there, its report
+   says "proven in the web build on Linux only".
+4. **A break-it review before a fix is called done** (the plugin calls it "interrogate"). A
+   fresh reviewer that did not write the change is told to break it. A finding counts only with
+   the command that shows the failure, and the session runs that command again itself before
+   believing it. Style and naming are not findings. One reviewer at a time.
+5. **The owner is never handed a check the session could run.**
+
+**His five prompts, and what each means here.** The check is always run by the session.
+
+| His prompt | Where it applies | The check |
+|---|---|---|
+| 1. Make the slow thing far faster. Commit a benchmark and a baseline first; report the best number actually measured | Office conversion (87 s for 500 pages), search (4 s on 500 pages), the second each hand-over between the two engines costs, memory on large scans. The benchmark and the baseline of 2026-12-21 exist: `scripts/bench/`, `docs/testing/benchmarks.md` | The same benchmark run again, cold, on a production build, before and after. The installed desktop app has never been measured: until it is, a number is labelled "web build, Linux" |
+| 2. Delete half the code without changing behaviour | The audit of 2026-12-01 found little dead code. The real doubles are features written more than once: Office conversion in TypeScript and again in Swift, the cloud drives three times | Before anything is deleted or merged, three of its lines are broken on purpose and the tests must go red. If they stay green, the tests are written first. Then the full suite, the typecheck and the build |
+| 3. Turn every bug ever fixed into a test | `app` has 1,228 commits, roughly a hundred of them fixes going by their subjects; `docs/testing/regressions.md` lists the ones that came back | Each test must fail on the commit before its fix, as `e2e/save-integrity.spec.ts` does (0.4.45 fails 15 of its 29). Where the rule behind a bug is general (text written reads back as typed, a save keeps the opened bytes), the test tries many generated cases, not one |
+| 4. Find every unwritten rule of a module; prove each or give a counterexample | First the hand-over of the open file between the two engines (`state/AppContext.tsx`, `state/docTruth.ts`), where the worst bugs were. Then each module a fix touches: added text, field detection, the quick window | Every counterexample is a failing test that can be run |
+| 5. From 68 frames a second to 120 | Scrolling and zooming pages, the ring opening, dragging on the drop panel. Nothing measures frame times today | A frame-time profile before and after, on the same device. A Linux container has no real graphics card, so true numbers need a real PC |
+| Bonus: a few tests the agent cannot see | Checks kept away from the session that writes the fix | His own tries on his PC, and checks written by a different thread into a place this one does not read. To be set up with him |
+
+**Not taken from the plugin:** several agents or models at once (its "arena" and "swarm"), pull
+requests that are not drafts, rewriting a branch's history, and acting outside the project
+without asking. This project's rules on those stand.

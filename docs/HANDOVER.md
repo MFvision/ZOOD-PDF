@@ -31,9 +31,15 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   part of N2 and cannot be reproduced in a cloud session.
 - **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
   "none found, low": they now name the gap, and its count of high-risk features is 27.
-- **Waits on the owner:** the rest of his notes; which button he used to add his name (Edit ›
-  Add text is the likelier one); what "like Acrobat" should cover in N3; whether N4 is about
-  whole pages or about cutting out part of a page.
+- **The method he asked for the fixes** (same day): the pstack rules for coding agents and five
+  prompts that each end in a check. The method is taken, the plugin is not installed, and it
+  stays one agent at a time. It is written out at the end of the notes file and, in short,
+  under "Tests" in `CLAUDE.md`: steps first, reproduce before and after, every claim labelled
+  measured, inferred or guessed, proof on Windows where the problems showed, a break-it review
+  before "done", and his five checks.
+- **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
+  to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
+  whether N4 is about whole pages or about cutting out part of a page.
 
 ## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
 
