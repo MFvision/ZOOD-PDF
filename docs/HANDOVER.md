@@ -572,6 +572,12 @@ released.
   page, its ink on the page: another cause, there before too, and left as it is. Pushing on against
   the edge no longer changes the file, so Undo has nothing invisible to take back. Larger is not
   offered where the letters would end past the edge by however little.
+- **Taken up again at once** (row D7, fixed after the check): a text let go and grabbed again just as
+  the page caught up with it did not move, and the page did not come along at the edge of the view.
+  What was on screen a moment ago said that nobody held it, so it was let go of. Each is asked as it
+  is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
+  before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
+  while the page catches up: it stood as far off as the first drag had gone.
 - **Limits.** An underline or a link box drawn with the words stays where it was when they are
   moved. Two spaces in a row become one in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
@@ -792,6 +798,7 @@ it." Not released.
   `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
 - **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
   (crop), which the ring does not have.
+
 ## What is taken from a protected file says that it opens without a password (2026-12-31, L10)
 
 A file that asks for a password was opened with it, pages were extracted in Organize, and the new

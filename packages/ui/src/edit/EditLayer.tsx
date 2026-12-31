@@ -158,7 +158,8 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
 
   const lift = (block: ParagraphData, hold: Hold): number => {
     const already = liftedAs.get(block.index);
-    if (already) {
+    // Unless the page has it by now, and only the screen does not say so yet: then it is taken up from there.
+    if (already && lifts.get(already.id)) {
       lifts.change(already.id, (one) => takeAgain(one, hold));
       return already.id;
     }
@@ -475,7 +476,9 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
         const carriedAs = liftedAs.get(paragraph.index);
         const off = carriedAs?.lift;
         if (off?.gone) return null;
-        const [dx, dy] = off?.by ?? NO_SHIFT;
+        // From where this list has it: the page may have caught up with an earlier move while it is in the hand again.
+        const at = off ? placeNow(off) : paragraph;
+        const [dx, dy] = [at.x - paragraph.x, at.y - paragraph.y];
         return (
           <Fragment key={key}>
             <BlockBox
