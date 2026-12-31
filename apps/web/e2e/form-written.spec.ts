@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { annotationTypes, chooseTool, corpus, openPdf, pageBox, test, useAction } from './helpers';
+import { INVOICE, annotationTypes, chooseTool, corpus, openPdf, pageBox, test, useAction } from './helpers';
 import { callOn, core } from './pdfBytes';
 
 /**
@@ -193,4 +193,31 @@ test('radio buttons drawn one after another are one question, and only one of th
   const chosen = await save(page, 'radios-chosen');
   const { result } = await callOn<{ fields: { value: string; states: string[] }[] }>('forms.inspect', chosen, { password: null });
   expect(result.fields.map((f) => f.states.indexOf(f.value))).toEqual([2, 0]);
+});
+
+/** What the last `/AcroForm` of a saved file says, as text; null when the file has none. */
+function formEntry(path: string): string | null {
+  const text = readFileSync(path).toString('latin1');
+  const root = [...text.matchAll(/\/AcroForm\s*(?:(\d+) (\d+) R|(<<[\s\S]*?>>\s*(?=\/|>>)))/g)].at(-1);
+  if (!root) return null;
+  if (!root[1]) return root[3] ?? null;
+  return [...text.matchAll(new RegExp(`(?:^|[\\r\\n])${root[1]} ${root[2]} obj([\\s\\S]*?)endobj`, 'g'))].at(-1)?.[1] ?? null;
+}
+
+test('words typed on the page of a file with no form leave no half-made form in it', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openPdf(page, INVOICE);
+  await chooseTool(page, 'Fill & sign');
+  await page.locator('.pane-end').getByRole('button', { name: 'Type on the page', exact: true }).click();
+  const sheet = await pageBox(page);
+  await page.mouse.click(sheet.x + sheet.width * 0.4, sheet.y + sheet.height * 0.85);
+  await expect(embed(page).locator('[contenteditable="true"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Approved');
+  await page.keyboard.press('Escape');
+  const path = await save(page, 'typed-no-form');
+  expect(readFileSync(path).toString('latin1')).toContain('(Approved)');
+  // The font the words name is kept in the form's own list, so there is a form
+  // now; every form has a list of its fields, though it is empty (ISO 32000-1, 12.7.2).
+  expect(formEntry(path)).toMatch(/\/Fields\s*\[\s*\]/);
 });
