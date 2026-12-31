@@ -45,6 +45,8 @@ pub(crate) struct Asked {
     /// Whether its box is a guess, as a scan's text layer is: the ink of its
     /// own letters may reach past it.
     pub loose: bool,
+    /// The lines under its words and through them, which are in nobody's way.
+    pub lines: Vec<Rect>,
     /// Where it is about to be moved, across and down the page.
     pub by: (f32, f32),
     /// How wide it is about to be.
@@ -62,8 +64,9 @@ struct Seen {
     px: f32,
     upright: Matrix,
     paper: [f32; 3],
-    /// The paragraph's own letters where they are now: not in the way.
-    own: Rect,
+    /// The paragraph's own letters and lines where they are now: not in the
+    /// way.
+    own: Vec<Rect>,
 }
 
 impl Seen {
@@ -80,8 +83,8 @@ impl Seen {
     }
 
     fn ink(&self, x: f32, y: f32) -> bool {
-        let (ox, oy, ow, oh) = self.own;
-        if x >= ox && x <= ox + ow && y >= oy && y <= oy + oh {
+        let on = |(ox, oy, ow, oh): &Rect| x >= *ox && x <= ox + ow && y >= *oy && y <= oy + oh;
+        if self.own.iter().any(on) {
             return false;
         }
         self.colour(x, y)
@@ -164,8 +167,12 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         page: bitmap,
         upright: asked.upright,
         paper: [255.0; 3],
-        own: (x - slack, y - 0.35 * size, w + 2.0 * slack, h + 0.7 * size),
+        own: vec![(x - slack, y - 0.35 * size, w + 2.0 * slack, h + 0.7 * size)],
     };
+    // As they are drawn, with the shade at their edges.
+    let drawn = asked.lines.iter();
+    seen.own
+        .extend(drawn.map(|(x, y, w, h)| (x - 1.0, y - 1.0, w + 2.0, h + 2.0)));
     if !(seen.px.is_finite() && seen.px > 0.0) {
         return Ok(nothing_more);
     }

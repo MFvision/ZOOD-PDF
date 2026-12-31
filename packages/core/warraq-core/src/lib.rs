@@ -21,6 +21,7 @@ mod text;
 pub mod tools;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
+mod word_lines;
 
 pub use text::{ParagraphFont, ParagraphReplacement};
 pub use tools::{call_static, Reply};
@@ -594,13 +595,19 @@ impl Document {
     /// document as it was opened. Every mutating operation must call this, or the
     /// user would edit a page and see no change until they saved and reopened.
     pub fn refresh_after_edit(&mut self) -> Result<(), CoreError> {
+        self.show_anew().map(drop)
+    }
+
+    /// The same, giving back the renderer there was, which shows the document
+    /// as it was before.
+    pub(crate) fn show_anew(&mut self) -> Result<Box<dyn RenderDoc>, CoreError> {
         let bytes = self.pdf.save_to_vec()?;
-        self.render = open_renderer(&self.pdf, bytes, None)?;
+        let render = open_renderer(&self.pdf, bytes, None)?;
         self.lines_cache.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
-        Ok(())
+        Ok(std::mem::replace(&mut self.render, render))
     }
 }
 

@@ -39,6 +39,7 @@ pub mod text_walk;
 pub mod textless;
 pub mod tiff;
 pub mod tounicode;
+pub mod word_lines;
 
 pub use appearance::{needs_shaping, AppearanceReport};
 pub use attachments::{Attachment, AttachmentPlace, PageNote};

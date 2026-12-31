@@ -2,6 +2,7 @@
 use crate::blocks::{Area, Face, Held, NewText};
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::text_walk::Matrix;
+use crate::word_lines::WordLines;
 use crate::{Error, PdfDocument, Result};
 use lopdf::content::{Content, Operation};
 use lopdf::{Object, ObjectId, StringFormat};
@@ -231,6 +232,7 @@ pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) ->
             upright: Matrix::IDENTITY,
             by: (0.0, 0.0),
         },
+        WordLines::default(),
         None,
     )?;
     Ok(id)
@@ -451,7 +453,7 @@ pub fn erase_area(
     rect: (f32, f32, f32, f32),
 ) -> Result<usize> {
     let area = shown_area(pdf, page_index, rect)?;
-    pdf.delete_text(page_index, &Held::Box(area), None)
+    pdf.delete_text(page_index, &Held::Box(area), &[], None)
 }
 
 /// A box of the page's user space (x, y of the bottom edge, width, height)
@@ -510,6 +512,7 @@ pub fn replace_paragraph(
             upright: Matrix::IDENTITY,
             by: (0.0, 0.0),
         },
+        WordLines::default(),
         None,
     )?;
     Ok(Replacement {

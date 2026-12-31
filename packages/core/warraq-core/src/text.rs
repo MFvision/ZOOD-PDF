@@ -10,11 +10,14 @@ use serde::Serialize;
 use warraq_pdf::blocks::{Cover, Face, Layout, NewText};
 use warraq_pdf::ops::{Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
+use warraq_pdf::word_lines::WordLines;
 use warraq_pdf::{Matrix, PdfDocument};
 use warraq_text::{Direction, Paragraph, TextLine};
 
 use crate::edit_view::{turned_box, HeldText, Rect};
+use crate::line_looks::PageLooks;
 use crate::room::{self, Room};
+use crate::word_lines::OwnLines;
 use crate::{CoreError, Document};
 
 /// The least and the most a block may be scaled by at once.
@@ -127,6 +130,7 @@ fn run_of(width: f32, size: f32) -> Result<f32, CoreError> {
 fn asked_about(
     how: &HeldText,
     para: &Paragraph,
+    lines: &OwnLines,
     hidden: bool,
     around: Option<Rect>,
 ) -> room::Asked {
@@ -138,6 +142,7 @@ fn asked_about(
         size: how.first().0,
         rtl: para.direction == Direction::Rtl,
         loose: hidden,
+        lines: lines.boxes.clone(),
         by: (0.0, 0.0),
         across: right - left,
         text: around,
@@ -278,6 +283,7 @@ impl Document {
         if hidden && by != (0.0, 0.0) {
             return Err(CoreError::Picture);
         }
+        let own = self.own_lines(index, &how)?;
         let (face, size) = if font.is_empty() {
             let own = Some(para.direction)
                 .filter(|d| *d == Direction::Ltr)
@@ -321,7 +327,7 @@ impl Document {
             if let Some(room) = room {
                 return Ok(room);
             }
-            let asked = asked_about(&how, &para, hidden, around);
+            let asked = asked_about(&how, &para, &own, hidden, around);
             let found = room::measure(
                 doc,
                 index,
@@ -389,11 +395,28 @@ impl Document {
             by,
         };
         let mut lines_drawn = 0;
-        let at = self.changed(index, |pdf| {
-            let (id, lines) = pdf.set_text(index, Some(&held), &new, cover.as_ref())?;
+        let mut set = |pdf: &mut PdfDocument, under: WordLines<'_>| {
+            let (id, lines) = pdf.set_text(index, Some(&held), &new, under, cover.as_ref())?;
             lines_drawn = lines;
             Ok((lines > 0).then_some(id))
-        })?;
+        };
+        // Where the lines under the words go is known once they stand there.
+        let under = if own.is_empty() {
+            vec![]
+        } else {
+            let mut under = own.under(&self.tried(index, |pdf| set(pdf, WordLines::default()))?);
+            for line in &mut under {
+                line.from -= by.0;
+                line.to -= by.0;
+                line.y -= by.1;
+            }
+            under
+        };
+        let under = WordLines {
+            gone: &own.drawn,
+            new: &under,
+        };
+        let at = self.changed(index, |pdf| set(pdf, under))?;
         Ok((
             at.unwrap_or(para_index),
             ParagraphReplacement {
@@ -473,6 +496,7 @@ impl Document {
         }
         drop(fonts);
         let cover = self.cover_for(index, para, how);
+        let lines = self.own_lines(index, how)?.drawn;
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
             // width they were set to.
@@ -484,8 +508,16 @@ impl Document {
         };
         let upright = how.upright;
         let at = self.changed(index, |pdf| {
-            pdf.move_text(index, &held, &layout, upright, change, cover.as_ref())
-                .map(Some)
+            pdf.move_text(
+                index,
+                &held,
+                &lines,
+                &layout,
+                upright,
+                change,
+                cover.as_ref(),
+            )
+            .map(Some)
         })?;
         Ok(at.unwrap_or_default())
     }
@@ -535,6 +567,52 @@ impl Document {
         made
     }
 
+    /// The lines of text `write` puts on a page, as they stand there: it is
+    /// done, read, and undone.
+    fn tried(
+        &mut self,
+        index: usize,
+        write: impl FnOnce(&mut PdfDocument) -> warraq_pdf::Result<Option<u32>>,
+    ) -> Result<Vec<TextLine>, CoreError> {
+        self.read_as_drawn(index)?;
+        let before = self.pdf_mut().page_before(index)?;
+        let written = write(self.pdf_mut()).map_err(CoreError::from);
+        let mut shown = None;
+        let read = written.and_then(|block| {
+            let Some(id) = block else {
+                return Ok(vec![]);
+            };
+            shown = Some(self.show_anew()?);
+            let at = self.paragraph_of_block(index, id)?;
+            Ok(self.edit_text(index)?.held.swap_remove(at).lines)
+        });
+        self.pdf_mut().put_back(before);
+        if let Some(shown) = shown {
+            self.render = shown;
+        }
+        read
+    }
+
+    /// The lines under a paragraph's words and through them that are its
+    /// own. None are looked for beside words that do not run level.
+    fn own_lines(&self, index: usize, how: &HeldText) -> Result<OwnLines, CoreError> {
+        if how.upright != Matrix::IDENTITY {
+            return Ok(OwnLines::default());
+        }
+        let ((x, y, w, h), pad) = (how.bbox, how.first().0);
+        let mut drawn = self.pdf.lines_beside(index, &how.held)?;
+        drawn.retain(|l| {
+            let across = l.from >= x - pad && l.to <= x + w + pad;
+            across && l.y >= y - pad && l.y <= y + h + pad
+        });
+        if drawn.is_empty() {
+            return Ok(OwnLines::default());
+        }
+        // Asked only now: the page has to be drawn once more for it.
+        let looks = PageLooks::new(self.looks(index)?, None);
+        Ok(OwnLines::of(&how.lines, &looks, &drawn))
+    }
+
     /// Takes a paragraph off the page. Words that are part of a picture are
     /// covered in the picture's own colour; where nothing can cover them the
     /// answer is `E_PICTURE`, and nothing is changed.
@@ -549,8 +627,9 @@ impl Document {
             _ => None,
         };
         drop(fonts);
+        let lines = self.own_lines(index, &how)?.drawn;
         self.changed(index, |pdf| {
-            pdf.delete_text(index, &how.held, cover.as_ref())
+            pdf.delete_text(index, &how.held, &lines, cover.as_ref())
                 .map(|_| None)
         })?;
         Ok(())
@@ -563,7 +642,9 @@ impl Document {
         let (para, how, around) = self.paragraph(index, para_index)?;
         let fonts = PageFonts::read(&self.pdf, index)?;
         let hidden = self.out_of_sight(index, &fonts, &para, &how);
-        room::measure(self, index, &asked_about(&how, &para, hidden, around))
+        let lines = self.own_lines(index, &how)?;
+        let asked = asked_about(&how, &para, &lines, hidden, around);
+        room::measure(self, index, &asked)
     }
 
     /// Whether all of a box is on the page, once it is moved `by`.
