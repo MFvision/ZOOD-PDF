@@ -587,7 +587,7 @@ test.describe('links and bookmarks', () => {
         await page.mouse.wheel(0, 6000);
       } else {
         await page.mouse.click(at.x, at.y);
-        for (let press = 0; press < 3; press += 1) {
+        for (let press = 0; press < 8; press += 1) {
           await page.keyboard.press('PageDown');
           await page.waitForTimeout(250);
         }

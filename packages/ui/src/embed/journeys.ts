@@ -22,8 +22,8 @@ import { capability } from './embedControl';
  * end of the way: turned by the wheel to page 48, the box said 40 for as long
  * as anyone looked. And of several pages whole on screen it names the first:
  * back at a short last page, the box said the one before (both 2026-12-31).
- * So the way ends when the view is at rest or the person moves it, and of the
- * pages seen equally well the one asked for is named, or the one named before.
+ * So the way ends when the view is at rest or the person moves it, and the page
+ * asked for is named until then (`pageToName`).
  */
 
 /** The view is at rest when nothing has scrolled for this long. */
@@ -58,12 +58,23 @@ interface ScrollPlugin {
 /** Pages this close in how much of them is on screen, in percent, are seen equally well: the sums are not exact. */
 const AS_WELL = 0.5;
 
-/** The page to name: of those seen best, the first of `preferred` among them, else the one counted. */
-export function pageToName(metrics: Metrics, preferred: (number | undefined)[]): number {
+/** How much of the page asked for has to be on screen for it to be named, in percent. */
+const MOSTLY = 50;
+
+/**
+ * The page to name: the one `asked` for while most of it is on screen, else
+ * the one named `before` if it is seen as well as any, else the one counted.
+ * A page gone to has its top edge just above the view, so of three on screen
+ * it was seen a little less than the next: Previous page went to 98, the box
+ * said 99, and Previous page went to 98 again.
+ */
+export function pageToName(metrics: Metrics, asked: number | undefined, before: number | undefined): number {
   const pages = metrics.pageVisibilityMetrics ?? [];
   const most = Math.max(...pages.map((page) => page.visiblePercentage));
-  const best = pages.filter((page) => page.visiblePercentage >= most - AS_WELL).map((page) => page.pageNumber);
-  return preferred.find((page) => page !== undefined && best.includes(page)) ?? metrics.currentPage;
+  const seen = (page: number | undefined) => pages.find((one) => one.pageNumber === page)?.visiblePercentage ?? 0;
+  if (asked !== undefined && pages.length > 0 && seen(asked) >= Math.min(MOSTLY, most - AS_WELL)) return asked;
+  if (before !== undefined && pages.length > 0 && seen(before) >= most - AS_WELL) return before;
+  return metrics.currentPage;
 }
 type On<T> = (listener: (event: T) => void) => () => void;
 
@@ -188,7 +199,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
       const metrics = computeMetrics.call(plugin, documentId, seen, items);
       if (counting) return metrics;
       const wanted = asked?.documentId === documentId ? asked.page : undefined;
-      return { ...metrics, currentPage: pageToName(metrics, [wanted, plugin.getDocumentState?.(documentId)?.currentPage]) };
+      return { ...metrics, currentPage: pageToName(metrics, wanted, plugin.getDocumentState?.(documentId)?.currentPage) };
     };
     plugin.getMetrics = (seen, documentId) => {
       counting = true;
