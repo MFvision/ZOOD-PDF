@@ -42,7 +42,10 @@ interface CommandRequest {
 /** What the island is told after a step. */
 export interface CommandDone {
   ran: boolean;
-  /** Why not: `missing` (no such command now), `disabled`, `stopped`, `hidden` (Show me found no button). */
+  /**
+   * Why not: `missing` (no such command now), `disabled`, `stopped`, `hidden` (Show me found no button), `failed` (tried,
+   * and it did not work or was cancelled), `going` (still at work, or waiting for the person in its own window).
+   */
   reason?: string;
   /** Show me: the menu the person was pointed to first, by its name. */
   menu?: string;
@@ -52,6 +55,8 @@ export interface CommandDone {
 
 /** How long Do it for me lights a button before running it. */
 const LIT_MS = 650;
+/** How long a command may work before the island is told that it is still going: the host waits 10 s for the answer (`ask/book.rs`). */
+const WORKS_MS = 8000;
 /** How long Show me waits for the person's click. */
 const SHOW_WAITS_MS = 5 * 60_000;
 
@@ -206,7 +211,7 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       return current.view === 'viewer' && current.document !== null;
     };
 
-    const run = (step: BookStep): CommandDone => {
+    const run = async (step: BookStep): Promise<CommandDone> => {
       const { menus: current, dispatch: send, services: doing, state: app } = now.current;
       if (step.id === 'home') {
         if (homeShown()) send({ type: 'SHOW_HOME', shown: true });
@@ -227,8 +232,11 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       const item = current.flatMap((menu) => menu.items).find((one) => one.id === step.id);
       if (!item?.onSelect) return { ran: false, reason: 'missing' };
       if (item.disabled) return { ran: false, reason: 'disabled' };
-      item.onSelect();
-      return { ran: true };
+      // Save and the like are done when they say so: "done" was once answered with the save panel cancelled.
+      const work = item.onSelect();
+      if (!work) return { ran: true };
+      const ended = await Promise.race([work, sleep(WORKS_MS)]);
+      return ended === undefined ? { ran: false, reason: 'going' } : ended ? { ran: true } : { ran: false, reason: 'failed' };
     };
 
     const show = (step: BookStep): Promise<CommandDone> =>
@@ -378,7 +386,7 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
           }
           let done: CommandDone;
           try {
-            done = run(step);
+            done = await run(step);
           } catch (error) {
             done = { ran: false, reason: String(error) };
           }

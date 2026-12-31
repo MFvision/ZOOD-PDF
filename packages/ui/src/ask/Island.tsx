@@ -2509,7 +2509,7 @@ function Island() {
           const done = (await act(mine, 'ask_command', { step, mode: 'do' })) as { ran: boolean; reason?: string };
           if (!live()) return;
           if (!done.ran)
-            return finish(bookEnding(done.reason === 'page' ? 'page' : done.reason === 'missing' ? 'missing' : 'disabled', language, { name: say }), true);
+            return finish(bookEnding(done.reason === 'page' || done.reason === 'missing' || done.reason === 'failed' || done.reason === 'going' ? done.reason : 'disabled', language, { name: say }), true);
           continue;
         }
         show(say, index + 1, 'click');

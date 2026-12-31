@@ -477,9 +477,9 @@ export interface AppServices {
   /** Makes the change that was undone again. */
   redoEdit: () => Promise<void>;
   /** `save()` plus a download of `<original-name>.pdf` — or, while a `SaveTarget` claims Save, to it. */
-  saveDocument: () => Promise<void>;
+  saveDocument: () => Promise<boolean>;
   /** Save to this device (a download, or the native save panel), whatever claims Save. */
-  saveToDevice: () => Promise<void>;
+  saveToDevice: () => Promise<boolean>;
   /** The bytes Save writes: the file as it stands, kept as an update of its own bytes where it can be. */
   bytesForSave: () => Promise<Uint8Array<ArrayBuffer> | null>;
   /** The same, with the generation of the document it is the file of: what `markSaved` is told once it is written. */
@@ -3654,12 +3654,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     saveForClose.current = () => save(false);
   }, [save]);
-  const saveDocument = useCallback(async () => {
-    await save(false);
-  }, [save]);
-  const saveToDevice = useCallback(async () => {
-    await save(true);
-  }, [save]);
+  const saveDocument = useCallback(() => save(false), [save]);
+  const saveToDevice = useCallback(() => save(true), [save]);
 
   const onFileInput = (event: ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files ? [...event.target.files] : [];

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { base64, desktop, onDesk, saveButton, shows } from './desk';
-import { chooseTool, test } from './helpers';
+import { corpus, test } from './helpers';
 
 /**
  * The editor's side of Ask ZOOD: it runs the command it is sent, and answers
@@ -74,10 +74,10 @@ test('Flatten form is a command: known while a form is open, done when asked, ta
   await expect.poll(async () => (await flattened(page))?.enabled).toBe(true);
 });
 
-test('Flatten form is in the Edit menu, off for a file with no form', async ({ page, stayLocal: _ }) => {
-  const { sheets } = await import('./desk');
-  await open(page, {}, sheets(1));
-  await shows(page, 1);
-  await chooseTool(page, 'Fill & sign');
+test('Flatten form is in the Edit menu, and off for a file with no form', async ({ page, stayLocal: _ }) => {
+  await open(page, {}, readFileSync(corpus('generated/chrome-notonaskh-justified-3pages.pdf')));
+  await shows(page, 3);
   expect((await flattened(page))?.enabled).toBe(false);
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Flatten form' })).toBeDisabled();
 });
