@@ -1,6 +1,6 @@
 import { fitted, tooLong } from '../ai/profile/fit';
 import type { Box } from '../ai/profile/fit';
-import { fieldTarget, headsAnUnknown, labelKey, namesAnotherPerson, namesTheFiller, proposeFill, readLabel, readsWhole, titleAbout } from '../ai/profile/wallet';
+import { fieldTarget, headsAnUnknown, headsTheOffice, labelKey, namesAnotherPerson, namesTheFiller, proposeFill, readLabel, readsWhole, titleAbout } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import type { PageRect, Proposal } from './formTypes';
 
@@ -143,8 +143,10 @@ export function aboutOthers(places: readonly Placed[], words: readonly PageWord[
       // Near the top of the page the title stands among them.
       const about = group.map((piece) => (written.indexOf(place) < TITLE_PLACES ? titleAbout(piece.text) : undefined));
       const heads = group.filter((_, at) => about[at] === undefined);
+      // "For office use only" beside a title is a box of its own: what is under the title, or "Personal details", is not in it.
+      const own = group.reduce((found, piece, at) => (about[at] !== undefined || (namesTheFiller(piece.text) && !headsTheOffice(piece.text)) ? at : found), -1);
       sections.push({
-        other: heads.some((piece) => namesAnotherPerson(piece.text)),
+        other: heads.some((piece) => namesAnotherPerson(piece.text)) || group.some((piece, at) => at > own && about[at] === undefined && headsTheOffice(piece.text)),
         unknown: heads.some((piece) => headsAnUnknown(piece.text)),
         title: about.includes('maybe') && !heads.some((piece) => namesTheFiller(piece.text)),
         places: [],

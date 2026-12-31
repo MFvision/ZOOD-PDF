@@ -104,12 +104,13 @@ describe('what My details offers for the places of a scanned form', () => {
     'Centre manager', 'Hospital director', 'Clinic doctor', 'Clinic nurse', 'Visit supervisor', 'Registration officer', 'Registration witness', 'Application guarantor', 'Manager approval request', 'Request for a companion', 'Manager - clinic', 'Clinic - doctor', 'Director of the hospital', 'Registration employee',
     'Form received by', 'Application received by', 'Request approved by manager', 'Permit issued by', 'Checked by', 'To be completed by the office', 'For clinic use', 'For office use only', 'Hospital use only', 'For staff use only', 'Application auditor',
     'مدير المركز', 'مشرف المركز', 'طبيب العيادة', 'ممرض العيادة', 'معلم المركز', 'مستلم الطلب', 'معتمد الطلب', 'مراجع الطلب', 'مدقق النموذج', 'موظف التسجيل', 'كفيل مقدم الطلب', 'مرافق الزيارة', 'المدير المعتمد للطلب', 'المدير - المركز', 'نموذج موافقة المدير',
+    'الموظف المختص', 'موظف الاستقبال', 'Reception staff', 'For use by the office', 'طلب توصية المدير',
     'لاستخدام العيادة', 'للاستخدام الرسمي', 'خاص بالمستشفى', 'خاص بالإدارة', 'يعبأ من قبل الإدارة', 'لاستخدام الموظف المختص',
   ])('under "%s" nothing is ticked', (top) => expect(under(top).filter((value) => !value.endsWith('?'))).toEqual([]));
   it.each([
     'Employee registration form', 'Clinic registration form', 'Visit request', 'Patient registration', 'Training application', 'Doctor visit form', 'Doctor visit', 'Doctor Saleh Clinic', 'Application for manager training', 'Leave request - direct manager', 'Form 12: doctor visit', 'Doctor visit form 2',
     'Application details', 'Visit details', 'To be completed by the applicant', 'Application submitted by', 'Applications received by 5 March are considered', 'Form to be completed by hand', 'Please return this form to your manager',
-    'طلب إجازة', 'نموذج تسجيل مريض', 'تسجيل مراجع', 'نموذج زيارة الطبيب', 'مجمع الطبيب الحديث', 'بيانات الطلب', 'تفاصيل الزيارة', 'خاص بالمتقدم', 'يعبأ من قبل المتقدم', 'بيانات الموظف', 'Visit form نموذج زيارة الطبيب',
+    'طلب إجازة', 'نموذج تسجيل مريض', 'تسجيل مراجع', 'نموذج زيارة الطبيب', 'مجمع الطبيب الحديث', 'بيانات الطلب', 'تفاصيل الزيارة', 'خاص بالمتقدم', 'خاص بمقدم الطلب', 'For use in Saudi Arabia', 'Payment received by cheque', 'يعبأ من قبل المتقدم', 'بيانات الموظف', 'Visit form نموذج زيارة الطبيب',
   ])('under "%s" the person\'s own are ticked', (top) => expect([under(top).length, under(top).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
   it('a box for the office beside the title does not empty the form', () => {
     expect(offered([['For office use only'], ['Doctor visit form'], [['Name:']], [['Mobile:']]])).toEqual({ 'Name:': 'Sara Alotaibi', 'Mobile:': '0501234567' });

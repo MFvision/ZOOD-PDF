@@ -424,12 +424,12 @@ const PEOPLE = new Set(
     uncle aunt cousin nephew niece grandfather grandmother grandparent grandson granddaughter grandchild stepfather stepmother
     fiance fiancee bride groom friend colleague coworker neighbour neighbor roommate housemate flatmate classmate
     recipient receiver addressee payee sender beneficiary nominee trustee caregiver carer nanny maid housemaid driver
-    coapplicant coborrower cosigner cosignatory introducer testator
+    coapplicant coborrower cosigner cosignatory introducer testator auditor inspector clerk receptionist registrar coordinator
     مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء اولاد طفل اطفال قريب اقارب اقرب
     معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد شهود شريك وكيل ولي وصي وريث مستفيد
     عم عمه خال خاله حفيد حفيده خطيب خطيبه صديق صديقه اصدقاء زميل زميله زملاء مستلم مرسل موكل مورث
     سائق عامله خادمه مربيه حاضنه
-    معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر موجر مستاجر مالك بائع مشتري
+    مدقق مفتش منسق مختص معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر موجر مستاجر مالك بائع مشتري
   `),
 );
 /** What a form calls the person who fills it in. Kept in one place: each is theirs alone, and somebody else's with a number after it. */
@@ -517,27 +517,63 @@ export function namesAnotherPerson(text: string): boolean {
 
 /** People a form is named after without being about them: "Doctor visit form", «طلب إجازة - المدير المباشر», «تسجيل مراجع» (a clinic's word for who comes to it). */
 const OF_THE_OFFICE = new Set(list('manager supervisor director doctor physician nurse teacher مدير مشرف طبيب ممرض معلم مدرس مراجع'));
-/** Words of a form's own name, or of the place it comes from. Not "approval": «موافقة المدير» heads the manager's own part. */
-const FORM_WORDS = new Set(list(`
-  form application request registration enrolment enrollment visit questionnaire survey permit clinic hospital centre center
-  نموذج استماره طلب تسجيل زياره استبيان تصريح سجل عياده مستشفي مجمع مركز مستوصف
-`));
+/** What a form calls itself, and the places forms come from. */
+const FORM_WORDS = new Set(list('form application request registration enrolment enrollment admission visit questionnaire survey permit نموذج استماره طلب تسجيل زياره استبيان تصريح سجل'));
+const PLACE_WORDS = new Set(list('clinic hospital centre center عياده مستشفي مجمع مركز مستوصف'));
+const STAFF = new Set(list('employee staff موظف موظفه'));
+const COUNTERS = new Set(list('reception counter hr office استقبال اداره موارد'));
+const APPROVAL = /(^| )(approval|approve|authori[sz]ation|recommendation|(?:ال)?(?:موافقه|اعتماد|توصيه|تزكيه))( |$)/;
+const isIn = (words: ReadonlySet<string>, word: string | undefined): boolean => word !== undefined && bare(word).some((w) => words.has(w));
+
+/** The words of one script and the one they are all about: the last in English, up to "for" or "of" ("Clinic doctor", "Doctor visit form"), the first in Arabic («طبيب العيادة», «نموذج زيارة الطبيب»). */
+function byScript(text: string): { words: string[]; main: string | undefined }[] {
+  // «مندوب مقدم الطلب» is a person, not a request; "Form 12" is a form.
+  const words = readKey(text).replace(/(مقدمه?|صاحبه?) الطلب/g, '$1').split(' ').filter((word) => /\p{L}{2}/u.test(word));
+  const arabic = words.filter(hasArabic);
+  const latin = words.filter((word) => !hasArabic(word));
+  const end = latin.findIndex((word, at) => at > 0 && /^(for|of|to|by|from|with|in|at)$/.test(word));
+  return [{ words: arabic, main: arabic[0] }, { words: latin, main: (end < 0 ? latin : latin.slice(0, end)).at(-1) }].filter((part) => part.words.length > 0);
+}
+
 /**
  * Whose details the title of a page is about: it says what the form is, so
  * "Doctor visit form" says nothing (`null`), and "Emergency contact form"
  * that they may be another person's (`'maybe'`). `undefined` for words that
- * are no title: "Guarantor" at the top of a page heads what is under it.
+ * are no title: "Guarantor" at the top of a page heads what is under it, and
+ * so does "Clinic doctor", whose main word is the doctor.
  */
 export function titleAbout(text: string): 'maybe' | null | undefined {
-  // «مندوب مقدم الطلب» is a person, not a request.
-  const words = readKey(text).replace(/(مقدمه?|صاحبه?) الطلب/g, '$1').split(' ');
-  if (!words.some((word) => bare(word).some((w) => FORM_WORDS.has(w)))) return undefined;
-  return namesAnotherPerson(words.filter((word) => !bare(word).some((w) => OF_THE_OFFICE.has(w))).join(' ')) ? 'maybe' : null;
+  const [first = '', ...after] = text.split(/\s[-–—]\s|[|:/،,()]/).filter((part) => part.trim());
+  const parts = byScript(first);
+  const forms = parts.some((part) => isIn(FORM_WORDS, part.main));
+  if (!forms && !parts.some((part) => isIn(PLACE_WORDS, part.main))) return undefined;
+  if (parts.some((part) => !isIn(FORM_WORDS, part.main) && !isIn(PLACE_WORDS, part.main) && namesAnotherPerson(part.words.join(' ')))) return undefined;
+  // "Clinic - doctor": the place, and then whose part this is.
+  if (!forms && namesAnotherPerson(after.join(' '))) return undefined;
+  if (!namesAnotherPerson(text)) return null;
+  const others = byScript(text).flatMap((part) => part.words).filter((word) => !isIn(OF_THE_OFFICE, word));
+  return APPROVAL.test(readKey(text)) || namesAnotherPerson(others.join(' ')) ? 'maybe' : null;
+}
+
+/** "Application received by", "To be completed by the office": not "received by 5 March", nor "completed by hand". */
+const DONE_BY =
+  /(?:^| )(?:received|approved|issued|verified|reviewed|checked|processed|authori[sz]ed|endorsed|completed|filled|for use)(?: in| out)? by(?: (?!\d|the end|hand|cheque|check|cash|card|bank transfer|post|mail|e mail|email|fax|courier|phone|january|february|march|april|may|june|july|august|september|october|november|december|sunday|monday|tuesday|wednesday|thursday|friday|saturday)(.+))?$|(?:^| )من قبل (.+)$/;
+const FOR_USE = /(?:^| )(?:use only|for (?:\S+ ){1,2}use|(?:official|office|internal) use)(?: |$)|(?:^| )(?:ل|لل|ال)?(?:استخدام|استعمال) |(?:^| )خاصه? ب/;
+/** Whether a heading keeps what follows for whoever takes the form in: "For clinic use", «موظف التسجيل», «لاستخدام العيادة». */
+export function headsTheOffice(text: string): boolean {
+  const key = readKey(text);
+  const by = DONE_BY.exec(key);
+  if (by) return !namesTheFiller(by[1] ?? by[2] ?? '');
+  // Staff take forms in as well as fill them in: "For staff use only".
+  if (FOR_USE.test(key)) return !namesTheFiller(key.replace(/(خاصه?) ب/, '$1 ')) || (/(^| )(use|استخدام|لاستخدام|للاستخدام|لاستعمال|للاستعمال)( |$)/.test(key) && key.split(' ').some((word) => isIn(STAFF, word)));
+  return byScript(text).some(({ words, main }) => isIn(STAFF, main) && words.some((word) => [FORM_WORDS, PLACE_WORDS, COUNTERS].some((set) => isIn(set, word))));
 }
 const FILLER = new Set(list(`${SELF} ${SELF_AR} your my personal شخصي شخصيه`));
 /** Whether these words say they are about the person who fills the form in: "Employee name", «اسم المريض», "Your details". */
 export function namesTheFiller(text: string): boolean {
-  return readKey(text).split(' ').some((word) => bare(word).some((w) => FILLER.has(w))) && !namesAnotherPerson(text);
+  const key = readKey(text);
+  // «مقدم الطلب», not «مقدم الخدمة».
+  return (/(^| )(مقدمه?|صاحبه?) الطلب( |$)/.test(key) || key.split(' ').some((word) => bare(word).some((w) => FILLER.has(w)))) && !namesAnotherPerson(text);
 }
 
 /**
@@ -680,7 +716,7 @@ export function headsAnUnknown(text: string): boolean {
   if (!/(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key)) return false;
   let rest = ` ${key} `;
   for (const { phrase } of PHRASES) rest = rest.replaceAll(` ${phrase} `, ' | ');
-  return rest.split(' ').some((word) => word !== '' && word !== '|' && word !== 'particulars' && !isPlain(word) && !inContext(word) && !bare(word).some((w) => PARTS.has(w)));
+  return rest.split(' ').some((word) => word !== '' && word !== '|' && word !== 'particulars' && !isPlain(word) && !inContext(word) && !bare(word).some((w) => PARTS.has(w) || FORM_WORDS.has(w)));
 }
 
 /** Every word of the phrases above and of `PLAIN`, long enough that one letter does not make it another. */
