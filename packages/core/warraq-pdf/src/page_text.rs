@@ -46,6 +46,9 @@ const MAX_GENERAL: usize = 64;
 /// Show operators listed for one page at most, ten times those of the
 /// densest page: a form of thousands may be drawn thousands of times.
 const MAX_RUNS: usize = 500_000;
+/// Pictures of one page kept at most: a scan may be cut into hundreds of
+/// strips.
+const MAX_PICTURES: usize = 1_000;
 /// Marked-content sequences one inside the other at most, in one stream: a
 /// run in deeper ones is taken for one in the last of these.
 const MAX_NESTED: usize = 64;
@@ -208,6 +211,9 @@ pub(crate) struct PageText {
     pub runs: Vec<Run>,
     pub sequences: Vec<Sequence>,
     pub blocks: Vec<Block>,
+    /// The pictures drawn: how many runs came before each, and the transform
+    /// from the page's user space to the square it fills.
+    pictures: Vec<(usize, Matrix)>,
     /// Whether a form of the page draws itself, by way of others or not.
     looped: bool,
     together: OnceCell<Together>,
@@ -342,6 +348,7 @@ impl PageText {
                 runs: vec![],
                 sequences: vec![],
                 blocks: vec![],
+                pictures: vec![],
                 looped: false,
                 together: OnceCell::new(),
                 by_block: OnceCell::new(),
@@ -527,6 +534,21 @@ impl PageText {
             Held::Box(area) => self.within(doc, frame, *area, MAX_LOOKED_AT),
             Held::Runs(leads) => self.lines_of(&self.together(doc).line, leads.iter()),
         }
+    }
+
+    /// Whether each of these runs starts where a picture is drawn after it.
+    /// It may be seen all the same: the picture may be clipped to a part of
+    /// itself, or let what is under it through.
+    pub fn under_a_picture(&self, runs: &[usize]) -> bool {
+        let under = |k: &usize| {
+            let run = &self.runs[*k];
+            let later = self.pictures.partition_point(|(before, _)| before <= k);
+            self.pictures[later..].iter().any(|(_, to_square)| {
+                let (x, y) = to_square.apply(run.x, run.y);
+                (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)
+            })
+        };
+        !runs.is_empty() && runs.iter().all(under)
     }
 
     /// The runs of the page's own lines that `leads` start.
@@ -832,8 +854,14 @@ impl Walk<'_> {
         let Ok(form) = doc.get_object(id).and_then(Object::as_stream) else {
             return;
         };
-        if form.dict.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Form") {
-            return;
+        match form.dict.get(b"Subtype").and_then(Object::as_name) {
+            Ok(b"Form") => {}
+            Ok(b"Image") if self.out.pictures.len() < MAX_PICTURES => {
+                let before = self.out.runs.len();
+                (self.out.pictures).extend(drawn.ctm.invert().map(|to_square| (before, to_square)));
+                return;
+            }
+            _ => return,
         }
         if self.drawing.contains(&id) {
             self.out.looped = true;

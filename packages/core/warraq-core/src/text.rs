@@ -21,6 +21,9 @@ use crate::{CoreError, Document};
 const SCALE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
 /// Letters smaller than this cannot be read, and larger ones have no page.
 const SIZE: std::ops::RangeInclusive<f32> = 0.5..=4000.0;
+/// Pixels looked at across a paragraph, and down it, to see whether it is
+/// seen.
+const LOOKED_AT: usize = 256;
 /// How much of a block must stay on the page when it is moved, in points.
 const KEPT_ON_PAGE: f32 = 1.0;
 
@@ -50,8 +53,9 @@ pub struct ParagraphFont {
     /// edit that keeps to its letters needs no other font
     /// (`warraq_pdf::ownfont`). Never true for right-to-left text.
     pub own_font: bool,
-    /// Whether moving the words moves what is seen: false for the invisible
-    /// text a scan carries over its picture, whose words would stay behind.
+    /// Whether moving the words moves what is seen: false for the text a
+    /// scan carries over its picture, unseen, or under it. The picture's
+    /// words would stay behind.
     pub movable: bool,
     /// Whether it is a block of its own: words that were added, changed or
     /// moved.
@@ -157,7 +161,7 @@ impl Document {
                         && fonts
                             .own_font(&held)
                             .is_some_and(|font| font.covers(&para.text)),
-                    movable: !fonts.hidden(&held),
+                    movable: !self.out_of_sight(index, &fonts, para, how),
                     added: how.block.is_some(),
                     run: how.wraps().map(|(left, right)| right - left),
                 }
@@ -251,7 +255,7 @@ impl Document {
         self.stays_on_page(index, para.bbox, by)?;
         let (line_size, baseline) = how.first();
         let mut fonts = PageFonts::read(&self.pdf, index)?;
-        let hidden = fonts.hidden(&held);
+        let hidden = self.out_of_sight(index, &fonts, &para, &how);
         if hidden && by != (0.0, 0.0) {
             return Err(CoreError::Picture);
         }
@@ -455,9 +459,11 @@ impl Document {
         change: Matrix,
     ) -> Result<usize, CoreError> {
         let held = how.held.clone();
-        if PageFonts::read(&self.pdf, index)?.hidden(&held) {
+        let fonts = PageFonts::read(&self.pdf, index)?;
+        if self.out_of_sight(index, &fonts, para, how) {
             return Err(CoreError::Picture);
         }
+        drop(fonts);
         let cover = self.cover_for(index, para, how);
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
@@ -480,13 +486,15 @@ impl Document {
     /// answer is `E_PICTURE`, and nothing is changed.
     pub fn delete_text(&mut self, index: usize, para_index: usize) -> Result<(), CoreError> {
         let (para, how, _) = self.paragraph(index, para_index)?;
+        let fonts = PageFonts::read(&self.pdf, index)?;
         let cover = match self.picture_words_of(index, &para, &how) {
             PictureWords::Under(cover) => Some(cover),
-            PictureWords::Uncoverable if PageFonts::read(&self.pdf, index)?.hidden(&how.held) => {
+            PictureWords::Uncoverable if self.out_of_sight(index, &fonts, &para, &how) => {
                 return Err(CoreError::Picture);
             }
             _ => None,
         };
+        drop(fonts);
         self.pdf_mut()
             .delete_text(index, &how.held, cover.as_ref())?;
         self.refresh_after_edit()
@@ -497,7 +505,8 @@ impl Document {
     /// text, a picture's edge, or the page's own margin.
     pub fn text_room(&self, index: usize, para_index: usize) -> Result<Room, CoreError> {
         let (para, how, around) = self.paragraph(index, para_index)?;
-        let hidden = PageFonts::read(&self.pdf, index)?.hidden(&how.held);
+        let fonts = PageFonts::read(&self.pdf, index)?;
+        let hidden = self.out_of_sight(index, &fonts, &para, &how);
         room::measure(self, index, &asked_about(&how, &para, hidden, around))
     }
 
@@ -600,6 +609,51 @@ impl Document {
         self.paragraph_of_block(index, id)
     }
 
+    /// Whether a paragraph's words are not what is seen where they are: the
+    /// invisible text a scan carries over its picture, or, as other scanners
+    /// do it, text its picture is drawn on top of. Of the second the drawn
+    /// page is asked: a picture may be cut by a clip, or let the words
+    /// through.
+    fn out_of_sight(
+        &self,
+        index: usize,
+        fonts: &PageFonts<'_>,
+        para: &Paragraph,
+        how: &HeldText,
+    ) -> bool {
+        fonts.hidden(&how.held)
+            || (fonts.under_a_picture(&how.held) && self.unseen(index, para.bbox).unwrap_or(false))
+    }
+
+    /// Whether a box of the page looks the same without the page's text.
+    fn unseen(&self, index: usize, (x, y, w, h): Rect) -> Option<bool> {
+        let shown = self.page_seen(index, true).ok()?;
+        let without = self.page_seen(index, false).ok()?;
+        let (width, height) = (shown.width as usize, shown.height as usize);
+        let same_size = (without.width, without.height) == (shown.width, shown.height);
+        if !same_size || width == 0 || height == 0 {
+            return None;
+        }
+        let px = width as f32 / self.page_size(index).ok()?.0;
+        let across = |v: f32| (v * px).clamp(0.0, width as f32) as usize;
+        let down = |v: f32| (v * px).clamp(0.0, height as f32) as usize;
+        let (columns, rows) = (across(x)..across(x + w), down(y)..down(y + h));
+        // Every pixel of a line of text, and as many of a larger box.
+        let step = |n: usize| (n / LOOKED_AT).max(1);
+        let (over, under) = (step(columns.len()), step(rows.len()));
+        let changed = |cx: usize, cy: usize| {
+            let at = (cy * width + cx) * 4;
+            let (a, b) = (shown.rgba.get(at..at + 4), without.rgba.get(at..at + 4));
+            a.zip(b).is_some_and(|(a, b)| {
+                (0..4).map(|k| i32::from(a[k].abs_diff(b[k]))).sum::<i32>() > 48
+            })
+        };
+        let mut pixels = rows
+            .step_by(under)
+            .flat_map(|cy| columns.clone().step_by(over).map(move |cx| (cx, cy)));
+        Some(!pixels.any(|(cx, cy)| changed(cx, cy)))
+    }
+
     /// What to paint where a paragraph of the page's own was, once its words
     /// are gone from there: a picture under them may have them too.
     fn cover_for(&self, index: usize, para: &Paragraph, how: &HeldText) -> Option<Cover> {
@@ -632,8 +686,7 @@ impl Document {
         if !(page_width > 0.0 && page_height > 0.0 && w > 0.0 && h > 0.0) {
             return None;
         }
-        let scale = self.scale_to_look_at(index).ok()?;
-        let (bitmap, _) = self.render_without_text(index, scale).ok()?;
+        let bitmap = self.page_seen(index, false).ok()?;
         let (bw, bh) = (bitmap.width as i64, bitmap.height as i64);
         if bitmap.rgba.len() < (bw * bh * 4) as usize {
             return None;
@@ -685,7 +738,7 @@ impl Document {
         // Ink inside: the words in the picture. Most of what the page shows
         // there must be in the picture too, so an underline or a rule under
         // ordinary text is not taken for words.
-        let shown = self.page_seen(index).ok()?;
+        let shown = self.page_seen(index, true).ok()?;
         if shown.width != bitmap.width || shown.rgba.len() < bitmap.rgba.len() {
             return None;
         }

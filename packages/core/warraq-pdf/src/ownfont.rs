@@ -550,6 +550,14 @@ impl<'a> PageFonts<'a> {
         !runs.is_empty() && runs.iter().all(|run| run.ink.hidden())
     }
 
+    /// Whether a picture is drawn where all of a paragraph's runs start,
+    /// after them. Some scanners put the words they read there: whether they
+    /// are seen, only the drawn page tells.
+    pub fn under_a_picture(&self, held: &Held) -> bool {
+        let runs = self.page.looked_at(&self.pdf.doc, &self.frame, held);
+        self.page.under_a_picture(&runs)
+    }
+
     /// The face a paragraph is set in, as the file names it: that of the
     /// font most of its runs use.
     pub fn face_of(&mut self, held: &Held) -> Option<OriginalFace> {

@@ -156,7 +156,7 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         return Ok(nothing_more);
     }
 
-    let bitmap = doc.page_seen(index)?;
+    let bitmap = doc.page_seen(index, true)?;
     let mut seen = Seen {
         px: bitmap.width as f32 / page_width,
         width: i64::from(bitmap.width),
