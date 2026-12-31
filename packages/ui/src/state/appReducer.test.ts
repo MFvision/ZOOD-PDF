@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appReducer, createInitialState, hasUnsavedEdits, PANE_MAX_WIDTH, warraqOwnsDocument } from './appReducer';
 import type { AppState, DocumentInfo } from './appReducer';
+import { redo, undo } from '../edit/editStack';
 import { MAX_ZOOM, MIN_ZOOM } from './zoom';
 import { combinedFileName, comparisonFileName, extractedFileName, pdfFileName } from './saveFile';
 import { sanitizePreferences } from './preferences';
@@ -106,6 +107,68 @@ describe('appReducer edit state', () => {
     expect(state.edit.pageRevisions).toEqual({ 1: 1 });
     expect(state.edit.editing).toBeNull();
     expect(state.edit.busy).toBe(false);
+  });
+
+  describe('the chosen block of text', () => {
+    const at = (page: number, paragraphIndex: number) => ({ page, paragraphIndex });
+    /** A document with one block of page 1 chosen. */
+    const chosen = () => appReducer(appReducer(withDocument(), { type: 'EDIT_MODE', active: true }), { type: 'EDIT_CHOOSE', block: at(1, 2) });
+
+    it('is one block or none, and choosing it again changes nothing', () => {
+      const state = chosen();
+      expect(state.edit.chosen).toEqual(at(1, 2));
+      expect(appReducer(state, { type: 'EDIT_CHOOSE', block: at(1, 2) })).toBe(state);
+      expect(appReducer(state, { type: 'EDIT_CHOOSE', block: null }).edit.chosen).toBeNull();
+    });
+
+    it('gives way to its own editor, and is chosen again when that closes', () => {
+      const open = appReducer(chosen(), { type: 'EDIT_OPEN', page: 1, paragraphIndex: 3 });
+      expect(open.edit).toMatchObject({ chosen: null, editing: at(1, 3) });
+      expect(appReducer(open, { type: 'EDIT_CANCEL' }).edit).toMatchObject({ chosen: at(1, 3), editing: null });
+    });
+
+    it('is let go when text is being placed, when Edit is left, and with the document', () => {
+      expect(appReducer(chosen(), { type: 'EDIT_PLACE', placing: true }).edit.chosen).toBeNull();
+      expect(appReducer(chosen(), { type: 'EDIT_MODE', active: false }).edit.chosen).toBeNull();
+      expect(appReducer(chosen(), { type: 'SET_ACTIVE_TOOL', tool: 'organize' }).edit.chosen).toBeNull();
+      expect(appReducer(chosen(), { type: 'DOCUMENT_CLOSED' }).edit.chosen).toBeNull();
+    });
+
+    it('is the block the change says after it, never the old number, which may mean its neighbour now', () => {
+      const moved = appReducer(chosen(), {
+        type: 'EDIT_FILE_CHANGED', page: 1, snapshot: 1, bytes: 10, chosen: { before: at(1, 2), after: at(1, 0) },
+      });
+      expect(moved.edit.chosen).toEqual(at(1, 0));
+      // A picture moved: no block of text is chosen by it.
+      expect(appReducer(chosen(), { type: 'EDIT_FILE_CHANGED', page: 1, snapshot: 1, bytes: 10 }).edit.chosen).toBeNull();
+      const gone = appReducer(chosen(), {
+        type: 'EDIT_FILE_CHANGED', page: 1, snapshot: 1, bytes: 10, chosen: { before: at(1, 2), after: null },
+      });
+      expect(gone.edit.chosen).toBeNull();
+    });
+
+    it('comes back with Undo and Redo: add, move and delete, one step each', () => {
+      const changes = [
+        { before: null, after: at(1, 4) },
+        { before: at(1, 4), after: at(1, 0) },
+        { before: at(1, 0), after: null },
+      ];
+      let state = withDocument();
+      changes.forEach((around, n) => {
+        state = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 1, snapshot: n + 1, bytes: 10, chosen: around });
+      });
+      expect(state.edit.stack.entries).toHaveLength(3);
+      const step = (way: typeof undo) => {
+        const { stack, change } = way(state.edit.stack)!;
+        state = appReducer(state, { type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false, chosen: change.chosen });
+        return state.edit.chosen;
+      };
+      // Undone: the deleted text is back and chosen, then where it was moved from, then not there at all.
+      expect([step(undo), step(undo), step(undo)]).toEqual([at(1, 0), at(1, 4), null]);
+      expect(undo(state.edit.stack)).toBeNull();
+      expect([step(redo), step(redo), step(redo)]).toEqual([at(1, 4), at(1, 0), null]);
+      expect(redo(state.edit.stack)).toBeNull();
+    });
   });
 
   it('a picture or link change goes on the same stack as text, after it', () => {

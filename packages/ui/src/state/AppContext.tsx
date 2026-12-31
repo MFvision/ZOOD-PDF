@@ -55,7 +55,9 @@ import { faceOf, fontForNewText, resolveFont } from '../edit/fontMatch';
 import type { FontUsed } from '../edit/fontMatch';
 import { resetEditPdf } from '../edit/editPdf';
 import { canRedo as canRedoStack, canUndo as canUndoStack, redo as redoStack, snapshotsIn, undo as undoStack } from '../edit/editStack';
-import type { EditEntry, StackStep } from '../edit/editStack';
+import type { ChosenAround, EditEntry, StackStep } from '../edit/editStack';
+import type { TextPlaced, TextReplaced, WithWords } from '../edit/textBlocks';
+import { textFailure } from '../edit/textBlocks';
 import type { TKey } from '../i18n/messages';
 import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } from './appReducer';
 import type { AppAction, AppState } from './appReducer';
@@ -443,15 +445,20 @@ export interface AppServices {
    * PDF, as one change that can be undone. A protected file needs its password.
    */
   replacePageFromFile: (file: { name: string; bytes: ArrayBuffer }, index: number, password?: string) => Promise<InsertOutcome>;
-  /** Replaces a paragraph and records it on the undo stack. */
-  commitParagraph: (entry: EditEntry) => Promise<void>;
+  /**
+   * Replaces a paragraph and records it on the undo stack. What is asked
+   * together with the words (`also`) is part of the same step: a move, a new
+   * width for its lines.
+   */
+  commitParagraph: (entry: EditEntry, also?: WithWords) => Promise<void>;
   /** Draws a new line of text at a point on a page, in page points. */
   addText: (page: number, x: number, y: number, size: number, text: string) => Promise<void>;
   /**
-   * Records a picture or link change on the undo stack: `before` is the
-   * file as it was (`save()` just before the change), put back on Undo.
+   * Records a picture, link or text-block change on the undo stack: `before`
+   * is the file as it was (`save()` just before the change), put back on Undo.
+   * `chosen` is the block of text it was made to, where it was to one.
    */
-  rememberFileChange: (page: number, before: Uint8Array) => void;
+  rememberFileChange: (page: number, before: Uint8Array, chosen?: ChosenAround) => void;
   /**
    * Whether `doc` is still the open document. A change takes the core a
    * moment: it asks before it keeps what it made, and drops it when the tab
@@ -2083,47 +2090,67 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /**
    * One paragraph replaced: the core is asked "this paragraph now reads like
-   * this". Only a commit calls it; undo and redo put back copies of the file
-   * (`restoreSnapshot`), because replaying a replace after the text has wrapped
-   * hit the wrong paragraph (sweep 2026-12-21, D6). `busy` keeps a second click
-   * from racing the first, and a failure leaves the stack untouched so the UI
-   * never claims an edit the document does not have.
+   * this", and to move it or run its lines wider in the same call when that
+   * was asked with it. Only a commit calls it; undo and redo put back copies of
+   * the file (`restoreSnapshot`), because replaying a replace after the text
+   * has wrapped hit the wrong paragraph (sweep 2026-12-21, D6). `busy` keeps a
+   * second click from racing the first, and a failure leaves the stack
+   * untouched so the UI never claims an edit the document does not have.
    */
   const replaceParagraph = useCallback(
     async (
-      page: number,
-      paragraphIndex: number,
-      text: string,
-    ): Promise<{ fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean } | null> => {
+      { page, paragraphIndex, before, after }: EditEntry,
+      { by, width }: WithWords,
+    ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean } | null> => {
       const doc = documentRef.current;
       if (!doc || stateRef.current.edit.busy) return null;
       dispatch({ type: 'EDIT_BUSY', busy: true });
+      // A copy of the font each time: the bytes go to the worker, and the app keeps its own.
+      const replace = async (font: Uint8Array | null) =>
+        (
+          await doc.call<TextReplaced>(
+            'text.replace',
+            { page, para: paragraphIndex, text: after, by, width },
+            font ? [font.slice().buffer as ArrayBuffer] : [],
+          )
+        ).result;
       try {
-        const choice = stateRef.current.edit.font;
-        if (choice !== 'auto') {
-          const result = await doc.replace_paragraph(page, paragraphIndex, text, await loadEditFont(choice));
-          const fontUsed: FontUsed = { source: 'chosen', name: editFontName(choice), wanted: null };
-          return { fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+        // The same words, only somewhere else: the letters are not drawn again at all.
+        if (after === before && by && width === undefined) {
+          const { result } = await doc.call<TextPlaced>('text.move', { page, para: paragraphIndex, by });
+          return { para: result.para, fontSubstituted: false, shrunk: false };
         }
-        // Automatic (`edit/fontMatch.ts`): the paragraph's own font first —
-        // no font handed over asks the core for it — then one found for it.
+        const choice = stateRef.current.edit.font;
         const paragraph = (await doc.paragraphs(page))[paragraphIndex];
         const face = faceOf(paragraph);
-        try {
-          const result = await doc.replace_paragraph(page, paragraphIndex, text, new Uint8Array(0));
-          const fontUsed: FontUsed = { source: 'own', name: face?.family ?? '', wanted: face?.family ?? null };
-          return { fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
-        } catch (err) {
-          // Only "its own font cannot draw this" falls through; nothing was changed.
-          if (!(err instanceof Error) || !err.message.includes('E_OWN_FONT')) throw err;
+        // Its own font first — none handed over asks the core for it — unless
+        // the person chose a face for the new words. New lines for the same
+        // words are no reason to change what they are written in.
+        if (choice === 'auto' || after === before) {
+          try {
+            const result = await replace(null);
+            const fontUsed: FontUsed = { source: 'own', name: face?.family ?? '', wanted: face?.family ?? null };
+            return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+          } catch (err) {
+            // Only "its own font cannot draw this" falls through; nothing was changed.
+            if (!(err instanceof Error) || !err.message.includes('E_OWN_FONT')) throw err;
+          }
         }
-        const { used, bytes } = await resolveFont(face, text, paragraph?.direction ?? 'ltr', hostFontProviders(client));
-        const result = await doc.replace_paragraph(page, paragraphIndex, text, bytes);
-        return { fontSubstituted: result.fontSubstituted, fontUsed: used, shrunk: result.shrunk === true };
-      } catch {
+        if (choice !== 'auto') {
+          const result = await replace(await loadEditFont(choice));
+          const fontUsed: FontUsed = { source: 'chosen', name: editFontName(choice), wanted: null };
+          return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+        }
+        // Automatic (`edit/fontMatch.ts`): one found for it.
+        const { used, bytes } = await resolveFont(face, after, paragraph?.direction ?? 'ltr', hostFontProviders(client));
+        const result = await replace(bytes);
+        // Words added here, corrected in the very face they were added in: nothing was substituted.
+        const same = paragraph?.added === true && used.source === 'bundled' && used.name.toLowerCase() === used.wanted?.toLowerCase();
+        return { para: result.para, fontSubstituted: result.fontSubstituted && !same, fontUsed: used, shrunk: result.shrunk === true };
+      } catch (error) {
         if (!stillOpen(doc)) return null;
         dispatch({ type: 'EDIT_BUSY', busy: false });
-        dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+        dispatch({ type: 'DOCUMENT_FAILED', error: textFailure(error) });
         return null;
       }
     },
@@ -2147,8 +2174,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const rememberFileChange = useCallback(
-    (page: number, before: Uint8Array) =>
-      changeDocument({ type: 'EDIT_FILE_CHANGED', page, snapshot: keepSnapshot(before), bytes: before.byteLength }),
+    (page: number, before: Uint8Array, chosen?: ChosenAround) =>
+      changeDocument({ type: 'EDIT_FILE_CHANGED', page, snapshot: keepSnapshot(before), bytes: before.byteLength, chosen }),
     [keepSnapshot, changeDocument],
   );
 
@@ -2160,9 +2187,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state.edit.stack]);
 
   /**
-   * A new line of text where the user pointed. There is no paragraph to
-   * replay for it, so it goes on the undo stack as a picture or link change
-   * does: the file as it was is kept, and Undo puts it back.
+   * A new line of text where the person pointed: a block of its own, chosen
+   * once it is there, so that moving it and taking it away are beside it. The
+   * file as it was is kept, as for a picture or a link, and Undo puts it back.
    */
   const addTextNow = useCallback(
     async (page: number, x: number, y: number, size: number, text: string) => {
@@ -2176,13 +2203,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const font = await loadEditFont(fontForNewText(stateRef.current.edit.font, text));
         const before = await doc.save();
-        await doc.add_text(page, x, y, size, text, font);
+        const { result } = await doc.call<TextPlaced>('text.add', { page, x, y, size, text }, [font.slice().buffer as ArrayBuffer]);
         if (!stillOpen(doc)) return;
-        rememberFileChange(page, before);
-      } catch {
+        rememberFileChange(page, before, { before: null, after: { page, paragraphIndex: result.para } });
+      } catch (error) {
         if (!stillOpen(doc)) return;
         dispatch({ type: 'EDIT_BUSY', busy: false });
-        dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+        dispatch({ type: 'DOCUMENT_FAILED', error: textFailure(error) });
       }
     },
     [rememberFileChange, stillOpen],
@@ -2199,11 +2226,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * last line twice once the new text wrapped (`edit/editStack.ts`).
    */
   const commitParagraph = useCallback(
-    (entry: EditEntry) =>
+    (entry: EditEntry, also: WithWords = {}) =>
       underWay(
         (async () => {
-          if (entry.after === entry.before) {
+          const moved = also.by !== undefined && (also.by[0] !== 0 || also.by[1] !== 0);
+          if (entry.after === entry.before && !moved && also.width === undefined) {
             dispatch({ type: 'EDIT_CANCEL' });
+            if (also.leave) dispatch({ type: 'EDIT_CHOOSE', block: null });
             return;
           }
           // The file as it was, for Undo: see `restoreSnapshot`.
@@ -2217,9 +2246,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
             return;
           }
           if (!stillOpen(doc)) return;
-          const applied = await replaceParagraph(entry.page, entry.paragraphIndex, entry.after);
-          if (applied === null || !stillOpen(doc)) return;
-          changeDocument({ type: 'EDIT_APPLIED', entry, snapshot: keepSnapshot(before), bytes: before.byteLength, ...applied });
+          const done = await replaceParagraph(entry, { ...also, by: moved ? also.by : undefined });
+          if (done === null || !stillOpen(doc)) return;
+          const { para, ...applied } = done;
+          const block = (paragraphIndex: number) => ({ page: entry.page, paragraphIndex });
+          changeDocument({
+            type: 'EDIT_APPLIED',
+            entry,
+            snapshot: keepSnapshot(before),
+            bytes: before.byteLength,
+            chosen: { before: block(entry.paragraphIndex), after: also.leave ? null : block(para) },
+            ...applied,
+          });
         })(),
       ),
     [underWay, replaceParagraph, changeDocument, stillOpen, keepSnapshot],
@@ -2264,7 +2302,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!taken) return;
       const { change, stack } = taken;
       if (await restoreSnapshot(change.snapshot)) {
-        changeDocument({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false });
+        changeDocument({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false, chosen: change.chosen });
       }
     },
     [restoreSnapshot, changeDocument],
