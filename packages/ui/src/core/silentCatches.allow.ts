@@ -60,8 +60,8 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Closing or freeing a handle, a recogniser or an engine that is no longer needed: nothing the person did or kept depends on it.",
   },
   "ask/presence.ts": {
-    count: 2,
-    why: "The bubble's settings: `null` is shown as \"not available on this system\" by the settings page.",
+    count: 1,
+    why: "Reading the bubble's settings: `null` is shown as \"not available on this system\" by the settings page.",
   },
   "ask/quick.ts": {
     count: 1,

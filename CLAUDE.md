@@ -468,8 +468,8 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
    nothing.
 4. **Testing against yesterday's engine, or the mock one.** The built engine is git-ignored,
    and without it the interface quietly loads a mock (`core/loadModule.ts`), so tests can pass
-   on fake answers. Playwright serves `apps/web/dist` and does not build it. Rebuild the
-   engine and the web app before every browser test.
+   on fake answers. Playwright serves `apps/web/dist` and does not build it, and refuses to
+   start when it is older than its source (`e2e/freshBuild.ts`): build what it names.
 5. **One language, or text typed into a component.** `i18n.test.ts` fails on a key missing
    from either file, mismatched placeholders, an old name (Warraq, ورّاق) or a competitor's
    name. Add both languages in the same change, and reread the Arabic as a native reader.
@@ -531,6 +531,34 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
     `docs/feature-matrix.md` marks done, and lists only downloads that exist.
 24. **Asking the owner a technical question, or answering with jargon.** Decide, then report
     in plain words what changed for him.
+
+## What stops each mistake
+
+The rules above are read and still broken, so each one that can be is held by a check. **When the
+owner corrects you, fix the mistake and add its row here. If its row is already here and says
+"nothing", that is a repeat: build the check in the same change**, at the highest level that works
+(one owner in the code, then a type, then a lint or a scan whose error names what to use, then a
+test; words last). A check covers every file, the next one too, never a list of the files that were
+wrong: two bugs came back in a new file beside a guarded one. Show it failing on the commit where
+the mistake shipped. Remove a row once its mistake cannot happen.
+
+| Mistake (times seen) | What stops it |
+| --- | --- |
+| A setting written in place, or a failed write answered "done" (7 files on 2026-12-21, 6 more on 2026-12-31) | `src-tauri/tests/one_way.rs`: only `save.rs` and `kept.rs` write; in the interface `core/silentCatches.test.ts` |
+| A window working out positions itself (3 fixes, the last after "it came back") | `src-tauri/tests/one_way.rs`: only `geometry.rs`; `core/hostPoint.test.ts` for the page's side |
+| Browser tests on an old build, or on the stand-in engine (rule 4; twice) | `apps/web/e2e/freshBuild.ts` stops the run before the first test |
+| A release built from a branch without what `app` has (2026-10-31) | `scripts/ci/release-base.sh`, the first job of `desktop-release.yml` |
+| A full artifact store turning a passing build red (3 fixes, a workflow at a time); a workflow on its own Rust version | `apps/web/src/workflows.test.ts`, over every workflow |
+| An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
+| A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
+| One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
+| A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
+| A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
+| A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |
+| A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
+| A conversion or cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
+| Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |
+| Claiming what was not run (rule 18), jargon (rule 24) | Nothing can: judgment |
 
 ## Before you say a task is done
 
