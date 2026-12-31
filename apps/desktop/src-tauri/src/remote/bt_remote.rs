@@ -1,5 +1,5 @@
 /// Opens a phone's connection up to its hello, with `code` (a new phone), and gives back the socket.
-async fn bt_hello(url: &str, name: &str) -> (Socket, SealKey, String) {
+async fn bt_hello(url: &str, name: &str, was: Option<&str>) -> (Socket, SealKey, String) {
     use futures_util::SinkExt;
     use tokio_tungstenite::tungstenite::Message;
     let (address, code) = url.split_once("/#k=").unwrap();
@@ -10,7 +10,7 @@ async fn bt_hello(url: &str, name: &str) -> (Socket, SealKey, String) {
     let Message::Text(challenge) = next(&mut socket).await else { panic!("no challenge") };
     let challenge: Value = serde_json::from_str(challenge.as_str()).unwrap();
     let challenge = challenge["c"].as_str().unwrap().to_string();
-    let inside = serde_json::json!({ "c": challenge, "name": name }).to_string();
+    let inside = serde_json::json!({ "c": challenge, "name": name, "id": "this-scan", "was": was }).to_string();
     let hello = serde_json::json!({ "t": "hello", "device": null, "box": seal::to_base64(&seal::seal(&code, inside.as_bytes())) });
     socket.send(Message::Text(hello.to_string().into())).await.unwrap();
     (socket, code, challenge)
@@ -20,8 +20,8 @@ async fn bt_hello(url: &str, name: &str) -> (Socket, SealKey, String) {
 #[test]
 fn bt_a_letter_typed_on_the_phone_is_text_for_the_pc() {
     let key: SealKey = [5; 32];
-    // `{ ...message, s: outSeq, d: 'p' }` with message = { t: 'pc', k: 'text', s: 'a' }
-    let wire = serde_json::json!({ "t": "pc", "k": "text", "s": 1, "d": "p" });
+    // PR 157: the letters travel in `text`, numbered by the page's own run (`from`, `n`).
+    let wire = serde_json::json!({ "t": "pc", "k": "text", "text": "a", "from": "run", "n": 1, "s": 1, "d": "p" });
     let mut last = 0;
     let message = server::opened_in(&key, &mut last, &seal::seal(&key, wire.to_string().as_bytes())).expect("read");
     assert_eq!(input::parse(&message), Some(input::Act::Text("a".into())), "the PC was left with {message}");
@@ -50,7 +50,7 @@ fn bt_half_an_emoji_does_not_drop_the_connection() {
 fn bt_a_phone_that_left_before_allow_is_not_remembered() {
     let (shared, url, _told, _stop) = serve(false);
     tauri::async_runtime::block_on(async {
-        let (mut socket, _, _) = bt_hello(&url, "Slow").await; // the test host allows "Slow" after 1.5 s
+        let (mut socket, _, _) = bt_hello(&url, "Slow", None).await; // the test host allows "Slow" after 1.5 s
         let _ = next(&mut socket).await;
         drop(socket); // locked, or its Wi-Fi went
         tokio::time::sleep(Duration::from_millis(2500)).await;
@@ -64,11 +64,11 @@ fn bt_a_phone_that_left_before_allow_is_not_remembered() {
 fn bt_a_phone_back_while_the_question_is_open_is_not_refused() {
     let (_shared, url, _told, _stop) = serve(false);
     let said = tauri::async_runtime::block_on(async {
-        let (mut socket, _, _) = bt_hello(&url, "Slow").await;
+        let (mut socket, _, _) = bt_hello(&url, "Slow", None).await;
         let _ = next(&mut socket).await;
         drop(socket);
         tokio::time::sleep(Duration::from_millis(400)).await;
-        let (mut again, _, _) = bt_hello(&url, "Slow").await;
+        let (mut again, _, _) = bt_hello(&url, "Slow", None).await;
         next(&mut again).await.to_string()
     });
     assert!(!said.contains("refused"), "{said}");
@@ -86,8 +86,18 @@ fn bt_pairing_one_phone_again_does_not_forget_the_others() {
     std::thread::sleep(Duration::from_millis(1100));
     let mut url = url;
     tauri::async_runtime::block_on(async {
+        let mut was: Option<String> = None;
         for _ in 0..8 {
-            let (socket, _, _) = pair(&url).await;
+            // As the page does (link.ts): a new scan says who it was the last time.
+            let (mut socket, code, challenge) = bt_hello(&url, "iPhone", was.as_deref()).await;
+            let session = seal::session_key(&code, &challenge);
+            let device = loop {
+                if let tokio_tungstenite::tungstenite::Message::Binary(s) = next(&mut socket).await {
+                    let m: Value = serde_json::from_slice(&seal::open(&session, &s).unwrap()).unwrap();
+                    break m["device"].as_str().unwrap().to_string();
+                }
+            };
+            was = Some(device);
             drop(socket);
             tokio::time::sleep(Duration::from_millis(50)).await;
             shared.new_code();
@@ -96,6 +106,7 @@ fn bt_pairing_one_phone_again_does_not_forget_the_others() {
     });
     let names: Vec<String> = shared.phones.lock().unwrap().list().iter().map(|p| p.name.clone()).collect();
     assert!(names.contains(&"Desk PC".to_string()) && names.contains(&"Second phone".to_string()), "{names:?}");
+    assert_eq!(names.len(), 3, "{names:?}");
 }
 
 /// A damaged phone list is set aside, not written over by the next pairing.
@@ -148,7 +159,7 @@ fn bt_a_burst_does_not_lose_the_last_message() {
         let (mut socket, session, _first) = pair(&url).await;
         for n in 1..=300u64 { say(&mut socket, &session, n, serde_json::json!({ "t": "laser", "at": [0.5, 0.5] })).await; }
         say(&mut socket, &session, 301, serde_json::json!({ "t": "laser", "at": null })).await;
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        tokio::time::sleep(Duration::from_millis(1800)).await;
     });
     let last = told.try_iter().filter(|e| e["message"]["t"] == "laser").last().unwrap();
     assert!(last["message"]["at"].is_null(), "the laser's end was dropped: the dot stays on the slide");
@@ -170,4 +181,24 @@ fn bt_serve_for_the_browser() {
         std::thread::sleep(Duration::from_millis(50));
     }
     std::fs::write(format!("{out}/heard.json"), serde_json::to_vec(&heard).unwrap()).unwrap();
+}
+
+/// The first letter of a run is one of the messages dropped over the limit (240 a second): it is sent again and must still be typed.
+#[test]
+fn bt_the_first_letter_dropped_over_the_limit_is_typed_when_sent_again() {
+    let (shared, url, _told, _stop) = serve(true);
+    tauri::async_runtime::block_on(async {
+        let (mut socket, session, _first) = pair(&url).await;
+        let letter = |t: &str, n: u64| serde_json::json!({ "t": "pc", "k": "text", "text": t, "from": "run", "n": n });
+        for s in 1..=260u64 { say(&mut socket, &session, s, serde_json::json!({ "t": "laser", "at": [0.5, 0.5] })).await; }
+        say(&mut socket, &session, 261, letter("a", 1)).await;
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        say(&mut socket, &session, 262, letter("b", 2)).await;
+        // No answer to 1 for 2 s: the phone sends from the first unanswered again (typing.ts `tick`).
+        say(&mut socket, &session, 263, letter("a", 1)).await;
+        say(&mut socket, &session, 264, letter("b", 2)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    });
+    let typed: String = shared.host.typed().iter().filter_map(|l| l["text"].as_str().map(str::to_string)).collect();
+    assert_eq!(typed, "ab", "the first letter is answered as typed, and never was");
 }

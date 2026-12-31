@@ -9,7 +9,7 @@ export const FILES = '/mnt/project-files/break-test-editing/files/';
 const PATH = 'C:\\Users\\me\\Documents\\Talk.pdf';
 export type W = { __phone: (m: unknown, peer?: number) => void; __emit: (e: string, p: unknown) => void; __sent: { message: Record<string, unknown>; peer: number | null }[]; __calls: string[] };
 const status = (phones: unknown[]) => ({ running: true, url: null, qr: null, codeUntil: null, address: 'http://10.0.0.2:47800/', phones, remembered: [], pcControl: false, pcControlAvailable: true, clipboard: true, clipboardAvailable: true, keepReady: false, waiting: 0, pcPairing: false, codeUsed: true });
-export async function desk(page: Page, file = THREE, label = 'main') {
+export async function desk(page: Page, file = THREE, label = 'main', phones: unknown[] = [{ peer: 1, device: 'd', name: 'iPhone' }]) {
   await page.addInitScript(({ b64, path, label, status }) => {
     const w = window as unknown as Record<string, unknown>;
     const cbs = new Map<number, (p: unknown) => void>(); const on = new Map<string, number[]>(); let next = 1; let given = [{ path, tool: null }];
@@ -30,7 +30,7 @@ export async function desk(page: Page, file = THREE, label = 'main') {
     Object.defineProperty(window, '__TAURI_INTERNALS__', { get: () => (shown ? stub : undefined), configurable: true });
     w.__emit = (event: string, payload: unknown) => (on.get(event) ?? []).forEach((h) => cbs.get(h)?.({ event, payload }));
     w.__phone = (message: unknown, peer = 1) => (w.__emit as (e: string, p: unknown) => void)('warraq://remote-message', { peer, message });
-  }, { b64: readFileSync(file).toString('base64'), path: PATH, label, status: status([{ peer: 1, device: 'd', name: 'iPhone' }]) });
+  }, { b64: readFileSync(file).toString('base64'), path: PATH, label, status: status(phones) });
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Current page' })).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(400);

@@ -23,9 +23,10 @@ async function tc(name, run) {
   catch (e) { results.push([name, 'FAIL']); console.log('FAIL', name, '\n    ', String(e.message).split('\n').slice(0, 6).join('\n     ')); }
 }
 const keys = async (page) => { await page.getByRole('button', { name: 'Control', exact: true }).tap(); await page.getByRole('tab', { name: 'Keyboard' }).tap(); };
-/** What the PC's text box would hold after the messages (one Backspace takes one letter as a person sees it, an emoji whole). */
-const typed = (pc) => { const seg = new Intl.Segmenter('en', { granularity: 'grapheme' }); let s = ''; for (const m of pc.heard) if (m.t === 'pc') { if (m.k === 'text') s += [...(typeof m.text === 'string' ? m.text : typeof m.s === 'string' ? m.s : '')].filter((c) => c >= ' ').slice(0, 500).join(''); else if (m.k === 'key' && m.key === 'backspace') s = [...seg.segment(s)].slice(0, -1).map((x) => x.segment).join(''); else if (m.k === 'key' && m.key === 'enter') s += '\n'; } return s; };
-
+const seg = new Intl.Segmenter('en', { granularity: 'grapheme' });
+/** What the PC's text box would hold (one Backspace takes one letter as a person sees it, an emoji whole). */
+const typed = (pc) => { let s = ''; const back = () => { s = [...seg.segment(s)].slice(0, -1).map((x) => x.segment).join(''); };
+  for (const m of pc.done) { if (m.k === 'text') s += [...(m.text ?? '')].filter((c) => c >= ' ').slice(0, 500).join(''); else if (m.k === 'erase') for (let i = 0; i < Math.min(500, m.times); i += 1) back(); else if (m.k === 'key' && m.key === 'backspace') back(); else if (m.k === 'key' && m.key === 'enter') s += '\n'; else if (m.k === 'click') s += '|'; else if (m.k === 'shortcut') s += `<${m.key}>`; } return s; };
 await tc('K0 plain typing, English and Arabic, and Enter reach the PC', async () => {
   const pc = new FakePc(); pc.state = docState(); const page = await newPhone(pc); await keys(page);
   await page.locator('.phone-type').pressSequentially('Hello مرحبا'); await page.locator('.phone-type').press('Enter');
@@ -65,6 +66,55 @@ await tc('K6 words typed while the link is down are not lost without a word', as
   await page.waitForTimeout(200); await pc.line.ws.close(); await page.keyboard.insertText('two '); await page.waitForTimeout(1500); await page.keyboard.insertText('three');
   await page.waitForTimeout(400); check(typed(pc) === 'one two three', `typed "one two three", the PC has ${JSON.stringify(typed(pc))}; phone field ${JSON.stringify(await f.inputValue())}`);
 });
+const box = (page) => page.locator('.phone-type');
+const start = async (over = {}) => { const pc = new FakePc(); Object.assign(pc, over); pc.state = docState(); const page = await newPhone(pc); await keys(page); await box(page).focus(); return { pc, page, ins: (t) => page.keyboard.insertText(t) }; };
+const same = (pc, want) => check(typed(pc) === want, `wanted ${JSON.stringify(want.slice(-80))}, the PC has ${JSON.stringify(typed(pc).slice(-80))}`);
+await tc('N1 the PC typed it but its answer was lost with the link: nothing comes twice', async () => {
+  const { pc, page, ins } = await start(); await ins('one '); await page.waitForTimeout(150); pc.mute = true; await ins('two '); await page.waitForTimeout(150); await pc.line.ws.close(); pc.mute = false; await ins('three'); await page.keyboard.press('Enter');
+  await page.waitForTimeout(3500); same(pc, 'one two three\n');
+});
+await tc('N2 letters and Enter keep their order over a dropped link', async () => {
+  const { pc, page, ins } = await start(); await ins('a'); await page.waitForTimeout(150); await pc.line.ws.close(); await ins('b'); await page.keyboard.press('Enter'); await ins('c'); await page.keyboard.press('Backspace'); await ins('d'); await page.keyboard.press('Enter'); await ins('e');
+  await page.waitForTimeout(3000); same(pc, 'ab\nd\ne');
+});
+await tc('N4 a word the phone keyboard corrects, and one in the middle', async () => {
+  const { pc, page, ins } = await start(); await ins('helo world'); await box(page).evaluate((e) => e.setSelectionRange(3, 3)); await ins('l'); await page.waitForTimeout(200); same(pc, 'hello world');
+  await box(page).evaluate((e) => e.setSelectionRange(0, 5)); await ins('مرحبًا'); await page.waitForTimeout(200); same(pc, 'مرحبًا world');
+});
+await tc('N5 Android word-at-a-time typing (composition) in Arabic', async () => {
+  const { pc, page } = await start(); const cdp = await page.context().newCDPSession(page);
+  for (const t of ['م', 'مر', 'مرح', 'مرحب', 'مرحبا']) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length });
+  await cdp.send('Input.insertText', { text: 'مرحبا ' }); for (const t of ['ب', 'بك']) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length }); await cdp.send('Input.insertText', { text: 'بكم' });
+  await page.waitForTimeout(300); same(pc, 'مرحبا بكم'); check((await box(page).inputValue()) === 'مرحبا بكم', 'field');
+});
+await tc('N6 PC control switched off in the middle: said on the phone, and not typed later', async () => {
+  const { pc, page, ins } = await start(); await ins('ok '); await page.waitForTimeout(150); pc.controlOff = true; await ins('secret'); await page.waitForTimeout(100); pc.say({ t: 'pcControl', on: false }); await page.waitForTimeout(300);
+  const off = await page.locator('.phone-body').innerText(); pc.controlOff = false; pc.say({ t: 'pcControl', on: true }); await page.waitForTimeout(3000); const now = await page.locator('.phone-body').innerText();
+  same(pc, 'ok '); check(/secret/.test(off) || /secret/.test(now), `the phone never says "secret" did not go: ${JSON.stringify(now.slice(0, 200))}`);
+});
+await tc('N7 500 single letters typed fast all arrive', async () => {
+  const { pc, page } = await start(); const text = 'abcdefghij'.repeat(50); await box(page).pressSequentially(text); await page.waitForTimeout(500); same(pc, text);
+});
+await tc('N8 a long paste, all cleared, then typed again while the link is down', async () => {
+  const { pc, page, ins } = await start(); await ins('😀🇸🇦👨‍👩‍👧 x'.repeat(100)); await page.waitForTimeout(400); same(pc, '😀🇸🇦👨‍👩‍👧 x'.repeat(100)); await pc.line.ws.close(); await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace'); await ins('new'); await page.waitForTimeout(3000); same(pc, 'new');
+});
+await tc('N9 more than 2000 letters: the box empties itself and deleting still goes on', async () => {
+  const { pc, page, ins } = await start(); await ins('y'.repeat(2005)); check((await box(page).inputValue()) === '', 'field'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await ins('z'); await page.waitForTimeout(400); same(pc, `${'y'.repeat(2003)}z`);
+});
+await tc('N10 the ⌫, Enter and Esc buttons keep the box and the PC the same', async () => {
+  const { pc, page, ins } = await start(); await ins('ab😀'); await page.getByRole('button', { name: '⌫' }).tap(); await page.waitForTimeout(200); same(pc, 'ab'); check((await box(page).inputValue()) === 'ab', 'field'); await page.getByRole('button', { name: '↵' }).tap(); await page.keyboard.insertText('c'); await page.waitForTimeout(200); same(pc, 'ab\nc');
+});
+await tc('N11 link down over a minute: the phone says what did not go, and it never turns up later', async () => {
+  const pc = new FakePc(); pc.state = docState(); const page = await newPhone(pc, (p) => p.clock.install()); await keys(page); await box(page).focus(); await page.keyboard.insertText('ok '); await page.clock.runFor(200);
+  pc.gone = true; await pc.line.ws.close(); await page.clock.runFor(200); await page.keyboard.insertText('late words'); await page.clock.runFor(5000); const waits = await page.locator('.phone-body').innerText();
+  for (let i = 0; i < 14; i += 1) await page.clock.runFor(5000); const lost = await page.locator('.phone-body').innerText(); pc.gone = false; for (let i = 0; i < 6; i += 1) { await page.clock.runFor(5000); await page.waitForTimeout(60); }
+  check(/OFFICE-PC/.test(await page.locator('main').innerText()) && pc.connections > 1, 'never came back'); console.log('   waiting:', JSON.stringify(waits.split('\n').filter((l) => l.length > 30)), '| after 75 s:', JSON.stringify(lost.split('\n').filter((l) => l.length > 20)));
+  same(pc, 'ok '); check(/late words/.test(lost), 'the phone does not say the words did not go'); await box(page).focus(); await page.keyboard.insertText('again'); await page.clock.runFor(500); same(pc, 'ok again');
+});
+await tc('N13 name, click the next box, surname, all while the link is down: the surname does not land in the first box', async () => {
+  const { pc, page, ins } = await start(); await pc.line.ws.close(); await ins('name'); await page.getByRole('tab', { name: 'Trackpad' }).tap(); await page.getByRole('button', { name: 'Click', exact: true }).tap(); const said = await page.locator('main').innerText(); await page.getByRole('tab', { name: 'Keyboard' }).tap(); await box(page).focus(); await ins('surname'); await page.waitForTimeout(3000);
+  check(typed(pc) !== 'namesurname', `PC box holds "namesurname"; at the click the phone said ${JSON.stringify(said.slice(0, 120))}`);
+});
 await tc('P1 the phone\'s Wi-Fi blinks while waiting for Allow: it still ends up paired', async () => {
   const pc = new FakePc(); pc.state = docState(); let allow; pc.policy = () => new Promise((r) => { allow = r; });
   const page = await newPhone(pc); await page.getByText('press Allow').waitFor(); await pc.line.ws.close(); await page.waitForTimeout(1200); allow('allow'); await page.waitForTimeout(800);
@@ -78,15 +128,33 @@ await tc('P3 focus events right after scanning do not spend the code', async () 
   await page.waitForTimeout(1500); const text = await page.locator('main').innerText(); check(!/already used/.test(text), `the phone says: ${text}`);
 });
 await tc('V1 another document with the same name and length shows its own pages', async () => {
-  const pc = new FakePc(); let doc = 'A'; pc.state = docState({ doc: { name: 'Invoice.pdf', pages: 1, shapes: [0.75] } });
-  pc.answer = (m) => m.t === 'picture' ? { t: 'picture', page: m.page, width: m.width, url: `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='12' id='${doc}'/>`.replace(/</g, '%3C').replace(/>/g, '%3E') } : undefined;
+  const pc = new FakePc(); let doc = 'A'; pc.state = docState({ doc: { id: 'a:1', version: 1, name: 'Invoice.pdf', pages: 1, shapes: [0.75] } });
+  pc.answer = (m) => m.t === 'picture' ? { t: 'picture', page: m.page, width: m.width, of: m.of, url: `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='12' id='${doc}'/>`.replace(/</g, '%3C').replace(/>/g, '%3E') } : undefined;
   const page = await newPhone(pc); const img = page.locator('.phone-stage img'); await img.waitFor(); check((await img.getAttribute('src')).includes("id='A'"), 'A');
-  doc = 'B'; pc.say(pc.state); await page.waitForTimeout(800); check((await img.getAttribute('src')).includes("id='B'"), 'the phone still shows the first document\'s page');
+  doc = 'B'; pc.say({ ...pc.state, doc: { ...pc.state.doc, id: 'b:1' } }); await page.waitForTimeout(800); check((await img.getAttribute('src')).includes("id='B'"), 'the phone still shows the first document\'s page');
 });
 await tc('C1 the clipboard is not said to be on the computer when the PC does not take it', async () => {
   const pc = new FakePc(); pc.state = docState(); const page = await newPhone(pc); await page.getByRole('button', { name: 'Send', exact: true }).tap(); await page.getByRole('button', { name: 'Paste on the computer' }).tap();
   await page.locator('.phone-clip-field').fill('secret'); await page.getByRole('button', { name: 'Send to the computer' }).tap(); await page.waitForTimeout(600);
   check(!(await page.getByText(/On the computer’s clipboard/).isVisible()), 'the PC never answered (sharing is off there), the phone says "On the computer’s clipboard"');
+});
+await tc('M1 the clipboard: said only once the PC took it, and said when it did not', async () => {
+  for (const [reply, want] of [[{ t: 'clipGot', ok: true }, /On the computer’s clipboard/], [{ t: 'clipGot', ok: false, off: true }, /./], [{ t: 'clipGot', ok: false }, /./], [undefined, /./]]) {
+    const pc = new FakePc(); pc.state = docState(); pc.answer = (m) => (m.t === 'clip' ? reply : undefined); const page = await newPhone(pc); await page.getByRole('button', { name: 'Send', exact: true }).tap(); await page.getByRole('button', { name: 'Paste on the computer' }).tap();
+    await page.locator('.phone-clip-field').fill('text'); await page.getByRole('button', { name: 'Send to the computer' }).tap(); await page.waitForTimeout(500); if (!reply) await pc.line.ws.close(); await page.waitForTimeout(300);
+    const note = await page.locator('.phone-clip-field, .phone-note-line').last().innerText().catch(() => ''); console.log('   ', JSON.stringify(reply ?? 'link lost'), '->', JSON.stringify(note)); check(want.test(note), `no word for ${JSON.stringify(reply)}`); if (!reply?.ok) check(!/On the computer’s clipboard/.test(note), 'false "On the computer’s clipboard"');
+  }
+});
+await tc('M2 a signature sheet left open on another tab does not block or lose the rest', async () => {
+  const pc = new FakePc(); pc.state = docState(); const page = await newPhone(pc); await page.getByRole('button', { name: 'Send', exact: true }).tap(); await page.getByRole('button', { name: /^Sign/ }).first().tap(); await page.waitForTimeout(300); await page.getByRole('button', { name: 'Present', exact: true }).tap(); await page.getByRole('button', { name: 'Start presenting' }).tap({ timeout: 4000 }); check(pc.heard.some((m) => m.t === 'present' && m.on), 'Start presenting did nothing');
+  await page.getByRole('button', { name: 'Send', exact: true }).tap(); await page.waitForTimeout(200); const w = await page.evaluate(() => [...document.querySelectorAll('canvas')].filter((c) => c.offsetParent).map((c) => [c.width, c.clientWidth])); check(w.every(([a]) => a > 0), `a canvas is empty after coming back: ${JSON.stringify(w)}`);
+});
+await tc('M3 two fingers scroll, then a one-finger move and a tap still work', async () => {
+  const pc = new FakePc(); pc.state = docState(); const page = await newPhone(pc); await page.getByRole('button', { name: 'Control', exact: true }).tap(); const b = await page.locator('.phone-pad').boundingBox();
+  await page.evaluate(async ({ x, y }) => { const el = document.querySelector('.phone-pad'); el.setPointerCapture = () => {}; const ev = (t, id, dx, dy) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: id, clientX: x + dx, clientY: y + dy, pointerType: 'touch' })); const w = (n) => new Promise((r) => setTimeout(r, n));
+    ev('pointerdown', 1, 0, 0); ev('pointerdown', 2, 40, 0); for (let i = 1; i <= 10; i += 1) { ev('pointermove', 1, 0, i * 6); ev('pointermove', 2, 40, i * 6); } ev('pointerup', 1, 0, 60); ev('pointerup', 2, 40, 60); await w(50);
+    ev('pointerdown', 3, 0, 0); for (let i = 1; i <= 10; i += 1) ev('pointermove', 3, i * 3, 0); ev('pointerup', 3, 30, 0); await w(50); ev('pointerdown', 4, 0, 0); ev('pointerup', 4, 0, 0); await w(50); ev('pointerdown', 5, 0, 0); ev('pointerdown', 6, 40, 0); ev('pointerup', 5, 0, 0); ev('pointerup', 6, 40, 0); }, { x: b.x + 60, y: b.y + 60 });
+  await page.waitForTimeout(300); const h = pc.heard.filter((m) => m.t === 'pc'); const dy = h.filter((m) => m.k === 'scroll').reduce((s, m) => s + m.dy, 0); check(dy === -4 && h.filter((m) => m.k === 'move').reduce((s, m) => s + m.dx, 0) >= 45 && h.filter((m) => m.k === 'click').map((m) => m.b).join() === 'left,right', JSON.stringify(h.map((m) => [m.k, m.dx, m.dy, m.b])));
 });
 await tc('S1 leaving the Send tab in the middle keeps the file and its result', async () => {
   const pc = new FakePc(); pc.state = docState(); const got = []; pc.answer = (m) => m.t === 'putStart' ? { t: 'putOk', id: m.id } : m.t === 'putPart' ? (got.push(m.n), { t: 'putGot', id: m.id, n: m.n }) : m.t === 'putEnd' ? { t: 'landed', id: m.id, name: 'a.bin', ok: true } : undefined;

@@ -30,3 +30,16 @@ Three right, one honest "not in it" in each language, one made up: asked for a d
 - phone/bt-phone.mjs: only K0 means anything on a build where typing is broken. K1 to K6 were run on a scratch build with the letters' field renamed (Trackpad.tsx sends `text` in place of `s`); run them on the fixed build.
 - desktop-rust: also apply mod.rs.patch (adds the include, and makes the test host answer a phone named "Slow" after 1.5 s). `bt_serve_for_the_browser` is ignored on purpose.
 - R7 and R13 may be by design. R10 is withdrawn.
+
+## Retest of the phone fixes, PR 157 at 429389f1 (2026-12-31, Linux only)
+The phone tests here now speak PR 157's protocol, so they need its code: this branch sits on `claude/project-thread-aehiu5`. The engine was PR 149's (PR 157 changes only soft masks in it).
+
+Passed: K0 to K6, P1 to P3, V1, C1, S1 to S3, T1 to T3 (all the phone page's first faults); R0 to R6, R8, R9, R11, R12, R14, R15; every `bt_` case but one; the fixer's own 21 typing cases.
+Passed, new: N1, N2, N4 to N11 (lost answers, order, Android composition, control switched off, over a minute offline), M1 to M3.
+In the real app with two windows: the phone shows the window last used, only that one goes full screen, "Allow this phone?" shows over Present and works, and the phone goes back to the other file when a window closes.
+
+Still failing:
+- N13 (small): with the link down, a name, a click on the next box and a surname all typed on the phone: the click is lost, the letters are kept, and "namesurname" lands in the first box.
+- `bt_half_an_emoji_does_not_drop_the_connection` (small): half an emoji closes the connection. The page now never cuts one, so no way to reach it by typing was found.
+- O1 (`bt-open.spec.ts`, not the phone's, also in PR 149): a page turned in the first second after a PDF is opened from outside goes back to page 1, in 1 of 4 to 5 of 8 runs. Not seen in the plain web app (0 of 8).
+- R7 and R13: maybe by design, unchanged. R4 was taken out: its two windows cannot both get the message any more.

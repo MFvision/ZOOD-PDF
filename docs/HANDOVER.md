@@ -9,6 +9,59 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Phone typing, two windows, and "Allow this phone?" (2026-12-31)
+
+- **Typing on the phone never reached the PC (open since 0.4.24).** Cause, measured: every message
+  to the PC carries its number in a field named `s`, and the letters were in a field named `s` too,
+  so the number was written over them. A message can no longer have such a field (it does not
+  compile). Also fixed: an emoji took the letter before it when deleted; more than 50 letters could
+  not be cleared; a paste stopped at 500 letters; letters typed while the link was down were lost
+  without a word (they are now numbered, sent again, and typed once; after 60 s the phone says
+  they were lost). A phone page left open across an update loads itself again.
+- **Two document windows both obeyed the phone,** and one signature went into both files. One
+  window is the phone's now (`remote/desk.rs`: the one presenting, else the one used last), and a
+  signature names the file it was drawn on. The page also heard events meant for other windows
+  (`core/host-tauri.ts` listened to all): a dropped file or a macOS menu command could act in every
+  window. It listens as its own window now.
+- **"Allow this phone?" was not shown in Present mode** and was gone after it. It stays, and no key
+  of the presenter answers it.
+- **Smaller phone faults, the same day:** a phone whose Wi-Fi blinked before Allow was refused, and
+  remembered with a key it never got (`server::Asking` keeps the question for it); pairing one
+  phone again and again pushed the others out; a damaged list of phones was written over; the
+  trackpad ignored slow fingers, clicked for a touch the phone took away and could leave the
+  mouse button down (`phone/pad.ts`); messages over 240 a second were dropped, the laser's end with
+  them; a sent file was gone from the list after another tab, "Sending" stayed for good, and a copy
+  was called done without the computer's answer.
+- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (22, by hand), `remote/desk.rs`.
+  They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
+  desktop app on Linux with a phone page in Chrome.
+- **Not tried:** Windows, macOS, a real phone. Typing into other programs (Word, a browser), Enter
+  and the arrows there: nothing in ZOOD swallows them. CI types into a real Windows text box
+  (`typing_enter_and_arrows_reach_a_windows_text_box`); his own programs need his PC.
+
+## Present showed a black screen on AI-made PDFs (2026-12-31)
+
+He pressed Present on PDFs made with AI tools, on the PC and from the phone, and got a black
+screen that turning the phone's black page off did not bring back.
+
+- **Cause (measured):** those files are full of colour gradients, which take ZOOD's own renderer
+  seconds a page. Present drew the page again for every size the window passed through on its way
+  to full screen, threw each away, and showed nothing until the last was done; the phone's page
+  pictures stood in the same line. A Chrome-made slide at 200% was black for 32 s, a plain report
+  0.5 s. A page that could not be drawn stayed black for good, with no words.
+- **Now:** one page at a time, the big screen first, nothing drawn that is no longer wanted
+  (`remote/pageQueue.ts`); a soft picture at once, then sharp (`remote/usePresentedPage.ts`): the
+  same slide shows after 1 s. The pages beside it are ready before they are turned to. Waiting and
+  failing are said on the screen.
+- **Also found:** a soft mask whose group names no colour space was dropped, so gradient headings
+  were solid bars without words. Fixed in the engine (`vendor/hayro-interpret/ZOOD-PATCHES.md`, 5).
+- **Tests:** `e2e/present.spec.ts` (button, phone, a page that fails), `remote/pageQueue.test.ts`,
+  `warraq-core/tests/soft_masks.rs`; the new ones failed before the fix, except the queue's, whose
+  code is new.
+- **Not proven:** the desktop app itself on Windows or a Mac, a real phone, a real second screen
+  (Present fills the screen the window is on; there is no separate second-screen mode). None of his
+  own files was at hand: the cause is measured on files made the same way.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes

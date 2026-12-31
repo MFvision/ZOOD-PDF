@@ -21,7 +21,7 @@ import { startPresenting, useRemoteController } from './useRemoteController';
 export function RemoteLayer() {
   const { t } = useI18n();
   const view = useRemoteView();
-  const { reading, page, turnTo, present } = useRemoteController();
+  const { reading, unreadable, page, pageCount, turnTo, present } = useRemoteController();
   // Files let go on "To phone" with no phone there: the panel opens with its code.
   const waiting = view.status?.waiting ?? 0;
   const waitedBefore = useRef(0);
@@ -29,15 +29,17 @@ export function RemoteLayer() {
     if (waiting > waitedBefore.current && !view.panelOpen) openRemoteSheet();
     waitedBefore.current = waiting;
   }, [waiting, view.panelOpen]);
-  if (view.presenting) return <PresentMode reading={reading} page={page} onTurn={turnTo} onClose={() => present(false)} />;
-  if (!remoteAvailable()) return null;
+  // "Allow this phone?" stays in its own place whether presenting or not: with
+  // Present mode alone here, a phone that asked during a talk waited on a
+  // question nobody saw, and one on screen was gone once Present began.
   // The panel as a window, for the home screen and the menu (the toolbar's button opens it beside itself).
   return (
     <>
-      <PairAsk />
-      <Dialog open={view.sheetOpen} title={t('remote.title')} className="remote-dialog" onClose={() => updateRemote({ sheetOpen: false })}>
+      {view.presenting && <PresentMode reading={reading} unreadable={unreadable} page={page} pageCount={pageCount} onTurn={turnTo} onClose={() => present(false)} />}
+      {remoteAvailable() && <PairAsk />}
+      {remoteAvailable() && !view.presenting && <Dialog open={view.sheetOpen} title={t('remote.title')} className="remote-dialog" onClose={() => updateRemote({ sheetOpen: false })}>
         {view.sheetOpen && <RemotePanel />}
-      </Dialog>
+      </Dialog>}
     </>
   );
 }
