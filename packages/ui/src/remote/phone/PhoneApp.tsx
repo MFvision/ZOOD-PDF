@@ -62,7 +62,7 @@ const THUMB_WIDTH = 180;
  */
 export function PhoneApp() {
   const [session] = useState(() => new PhoneSession());
-  const { link: linkState, pcName, pcControl, pcOs, state, clip, received, catching, coming, joined, changes, typingHere } = useSyncExternalStore(session.subscribe, session.read, session.read);
+  const { link: linkState, pcName, pcControl, pcOs, state, clip, received, catching, coming, joined, changes, typingHere, typing } = useSyncExternalStore(session.subscribe, session.read, session.read);
   const [tab, setTabNow] = useState<Tab>('present');
   // Once the person picks a tab, the page no longer picks one for them.
   const picked = useRef(false);
@@ -159,7 +159,7 @@ export function PhoneApp() {
       )}
       <section className="phone-body">
         {tab === 'present' && <PresentTab context={context} state={state} />}
-        {tab === 'pc' && <Trackpad send={send} enabled={pcControl} mac={pcOs === 'macos'} typingHere={typingHere} />}
+        {tab === 'pc' && <Trackpad send={send} enabled={pcControl} mac={pcOs === 'macos'} typingHere={typingHere} queue={session.typing} onItsWay={typing} />}
         {tab === 'send' && (
           <SendTab send={send} sendFile={session.sendFile} clip={clip} received={received} coming={coming} pcName={pcName} incoming={fromApp}>
             <Files context={context} />

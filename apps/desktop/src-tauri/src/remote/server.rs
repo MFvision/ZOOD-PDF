@@ -416,6 +416,9 @@ pub fn admit(
 fn sealed_out(key: &SealKey, seq: &mut u64, mut message: Value) -> Option<Message> {
     *seq += 1;
     let object = message.as_object_mut()?;
+    // A field of the message's own called so would be written over, as the
+    // phone's letters once were.
+    debug_assert!(!object.contains_key("s") && !object.contains_key("d"));
     object.insert("s".into(), json!(*seq));
     object.insert("d".into(), json!("c"));
     Some(Message::Binary(
@@ -619,6 +622,13 @@ async fn connect<H: Host>(
         }
     }
     let mut ready = json!({ "t": "ready", "pc": super::pc_name(), "pcControl": shared.pc_control_on(), "os": std::env::consts::OS });
+    // Which page this PC serves: a phone page left open across an update of
+    // ZOOD PDF sees that it is another one, and loads it.
+    if !is_pc {
+        if let Some(page) = served_page(&shared.host) {
+            ready["page"] = json!(page);
+        }
+    }
     // Another computer moves this one's pointer by place: it needs the size.
     if is_pc {
         if let Some((width, height)) = input::screen_size() {
@@ -697,9 +707,9 @@ async fn connect<H: Host>(
     // A drag the phone was holding when it left is let go; keys and buttons
     // another computer was holding down come up.
     if is_pc {
-        input::perform(input::Act::ReleaseAll);
+        shared.host.perform(input::Act::ReleaseAll);
     } else if shared.pc_control_on() {
-        input::perform(input::Act::Release);
+        shared.host.perform(input::Act::Release);
     }
     let _ = sink.close().await;
     shared.changed();
@@ -725,6 +735,62 @@ fn typing_note_due() -> bool {
     true
 }
 
+/// A name for the phone page this app serves: it changes when the page does
+/// (the page names its scripts and styles by what is in them).
+fn served_page<H: Host>(host: &H) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let (bytes, _) = host.asset("remote.html")?;
+    let digest = Sha256::digest(&bytes);
+    Some(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
+}
+
+/// How far each phone page's typing has come, by the name the page gave its
+/// run of numbers. Typing that comes again after a cut link is answered and
+/// not done twice; a number that skips one is not taken, and the phone sends
+/// the missing one again.
+#[derive(Default)]
+pub struct Typed(std::collections::VecDeque<(String, u64)>);
+
+/// Runs remembered at once: a few pages, not a list that grows.
+const MAX_RUNS: usize = 32;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Turn {
+    /// The next one: do it, then answer.
+    Now,
+    /// Done before: only answer.
+    Done,
+    /// One before it is missing: neither.
+    Early,
+}
+
+impl Typed {
+    pub fn turn(&mut self, from: &str, n: u64) -> Turn {
+        if let Some((_, last)) = self.0.iter_mut().find(|(name, _)| name == from) {
+            return if n <= *last {
+                Turn::Done
+            } else if n == *last + 1 {
+                *last = n;
+                Turn::Now
+            } else {
+                Turn::Early
+            };
+        }
+        if self.0.len() >= MAX_RUNS {
+            self.0.pop_front();
+        }
+        self.0.push_back((from.into(), n));
+        Turn::Now
+    }
+}
+
+/// The number a piece of typing carries, if it is one the phone counts.
+fn typing_number(message: &Value) -> Option<(&str, u64)> {
+    let from = message.get("from")?.as_str()?;
+    let n = message.get("n")?.as_u64()?;
+    (!from.is_empty() && from.len() <= 40).then_some((from, n))
+}
+
 /// What a phone's message does: PC control here, everything about the
 /// document in the interface.
 fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
@@ -739,13 +805,49 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
             if !from_pc && !shared.pc_control_on() {
                 return;
             }
-            if let Some(act) = input::parse(&message) {
-                // Typing while ZOOD PDF itself has the keyboard goes nowhere
-                // the person can see: the phone says so, and how to fix it.
-                if !from_pc && act.is_typing() && typing_note_due() && shared.host.front_is_ours() {
-                    shared.to_peer(peer, json!({ "t": "typingHere" }));
+            let number = typing_number(&message);
+            if let Some((from, n)) = number {
+                let turn = shared.typed.lock().map(|mut typed| typed.turn(from, n));
+                match turn {
+                    Ok(Turn::Now) => {}
+                    Ok(Turn::Done) => {
+                        shared.to_peer(peer, json!({ "t": "typed", "from": from, "n": n }));
+                        return;
+                    }
+                    Ok(Turn::Early) | Err(_) => return,
                 }
-                input::perform(act);
+            }
+            match input::parse(&message) {
+                Some(act) => {
+                    // Typing while ZOOD PDF itself has the keyboard goes nowhere
+                    // the person can see: the phone says so, and how to fix it.
+                    if !from_pc
+                        && act.is_typing()
+                        && shared.host.front_is_ours()
+                        && typing_note_due()
+                    {
+                        shared.to_peer(peer, json!({ "t": "typingHere" }));
+                    }
+                    shared.host.perform(act);
+                }
+                // A page from before 1.0, left open on the phone while ZOOD PDF
+                // was updated here: its letters come without their text. It
+                // cannot be told anything it would understand, so the PC says it.
+                None if message.get("k").and_then(Value::as_str) == Some("text")
+                    && number.is_none()
+                    && message.get("text").is_none()
+                    && typing_note_due() =>
+                {
+                    shared.host.tell(
+                        MESSAGE_EVENT,
+                        json!({ "peer": peer, "message": { "t": "oldPage" } }),
+                    );
+                }
+                None => {}
+            }
+            // Answered even when there was nothing in it to do: it is not to come again.
+            if let Some((from, n)) = number {
+                shared.to_peer(peer, json!({ "t": "typed", "from": from, "n": n }));
             }
         }
         Some("drop") => land(shared, peer, message),

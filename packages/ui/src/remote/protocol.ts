@@ -71,10 +71,19 @@ export type PcMessage =
 export type HostMessage =
   | { t: 'welcome'; device: string; key: string }
   /** `os` is the PC's system (`windows`, `macos`), for what its keys are called. */
-  | { t: 'ready'; pc: string; pcControl: boolean; os?: string }
+  | {
+      t: 'ready';
+      pc: string;
+      pcControl: boolean;
+      os?: string;
+      /** Which phone page this PC serves: another one than last time, and this page is an old one. */
+      page?: string;
+    }
   | { t: 'pcControl'; on: boolean }
   /** What the phone types is going to ZOOD PDF's own window on the PC. */
   | { t: 'typingHere' }
+  /** Typing up to number `n` of the page's run `from` is done (`remote/server.rs`). */
+  | { t: 'typed'; from: string; n: number }
   /** Copied on the PC (`remote/clip.rs`): text, or a picture as PNG base64. */
   | { t: 'clip'; text?: string; png?: string }
   /** A flicked file was saved on the PC's Desktop under `name`, or not. */
@@ -111,6 +120,12 @@ export type PhoneToHost =
   /** Part `n` of a file from the PC came. */
   | { t: 'giveGot'; id: string; n: number };
 
+/** Typing's own number, which the PC answers (`typed`), so none is lost or done twice (`phone/typing.ts`). */
+interface TypingNumber {
+  from?: string;
+  n?: number;
+}
+
 /** PC control: carried out by the host itself (`remote/input.rs`). */
 export type PcControl =
   | { t: 'pc'; k: 'move'; dx: number; dy: number }
@@ -118,10 +133,13 @@ export type PcControl =
   | { t: 'pc'; k: 'press' }
   | { t: 'pc'; k: 'release' }
   | { t: 'pc'; k: 'scroll'; dx?: number; dy?: number }
-  | { t: 'pc'; k: 'text'; s: string }
+  /** Letters. Not `s`: the link numbers every message in a field of that name (`phone/link.ts`), which wrote over them. */
+  | ({ t: 'pc'; k: 'text'; text: string } & TypingNumber)
+  /** Backspace, `times` times. */
+  | ({ t: 'pc'; k: 'erase'; times: number } & TypingNumber)
   /** One of a few everyday shortcuts, in the PC's own keys (`remote/input.rs`). */
-  | { t: 'pc'; k: 'shortcut'; key: 'copy' | 'paste' | 'cut' | 'undo' | 'redo' | 'selectAll' | 'switchApp' | 'zoomIn' | 'zoomOut' }
-  | {
+  | ({ t: 'pc'; k: 'shortcut'; key: 'copy' | 'paste' | 'cut' | 'undo' | 'redo' | 'selectAll' | 'switchApp' | 'zoomIn' | 'zoomOut' } & TypingNumber)
+  | ({
       t: 'pc';
       k: 'key';
       key:
@@ -145,7 +163,7 @@ export type PcControl =
         | 'play'
         | 'next'
         | 'prev';
-    };
+    } & TypingNumber);
 
 /** The largest file sent in one message (a scan, a signature, the PDF), before base64. */
 export const MAX_FILE_BYTES = 40 * 1024 * 1024;

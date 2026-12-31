@@ -58,6 +58,17 @@ export function deviceName(): string {
 }
 
 type Incoming = PcMessage | HostMessage;
+type Outgoing = PhoneMessage | PcControl | PhoneToHost;
+
+/**
+ * Every message, either way, is numbered (`s`) and marked with its side
+ * (`d`) before it is sealed. A message with a field of its own called so
+ * would lose it: every letter typed on the phone once travelled in `s`, and
+ * none ever reached the PC. This line does not compile while one has.
+ */
+type FieldsOf<T> = T extends unknown ? keyof T : never;
+type Taken = Extract<FieldsOf<Outgoing | Incoming>, 's' | 'd'>;
+const numbered = <T extends Outgoing>(message: [Taken] extends [never] ? T : never, s: number) => ({ ...message, s, d: 'p' });
 
 /** How often an open link says it is still there, while the page is in view. */
 const BEAT_EVERY = 10_000;
@@ -239,11 +250,11 @@ export class RemoteLink {
     this.socket.send(JSON.stringify(hello));
   }
 
-  /** Sends one message; quietly nothing while not connected. */
-  send(message: PhoneMessage | PcControl | PhoneToHost): boolean {
+  /** Sends one message; false, and nothing sent, while not connected. */
+  send(message: Outgoing): boolean {
     if (!this.socket || !this.session || this.socket.readyState !== WebSocket.OPEN) return false;
     this.outSeq += 1;
-    const plain = new TextEncoder().encode(JSON.stringify({ ...message, s: this.outSeq, d: 'p' }));
+    const plain = new TextEncoder().encode(JSON.stringify(numbered(message, this.outSeq)));
     this.socket.send(seal(this.session, plain));
     return true;
   }

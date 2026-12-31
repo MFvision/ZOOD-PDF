@@ -3,7 +3,7 @@ import type { RemoteDocument } from '../core/client';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { onPhoneMessage, onRemoteStatus, remoteAvailable, remoteStatus, sendToPhone, setFullscreen } from './host';
-import { onlyLogged } from '../core/failures';
+import { onlyLogged, reportFailure } from '../core/failures';
 import { URGENCY, pageQueue } from './pageQueue';
 import { inkPng, jpegUrl, placement } from './pictures';
 import { MAX_FILE_BYTES, fromBase64, readPhoneMessage, toBase64 } from './protocol';
@@ -217,12 +217,15 @@ export function useRemoteController(): { reading: RemoteDocument | null; unreada
   }, [reading, answerPicture]);
 
   const handle = useCallback(
-    async (peer: number, message: PhoneMessage | { t: 'joined' | 'left' }) => {
+    async (peer: number, message: PhoneMessage | { t: 'joined' | 'left' | 'oldPage' }) => {
       switch (message.t) {
         case 'joined':
           sendToPhone(latest.current(), peer);
           return;
         case 'left':
+          return;
+        case 'oldPage':
+          reportFailure('phonePageOld', new Error('the phone page is from an older version'));
           return;
         case 'present':
           present(message.on);
