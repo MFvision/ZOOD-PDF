@@ -314,6 +314,70 @@ test('a typed signature turns by the buttons alone, on a page that is itself tur
   expect(apart(direction.angle, 30), `the name runs at ${direction.angle}°`).toBeLessThan(4);
 });
 
+/** The invoice with its page turned `quarterTurns` (/Rotate), written beside the results. */
+async function turnedInvoice(quarterTurns: number): Promise<string> {
+  const { Document } = (await core()) as unknown as {
+    Document: { open(bytes: Uint8Array): { call(op: string, args: string, blobs: Uint8Array[]): unknown; save(): Uint8Array; free(): void } };
+  };
+  const source = Document.open(new Uint8Array(readFileSync(INVOICE)));
+  source.call('pages.rotate', JSON.stringify({ pages: [0], quarterTurns }), []);
+  const path = `test-results/signature-saved-turned-${quarterTurns}.pdf`;
+  mkdirSync('test-results', { recursive: true });
+  writeFileSync(path, source.save());
+  source.free();
+  return path;
+}
+
+/** The box a mark takes on the page as stored, and that page's size. */
+async function markBox(page: Page): Promise<{ x: number; y: number; right: number; bottom: number; width: number; height: number }> {
+  return page.evaluate(async () => {
+    type Rect = { origin: { x: number; y: number }; size: { width: number; height: number } };
+    type State = { byUid: Record<string, { object: { rect: Rect } }> };
+    type Plugin = {
+      getActiveDocumentId(): string;
+      getActiveDocument(): { pages: { size: { width: number; height: number } }[] };
+      forDocument(id: string): { getState(): State };
+    };
+    type Registry = { getPlugin(id: string): { provides(): Plugin } };
+    const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<Registry> }).registry;
+    const documents = registry.getPlugin('document-manager').provides();
+    const state = registry.getPlugin('annotation').provides().forDocument(documents.getActiveDocumentId()).getState();
+    const { origin, size } = Object.values(state.byUid)[0]!.object.rect;
+    return { x: origin.x, y: origin.y, right: origin.x + size.width, bottom: origin.y + size.height, ...documents.getActiveDocument().pages[0]!.size };
+  });
+}
+
+// The break-test of 2026-12-31 (bug list G4): a drawn signature lay on its
+// side on a turned page, where a typed one was stood upright.
+for (const quarterTurns of [1, 2, 3]) {
+  test(`a drawn signature is placed upright on a page turned ${quarterTurns * 90} degrees, and saved so`, async ({ page, stayLocal: _ }) => {
+    const turned = await turnedInvoice(quarterTurns);
+    await page.goto('/');
+    await openFillSign(page, turned);
+    await pane(page).getByRole('button', { name: 'Create a signature', exact: true }).click();
+    await expect(pad(page, 0)).toBeVisible();
+    await drawSignature(page);
+    await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+    // The edge of the page: turned, the signature is still wholly on it.
+    await placeOffered(page, [0.97, quarterTurns === 2 ? 0.03 : 0.12]);
+    await expect(angleField(page)).toHaveValue('0', { timeout: 5000 });
+    expect(await marks(page)).toEqual([{ type: 15, rotation: 360 - quarterTurns * 90, subject: 'Signature' }]);
+    const box = await markBox(page);
+    expect(box.x).toBeGreaterThanOrEqual(-0.5);
+    expect(box.y).toBeGreaterThanOrEqual(-0.5);
+    expect(box.right).toBeLessThanOrEqual(box.width + 0.5);
+    expect(box.bottom).toBeLessThanOrEqual(box.height + 0.5);
+
+    const saved = await save(page, `drawn-turned-${quarterTurns}`);
+    const direction = inkDirection(await draw(turned), await draw(saved));
+    expect(direction.pixels).toBeGreaterThan(300);
+    expect(apart(direction.angle, 0), `the ink runs at ${direction.angle}°`).toBeLessThan(4);
+    // One Undo takes the whole signature away, not its turn alone.
+    await embed(page).getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => marks(page)).toEqual([]);
+  });
+}
+
 test('a removed signature is not offered again, and the others stay', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await openFillSign(page, INVOICE);
