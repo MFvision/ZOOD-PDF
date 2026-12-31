@@ -817,6 +817,91 @@ test.describe('typing on the page', () => {
   });
 });
 
+test.describe('a text that is taken up again', () => {
+  /**
+   * The next time `text` is shown in a new place it is pressed at once, and dragged on by (40, -24): in the same breath,
+   * or `after` a few turns of the browser's own queue, in each of which the app may be half way.
+   */
+  const pressedAtOnce = (text: Locator, after: number): Promise<void> =>
+    text.evaluate((box: HTMLElement, after) => {
+      const place = () => `${box.style.insetInlineStart} ${box.style.insetBlockStart}`;
+      const was = place();
+      const press = () => {
+        const at = box.getBoundingClientRect();
+        const [x, y] = [at.left + at.width / 2, at.top + at.height / 2];
+        const mouse = (type: string, dx: number, dy: number, buttons: number) =>
+          box.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: x + dx, clientY: y + dy }),
+          );
+        mouse('pointerdown', 0, 0, 1);
+        mouse('pointermove', 20, -12, 1);
+        setTimeout(() => {
+          mouse('pointermove', 40, -24, 1);
+          mouse('pointerup', 40, -24, 0);
+        }, 200);
+      };
+      const turns = (left: number) => {
+        if (left === 0) return press();
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => turns(left - 1);
+        port2.postMessage(null);
+      };
+      new MutationObserver((_, watching) => {
+        if (place() === was) return;
+        watching.disconnect();
+        turns(after);
+      }).observe(box, { attributes: true, attributeFilter: ['style'] });
+    }, after);
+
+  test('at the very moment the page has caught up with it, it goes with the hand', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Sample line', { x: 0.2, y: 0.79 });
+    const text = block(first, 'Sample line');
+    const before = await onPage(first, text);
+    // A hand is that quick by chance only (a judge saw a drag do nothing now and then, 2026-12-31). Here it always is.
+    let moves = 0;
+    for (const after of [0, 1, 2, 3, 4, 6]) {
+      await pressedAtOnce(text, after);
+      await dragBy(page, centre(await boxOf(text)), { x: 30, y: -20 });
+      moves += 1;
+      await expect.poll(() => movedBy(first, text, before), `pressed ${after} turns later`).toEqual([70 * moves, -44 * moves]);
+      await expect(first.locator('.edit-words')).toHaveCount(0);
+    }
+    // Each time two moves for the hand, and two for Undo.
+    await step(page, 'Undo');
+    await expect.poll(() => movedBy(first, text, before)).toEqual([70 * moves - 40, -44 * moves + 24]);
+    await step(page, 'Undo');
+    await expect.poll(() => movedBy(first, text, before)).toEqual([70 * (moves - 1), -44 * (moves - 1)]);
+  });
+
+  test('held while the page catches up with where it was put before, its outline stays round it', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Sample line', { x: 0.2, y: 0.79 });
+    const text = block(first, 'Sample line');
+    const listed = () => text.evaluate((box: HTMLElement) => box.style.insetInlineStart);
+    const was = await listed();
+    await dragBy(page, centre(await boxOf(text)), { x: 60, y: -40 });
+    // Taken up again at once, and held where it is until the page has it where the first move put it.
+    const from = centre((await text.boundingBox())!);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 50, from.y - 60, { steps: 5 });
+    await expect.poll(listed).not.toBe(was);
+    const held = centre((await text.boundingBox())!);
+    expect(Math.abs(held.x - from.x - 50)).toBeLessThan(2);
+    expect(Math.abs(held.y - from.y + 60)).toBeLessThan(2);
+    await page.mouse.up();
+    await expect(first.locator('.edit-words')).toHaveCount(0);
+    const landed = centre((await text.boundingBox())!);
+    expect(Math.abs(landed.x - from.x - 50)).toBeLessThan(2);
+    expect(Math.abs(landed.y - from.y + 60)).toBeLessThan(2);
+  });
+});
+
 test.describe('on a zoomed and scrolled page at 200% scaling', () => {
   test.use({ deviceScaleFactor: 2 });
 
