@@ -3838,6 +3838,7 @@
   "combine.pagesLost": "Nothing was combined: some pages of one of the files could not be read. A file that does not open on its own (damaged, or not fully downloaded) cannot be combined; download it again.",
   "export.stop": "Stop",
   "export.stopped": "Export stopped. Nothing was saved.",
+  "ocr.unread": "No text could be read on these pages: {pages}.",
   "ocr.noWords": "No words were found on the pages read ({count}). Try the clean-up options above, or a clearer scan.",
   "ocr.gone": "Text recognition stopped: the document it was reading was closed. No other file was changed.",
   "error.openNamed": "“{name}” could not be opened: it is damaged, or not really a PDF. If it came by email or from the web, download it again.",

@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
 import { chooseTool, corpus, enterEditText, openPdf, test } from './helpers';
+import { readSaved } from './bigFile';
+import { core } from './pdfBytes';
 
 const panel = (page: Page) => page.locator('.pane-end');
 const outcome = (page: Page) => panel(page).locator('[role="status"]').last();
@@ -44,6 +47,13 @@ async function saveAs(page: Page, path: string): Promise<Buffer> {
 
 test.describe('Scan & OCR gives scanned pages a text layer, on this device', () => {
   test.setTimeout(300_000);
+
+  // WARRAQ_OCR_TRACE=1 prints how lines with a number in an English word were read (`ocr/engine.ts`, traceNumbers).
+  test.beforeEach(async ({ page }) => {
+    if (!process.env.WARRAQ_OCR_TRACE) return;
+    page.on('console', (message) => message.text().startsWith('ocr:') && console.log(message.text()));
+    await page.addInitScript(() => localStorage.setItem('warraq.ocr.trace', '1'));
+  });
 
   test('a 300 dpi Arabic scan reads almost word for word, and the layer is saved', async ({
     page,
@@ -154,5 +164,78 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     await openPdf(page, 'test-results/ocr-cleaned.pdf');
     const reopened = await enterEditText(page);
     expect(share((await reopened.locator('.text-layer').textContent()) ?? '', name)).toBeGreaterThan(0.85);
+  });
+
+  /** A small scan of `tests/fixtures/ocr` (made by its `make.py`) read with what the panel opens with: Arabic and English. */
+  async function readFixture(page: Page, name: string): Promise<{ said: string; bytes: Buffer; text: string[] }> {
+    await page.goto('/');
+    await openPdf(page, fileURLToPath(new URL(`../../../tests/fixtures/ocr/${name}.pdf`, import.meta.url)));
+    await chooseTool(page, 'Scan & OCR');
+    await expect(panel(page).getByRole('checkbox', { name: 'Arabic' })).toBeChecked();
+    await expect(panel(page).getByRole('checkbox', { name: 'English' })).toBeChecked();
+    await panel(page).getByRole('button', { name: 'Recognize text', exact: true }).click();
+    await expect(panel(page).getByRole('button', { name: 'Recognize text', exact: true })).toBeVisible({ timeout: 180_000 });
+    const said = (await outcome(page).textContent()) ?? '';
+    const bytes = said.includes('Text layer added') ? await saveAs(page, `test-results/ocr-${name}.pdf`) : Buffer.alloc(0);
+    return { said, bytes, text: bytes.length > 0 ? (await readSaved(bytes)).text.map((t) => t.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')) : [] };
+  }
+
+  /** Letters and figures in order, spaces aside: Warraq's own reader joins words whose boxes touch. */
+  const tight = (text: string | undefined) => (text ?? '').replace(/\s+/g, '');
+  const ENGLISH = ['Delivery certificate', 'This confirms that the garden tools', 'were received in good order at the store', 'and counted by the evening team', 'Order number 4518 of 12/03/2026', 'Signed by the store manager'];
+  const ARABIC = ['شهادة استلام', 'وتم عدها في المستودع مساء اليوم', 'رقم الطلب 4518 بتاريخ 12/03/2026', 'مدير المستودع'];
+
+  test('a page of English is read as English with Arabic ticked too', async ({ page, stayLocal: _ }) => {
+    const { text } = await readFixture(page, 'english');
+    for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));
+    // A line of both keeps both, the English in its own order.
+    expect(text[0]).toContain('المورد');
+    expect(tight(text[0])).toContain('GreenValleyTradingCompany');
+  });
+
+  test('pages upside down and on their sides are read upright, the words over the print, the pages as they lay', async ({ page, stayLocal: _ }) => {
+    const { bytes, text } = await readFixture(page, 'turned');
+    for (const line of ARABIC) expect(tight(text[0])).toContain(tight(line));
+    for (const line of ENGLISH) for (const k of [1, 2]) expect(tight(text[k])).toContain(tight(line));
+    const { Document } = await core();
+    const doc = Document.open(new Uint8Array(bytes)) as unknown as {
+      page_size(index: number): Float32Array;
+      text_lines(index: number): { text: string; x: number; y: number; width: number; height: number }[];
+      free(): void;
+    };
+    // Where "شهادة استلام" and "Delivery certificate" are printed: the first line is 88 points
+    // from the top of the upright page, and starts 68 points from its edge.
+    const middle = (index: number, starts: string) => {
+      const line = doc.text_lines(index).find((l) => l.text.replace(/[\u200e\u200f]/g, '').includes(starts))!;
+      return [line.x + line.width / 2, line.y + line.height / 2];
+    };
+    expect([0, 1, 2].map((k) => [...doc.page_size(k)].map(Math.round))).toEqual([[595, 842], [842, 595], [842, 595]]);
+    const [x, y] = middle(0, 'استلام');
+    expect(x).toBeGreaterThan(60);
+    expect(x).toBeLessThan(180);
+    expect(Math.abs(y! - (842 - 90))).toBeLessThan(12);
+    const [left, up] = middle(1, 'certificate');
+    expect(Math.abs(left! - 87)).toBeLessThan(12);
+    expect(up).toBeGreaterThan(400);
+    const [right, down] = middle(2, 'certificate');
+    expect(Math.abs(right! - (842 - 87))).toBeLessThan(12);
+    expect(down).toBeLessThan(200);
+    doc.free();
+  });
+
+  test('a scan a scanning app stamped its name on is still read, and the stamp is not written twice', async ({ page, stayLocal: _ }) => {
+    const { text } = await readFixture(page, 'stamped');
+    for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));
+    expect(text[0]!.match(/CamScanner/g)).toHaveLength(1);
+    // Read once, it needs no second reading.
+    await panel(page).getByRole('button', { name: 'Recognize text', exact: true }).click();
+    await expect(outcome(page)).toContainText('No page needed recognizing', { timeout: 60_000 });
+  });
+
+  test('faint print is read, and a page nothing could be read on is named', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'faint');
+    for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));
+    expect(said).toContain('Text layer added: 1 pages');
+    expect(said).toContain('No text could be read on these pages: 2.');
   });
 });

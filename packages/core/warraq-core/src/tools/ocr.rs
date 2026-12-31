@@ -27,7 +27,7 @@ struct Page {
     #[serde(default)]
     replace: bool,
     /// Index into the blobs of the cleaned-up page (PNG or JPEG), the whole
-    /// page as shown, straightened by `angle`, to replace the page's scan.
+    /// page as shown, its slant taken out, to replace the page's scan.
     #[serde(default)]
     image: Option<usize>,
 }

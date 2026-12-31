@@ -55,6 +55,38 @@ English letters invented on Arabic pages (native Tesseract, the 30 pages):
 Arabic reading failed. In the app on the corpus's Arabic page with English
 names in it, at most a misread word ("PDE" for PDF).
 
+## Which language a line is in, faint print and direction (measured 2026-12-31)
+
+The Arabic model reads clean Latin print as digits it is quite sure of
+("certificate": "6111116316"), so low confidence alone left half an English
+page unread in English (23 of 51 words). Every line that is not plainly Arabic
+is now read in both and goes to the reading it bears out (`mergeEnglish`).
+Words read right, before and after, on the same pages:
+
+| | Before | Now |
+|---|---|---|
+| English pages, Arabic ticked too (4) | 89 of 204 | 204 of 204 |
+| Arabic and English on one page | 26 of 29 | 29 of 29 |
+| Clean scans (8), office copies (8) | 1054 and 1036 | the same, page by page |
+| Phone photos (8) | 997 | 1017 (the contrast step below) |
+| Invoice; crooked scan | 61 of 72; 168 of 179 | 64; 173 |
+| Old book, 1977 decree | 142 of 223, 68 of 181 | the same |
+
+A page read less than 75 % surely is read again with each line's contrast
+stretched, the surer reading kept: two pages of faint grey print went from
+nothing to every word. Done to every page it loses about as often as it gains.
+
+Direction: 45 pages read both ways up were 53 to 95 % sure upright and 20 to
+43 % upside down; a page is turned only for a reading of 60 % or more that
+beats the other by 20.
+
+Arabic-Indic digits are not read reliably by any model here. 240 amounts and
+dates in five faces, clean and as office copies, read whole and right: Arabic
+model 0, Persian 53, Urdu 10 of 96; the digits cut out alone, with a character
+whitelist, at other sizes or as a single line: 0 or 1. The Persian model is no
+answer: of 72 it was 85 % sure of or more, 31 were wrong (6 read as 9, 4 and 5
+mistaken).
+
 Tried and not taken:
 - Tesseract's float `tessdata_best` Arabic model read clean scans better (91 %)
   but tesseract.js's WebAssembly cores cannot run float models (they abort on
