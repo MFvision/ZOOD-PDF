@@ -57,6 +57,13 @@ export async function installTalkHost(page: Page, host: TalkHost): Promise<void>
             }
             case 'plugin:event|unlisten':
               return null;
+            // A first start: no tabs of last time, no signatures, nothing waiting to be opened.
+            case 'open_requests':
+              return [];
+            case 'session_load':
+            case 'session_save':
+            case 'saved_signatures_get':
+              return null;
             case 'ai_memory_bytes':
               return 16 * 1024 ** 3;
             case 'ai_model_status':

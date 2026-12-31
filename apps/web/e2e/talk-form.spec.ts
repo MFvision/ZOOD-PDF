@@ -254,6 +254,10 @@ test('can be answered by buttons and typing, taken back, and stopped; silence wr
   await pane(page).getByLabel('Message').fill('fill in this form for me');
   await pane(page).getByRole('button', { name: 'Send', exact: true }).click();
   await expect(talk(page)).toContainText('Question 1 of 8');
+  // On the smallest window the app opens in, the questions leave the message box in view.
+  await page.setViewportSize({ width: 720, height: 480 });
+  await expect(pane(page).getByLabel('Message')).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1400, height: 1000 });
   // Eight seconds of nothing: it says so, waits, and has written nothing.
   await expect(talk(page)).toContainText('I didn’t hear anything.', { timeout: 15_000 });
   expect((await values(page)).name).toBe('');

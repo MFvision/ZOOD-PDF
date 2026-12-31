@@ -29,6 +29,32 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
+
+The owner asked for it for version 1.0: speak instead of typing in the AI chat, hear the answer, and
+have ZOOD ask a form's questions one by one and write the answers in. It is the desktop app's only
+(`canTalk`), built from what was there: Ask ZOOD's microphone, hearing model and voices, and My
+details. No cloud, no new download, no change to Ask ZOOD's instructions or models.
+
+- **Where:** `packages/ui/src/ai/talk/` and `src-tauri/src/ask/talk.rs`. `formQuestions.ts` turns the
+  form into questions, `answers.ts` reads what was said (rules, never a model), `formTalk.ts` is the
+  conversation, `fillForm.ts` writes one answer and reads it back.
+- **What it will not do:** write anything not said back and confirmed (only a choice said in its own
+  words, and a "yes" to a tick box, go straight in); offer My details for somebody else's field;
+  touch a field filled in by hand meanwhile, or another document; tick what agrees or declares; ask
+  for a password, a card or a signature. A box whose words are not clear is left, and counted at the
+  end.
+- **A lone Arabic «نعم» or «لا» was misheard** by the hearing model, which guesses the language from
+  the sound: 7 of 38 recordings of Arabic speakers were read as said, and 37 (34 with the smaller
+  model) once held to the language of the question (`talk::spoken_in`). Telling the model which words
+  to expect was tried and thrown out: it heard «لا» as «نعم». Ask ZOOD's own tap has the same
+  weakness for a single word and was left as it is.
+- **Tried:** `e2e/talk-form.spec.ts` (10 tests, both languages, the saved file read back) with a
+  played microphone, voice and hearing model; the real hearing model on Linux with recordings, digits
+  by seven speakers among them (69 of 70 right).
+- **Not tried:** a real microphone or voice, Windows, a Mac, and how long an answer takes there. Dates
+  and e-mails were only heard from a synthetic voice.
+
 ## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
 
 The owner ran pstack's "correct": find the mistakes that happened twice or more, and make each one

@@ -100,3 +100,8 @@
 :root:has(.talk-panel) .learn-card-fill {
   display: none;
 }
+
+/* The message box stays in the window on a small screen: the suggestions wait while a form is filled in. */
+:has(> .talk-panel) > .ai-chips {
+  display: none;
+}
