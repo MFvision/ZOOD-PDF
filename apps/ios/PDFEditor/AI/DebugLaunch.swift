@@ -44,7 +44,7 @@ enum DebugLaunch {
     }
 
     #if DEBUG
-    private static let tried = UserDefaults.standard.string(forKey: "warraqTry") ?? ""
+    nonisolated private static let tried = UserDefaults.standard.string(forKey: "warraqTry") ?? ""
     static let drawn = Drawn()
 
     final class Drawn: @unchecked Sendable {
