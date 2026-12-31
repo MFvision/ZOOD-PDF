@@ -29,7 +29,7 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
     private var hover: CGPoint?
     private var handleViews: [UIView] = []
     private var field: UITextView?
-    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+    private lazy var pan = PageDrag(target: self, action: #selector(panned(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     /// What the current drag is doing, worked out when it began.
     private enum Drag {
@@ -370,8 +370,8 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
         let point = gesture.location(in: self)
         switch gesture.state {
         case .began:
-            dragStart = point
-            drag = began(at: point, edit: edit)
+            dragStart = pan.start
+            drag = began(at: dragStart, edit: edit)
         case .changed:
             show(drag: drag, at: point, edit: edit)
         case .ended:
@@ -502,7 +502,7 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
                 || edit.paragraph(at: storedPoint(gesture.location(in: self)), onPage: pageIndex) != nil
         }
         guard gesture === pan else { return true }
-        if case .none = began(at: gesture.location(in: self), edit: edit) { return false }
+        if case .none = began(at: pan.start, edit: edit) { return false }
         return true
     }
 
