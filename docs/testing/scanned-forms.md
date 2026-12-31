@@ -28,6 +28,48 @@ cargo run --release --manifest-path packages/core/Cargo.toml -p warraq-core \
   pure black and white, turned by 1.1 degrees; `d` a phone's photo of the sheet on a dark
   table, seen at an angle and lit from one side; `e` a small scan at 110 dots an inch, turned by
   -2.6 degrees.
+- **The third set** (15 pages): five pages drawn after the detector had been made better on the
+  first two, with things neither of those had (white words on a dark bar, rounded boxes, captions
+  at the start of their line), each clean and worn two ways; one, a receipt, has nothing to fill.
+
+## How it stands now
+
+Measured 2026-12-31 on a Linux machine, release build, at `1c9775ab`.
+
+| Set | Pages | Blanks | Found | Wrong | Named right | Kind right |
+|---|---|---|---|---|---|---|
+| First, clean | 8 | 118 | 118 | 0 | 114/114 | 113/114 |
+| First, worn | 16 | 236 | 236 | 0 | 227/228 | 224/228 |
+| Typed page with a scanned part | 1 | 8 | 8 | 0 | 8/8 | 8/8 |
+| Second, clean | 10 | 216 | 216 | 0 | 212/212 | 210/212 |
+| Second, worn | 20 | 432 | 432 | 0 | 424/424 | 420/424 |
+| Third, clean | 5 | 113 | 113 | 0 | 111/111 | 109/111 |
+| Third, worn | 10 | 226 | 226 | 1 | 222/222 | 218/222 |
+
+The one wrong place is on `delivery-c.pdf`: the grey tint of a table's heading, which a copier
+turned into specks, taken for a dotted line.
+
+**These numbers flatter it.** After each set was scored for the first time the detector was made
+better on that set, the third too, so a full score on them says that nothing learned was lost, and
+little about a form it has never met. What says that is the first meeting with each:
+
+| First met | Clean pages | Worn pages | Wrong |
+|---|---|---|---|
+| Second set | 195 of 216 | 302 of 432 | 12 |
+| Third set, with fifteen more worn copies than are kept here | 112 of 113 | 530 of 565 | 4 |
+| Twelve forms another tester drew, six in each language | every blank, 7 to 14 a form | | |
+
+The worst page of the third set gave 18 of its 43 that first time: a delivery note whose hairlines
+the copier had left as dashes. So on a form it has not met: a clean scan loses hardly a blank, a
+worn copy loses some, now and then many on one page.
+
+A page takes 0.04 to 0.25 seconds. In the browser the twelve took 0.14 to 0.57. Reading the words,
+which the names come from, takes longer and is not counted.
+
+**What this does not say.** The names are matched with the page's true words given, not with words
+read from the picture: a label that is read wrong names its blank wrong. The pages are drawn, not
+scanned: no fold, no stamp across a line. A page on its side or upside down gives nothing, and the
+app asks for it to be turned first. Real forms are private, and none was tried here.
 
 ## The first run of each set, before anything was made better on it
 
@@ -100,3 +142,23 @@ Second set (2026-12-31, the detector as committed in `ced886a7`):
 In all: 195 of 216 found with 3 wrong on the clean ones, 302 of 432 with 9 wrong on the worn
 ones. It did not reach the floors (95% and at most 1 wrong a page when clean, 90% and 2 when
 worn) on `cells`, `membership`, `pass`, `newsletter`, `schedule-c` and `survey-e`.
+
+## The third set, page by page, at `1c9775ab`
+
+| Page | Blanks | Found | Wrong | Named | Kind |
+|---|---|---|---|---|---|
+| `leave.pdf` | 26 | 26 | 0 | 26/26 | 26/26 |
+| `leave-c.pdf` | 26 | 26 | 0 | 26/26 | 26/26 |
+| `leave-e.pdf` | 26 | 26 | 0 | 26/26 | 26/26 |
+| `health.pdf` | 25 | 25 | 0 | 23/23 | 23/23 |
+| `health-a.pdf` | 25 | 25 | 0 | 23/23 | 23/23 |
+| `health-b.pdf` | 25 | 25 | 0 | 23/23 | 23/23 |
+| `delivery.pdf` | 43 | 43 | 0 | 43/43 | 42/43 |
+| `delivery-c.pdf` | 43 | 43 | 1 | 43/43 | 42/43 |
+| `delivery-d.pdf` | 43 | 43 | 0 | 43/43 | 42/43 |
+| `permit.pdf` | 19 | 19 | 0 | 19/19 | 18/19 |
+| `permit-b.pdf` | 19 | 19 | 0 | 19/19 | 18/19 |
+| `permit-d.pdf` | 19 | 19 | 0 | 19/19 | 18/19 |
+| `receipt.pdf` | 0 | 0 | 0 | 0/0 | 0/0 |
+| `receipt-a.pdf` | 0 | 0 | 0 | 0/0 | 0/0 |
+| `receipt-d.pdf` | 0 | 0 | 0 | 0/0 | 0/0 |
