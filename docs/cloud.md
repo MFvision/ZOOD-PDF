@@ -130,7 +130,11 @@ only* below.
 > * it is compiled into the Rust host (`option_env!` in `src-tauri/src/cloud.rs`)
 >   and added there to Google's token requests only, so the window never holds it;
 > * without it the workflows leave Google Drive out of the build entirely, rather
->   than ship a Google button that cannot sign in.
+>   than ship a Google button that cannot sign in;
+> * the iPhone app gets it from the same variable in the environment of
+>   `scripts/ios/testflight.sh`, which stops without it and reads the finished
+>   archive before it uploads (`scripts/ios/check-archive.py`). GitHub's iPhone
+>   test build has none, on purpose, and says "Not in this build yet."
 >
 > ZOOD's Google client is `808968607590-d1urs760af3bgfpgph8rhaaujk5tce50.apps.googleusercontent.com`
 > (a Desktop app client, created 2026-10-24); the workflows use it when no

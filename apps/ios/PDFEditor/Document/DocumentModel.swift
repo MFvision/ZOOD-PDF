@@ -211,7 +211,7 @@ final class DocumentModel: Identifiable, Hashable {
         } catch CoreError.password {
             state = .needsPassword(wrong: password != nil)
         } catch let error as CoreError {
-            state = .failed(code: error.code, message: error.message)
+            state = .failed(code: error.code, message: error.localizedDescription)
         } catch {
             state = .failed(code: "E_OTHER", message: error.localizedDescription)
         }

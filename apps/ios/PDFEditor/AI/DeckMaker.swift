@@ -18,11 +18,17 @@ enum DeckMaker {
     /// Whether `words` ask for a new presentation (and not for a PDF to be
     /// turned into PowerPoint, which is the convert tool).
     static func asked(_ words: String) -> Bool {
-        let said = words.lowercased()
-        let make = ["make", "create", "build", "prepare", "write", "generate", "i need", "give me", "سو", "سوي", "اعمل", "صمم", "جهز", "ابي", "ابغى", "ابغي", "اكتب", "حضر"]
-        let deck = ["presentation", "slides", "deck", "powerpoint", "عرض تقديمي", "بوربوينت", "باوربوينت", "شرائح", "سلايد"]
-        let convert = ["convert", "export", "حول", "حوّل", "صدر", "تحويل"]
-        return make.contains(where: said.contains) && deck.contains(where: said.contains) && !convert.contains(where: said.contains)
+        // As people write it: "اكتب عرضًا تقديميًا" has endings the plain words lack.
+        let said = CommandBook.normalize(words)
+        let make = ["make", "create", "build", "prepare", "write", "generate", "i need", "give me", "سو", "سوي", "اعمل", "صمم", "جهز", "ابي", "ابغى", "ابغي", "اكتب", "حضر", "انشئ", "انشاء"]
+        let deck = ["presentation", "slides", "deck", "powerpoint", "عرض تقديمي", "عرضا تقديميا", "بوربوينت", "باوربوينت", "شرائح", "سلايد"]
+        let convert = ["convert", "export", "صدر", "تحويل"]
+        // "حول" alone after the first word is "about": "عرض تقديمي حول المبيعات".
+        let turning = said.split(separator: " ").enumerated().contains { place, word in
+            word.contains("حول") && !(place > 0 && word == "حول")
+        }
+        func has(_ words: [String]) -> Bool { words.contains { said.contains(CommandBook.normalize($0)) } }
+        return has(make) && has(deck) && !has(convert) && !turning
     }
 
     /// What it is about: "a presentation about our Q3 sales" → "our Q3 sales".
