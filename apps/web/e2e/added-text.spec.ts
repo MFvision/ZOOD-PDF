@@ -544,8 +544,11 @@ test.describe('the tools of a chosen text', () => {
     // A line close above it: the tools are below, where the text grows to.
     await addLine(page, first, 'Received by', { x: 0.1, y: 0.76 });
     await addLine(page, first, 'Sample line', EMPTY);
-    const [beside, text] = [(await tools(first).boundingBox())!, await boxOf(block(first, 'Sample line'))];
-    expect(beside.y).toBeGreaterThan(text.y + text.height);
+    // The foot of the page on screen, so that there is room below. On a slow machine (GitHub's, 2026-12-31) the click that
+    // placed the text was tried again, which leaves the page half way: no room under the text there, and the tools above it.
+    await page.locator('.viewer').evaluate((view) => view.scrollTo(0, view.scrollHeight));
+    const text = await boxOf(block(first, 'Sample line'));
+    await expect.poll(async () => (await tools(first).boundingBox())!.y).toBeGreaterThan(text.y + text.height);
     const spot = centre(await boxOf(tools(first).getByRole('button', { name: 'Larger' })));
     await page.mouse.move(spot.x, spot.y);
     for (let press = 0; press < 7; press += 1) {
