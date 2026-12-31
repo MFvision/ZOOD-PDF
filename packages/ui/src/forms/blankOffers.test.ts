@@ -105,7 +105,7 @@ describe('what My details offers for the places of a scanned form', () => {
   });
   it('a heading that is no title still counts, at the top of a page too', () => {
     for (const heading of ['Guarantor', 'Doctor', 'Witness details', 'Second applicant']) expect([heading, offered([[heading], [['Name:']], [['Mobile:']]])]).toEqual([heading, {}]);
-    expect(offered([['الكفيل'], [['الاسم:']], [['رقم الجوال:']]])).toEqual({});
+    for (const heading of ['الكفيل', 'موافقة المدير', 'مندوب مقدم الطلب', 'المدير المباشر']) expect([heading, offered([[heading], [['الاسم:']], [['رقم الجوال:']]])]).toEqual([heading, {}]);
     // Further down, a form's word makes no title of it.
     expect(offered([[['Full name:']], [['Email:']], [['ID number:']], ['Doctor report'], [['Name:']], [['Mobile:']]])).toEqual({ 'Full name:': 'Sara Alotaibi', 'Email:': 'sara@example.sa', 'ID number:': '1023456789' });
     expect(offered([['Guarantor'], ['Personal information'], [['Mobile:']]])).toEqual({});

@@ -1,6 +1,6 @@
 import { fitted, tooLong } from '../ai/profile/fit';
 import type { Box } from '../ai/profile/fit';
-import { fieldTarget, headsAnUnknown, labelKey, namesAnotherPerson, proposeFill, readLabel, readsWhole } from '../ai/profile/wallet';
+import { fieldTarget, headsAnUnknown, labelKey, namesAnotherPerson, namesTheFiller, proposeFill, readLabel, readsWhole, titleAbout } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import type { PageRect, Proposal } from './formTypes';
 
@@ -92,6 +92,9 @@ export function piecesOf(words: readonly PageWord[]): Piece[] {
   return pieces;
 }
 
+/** A title has at most a number and a date above it. */
+const TITLE_PLACES = 3;
+
 /** What is asked of a place to tell whose it is. */
 export type Placed = Pick<Proposal, 'id' | 'kind' | 'name' | 'tooltip' | 'named' | 'rect' | 'rtl'>;
 
@@ -127,7 +130,7 @@ export function aboutOthers(places: readonly Placed[], words: readonly PageWord[
   const written = places.filter((place) => place.kind !== 'checkbox').sort((a, b) => a.rect[3] - b.rect[3]);
   let next = 0;
   let last: PageRect | null = null;
-  const sections: { other: boolean; unknown: boolean; places: Placed[] }[] = [];
+  const sections: { other: boolean; unknown: boolean; title: boolean; places: Placed[] }[] = [];
   for (const place of written) {
     const group: Piece[] = [];
     while (next < headings.length && middle(headings[next]!.box) < place.rect[3]) {
@@ -137,12 +140,20 @@ export function aboutOthers(places: readonly Placed[], words: readonly PageWord[
       if (!written.some((one) => Math.abs(middle(piece.box) - middle(one.rect)) < Math.max(height(one.rect), height(piece.box)) * 0.7)) group.push(piece);
     }
     if (sections.length === 0 || (group.length > 0 && !(last && sameRow(last, place.rect)))) {
-      sections.push({ other: group.some((piece) => namesAnotherPerson(piece.text)), unknown: group.some((piece) => headsAnUnknown(piece.text)), places: [] });
+      // Near the top of the page the title stands among them.
+      const about = group.map((piece) => (written.indexOf(place) < TITLE_PLACES ? titleAbout(piece.text) : undefined));
+      const heads = group.filter((_, at) => about[at] === undefined);
+      sections.push({
+        other: heads.some((piece) => namesAnotherPerson(piece.text)),
+        unknown: heads.some((piece) => headsAnUnknown(piece.text)),
+        title: about.includes('maybe') && !heads.some((piece) => namesTheFiller(piece.text)),
+        places: [],
+      });
     }
     const section = sections.at(-1)!;
     section.places.push(place);
     if (section.other) mark(place, 'other');
-    else if (section.unknown) mark(place, 'maybe');
+    else if (section.unknown || (section.title && !namesTheFiller(labelOf(place)))) mark(place, 'maybe');
     last = place.rect;
   }
 
@@ -164,6 +175,8 @@ export function aboutOthers(places: readonly Placed[], words: readonly PageWord[
       // "Name, Relationship, Phone", one under another: the name before it too.
       if (kin && at > 0) mark(section.places[at - 1]!, 'maybe');
       if (kin || other(place)) named = true;
+      // "Patient's name" after the doctor's: from here on it is the person again.
+      else if (named && namesTheFiller(labelOf(place)) && !sameRow(place.rect, section.places[at - 1]!.rect)) named = false;
       else if (named) mark(place, 'maybe');
     });
   }

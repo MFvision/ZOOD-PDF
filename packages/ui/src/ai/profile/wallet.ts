@@ -442,6 +442,9 @@ const ANOTHER = '(?:co|joint|other|another|additional|second|secondary|third|fou
 const NUMBERED = '(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])';
 const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|contact (?:[2-9]|[bc]))(?: |$)`);
 
+/** The one to call about something: «شخص الاتصال», "Billing contact". */
+const CONTACT_PERSON = /(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)/;
+
 /** Those people, and the bodies and things a form asks about beside them. */
 const OTHERS = new Set([
   ...PEOPLE,
@@ -509,7 +512,32 @@ const isOther = (word: string): boolean => (NEEDS_THE.has(word) ? false : bare(w
 /** Whether these words name a person other than the one filling the form in: a heading that does says whose the places under it are. */
 export function namesAnotherPerson(text: string): boolean {
   const key = readKey(text);
-  return ONE_OF_SEVERAL.test(key) || OTHER_PHRASES.some((phrase) => ` ${key} `.includes(` ${phrase} `)) || key.split(' ').some((word) => !NEEDS_THE.has(word) && bare(word).some((w) => PEOPLE.has(w)));
+  return ONE_OF_SEVERAL.test(key) || CONTACT_PERSON.test(key) || OTHER_PHRASES.some((phrase) => ` ${key} `.includes(` ${phrase} `)) || key.split(' ').some((word) => !NEEDS_THE.has(word) && bare(word).some((w) => PEOPLE.has(w)));
+}
+
+/** People a form is named after without being about them: "Doctor visit form", «طلب إجازة - المدير المباشر», «تسجيل مراجع» (a clinic's word for who comes to it). */
+const OF_THE_OFFICE = new Set(list('manager supervisor director doctor physician nurse teacher مدير مشرف طبيب ممرض معلم مدرس مراجع'));
+/** Words of a form's own name, or of the place it comes from. Not "approval": «موافقة المدير» heads the manager's own part. */
+const FORM_WORDS = new Set(list(`
+  form application request registration enrolment enrollment visit questionnaire survey permit clinic hospital centre center
+  نموذج استماره طلب تسجيل زياره استبيان تصريح سجل عياده مستشفي مجمع مركز مستوصف
+`));
+/**
+ * Whose details the title of a page is about: it says what the form is, so
+ * "Doctor visit form" says nothing (`null`), and "Emergency contact form"
+ * that they may be another person's (`'maybe'`). `undefined` for words that
+ * are no title: "Guarantor" at the top of a page heads what is under it.
+ */
+export function titleAbout(text: string): 'maybe' | null | undefined {
+  // «مندوب مقدم الطلب» is a person, not a request.
+  const words = readKey(text).replace(/(مقدمه?|صاحبه?) الطلب/g, '$1').split(' ');
+  if (!words.some((word) => bare(word).some((w) => FORM_WORDS.has(w)))) return undefined;
+  return namesAnotherPerson(words.filter((word) => !bare(word).some((w) => OF_THE_OFFICE.has(w))).join(' ')) ? 'maybe' : null;
+}
+const FILLER = new Set(list(`${SELF} ${SELF_AR} your my personal شخصي شخصيه`));
+/** Whether these words say they are about the person who fills the form in: "Employee name", «اسم المريض», "Your details". */
+export function namesTheFiller(text: string): boolean {
+  return readKey(text).split(' ').some((word) => bare(word).some((w) => FILLER.has(w))) && !namesAnotherPerson(text);
 }
 
 /**
@@ -575,7 +603,7 @@ export function readLabel(label: string, learned: Readonly<Record<string, Target
   const asksName = key.split(' ').some((word) => bare(word).some((w) => NAME_WORDS.has(w)));
   const said = key.replace(ASIDES, '$1');
   let rest = ` ${asksName ? said : said.replace(HOLDER, '$1')} `.replace(/ +/g, ' ');
-  if (ONE_OF_SEVERAL.test(key)) return 'other';
+  if (ONE_OF_SEVERAL.test(key) || CONTACT_PERSON.test(key)) return 'other';
   if (OTHER_PHRASES.some((phrase) => rest.includes(` ${phrase} `))) return 'other';
   let found: { target: Target; phrase: string }[] = [];
   for (const { target, phrase } of PHRASES) {
