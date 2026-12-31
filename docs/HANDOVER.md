@@ -188,7 +188,7 @@ boxes (`forms.detect`), and Fill & sign (`forms/ScanBlanks.tsx`) marks them on t
 My details has for each, and writes nothing until the person presses Fill in. The fields and values
 go in as one change, so one Undo takes both back. "Let me type in them" makes them empty fields.
 
-- **How a label is read** (`forms/scanBlanks.ts`, `forms/blankNames.ts`): up to three readings of the
+- **How a label is read** (`forms/findBlanks.ts`, `forms/blankNames.ts`): up to three readings of the
   page, compared place by place, because no one of them reads every label. Measured on eight
   made-up scans, labels right of 125: 48 as the page is, 66 in black and white, 99 all three
   compared, 105 with the scan reading of PR 152 joined.
