@@ -502,7 +502,8 @@ function bare(word: string): string[] {
     else if (w.startsWith('ال')) w = w.slice(2);
     out.push(w);
     // «والدك», «زوجته»: theirs, whoever it is said to.
-    if (w.length > 4) out.push(w.replace(/(?:ك|ه|ها|ي|كم|هم)$/u, ''));
+    // «رئيسي» is "main", and not "my head".
+    if (w.length > 4 && w !== 'رئيسي') out.push(w.replace(/(?:ك|ه|ها|ي|كم|هم)$/u, ''));
   } else if (word.length > 3 && word.endsWith('s')) out.push(word.slice(0, -1));
   return out;
 }
@@ -761,11 +762,12 @@ const PARTIES: readonly ReadonlySet<string>[] = [
   'owner مالك مالكه', 'buyer purchaser مشتري مشتريه', 'tenant lessee renter مستاجر مستاجره', 'donor donator متبرع متبرعه', 'مستفيد مستفيده', 'مراجع مراجعه', 'jobseeker باحثعمل', 'taxpayer مكلف مكلفه', 'tourist سائح سائحه',
   'consumer مستهلك مستهلكه', 'depositor مودع مودعه', 'exhibitor عارض عارضه', 'competitor contestant متسابق متسابقه', 'contributor مساهم مساهمه shareholder stockholder', 'petitioner', 'worker labourer laborer عامل', 'pensioner retiree متقاعد متقاعده',
   'farmer مزارع مزارعه', 'fisher fisherman صياد', 'pilgrim حاج حاجه معتمر معتمره', 'investor مستثمر مستثمره', 'learner', 'debtor مدين', 'inventor مخترع مخترعه', 'author مولف مولفه', 'homeowner', 'entrepreneur',
+  'signatory', 'declarant', 'نزيل نزيله', 'مشتكي مشتكيه', 'حاضر حاضره',
 ].map((words) => new Set(list(words)));
 /** The other side of what those sign or ask for. A witness, a manager or whom to call is not: they are there beside anybody. */
 const ACROSS = new Set(
   list(`
-    seller vendor supplier landlord lessor sponsor kafeel agent representative delegate attorney sender payer payee remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir
+    seller vendor supplier landlord lessor sponsor kafeel agent representative delegate attorney sender payer payee remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir importer exporter
     بائع بايع مورد موجر مؤجر كفيل وكيل ممثل مندوب مفوض مرسل محول مستلم ولي شركه منشاه مؤسسه دائن وريث طرف
   `),
 );
@@ -802,8 +804,11 @@ export function rolesIn(text: string): (number | 'self' | 'across')[] {
   return namesTheFiller(text) ? [...roles, 'self'] : roles;
 }
 const BESIDE_A_PARTY = new Set(list('details detail information info data name contact address the current registered of and بيانات معلومات تفاصيل اسم عنوان تواصل اتصال حالي حاليه'));
+/** The bank's own, not the person at it: "Buyer bank details" are the buyer's. */
+const OF_THE_BANK = / bank (?:owner|signatory) | (?:ال)?مالكه? (?:ال)?بنك /;
 /** The one of `PARTIES` a heading is about, and nothing else: "Owner details", not "Owner's agent", "Buyer 2", "Social worker" or «المراجع الداخلي». */
 export function headsAParty(text: string): number | null {
+  if (OF_THE_BANK.test(headKey(text))) return null;
   const words = leftOf(headKey(text));
   const parties = new Set(words.map(partyOf).filter((party) => party >= 0));
   return parties.size === 1 && words.every((word) => partyOf(word) >= 0 || isIn(BESIDE_A_PARTY, word)) ? [...parties][0]! : null;

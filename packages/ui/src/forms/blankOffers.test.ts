@@ -156,11 +156,11 @@ describe('what My details offers for the places of a scanned form', () => {
     const got = offered(arabic ? [[first], [['الاسم:']], [second], [['رقم الجوال:']]] : [[first], [['Name:']], [second], [['Mobile:']]]);
     expect(got[arabic ? 'رقم الجوال:' : 'Mobile:']).not.toBe('0501234567');
   });
-  it.each(['Authorised signatory', 'Bank signatory', 'المشتكى عليه', 'رئيس القسم', 'الرئيس المباشر', 'رئيسه', 'المقر الرئيسي', 'المحاضر'])('under "%s" nothing is ticked', (heading) =>
+  it.each(['Authorised signatory', 'Bank signatory', 'Bank owner', 'مالك البنك', 'المشتكى عليه', 'رئيس القسم', 'الرئيس المباشر', 'رئيسه', 'المقر الرئيسي', 'المحاضر'])('under "%s" nothing is ticked', (heading) =>
     expect(under(heading).filter((value) => !value.endsWith('?'))).toEqual([]),
   );
   it('«الرئيسي» beside a label is the main one, and «رئيس» somebody else', () => {
-    expect(offered([[['رقم الجوال الرئيسي:']]])).toEqual({ 'رقم الجوال الرئيسي:': '0501234567' });
+    expect(offered([[['رقم الجوال الرئيسي:']]])).toEqual({ 'رقم الجوال الرئيسي:': '0501234567?' });
     expect(offered([[['جوال الرئيس:']], [['جوال رئيس القسم:']], [['جوال رئيسي المباشر:']]])).toEqual({});
   });
   it('a heading one reading of a scan made out is not unknown for what another made of it', () => {
