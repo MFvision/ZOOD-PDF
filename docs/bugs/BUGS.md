@@ -25,7 +25,10 @@ own work checked.
    it; nobody writes a second one over it.
 9. A check that finds the fix incomplete sends the row back to `fixing` with the failing
    command.
-10. **The checker is the judge** (12-31) for every fix outside the main fixing thread, which
+10. **A pass needs the neighbours.** The fault's own test failing before and passing after is
+    not enough: the tests around the changed code are run on the fix too, and anything that
+    was right before must still be right (12-31: two passes missed a side effect this way).
+11. **The checker is the judge** (12-31) for every fix outside the main fixing thread, which
     keeps its own judge for its rows. A verdict is PASS or SENT BACK, with the commit and the
     run. Nothing goes into the 1.0 installer without a PASS on its row.
 
@@ -62,7 +65,7 @@ describes a bug list as such; the list's shape is this project's own.
 | A5 | Type on the page: click the words again and a second box "Insert text" lands on top and is saved into the file | E `S1`, `M4` | web, Linux | the tool stays on after typing | R (part of N2) | proven 12-31 on `3ff0143b`: `S1` and `M4` fail for both tools, both languages (`evidence/added-text-and-keys-before.txt`) |
 | A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | M | **checked, PASS** 12-31 at `e3ad7a00` (PR 155): 31 cases fail on `8f680014`, all pass after; the builder's own `whose.test.ts` fails 7 of 21 before, passes after; the tester's test was not weakened (`evidence/A6-A7-fix-*`). Unit tests, Linux |
 | A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | M | **checked, PASS** 12-31 at `e3ad7a00`, same run |
-| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | M | **checked, PASS** 12-31 at `4e12c6c1` (PR 155): `F2` fails on `e3ad7a00`, passes after (`evidence/A8-A9-judge.txt`). Web build, Linux |
+| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | M | **REOPENED 12-31**: passed its own test at `4e12c6c1`, but that fix broke `wallet.spec.ts` "an Arabic form is filled from the saved details" (found by the builder, not by the judge). Repair at `4333e4d5`, to be rerun |
 | A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | M | **checked, PASS** 12-31 at `947c14b7` (PR 155): `F1` fails twice on `4e12c6c1`, passes twice after; `form-fill` and `save-integrity` pass on it (43 passed). Web build, Linux |
 | A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | M | proven; **not fixed yet**: `F3` still fails at `947c14b7` |
 | A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | M | **checked, PASS** 12-31: PR 155, 2 "Constructor" tests fail on `81f97c33`, pass on `8f680014` (`evidence/A23-*`). Linux unit test only |
@@ -78,6 +81,7 @@ describes a bug list as such; the list's shape is this project's own.
 | A19 | PDF to Excel and Word, Arabic table: salary lands under the deduction column | S `bt.tables.test.ts` with `files/ar.pdf` | converters run directly | columns guessed from text positions, not from the table's rules | C | fix pushed (`954e2060`); builder's own checker sent back tables with a joined heading row |
 | A20 | PDF to Excel: a note number (3) becomes -3 | S `bt.tables.test.ts` | converters run directly | brackets always read as a negative | C | fix pushed (`336a6305`); sent back by the builder's checker: a real loss (450) must stay negative |
 | A21 | Word to PDF: pictures in table cells disappear, some cells under the wrong heading, first page's letterhead replaced | S `bt.topdf.test.ts` with `files/letter.docx` | converters run directly | cell content and first-page headers not read | C | fix pushed (`ea109684`, `8d3e7b9f`), check pending |
+| A26 | PDF to Excel and Word: amounts move to the wrong column when text wraps in tables without upright lines; amounts with "ر.س" land on the wrong side of the cell in English sheets | the tester's retest of PR 152, 12-31 | converters | not known | C | reported |
 | A22 | Add text: a long line runs off the page and is cut in print, nothing said | E `T1 long` | web, Linux | an added line never wraps | R (part of N2) | proven 12-31 on `3ff0143b` in English (`T1 long`); the Arabic run passed, so Arabic is not shown (`evidence/added-text-and-keys-before.txt`) |
 
 ## B. Wrong file shown, or tabs missing
@@ -90,17 +94,19 @@ describes a bug list as such; the list's shape is this project's own.
 | B4 | Web: a second file with the same name and size as an open one does not open | S `T1` | web, Linux | files told apart by name and size only | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | B5 | Windows: a plain double-click on a PDF opening in the installed app is **not proven** (GitHub's machine gives PDFs to Edge; "Open with" passes) | `scripts/ci/open-check.ps1` step 7 | GitHub Windows machine | the check cannot take the file type from Edge | R, then the owner's PC | reported (owner's fault of 21 December) |
 | B6 | **Serious.** PDFs made with AI tools (Claude and others) show a black screen in Present, on the computer and from the phone; turning the phone's black-page option off does not bring the page back | the owner, 12-31; K is reproducing it; no test yet | his PC and phone | not known | K | reported |
+| B7 | Gradient headings and fades on slides made in Chrome are drawn as solid bars with no words, wherever the engine draws a page | found by builder K; engine test `soft_masks` | engine, Linux | soft masks not drawn | K | fix pushed (`423f059f`, PR 157), check pending |
 
 ## C. Scans read wrong
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| C1 | A clean English scan reads 22 of 47 words with the default languages | S `O1 reads …`, `O5` | web, Linux | Arabic and English read together | C | **checked, PASS** 12-31 at `85630908` (PR 152): English page 21 of 47 words before, 47 of 47 after (`evidence/scan-reading-*`). Web build, Linux |
-| C2 | Upside-down and sideways pages give nonsense, reported as success | S `O1` (`files/turned.pdf`) | web, Linux | no turn detection | C | **checked, PASS** 12-31 at `85630908`: turned pages 0 of 57 and 1 of 47 before, 57 of 57 and 47 of 47 after |
+| C1 | A clean English scan reads 22 of 47 words with the default languages | S `O1 reads …`, `O5` | web, Linux | Arabic and English read together | C | checked 12-31 at `85630908` (PR 152): English page 21 of 47 words before, 47 of 47 after (`evidence/scan-reading-*`). Web build, Linux. **PASS WITHDRAWN 12-31 13:05**: the tester reports the same commits (`674a9a5b`, `7d2093d8`) now misread numbers on a clean page (row C8). Not to be merged until C8 is settled |
+| C2 | Upside-down and sideways pages give nonsense, reported as success | S `O1` (`files/turned.pdf`) | web, Linux | no turn detection | C | checked 12-31 at `85630908`: turned pages 0 of 57 and 1 of 47 before, 57 of 57 and 47 of 47 after. **PASS WITHDRAWN 12-31 13:05**: the tester reports the same commits (`674a9a5b`, `7d2093d8`) now misread numbers on a clean page (row C8). Not to be merged until C8 is settled |
 | C3 | Arabic digits (١٢٣) in amounts are misread | S `O1`, `score.py` | web, Linux | not known | C | proven; **SENT BACK, not fixed** at `85630908`: Arabic-digit page 10 of 17 before and 10 of 17 after. The builder agrees it is open |
-| C4 | A scan with a small app stamp ("Scanned with CamScanner") is skipped as already having text | S `O1` (`files/stamped.pdf`) | web, Linux | any text on a page counts as "has text" | C | **checked, PASS** 12-31 at `85630908`: "every page already has text" and 0 of 57 before; read 57 of 57 and 47 of 47 after |
+| C4 | A scan with a small app stamp ("Scanned with CamScanner") is skipped as already having text | S `O1` (`files/stamped.pdf`) | web, Linux | any text on a page counts as "has text" | C | checked 12-31 at `85630908`: "every page already has text" and 0 of 57 before; read 57 of 57 and 47 of 47 after. **PASS WITHDRAWN 12-31 13:05**: the tester reports the same commits (`674a9a5b`, `7d2093d8`) now misread numbers on a clean page (row C8). Not to be merged until C8 is settled |
 | C5 | Pages where nothing could be read are not mentioned | S `O1` (`files/poor.pdf`) | web, Linux | success counted per run, not per page | C | proven on `3ff0143b` (said "2 pages" of 4, the other two not mentioned). **Not judged**: with the fix all four faint pages are read, so nothing shows what is said when a page cannot be read; needs a page that stays unreadable |
 | C6 | A page deleted while it reads: the deletion is kept, all the reading is thrown away, unclear message | S `O2` | web, Linux | not known | C (not seen in its commits) | reported |
+| C8 | **Serious, made by a fix.** After the scan-reading fix, a clean scanned page of amounts, phone numbers and dates reads 0 of 54 right (51 of 54 before), and the app says it worked | the tester's retest of PR 152, 12-31; files with the fixer | web, Linux | the second look at unsure lines (`7d2093d8`), suspected | C | reported; to be proven by the second judge |
 | C7 | A scanned number is read wrong on an Apple-silicon Mac (3 click-through tests fail there, pass on Linux) | the pstack run on his Mac, 31 December | his MacBook | not known ("doubled number") | C | fixing; the builder showed it failing on GitHub's Apple-silicon machine at `3ff0143b`; the run with the fix is queued. Cannot be rerun here (no Mac) |
 
 ## D. The owner's four problems (31 December, Windows 0.4.45)
@@ -116,11 +122,11 @@ describes a bug list as such; the list's shape is this project's own.
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| E1 | Leaving Edit or Organize drops the undo history | E `D2`, `D3` | web, Linux | history kept per tool, not per document (reported) | U | proven 12-31 on `3ff0143b`: `D2`, `D3` fail in English and Arabic (`evidence/undo-before.txt`) |
-| E2 | Page panel menu in the reading view: Rotate, Add page (and Delete, read in code), then Ctrl+Z does nothing | E `N1` | web, Linux | these commands skip the undo list | U | proven 12-31 on `3ff0143b`: `N1` rotate and add page fail in both languages; split (control) passes |
-| E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | U | proven 12-31 on `3ff0143b`: Undo stays off after Flatten (`evidence/forms-e2e-before.txt`) |
-| E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | U | proven 12-31 on `3ff0143b` in Edit (`A2`). **Not reproduced on marks**: `M6` passed for me at 200% in both languages, so that half is dropped unless shown again |
-| E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | U | proven 12-31 on `3ff0143b`: `O4` fails in both languages |
+| E1 | Leaving Edit or Organize drops the undo history | E `D2`, `D3` | web, Linux | history kept per tool, not per document (reported) | U | **checked, PASS** 12-31 at `f8d9eb0a` (PR 156): the builder's `undo.spec.ts` fails 10 of 12 on `3ff0143b` and passes 12 of 12 after; the tester's own tests (`D2`, `D3`, `N1`, `O4`, `A2`, `F4`) pass after; 68 save-integrity, lifecycle, recovery, organize, editor and marks tests pass on it (`evidence/undo-*`). Web build, Linux |
+| E2 | Page panel menu in the reading view: Rotate, Add page (and Delete, read in code), then Ctrl+Z does nothing | E `N1` | web, Linux | these commands skip the undo list | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
+| E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
+| E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
+| E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
 | E6 | Switching to another tab and back empties that tab's undo history | seen by builder U; no test yet | web, Linux | not known | U | reported |
 
 ## F. Keys and smaller faults
@@ -199,6 +205,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2026-12-31 13:22 UTC: Undo E1 to E5 PASS (PR 156). Withdrawn: the passes on C1, C2, C4, after the tester found the scan fix misreads numbers (new row C8). Reopened: A8, whose fix broke another test. New rows A26 (tables), B7 (gradients on slides). Rule 10 added. A second judge asked for, for PR 152.
 - 2026-12-31 12:59 UTC: verdicts. PR 155: A6, A7, A8, A9 PASS, A10 still open. PR 152 scan reading: C1, C2, C4 PASS, C3 sent back (unchanged), C5 not judged. New rows A25 and E6 from builders. Queue: Undo (PR 156), Excel, Word, tables, brackets (PR 152), Quick View (PR 150), shared files (PR 154).
 - 2026-12-31 12:52 UTC: PR 152 `85630908`: A1's corrected test now guards the blank scan; A24 (footer) PASS. Verdicts so far: A1, A23, A24 pass.
 - 2026-12-31 12:48 UTC: A1 PASS by click-through as well (blank before, whole after).
