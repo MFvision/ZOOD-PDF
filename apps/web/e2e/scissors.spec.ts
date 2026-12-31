@@ -43,7 +43,8 @@ const chosen = (page: Page): Promise<number[]> =>
 async function open(page: Page, setup: QuickSetup) {
   const quick = await openQuick(page, setup);
   await expect(pages(page)).toBeVisible();
-  await expect(page.getByRole('option').first()).toBeVisible();
+  // In the list itself: a paper size beside it is an option too.
+  await expect(pages(page).getByRole('option').first()).toBeVisible();
   return quick;
 }
 
@@ -80,6 +81,24 @@ test.describe('Extract pages, the scissors', () => {
     await expect(one(page, 2)).toHaveAttribute('aria-selected', 'false');
     await expect(extract(page)).toHaveText('Extract 1 page');
     expect(await chosen(page)).toEqual([5]);
+  });
+
+  test('the line that says what is chosen and the way to choose many stand above the pages, and nothing covers a page', async ({ page, stayLocal: _ }) => {
+    await open(page, { tool: 'extract', files: report(40) });
+    await one(page, 1).click();
+    const [said, many, list, button] = await Promise.all(
+      [page.getByRole('status'), page.getByRole('group', { name: 'Choose pages' }), pages(page), extract(page)].map(async (part) => (await part.boundingBox())!),
+    );
+    expect(said!.y + said!.height).toBeLessThanOrEqual(list!.y);
+    expect(many!.y + many!.height).toBeLessThanOrEqual(list!.y);
+    expect(button!.y).toBeGreaterThanOrEqual(list!.y + list!.height);
+    // It did once: a style of the same name in one of the looks set the line afloat over the last row.
+    const covered = await pages(page).evaluate((element) => {
+      const { left, top, right, bottom } = element.getBoundingClientRect();
+      const places = [0.05, 0.25, 0.5, 0.75, 0.95].flatMap((x) => [0.03, 0.5, 0.9, 0.97].map((y) => [left + (right - left) * x, top + (bottom - top) * y] as const));
+      return places.filter(([x, y]) => !element.contains(document.elementFromPoint(x, y))).length;
+    });
+    expect(covered, 'places in the list with something else over them').toBe(0);
   });
 
   test('a chosen page is marked by more than a colour: a tick and a frame of its own', async ({ page, stayLocal: _ }) => {
@@ -154,6 +173,35 @@ test.describe('Extract pages, the scissors', () => {
     await page.mouse.up();
     const count = Number(/\d+/.exec(await extract(page).innerText())?.[0]);
     await expect(typed(page)).toHaveValue(`2-${count + 1}`);
+  });
+
+  test('the wheel turned while the button is held goes on with the sweep, and a press let go out of the window is over', async ({ page, stayLocal: _ }) => {
+    await open(page, { tool: 'extract', files: report(80) });
+    const second = await middle(one(page, 2));
+    await page.mouse.move(second.x, second.y);
+    await page.mouse.down();
+    await page.mouse.wheel(0, 900);
+    await expect.poll(async () => Number(/\d+/.exec(await extract(page).innerText())?.[0])).toBeGreaterThan(10);
+    await page.mouse.up();
+    const swept = await typed(page).inputValue();
+    expect(swept).toMatch(/^2-\d+$/);
+
+    // Let go over another program's window, the button is up when the pointer comes back, and nothing more is taken.
+    await typed(page).fill('');
+    await pages(page).evaluate((list) => (list.scrollTop = 0));
+    await expect(one(page, 1)).toBeVisible();
+    const [first, fourth] = [await middle(one(page, 1)), await middle(one(page, 4))];
+    await page.mouse.move(first.x, first.y);
+    await page.mouse.down();
+    await expect(typed(page)).toHaveValue('1');
+    await page.evaluate(({ x, y }) => window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 0, clientX: x, clientY: y })), fourth);
+    await page.evaluate(({ x, y }) => window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1, clientX: x, clientY: y })), fourth);
+    await expect(typed(page)).toHaveValue('1');
+    // Let go outside the list, the press has no click of its own there: the next one a screen reader makes is not taken for it.
+    await page.mouse.move(first.x, 4);
+    await page.mouse.up();
+    await one(page, 3).evaluate((option) => (option as HTMLElement).click());
+    await expect(typed(page)).toHaveValue('1, 3');
   });
 
   test('the typed list and the pages are one: typing chooses, and choosing rewrites the shortest list', async ({ page, stayLocal: _ }) => {

@@ -68,24 +68,36 @@ export function choosePages(choice: PageChoice, count: number): number[] | null 
   }
 }
 
+/** Pages one after the other, one-based; the end is Infinity when it is open ("8-"). */
+export type PageRun = readonly [from: number, to: number];
+
 /**
  * The shortest list that says `pages` (zero-based, in any order): "1-3, 7".
- * `choosePages` reads it back as the same pages. `openAt` is the length of
- * the file the pages were picked on when the list is for other files too:
- * a run that reaches its end is then written open ("4-"), so a longer file
- * is not cut short at this one's last page.
+ * `choosePages` reads it back as the same pages. `past` is what the list
+ * says besides about pages after these (`pastEnd`), joined to them where
+ * they meet: "4-8" and "9-" are "4-".
  */
-export function listOf(pages: Iterable<number>, openAt?: number): string {
-  const sorted = [...new Set(pages)].filter((page) => Number.isInteger(page) && page >= 0).sort((a, b) => a - b);
-  const runs: string[] = [];
-  for (let at = 0; at < sorted.length; ) {
-    let end = at;
-    while (sorted[end + 1] === sorted[end]! + 1) end += 1;
-    const [from, to] = [sorted[at]! + 1, sorted[end]! + 1];
-    runs.push(to === openAt ? `${from}-` : from === to ? `${from}` : `${from}-${to}`);
-    at = end + 1;
+export function listOf(pages: Iterable<number>, past: readonly PageRun[] = []): string {
+  const runs: PageRun[] = [...new Set(pages)].filter((page) => Number.isInteger(page) && page >= 0).map((page) => [page + 1, page + 1]);
+  const joined: [number, number][] = [];
+  for (const [from, to] of [...runs, ...past].sort((a, b) => a[0] - b[0])) {
+    const last = joined.at(-1);
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
   }
-  return runs.join(', ');
+  return joined.map(([from, to]) => (from === to ? `${from}` : `${from}-${to === Infinity ? '' : to}`)).join(', ');
+}
+
+/**
+ * What a choice says about the pages after `count`, which a file of that
+ * length cannot show. One choice serves every file of a job, so when the
+ * pages of the file in view are chosen anew this is kept, and a longer file
+ * loses nothing it was going to have. No list says "odd" for ever, so
+ * nothing is kept of odd and even.
+ */
+export function pastEnd(choice: PageChoice, count: number): PageRun[] {
+  const runs: readonly PageRun[] = choice.which === 'all' ? [[1, Infinity]] : choice.which === 'list' ? (parseList(choice.list) ?? []) : [];
+  return runs.filter(([, to]) => to > count).map(([from, to]) => [Math.max(from, count + 1), to]);
 }
 
 /** A stored choice, checked. */

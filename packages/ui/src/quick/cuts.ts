@@ -1,4 +1,5 @@
-import { listOf } from '../batch/pages';
+import { listOf, parseList } from '../batch/pages';
+import type { PageRun } from '../batch/pages';
 
 /**
  * Split as the pages show it: the scissors stand between two pages, and a
@@ -27,27 +28,47 @@ export function cutView(groups: readonly (readonly number[])[] | null, count: nu
   return { cuts, fileOf };
 }
 
+/** What the parts say about pages after the last one in view, for the longer files of the same job. */
+export interface PastEnd {
+  /** The part the last page is in goes on to here. */
+  goesOn: readonly PageRun[];
+  /** The parts that are all after it, as they are to be written. */
+  parts: readonly string[];
+}
+
+/** A file in view that is the only one: there is nothing after its last page. */
+export const NOTHING_PAST: PastEnd = { goesOn: [], parts: [] };
+
+/** `parts` as written, read for what comes after page `count`. Nothing cut yet (null) means one part, to the end. */
+export function partsPast(parts: string | null, count: number): PastEnd {
+  const runs = parts === null ? null : parseList(parts);
+  if (!runs) return { goesOn: [[count + 1, Infinity]], parts: [] };
+  return {
+    goesOn: runs.filter(([from, to]) => from <= count && to > count).map(([, to]) => [count + 1, to]),
+    parts: runs.filter(([from]) => from > count).map((run) => listOf([], [run])),
+  };
+}
+
 /**
  * The parts to write for `cuts`, over what `view` showed before: a run of
  * pages between two cuts is a part, unless every page of it was left out.
- * Empty when nothing is cut, since one file is no split. `openAt` as in
- * `listOf`: the last part runs to the end of a longer file.
+ * Empty when nothing is cut, since one file is no split.
  */
-export function partsFor(cuts: ReadonlySet<number>, view: CutView, openAt?: number): string {
+export function partsFor(cuts: ReadonlySet<number>, view: CutView, past: PastEnd = NOTHING_PAST): string {
   const count = view.fileOf.length;
   const parts: string[] = [];
   let run: number[] = [];
   let kept = false;
-  let cut = false;
+  let cut = past.parts.length > 0;
   for (let page = 0; page < count; page += 1) {
     run.push(page);
     kept ||= view.fileOf[page] !== null;
-    const ends = cuts.has(page) && page + 1 < count;
-    if (!ends && page + 1 < count) continue;
-    cut ||= ends;
-    if (kept) parts.push(listOf(run, openAt));
+    const ends = page + 1 === count;
+    if (!ends && !cuts.has(page)) continue;
+    cut ||= !ends;
+    if (kept) parts.push(listOf(run, ends ? past.goesOn : []));
     run = [];
     kept = false;
   }
-  return cut ? parts.join(', ') : '';
+  return cut ? [...parts, ...past.parts].join(', ') : '';
 }

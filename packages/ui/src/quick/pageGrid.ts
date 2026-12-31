@@ -43,15 +43,17 @@ export function boxShape(sizes: readonly (readonly [number, number])[]): number 
 
 /**
  * The grid for `count` pages in a view of `width` by `height`. Wide pages
- * get wider boxes, so a slide is as easy to know as a letter. A file short
- * enough to be seen whole gets larger pages rather than empty space.
- * `between` leaves the gap after the last box of a row too, for the
+ * get wider boxes, so a slide is as easy to know as a letter. A page is
+ * never taller than the view while it is still large enough to know, and a
+ * file short enough to be seen whole gets larger pages rather than empty
+ * space. `between` leaves the gap after the last box of a row too, for the
  * scissors that stand there.
  */
 export function pageGrid(view: { width: number; height: number }, count: number, shape: number, gap: number, between: boolean): PageGrid {
   const even = Math.sqrt(A4 / shape);
   const across = view.width + (between ? 0 : gap);
-  const boxAt = (columns: number) => Math.max(1, Math.floor(Math.min(WIDEST * even, across / columns - gap)));
+  const whole = Math.max(NARROWEST_OF_TWO * even, (view.height - UNDER_PAGE) / shape);
+  const boxAt = (columns: number) => Math.max(1, Math.floor(Math.min(WIDEST * even, whole, across / columns - gap)));
   const pitchAt = (columns: number) => Math.round(boxAt(columns) * shape) + UNDER_PAGE;
   let columns = Math.max(1, Math.floor(across / (NARROWEST * even + gap)));
   if (columns === 1 && across >= 2 * (NARROWEST_OF_TWO * even + gap)) columns = 2;

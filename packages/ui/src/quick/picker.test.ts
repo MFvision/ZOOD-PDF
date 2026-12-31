@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { choosePages, listOf } from '../batch/pages';
-import { cutView, partsFor } from './cuts';
+import { choosePages, listOf, pastEnd } from '../batch/pages';
+import { cutView, partsFor, partsPast } from './cuts';
 import { boxShape, cutAt, drawingOrder, moveBy, nearestCut, nearestPage, pageAt, pageGrid, rowsBetween } from './pageGrid';
 import { MAX_PICTURE_BYTES, PageQueue, letGo } from './pageQueue';
 import { stretchTo, turnOver } from './picking';
@@ -50,12 +50,21 @@ describe('a choice of pages, written as the shortest list', () => {
     expect(listOf(pagesOf('8-, 1', 8)!)).toBe('1, 8');
   });
 
-  it('for several files, a run that reaches the end stays open, so a longer file is not cut short', () => {
-    const chosen = [0, 1, 3, 4, 5];
-    expect(listOf(chosen, 6)).toBe('1-2, 4-');
-    expect(pagesOf(listOf(chosen, 6), 9)).toEqual([0, 1, 3, 4, 5, 6, 7, 8]);
-    expect(listOf([5], 6)).toBe('6-');
-    expect(listOf([0, 1], 6)).toBe('1-2');
+  it('keeps what a list says about pages this file does not have, for the longer files of the job', () => {
+    // Every page, of files of any length, less the second.
+    expect(listOf([0, 2, 3, 4, 5], pastEnd({ which: 'all', list: '' }, 6))).toBe('1, 3-');
+    // Chosen on a file of nine pages, then changed on one of six.
+    const past = pastEnd({ which: 'list', list: '2, 8-9' }, 6);
+    expect(past).toEqual([[8, 9]]);
+    expect(listOf([1, 2], past)).toBe('2-3, 8-9');
+    // A run that goes on past the end is cut in two there, and joined again.
+    expect(listOf([3, 4, 5], pastEnd({ which: 'list', list: '4-9' }, 6))).toBe('4-9');
+    expect(listOf([3, 4], pastEnd({ which: 'list', list: '4-9' }, 6))).toBe('4-5, 7-9');
+    expect(listOf([], pastEnd({ which: 'list', list: '5-' }, 6))).toBe('7-');
+    // Nothing is said about them by a list that stops before, or does not read, or by odd and even.
+    expect(pastEnd({ which: 'list', list: '1-6' }, 6)).toEqual([]);
+    expect(pastEnd({ which: 'list', list: 'x' }, 6)).toEqual([]);
+    expect(pastEnd({ which: 'odd', list: '' }, 6)).toEqual([]);
   });
 
   it('is quick for a very long file', () => {
@@ -117,10 +126,22 @@ describe('where a split cuts', () => {
     }
   });
 
-  it('for several files, the last part runs to the end of each', () => {
-    const view = cutView(null, 8);
-    expect(partsFor(new Set([2]), view, 8)).toBe('1-3, 4-');
+  it('for several files, what the parts say about pages this file does not have is kept', () => {
+    const on = (list: string | null, cut: number, count: number) => {
+      const view = cutView(list === null ? null : parts(list, count), count);
+      return partsFor(turnOver(view.cuts, cut), view, partsPast(list, count));
+    };
+    // Nothing cut yet: the last part runs to the end of every file.
+    expect(on(null, 2, 8)).toBe('1-3, 4-');
     expect(parts('1-3, 4-', 12)!.map((pages) => pages.length)).toEqual([3, 9]);
+    // Cut on the file of ten pages, then again on the one of six.
+    expect(on('1-3, 4-8, 9-', 0, 6)).toBe('1, 2-3, 4-8, 9-');
+    expect(on('1-3, 4-8, 9-', 2, 6)).toBe('1-8, 9-');
+    // A part that was written to stop at this file's last page still stops there.
+    expect(on('1-3, 4-6', 4, 6)).toBe('1-3, 4-5, 6');
+    // And a file on its own has nothing past its end.
+    const alone = cutView(parts('1-3, 4-', 8), 8);
+    expect(partsFor(turnOver(alone.cuts, 5), alone)).toBe('1-3, 4-6, 7-8');
   });
 });
 
@@ -166,6 +187,14 @@ describe('where the pages stand', () => {
     expect(short.columns).toBe(3);
     expect(short.rows * short.pitch).toBeLessThanOrEqual(wide.height);
     expect(pageGrid(wide, 1, A4, 16, false)).toMatchObject({ columns: 1, rows: 1 });
+  });
+
+  it('shows a page whole in a low window, but never too small to know', () => {
+    const low = pageGrid({ width: 344, height: 220 }, 40, A4, 20, false);
+    expect(low.pitch).toBeLessThanOrEqual(220);
+    expect(low.width).toBeGreaterThan(110);
+    expect(low.columns).toBe(2);
+    expect(pageGrid({ width: 344, height: 90 }, 40, A4, 20, false).width).toBeGreaterThan(100);
   });
 
   it('gives slides wider boxes, and no box a shape that hides the others', () => {
