@@ -28,7 +28,7 @@ enum FormDetail: Hashable, Sendable {
         [.building, .street, .district, .city, .postcode, .additional, .address].contains(self)
     }
 
-    fileprivate var isOfABank: Bool { [.iban, .accountHolder, .bank].contains(self) }
+    var isOfABank: Bool { [.iban, .accountHolder, .bank].contains(self) }
 }
 
 /// Reads a form's label: which detail it asks for, and whose. The desktop's
@@ -157,9 +157,9 @@ enum FormLabel {
         let pieces = text.replacingOccurrences(of: #"\s[-–—]\s|[|:/،,()]"#, with: "\u{1}", options: .regularExpression)
             .split(separator: "\u{1}").map(String.init).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let first = byScript(pieces.first ?? "")
-        let isForm = first.contains { holds(formWords, $0.main) }
+        let isForm = first.contains { saysForm($0.main) }
         if !isForm, !first.contains(where: { holds(placeWords, $0.main) }) { return .notATitle }
-        if first.contains(where: { !holds(formWords, $0.main) && !holds(placeWords, $0.main) && namesAnotherPerson($0.words.joined(separator: " ")) }) {
+        if first.contains(where: { !saysForm($0.main) && !holds(placeWords, $0.main) && namesAnotherPerson($0.words.joined(separator: " ")) }) {
             return .notATitle
         }
         // "Clinic - doctor": the place, and then whose part this is.
@@ -203,7 +203,7 @@ enum FormLabel {
             return forStaff || !namesTheFiller(key.replacingOccurrences(of: "(خاصه?) ب", with: "$1 ", options: .regularExpression))
         }
         return byScript(text).contains { phrase in
-            holds(staff, phrase.main) && phrase.words.contains { holds(formWords, $0) || holds(placeWords, $0) || holds(counters, $0) }
+            holds(staff, phrase.main) && phrase.words.contains { saysForm($0) || holds(placeWords, $0) || holds(counters, $0) }
         }
     }
 
@@ -227,17 +227,134 @@ enum FormLabel {
             && !namesAnotherPerson(text)
     }
 
-    /// Whether a heading says whose or what details follow and names something
-    /// this does not know: "Nanny details", «بيانات القرطاس». What is under it
-    /// may be about them.
+    /// Whether a heading holds a word this does not know, which may be whom it
+    /// is about: "Notary", «أمين الصندوق», "Nanny details", a name. No list has
+    /// every trade, so it is the ordinary words that are listed, and the
+    /// person is asked about what is under any other (A35, 2026-12-31).
     static func headsAnUnknown(_ text: String) -> Bool {
-        let key = labelKey(text)
-        guard matches(key, "(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)") else { return false }
-        var rest = " \(key) "
-        for (_, phrase) in phrases { rest = rest.replacingOccurrences(of: " \(phrase) ", with: " | ") }
-        return rest.split(separator: " ").map(String.init).contains { word in
-            word != "|" && word != "particulars" && !isPlain(word) && !inContext(word) && !holds(parts, word) && !holds(formWords, word)
+        let key = headKey(text).trimmingCharacters(in: .whitespaces)
+        let said = key.split(separator: " ").map(String.init)
+        let details = matches(key, "(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)")
+        if !details, matches(key, sentence) { return false }
+        if ["other", "اخري"].contains(key) || matches(text, noWords) || matches(text, #"[?؟]|^\s*(?:[Aa][Bb][Oo][Uu][Tt]|عن)\s"#) { return false }
+        if matches(key, notThem) || (matches(key, staffOf) && said.contains { holds(staff, $0) }) { return true }
+        let left = leftOf(key)
+        // A longer line is something to read, but for "Name and signature of
+        // the approving authority".
+        if !details, said.filter({ matches($0, #"\p{L}{2}"#) }).count > shortHeading,
+           !matches(key, "^(?:name|signature|(?:ال)?اسم|(?:ال)?توقيع) ") { return false }
+        return matches(left.joined(separator: " "), byWhat)
+            || (left.contains { party(of: $0) != nil } && headsAParty(text) == nil)
+            || left.contains { $0 != "particulars" && party(of: $0) == nil && !holds(company, $0) && !inHeadings($0) }
+    }
+
+    /// Somebody a form names who might be the person filling it in: one of
+    /// `parties`, whoever only the person is called, the other side of what
+    /// is signed, or whoever a bank account is asked of.
+    enum Role: Hashable, Sendable { case party(Int), filler, across, paid }
+
+    /// Everybody a heading or a label says who might be the person.
+    static func roles(in text: String) -> Set<Role> {
+        var roles: Set<Role> = []
+        for word in headKey(text).split(separator: " ").map(String.init) {
+            if let one = party(of: word) {
+                roles.insert(.party(one))
+            } else if holds(acrossTheTable, word) {
+                roles.insert(.across)
+            }
         }
+        if namesTheFiller(text) { roles.insert(.filler) }
+        return roles
+    }
+
+    /// The one of `parties` a heading is about, and nothing else: "Owner
+    /// details", not "Owner's agent", "Buyer 2", "Social worker" or «المراجع
+    /// الداخلي».
+    static func headsAParty(_ text: String) -> Int? {
+        let words = leftOf(headKey(text))
+        let found = Set(words.compactMap(party(of:)))
+        return found.count == 1 && words.allSatisfy { party(of: $0) != nil || holds(besideAParty, $0) } ? found.first : nil
+    }
+
+    /// «المستفيد» is who a service is for, and on a form with a bank account
+    /// whoever is paid.
+    static func isPaid(_ party: Int) -> Bool { party == partyOfWord["مستفيد"] }
+
+    /// Whether a heading is about where the person works: «بيانات جهة العمل»,
+    /// "Company information". What the profile holds of it is theirs, the
+    /// rest is asked.
+    static func headsTheCompany(_ text: String) -> Bool {
+        let key = labelKey(text)
+        if title(text) != .notATitle || matches(key, sentence) || headsAnUnknown(text) { return false }
+        return key.split(separator: " ").contains { holds(company, String($0)) } || matches(" \(key) ", " مكان (ال)?عمل ")
+    }
+
+    /// The name of whoever made the form, over its title or in place of one.
+    static func isLetterhead(_ text: String) -> Bool {
+        if namesAnotherPerson(text) { return false }
+        let phrases = byScript(text)
+        if phrases.contains(where: { $0.words.count > 1 && holds(offices, $0.main) }) { return true }
+        return phrases.contains { phrase in
+            holds(bodies, phrase.main)
+                && phrase.words.contains { !holds(bodies, $0) && (!inHeadings($0) || holds(namedBy, $0)) }
+                && !phrase.words.contains { (isOther($0) && !holds(bodies, $0)) || holds(whichBody, $0) }
+        }
+    }
+
+    /// A heading as `labelKey` has it, with what is said in several words made
+    /// one or taken out.
+    private static func headKey(_ text: String) -> String {
+        " \(labelKey(text)) "
+            .replacingOccurrences(of: " job seeker(?= )", with: " jobseeker", options: .regularExpression)
+            .replacingOccurrences(of: " (?:ال)?باحثه? عن (?:ال)?عمل(?= )", with: " باحثعمل", options: .regularExpression)
+            .replacingOccurrences(of: nothingInIt, with: "details", options: .regularExpression)
+    }
+
+    private static func party(of word: String) -> Int? { bare(word).compactMap { partyOfWord[$0] }.min() }
+
+    /// The word is one this knows and names nobody.
+    private static func inHeadings(_ word: String) -> Bool {
+        if matches(word, #"^و\p{L}{3}"#), inHeadings(String(word.dropFirst())) { return true }
+        return word == "details" || isPlain(word) || inContext(word) || holds(parts, word) || holds(things, word) || saysForm(word)
+            || holds(placeWords, word) || word == "قسم" || word == "القسم"
+    }
+
+    /// `key` without the details it names and the ways a form says "you":
+    /// what is left is looked up word by word.
+    private static func leftOf(_ key: String) -> [String] {
+        var rest = " \(key) "
+            .replacingOccurrences(of: " (?:ال|لل|ب)?(?:مقدمه?|صاحبه?) الطلب(?= )", with: " applicant", options: .regularExpression)
+            .replacingOccurrences(of: holder, with: " applicant", options: .regularExpression)
+            .replacingOccurrences(of: " account holder(?= )", with: " applicant", options: .regularExpression)
+        // Only the phrases whose first word is there: a page has hundreds of
+        // lines, and there are hundreds of phrases.
+        let said = Set(rest.split(separator: " "))
+        for (first, phrase) in phrasesByFirstWord where said.contains(first) {
+            rest = rest.replacingOccurrences(of: " \(phrase) ", with: " | ")
+        }
+        return rest.split(separator: " ").map(String.init).filter { $0 != "|" }
+    }
+
+    private static func saysForm(_ word: String?) -> Bool {
+        word.map { bare($0).contains { formWords.contains($0) || isMisreadForm($0) } } ?? false
+    }
+
+    /// An Arabic title's drawn-out letters are the first to be misread off a
+    /// scan: «نوذج», «أطلب», and all readings agreeing on «اسقارة». Not
+    /// «مسجل», a letter from «سجل», who is somebody; nor any other word that is.
+    private static func isMisreadForm(_ word: String) -> Bool {
+        if word.count < 4 || !hasArabic(word) || formWords.contains(word) || others.contains(word) || filler.contains(word) { return false }
+        return matches(word, #"^اس\p{L}{1,4}اره$"#) || oneLetterApart(word, "نموذج")
+            || (!word.hasPrefix("م") && formWords.contains { oneLetterApart(word, $0) })
+    }
+
+    /// One letter wrong, missing or too many.
+    private static func oneLetterApart(_ first: String, _ second: String) -> Bool {
+        let a = Array(first), b = Array(second)
+        if abs(a.count - b.count) > 1 || a == b { return false }
+        let start = zip(a, b).prefix { $0 == $1 }.count
+        let end = zip(a.reversed(), b.reversed()).prefix(min(a.count, b.count) - start).prefix { $0 == $1 }.count
+        return max(a.count, b.count) - start - end == 1
     }
 
     /// A label as it is compared: no tashkeel or tatweel, one form of alef,
@@ -245,7 +362,7 @@ enum FormLabel {
     /// first applicant), lower case, words only.
     static func labelKey(_ label: String) -> String {
         var out = ""
-        for scalar in label.precomposedStringWithCompatibilityMapping.lowercased().unicodeScalars.prefix(400) {
+        for scalar in joinTwoPartLetters(label.precomposedStringWithCompatibilityMapping.lowercased().unicodeScalars.prefix(400)) {
             switch scalar.value {
             case 0x064B...0x065F, 0x0670, 0x0640: continue
             case 0x0622, 0x0623, 0x0625, 0x0671: out.unicodeScalars.append("ا")
@@ -263,6 +380,39 @@ enum FormLabel {
         }
         return String(out.trimmingCharacters(in: .whitespaces).prefix(120))
     }
+
+    /// Each letter stored as two characters made one: و and a hamza after it
+    /// are ؤ. Before the marks are taken off, which would leave «مسوول» where
+    /// «مسؤول» is looked for. The rule is the engine's, `join_two_part_letters`
+    /// in `warraq-text/src/normalize.rs`; the system does not join the yaa
+    /// without dots, nor the Persian one, which look the same here.
+    private static func joinTwoPartLetters(_ scalars: some Sequence<Unicode.Scalar>) -> [Unicode.Scalar] {
+        var out: [Unicode.Scalar] = []
+        // Where the letter is that a mark after it may belong to.
+        var letter: Int?
+        for scalar in scalars {
+            switch scalar.value {
+            case 0x0653...0x0655:
+                if let at = letter, let joined = twoPartLetters[[out[at], scalar]] {
+                    out[at] = joined
+                } else {
+                    out.append(scalar)
+                }
+                letter = nil
+            case 0x064B...0x0652, 0x0656...0x065F, 0x0670:
+                out.append(scalar)
+            default:
+                letter = ["و", "ي", "ى", "ی", "ا"].contains(scalar) ? out.count : nil
+                out.append(scalar)
+            }
+        }
+        return out
+    }
+
+    private static let twoPartLetters: [[Unicode.Scalar]: Unicode.Scalar] = [
+        ["و", "\u{0654}"]: "ؤ", ["ي", "\u{0654}"]: "ئ", ["ى", "\u{0654}"]: "ئ", ["ی", "\u{0654}"]: "ئ",
+        ["ا", "\u{0654}"]: "أ", ["ا", "\u{0655}"]: "إ", ["ا", "\u{0653}"]: "آ",
+    ]
 
     // MARK: - Words
 
@@ -392,6 +542,134 @@ enum FormLabel {
         job work employment career bank banking education qualification medical health general basic وظيفه وظيفيه عمل
         بنك بنكي بنكيه تعليم تعليميه مؤهل مؤهلات عامه اساسيه صحيه طبيه
         """)
+    /// Words of headings and notes that are about no person: the parts of a
+    /// form, what is asked for in them, dates, papers. A word that may be
+    /// somebody stays out ("reference", "approval", "family"), and so does one
+    /// for a thing with a name or a telephone of its own ("hotel", "course"):
+    /// under those the person is asked.
+    private static let things = list("""
+        section part step stage page annex appendix schedule summary overview introduction background purpose reason
+        subject description type kind category preference gender sex age marital status social religion skill hobby
+        interest experience history academic professional cover letter order purchase money transfer payment pay method
+        fee amount price total cost cash cheque invoice receipt quotation currency quantity size disclaimer waiver
+        declaration consent agreement contract term condition privacy policy protection notice note remark comment
+        instruction guideline question answer attachment attached attach document copy checklist leave vacation holiday
+        annual sick certificate statement loan rent rental lease subscription subscribe membership account booking
+        reservation appointment travel trip journey arrival departure duration period start end time hour new renewal
+        renew update change cancel cancellation replacement survey feedback suggestion complaint enquiry inquiry rating
+        satisfaction register welcome thank please all following below above only january february march april may june
+        july august september october november december sunday monday tuesday wednesday thursday friday saturday date
+        identification visa blood allergy allergies symptom expense claim need cv resume curriculum vitae photo
+        photograph photocopy rev important confidential strictly original draft next last resignation attendance
+        overtime opinion access profile bio biodata by filled completed complete submitted submit received considered
+        return field ref serial version tick choose select one apply yes hand جزء باب خطوه مرحله صفحه ملحق ملخص نبذه
+        مقدمه غرض سبب اسباب موضوع وصف نوع فئه تفضيلات جنس عمر حاله اجتماعيه ديانه لغه لغات مهاره مهارات خبره خبرات سيره
+        ذاتيه علميه عمليه دراسيه اكاديميه مهنيه ماليه غلاف خطاب رساله امر شراء حواله تحويل دفع طريقه سداد رسوم مبلغ
+        قيمه اجمالي ايصال سعر عمله كميه اقرار تعهد عقد ايجار اتفاقيه شروط احكام خصوصيه سياسه تنبيه ملاحظه ملاحظات تعليق
+        تعليمات ارشادات سؤال اسئله مرفق مرفقات مستند مستندات وثيقه وثائق نسخه مطلوبه اجازه سنويه مرضيه شهاده تعريف قرض
+        تمويل اشتراك عضويه حجز موعد مواعيد جدول استلام عهده بخط عن اذن اذونات مدرسيه مدرسي سفر رحله وصول مغادره مده
+        فتره بدايه نهايه وقت ساعه تاريخ تجديد تحديث تعديل الغاء جديد جديده شكوي اقتراح استفسار تقييم رضا اولا ثانيا
+        ثالثا رابعا خامسا سادسا سابعا ثامنا علمي عملي مهني دراسي اكاديمي دوره دورات تدريبيه حساب سري غايه هام هامه مهم
+        مهمه صوره صور مباشره استقاله اضطراريه تغيير فتح فصيله دم رايك عزيزي عزيزتي قبل يعبا تعبا تفاصيل تعبئه جميع حقول
+        تاليه ادناه اعلاه فقط اختر نعم لا يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر
+        محرم صفر رجب شعبان رمضان شوال احد اثنين ثلاثاء اربعاء خميس جمعه سبت
+        """)
+    /// Said in more than one word, each of which could head something else.
+    private static let nothingInIt: String = #"(?<= )(?:(?:other|additional|further) (?:information|info|details|data|notes|comments|remarks)|"#
+        + #"(?:section|part|step|page|annex|appendix) (?:one|two|three|four|five|[ivx]+)|date and time|"#
+        + #"end of service|business trip|sign up|permission to leave|(?:ال)?نهايه (?:ال)?خدمه|اخلاء طرف|"#
+        + #"(?:معلومات|بيانات|تفاصيل|ملاحظات) (?:ال)?(?:اضافيه|اخري)|(?:ال)?(?:قسم|جزء|باب|خطوه|مرحله|صفحه|"#
+        + #"ملحق) (?:ال)?(?:اولي?|ثاني[ه]?|ثالث[ه]?|رابع[ه]?|خامس[ه]?|سادس[ه]?|سابع[ه]?)|"#
+        + #"بسم الله الرحمن الرحيم)(?= )"#
+    /// A line that says something is read, not a heading.
+    private static let sentence: String = #"(^| )(please|are|is|will|must|should|we|you|have|has|do|does|not|this|us|yourself|يرجي|الرجاء|نامل|"#
+        + #"يجب|سوف|سيتم|نحن|لا|هل|اذا|هذا|هذه|يتم)( |$)"#
+    /// Those a form asks about by their part in it, where the person filling
+    /// it in may be any one of them: the owner's own form, and the tenant's
+    /// that asks who the owner is. A heading of one is about the person when
+    /// nobody else on the form could be (`roles(in:)`). One line for each, so
+    /// that "Tenant" beside «المستأجر» is one person.
+    private static let parties: [Set<String>] = [
+        "owner مالك مالكه",
+        "buyer purchaser مشتري مشتريه",
+        "tenant lessee renter مستاجر مستاجره",
+        "donor donator متبرع متبرعه",
+        "مستفيد مستفيده",
+        "مراجع مراجعه",
+        "jobseeker باحثعمل",
+        "taxpayer مكلف مكلفه",
+        "tourist سائح سائحه",
+        "consumer مستهلك مستهلكه",
+        "depositor مودع مودعه",
+        "exhibitor عارض عارضه",
+        "competitor contestant متسابق متسابقه",
+        "contributor مساهم مساهمه shareholder stockholder",
+        "petitioner",
+        "worker labourer laborer عامل",
+        "pensioner retiree متقاعد متقاعده",
+        "farmer مزارع مزارعه",
+        "fisher fisherman صياد",
+        "pilgrim حاج حاجه معتمر معتمره",
+        "investor مستثمر مستثمره",
+        "learner",
+        "debtor مدين",
+        "inventor مخترع مخترعه",
+        "author مولف مولفه",
+        "homeowner",
+        "entrepreneur",
+    ].map(list)
+    /// Which of them a word is.
+    private static let partyOfWord: [String: Int] = Dictionary(
+        parties.enumerated().flatMap { at, words in words.map { ($0, at) } }, uniquingKeysWith: { min($0, $1) })
+    /// The other side of what those sign or ask for. A witness, a manager or
+    /// whom to call is not: they are there beside anybody.
+    private static let acrossTheTable = list("""
+        seller vendor supplier landlord lessor sponsor kafeel agent representative delegate attorney sender payer payee
+        remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir بائع بايع
+        مورد موجر مؤجر كفيل وكيل ممثل مندوب مفوض مرسل محول مستلم ولي شركه منشاه مؤسسه دائن وريث طرف
+        """)
+    private static let besideAParty = list("""
+        details detail information info data name contact address the current registered of and بيانات معلومات تفاصيل
+        اسم عنوان تواصل اتصال حالي حاليه
+        """)
+    /// «صاحب المنزل», «مقدم الخدمة»: somebody, by what they own or give.
+    /// «مقيم الطلب» weighs it, and is no resident.
+    private static let byWhat: String = #"(^| )(?:و|لل|ال)?(?:صاحبه?|مقدمه?|حامله?) |(^| )(?:ال)?مقيمه? (?:ال)?(?:طلب|نموذج|استماره)( |$)"#
+    /// "Bank staff", «موظف الاستلام»: who works there takes the form in.
+    private static let staffOf = #"(^| )(bank|banking|medical|health|academic|education|(?:ال)?(?:بنك|طبيه?|صحيه?|تعليم|استلام))( |$)"#
+    /// "Pay to", «صورة إلى»: a name comes after. "Work contact" is somebody
+    /// there. "The bank" has a name and a telephone.
+    private static let notThem: String = #"(^| )(?:to|الي)$|^(?:the )?bank$|^(?:ال)?بنك$|(^| )guest house( |$)|(?:^| )(?!(?:main|primary|"#
+        + #"preferred|personal|your|my|of|to|and) )\S+ contact$"#
+    /// A web address or a form's own number, "HR-FM-01": nothing to read.
+    private static let noWords = #"^\s*(?:\S*(?:www\.|https?:|@)\S*|(?=\S*\d)[A-Z0-9]+(?:[-/.][A-Z0-9]+)+)\s*$"#
+    /// Words in a heading.
+    private static let shortHeading = 4
+    private static let company = list("""
+        employer company organization organisation establishment شركه منشاه مؤسسه جهه
+        """)
+    /// What the name of a company, a school or a ministry ends with in English
+    /// and begins with in Arabic.
+    private static let bodies = list("""
+        company corporation corp group est establishment llc ltd bank university college school institute academy
+        ministry municipality foundation association club شركه مؤسسه مجموعه بنك مصرف جامعه كليه مدرسه معهد اكاديميه
+        وزاره هيئه امانه بلديه جمعيه نادي
+        """)
+    /// Beside those they say which one is asked about: "Insurance company",
+    /// «شركة التأمين».
+    private static let whichBody = list("""
+        insurance training shipping contracting contractor host parent sister partner client sending receiving issuing
+        تامين تدريب شحن مقاولات مستفيده مشغله ناقله منفذه
+        """)
+    /// Known words that a name of one is made of.
+    private static let namedBy = list("""
+        riyadh jeddah makkah dammam khobar saudi arabia national health education medical general رياض جده مكه دمام خبر
+        سعوديه وطنيه وطني صحه تعليم عامه عام
+        """)
+    /// Part of one: "Insurance department", «إدارة الموارد البشرية».
+    private static let offices = list("""
+        department division directorate administration deanship اداره عماده قطاع
+        """)
     /// Words that name nobody together and could apart, taken out before the
     /// rest is read: how a number is written, whether there is one, what an
     /// account is for.
@@ -423,7 +701,7 @@ enum FormLabel {
         """)
     /// What a form calls itself, and the places forms come from.
     private static let formWords = list("""
-        form application request registration enrolment enrollment admission visit questionnaire survey permit نموذج
+        form application request registration enrolment enrollment admission visit questionnaire survey permit pass نموذج
         استماره طلب تسجيل زياره استبيان تصريح سجل
         """)
     private static let placeWords = list("clinic hospital centre center عياده مستشفي مجمع مركز مستوصف")
@@ -468,6 +746,12 @@ enum FormLabel {
         }
         return order.map { all[$0] }
     }()
+
+    /// Those a heading may hold and still be about anybody are left out.
+    private static let phrasesByFirstWord: [(first: Substring, phrase: String)] = phrases.compactMap { _, phrase in
+        guard !["beneficiary", "account holder", "اسم المستفيد"].contains(phrase), let first = phrase.split(separator: " ").first else { return nil }
+        return (first, phrase)
+    }
 
     /// Words that mean a detail, written as `labelKey` writes them.
     private static let words: [(FormDetail, [String])] = [

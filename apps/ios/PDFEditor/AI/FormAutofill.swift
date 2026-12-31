@@ -97,6 +97,7 @@ enum FormAutofill {
         var seen: Set<String> = []
         let takes = await FormBox.all(in: model)
         let known = Array(takes.keys)
+        var pages: [FormSections.Page] = []
         for index in 0..<pdf.pageCount {
             guard let page = pdf.page(at: index) else { continue }
             let all = page.annotations.filter { $0.type == "Widget" }
@@ -125,11 +126,15 @@ enum FormAutofill {
                                            current: current, page: index, rect: rect,
                                            box: FormBox.coreName(of: name, among: known).flatMap { takes[$0] } ?? FormBox(maxLength: widget.maximumLength)))
             }
-            // "Mobile" under "Guarantor details" is the guarantor's.
-            let here = found[first...].map { FormSections.Placed(id: $0.name, label: $0.label, rect: $0.rect) }
-            let others = FormSections.aboutOthers(here, lines: lines)
-            for at in first..<found.count where others.contains(found[at].name) { found[at].asked = true }
+            pages.append(FormSections.Page(
+                places: found[first...].map { FormSections.Placed(id: $0.name, label: $0.label, rect: $0.rect) }, lines: lines,
+                ticks: all.filter { $0.widgetFieldType == .button }.map { storedRect(fromUser: $0.bounds, in: frame) }))
         }
+        // "Mobile" under "Guarantor details" is the guarantor's. Away from the
+        // screen: a long form has a great many lines to read.
+        let read = pages
+        let others = await Task.detached { FormSections.aboutOthers(read) }.value
+        for at in found.indices where others.contains(found[at].name) { found[at].asked = true }
         return found
     }
 

@@ -285,4 +285,17 @@ final class FormLabelTests: XCTestCase {
             for label in labels { XCTAssertEqual(FormLabel.read(label), .mine(detail), label) }
         }
     }
+
+    /// Some files keep a letter such as ئ as two characters, a yaa and a
+    /// hamza after it: «رئيس» is the same word, and somebody else, either way.
+    func testALetterStoredInTwoPartsIsTheSameLetter() {
+        for (stored, word) in [
+            ("الرى\u{0654}يس", "الرئيس"), ("الري\u{0654}يس", "الرئيس"), ("الرئی\u{0654}س", "الرئئس"), ("المسو\u{0654}ول", "المسؤول"),
+            ("المسو\u{064E}\u{0654}ول", "المسؤول"), ("ا\u{0655}سم", "اسم"),
+        ] {
+            XCTAssertEqual(FormLabel.labelKey(stored), FormLabel.labelKey(word), word)
+        }
+        XCTAssertEqual(FormLabel.read("اسم الرى\u{0654}يس"), .other)
+        XCTAssertEqual(FormLabel.read("جوال المسو\u{0654}ول"), .other)
+    }
 }
