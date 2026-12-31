@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import catalogue from './models.json';
 
@@ -18,5 +20,18 @@ describe('the catalogue of models', () => {
 
   it.each(parts.map((part) => [part.file, part.url]))('%s is fetched from a fixed version', (_file, url) => {
     expect(url).toMatch(/^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\/[\w.-]+\.gguf$/);
+  });
+
+  // The iPhone app keeps its own copy of one entry, in Swift. Its address was
+  // once changed to a licence page's while this file looked only at the
+  // catalogue (2026-12-31).
+  it('gives the iPhone app the same file from the same address', () => {
+    const swift = readFileSync(join(__dirname, '../../../../../apps/ios/PDFEditor/AI/ZoodModelEngine.swift'), 'utf8');
+    const said = (what: RegExp) => what.exec(swift)?.[1];
+    const model = catalogue.models.find((one) => one.file === said(/static let fileName = "([^"]+)"/));
+    expect(model).toBeDefined();
+    expect(said(/static let url = URL\(string: "([^"]+)"\)/)).toBe(model?.url);
+    expect(said(/static let sha256 = "([^"]+)"/)).toBe(model?.sha256);
+    expect(Number(said(/static let bytes: Int64 = ([\d_]+)/)?.replaceAll('_', ''))).toBe(model?.bytes);
   });
 });
