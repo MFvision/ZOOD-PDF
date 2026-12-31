@@ -1256,3 +1256,473 @@ fn a_move_off_the_page_and_numbers_that_are_none_are_refused() {
     }
     assert!(doc.save().unwrap() == bytes, "a refusal changes nothing");
 }
+
+/// A page of 600 by 800 with `content`; `/F1` is Helvetica, `resources` more
+/// of its resources, and `objects` numbered from 6.
+fn page_of(content: &str, resources: &str, catalog: &str, objects: &[String]) -> Vec<u8> {
+    let mut all = vec![
+        format!("<</Type/Catalog/Pages 2 0 R{catalog}>>"),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+        format!(
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]\
+             /Resources<</Font<</F1 5 0 R>>{resources}>>/Contents 4 0 R>>"
+        ),
+        stream("", content),
+        HELVETICA.into(),
+    ];
+    all.extend(objects.iter().cloned());
+    file(&all)
+}
+
+/// The paragraph that says `text` is moved, moved again and made larger, and
+/// looks each time as it did where it was, a shade for a shade.
+fn moves_as_it_looks(bytes: &[u8], text: &str) {
+    let mut gone = open(bytes.to_vec());
+    let (para, _) = paragraph(&gone, text);
+    let before = Picture::of(&gone, 2.0);
+    done(
+        &mut gone,
+        "text.delete",
+        json!({ "page": 0, "para": para }),
+        &[],
+    );
+    let without = Picture::of(&gone, 2.0);
+    let mut doc = open(bytes.to_vec());
+    let mut para = para;
+    for (step, by, so_far) in [
+        ("moved", [200.0, 150.0], (200, 150)),
+        ("moved again", [-60.0, 90.0], (140, 240)),
+    ] {
+        para = done(
+            &mut doc,
+            "text.move",
+            json!({ "page": 0, "para": para, "by": by }),
+            &[],
+        );
+        doc = open(doc.save().unwrap());
+        let after = Picture::of(&doc, 2.0);
+        let (lost, gained, ink) = astray(&before, &without, &after, (so_far.0 * 2, so_far.1 * 2));
+        let seen = before.grey.iter().filter(|v| **v < 200.0).count();
+        assert!(seen > 200, "{text}: there is something to see, {seen}");
+        assert!(
+            lost == 0 && gained == 0,
+            "{step}: {lost} lost, {gained} gained of {ink}"
+        );
+    }
+    // Twice as large: four times the shade, all in all.
+    let shade = |p: &Picture| p.grey.iter().map(|v| f64::from(255.0 - v)).sum::<f64>();
+    done(
+        &mut doc,
+        "text.scale",
+        json!({ "page": 0, "para": para, "factor": 2.0 }),
+        &[],
+    );
+    let (was, rest) = (shade(&before), shade(&without));
+    let larger = shade(&Picture::of(&doc, 2.0)) - rest;
+    let times = larger / (was - rest);
+    assert!(
+        (3.8..4.2).contains(&times),
+        "made larger: {times} times the shade"
+    );
+}
+
+/// A web page's faded words: Chrome draws them in a transparency group that
+/// is painted at half strength, and full strength again inside it.
+#[test]
+fn faded_words_stay_faded_when_they_are_moved() {
+    let bytes = page_of(
+        "/Half gs /Fm Do",
+        "/ExtGState<</Half<</ca .5/CA 1>>>>/XObject<</Fm 6 0 R>>",
+        "",
+        &[stream(
+            "/Type/XObject/Subtype/Form/BBox[0 0 600 800]/Group<</S/Transparency>>\
+             /Resources<</Font<</F1 5 0 R>>/ExtGState<</Full<</ca 1/CA 1/BM/Normal>>>>>>",
+            &format!("/Full gs {TWO_LINES}"),
+        )],
+    );
+    moves_as_it_looks(&bytes, "Hello world");
+}
+
+/// Words filled with a run of colour: that is laid on the page, not on the
+/// words, and stayed where it was when they left it.
+#[test]
+fn a_run_of_colour_goes_with_the_words_it_fills() {
+    let shading = "<</PatternType 2/Shading<</ShadingType 2/ColorSpace/DeviceGray\
+         /Coords[100 0 165 0]/Extend[false false]\
+         /Function<</FunctionType 2/Domain[0 1]/C0[0]/C1[.7]/N 1>>>>";
+    // On the page itself, and in a form that is drawn lower.
+    let bytes = page_of(
+        &format!("/Pattern cs /P1 scn {TWO_LINES}"),
+        "/Pattern<</P1 6 0 R>>",
+        "",
+        &[format!("{shading}>>")],
+    );
+    moves_as_it_looks(&bytes, "Hello world");
+    let bytes = page_of(
+        "q 1 0 0 1 30 -50 cm /Fm Do Q",
+        "/XObject<</Fm 7 0 R>>",
+        "",
+        &[
+            format!("{shading}/Matrix[1 0 0 1 0 0]>>"),
+            stream(
+                "/Type/XObject/Subtype/Form/BBox[0 0 600 800]\
+                 /Resources<</Font<</F1 5 0 R>>/Pattern<</P1 6 0 R>>>>",
+                &format!("/Pattern cs /P1 scn {TWO_LINES}"),
+            ),
+        ],
+    );
+    moves_as_it_looks(&bytes, "Hello world");
+}
+
+/// Words seen through a mask: it stands where it was put, before the words
+/// were placed.
+#[test]
+fn a_mask_goes_with_the_words_seen_through_it() {
+    let bytes = page_of(
+        "q /Mask gs 1 0 0 1 40 0 cm BT /F1 12 Tf 1 0 0 1 60 700 Tm (Hello world) Tj ET Q",
+        "/ExtGState<</Mask<</SMask<</S/Luminosity/G 6 0 R>>>>>>",
+        "",
+        &[stream(
+            "/Type/XObject/Subtype/Form/BBox[0 0 600 800]\
+             /Group<</S/Transparency/CS/DeviceGray>>",
+            "1 g 100 680 30 40 re f .5 g 130 680 60 40 re f",
+        )],
+    );
+    moves_as_it_looks(&bytes, "Hello world");
+}
+
+/// The content of page 0 of a saved file, decoded.
+fn content_of(saved: &[u8]) -> String {
+    let doc = lopdf::Document::load_mem(saved).unwrap();
+    let page = doc.get_pages()[&1];
+    String::from_utf8_lossy(&doc.get_page_content(page)).into_owned()
+}
+
+/// What a file says of its words for a screen reader, or for whoever copies
+/// them, goes with them; what stays behind says nothing.
+#[test]
+fn what_a_file_says_of_its_words_goes_with_them() {
+    let mut doc = open(page(
+        "/P <</MCID 0>> BDC BT /F1 12 Tf 1 0 0 1 100 700 Tm (Hel) Tj \
+         /Span <</ActualText(lo wor)>> BDC (l0 w0r) Tj EMC (ld) Tj ET EMC \
+         /P <</MCID 1>> BDC BT /F1 12 Tf 1 0 0 1 100 640 Tm (Second line) Tj ET EMC",
+    ));
+    let (para, _) = paragraph(&doc, "Hello world");
+    let para = done(
+        &mut doc,
+        "text.move",
+        json!({ "page": 0, "para": para, "by": [40.0, 200.0] }),
+        &[],
+    );
+    assert_eq!(doc.paragraphs(0).unwrap()[para].text, "Hello world");
+    let content = content_of(&doc.save().unwrap());
+    let block = content.find("/WarraqText").expect("a block");
+    let (left, moved) = content.split_at(block);
+    assert!(
+        !left.contains("/MCID 0") && !left.contains("ActualText"),
+        "{left}"
+    );
+    assert!(left.contains("/MCID 1"), "{left}");
+    assert_eq!(moved.matches("/MCID 0").count(), 1, "{moved}");
+    assert_eq!(moved.matches("/ActualText").count(), 1, "{moved}");
+    // Deleted, it takes them with it.
+    done(
+        &mut doc,
+        "text.delete",
+        json!({ "page": 0, "para": para }),
+        &[],
+    );
+    let content = content_of(&doc.save().unwrap());
+    assert!(
+        !content.contains("/MCID 0") && !content.contains("ActualText"),
+        "{content}"
+    );
+}
+
+/// A page that is turned after words were added to it: they turn with it,
+/// and are still one block that moves as the reader sees it.
+#[test]
+fn a_block_on_a_page_that_was_turned_later_is_still_moved_and_changed() {
+    for quarters in [1, 2, 3] {
+        let mut doc = open(page(TWO_LINES));
+        done(
+            &mut doc,
+            "text.add",
+            json!({ "page": 0, "x": 200.0, "y": 300.0, "size": 12.0, "text": "Sara" }),
+            &[CAIRO],
+        );
+        doc.call(
+            "pages.rotate",
+            &json!({ "pages": [0], "quarterTurns": quarters }).to_string(),
+            vec![],
+        )
+        .unwrap();
+        let mut doc = open(doc.save().unwrap());
+        let (para, was) = paragraph(&doc, "Sara");
+        let para = done(
+            &mut doc,
+            "text.move",
+            json!({ "page": 0, "para": para, "by": [15.0, 25.0] }),
+            &[],
+        );
+        let now = doc.paragraphs(0).unwrap()[para].bbox;
+        assert!(
+            close(now.0, was.0 + 15.0, 0.2)
+                && close(now.1, was.1 + 25.0, 0.2)
+                && close(now.2, was.2, 0.2)
+                && close(now.3, was.3, 0.2),
+            "{quarters}: {now:?} from {was:?}"
+        );
+        let para = done(
+            &mut doc,
+            "text.scale",
+            json!({ "page": 0, "para": para, "factor": 2.0 }),
+            &[],
+        );
+        let now = doc.paragraphs(0).unwrap()[para].bbox;
+        assert!(
+            close(now.2, was.2 * 2.0, 0.4) && close(now.3, was.3 * 2.0, 0.4),
+            "{quarters}: {now:?} from {was:?}"
+        );
+        // Changed, it still runs the way it ran.
+        let answer = call(
+            &mut doc,
+            "text.replace",
+            json!({ "page": 0, "para": para, "text": "Sara and all of her team" }),
+            &[CAIRO],
+        )
+        .unwrap();
+        assert_eq!(answer["linesDrawn"], 1, "{quarters}: {answer}");
+        assert!(
+            close(answer["fontSize"].as_f64().unwrap() as f32, 24.0, 0.1),
+            "{answer}"
+        );
+        let (_, longer) = paragraph(&doc, "Sara and all of her team");
+        let along = |b: (f32, f32, f32, f32)| if quarters == 2 { b.2 } else { b.3 };
+        let across = |b: (f32, f32, f32, f32)| if quarters == 2 { b.3 } else { b.2 };
+        assert!(
+            along(longer) > 2.0 * along(now),
+            "{quarters}: {longer:?} from {now:?}"
+        );
+        assert!(
+            close(across(longer), across(now), 0.5),
+            "{quarters}: {longer:?} from {now:?}"
+        );
+    }
+}
+
+/// Words that run up the page's margin.
+#[test]
+fn sideways_words_are_moved_scaled_and_changed_as_they_run() {
+    let mut doc = open(page(&format!(
+        "{TWO_LINES} BT /F1 12 Tf 0 1 -1 0 60 300 Tm (Up the margin) Tj ET"
+    )));
+    let (para, was) = paragraph(&doc, "Up the margin");
+    // It ends at 60 from the left with its feet, 12 points tall, and starts
+    // 500 points down.
+    assert!(
+        close(was.0, 48.0, 0.5) && close(was.1 + was.3, 500.0, 0.5),
+        "{was:?}"
+    );
+    let para = done(
+        &mut doc,
+        "text.move",
+        json!({ "page": 0, "para": para, "by": [100.0, -20.0] }),
+        &[],
+    );
+    let now = doc.paragraphs(0).unwrap()[para].bbox;
+    assert!(
+        close(now.0, was.0 + 100.0, 0.3)
+            && close(now.1, was.1 - 20.0, 0.3)
+            && close(now.3, was.3, 0.3),
+        "{now:?} from {was:?}"
+    );
+    let answer = call(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": para, "text": "Up the margin it goes" }),
+        &[CAIRO],
+    )
+    .unwrap();
+    assert_eq!(answer["linesDrawn"], 1, "{answer}");
+    let (_, longer) = paragraph(&doc, "Up the margin it goes");
+    assert!(
+        longer.3 > was.3 && close(longer.1 + longer.3, 480.0, 1.0),
+        "{longer:?}"
+    );
+}
+
+/// A layer that is not shown is not read: what is counted on the page and
+/// what is drawn of it are not the same, and a block is found all the same.
+#[test]
+fn a_block_is_a_block_on_a_page_with_a_layer_that_is_not_shown() {
+    let mut doc = open(page_of(
+        "/OC /L1 BDC BT /F1 12 Tf 1 0 0 1 100 720 Tm (Not shown) Tj ET EMC \
+         BT /F1 12 Tf 1 0 0 1 100 700 Tm (Hello world) Tj ET \
+         /OC /L1 BDC /Span <<>> BDC EMC BT /F1 12 Tf 1 0 0 1 100 680 Tm (Nor this) Tj ET EMC \
+         BT /F1 12 Tf 1 0 0 1 100 640 Tm (Second line) Tj ET",
+        "/Properties<</L1 6 0 R>>",
+        "/OCProperties<</OCGs[6 0 R]/D<</OFF[6 0 R]>>>>",
+        &["<</Type/OCG/Name(Draft)>>".into()],
+    ));
+    let words = |doc: &Document| -> Vec<(String, bool)> {
+        said(doc)
+            .into_iter()
+            .map(|(text, _, added, _)| (text, added))
+            .collect()
+    };
+    assert_eq!(
+        words(&doc),
+        [("Hello world".into(), false), ("Second line".into(), false)]
+    );
+    let (para, was) = paragraph(&doc, "Hello world");
+    let para = done(
+        &mut doc,
+        "text.move",
+        json!({ "page": 0, "para": para, "by": [40.0, 200.0] }),
+        &[],
+    );
+    let mut doc = open(doc.save().unwrap());
+    assert_eq!(
+        words(&doc),
+        [("Second line".into(), false), ("Hello world".into(), true)]
+    );
+    let now = doc.paragraphs(0).unwrap()[para].bbox;
+    assert!(
+        close(now.0, was.0 + 40.0, 0.1) && close(now.1, was.1 + 200.0, 0.1),
+        "{now:?}"
+    );
+    done(
+        &mut doc,
+        "text.delete",
+        json!({ "page": 0, "para": para }),
+        &[],
+    );
+    assert_eq!(words(&doc), [("Second line".into(), false)]);
+    assert!(content_of(&doc.save().unwrap()).contains("(Not shown)"));
+}
+
+/// A picture written into the page's own content, which a library that
+/// writes the content out again can lose.
+#[test]
+fn a_picture_written_in_the_content_is_there_after_every_edit() {
+    let mut doc = open(page(&format!(
+        "q 100 0 0 100 400 300 cm BI /W 2 /H 2 /CS /G /BPC 8 /F /AHx ID 00 ff ff 00 > EI Q {TWO_LINES}"
+    )));
+    let picture = (400.0, 400.0, 100.0, 100.0);
+    let was = Picture::of(&doc, 1.0).ink(1.0, picture);
+    assert!(was > 3000, "{was}");
+    let para = done(
+        &mut doc,
+        "text.move",
+        json!({ "page": 0, "para": 0, "by": [10.0, 10.0] }),
+        &[],
+    );
+    for (op, args) in [
+        (
+            "text.scale",
+            json!({ "page": 0, "para": para, "factor": 1.2 }),
+        ),
+        (
+            "text.replace",
+            json!({ "page": 0, "para": para, "text": "Changed" }),
+        ),
+        ("text.delete", json!({ "page": 0, "para": para })),
+        (
+            "text.replace",
+            json!({ "page": 0, "para": 0, "text": "Changed too" }),
+        ),
+    ] {
+        let blobs: &[&[u8]] = if op == "text.replace" { &[CAIRO] } else { &[] };
+        done(&mut doc, op, args, blobs);
+        assert_eq!(Picture::of(&doc, 1.0).ink(1.0, picture), was, "{op}");
+    }
+}
+
+/// Nothing piles up in the file: words that are gone take the font that was
+/// embedded for them along, and one page's content is written once.
+#[test]
+fn a_font_that_no_word_uses_any_more_leaves_the_file() {
+    let bytes = page(TWO_LINES);
+    let fonts = |saved: &[u8]| {
+        let doc = lopdf::Document::load_mem(saved).unwrap();
+        let held = doc.objects.values().filter(|o| {
+            o.as_stream().is_ok_and(|s| s.dict.has(b"Length1"))
+                || o.as_dict().is_ok_and(|d| d.has(b"FontFile2"))
+        });
+        held.count()
+    };
+    let mut doc = open(bytes.clone());
+    let para = done(
+        &mut doc,
+        "text.add",
+        json!({ "page": 0, "x": 200.0, "y": 300.0, "size": 12.0, "text": "Sara" }),
+        &[CAIRO],
+    );
+    let added = doc.save().unwrap();
+    let one = fonts(&added);
+    assert!(one > 0);
+    for text in ["Sara and", "Sara and others", "Sara and many others"] {
+        done(
+            &mut doc,
+            "text.replace",
+            json!({ "page": 0, "para": para, "text": text }),
+            &[CAIRO],
+        );
+    }
+    let changed = doc.save().unwrap();
+    assert_eq!(
+        fonts(&changed),
+        one,
+        "only the last one's font is in the file"
+    );
+    done(
+        &mut doc,
+        "text.delete",
+        json!({ "page": 0, "para": para }),
+        &[],
+    );
+    let gone = doc.save().unwrap();
+    assert_eq!(fonts(&gone), 0);
+    assert!(
+        gone.len() < bytes.len() + 2000,
+        "{} from {}",
+        gone.len(),
+        bytes.len()
+    );
+}
+
+/// Words in a form changed in their own font, which only the form names.
+#[test]
+fn words_in_a_form_are_changed_in_their_own_font() {
+    let mut doc = open(pages_with_a_form());
+    let (para, bbox) = paragraph(&doc, "Hello world");
+    let answer = call(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": para, "text": "Held words" }),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(answer["fontSubstituted"], false, "{answer}");
+    let mut doc = open(doc.save().unwrap());
+    let (para, at) = paragraph(&doc, "Held words");
+    assert!(
+        close(at.0, bbox.0, 0.5) && close(at.1, bbox.1, 0.5),
+        "{at:?} for {bbox:?}"
+    );
+    assert!(Picture::of(&doc, 2.0).ink(2.0, at) > 100);
+    // And again, now that it is a block of the page.
+    done(
+        &mut doc,
+        "text.replace",
+        json!({ "page": 0, "para": para, "text": "Hello world" }),
+        &[],
+    );
+    let said: Vec<String> = lines(&doc).into_iter().map(|l| l.0).collect();
+    assert_eq!(
+        said,
+        ["Hello world", "Second line", "Hello world", "Second line"]
+    );
+    assert_eq!(doc.extract_text(1).unwrap(), "Hello world\nSecond line");
+}
