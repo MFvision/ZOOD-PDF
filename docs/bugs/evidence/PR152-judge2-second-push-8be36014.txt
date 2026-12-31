@@ -69,3 +69,6 @@ C6, pages changed while a scan is read (measured)
 Neighbours on 8be36014 (measured)
   vitest src/create src/export src/ocr src/library src/quick src/sort src/state src/batch: 672 passed, 4 skipped
   playwright ocr create: 19 passed
+  playwright save-integrity lifecycle organize batch library quick-split scissors: 107 passed (9.7 min)
+  cargo test -p warraq-core -p warraq-pdf: 326 passed, 0 failed
+  No skip, no loosened assertion in the three commits' diffs.
