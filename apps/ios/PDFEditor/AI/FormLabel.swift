@@ -69,13 +69,22 @@ enum FormLabel {
         let key = labelKey(label)
         if key.isEmpty { return .unknown }
         if matches(key, oneOfSeveral) { return .other }
-        var rest = " \(key.replacingOccurrences(of: asides, with: "$1", options: .regularExpression)) "
+        let asksName = key.split(separator: " ").contains { bare(String($0)).contains(where: nameWords.contains) }
+        var said = key.replacingOccurrences(of: asides, with: "$1", options: .regularExpression)
+        if !asksName { said = said.replacingOccurrences(of: holder, with: "$1", options: .regularExpression) }
+        var rest = " \(said) ".replacingOccurrences(of: " +", with: " ", options: .regularExpression)
         if otherPhrases.contains(where: { rest.contains(" \($0) ") }) { return .other }
         var found: [(detail: FormDetail, phrase: String)] = []
         for (detail, phrase) in phrases where rest.contains(" \(phrase) ") {
             found.append((detail, phrase))
             // A bar, so that words either side of it do not come to read as a phrase.
             rest = rest.replacingOccurrences(of: " \(phrase) ", with: " | ")
+        }
+        // "Account holder mobile" asks for the mobile: the holder's name went
+        // there. A beneficiary may be whoever is paid.
+        if found.count > 1, found.contains(where: { $0.phrase == "beneficiary" }) { return .other }
+        if !asksName, found.contains(where: { $0.detail != .accountHolder && $0.detail != .bank }) {
+            found.removeAll { $0.detail == .accountHolder }
         }
         let left = rest.split(separator: " ").map(String.init).filter { $0 != "|" }
         let named = left.contains { bare($0).contains(where: nameWords.contains) }
@@ -266,38 +275,62 @@ enum FormLabel {
         expiry expiration expires expire valid validity issue issued issuance issuing date place country birth تاريخ
         انتهاء اصدار صدور مصدر صلاحيه مكان محل بلد جهه دوله ميلاد
         """)
+    /// What a form calls the person who fills it in: each is theirs alone, and
+    /// somebody else's with a number after it.
+    private static let selfEnglish = """
+        applicant borrower passenger traveller traveler member employee staff participant guest visitor customer
+        client student trainee patient candidate requester requestor subscriber insured policyholder cardholder
+        holder registrant attendee volunteer user citizen resident complainant claimant
+        """
+    private static let selfArabic = """
+        متقدم متقدمه مسافر مسافره موظف موظفه عضو مشارك مشترك مشتركه زائر ضيف عميل عميله طالب طالبه متدرب متدربه
+        مريض مريضه مرشح مستخدم مستخدمه مواطن مواطنه مقيم مقيمه متطوع متطوعه
+        """
+    private static let selves = list(selfEnglish).union(list(selfArabic))
     /// What may stand beside a phone, an address or a date of birth and leave
     /// it the person's own: which of theirs it is, how it is written, what it
     /// is for. Any other word may be somebody ("Uncle mobile", «جوال الكفيل»,
     /// a name) and no list holds everybody, so a word this does not know
     /// leaves the box empty (2026-12-31).
-    private static let context = list("""
-        home house residence residential residing permanent current present mailing postal correspondence main primary
+    private static let context = selves.union(list("""
+        daytime day evening night best stc mobily inside within billing invoice invoices salary payroll riyadh
+        jeddah makkah dammam khobar داخل بيت راتب فاتوره فواتير الرياض مكه الدمام الخبر الزامي اجباري home house
+        residence residential residing permanent current present mailing postal correspondence main primary
         preferred active private registered registration absher whatsapp sms otp linked local international saudi
-        arabia ksa kingdom area region including incl without starting starts begins example eg xxxxxxxx dd mm yy yyyy
-        day month year gregorian ad characters character digit where can reach we contact details detail information
-        info data mobile phone telephone email mail first 1st one tel cell detailed exact live living lives stay based
-        used use receive notifications verification communication منزل منزلي سكن سكني اقامه دائم دائمه مراسلات مراسله
-        تواصل اتصال واتساب واتس ابشر مسجل مسجله مرتبط اساسي اساسيه رئيسي رئيسيه بدون مع يبدا مثال مثل ارقام خانه خانات
-        حرف يوم شهر سنه ميلادي ميلاديه محلي سعودي سعوديه مملكه منطقه خاص خاصه فعال مفعل تفصيلي تفصيل تفصيلا بيانات
-        معلومات جوال هاتف محمول بريد الكتروني نقال اول اولي لديك معك عليه استلام اشعارات رسائل لغرض ام
-        """)
+        arabia ksa kingdom area region including incl without starting starts begins example eg xxxxxxxx dd mm yy
+        yyyy month year gregorian ad characters character digit where can reach we contact details detail
+        information info data mobile phone telephone email mail first 1st one tel cell detailed exact live living
+        lives stay based used use receive notifications verification communication منزل منزلي سكن سكني اقامه دائم
+        دائمه مراسلات مراسله تواصل اتصال واتساب واتس ابشر مسجل مسجله مرتبط اساسي اساسيه رئيسي رئيسيه بدون مع يبدا
+        مثال مثل ارقام خانه خانات حرف يوم شهر سنه ميلادي ميلاديه محلي سعودي سعوديه مملكه منطقه خاص خاصه فعال مفعل
+        تفصيلي تفصيل تفصيلا بيانات معلومات جوال هاتف محمول بريد الكتروني نقال اول اولي لديك معك عليه استلام
+        اشعارات رسائل لغرض ام
+        """))
     /// Words of a heading about the person's own particulars, whatever part.
     private static let parts = list("""
         job work employment career bank banking education qualification medical health general basic وظيفه وظيفيه عمل
         بنك بنكي بنكيه تعليم تعليميه مؤهل مؤهلات عامه اساسيه صحيه طبيه
         """)
-    /// Words about a number's form that name nobody, taken out before the
-    /// rest is read.
-    private static let asides = "(^| )(country code|international code|area code|مفتاح الدوله|رمز الدوله|المفتاح الدولي)(?= |$)"
+    /// Words that name nobody together and could apart, taken out before the
+    /// rest is read: how a number is written, whether there is one, what an
+    /// account is for.
+    private static let asides: String = "(^| )("
+        + "country code|international code|area code|مفتاح الدوله|رمز الدوله|المفتاح الدولي|if any|"
+        + "if available|ان وجد|ان وجدت|line 1|for salary transfer|salary transfer|لتحويل الراتب|"
+        + "تحويل الراتب|لايداع الراتب"
+        + ")(?= |$)"
+    /// The person by what they hold. Beside a name they stay: whose account it
+    /// is, is asked there.
+    private static let holder = "(^| )(policy holder|card holder|(?:ال)?مؤمن له|(?:ال)?مؤمن عليه|صاحب الحساب|صاحبه الحساب|صاحب الوثيقه|صاحب البطاقه)(?= |$)"
     /// One of several who ask together: "Applicant 2", "Applicant B", «المتقدم
-    /// الثاني». The first is the person. A letter followed by another alone is
-    /// "D.O.B.", not an applicant D.
+    /// الثاني», «الطرف ب». The first is the person. Not the start of
+    /// "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)".
     private static let oneOfSeveral: String = {
-        let role = "(?:applicant|borrower|passenger|traveller|traveler|member|employee|participant|guest|visitor|customer|client|student|party|person|(?:ال|لل)?(?:متقدم|متقدمه|مسافر|مسافره|موظف|موظفه|عضو|مشارك|زائر|ضيف|عميل|شخص|طالب|طرف))"
+        func oneOf(_ words: String) -> String { words.split(whereSeparator: \.isWhitespace).joined(separator: "|") }
+        let role = "(?:\(oneOf(selfEnglish))|party|person|(?:ال|لل)?(?:\(oneOf(selfArabic))|شخص|طرف))"
         let another = "(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))"
-        let number = "(?:no |number |رقم )?(?:[2-9]|1[0-9]|[b-d](?! [a-z](?: |$)))"
-        return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|\(number)))(?: |$)"
+        let numbered = "(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])"
+        return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|(?:no |number |رقم )?\(numbered))|contact (?:[2-9]|[bc]))(?: |$)"
     }()
     /// What may stand beside "name", or a bare "ID number", and leave it the
     /// person's own. Those words name anything at all — a project, a file,
@@ -341,7 +374,8 @@ enum FormLabel {
         (.nationalID, [
             "رقم الهويه", "الهويه الوطنيه", "رقم الاقامه", "رقم الهويه الاقامه", "رقم الهويه الوطنيه", "رقم السجل المدني",
             "السجل المدني", "رقم الهويه او الاقامه", "هويه", "الهويه", "اقامه", "iqama", "iqama no", "iqama number",
-            "national id", "national id number", "national id no", "id number", "id no", "id iqama", "civil id",
+            "national id", "national id number", "national id no", "id number", "id no", "id iqama", "saudi id",
+            "saudi id number", "resident id", "resident id number", "بطاقه الاحوال", "رقم بطاقه الاحوال", "civil id",
             "nationalid", "idnumber",
         ]),
         (.passportExpiry, [
@@ -356,21 +390,31 @@ enum FormLabel {
             "nationality", "الجنسيه", "جنسيه", "جنسيتك",
         ]),
         (.dateOfBirth, [
-            "date of birth", "birth date", "birthdate", "birthday", "dob", "تاريخ الميلاد", "تاريخ ميلاد", "تاريخ ميلادك",
-            "الميلاد",
+            "date of birth", "birth date", "birthdate", "birthday", "dob", "d o b", "تاريخ الولاده", "تاريخ الميلاد",
+            "تاريخ ميلاد", "تاريخ ميلادك", "الميلاد",
         ]),
         (.otherPhone, [
-            "other phone", "alternative phone", "work phone", "هاتف العمل", "هاتف اخر",
+            "other phone", "other mobile", "alternative phone", "alternative mobile", "alternative number",
+            "alternate phone", "alternate mobile", "alternate number", "secondary phone", "secondary mobile",
+            "second phone", "second mobile", "mobile 2", "mobile number 2", "mobile no 2", "phone 2", "phone number 2",
+            "phone no 2", "work phone", "work phone number", "work telephone", "work mobile", "phone work", "office phone",
+            "office phone number", "office telephone", "phone office", "business phone", "هاتف العمل", "رقم هاتف العمل",
+            "جوال العمل", "هاتف المكتب", "رقم هاتف المكتب", "هاتف اخر", "رقم هاتف اخر", "جوال اخر", "رقم جوال اخر",
+            "جوال بديل", "رقم جوال بديل", "هاتف بديل", "رقم بديل", "الجوال الثاني", "رقم الجوال الثاني", "رقم الجوال 2",
+            "الجوال 2", "جوال 2",
         ]),
         (.phone, [
             "mobile", "mobile number", "mobile no", "cell", "cell phone", "contact number", "contact no", "phone",
             "phone number", "phone no", "telephone", "tel", "جوال", "الجوال", "رقم الجوال", "جوالك", "رقم جوالك",
             "رقم جوال", "هاتف", "رقم الهاتف", "الهاتف", "رقم التواصل", "رقم الاتصال", "الهاتف المحمول",
-            "رقم الهاتف المحمول", "موبايل",
+            "رقم الهاتف المحمول", "موبايل", "الموبايل", "رقم الموبايل", "تلفون", "التلفون", "رقم التلفون", "تليفون",
+            "التليفون", "رقم التليفون", "mob", "mob no", "whatsapp", "whatsapp number", "whatsapp no", "واتساب", "الواتساب",
+            "رقم الواتساب", "واتس اب", "رقم الواتس اب",
         ]),
         (.email, [
-            "email", "e mail", "email address", "e mail address", "mail address", "البريد", "البريد الالكتروني",
-            "بريد الكتروني", "الايميل", "ايميل",
+            "email", "e mail", "email address", "e mail address", "mail address", "work email", "work e mail",
+            "business email", "business e mail", "بريد", "بريدك", "بريدك الالكتروني", "بريد العمل",
+            "البريد الالكتروني للعمل", "البريد", "البريد الالكتروني", "بريد الكتروني", "الايميل", "ايميل",
         ]),
         (.jobTitle, [
             "job title", "jobtitle", "position", "occupation", "designation", "profession", "المسمي الوظيفي", "الوظيفه",
@@ -385,8 +429,8 @@ enum FormLabel {
             "اسم الشركه", "الشركه", "المنشاه", "اسم المنشاه", "مكان العمل", "اسم جهه العمل",
         ]),
         (.crNumber, [
-            "commercial registration", "commercial registration number", "commercial registration no", "cr no",
-            "cr number", "cr", "السجل التجاري", "رقم السجل التجاري", "رقم السجل",
+            "commercial registration", "commercial registration number", "commercial registration no", "cr no", "cr number",
+            "cr", "السجل التجاري", "رقم السجل التجاري", "رقم السجل",
         ]),
         (.vatNumber, [
             "vat", "vat number", "vat no", "tax number", "tax id", "trn", "الرقم الضريبي", "رقم ضريبه القيمه المضافه",
@@ -411,14 +455,15 @@ enum FormLabel {
             "additional number", "additional no", "الرقم الاضافي",
         ]),
         (.address, [
-            "address", "العنوان", "عنوان", "عنوانك", "العنوان الوطني", "national address",
+            "address", "مقر السكن", "محل السكن", "مكان السكن", "العنوان", "عنوان", "عنوانك", "العنوان الوطني",
+            "national address",
         ]),
         (.iban, [
             "iban", "iban number", "iban no", "ايبان", "الايبان", "رقم الايبان", "رقم الايبان الدولي", "رقم الحساب البنكي",
             "رقم الحساب", "رقم الحساب الدولي", "account number", "account no",
         ]),
         (.accountHolder, [
-            "account holder", "account name", "beneficiary", "اسم صاحب الحساب", "اسم المستفيد",
+            "account holder", "account name", "beneficiary", "اسم صاحب الحساب", "اسم صاحب الحساب البنكي", "اسم المستفيد",
         ]),
         (.bank, [
             "bank", "bank name", "البنك", "اسم البنك",

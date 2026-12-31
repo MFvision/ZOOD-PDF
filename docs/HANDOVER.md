@@ -80,7 +80,9 @@ joined with PR 160. Each has a test committed before its fix.
   every word of the label must be known (`FormLabel.read`), as on the desktop. A box under another
   person's heading ("Guarantor details") shows the person's detail turned off, with a line saying
   why (`AI/FormSections.swift`). Arabic digits count as digits («المتقدم ٢» is the second applicant),
-  and so does a letter after a role ("Applicant B").
+  and so does a letter after a role ("Applicant B"). The rule and its words are the desktop's of
+  c4e02024 (PR 155): "Policy holder mobile", «جوال المقيم» and "WhatsApp number" are the person's,
+  a second or work number is not their first, and "Account holder mobile" asks for the mobile.
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
