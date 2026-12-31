@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../i18n/en.json';
 import ar from '../i18n/ar.json';
-import { QUICK_TOOLS, combinedName, findQuickTool, partName, ringToolsFor, splitGroups, splitProblem, startingOptions, toolsFor } from './plan';
+import { QUICK_TOOLS, combinedName, emptyParts, findQuickTool, partName, ringToolsFor, splitGroups, splitProblem, startingOptions, toolsFor } from './plan';
 
 const ids = (names: string[]) => toolsFor(names).map((tool) => tool.id);
 
@@ -109,5 +109,14 @@ describe('the quick tools', () => {
     }
     const parts = Array.from({ length: 620 }, (_, k) => k + 1);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: parts.join(', ') }, 620)).toEqual(parts.map((page) => [page - 1]));
+  });
+
+  it('knows the parts a file has no pages for', () => {
+    const parts = (ranges: string) => ({ how: 'ranges', every: 1, ranges }) as const;
+    expect(emptyParts(parts('1-2, 9-12'), 5)).toEqual(['9-12']);
+    expect(emptyParts(parts('١-٢، ٧، ٩-'), 5)).toEqual(['٧', '٩-']);
+    // A range past the end is cut there, as the page lists are everywhere: its pages are all in a file.
+    expect(emptyParts(parts('1-2, 3-12'), 5)).toEqual([]);
+    expect(emptyParts({ how: 'every', every: 9, ranges: '99' }, 5)).toEqual([]);
   });
 });

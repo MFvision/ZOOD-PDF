@@ -2415,6 +2415,7 @@
   "quick.split.everyLabel": "عدد الصفحات في كل ملف",
   "quick.split.rangesLabel": "الأجزاء",
   "quick.split.files": "{count} ملفات جديدة",
+  "quick.split.leftOut": "ينتهي «{name}» عند الصفحة {count}، لذلك لم يُنشأ ملف لهذه الأجزاء: {parts}.",
   "quick.split.detail": "الملف {part} من {of}",
   "quick.lockedNote": "بعض الملفات محمية. اكتب كلمة مرورها لإكمال العمل عليها.",
   "quick.problem.split": "تعذّرت قراءة الأجزاء. اكتبها هكذا: 1-3، 4-9، 10-.",
