@@ -1025,8 +1025,6 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
                     {
                         shared.to_peer(peer, json!({ "t": "typingHere" }));
                     }
-                    // Noted before it is done, so a switch turned off in the
-                    // same moment finds it.
                     if !from_pc {
                         match act {
                             input::Act::Press => shared.holds.store(peer, Ordering::SeqCst),
@@ -1034,9 +1032,13 @@ fn handle<H: Host>(shared: &Arc<Shared<H>>, peer: u64, message: Value) {
                             _ => {}
                         }
                     }
+                    let press = act == input::Act::Press;
                     shared.host.perform(act);
-                    if !from_pc && !shared.pc_control_on() {
-                        shared.let_go(None);
+                    // Switched off in this very moment: its own letting go may
+                    // have come before the press, so the button goes up again.
+                    if press && !from_pc && !shared.pc_control_on() {
+                        shared.holds.store(0, Ordering::SeqCst);
+                        shared.host.perform(input::Act::Release);
                     }
                 }
                 // A page from before 1.0, left open on the phone while ZOOD PDF
