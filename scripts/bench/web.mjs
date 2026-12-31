@@ -31,17 +31,11 @@
 // workers and in WebAssembly memory, outside it); "rendererRssMb" is the whole
 // renderer process as Linux counts it (/proc/<pid>/status), which holds both.
 /* global document */
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, statSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { BENCH_FILES, RARE_WORD } from './make-files.mjs';
-
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const WEB = join(ROOT, 'apps/web');
-const { chromium } = createRequire(join(WEB, 'package.json'))('@playwright/test');
+import { chromium, mb, memory, serve, sleep } from './web-lib.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -63,68 +57,6 @@ const STOP_AFTER_SEARCH = args.includes('--stop-after-search');
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 /** The longest any one step may take before it is written down as not finished. */
 const STEP_TIMEOUT = Number(flag('step-timeout', 600_000));
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const mb = (bytes) => Math.round((bytes / 1048576) * 100) / 100;
-
-async function serve() {
-  if (!existsSync(join(WEB, 'dist/index.html'))) throw new Error('apps/web/dist is missing: build the web app first');
-  const server = spawn(process.execPath, [join(WEB, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
-    cwd: WEB,
-    stdio: 'ignore',
-  });
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    try {
-      if ((await fetch(ORIGIN)).ok) return server;
-    } catch {
-      /* not up yet */
-    }
-    await sleep(200);
-  }
-  server.kill();
-  throw new Error(`the preview server did not start on ${ORIGIN}`);
-}
-
-/** The memory of the page: its JS heap, and the renderer process that holds it and both engines. */
-async function memory(page, cdp, browserCdp) {
-  await cdp.send('HeapProfiler.collectGarbage').catch(() => undefined);
-  const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((metric) => [metric.name, metric.value]));
-  const own = await page.evaluate(() => {
-    const m = performance.memory;
-    return m ? { used: m.usedJSHeapSize, total: m.totalJSHeapSize } : null;
-  });
-  // Every renderer Chrome has; the page's is the largest by far (the others are spares).
-  let rendererRss = 0;
-  let renderers = 0;
-  let allRss = 0;
-  try {
-    const { processInfo } = await browserCdp.send('SystemInfo.getProcessInfo');
-    for (const info of processInfo) {
-      let rss = 0;
-      try {
-        const status = readFileSync(`/proc/${info.id}/status`, 'utf8');
-        rss = Number(/VmRSS:\s+(\d+)/.exec(status)?.[1] ?? 0) * 1024;
-      } catch {
-        /* not Linux, or the process is gone */
-      }
-      allRss += rss;
-      if (info.type === 'renderer') {
-        renderers += 1;
-        rendererRss = Math.max(rendererRss, rss);
-      }
-    }
-  } catch {
-    /* no process list on this browser */
-  }
-  return {
-    jsHeapUsedMb: mb(metrics.JSHeapUsedSize ?? 0),
-    jsHeapTotalMb: mb(metrics.JSHeapTotalSize ?? 0),
-    performanceMemoryUsedMb: own ? mb(own.used) : null,
-    rendererRssMb: mb(rendererRss),
-    browserAllProcessesRssMb: mb(allRss),
-    renderers,
-  };
-}
 
 const embedPages = (page) =>
   page.evaluate(async () => {
@@ -311,7 +243,7 @@ async function measure(file) {
   return result;
 }
 
-const server = await serve();
+const server = await serve(PORT);
 try {
   for (const file of BENCH_FILES.filter((entry) => ONLY.length === 0 || ONLY.includes(entry.name))) {
     for (let run = 1; run <= RUNS; run += 1) {
