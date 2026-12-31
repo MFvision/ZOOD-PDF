@@ -40,7 +40,10 @@ export async function serveDist() {
  * the files selected, `scenario.words` what the ear hears, `scenario.storage` what Settings keeps,
  * `scenario.label` the window this page is (the island unless said), `scenario.notch` the screen's
  * notch, as on a MacBook that has one, `scenario.struck` the models this computer could not carry
- * (the list of one host for every window of the script, where `oneHost` made it so).
+ * (the list of one host for every window of the script, where `oneHost` made it so),
+ * `scenario.answers` what a host command answers, by its name, `scenario.ours` that ZOOD PDF itself
+ * was in front. `scenario.pauseAt` holds the host call of that number, counted from the first one
+ * after `__arm()`, until `__resume()`: what a slow computer would do there (`ask-stop.mjs`).
  */
 export function host(scenario) {
   const callbacks = new Map();
@@ -88,6 +91,18 @@ export function host(scenario) {
     return true;
   };
   globalThis.__ticket = () => ticket;
+  // Counted: the calls that make up a request, not the page's own housekeeping.
+  const housekeeping = (cmd) => cmd.startsWith('plugin:') || ['ask_resize', 'ui_log', 'ask_notch', 'ask_window_ready'].includes(cmd);
+  let armed = false;
+  const counted = [];
+  let resume = null;
+  globalThis.__arm = () => void (armed = true);
+  globalThis.__counted = () => counted;
+  globalThis.__paused = null;
+  globalThis.__resume = () => {
+    resume?.();
+    resume = null;
+  };
   // What Settings keeps for the person, set before the island reads it.
   for (const [key, value] of Object.entries(scenario.storage ?? {})) localStorage.setItem(key, JSON.stringify(value));
   /** The window the person tapped in (`scenario.window`), drawn as a picture: what the host's capture would take. */
@@ -133,6 +148,14 @@ export function host(scenario) {
     },
     async invoke(cmd, args, options) {
       globalThis.__calls.push({ cmd, args: args instanceof Uint8Array ? { bytes: args.length } : args });
+      if (armed && !housekeeping(cmd)) {
+        counted.push(cmd);
+        if (counted.length === scenario.pauseAt) {
+          globalThis.__paused = cmd;
+          await new Promise((ok) => (resume = ok));
+        }
+      }
+      if (scenario.answers && cmd in scenario.answers) return structuredClone(scenario.answers[cmd]);
       if ((scenario.holds ?? []).includes(cmd)) return new Promise((resolve, reject) => held.push({ cmd, resolve, reject }));
       switch (cmd) {
         case 'plugin:event|listen':
@@ -159,7 +182,7 @@ export function host(scenario) {
             app: scenario.window?.app ?? '',
             title: scenario.window?.title ?? '',
             readable: Boolean(scenario.window),
-            ours: false,
+            ours: scenario.ours === true,
           };
         case 'ask_window_png':
           return scenario.window ? await windowPicture() : null;
