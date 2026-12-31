@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BookmarkPlus, Check, PenLine, Wallet as WalletIcon, X } from 'lucide-react';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
+import { own } from '../../core/own';
 import { formScope } from '../../forms/embedForms';
 import { useFormRuntime } from '../../forms/FormRuntime';
 import { useI18n } from '../../i18n/useT';
@@ -9,6 +10,8 @@ import type { TKey, TParams } from '../../i18n/messages';
 import { openSettingsAt } from '../../settings/SettingsWindow';
 import { useAppDispatch, useServices } from '../../state/AppContext';
 import { readFillFields } from '../extras/formFill';
+import { fitted, tooLong } from './fit';
+import type { Box } from './fit';
 import { ALL_TARGETS, LIMITS, learnLabel, newDetails, profileHasDetails, proposeFill, targetWords, valueOf, withValue } from './wallet';
 import type { Proposal, Target, Wallet, WalletProfile } from './wallet';
 import { saveWallet, useWallet } from './walletState';
@@ -21,7 +24,12 @@ interface Line extends Proposal {
   /** The detail the field was first read as: a line moved to another one teaches the label. */
   guessed: Target;
   chosen: boolean;
+  /** What the field takes: a value too long for it is shown, and not filled. */
+  box?: Box;
 }
+
+/** Whether a line is filled or saved when the button is pressed. */
+const goes = (line: Line) => line.chosen && !tooLong(line.value, line.box);
 
 type Review = { kind: 'fill' | 'learn'; lines: Line[] };
 type Note = { key: TKey; params?: TParams } | null;
@@ -65,7 +73,7 @@ export function WalletFill() {
       const live = scope.getFormValues();
       const fields = (await readFillFields(services.client, bytes, services.documentPassword)).map((field) => ({
         ...field,
-        current: (live[field.name] ?? field.current).slice(0, LIMITS.value),
+        current: (own(live, field.name) ?? field.current).slice(0, LIMITS.value),
       }));
       const found = kind === 'fill' ? proposeFill(fields, profile, wallet.labels) : newDetails(fields, profile, wallet.labels);
       if (found.length === 0) {
@@ -73,7 +81,8 @@ export function WalletFill() {
         return;
       }
       const labelOf = (name: string) => fields.find((field) => field.name === name)?.label || name;
-      setReview({ kind, lines: found.map((one) => ({ ...one, label: labelOf(one.field), guessed: one.target, chosen: true })) });
+      const boxOf = (name: string) => (kind === 'fill' ? fields.find((field) => field.name === name) : undefined);
+      setReview({ kind, lines: found.map((one) => ({ ...one, label: labelOf(one.field), guessed: one.target, chosen: true, box: boxOf(one.field) })) });
     } catch {
       setNote({ key: 'wallet.fill.failed' });
     } finally {
@@ -90,7 +99,7 @@ export function WalletFill() {
 
   const apply = async () => {
     if (!review) return;
-    const chosen = review.lines.filter((line) => line.chosen);
+    const chosen = review.lines.filter(goes);
     try {
       if (review.kind === 'fill') {
         const scope = services.embedRegistry ? formScope(services.embedRegistry) : null;
@@ -113,7 +122,7 @@ export function WalletFill() {
     }
   };
 
-  const chosenCount = review?.lines.filter((line) => line.chosen).length ?? 0;
+  const chosenCount = review?.lines.filter(goes).length ?? 0;
 
   return (
     <div className="wallet-fill" role="group" aria-label={t('wallet.fill.title')}>
@@ -159,7 +168,7 @@ export function WalletFill() {
             {review.lines.map((line, index) => (
               <li key={line.field} className="ai-fill-row wallet-fill-row">
                 <label className="ai-pick">
-                  <input type="checkbox" checked={line.chosen} onChange={() => change(index, { chosen: !line.chosen })} />
+                  <input type="checkbox" checked={goes(line)} disabled={tooLong(line.value, line.box)} onChange={() => change(index, { chosen: !line.chosen })} />
                   <span dir="auto">{line.label || line.field}</span>
                 </label>
                 <select
@@ -168,7 +177,7 @@ export function WalletFill() {
                   value={line.target}
                   onChange={(event) => {
                     const target = event.target.value as Target;
-                    change(index, review.kind === 'fill' ? { target, value: valueOf(profile, target) } : { target });
+                    change(index, review.kind === 'fill' ? { target, value: fitted(valueOf(profile, target), line.box) } : { target });
                   }}
                 >
                   {targets.map((target) => (
@@ -185,6 +194,7 @@ export function WalletFill() {
                   value={line.value}
                   onChange={(event) => change(index, { value: event.target.value })}
                 />
+                {tooLong(line.value, line.box) && <p className="wallet-fill-long">{t('wallet.fill.tooLong', { count: line.box?.maxLength ?? 0 })}</p>}
               </li>
             ))}
           </ul>

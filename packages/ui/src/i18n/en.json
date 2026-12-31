@@ -3024,6 +3024,7 @@
   "wallet.fill.intro": "From “{name}”. Check each value, change the detail or the value if needed, untick what you don’t want, then fill.",
   "wallet.fill.detailFor": "Detail for {field}",
   "wallet.fill.none": "No empty field here matches your saved details.",
+  "wallet.fill.tooLong": "Too long for this field, which takes {count} characters: it is not filled, so nothing is cut.",
   "wallet.fill.failed": "The form could not be read. Try again.",
   "wallet.learn.start": "Save these to my details",
   "wallet.learn.intro": "New details found in this form, to save in “{name}”. Nothing is saved until you press Save.",
@@ -4014,5 +4015,6 @@
   "forms.required.one": "Saved. One required field is still empty: «{name}».",
   "forms.required.many": "Saved. {n} required fields are still empty, the first is «{name}».",
   "forms.flatten.note": "Finished filling? Flattening makes what you wrote part of the page, so it looks the same for everyone and can no longer be edited.",
+  "forms.rejected.saved": "Saved. The value typed in “{name}” is not one this form takes, so it was left out.",
   "forms.rejected.script": "The form did not accept that value, so the previous one was kept."
 }

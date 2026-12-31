@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAppDispatch, useServices } from '../state/AppContext';
-import { formHistory, formScope, typingInto, watchActiveDocument, watchCommits } from './embedForms';
+import { boxTypedInto, formHistory, formScope, typingInto, watchActiveDocument, watchCommits } from './embedForms';
 import { changedValues, forView, hasScripts, optionValue, ownChangeUndone, recalcInput, rejectionKey } from './formTypes';
 import type { FormFieldInfo, FormModel, OwnChange, RecalcOutcome } from './formTypes';
 
@@ -31,7 +31,7 @@ export function useFormRuntime(): FormRuntime {
 export function FormRuntimeProvider({ children }: { children: ReactNode }) {
   const services = useServices();
   const dispatch = useAppDispatch();
-  const { client, documentBytes, documentPassword, embedRegistry } = services;
+  const { client, documentBytes, documentPassword, embedRegistry, attachFormChecks } = services;
   // The form as read, with the bytes it was read from: a model of other
   // bytes is not this file's.
   const [read, setRead] = useState<{ bytes: ArrayBuffer; model: FormModel | null } | null>(null);
@@ -87,6 +87,8 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
     // Runs asked for while one was running.
     const queue: Run[] = [];
     let closed = false;
+    // The last field whose value was refused, until Save asks (`formChecks.ts`).
+    let refused: string | null = null;
 
     // Lists and drop-downs: a choice is committed as it is made. EmbedPDF
     // names a drop-down's control after its tooltip where it has one.
@@ -150,6 +152,7 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
         if (changed && result.rejected) {
           const previous = accepted.current[changed] ?? '';
           if (!movedOn) await apply({ [changed]: previous }, values);
+          refused = model.fields.find((field) => field.name === changed)?.tooltip?.trim() || changed;
           dispatch({ type: 'TOAST', key: rejectionKey(result.rejected) });
           return;
         }
@@ -275,12 +278,41 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
         commits.set(name, { timer: window.setTimeout(() => commit(name, true), 400), typed });
       }),
     ];
+    attachFormChecks({
+      leaveBox: () => {
+        const box = boxTypedInto();
+        const field = box && model.fields.find((one) => one.name === box.name);
+        if (!box || !field || !hasScripts(field)) return () => {};
+        const { selectionStart, selectionEnd } = box;
+        box.blur();
+        return () => {
+          // Unless the person has gone on elsewhere meanwhile.
+          if (closed || !box.isConnected || boxTypedInto() || (document.activeElement && document.activeElement !== document.body)) return;
+          box.focus({ preventScroll: true });
+          box.setSelectionRange(selectionStart, selectionEnd);
+        };
+      },
+      settled: async (limitMs) => {
+        const until = performance.now() + limitMs;
+        while (!closed && (commits.size > 0 || running || queue.length > 0 || applying > 0)) {
+          if (performance.now() >= until) return false;
+          await new Promise((resolve) => window.setTimeout(resolve, 20));
+        }
+        return true;
+      },
+      takeRefused: () => {
+        const name = refused;
+        refused = null;
+        return name;
+      },
+    });
     return () => {
       closed = true;
+      attachFormChecks(null);
       commits.forEach((pending) => window.clearTimeout(pending.timer));
       unsubscribe.forEach((off) => off());
     };
-  }, [client, dispatch, embedRegistry, model, active]);
+  }, [client, dispatch, embedRegistry, model, active, attachFormChecks]);
 
   const value = useMemo(() => ({ model }), [model]);
   return <FormContext.Provider value={value}>{children}</FormContext.Provider>;
