@@ -1,0 +1,408 @@
+PR 152 second judge, conversions (A18 to A21, A26, A28, A29). 2026-12-31, converters run directly in Node on Linux.
+base = 3ff0143b, head = 85630908, LO = LibreOffice's PDF of the same file. Test: the tester's bt.topdf.test.ts.
+
+### A18 formats.xlsx (LO shows ### where its column is narrow)
+25 27 27
+H*B* | LO: thousands 1,250K | BASE: Formats | HEAD: Formats
+H*B* | LO: millions M 1.3M | BASE: thousands K 1,250,000K | HEAD: thousands K 1,250K
+H*B* | LO: hours total 45:30 | BASE: millions M 1250000.0M | HEAD: millions M 1.3M
+H*B* | LO: hours built 30:00:00 | BASE: hours total 21:30 | HEAD: hours total 45:30
+H*B* | LO: general kg 2.5 kg | BASE: hours built-in 06:00 | HEAD: hours built-in 30:00:00
+H*B* | LO: fraction hal 2 1/2 | BASE: general kg 3 | HEAD: general kg 2.5 kg
+H*B* | LO: neg paren (1,234) | BASE: fraction half 3/2 | HEAD: fraction half 2 1/2
+H*B* | LO: plain 1,234.50 | BASE: neg paren -1,234 | HEAD: neg paren (1,234)
+H*B* | LO: hidden zer | BASE: plain 1,234.50 | HEAD: plain 1,234.50
+H*B* | LO: masked | BASE: hidden zero 0 | HEAD: hidden zero
+H*B* | LO: dmy ### | BASE: masked 12345 | HEAD: masked
+H*B* | LO: month Mar 2026 | BASE: dmy 2026-03-04 | HEAD: dmy 04/03/2026
+H*B* | LO: id ### | BASE: month 2026-03-01 | HEAD: month Mar 2026
+H*B* | LO: iban digits ### | BASE: id 1023456789 | HEAD: id 1023456789
+H*B* | LO: mobile 0501234567 | BASE: iban digits 123456789012345 | HEAD: iban digits 123456789012345
+H*B* | LO: leading zer 000007 | BASE: mobile 0501234567 | HEAD: mobile 0501234567
+H*B* | LO: phone fmt ### | BASE: leading zero 7 | HEAD: leading zero 000007
+H*B* | LO: SR ### | BASE: phone fmt 501234567 | HEAD: phone fmt 0501234567
+H*B* | LO: minutes 90 | BASE: SR SR 1,500.50 | HEAD: SR SR 1,500.50
+H*B* | LO: neg red 50 | BASE: minutes 0 | HEAD: minutes 90
+H*B* | LO: text sectio Yes | BASE: neg red -50 | HEAD: neg red 50
+H*B* | LO: Item Amount | BASE: text section 5 | HEAD: text section Yes
+H*B* | LO: Rent 5000 | BASE: Formulas | HEAD: Formulas
+H*B* | LO: Power 750 | BASE: Item Amount | HEAD: Item Amount
+H*B* | LO: TOTAL 5750 | BASE: Rent 5000 | HEAD: Rent 5000
+H*B* | LO:  | BASE: Power 750 | HEAD: Power 750
+H*B* | LO:  | BASE: TOTAL | HEAD: TOTAL
+
+### A18 fmt2.xlsx, 63 formats; rows that differ from LO on base or head (capital = same as LO)
+H b n1 | LO: -1,250K | BASE: -1,250,000K | HEAD: -1,250K
+H b n2 | LO: 1.0M | BASE: 999500.0M | HEAD: 1.0M
+H b n4 | LO: (1,234.56) | BASE: -1,234.56 | HEAD: (1,234.56)
+h b n5 | LO: 0.00 | BASE: -0.00 | HEAD: -0.00
+H b n12 | LO: .5 | BASE: 0.50 | HEAD: .5
+h b n13 | LO: 5 | BASE: 5.00 | HEAD: 5.
+h b n14 | LO: 12 شهر | BASE: شهر12 | HEAD: شهر12
+h b n15 | LO: 1,500.00 س.ر | BASE: س. ر1,500.00 | HEAD: س. ر1,500.00
+h b n16 | LO: --1,500.00 س.ر | BASE: س. ر--1,500.00 | HEAD: س. ر--1,500.00
+H b n17 | LO: +966 50 123 4567 | BASE: +966501234567 | HEAD: +966 50 123 4567
+H b n18 | LO: (050) 123-4567 | BASE: (501234567 | HEAD: (050) 123-4567
+H b n19 | LO: 1-023-456-789 | BASE: 1023456789 | HEAD: 1-023-456-789
+H b n20 | LO: 1.20E-05 | BASE: 0.00 | HEAD: 1.20E-05
+H b n21 | LO: 123.5E+3 | BASE: 123456 | HEAD: 123.5E+3
+H b n22 | LO: 3 1/4 | BASE: 3.25 | HEAD: 3 1/4
+H b n23 | LO: 3/4 | BASE: 0.75 | HEAD: 3/4
+H b n24 | LO: high | BASE: 7 | HEAD: high
+H b n25 | LO: low | BASE: 3 | HEAD: low
+H b n26 | LO: 1.5K | BASE: 1,500.0K | HEAD: 1.5K
+H b n27 | LO: 500 | BASE: 500.0K | HEAD: 500
+H b n28 | LO:  | BASE: -5 | HEAD: 
+H b n29 | LO: zero | BASE: 0 | HEAD: zero
+h b n33 | LO: 0.0000001 | BASE: 1.00000E-7 | HEAD: 1E-07
+h b n34 | LO: 12345678901234 | BASE: 12345678901000 | HEAD: 1.23457E+13
+h b n36 | LO: 5----------------------------------------------------------------- | BASE: 5 | HEAD: 5
+H b n38 | LO: - | BASE: 0.00 | HEAD: -
+H b n41 | LO: ($1,234.50) | BASE: $-1,234.50 | HEAD: ($1,234.50)
+H b t1 | LO: 04/03/2026 14:05 | BASE: 2026-03-04 14:05:09 | HEAD: 04/03/2026 14:05
+H b t2 | LO: 2:05 PM | BASE: 14:05:09 | HEAD: 2:05 PM
+H b t3 | LO: 12:05 AM | BASE: 00:05:09 | HEAD: 12:05 AM
+H b t4 | LO: Wednesday, 4 March 2026 | BASE: 2026-03-04 | HEAD: Wednesday, 4 March 2026
+H b t5 | LO: 4-Mar-26 | BASE: 2026-03-04 | HEAD: 4-Mar-26
+H b t6 | LO: 100:05 | BASE: 1900-01-04 | HEAD: 100:05
+H b t8 | LO: 05:07 | BASE: 09:05:07 | HEAD: 05:07
+H b t9 | LO: 125:00 | BASE: 02:05 | HEAD: 125:00
+h b t10 | LO: 27:00 | BASE: 02:59:59 | HEAD: 26:59
+H b t11 | LO: 2026/12/31 | BASE: 2026-12-31 | HEAD: 2026/12/31
+h b t13 | LO: 46085 | BASE: 2026-03-04 | HEAD: 04/03/2026
+H b t14 | LO: 8 hours 30 min | BASE: 08:30 | HEAD: 8 hours 30 min
+h b t15 | LO: 31/12/1899 | BASE: 1900-01-01 | HEAD: 01/01/1900
+H b t16 | LO: 01/03/1900 | BASE: 1900-03-01 | HEAD: 01/03/1900
+H b s1 | LO:  | BASE: secret | HEAD: 
+H b s2 | LO: [text] | BASE: text | HEAD: [text]
+63 formats: base same as LO 20 , head same as LO 52
+Of head's 11 differences: n5, n13, n33, n34, t15 are what Excel itself shows; t13 is LibreOffice's own miss;
+n14 to n16 are fault A28 (same on base); n36 (fill character) and t10 (26:59 against 27:00) are small and open.
+
+### A28 where the riyal amount lands (pdftotext -bbox, page 1; other numbers end at x=555 on head)
+-- lo2/fmt2.pdf
+    <word xMin="54.992000" xMax="71.895926">n15</word>
+    <word xMin="264.756000" xMax="303.578940">1,500.00</word>
+    <word xMin="306.170000" xMax="316.288160">س</word>
+    <word xMin="318.960674" xMax="323.106920">ر</word>
+    <word xMin="258.066000" xMax="303.663708">--1,500.00</word>
+    <word xMin="306.170000" xMax="316.288160">س</word>
+    <word xMin="318.960674" xMax="323.106920">ر</word>
+-- out/base/fmt2.xlsx.pdf
+    <word xMin="40.000000" xMax="56.414200">n15</word>
+    <word xMin="135.971900" xMax="152.722700">س.ر</word>
+    <word xMin="154.900700" xMax="192.550400">1,500.00</word>
+    <word xMin="135.971900" xMax="152.722700">س.ر</word>
+    <word xMin="154.900700" xMax="201.183200">--1,500.00</word>
+-- out/head/fmt2.xlsx.pdf
+    <word xMin="40.000000" xMax="56.414200">n15</word>
+    <word xMin="135.971900" xMax="152.722700">س.ر</word>
+    <word xMin="154.900700" xMax="192.550400">1,500.00</word>
+    <word xMin="135.971900" xMax="152.722700">س.ر</word>
+    <word xMin="154.900700" xMax="201.183200">--1,500.00</word>
+
+### A21 letter.docx and head.docx (pages, pictures, text)
+=== lo2/letter.pdf pages=2 pictures=1
+FIRSTHEADER letterhead
+BODYSTART Employment letter
+                                        CELLTEXT Company
+1. FIRSTITEM                            right
+2. SECONDITEM
+             TEXTBOXWORDS salary 9000
+BEFOREBOX
+COLA                          COLB                  COLC
+                              UNDERB                UNDERC
+MATH
+CAPSWORD
+OTHERHEADER
+PAGETWO
+=== out/base/letter.docx.pdf pages=2 pictures=0
+OTHERHEADER
+BODYSTART Employment letter
+                                       CELLTEXT Company
+FIRSTITEM                              right
+SECONDITEM
+BEFOREBOX
+COLA                          COLB                COLC
+UNDERB                        UNDERC
+MATH
+capsword
+OTHERHEADER
+PAGETWO
+=== out/head/letter.docx.pdf pages=2 pictures=1
+FIRSTHEADER letterhead
+BODYSTART Employment letter
+                                       CELLTEXT Company
+1. FIRSTITEM                           right
+2. SECONDITEM
+BEFOREBOX
+TEXTBOXWORDS salary 9000
+COLA                          COLB                COLC
+                              UNDERB              UNDERC
+MATH EQUATIONX=5
+CAPSWORD
+OTHERHEADER
+PAGETWO
+=== lo2/head.pdf pages=3 pictures=2
+              COMPANY NAME                 RIGHTTOP
+              MIDDLEBLOCK CR 1010          REFNO 55
+                                           DATE 2026
+              COMPANY NAME                 RIGHTTOP
+              MIDDLEBLOCK CR 1010          REFNO 55
+                                           DATE 2026
+BODYONE
+r0c3          r0c2                  r0c1   r0c0
+r1c3          BIGMERGE                     r1c0
+r2c3                                       r2c0
+              r3c2                  r3c1   r3c0
+FIRSTFOOTER
+LATERHEADER
+PAGETWO
+LATERFOOTER
+SECTIONTWOHEADER
+PAGETHREE section two
+INSERTEDTEXTDELETEDTEXT
+LATERFOOTER
+=== out/base/head.docx.pdf pages=3 pictures=0
+LATERHEADER
+              COMPANY NAME            RIGHTTOP
+              MIDDLEBLOCK CR 1010     REFNO 55
+                                      DATE 2026
+BODYONE
+r0c3          r0c2             r0c1   r0c0
+r1c3          BIGMERGE                r1c0
+r2c3                                  r2c0
+              r3c2             r3c1   r3c0
+LATERFOOTER
+LATERHEADER
+PAGETWO
+LATERFOOTER
+LATERHEADER
+PAGETHREE section two
+INSERTEDTEXT
+LATERFOOTER
+=== out/head/head.docx.pdf pages=3 pictures=2
+              COMPANY NAME            RIGHTTOP
+              MIDDLEBLOCK CR 1010     REFNO 55
+                                      DATE 2026
+              COMPANY NAME            RIGHTTOP
+              MIDDLEBLOCK CR 1010     REFNO 55
+                                      DATE 2026
+BODYONE
+r0c3          r0c2             r0c1   r0c0
+r1c3          BIGMERGE                r1c0
+r2c3                                  r2c0
+              r3c2             r3c1   r3c0
+FIRSTFOOTER
+LATERHEADER
+PAGETWO
+LATERFOOTER
+SECTIONTWOHEADER
+PAGETHREE section two
+INSERTEDTEXT
+LATERFOOTER
+
+### A19, A26 PDF to Excel, one sheet per table (first 7 rows of each sheet), then whole page; A20 br1 to br5
+== base ar Table 1 A1:H32
+    ['م', 'الاسم', 'رقم الهوية', 'الراتب', 'الحسم', 'تاريخ التعيين', 'الجوال', 'النسبة']
+    ['', '1محمد العتيبي', '1023456780', '', 5000.5, '01/03/2026 (100)', '', '0.5% 0501234500']
+    ['', '2نورة القحطاني', '1023456781', '', 5037.5, '02/03/2026 -', '', '1.5% 0501234501']
+    ['', '3سعد الدوسري', '1023456782', '', 5074.5, '03/03/2026 -', '', '2.5% 0501234502']
+    ['', '4ريم الشهري', '1023456783', '', 5111.5, '04/03/2026 (103)', '', '3.5% 0501234503']
+    ['', '5خالد بن فهد', '1023456784', '', 5148.5, '05/03/2026 -', '', '4.5% 0501234504']
+    ['', '6عبدالله آل سعود', '1023456785', '', 5185.5, '06/03/2026 -', '', '5.5% 0501234505']
+== base ar Table 2 A1:G44
+    ['32نورة القحطاني', '1023456811', 6147.5, '-', datetime.datetime(2026, 3, 4, 0, 0), '0501234531', 0.045]
+    ['33سعد الدوسري', '1023456812', 6184.5, '-', datetime.datetime(2026, 3, 5, 0, 0), '0501234532', 0.055]
+    ['34ريم الشهري', '1023456813', 6221.5, -133, datetime.datetime(2026, 3, 6, 0, 0), '0501234533', 0.065]
+    ['35خالد بن فهد', '1023456814', 6258.5, '-', datetime.datetime(2026, 3, 7, 0, 0), '0501234534', 0.075]
+    ['36عبدالله آل سعود', '1023456815', 6295.5, '-', datetime.datetime(2026, 3, 8, 0, 0), '0501234535', 0.085]
+    ['37محمد العتيبي', '1023456816', 6332.5, -136, datetime.datetime(2026, 3, 9, 0, 0), '0501234536', 0.005]
+    ['38نورة القحطاني', '1023456817', 6369.5, '-', datetime.datetime(2026, 3, 10, 0, 0), '0501234537', 0.015]
+== base ar-center Table 1 A1:H76
+    ['م', 'الاسم', 'رقم الهوية', 'الراتب', 'الحسم', 'تاريخ التعيين', 'الجوال', 'النسبة']
+    [1, 'محمد العتيبي', '1023456780', 5000.5, -100, datetime.datetime(2026, 3, 1, 0, 0), '0501234500', 0.005]
+    [2, 'نورة القحطاني', '1023456781', 5037.5, '-', datetime.datetime(2026, 3, 2, 0, 0), '0501234501', 0.015]
+    [3, 'سعد الدوسري', '1023456782', 5074.5, '-', datetime.datetime(2026, 3, 3, 0, 0), '0501234502', 0.025]
+    [4, 'ريم الشهري', '1023456783', 5111.5, -103, datetime.datetime(2026, 3, 4, 0, 0), '0501234503', 0.035]
+    [5, 'خالد بن فهد', '1023456784', 5148.5, '-', datetime.datetime(2026, 3, 5, 0, 0), '0501234504', 0.045]
+    [6, 'عبدالله آل سعود', '1023456785', 5185.5, '-', datetime.datetime(2026, 3, 6, 0, 0), '0501234505', 0.055]
+== base wrap-ar-h Table 1 A1:E2
+    ['م', 'البيان', 'المبلغ', 'الحسم', 'ملاحظات']
+    ['', '1توريد وتركيب أثاث مكتبي لفرع الشركة رقم', '', 1250, '-مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-h Table 2 A1:C1
+    ['4توريد وتركيب أثاث مكتبي لفرع الشركة رقم', 5000, '(40)مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-h Table 3 A1:C1
+    ['7توريد وتركيب أثاث مكتبي لفرع الشركة رقم', 8750, '-مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-norule Table 1 A1:E2
+    ['م', 'البيان', 'المبلغ', 'الحسم', 'ملاحظات']
+    ['', '1توريد وتركيب أثاث مكتبي لفرع الشركة رقم', '', 1250, '-مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-norule Table 2 A1:C1
+    ['4توريد وتركيب أثاث مكتبي لفرع الشركة رقم', 5000, '(40)مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-norule Table 3 A1:C1
+    ['7توريد وتركيب أثاث مكتبي لفرع الشركة رقم', 8750, '-مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-ruled Table 1 A1:E2
+    ['م', 'البيان', 'المبلغ', 'الحسم', 'ملاحظات']
+    ['', '1توريد وتركيب أثاث مكتبي لفرع الشركة رقم', '', 1250, '-مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-ruled Table 2 A1:C1
+    ['4توريد وتركيب أثاث مكتبي لفرع الشركة رقم', 5000, '(40)مدفوع بالكامل بحوالة بنكية']
+== base wrap-ar-ruled Table 3 A1:C1
+    ['7توريد وتركيب أثاث مكتبي لفرع الشركة رقم', 8750, '-مدفوع بالكامل بحوالة بنكية']
+== base wrap-en-h Table 1 A1:E2
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+== base wrap-en-h Table 2 A1:E2
+    [4, 'Supply and installation of', 5000, -40, 'Paid in full by bank transfer']
+    [7, 'Supply and installation of', 8750, '-', 'Paid in full by bank transfer']
+== base wrap-en-norule Table 1 A1:E2
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+== base wrap-en-norule Table 2 A1:E2
+    [4, 'Supply and installation of', 5000, -40, 'Paid in full by bank transfer']
+    [7, 'Supply and installation of', 8750, '-', 'Paid in full by bank transfer']
+== base wrap-en-ruled Table 1 A1:E9
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of office furniture for branch number 10', 1250, '-', 'Paid in full by bank transfer']
+    [2, 'Supply and installation of office furniture for branch number 11', 2500, -20, '']
+    [3, 'Supply and installation of office furniture for branch number 12', 3750, '-', '']
+    [4, 'Supply and installation of office furniture for branch number 13', 5000, -40, 'Paid in full by bank transfer']
+    [5, 'Supply and installation of office furniture for branch number 14', 6250, '-', '']
+    [6, 'Supply and installation of office furniture for branch number 15', 7500, -60, '']
+== head ar Table 1 A1:H76
+    ['م', 'الاسم', 'رقم الهوية', 'الراتب', 'الحسم', 'تاريخ التعيين', 'الجوال', 'النسبة']
+    [1, 'محمد العتيبي', '1023456780', 5000.5, -100, datetime.datetime(2026, 3, 1, 0, 0), '0501234500', 0.005]
+    [2, 'نورة القحطاني', '1023456781', 5037.5, '-', datetime.datetime(2026, 3, 2, 0, 0), '0501234501', 0.015]
+    [3, 'سعد الدوسري', '1023456782', 5074.5, '-', datetime.datetime(2026, 3, 3, 0, 0), '0501234502', 0.025]
+    [4, 'ريم الشهري', '1023456783', 5111.5, -103, datetime.datetime(2026, 3, 4, 0, 0), '0501234503', 0.035]
+    [5, 'خالد بن فهد', '1023456784', 5148.5, '-', datetime.datetime(2026, 3, 5, 0, 0), '0501234504', 0.045]
+    [6, 'عبدالله آل سعود', '1023456785', 5185.5, '-', datetime.datetime(2026, 3, 6, 0, 0), '0501234505', 0.055]
+== head ar-center Table 1 A1:H76
+    ['م', 'الاسم', 'رقم الهوية', 'الراتب', 'الحسم', 'تاريخ التعيين', 'الجوال', 'النسبة']
+    [1, 'محمد العتيبي', '1023456780', 5000.5, -100, datetime.datetime(2026, 3, 1, 0, 0), '0501234500', 0.005]
+    [2, 'نورة القحطاني', '1023456781', 5037.5, '-', datetime.datetime(2026, 3, 2, 0, 0), '0501234501', 0.015]
+    [3, 'سعد الدوسري', '1023456782', 5074.5, '-', datetime.datetime(2026, 3, 3, 0, 0), '0501234502', 0.025]
+    [4, 'ريم الشهري', '1023456783', 5111.5, -103, datetime.datetime(2026, 3, 4, 0, 0), '0501234503', 0.035]
+    [5, 'خالد بن فهد', '1023456784', 5148.5, '-', datetime.datetime(2026, 3, 5, 0, 0), '0501234504', 0.045]
+    [6, 'عبدالله آل سعود', '1023456785', 5185.5, '-', datetime.datetime(2026, 3, 6, 0, 0), '0501234505', 0.055]
+== head wrap-ar-h Table 1 A1:G2
+    ['م', 'البيان', 'المبلغ', '', 'الحسم', '', 'ملاحظات']
+    ['', '1توريد وتركيب أثاث مكتبي لفرع الشركة رقم', '', 1250, '', '-', 'مدفوع بالكامل بحوالة بنكية']
+== head wrap-ar-h Table 2 A1:C2
+    ['4توريد وتركيب أثاث مكتبي لفرع الشركة رقم 13 حسب العقد', 5000, '(40)مدفوع بالكامل بحوالة بنكية']
+    ['5توريد وتركيب أثاث', 6250, '-']
+== head wrap-ar-h Table 3 A1:C2
+    ['7توريد وتركيب أثاث مكتبي لفرع الشركة رقم 16 حسب العقد', 8750, '-مدفوع بالكامل بحوالة بنكية']
+    ['8توريد وتركيب أثاث', 10000, '(80)']
+== head wrap-ar-norule Table 1 A1:G2
+    ['م', 'البيان', 'المبلغ', '', 'الحسم', '', 'ملاحظات']
+    ['', '1توريد وتركيب أثاث مكتبي لفرع الشركة رقم', '', 1250, '', '-', 'مدفوع بالكامل بحوالة بنكية']
+== head wrap-ar-norule Table 2 A1:C2
+    ['4توريد وتركيب أثاث مكتبي لفرع الشركة رقم 13 حسب العقد', 5000, '(40)مدفوع بالكامل بحوالة بنكية']
+    ['5توريد وتركيب أثاث', 6250, '-']
+== head wrap-ar-norule Table 3 A1:C2
+    ['7توريد وتركيب أثاث مكتبي لفرع الشركة رقم 16 حسب العقد', 8750, '-مدفوع بالكامل بحوالة بنكية']
+    ['8توريد وتركيب أثاث', 10000, '(80)']
+== head wrap-ar-ruled Table 1 A1:E9
+    ['م', 'البيان', 'المبلغ', 'الحسم', 'ملاحظات']
+    [1, 'توريد وتركيب أثاث مكتبي لفرع الشركة رقم 10 حسب العقد', 1250, '-', 'مدفوع بالكامل بحوالة بنكية']
+    [2, 'توريد وتركيب أثاث مكتبي لفرع الشركة رقم 11 حسب العقد', 2500, -20, '']
+    [3, 'توريد وتركيب أثاث مكتبي لفرع الشركة رقم 12 حسب العقد', 3750, '-', '']
+    [4, 'توريد وتركيب أثاث مكتبي لفرع الشركة رقم 13 حسب العقد', 5000, -40, 'مدفوع بالكامل بحوالة بنكية']
+    [5, 'توريد وتركيب أثاث مكتبي لفرع الشركة رقم 14 حسب العقد', 6250, '-', '']
+    [6, 'توريد وتركيب أثاث مكتبي لفرع الشركة رقم 15 حسب العقد', 7500, -60, '']
+== head wrap-en-h Table 1 A1:E2
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+== head wrap-en-h Table 2 A1:E2
+    [4, 'Supply and installation of', 5000, -40, 'Paid in full by bank transfer']
+    [7, 'Supply and installation of', 8750, '-', 'Paid in full by bank transfer']
+== head wrap-en-norule Table 1 A1:E2
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+== head wrap-en-norule Table 2 A1:E2
+    [4, 'Supply and installation of', 5000, -40, 'Paid in full by bank transfer']
+    [7, 'Supply and installation of', 8750, '-', 'Paid in full by bank transfer']
+== head wrap-en-ruled Table 1 A1:E9
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of office furniture for branch number 10', 1250, '-', 'Paid in full by bank transfer']
+    [2, 'Supply and installation of office furniture for branch number 11', 2500, -20, '']
+    [3, 'Supply and installation of office furniture for branch number 12', 3750, '-', '']
+    [4, 'Supply and installation of office furniture for branch number 13', 5000, -40, 'Paid in full by bank transfer']
+    [5, 'Supply and installation of office furniture for branch number 14', 6250, '-', '']
+    [6, 'Supply and installation of office furniture for branch number 15', 7500, -60, '']
+== whole page basep wrap-ar-h A1:E27
+    ['م', 'البيان', 'المبلغ', 'الحسم', 'ملاحظات']
+    ['', '1توريد وتركيب أثاث مكتبي لفرع الشركة رقم', '', 1250, '-مدفوع بالكامل بحوالة بنكية']
+    ['', '', '', '', '']
+    ['10 حسب العقد', '', '', '', '']
+    ['2توريد وتركيب أثاث', 2500, -20, '', '']
+    ['مكتبي لفرع الشركة رقم', '', '', '', '']
+    ['11 حسب العقد', '', '', '', '']
+    ['3توريد وتركيب أثاث', 3750, '-', '', '']
+    ['مكتبي لفرع الشركة رقم', '', '', '', '']
+== whole page basep wrap-en-h A1:E27
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+    ['', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 10', '', '', '', '']
+    [2, 'Supply and', 2500, -20, '']
+    ['installation of', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 11', '', '', '', '']
+== whole page basep wrap-en-norule A1:E27
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+    ['', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 10', '', '', '', '']
+    [2, 'Supply and', 2500, -20, '']
+    ['installation of', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 11', '', '', '', '']
+== whole page headp wrap-ar-h A1:G25
+    ['م', 'البيان', 'المبلغ', '', 'الحسم', '', 'ملاحظات']
+    ['', '1توريد وتركيب أثاث مكتبي لفرع الشركة رقم', '', 1250, '', '-', 'مدفوع بالكامل بحوالة بنكية']
+    ['', '', '', '', '', '', '']
+    ['10 حسب العقد', '', '', '', '', '', '']
+    ['2توريد وتركيب أثاث', 2500, '(20)', '', '', '', '']
+    ['مكتبي لفرع الشركة رقم', '', '', '', '', '', '']
+    ['11 حسب العقد', '', '', '', '', '', '']
+    ['3توريد وتركيب أثاث', 3750, '-', '', '', '', '']
+    ['مكتبي لفرع الشركة رقم', '', '', '', '', '', '']
+== whole page headp wrap-en-h A1:E27
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+    ['', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 10', '', '', '', '']
+    [2, 'Supply and', 2500, '(20)', '']
+    ['installation of', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 11', '', '', '', '']
+== whole page headp wrap-en-norule A1:E27
+    ['No', 'Description', 'Amount', 'Deduction', 'Remarks']
+    [1, 'Supply and installation of', 1250, '-', 'Paid in full by bank transfer']
+    ['', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 10', '', '', '', '']
+    [2, 'Supply and', 2500, '(20)', '']
+    ['installation of', '', '', '', '']
+    ['office furniture for', '', '', '', '']
+    ['branch number 11', '', '', '', '']
+== base br1 [['Item', 'Ref', 2026, 2025, 'Sch.'], ['Revenue', -3, 1250, -450, -1], ['Costs', -4, -700, -650, -2], ['Zakat', -12, -20, 30, -3], ['Profit', '', 530, -1070, -4]]
+== base br2 [['', '2025المرجع', 2026, '', 'إيضاح البند'], [-1, -450, 1250, -3, 'Revenue'], [-2, -650, -700, -4, 'Costs'], [-3, 30, -20, -12, 'Zakat'], [-4, -1070, 530, '', 'Profit']]
+== base br3 [['Item', 'See', 'Current', 'Prior', 'Page'], ['Revenue', -3, 1250, -450, -1], ['Costs', -4, -700, -650, -2], ['Zakat', -12, -20, 30, -3], ['Profit', '', 530, -1070, -4]]
+== base br4 [['Revenue', -3, 1250, -450, -1], ['Costs', -4, -700, -650, -2], ['Zakat', -12, -20, 30, -3], ['Profit', '', 530, -1070, -4]]
+== base br5 [['Item', 'Variance', 'Change', 'Net', 'Adj.'], ['Revenue', -3, 1250, -450, -1], ['Costs', -4, -700, -650, -2], ['Zakat', -12, -20, 30, -3], ['Profit', '', 530, -1070, -4]]
+== head br1 [['Item', 'Ref', 2026, 2025, 'Sch.'], ['Revenue', '(3)', 1250, -450, '(1)'], ['Costs', '(4)', -700, -650, '(2)'], ['Zakat', '(12)', -20, 30, '(3)'], ['Profit', '', 530, -1070, '(4)']]
+== head br2 [['المرجع', 2025, 2026, 'إيضاح', 'البند'], ['(1)', -450, 1250, '(3)', 'Revenue'], ['(2)', -650, -700, '(4)', 'Costs'], ['(3)', 30, -20, '(12)', 'Zakat'], ['(4)', -1070, 530, '', 'Profit']]
+== head br3 [['Item', 'See', 'Current', 'Prior', 'Page'], ['Revenue', '(3)', 1250, -450, '(1)'], ['Costs', '(4)', -700, -650, '(2)'], ['Zakat', '(12)', -20, 30, '(3)'], ['Profit', '', 530, -1070, '(4)']]
+== head br4 [['Revenue', '(3)', 1250, -450, '(1)'], ['Costs', '(4)', -700, -650, '(2)'], ['Zakat', '(12)', -20, 30, '(3)'], ['Profit', '', 530, -1070, '(4)']]
+== head br5 [['Item', 'Variance', 'Change', 'Net', 'Adj.'], ['Revenue', -3, 1250, -450, '(1)'], ['Costs', -4, -700, -650, '(2)'], ['Zakat', -12, -20, 30, '(3)'], ['Profit', '', 530, -1070, '(4)']]
+
+### Neighbours on head 85630908
+packages/ui: npx vitest run src/create src/export src/ocr src/library -> 396 passed, 4 skipped, 0 of the repo's own failed
+packages/core: cargo test -p warraq-core -p warraq-pdf -p warraq-render -> exit 0, 26 suites ok
+apps/web: playwright ocr.spec create.spec export-office.spec convert-quality.spec export.spec library-ingest.spec -> 30 passed
+The builder's new tests run on base 3ff0143b: bracketed.test.ts 9 of 14 fail, docx.content.test.ts 16 of 17 fail, lines.test.ts 8 of 24 fail.
