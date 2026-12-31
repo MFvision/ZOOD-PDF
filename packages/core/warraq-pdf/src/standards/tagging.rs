@@ -1242,11 +1242,7 @@ impl PdfDocument {
                 else {
                     continue;
                 };
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, &annot).unwrap_or(0);
                 if flags & 2 != 0 {
                     continue;
                 }
