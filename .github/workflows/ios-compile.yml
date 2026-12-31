@@ -13,6 +13,11 @@ on:
       - '.github/workflows/ios-compile.yml'
       - 'scripts/ios/**'
   workflow_dispatch:
+    inputs:
+      compile_only:
+        description: 'One Mac, and only: do the app and its tests build?'
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-compile-${{ github.ref }}
@@ -37,19 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: iPhone
-            kind: iPhone
-            unit: 'yes'
-            suites: BreakUITests AIAndReadAloudTests ScanTests ExportUITests ProtectUITests CompareBatchUITests AnnotateUITests EditUITests RedactUITests FormUITests FormTypingUITests SigningUITests OrganizeUITests ViewUITests SettingsUITests LibraryUITests ArrivalsUITests ArabicScreensUITests
-          - part: iPad, every screen of a document
-            kind: iPad
-            unit: ''
-            suites: IPadDocumentUITests BreakUITests AnnotateUITests EditUITests
-          - part: iPad, the older tests
-            kind: iPad
-            unit: ''
-            suites: ExportUITests ProtectUITests RedactUITests FormUITests FormTypingUITests OrganizeUITests ViewUITests SigningUITests AIAndReadAloudTests CompareBatchUITests ScanTests SettingsUITests LibraryUITests ArrivalsUITests ArabicScreensUITests
+        part: ${{ fromJSON(inputs.compile_only && '["compile only"]' || '["iPhone", "iPad screens", "iPad older tests"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,7 +97,7 @@ jobs:
           grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | sort -u | head -200 || true
           exit $status
       - name: Every unit test, the break-tests first
-        if: ${{ matrix.unit != '' }}
+        if: ${{ matrix.part == 'iPhone' }}
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           xcrun simctl bootstatus "$device" -b > /dev/null
@@ -124,11 +117,16 @@ jobs:
       # One suite at a time, the ones that matter most first: whatever the time
       # allows is known. A test that hangs is ended after 25 minutes.
       - name: The app itself
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part != 'compile only' }}
         env:
-          KIND: ${{ matrix.kind }}
-          SUITES: ${{ matrix.suites }}
+          PART: ${{ matrix.part }}
         run: |
+          case "$PART" in
+            iPhone) KIND=iPhone; SUITES="BreakUITests AIAndReadAloudTests ScanTests ExportUITests ProtectUITests CompareBatchUITests AnnotateUITests EditUITests RedactUITests FormUITests FormTypingUITests SigningUITests OrganizeUITests ViewUITests SettingsUITests LibraryUITests ArrivalsUITests ArabicScreensUITests" ;;
+            "iPad screens") KIND=iPad; SUITES="IPadDocumentUITests BreakUITests AnnotateUITests EditUITests" ;;
+            *) KIND=iPad; SUITES="ExportUITests ProtectUITests RedactUITests FormUITests FormTypingUITests OrganizeUITests ViewUITests SigningUITests AIAndReadAloudTests CompareBatchUITests ScanTests SettingsUITests LibraryUITests ArrivalsUITests ArabicScreensUITests" ;;
+          esac
+          export KIND
           status=0
           began=$(date +%s)
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
