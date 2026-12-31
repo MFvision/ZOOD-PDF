@@ -228,7 +228,8 @@ async function walk(page: Page, lang: 'ar' | 'en', check: (texts: { where: strin
   await tab(l.annotate).click();
   await button(l.text).click();
   const box = await pageBox(page);
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.65);
+  // Well inside the window: a page opens at 143 % in this one, and 0.65 of it was 9 points from the window's foot.
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
   // The box takes the cursor a frame after the click that made it. Typed
   // before that, letters were lost: one of the two in 3 runs of 24, and
   // both in one run, which left the box's English "Insert text" on the page
