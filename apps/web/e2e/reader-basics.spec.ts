@@ -341,6 +341,22 @@ test.describe('viewing: one page at a time', () => {
     await expect.poll(async () => (await pagesSeen(page)).length, 'turned: alone').toBe(1);
   });
 
+  test('a place searched for on another page shows that page alone too', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    // As EmbedPDF's search and its list of comments ask for a place: at the middle of the window.
+    await page.evaluate(async () => {
+      const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+      registry.getPlugin('scroll').provides().scrollToPage({ pageNumber: 30, pageCoordinates: { x: 60, y: 300 }, alignX: 50, alignY: 25, behavior: 'smooth' });
+    });
+    await page.waitForTimeout(900);
+    expect(await embedPage(page)).toBe(30);
+    await expect.poll(async () => (await pagesSeen(page)).length).toBe(1);
+    expect(Math.abs((await pagesSeen(page))[0] ?? 999)).toBeLessThanOrEqual(8);
+  });
+
   test('a layout chosen while reading keeps the page', async ({ page, stayLocal: _ }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/');
