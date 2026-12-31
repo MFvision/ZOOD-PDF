@@ -253,6 +253,26 @@ describe('tables from the core', () => {
       expect(outsideTables([at('a2 أس', 65)], [table]).map((l) => l.text)).toEqual(['a2 أس']);
     });
 
+    it('is in the table when the page parts its words elsewhere, its letters being the row’s', () => {
+      const code: ExportTable = { ...table, heights: [20], rows: [row("noeditsection''", ",'__x' ,'0' )", '=> array')] };
+      expect(outsideTables([at(",'__x' ,'0' )noeditsection' => array'", 5)], [code])).toEqual([]);
+      // One letter more than the row has, and it is written.
+      const more = at(",'__x' ,'0' )noeditsection' => arrays'", 5);
+      expect(outsideTables([more], [code])).toEqual([more]);
+      // Said once by the row and twice by the page: the second is written.
+      const twice = at(",'__x' ,'0' )noeditsection' => array'", 8);
+      expect(outsideTables([at(",'__x' ,'0' )noeditsection' => array'", 5), twice], [code])).toEqual([twice]);
+    });
+
+    it('is in the table when its row is thinner than its text', () => {
+      const thin: ExportTable = { ...table, heights: [22, 0.6], rows: [row('وظائف', 'lim', 'sup'), row('التحليل', 'log', 'ln')] };
+      expect(outsideTables([line('ln التحليل log', 13, { x: 10, width: 280, height: 13 })], [thin])).toEqual([]);
+      // Its words hang out of the table's foot, and what is not the row's is still written.
+      const under = { x: 10, width: 280, height: 13 };
+      expect(outsideTables([line('ln التحليل log', 18, under)], [thin])).toEqual([]);
+      expect(outsideTables([line('ln التحليل', 24, under), line('ln exp', 18, under)], [thin]).map((l) => l.text)).toEqual(['ln التحليل', 'ln exp']);
+    });
+
     it('gives only what no cell holds, where it can be cut', () => {
       const whole = at('#FF0000 #FFFF33 #FFFFFF', 65);
       const cut = [at('#FF0000', 65, 10, 60), at('#FFFF33', 65, 110, 60), at('#FFFFFF', 65, 210, 60), at('#FFFFFF', 300, 210, 60)];
