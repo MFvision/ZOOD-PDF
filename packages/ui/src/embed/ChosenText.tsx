@@ -163,7 +163,7 @@ export function ChosenText({ ref, registry, sheet, object, layer, arrives, onOpe
     if (!['Delete', 'Backspace', 'Escape', 'Enter', 'Tab'].includes(key)) return;
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     // In the hand, the hand says what a key does (`followPress`, `useHand`).
-    if (hold === 'hand' || hold === 'pointer' || !isForPages(event, layer.current)) return;
+    if (hold === 'hand' || hold === 'pointer' || !isForPages(registry, event, layer.current)) return;
     const done = () => {
       event.preventDefault();
       event.stopPropagation();

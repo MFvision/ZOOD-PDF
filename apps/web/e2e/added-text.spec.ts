@@ -252,6 +252,28 @@ test.describe('text added to a page can be moved, changed and deleted', () => {
     expect(await pdfiumFinds(page, NAME)).toHaveLength(0);
   });
 
+  test('while presenting the Delete key takes nothing from the page behind the slides', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, NAME, { x: 0.15, y: 0.95 });
+    await expect(tools(first)).toBeVisible();
+
+    await page.getByRole('toolbar').getByRole('button', { name: 'Present', exact: true }).click();
+    const slides = page.getByRole('dialog', { name: 'Present mode' });
+    // The slide is clicked, and the button that began it no longer has the keyboard: nothing has.
+    const slide = await boxOf(slides.locator('canvas'));
+    await page.mouse.click(centre(slide).x, centre(slide).y);
+    for (const key of ['Backspace', 'Delete', 'Escape']) await page.keyboard.press(key);
+    await expect(slides).toBeHidden();
+    await expect(tools(first), 'the text is the chosen one still').toBeVisible();
+    expect(await timesOnPage(first, NAME)).toBe(1);
+
+    // And with the slides gone the key is about the text again.
+    await page.keyboard.press('Delete');
+    await expect.poll(() => timesOnPage(first, NAME)).toBe(0);
+  });
+
   test('a line just added shows its own Move and Delete, and both work without a mouse', async ({
     page,
     stayLocal: _stayLocal,
@@ -522,8 +544,11 @@ test.describe('the tools of a chosen text', () => {
     // A line close above it: the tools are below, where the text grows to.
     await addLine(page, first, 'Received by', { x: 0.1, y: 0.76 });
     await addLine(page, first, 'Sample line', EMPTY);
-    const [beside, text] = [(await tools(first).boundingBox())!, await boxOf(block(first, 'Sample line'))];
-    expect(beside.y).toBeGreaterThan(text.y + text.height);
+    // The foot of the page on screen, so that there is room below. On a slow machine (GitHub's, 2026-12-31) the click that
+    // placed the text was tried again, which leaves the page half way: no room under the text there, and the tools above it.
+    await page.locator('.viewer').evaluate((view) => view.scrollTo(0, view.scrollHeight));
+    const text = await boxOf(block(first, 'Sample line'));
+    await expect.poll(async () => (await tools(first).boundingBox())!.y).toBeGreaterThan(text.y + text.height);
     const spot = centre(await boxOf(tools(first).getByRole('button', { name: 'Larger' })));
     await page.mouse.move(spot.x, spot.y);
     for (let press = 0; press < 7; press += 1) {
