@@ -172,17 +172,23 @@ pub(crate) fn draw_form_xobject<'a, 'b>(
     device.set_soft_mask(context.get().graphics_state.soft_mask.clone());
     device.set_blend_mode(context.get().graphics_state.blend_mode);
 
-    device.push_clip_path(&ClipPath {
-        path: context.get().ctm
-            * Rect::new(
-                x_object.bbox[0] as f64,
-                x_object.bbox[1] as f64,
-                x_object.bbox[2] as f64,
-                x_object.bbox[3] as f64,
-            )
-            .to_path(0.1),
-        fill: FillRule::NonZero,
-    });
+    let path = context.get().ctm
+        * Rect::new(
+            x_object.bbox[0] as f64,
+            x_object.bbox[1] as f64,
+            x_object.bbox[2] as f64,
+            x_object.bbox[3] as f64,
+        )
+        .to_path(0.1);
+    // ZOOD PDF: a form as large as the page is not cut to its box, which
+    // would cost as much as all the page's pixels and change none of them.
+    let cuts = !context.covers_bbox(&path);
+    if cuts {
+        device.push_clip_path(&ClipPath {
+            path,
+            fill: FillRule::NonZero,
+        });
+    }
 
     interpret(
         iter,
@@ -191,7 +197,9 @@ pub(crate) fn draw_form_xobject<'a, 'b>(
         device,
     );
 
-    device.pop_clip_path();
+    if cuts {
+        device.pop_clip_path();
+    }
 
     if x_object.is_transparency_group {
         device.pop_transparency_group();

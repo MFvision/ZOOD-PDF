@@ -15,6 +15,7 @@ import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { LearnCard } from '../ai/profile/LearnCard';
 import { EmbedViewer } from '../embed/EmbedViewer';
 import { EmbedPageMenu } from '../embed/EmbedPageMenu';
+import { EmbedText } from '../embed/EmbedText';
 import { EmbedTextMenu } from '../embed/EmbedTextMenu';
 import { OrganizeView } from '../organize/OrganizeView';
 import { SignatureBanner } from '../signatures/SignatureBanner';
@@ -233,6 +234,7 @@ export function Shell() {
                 <EmbedReadAloudHighlight host={embedHost} registry={services.embedRegistry} />
                 <EmbedPageMenu host={embedHost} pageCount={state.document?.pageCount ?? 0} />
                 <EmbedTextMenu host={embedHost} registry={services.embedRegistry} />
+                <EmbedText host={embedHost} registry={services.embedRegistry} />
                 <EmbedViewer
                   bytes={services.documentBytes}
                   name={state.document?.name ?? 'document.pdf'}

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { RemoteDocument } from '../core/client';
 import type { RenderedPageData } from '../core/types';
@@ -35,7 +35,9 @@ export function drawRgba(canvas: HTMLCanvasElement, page: RenderedPageData): voi
  * neighbourhood of the viewport so memory stays bounded on long documents.
  *
  * `revision` is the page's edit counter: bumping it re-renders the same page at
- * the same scale, which is how a committed edit reaches the canvas.
+ * the same scale, which is how a committed edit reaches the canvas. `onDrawn`
+ * hears which one the canvas shows from then on (a page that cannot be drawn
+ * counts as drawn: nothing more will come). Hand it the same function each time.
  */
 export function useRenderedCanvas(
   canvasRef: RefObject<HTMLCanvasElement | null>,
@@ -45,11 +47,15 @@ export function useRenderedCanvas(
   active: boolean,
   releaseWhenInactive: boolean,
   revision = 0,
+  onDrawn?: (revision: number) => void,
 ): void {
+  /** The scale the canvas is drawn at; `null` while it is empty. */
+  const drawnAt = useRef<number | null>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (!active) {
+      drawnAt.current = null;
       if (releaseWhenInactive) {
         canvas.width = 0;
         canvas.height = 0;
@@ -59,19 +65,26 @@ export function useRenderedCanvas(
     let cancelled = false;
     const size = document.pageSizes[index];
     const drawAt = size ? withinPixelBudget(scale, size) : scale;
+    // An edit is drawn at once: only zooming and scrolling through come in floods.
+    const wait = drawnAt.current === scale ? 0 : RENDER_DEBOUNCE_MS;
     const timer = setTimeout(() => {
       document
         .render_page(index, drawAt)
         .then((page) => {
-          if (!cancelled) drawRgba(canvas, page);
+          if (cancelled) return;
+          drawRgba(canvas, page);
+          drawnAt.current = scale;
         })
         .catch(() => {
           /* a failed render leaves the page blank; the error surfaces in the worker log */
+        })
+        .then(() => {
+          if (!cancelled) onDrawn?.(revision);
         });
-    }, RENDER_DEBOUNCE_MS);
+    }, wait);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [canvasRef, document, index, scale, active, releaseWhenInactive, revision]);
+  }, [canvasRef, document, index, scale, active, releaseWhenInactive, revision, onDrawn]);
 }

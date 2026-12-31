@@ -4,11 +4,29 @@
  */
 export function changesUnderWay() {
   const all = new Set<Promise<unknown>>();
+  /** Ends when the last change asked for in turn has. */
+  let last: Promise<void> = Promise.resolve();
+  const track = <T>(change: Promise<T>): Promise<T> => {
+    all.add(change);
+    void change.finally(() => all.delete(change)).catch(() => undefined);
+    return change;
+  };
   return {
-    track<T>(change: Promise<T>): Promise<T> {
-      all.add(change);
-      void change.finally(() => all.delete(change)).catch(() => undefined);
-      return change;
+    track,
+    /**
+     * Makes `change` when every one asked for in turn before it has ended,
+     * and counts it from now. Each change keeps the file as it was for Undo:
+     * two at once could keep the same one, and a key pressed twice, a block
+     * dropped and Undo in the same breath, were refused or lost while the
+     * first was still being made. Asked for in turn, each is made, in the
+     * order the person asked.
+     */
+    inTurn<T>(change: () => Promise<T>): Promise<T> {
+      const mine = last.then(change);
+      // However it ends, the next has its turn; whoever asked hears how it ended.
+      const ended = () => {};
+      last = mine.then(ended, ended);
+      return track(mine);
     },
     /** Resolves once every change started so far has finished, failed ones too. */
     async settled(): Promise<void> {
@@ -39,6 +57,7 @@ export function changesUnderWay() {
      */
     forget(): void {
       all.clear();
+      last = Promise.resolve();
     },
   };
 }
