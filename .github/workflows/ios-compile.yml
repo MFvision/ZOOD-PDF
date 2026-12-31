@@ -21,6 +21,10 @@ on:
         description: 'Those tests, such as PDFEditorTests/PicturesTests (several: with spaces)'
         default: ''
 
+      everything:
+        description: 'Every test there is, on three Macs side by side (up to 3 hours). Before a release, and when several pieces of work come together'
+        type: boolean
+        default: false
       only:
         description: 'Only these tests, in place of the usual ones (several: with spaces). Screen tests run on the iPhone and the iPad'
         default: ''
@@ -47,10 +51,17 @@ env:
 
 jobs:
   compile:
-    name: iOS app compiles
+    name: ${{ matrix.part == 'usual' && 'iOS app compiles' || matrix.part }}
     runs-on: macos-latest
-    # Several older commits in one run are several builds (asked for by hand).
-    timeout-minutes: 120
+    # Several older commits in one run are several builds (asked for by hand),
+    # and so is every test there is.
+    timeout-minutes: ${{ matrix.part == 'usual' && 120 || 190 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Side by side, each saying what it found as soon as it ends: a log can
+        # be read only then, and one Mac ran out of its time (2026-12-31).
+        part: ${{ fromJSON(inputs.everything && '["iPhone", "iPad screens", "iPad older tests"]' || '["usual"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode on the runner
@@ -85,18 +96,35 @@ jobs:
           cd apps/ios && xcodegen generate --quiet
       - name: Build the app and its tests
         id: build
+        env:
+          PART: ${{ matrix.part }}
+        # Every error there is, not only those of the first file that has one.
         run: |
-          status=0
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO build-for-testing > build.log 2>&1 || status=$?
-          grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | sort -u | head -200 || true
+          build() {
+            status=0
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+              -IDEBuildingContinueBuildingAfterErrors=YES \
+              "$@" build-for-testing > build.log 2>&1 || status=$?
+            grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | sort -u | head -200 || true
+          }
+          if [ "$PART" = usual ]; then
+            build CODE_SIGNING_ALLOWED=NO
+          else
+            # Signed with no certificate, so the Keychain answers as it does on
+            # a phone (My details and a kept signature need it).
+            build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+            if [ "$status" != 0 ] && ! grep -qE '\.swift:[0-9]+:[0-9]+: error:' build.log; then
+              echo "signing was refused: built unsigned"
+              build CODE_SIGNING_ALLOWED=NO
+            fi
+          fi
           exit $status
       # The suites for the parts the iPhone shares with the desktop. The
       # Keychain suites need a signed test host (this build is unsigned): they
       # run with scripts/ios/build.sh on the Mac.
       - name: Unit tests on a simulator
-        if: ${{ inputs.only == '' }}
+        if: ${{ matrix.part == 'usual' && inputs.only == '' }}
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           echo "simulator $device"
@@ -111,25 +139,35 @@ jobs:
             -only-testing:PDFEditorTests/FormAutofillTests -only-testing:PDFEditorTests/FormLabelTests -only-testing:PDFEditorTests/FormBoxTests -only-testing:PDFEditorTests/FormTests \
             -only-testing:PDFEditorTests/AnnotateTests -only-testing:PDFEditorTests/PageTouchTests \
             -only-testing:PDFEditorTests/IntentsTests/testMakePDFJoinsPDFsAndPictures \
-            -only-testing:PDFEditorTests/OrganizeTests/testInsertFromAnotherPDFAndFromPictures \
+            -only-testing:PDFEditorTests/OrganizeTests -only-testing:PDFEditorTests/OtherFilesTests \
+            -only-testing:PDFEditorTests/UnsavedWorkTests -only-testing:PDFEditorTests/EditTests \
+            -only-testing:PDFEditorTests/ProtectTests -only-testing:PDFEditorTests/CloudScanTests \
             -only-testing:PDFEditorTests/RemoteFinderTests/testTheTagMatchesTheComputers \
             -only-testing:PDFEditorTests/RemoteFinderTests/testOnlyTheRealComputerIsOpened \
             -only-testing:PDFEditorTests/RemoteFinderTests/testPairingsFromThePageAreChecked \
             test-without-building > test.log 2>&1 || status=$?
-          grep -E "Test Case .*failed|error:|Executed [0-9]+ test|TOUCH|\*\* TEST" test.log | sort -u | head -150 || true
+          grep -E "^BREAK |Test Case .*failed|error:|Executed [0-9]+ test|TOUCH|\*\* TEST" test.log | awk '!seen[$0]++' | cut -c1-900 | head -150 || true
           exit $status
       # Files shared to the app, in the app itself: one opens by itself with its
       # quick options, several are at the top of Home. A form's box typed into
       # on the page itself. Then the screens that spoke English to an Arabic
-      # reader. The pictures are kept.
+      # reader, and work not saved yet, which is never lost or written over.
+      # The pictures are kept.
       - name: Shared files, a form and the Arabic screens, in the app
         # Also after a failed unit test: a Mac is slow to come by, so one run says all it can.
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.only == '' }}
+        if: ${{ !cancelled() && matrix.part == 'usual' && steps.build.outcome == 'success' && inputs.only == '' }}
         run: |
           status=0
           for kind in iPhone iPad; do
             device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
             echo "== $kind"
+            unsaved=(-only-testing:PDFEditorUITests/UnsavedWorkUITests)
+            # Edit's field opens from the list beside the pages, which a phone
+            # does not have: the tests that type in it run on the iPad.
+            if [ "$kind" = iPhone ]; then
+              unsaved+=(-skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditAreNotDroppedByAnotherButton)
+              unsaved+=(-skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditSurviveTheAppClosing)
+            fi
             # Wait for the simulator to finish starting: on one still starting,
             # the first question put to the app timed out (iPad, 2026-12-31).
             xcrun simctl bootstatus "$device" -b > /dev/null
@@ -138,6 +176,7 @@ jobs:
               -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
               -only-testing:PDFEditorUITests/ArrivalsUITests -only-testing:PDFEditorUITests/ArabicScreensUITests \
               -only-testing:PDFEditorUITests/FormTypingUITests -only-testing:PDFEditorUITests/AnnotateUITests \
+              "${unsaved[@]}" \
               test-without-building > "ui-test-$kind.log" 2>&1 || status=$?
             grep -E "Test Case .*(passed|failed)|error:|TYPED|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
             xcrun simctl shutdown "$device" || true
@@ -157,6 +196,71 @@ jobs:
           PY
             done
           fi
+          exit $status
+      # Every test there is. One suite at a time, what changed last first: what
+      # the time allows is known, and a crash takes only its own suite along.
+      - name: Every unit test
+        if: ${{ !cancelled() && matrix.part == 'iPhone' && steps.build.outcome == 'success' }}
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          status=0
+          run() {
+            log="$1"; shift
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -destination "id=$device" "$@" \
+              test-without-building > "$log" 2>&1 || status=$?
+            grep -E "^BREAK|TOUCH|Test Case .*(passed|failed|skipped)|error:|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" "$log" | awk '!seen[$0]++' | cut -c1-1200 | head -700 || true
+          }
+          first="UnsavedWorkTests CloudScanTests BatchTests BreakTests ZBreakCrashTests"
+          rest=()
+          for suite in $first; do
+            echo "== $suite"
+            run "every-$suite.log" "-only-testing:PDFEditorTests/$suite"
+            rest+=("-skip-testing:PDFEditorTests/$suite")
+          done
+          echo "== all the others"
+          run every-others.log -only-testing:PDFEditorTests "${rest[@]}" -skip-testing:PDFEditorTests/OldCloudTests
+          # The cloud tests on a copy of the old code: they have to fail.
+          failed=$status
+          echo "== the cloud tests on the old code, where each has to fail"
+          run every-old-cloud.log -only-testing:PDFEditorTests/OldCloudTests
+          exit $failed
+      - name: The app itself, every screen test
+        if: ${{ !cancelled() && matrix.part != 'usual' && steps.build.outcome == 'success' }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            iPhone) KIND=iPhone; SUITES="UnsavedWorkUITests BreakUITests ArabicScreensUITests ArrivalsUITests ScanTests ScanCameraTests SettingsUITests AnnotateUITests FormTypingUITests EditUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests OnboardingUITests" ;;
+            "iPad screens") KIND=iPad; SUITES="UnsavedWorkUITests IPadDocumentUITests BreakUITests AnnotateUITests EditUITests ArabicScreensUITests" ;;
+            *) KIND=iPad; SUITES="FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests ThemeUITests" ;;
+          esac
+          export KIND
+          status=0
+          began=$(date +%s)
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl addmedia "$device" tests/fixtures/create/photo-arabic.jpg || echo "the photo could not be added"
+          for suite in $SUITES; do
+            # Nothing is started that the job's own limit would cut short.
+            if [ $(( $(date +%s) - began )) -gt 6900 ]; then
+              echo "NOT RUN: $KIND $suite, no time left"; status=1; continue
+            fi
+            only=("-only-testing:PDFEditorUITests/$suite")
+            # Edit's field opens from the list beside the pages (see above).
+            if [ "$KIND $suite" = "iPhone UnsavedWorkUITests" ]; then
+              only+=(-skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditAreNotDroppedByAnotherButton)
+              only+=(-skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditSurviveTheAppClosing)
+            fi
+            # A test that hangs is ended after 15 minutes.
+            TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$KIND" \
+              xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" "${only[@]}" \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
+              test-without-building > "every-$KIND-$suite.log" 2>&1 || status=$?
+            echo "== $KIND $suite, $(( ($(date +%s) - began) / 60 )) minutes in"
+            grep -E "^BREAK|TYPED|WARRAQ_AI|Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ test|\*\* TEST" "every-$KIND-$suite.log" | awk '!seen[$0]++' | cut -c1-900 | head -120 || true
+          done
           exit $status
       # A question put to the Mac by hand: a few tests, in a fraction of the time.
       - name: Only the tests asked for
@@ -240,12 +344,12 @@ jobs:
       # Every text the compiler found has its Arabic: the same check the web job
       # runs over the source on Linux, here with the compiler's own exact keys.
       - name: Every text has its Arabic
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 scripts/ios/check-arabic.py --stringsdata "$HOME/Library/Developer/Xcode/DerivedData"
       # A bug's test proves nothing until it has failed without the fix. Asked
       # for by hand, in the same run, because a Mac is slow to come by.
       - name: The new tests fail on the code before the fix
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.before != '' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.before != '' && (matrix.part == 'usual' || matrix.part == 'iPad screens') }}
         env:
           BEFORE: ${{ inputs.before }}
           TESTS: ${{ inputs.before_tests }}
@@ -316,11 +420,12 @@ jobs:
         continue-on-error: true
         with:
           retention-days: 7
-          name: ios-build-log
+          name: ios-build-log-${{ strategy.job-index }}
           path: |
             build.log
             test.log
             ui-test-iPhone.log
             ui-test-iPad.log
+            every-*.log
             shots
           if-no-files-found: ignore
