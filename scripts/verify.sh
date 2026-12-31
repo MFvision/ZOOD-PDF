@@ -23,6 +23,7 @@ wasm() { CARGO_TARGET_DIR="${WARRAQ_WASM_TARGET:-$repo/.tools/wasm-target}" pnpm
 [ "${WARRAQ_SKIP_WASM:-0}" = "1" ] || run wasm wasm
 run lint pnpm -r lint
 run unit pnpm -r test
+run iosarabic python3 scripts/ios/check-arabic.py
 run typecheck pnpm -r --filter './packages/**' build
 run webbuild pnpm --filter @warraq/web build
 run extbuild pnpm --filter @warraq/extension build
