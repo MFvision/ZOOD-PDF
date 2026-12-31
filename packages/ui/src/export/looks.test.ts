@@ -18,7 +18,7 @@ describe('words of another look', () => {
   });
 
   it('gives words the line under them and the line through them, and a whole line its own', () => {
-    const line = { text: 'by noon not Friday', runs: [run(0, 3), run(3, 8, { underline: true }), run(8, 12), run(12, 18, { strike: true })] };
+    const line = { text: 'by noon not Friday', runs: [run(0, 3), run(3, 7, { underline: true }), run(7, 12), run(12, 18, { strike: true })] };
     expect(ownRuns(line, main)).toEqual([
       { from: 3, to: 7, look: { underline: true } },
       { from: 12, to: 18, look: { strike: true } },
