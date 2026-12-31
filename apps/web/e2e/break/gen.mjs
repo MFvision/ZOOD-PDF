@@ -1,0 +1,10 @@
+import { createRequire } from 'node:module';
+const require=createRequire('/home/user/ZOOD-PDF/apps/web/');
+const { chromium } = require('@playwright/test');
+const b=await chromium.launch({channel:'chrome'});const p=await b.newPage();
+const en=(n)=>`<section dir=ltr><h1>Page number ${n}</h1><p>Employment letter for staff member ${n}. This paragraph has enough words to run over more than one line on the page so that it wraps.</p><p>Second paragraph on sheet ${n}, total 1,250.00 SAR.</p><p>Short line ${n}</p></section>`;
+const ar=(n)=>`<section dir=rtl lang=ar><h1>الصفحة رقم ${n}</h1><p>خطاب تعريف بالموظف رقم ${n} لدى الشركة، وهذه الفقرة طويلة بما يكفي لتمتد على أكثر من سطر واحد في الصفحة حتى نختبر الالتفاف.</p><p>الراتب الإجمالي 12,500 ريال من تاريخ 01/02/2026 في الورقة ${n}</p><p>سطر قصير ${n}</p></section>`;
+const css='<style>body{font:16px "Noto Naskh Arabic",Arial,sans-serif}section{break-after:page}section:last-child{break-after:auto}</style>';
+const mk=async(path,f,k)=>{await p.setContent('<meta charset=utf-8>'+css+Array.from({length:k},(_,i)=>f(i+1)).join(''));await p.pdf({path,format:'A4'});};
+await mk('/tmp/f/en5.pdf',en,5);await mk('/tmp/f/ar5.pdf',ar,5);await mk('/tmp/f/en1.pdf',en,1);await mk('/tmp/f/en620.pdf',(n)=>`<section><h1>Page number ${n}</h1></section>`,620);
+await b.close();

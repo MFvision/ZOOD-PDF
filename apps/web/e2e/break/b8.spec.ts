@@ -1,0 +1,8 @@
+import { LANGS, expect, file, info, order, open, save, say, start, test } from './lib';import { readFileSync } from 'node:fs';import { unzipSync } from 'fflate';
+async function thumb(page:any,n:number){return page.evaluate((n:number)=>{const r=document.querySelector('embedpdf-container')!.shadowRoot!;const im=[...r.querySelectorAll('img')].map(i=>i.getBoundingClientRect()).filter(b=>b.width>40&&b.width<220&&b.height>60).sort((a,b)=>a.top-b.top)[n-1]!;return{x:im.x+im.width/2,y:im.y+30};},n);}
+for(const l of LANGS)for(const it of ['rotateRight','addPage','split'] as const)test(`${l} N1 page panel menu ${it}, then Ctrl+Z`,async({page,stayLocal:_})=>{
+ await start(page,l);await open(page,file(l));await page.waitForTimeout(1200);const at=await thumb(page,2);await page.mouse.click(at.x,at.y,{button:'right'});const m=page.getByRole('menuitem',{name:say(l,'organize.menu.'+it)});await page.waitForTimeout(300);
+ if(it==='split'){const[d]=await Promise.all([page.waitForEvent('download'),m.click()]);await d.saveAs('/tmp/br-out/n1.zip'+l);expect(Object.keys(unzipSync(readFileSync('/tmp/br-out/n1.zip'+l))).length).toBe(2);return;}
+ await m.click();await page.waitForTimeout(1500);const p=await save(page,l,`n1-${l}-${it}`);if(it==='rotateRight')expect(info(p)).toMatch(/Page\s+2 rot:\s+90/);else expect(order(p)).toEqual([1,2,0,3,4,5]);
+ await page.keyboard.press('Control+z');await page.waitForTimeout(1500);const q=await save(page,l,`n1b-${l}-${it}`);if(it==='rotateRight')expect.soft(info(q),'undone').toMatch(/Page\s+2 rot:\s+0/);else expect.soft(order(q),'undone').toEqual([1,2,3,4,5]);
+});
