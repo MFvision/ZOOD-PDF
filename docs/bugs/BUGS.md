@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 23:30 UTC, 12-31; 262 rows; recounted row by row at 23:30)
+## Count (updated 23:37 UTC, 12-31; 264 rows; recounted row by row at 23:37)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 161 | 2 (D7, J17) | 45 | 43 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (D6, H14, J13, L18) |
+| 161 | 2 (D7, J17) | 45 | 45 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (D6, H14, J13, L18) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -20,6 +20,7 @@ Read from the rows below; right to within two, because some cells hold several v
 4. L13 and L14: a field deleted in Prepare form stays in the saved file, and Undo gives it back damaged. A fix is with the checker (PR 173).
 5. L10: pages taken out of a protected file open without a password and nothing says so. The repair works; back with the checker after two tests were brought along.
 6. A37: on a form with real boxes for two people the person's own details go under both, ticked. A fix is with the checker (PR 155).
+7. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
 
 ## Rules
 
@@ -301,6 +302,8 @@ phone need his devices (section Z).
 | K29 | "Should I do it?" takes only its button. A typed "yes", a said "Yes." or «نعم» starts a new request and the question is gone, so a person who speaks cannot say yes to what they just asked for. Nothing is done, so nothing is lost. Since K27's fix more requests end at this question ("stop keeping versions") | the break-tester (`bt-ask4.mjs` B7, B10, B11, B12), rerun by the third judge | stand-in host at `7e76db80`: the card shows "Thinking… “yes”" after the answer; B12 ("close the file") the same at `dd2cbac8` | the yes-or-no follow-up (`followUp.ts`) is asked only after ZOOD's own offers, not at the guide card's question (the judge's reading) | thread "Fix Ask ZOOD stopping and false ticks" (PR 168) | **proven** 12-31 22:55 UTC by the third judge; sent to the fixer |
 | K30 | Small. The question before a press in another program reads "This step sends, deletes, pays or signs. Should I do it?" for every press, a harmless "click Insert" too | the break-tester (`bt-ask5.mjs`), rerun by the third judge | stand-in host, the same at `dd2cbac8` and `7e76db80`: 11 of 11 presses ask first, all with those words | one sentence for every press (`ask.guide.confirm`) | thread "Fix Ask ZOOD stopping and false ticks" (PR 168) | **seen** 12-31 22:55 UTC by the third judge; older; asking first is right, the words are not |
 | K31 | Small, with a real model only: «سوي لي تنبيه بعد ساعة» ("make me an alert in an hour") writes "Here is a notification for you in one hour" into the open window, as if it were the reply the person asked to have typed | the break-tester, third retest with Qwen3.5 2B behind the panel (`bt-askreal.mjs`, logs in `/mnt/project-files/break-test-ask-phone/results/retest3-168/`) | reported once; **not rerun by the judge** (no real writing model was run here) | a reminder wording the note rule does not know goes to the model as a request to write | thread "Fix Ask ZOOD stopping and false ticks" (PR 168) | reported 12-31 by the tester at `7e76db80` |
+| K32 | **A false "done".** Asked NOT to do something it does by itself, Ask ZOOD answers "Okay, I won't do that" and changes nothing: "do not listen to my microphone", "don't save my chats", "don't check for updates", «لا تشوف شاشتي», «لا تسمع المايك» and five more. The person believes the microphone is off when it is not | `bt-ask6.mjs`, the D cases, in `/mnt/project-files/break-test-ask-phone/ask/`: 10 of 12 requests tried | Linux, stand-in host with the real model, PR 168 at `c2c361c0`; the same at `dd2cbac8` and `7e76db80`, so older than this PR | a request that begins with "don't" is taken for a refusal to act, not for the setting it names (the finder's reading) | thread "Fix Ask ZOOD stopping and false ticks" (PR 168); it has the test | **proven** 12-31 23:32 UTC by the computer extra judge (thread "Break-test Ask ZOOD and phone connection"); entered by the checker 23:37 UTC; its finder would fix it before 1.0 |
+| K33 | Small. Two requests about other things change a setting, of 50 tried: "my keyboard types in Arabic, switch it to English" turns ZOOD English, and «غير تحية البريد الصوتي» (change the voicemail greeting) opens the Greeting setting | the same finder, the same folder | Linux, stand-in host with the real model, PR 168 at `c2c361c0` | the words "switch … to English" and «تحية» alone are enough for the setting | thread "Fix Ask ZOOD stopping and false ticks" (PR 168); it has the test | **proven** 12-31 23:32 UTC by the computer extra judge (thread "Break-test Ask ZOOD and phone connection"); entered by the checker 23:37 UTC |
 
 ## L. Met by the main fixing thread while building the text tools (12-31)
 
@@ -455,6 +458,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2026-12-31 23:37 UTC: two new rows from the computer extra judge, both proven and older than PR 168: **K32** (asked not to do something, Ask ZOOD says "Okay, I won't" and changes nothing, 10 of 12) and K33 (small: two requests about other things change a setting). Its fourth retest of PR 168 at `c2c361c0` finds everything it sent back at `7e76db80` repaired; the verdict on those rows is the third judge's.
 
 - 2026-12-31 23:30 UTC: entered for the extra iPhone judge: **P26 goes back to waiting** (a screen row: the iPad's Help screen is not read yet); **J18 is held** (all 14 converter tests pass after, but no run shows the old converter failing). P47 and P48 have fixes written, not run. The checker stopped its own run of PR 152 at `daf412c7`: the PR moved to `9338e190`; on the checker's fresh pages `daf412c7` read grey Arabic sevens 0 of 12 (11 of 12 before), told to its builder.
 
