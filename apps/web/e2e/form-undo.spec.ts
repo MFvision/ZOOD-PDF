@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -28,6 +28,7 @@ const AT = {
   cash: [228, 408],
   card: [268, 408],
   red: [228, 378],
+  blue: [268, 378],
   'person.first': [230, 340],
 } as const;
 type Name = keyof typeof AT;
@@ -73,6 +74,13 @@ const leave = (page: Page) => page.evaluate(() => (document.activeElement?.shado
 async function prepare(page: Page, lang: Lang, file = OWN): Promise<void> {
   await start(page, lang, file);
   await tool(page, lang, 'tool.prepareForm');
+}
+
+/** Opens a form to be filled in. */
+async function fill(page: Page, file = OWN): Promise<void> {
+  await start(page, 'en', file);
+  await tool(page, 'en', 'tool.fillSign');
+  await expect(page.locator('.pane-end').getByRole('button', { name: words('en', 'action.fillForm'), exact: true })).toHaveAttribute('aria-pressed', 'true');
 }
 
 /** Chooses a field and opens its properties. */
@@ -341,18 +349,123 @@ test('a drawn field given the name of one the file came with: one field, its box
   expect(both, 'a box is not a field of boxes').toEqual([]);
 });
 
-test('Undo of the first choice among radio buttons takes the choice off, on the page and in the file', async ({ page, stayLocal: _ }) => {
-  await start(page, 'en', OWN);
-  await tool(page, 'en', 'tool.fillSign');
-  await expect(page.locator('.pane-end').getByRole('button', { name: words('en', 'action.fillForm'), exact: true })).toHaveAttribute('aria-pressed', 'true');
+// The second button too: Undo asked the first button of the question to go off,
+// which it was already, and the choice stayed (row L19, sent back 2026-12-31).
+for (const name of ['red', 'blue'] as const) {
+  test(`Undo of the first choice among radio buttons takes the choice off, on the page and in the file (${name})`, async ({ page, stayLocal: _ }) => {
+    await fill(page);
+    await expect(async () => {
+      await press2(page, name);
+      expect(await held(page)).toContain(`Colour=${name}`);
+    }).toPass();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await held(page)).filter((line) => line === `Colour=${name}`)).toEqual([]);
+    const saved = await save(page, `undo-first-choice-${name}`);
+    expect(short(await fieldsIn(saved))).toEqual(short(await fieldsIn(OWN)));
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(() => held(page)).toContain(`Colour=${name}`);
+    expect(short(await fieldsIn(await save(page, `undo-first-choice-again-${name}`)))).toContain(`Colour=${name} (2)`);
+  });
+}
+
+test('a first choice, a second one and a tick are taken back one by one', async ({ page, stayLocal: _ }) => {
+  await fill(page);
+  const before = await held(page);
+  const colour = async () => (await held(page)).filter((line) => line.startsWith('Colour='));
   await expect(async () => {
-    await press2(page, 'red');
-    expect(await held(page)).toContain('Colour=red');
+    await press2(page, 'blue');
+    expect(await held(page)).toContain('Colour=blue');
   }).toPass();
+  await press2(page, 'red');
+  await expect.poll(() => held(page)).toContain('Colour=red');
+  await press2(page, 'News');
+  await expect.poll(() => held(page)).toContain('News=Yes');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect.poll(async () => (await held(page)).filter((line) => line.startsWith('Colour=red'))).toEqual([]);
-  const saved = await save(page, 'undo-first-choice');
-  expect(short(await fieldsIn(saved))).toEqual(short(await fieldsIn(OWN)));
+  await expect.poll(() => held(page)).toContain('News=Off');
+  expect(await colour()).toContain('Colour=red');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(colour).toContain('Colour=blue');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => held(page)).toEqual(before);
+  expect(short(await fieldsIn(await save(page, 'undo-choices')))).toEqual(short(await fieldsIn(OWN)));
+});
+
+test('Undo of the first choice in a drop-down or a list leaves nothing chosen, in the file too', async ({ page, stayLocal: _ }) => {
+  const plain = fileURLToPath(new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url));
+  await fill(page, plain);
+  const answer = async (name: string) => (await held(page)).filter((line) => line.startsWith(`${name}=`));
+  for (const [name, option] of [['city', 'Jeddah'], ['dept', 'Finance'], ['region', 'الغربية']] as const) {
+    const box = viewer(page).locator(`select[name="${name}"]`);
+    await expect(box).toBeVisible();
+    await box.selectOption(option);
+    await expect.poll(() => answer(name)).not.toEqual([`${name}=`]);
+    await leave(page);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => answer(name), name).toEqual([`${name}=`]);
+  }
+  for (const [name, option] of [['level', 'Senior'], ['skills', 'Excel']] as const) {
+    await viewer(page).getByText(option, { exact: true }).click();
+    await expect.poll(() => answer(name)).toEqual([`${name}=${option}`]);
+    await leave(page);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => answer(name), name).toEqual([`${name}=`]);
+  }
+  expect(short(await fieldsIn(await save(page, 'undo-first-drop-down')))).toEqual(short(await fieldsIn(plain)));
+});
+
+/** `own-fields.pdf` with some words of it changed for others as long. */
+function changed(name: string, words: [string, string][]): string {
+  let bytes = readFileSync(OWN).toString('latin1');
+  for (const [was, now] of words) {
+    expect(was.length).toBe(now.length);
+    expect(bytes.split(was).length, was).toBe(2);
+    bytes = bytes.replace(was, now);
+  }
+  const path = test.info().outputPath(name);
+  writeFileSync(path, bytes, 'latin1');
+  return path;
+}
+
+test('two fields that share a name in the file: one renamed, deleted and both taken back leaves them two fields', async ({ page, stayLocal: _ }) => {
+  // Row L38, 2026-12-31: Save made one field of the two.
+  const twins = changed('twins.pdf', [['/T (Town)', '/T (City)']]);
+  await prepare(page, 'en', twins);
+  const before = await held(page);
+  await open(page, 'en', 'City');
+  await nameBox(page, 'en').fill('Home');
+  await nameBox(page, 'en').press('Tab');
+  await expect.poll(async () => (await held(page)).some((line) => line.startsWith('Home='))).toBe(true);
+  await leave(page);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await held(page)).length).toBe(14);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await held(page)).length).toBe(15);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => held(page)).toEqual(before);
+  const saved = await save(page, 'undo-twins');
+  expect(await fieldsIn(saved)).toEqual(await fieldsIn(twins));
+  // Their pictures may be drawn again, as after any rename; the fields themselves are not written.
+  const added = readFileSync(saved).subarray(readFileSync(twins).length).toString('latin1');
+  expect(added).not.toMatch(/\/FT|\/Kids|\/Annots|zood/i);
+});
+
+test('a file that arrives with marks like ours in it loses no field, and its fields can be deleted and given back', async ({ page, stayLocal: _ }) => {
+  // The judge's note on PR 173, 2026-12-31: such a field was gone at the next save.
+  const arrived = changed('arrived.pdf', [['/TU (Where you live)', '/ZoodField (away 4 )']]);
+  await prepare(page, 'en', arrived);
+  await expect.poll(() => held(page), 'it is on the page').toContain('City=Riyadh');
+  await remove(page, 'en', 'Town');
+  await expect.poll(async () => (await held(page)).length).toBe(14);
+  const without = await save(page, 'undo-arrived');
+  expect(short(await fieldsIn(without))).toEqual(short(await fieldsIn(arrived)).filter((line) => !line.startsWith('Town=')));
+  await remove(page, 'en', 'City');
+  await expect.poll(async () => (await held(page)).length).toBe(13);
+  expect(short(await fieldsIn(await save(page, 'undo-arrived-gone')))).toEqual(short(await fieldsIn(arrived)).filter((line) => !/^(Town|City)=/.test(line)));
+  for (const count of [14, 15]) {
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await held(page)).length).toBe(count);
+  }
+  expect(short(await fieldsIn(await save(page, 'undo-arrived-back')))).toEqual(short(await fieldsIn(arrived)));
 });
 
 test('a drop-down moved keeps what its options stand for, and Undo puts it back as it was', async ({ page, stayLocal: _ }) => {

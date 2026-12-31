@@ -42,6 +42,8 @@ fn page_saying(flags: impl Display, widget: &str, content: &str, tick: &str) -> 
         stream(content),
         "32".to_string(),
         "36".to_string(),
+        "9 0 R".to_string(),
+        "12 0 R".to_string(),
     ];
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
@@ -172,6 +174,15 @@ fn flags_are_read_the_same_however_they_are_written() {
         ("2147483684", false, true),
         ("4294967328", true, true),
         ("/NoView", true, true),
+        // Row L37: past what 31 bits hold, a real is the most they hold; a
+        // reference to a reference, or to itself, and what is no number say
+        // nothing.
+        ("4294967332.0", false, false),
+        ("16777250.0", false, false),
+        ("11 0 R", true, true),
+        ("12 0 R", true, true),
+        ("(36)", true, true),
+        ("[36]", true, true),
     ] {
         let file = page_saying(flags, "/AS /Yes", content, tick);
         let mut doc = Document::open(file, None).unwrap();

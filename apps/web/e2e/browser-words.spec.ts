@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { corpus, test } from './helpers';
+import { corpus, pageBox, test } from './helpers';
 import { start, tool, words } from './markProof';
 import type { Lang } from './markProof';
 import { fileURLToPath } from 'node:url';
@@ -63,3 +63,23 @@ for (const lang of ['ar', 'en'] as Lang[]) {
     await expect(part('date.month')).toHaveValue('');
   });
 }
+
+test('ar: the properties of a form field say nothing in English, and the browser adds no words to their boxes', async ({ page, stayLocal: _ }) => {
+  await start(page, 'ar', OWN);
+  await tool(page, 'ar', 'tool.prepareForm');
+  const gear = page.locator('embedpdf-container').getByRole('button', { name: 'خصائص الحقل' });
+  await expect(async () => {
+    const box = await pageBox(page);
+    await page.mouse.click(box.x + (box.width * 230) / 595, box.y + (box.height * (842 - 710)) / 842);
+    await expect(gear).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  const most = page.locator('embedpdf-container').locator('label', { hasText: 'الحد الأقصى للأحرف' }).locator('xpath=..').locator('input');
+  if (!(await most.isVisible())) await gear.click();
+  await expect(most).toBeVisible();
+  // −3 made the browser say "Value must be greater than or equal to 0" over it.
+  await expect(most).toHaveAttribute('title', '');
+  // Every box beside it: what it says while it is empty.
+  const hints = await most.locator('xpath=../..').locator('input, textarea, select').evaluateAll((boxes) => boxes.map((box) => box.getAttribute('placeholder') ?? ''));
+  expect(hints.length).toBeGreaterThan(1);
+  expect(hints.join('')).not.toMatch(LATIN);
+});
