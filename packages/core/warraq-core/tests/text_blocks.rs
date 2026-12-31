@@ -1488,6 +1488,112 @@ fn a_page_full_of_blocks_takes_no_more_and_stays_as_it_was() {
     assert!(Picture::of(&doc, 1.0).grey == looks.grey, "nor on the page");
 }
 
+/// Two pages: `TWO_LINES`, then a page that says "Hello world", its content
+/// written as `packed` has it.
+fn second_page_packed(packed: String) -> Vec<u8> {
+    let page = |content: u32| {
+        format!(
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]\
+             /Resources<</Font<</F1 5 0 R>>>>/Contents {content} 0 R>>"
+        )
+    };
+    file(&[
+        "<</Type/Catalog/Pages 2 0 R>>".into(),
+        "<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>".into(),
+        page(4),
+        stream("", TWO_LINES),
+        HELVETICA.into(),
+        page(7),
+        packed,
+        "/ASCIIHexDecode".into(),
+    ])
+}
+
+const HELLO: &str = "BT /F1 12 Tf 1 0 0 1 100 700 Tm (Hello world) Tj ET";
+
+fn hex(text: &str) -> String {
+    text.bytes().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A page is written again from what was read of it. What a damaged or an
+/// unusual file keeps from the side that writes, while the page is drawn
+/// well, would be gone: one word was added, and the rest of the page went.
+#[test]
+fn a_page_that_was_not_read_whole_is_left_as_it_is() {
+    let unread = |dict: &str, body: &str| format!("<<{dict}>>stream\n{body}\nendstream");
+    let packed = hex(HELLO);
+    for (what, content) in [
+        ("no length", unread("", HELLO)),
+        ("a length that is nowhere", unread("/Length 99 0 R", HELLO)),
+        ("a short name", stream("/Filter/AHx", &packed)),
+        ("a name by reference", stream("/Filter 8 0 R", &packed)),
+        ("a list with a reference", stream("/Filter[8 0 R]", &packed)),
+        ("an empty list", stream("/Filter[]", HELLO)),
+        ("a name nobody knows", stream("/Filter/Hidden", HELLO)),
+    ] {
+        for changed_before in [false, true] {
+            let mut doc = open(second_page_packed(content.clone()));
+            if changed_before {
+                let (op, args) = added_at(json!({}));
+                done(&mut doc, op, args, &[CAIRO]);
+            }
+            let before = doc.save().unwrap();
+            for (op, args) in [
+                added_at(json!({ "page": 1 })),
+                (
+                    "text.move",
+                    json!({ "page": 1, "para": 0, "by": [9.0, 9.0] }),
+                ),
+                ("text.scale", json!({ "page": 1, "para": 0, "factor": 1.5 })),
+                (
+                    "text.replace",
+                    json!({ "page": 1, "para": 0, "text": "Hello again" }),
+                ),
+                ("text.delete", json!({ "page": 1, "para": 0 })),
+            ] {
+                let refused = call(&mut doc, op, args, &[CAIRO]);
+                assert!(
+                    refused.as_ref().is_err_and(|e| e.starts_with("E_EDIT")),
+                    "{what}, {op}: {refused:?}"
+                );
+                assert!(doc.save().unwrap() == before, "{what}, {op}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_page_that_is_packed_in_an_unusual_way_is_changed_like_any_other() {
+    let packed = hex(HELLO);
+    let wrong = |length: usize| format!("<</Length {length}>>stream\n{HELLO}\nendstream");
+    for (what, content) in [
+        ("packed", stream("/Filter/ASCIIHexDecode", &packed)),
+        ("a list", stream("/Filter[/ASCIIHexDecode]", &packed)),
+        (
+            "packed twice",
+            stream("/Filter[/ASCIIHexDecode/ASCIIHexDecode]", &hex(&packed)),
+        ),
+        ("nothing", stream("/Filter null", HELLO)),
+        ("a length too short", wrong(20)),
+        ("a length too long", wrong(2_000)),
+        (
+            "parameters that are none",
+            stream("/Filter[/ASCIIHexDecode]/DecodeParms[null]", &packed),
+        ),
+    ] {
+        for op in ["text.add", "text.move"] {
+            let mut doc = open(second_page_packed(content.clone()));
+            let args = match op {
+                "text.add" => added_at(json!({ "page": 1 })).1,
+                _ => json!({ "page": 1, "para": 0, "by": [9.0, 9.0] }),
+            };
+            done(&mut doc, op, args, &[CAIRO]);
+            let words = open(doc.save().unwrap()).extract_text(1).unwrap();
+            assert!(words.contains("Hello world"), "{what}, {op}: {words:?}");
+        }
+    }
+}
+
 #[test]
 fn a_move_off_the_page_and_numbers_that_are_none_are_refused() {
     let bytes = page(TWO_LINES);
