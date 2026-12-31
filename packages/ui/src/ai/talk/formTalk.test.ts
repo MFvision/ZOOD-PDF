@@ -76,6 +76,20 @@ describe('the questions of a form', () => {
     ]);
   });
 
+  // A33 (2026-12-31): only the nearest heading was read, and only a person the rule could name.
+  it("offers nothing of the person's own where the page may be about somebody else, and keeps no lesson from it", () => {
+    const { questions } = read(
+      [field('a', 'text', box(100)), field('b', 'text', box(210)), field('c', 'text', box(300)), field('d', 'text', box(400))],
+      [line('Mobile:', 50, 100), line('Guarantor details', 50, 150), line('Please print clearly', 50, 180), line('Mobile:', 50, 210), line('Zorgle details', 50, 270), line('Mobile:', 50, 300), line('Uncle mobile:', 50, 400)],
+      { phone: '0501234567' },
+    );
+    expect(questions.map((one) => (one.kind === 'text' ? [one.known, one.lesson !== null] : null))).toEqual([
+      ['0501234567', true],
+      ['', false],
+      ['', false],
+      ['', false],
+    ]);
+  });
   it('does not take the title of the page for whose details are asked', () => {
     const { questions } = read([field('n', 'text', box(100))], [line('Insurance department', 50, 60), line('Name:', 50, 100)], { nameEn: 'Sara Ali' });
     expect(questions).toMatchObject([{ label: 'Name', known: 'Sara Ali' }]);
