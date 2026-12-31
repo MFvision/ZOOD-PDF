@@ -115,6 +115,14 @@ enum BatchEngine {
     }
 
     static func run(_ step: BatchStep, on doc: BatchDoc, context: BatchContext) async throws -> BatchDoc {
+        var made = try await perform(step, on: doc, context: context)
+        // Here, for every step there is and the next one too: a step that
+        // hands back a file with no password has taken it off.
+        made.opensBare = !Protect.asks(made.password) && (doc.opensBare || Protect.asks(doc.password))
+        return made
+    }
+
+    private static func perform(_ step: BatchStep, on doc: BatchDoc, context: BatchContext) async throws -> BatchDoc {
         do {
             switch step.kind {
             case .ocr: return try await ocr(doc, scope: step.ocrScope, context: context)

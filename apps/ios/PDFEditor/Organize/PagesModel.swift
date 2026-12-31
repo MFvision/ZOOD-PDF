@@ -129,15 +129,20 @@ final class PagesModel {
         guard !working, model.revision != seenRevision else { return }
         seenRevision = model.revision
         selection = []
+        // The pages it speaks of may just have been taken back.
+        insertedFrom = []
     }
 
     private struct InsertFile: Encodable { let at: Int; let password: String? }
     private struct Pages: Encodable { let pages: [Int] }
 
-    private func insertFile(_ bytes: Data, password: String?, at: Int) async throws {
+    /// `name` is the chosen file's, to be said if it asks for a password and
+    /// this document does not.
+    private func insertFile(_ bytes: Data, password: String?, name: String? = nil, at: Int) async throws {
         let before = pageCount
         try await model.apply("pages.insert_file", args: InsertFile(at: at, password: password), blobs: [bytes], undoManager: undoManager)
         follow(.inserted(at: at, count: pageCount - before))
+        if let name, Protect.asks(password), !Protect.asks(model.password), !insertedFrom.contains(name) { insertedFrom.append(name) }
     }
 
     private func remove(_ pages: [Int]) async throws {
@@ -225,8 +230,8 @@ final class PagesModel {
         perform { [self] asked in try await put(bytes, password: password, inPlaceOf: page, asked: asked) }
     }
 
-    private func put(_ bytes: Data, password: String?, inPlaceOf page: Int, asked: Asked) async throws {
-        try await insertFile(bytes, password: password, at: place(page + 1, since: asked))
+    private func put(_ bytes: Data, password: String?, name: String? = nil, inPlaceOf page: Int, asked: Asked) async throws {
+        try await insertFile(bytes, password: password, name: name, at: place(page + 1, since: asked))
         if let old = self.page(page, since: asked) { try await remove([old]) }
     }
 
@@ -310,7 +315,7 @@ final class PagesModel {
         let asked = Asked(changes: changes.count)
         waiting += 1
         Task {
-            var ready: [(bytes: Data, password: String?)] = []
+            var ready: [(name: String, bytes: Data, password: String?)] = []
             var unread: [String] = []
             var askedBefore = false
             for file in files {
@@ -322,7 +327,7 @@ final class PagesModel {
                 asking: while true {
                     switch await BatchEngine.opening(bytes, password: tried) {
                     case let .success(password):
-                        ready.append((bytes, password))
+                        ready.append((file.name, bytes, password))
                         break asking
                     case .failure(.needsPassword), .failure(.wrongPassword):
                         // The screen takes the last question away before it can show another.
@@ -342,11 +347,11 @@ final class PagesModel {
                 perform(asked: asked) { [self] asked in
                     switch spot {
                     case let .at(place):
-                        for file in files { try await insertFile(file.bytes, password: file.password, at: self.place(place, since: asked)) }
+                        for file in files { try await insertFile(file.bytes, password: file.password, name: file.name, at: self.place(place, since: asked)) }
                     case .end:
-                        for file in files { try await insertFile(file.bytes, password: file.password, at: self.place(end, since: asked)) }
+                        for file in files { try await insertFile(file.bytes, password: file.password, name: file.name, at: self.place(end, since: asked)) }
                     case let .inPlaceOf(page):
-                        for file in files { try await put(file.bytes, password: file.password, inPlaceOf: page, asked: asked) }
+                        for file in files { try await put(file.bytes, password: file.password, name: file.name, inPlaceOf: page, asked: asked) }
                     }
                 }
             }
@@ -364,7 +369,9 @@ final class PagesModel {
         perform { [self] asked in
             let pages = self.pages(pages, since: asked)
             guard !pages.isEmpty else { return }
-            produced = [try await extractFile(pages, suffix: " – \(Self.words(for: pages, locale: locale))")]
+            let file = try await extractFile(pages, suffix: " – \(Self.words(for: pages, locale: locale))")
+            producedOpenBare = Protect.asks(model.password)
+            produced = [file]
         }
     }
 
@@ -391,6 +398,7 @@ final class PagesModel {
             for start in stride(from: 0, to: pageCount, by: step) {
                 files.append(try await extractFile(Array(start..<min(start + step, pageCount)), suffix: " \(files.count + 1)"))
             }
+            producedOpenBare = Protect.asks(model.password)
             produced = files
         }
     }

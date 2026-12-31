@@ -115,11 +115,17 @@ enum QuickRunner {
         let context = BatchContext(name: input.name, openPassword: input.newPassword.isEmpty ? nil : input.newPassword,
                                    ownerPassword: nil, languages: PageOCR.languages, now: .now, locale: .current)
         let doc = BatchDoc(bytes: input.bytes, password: input.password)
+        /// What a tool says of its files, and that they open without the password the file asks for.
+        func bare(_ note: String? = nil) -> String? {
+            guard Protect.asks(input.password) else { return note }
+            let said = String(localized: "“\(input.name)” asks for a password. What was taken from it opens without one.")
+            return note.map { $0 + "\n" + said } ?? said
+        }
         func step(_ kind: BatchStep.Kind, _ configure: (inout BatchStep) -> Void = { _ in }) async throws -> QuickResult {
             var step = BatchStep(kind: kind)
             configure(&step)
             let out = try await BatchEngine.run(step, on: doc, context: context)
-            return QuickResult(tool: tool, files: [try write(out.bytes, suffixes[tool] ?? "", out.fileExtension)], note: nil)
+            return QuickResult(tool: tool, files: [try write(out.bytes, suffixes[tool] ?? "", out.fileExtension)], note: out.opensBare ? bare() : nil)
         }
         switch tool {
         case .compress:
@@ -129,20 +135,20 @@ enum QuickRunner {
             return QuickResult(tool: tool, files: result.files, note: "\(format(input.bytes.count)) → \(format(after))")
         case .word:
             let data = try await OfficeConverter.file(.word, of: core, name: input.name)
-            return QuickResult(tool: tool, files: [try write(data, "", "docx")], note: nil)
+            return QuickResult(tool: tool, files: [try write(data, "", "docx")], note: bare())
         case .excel:
             let data = try await OfficeConverter.file(.excel, of: core, name: input.name)
-            return QuickResult(tool: tool, files: [try write(data, "", "xlsx")], note: nil)
+            return QuickResult(tool: tool, files: [try write(data, "", "xlsx")], note: bare())
         case .powerPoint:
             let data = try await OfficeConverter.file(.powerPoint, of: core, name: input.name)
-            return QuickResult(tool: tool, files: [try write(data, "", "pptx")], note: nil)
+            return QuickResult(tool: tool, files: [try write(data, "", "pptx")], note: bare())
         case .text:
             var out = ""
             for page in 0..<(await core.pageCount) {
                 if page > 0 { out += "\n\n" }
                 out += try await core.extractText(page: page)
             }
-            return QuickResult(tool: tool, files: [try write(Data(out.utf8), "", "txt")], note: nil)
+            return QuickResult(tool: tool, files: [try write(Data(out.utf8), "", "txt")], note: bare())
         case .jpg, .webp:
             let format = tool == .jpg ? "jpeg" : "webp"
             let pictures = try await OfficeExport.pictures(core: core, format: format)
@@ -150,7 +156,7 @@ enum QuickRunner {
             let files = try pictures.enumerated().map { index, data in
                 try write(data, " " + String(format: "%0\(digits)d", index + 1), tool == .jpg ? "jpg" : "webp")
             }
-            return QuickResult(tool: tool, files: files, note: String(localized: "\(files.count) pictures."))
+            return QuickResult(tool: tool, files: files, note: bare(String(localized: "\(files.count) pictures.")))
         case .split:
             let count = await core.pageCount
             var files: [URL] = []
@@ -161,7 +167,7 @@ enum QuickRunner {
                 guard let bytes = reply.blobs.first else { throw CoreError.badReply("pages.extract answered no file") }
                 files.append(try write(bytes, " - " + String(localized: "page \(page + 1)"), "pdf"))
             }
-            return QuickResult(tool: tool, files: files, note: String(localized: "\(files.count) files, one for each page."))
+            return QuickResult(tool: tool, files: files, note: bare(String(localized: "\(files.count) files, one for each page.")))
         case .keepPages:
             return try await step(.extractPages) { $0.pages = input.pages }
         case .deletePages:
@@ -254,6 +260,8 @@ struct QuickToolsView: View {
                     imported = url
                     chosen = nil
                     result = nil
+                    // The last file's password is not this one's.
+                    input.password = nil
                 }
             }
             .fileImporter(isPresented: $makingFrom, allowedContentTypes: MakePDF.types) { picked in

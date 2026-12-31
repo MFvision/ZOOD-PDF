@@ -15846,6 +15846,46 @@
           }
         }
       }
+    },
+    "“%@” asks for a password. What was taken from it opens without one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يطلب «%@» كلمة مرور، أما ما أُخذ منه فيُفتح من دونها."
+          }
+        }
+      }
+    },
+    "“%@” asks for a password. Its pages in “%@” open without one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يطلب «%1$@» كلمة مرور، أما صفحاته في «%2$@» فتُفتح من دونها."
+          }
+        }
+      }
+    },
+    "%@ ask for a password. What was taken from them opens without one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذه الملفات تطلب كلمة مرور: %@. أما ما أُخذ منها فيُفتح من دونها."
+          }
+        }
+      }
+    },
+    "It opens without a password.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُفتح من دون كلمة مرور."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

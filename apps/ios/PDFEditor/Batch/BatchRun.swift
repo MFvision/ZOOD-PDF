@@ -131,6 +131,7 @@ final class BatchRun {
         isRunning = true
         systemStopped = false
         summary = nil
+        bare = []
         steps = options.steps
         stopReason = .cancelled
         for input in inputs { states[input.id] = .waiting }
@@ -221,6 +222,7 @@ final class BatchRun {
         if Task.isCancelled { return stopReason }
         do {
             let output = try Self.write(doc, for: input, in: options.outputFolder, suffix: options.suffix, taken: &taken)
+            if doc.opensBare { bare.insert(input.id) }
             return .done(output: output)
         } catch {
             return .failed(step: nil, .write(error.localizedDescription))

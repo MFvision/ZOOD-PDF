@@ -63,6 +63,13 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   app's windows, above alerts; VoiceOver and the keyboard stop at it. It locks when the whole app is
   left, not when one of two windows is closed. `-warraqLockHolds 1` (Debug) keeps it shut in tests: a
   simulator without a passcode turns the lock off by itself. Not run on a Mac yet.
+- **What is made of a protected file opens without its password** (L26 in the bug list), and nothing
+  said so. As on the computer, the new file stays open and the person is told, where the file is
+  handed over: Export, pages taken out or split, Quick tools, Batch, a presentation made from it, and
+  pages put into a document that asks for no password (`Protect.opensBare`). Nothing is said of a file
+  that opens for everybody and is only protected against changes. A new way to make a file from an
+  open document says it too: `Protect.asks(model.password)`. Batch works it out in one place,
+  `BatchEngine.run`, for every step. Not run on a Mac yet.
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.

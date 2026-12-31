@@ -42,6 +42,7 @@ struct PagesGridView: View {
                 .animation(Motion.travel(reduceMotion: reduceMotion), value: pages.pageCount)
             }
             .background(Surface.grouped)
+            .safeAreaInset(edge: .top) { insertedNotice }
             .navigationTitle("Pages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -127,7 +128,7 @@ struct PagesGridView: View {
                 Text(pages.note ?? "")
             }
             .sheet(isPresented: Binding(get: { !pages.produced.isEmpty }, set: { if !$0 { pages.produced = [] } })) {
-                ProducedFilesSheet(files: pages.produced)
+                ProducedFilesSheet(files: pages.produced, bareFrom: pages.producedOpenBare ? model.name : nil)
             }
         }
         .onAppear {
@@ -139,6 +140,32 @@ struct PagesGridView: View {
         .onDisappear { pages.answer(nil) }
         .sensoryFeedback(.success, trigger: model.revision)
         .accessibilityIdentifier("pages.grid")
+    }
+
+    /// Over the pages and not in an alert: an alert may be up already, naming
+    /// a file that could not be read. It stays until it is closed.
+    @ViewBuilder
+    private var insertedNotice: some View {
+        if !pages.insertedFrom.isEmpty {
+            HStack(alignment: .top, spacing: Space.x3) {
+                Image(systemName: "lock.open")
+                    .accessibilityHidden(true)
+                Text(Protect.opensBare(insertedFrom: pages.insertedFrom, into: model.name, locale: locale))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("pages.opensWithout")
+                Button("Close", systemImage: "xmark") { pages.insertedFrom = [] }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityIdentifier("pages.opensWithout.close")
+            }
+            .font(TextStyle.caption)
+            .foregroundStyle(Surface.label)
+            .padding(Space.x4)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .padding(.horizontal, Space.x5)
+        }
     }
 
     private var status: Text? {
@@ -322,6 +349,8 @@ extension UTType {
 /// keep in the Library.
 struct ProducedFilesSheet: View {
     let files: [URL]
+    /// The document they were taken from, when it asks for a password.
+    var bareFrom: String?
     @Environment(\.dismiss) private var dismiss
     @State private var saved = false
     /// Files that could not be kept.
@@ -337,7 +366,13 @@ struct ProducedFilesSheet: View {
                         }
                     }
                 } footer: {
-                    Text("Share a file, or keep them all in My documents.")
+                    VStack(alignment: .leading, spacing: Space.x2) {
+                        if let bareFrom {
+                            Text(Protect.opensBare(takenFrom: bareFrom))
+                                .accessibilityIdentifier("produced.opensWithout")
+                        }
+                        Text("Share a file, or keep them all in My documents.")
+                    }
                 }
                 Section {
                     Button(saved ? "Kept in My documents" : "Keep in My documents", systemImage: saved ? "checkmark" : "folder.badge.plus") {

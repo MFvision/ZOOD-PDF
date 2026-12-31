@@ -69,6 +69,12 @@ struct AIPanel: View {
                                 Label(file.lastPathComponent, systemImage: "square.and.arrow.up")
                             }
                             .accessibilityIdentifier("ai.deck.share")
+                            if Protect.asks(assistant.model.password) {
+                                Text(Protect.opensBare(takenFrom: assistant.model.name))
+                                    .font(TextStyle.caption)
+                                    .foregroundStyle(Surface.secondaryLabel)
+                                    .accessibilityIdentifier("ai.deck.opensWithout")
+                            }
                         }
                         if let error = assistant.deckError {
                             Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
