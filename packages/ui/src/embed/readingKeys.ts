@@ -169,6 +169,17 @@ const STILL_MS = 300;
 /** What the person does next, which ends the hold below at once (a reading key goes on from it: `readOn`). */
 const NEXT_MOVES = ['keydown', 'wheel', 'pointerdown', 'touchstart'] as const;
 
+/**
+ * How long after a hold the next reading key is still done here, in milliseconds.
+ * The browser gave up a key at 450 ms too on a computer that was slow and busy
+ * (3 times in 160 at a tenth of the speed, G12), after the hold had ended; and
+ * Shift, pressed for Shift+Space, ends the hold before Space comes.
+ */
+const RESTED_MS = 1200;
+
+/** Where the pages were last held, and until when a key goes on from there. */
+let rested: { scroller: HTMLElement; until: number } | null = null;
+
 /** The place the pages are held at, while they are. */
 let held: { scroller: HTMLElement; top: () => number; done: () => void } | null = null;
 
@@ -194,7 +205,10 @@ function holdAt(scroller: HTMLElement, place: number): void {
   let still: ReturnType<typeof setTimeout> | undefined;
   const done = () => {
     clearTimeout(still);
-    if (held?.done === done) held = null;
+    if (held?.done === done) {
+      held = null;
+      rested = { scroller, until: performance.now() + RESTED_MS };
+    }
     scroller.removeEventListener('scroll', hold);
     for (const move of NEXT_MOVES) window.removeEventListener(move, done, true);
   };
@@ -242,6 +256,10 @@ export function readOn(registry: PluginRegistry, reading: Reading, onPages: bool
   const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
   if (held?.scroller === scroller) {
     holdAt(scroller, Math.max(0, held.top() + (down ? step : -step)));
+    return true;
+  }
+  if (rested?.scroller === scroller && performance.now() < rested.until) {
+    holdAt(scroller, Math.max(0, scroller.scrollTop + (down ? step : -step)));
     return true;
   }
   if (onPages) return false;
