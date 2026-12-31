@@ -313,6 +313,24 @@ describe('what the engine is asked to draw', () => {
     expect(asked).toEqual([0, 1, 2]);
   });
 
+  it('takes a picture that cannot be put up for one that failed, and goes on with the pages after it', async () => {
+    const { asked, draw, finish } = engine();
+    const failed = vi.fn();
+    const queue = new PageQueue(
+      draw,
+      (page) => {
+        // As a browser answers for a page so long and thin that its picture is no pixels high.
+        if (page === 0) throw new RangeError('The source height is zero or not a number.');
+      },
+      failed,
+    );
+    queue.want([0, 1, 2, 3]);
+    await finish(0);
+    expect(failed.mock.calls.map(([page]) => page)).toEqual([0]);
+    await finish(1);
+    expect(asked).toEqual([0, 1, 2, 3]);
+  });
+
   it('stopped, hands over nothing more', async () => {
     const { asked, draw, finish } = engine();
     const drawn = vi.fn();

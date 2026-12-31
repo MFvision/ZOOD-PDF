@@ -289,6 +289,33 @@ test.describe('Extract pages, the scissors', () => {
     await expect(extract(page)).toHaveText('Extract 3 pages');
   });
 
+  test('Enter does what the button says, from the pages and from their list, and never undoes a click', async ({ page, stayLocal: _ }) => {
+    const quick = await open(page, { tool: 'extract', files: report(8) });
+    await pages(page).focus();
+    // With nothing chosen there is nothing to do yet.
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(HINT)).toBeVisible();
+    await typed(page).press('Enter');
+    await expect(page.getByText(HINT)).toBeVisible();
+    // The page clicked last is the one in hand: Enter is not one more press on it.
+    for (const number of [2, 5]) await one(page, number).click();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await quick.written()).length).toBe(1);
+    expect(await sheets((await quick.written())[0]!.bytes)).toEqual([2, 5]);
+  });
+
+  test('a list typed and Enter pressed is all it takes', async ({ page, stayLocal: _ }) => {
+    const quick = await open(page, { tool: 'extract', files: report(8) });
+    // A list that cannot be read runs nothing.
+    await typed(page).fill('1-x');
+    await typed(page).press('Enter');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await typed(page).fill('7-, 1');
+    await typed(page).press('Enter');
+    await expect.poll(async () => (await quick.written()).length).toBe(1);
+    expect(await sheets((await quick.written())[0]!.bytes)).toEqual([1, 7, 8]);
+  });
+
   test('exactly the chosen pages come out, in the order of the document, and the window says so and goes', async ({ page, stayLocal: _ }) => {
     const [file] = report(8);
     const quick = await open(page, { tool: 'extract', files: [file!] });
@@ -314,6 +341,31 @@ test.describe('Extract pages, the scissors', () => {
     await extract(page).click();
     await expect.poll(async () => (await quick.written()).length).toBe(1);
     expect(await sheets((await quick.written())[0]!.bytes)).toEqual([3]);
+  });
+
+  test('pages of sizes no honest file has are there to choose, and do not keep the ones after them from being drawn', async ({ page, stayLocal: _ }) => {
+    const nines = '9'.repeat(60);
+    // A line, a thread, a dot, nothing at all, and wider than numbers go.
+    const boxes = ['0 0 100000 10', '0 0 10 100000', '0 0 1 1', '0 0 0 0', `0 0 ${nines} 842`, `0 0 ${nines} ${nines}`];
+    const quick = await open(page, { tool: 'extract', files: [{ name: 'report.pdf', bytes: bigPdf(9, boxes) }] });
+    // Each is drawn, or says that it cannot be.
+    for (const number of [1, 2, 3, 4, 5, 6]) {
+      const option = page.getByRole('option', { name: new RegExp(`^Page ${number}\\b`) });
+      await expect(option.locator('canvas').or(option.getByText('This page cannot be shown'))).toHaveCount(1);
+    }
+    for (const number of [7, 8, 9]) {
+      await one(page, number).scrollIntoViewIfNeeded();
+      await expect(one(page, number).locator('canvas')).toHaveCount(1);
+    }
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(extract(page)).toHaveText('Extract 9 pages');
+    // The line and the thread are too thin to hit; their places are not.
+    await page.getByRole('option', { name: /^Page 1\b/ }).click();
+    await page.getByRole('option', { name: /^Page 2\b/ }).click();
+    await expect(typed(page)).toHaveValue('3-9');
+    await extract(page).click();
+    await expect.poll(async () => (await quick.written()).length).toBe(1);
+    expect(await sheets((await quick.written())[0]!.bytes)).toEqual([3, 4, 5, 6, 7, 8, 9]);
   });
 
   test('several files: it says the same pages are taken from each, shows any of them, and writes one for each', async ({ page, stayLocal: _ }) => {
