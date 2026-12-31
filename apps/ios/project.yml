@@ -466,6 +466,8 @@ targets:
     platform: iOS
     sources:
       - path: PDFEditorUITests
+      # Opens the Word file the app made, as the unit tests do.
+      - path: PDFEditor/Export/ZipWriter.swift
       # A small corpus the Library test imports and indexes.
       - path: ../../tests/corpus/arabic/generated/coretext-sfarabic-mixed-invoice.pdf
         buildPhase: resources
