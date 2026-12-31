@@ -14,7 +14,7 @@ import { storedPlace } from './textBox';
  * the first letters typed after the click were lost, a click with nothing
  * typed left "Insert text" on the form, and what was typed stood as far off
  * the click as half that box (measured 2026-12-31). Here the click only says
- * where: `EmbedText.tsx` has a box open there, with the keyboard in it,
+ * where: `EmbedTextLayer.tsx` has a box open there, with the keyboard in it,
  * before the click is over.
  */
 
