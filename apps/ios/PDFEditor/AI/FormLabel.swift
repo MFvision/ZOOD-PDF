@@ -149,23 +149,82 @@ enum FormLabel {
     /// Whose details the title of a page is about: a title says what the form
     /// is, so "Doctor visit form" says nothing, and "Emergency contact form"
     /// that they may be another person's. `notATitle` for words that are none:
-    /// "Guarantor" at the top of a page heads what is under it.
+    /// "Guarantor" at the top of a page heads what is under it, and so does
+    /// "Clinic doctor", whose main word is the doctor.
     enum Title { case notATitle, says, maybeAnother }
 
     static func title(_ text: String) -> Title {
-        // «مندوب مقدم الطلب» is a person, not a request.
+        let pieces = text.replacingOccurrences(of: #"\s[-–—]\s|[|:/،,()]"#, with: "\u{1}", options: .regularExpression)
+            .split(separator: "\u{1}").map(String.init).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let first = byScript(pieces.first ?? "")
+        let isForm = first.contains { holds(formWords, $0.main) }
+        if !isForm, !first.contains(where: { holds(placeWords, $0.main) }) { return .notATitle }
+        if first.contains(where: { !holds(formWords, $0.main) && !holds(placeWords, $0.main) && namesAnotherPerson($0.words.joined(separator: " ")) }) {
+            return .notATitle
+        }
+        // "Clinic - doctor": the place, and then whose part this is.
+        if !isForm, namesAnotherPerson(pieces.dropFirst().joined(separator: " ")) { return .notATitle }
+        if !namesAnotherPerson(text) { return .says }
+        let others = byScript(text).flatMap(\.words).filter { !holds(ofTheOffice, $0) }
+        return matches(labelKey(text), approval) || namesAnotherPerson(others.joined(separator: " ")) ? .maybeAnother : .says
+    }
+
+    /// The words of one script and the one they are all about: the last in
+    /// English, up to "for" or "of" ("Clinic doctor", "Doctor visit form"),
+    /// the first in Arabic («طبيب العيادة», «نموذج زيارة الطبيب»).
+    private struct Phrase {
+        var words: [String]
+        var main: String?
+    }
+
+    private static func byScript(_ text: String) -> [Phrase] {
+        // «مندوب مقدم الطلب» is a person, not a request; "Form 12" is a form.
         let words = labelKey(text)
             .replacingOccurrences(of: "(مقدمه?|صاحبه?) الطلب", with: "$1", options: .regularExpression)
-            .split(separator: " ").map(String.init)
-        guard words.contains(where: { bare($0).contains(where: formWords.contains) }) else { return .notATitle }
-        let others = words.filter { !bare($0).contains(where: ofTheOffice.contains) }.joined(separator: " ")
-        return namesAnotherPerson(others) ? .maybeAnother : .says
+            .split(separator: " ").map(String.init).filter { matches($0, #"\p{L}{2}"#) }
+        let arabic = words.filter(hasArabic), latin = words.filter { !hasArabic($0) }
+        let end = latin.indices.first { $0 > 0 && ["for", "of", "to", "by", "from", "with", "in", "at"].contains(latin[$0]) } ?? latin.count
+        return [Phrase(words: arabic, main: arabic.first), Phrase(words: latin, main: latin.prefix(end).last)].filter { !$0.words.isEmpty }
+    }
+
+    private static func holds(_ words: Set<String>, _ word: String?) -> Bool {
+        word.map { bare($0).contains(where: words.contains) } ?? false
+    }
+
+    /// Whether a heading keeps what follows for whoever takes the form in:
+    /// "For clinic use", «موظف التسجيل», «لاستخدام العيادة».
+    static func headsTheOffice(_ text: String) -> Bool {
+        let key = labelKey(text)
+        if let by = whoDid(key) { return !namesTheFiller(by) }
+        if matches(key, forUse) {
+            // Staff take forms in as well as fill them in: "For staff use only".
+            let forStaff = matches(key, "(^| )(use|استخدام|لاستخدام|للاستخدام|لاستعمال|للاستعمال)( |$)")
+                && key.split(separator: " ").contains { holds(staff, String($0)) }
+            return forStaff || !namesTheFiller(key.replacingOccurrences(of: "(خاصه?) ب", with: "$1 ", options: .regularExpression))
+        }
+        return byScript(text).contains { phrase in
+            holds(staff, phrase.main) && phrase.words.contains { holds(formWords, $0) || holds(placeWords, $0) || holds(counters, $0) }
+        }
+    }
+
+    /// Who did what a heading says was done: "" when it does not say, as in
+    /// "Application received by", nil when it is no such heading.
+    private static func whoDid(_ key: String) -> String? {
+        guard let pattern = try? NSRegularExpression(pattern: doneBy),
+              let found = pattern.firstMatch(in: key, range: NSRange(key.startIndex..., in: key)) else { return nil }
+        for group in [1, 2] {
+            if let range = Range(found.range(at: group), in: key) { return String(key[range]) }
+        }
+        return ""
     }
 
     /// Whether these words say they are about the person who fills the form
-    /// in: "Employee name", «اسم المريض», "Your details".
+    /// in: "Employee name", «اسم المريض», "Your details", and «مقدم الطلب»
+    /// but not «مقدم الخدمة».
     static func namesTheFiller(_ text: String) -> Bool {
-        labelKey(text).split(separator: " ").contains { bare(String($0)).contains(where: filler.contains) } && !namesAnotherPerson(text)
+        let key = labelKey(text)
+        return (matches(key, "(^| )(مقدمه?|صاحبه?) الطلب( |$)") || key.split(separator: " ").contains { holds(filler, String($0)) })
+            && !namesAnotherPerson(text)
     }
 
     /// Whether a heading says whose or what details follow and names something
@@ -177,7 +236,7 @@ enum FormLabel {
         var rest = " \(key) "
         for (_, phrase) in phrases { rest = rest.replacingOccurrences(of: " \(phrase) ", with: " | ") }
         return rest.split(separator: " ").map(String.init).contains { word in
-            word != "|" && word != "particulars" && !isPlain(word) && !inContext(word) && !bare(word).contains(where: parts.contains)
+            word != "|" && word != "particulars" && !isPlain(word) && !inContext(word) && !holds(parts, word) && !holds(formWords, word)
         }
     }
 
@@ -277,10 +336,10 @@ enum FormLabel {
         grandson granddaughter grandchild stepfather stepmother fiance fiancee bride groom friend colleague coworker
         neighbour neighbor roommate housemate flatmate classmate recipient receiver addressee payee sender beneficiary
         nominee trustee caregiver carer nanny maid housemaid driver coapplicant coborrower cosigner cosignatory
-        introducer testator مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء
+        introducer testator auditor inspector clerk receptionist registrar coordinator مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء
         اولاد طفل اطفال قريب اقارب اقرب معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد شهود شريك وكيل
         ولي وصي وريث مستفيد عم عمه خال خاله حفيد حفيده خطيب خطيبه صديق صديقه اصدقاء زميل زميله زملاء مستلم مرسل موكل
-        مورث سائق عامله خادمه مربيه حاضنه معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر
+        مورث سائق عامله خادمه مربيه حاضنه مدقق مفتش منسق مختص معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر
         موجر مستاجر مالك بائع مشتري
         """)
     /// Those people, and the bodies and things a form asks about beside them.
@@ -362,12 +421,23 @@ enum FormLabel {
     private static let ofTheOffice = list("""
         manager supervisor director doctor physician nurse teacher مدير مشرف طبيب ممرض معلم مدرس مراجع
         """)
-    /// Words of a form's own name, or of the place it comes from. Not
-    /// "approval": «موافقة المدير» heads the manager's own part.
+    /// What a form calls itself, and the places forms come from.
     private static let formWords = list("""
-        form application request registration enrolment enrollment visit questionnaire survey permit clinic hospital
-        centre center نموذج استماره طلب تسجيل زياره استبيان تصريح سجل عياده مستشفي مجمع مركز مستوصف
+        form application request registration enrolment enrollment admission visit questionnaire survey permit نموذج
+        استماره طلب تسجيل زياره استبيان تصريح سجل
         """)
+    private static let placeWords = list("clinic hospital centre center عياده مستشفي مجمع مركز مستوصف")
+    private static let staff = list("employee staff موظف موظفه")
+    private static let counters = list("reception counter hr office استقبال اداره موارد")
+    private static let approval = "(^| )(approval|approve|authori[sz]ation|recommendation|(?:ال)?(?:موافقه|اعتماد|توصيه|تزكيه))( |$)"
+    /// "Application received by", "To be completed by the office": not
+    /// "received by 5 March", nor "completed by hand".
+    private static let doneBy: String =
+        #"(?:^| )(?:received|approved|issued|verified|reviewed|checked|processed|authori[sz]ed|endorsed|completed|filled|for use)(?: in| out)? by(?: "#
+        + #"(?!\d|the end|hand|cheque|check|cash|card|bank transfer|post|mail|e mail|email|fax|courier|"#
+        + #"phone|january|february|march|april|may|june|july|august|september|october|november|december|"#
+        + #"sunday|monday|tuesday|wednesday|thursday|friday|saturday)(.+))?$|(?:^| )من قبل (.+)$"#
+    private static let forUse = #"(?:^| )(?:use only|for (?:\S+ ){1,2}use|(?:official|office|internal) use)(?: |$)|(?:^| )(?:ل|لل|ال)?(?:استخدام|استعمال) |(?:^| )خاصه? ب"#
     private static let filler = selves.union(["your", "my", "personal", "شخصي", "شخصيه"])
     /// What may stand beside "name", or a bare "ID number", and leave it the
     /// person's own. Those words name anything at all — a project, a file,

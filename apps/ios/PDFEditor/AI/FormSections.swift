@@ -77,8 +77,14 @@ enum FormSections {
                 // had left the whole of it to be asked (2026-12-31).
                 let titles = group.map { at < titlePlaces ? FormLabel.title($0.text) : .notATitle }
                 let heads = zip(group, titles).filter { $0.1 == .notATitle }.map { $0.0.text }
+                // "For office use only" beside a title is a box of its own:
+                // what is under the title, or "Personal details", is not in it.
+                let own = group.indices.last {
+                    titles[$0] != .notATitle || (FormLabel.namesTheFiller(group[$0].text) && !FormLabel.headsTheOffice(group[$0].text))
+                } ?? -1
+                let ofTheOffice = group.indices.contains { $0 > own && titles[$0] == .notATitle && FormLabel.headsTheOffice(group[$0].text) }
                 sections.append((
-                    aboutAnother: heads.contains { FormLabel.namesAnotherPerson($0) || FormLabel.headsAnUnknown($0) },
+                    aboutAnother: ofTheOffice || heads.contains { FormLabel.namesAnotherPerson($0) || FormLabel.headsAnUnknown($0) },
                     maybeByTitle: titles.contains(.maybeAnother) && !heads.contains(where: FormLabel.namesTheFiller),
                     places: []
                 ))
