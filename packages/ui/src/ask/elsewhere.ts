@@ -118,7 +118,7 @@ const OF_ANOTHER_EN = new RegExp(
     // Windows itself, and the computer or the phone as a whole: "turn off windows updates", "make my computer dark".
     String.raw`\bwindows (?:updates?|animations?|security|defender|firewall|password|account|notifications?|language|theme|sounds?|search|explorer|licen[cs]e|key|store|10|11)\b|(?<!\b(?:files?|documents?|pdfs?|tabs?|pages?|open|separate)\b.*)\b(?:in|on|for) windows$`,
     String.raw`\b(?:put|make|set|turn|switch|keep|restart|lock|unlock|clean|speed up|slow down|shut|mute|reset|restore|update|connect) (?:off |on |down )?(?:my|the|this) (?:computer|pc|mac|macbook|desktop|phone|mobile|tablet)\b`,
-    String.raw`\blanguage (?:of|for|on|in) (?:my|the|this) keyboard\b|\b(?:brightness|resolution) of (?:my|the|this) (?:screen|monitor|display)\b|\bscreen brightness\b|\bhidden files\b|\b(?:record|share|capture) (?:my|the|this) screen\b|\b(?:other|second|next) (?:monitor|screen|display)\b|\b(?:projector|headset volume)\b|\b(?:table|picture|image|photo|title|heading|paragraph|logo|column|row|cell|chart) (?:in|on|of|from) (?:this|the|my|that)\b|\b(?:mouse|headphones?|speakers?|webcam|usb)\b`,
+    String.raw`\blanguage (?:of|for|on|in) (?:my|the|this) keyboard\b|\b(?:brightness|resolution) of (?:my|the|this) (?:screen|monitor|display)\b|\bscreen brightness\b|\bhidden files\b|\b(?:record|share|capture) (?:my|the|this) screen\b|\b(?:other|second|next) (?:monitor|screen|display)\b|\b(?:projector|headset volume)\b|\b(?:table|picture|image|photo|title|heading|paragraph|logo|column|row|cell|chart) (?:in|on|of|from) (?:this|the|my|that)\b|\b(?:mouse|headphones?|speakers?|webcam|usb|voice ?mail)\b|\bmy keyboard\b(?! shortcuts?)`,
     String.raw`\bmy status\b|\bin (?:this|my|the|that) (?:word|excel|powerpoint|google) (?:file|document|doc|sheet|slide)\b|\b(?:in|of|inside) (?:this|the|my) (?:\S+ )?(?:e-?mail|message|letter|chat|browser|website|video)\b`,
   ].join('|'),
 );
@@ -137,6 +137,7 @@ const OF_ANOTHER_AR = new RegExp(
     String.raw`(?:^| )(?:خفف|ارفع|زيد|زود|نقص|قلل|قوي|نزل|غير|عدل) (?:ال)?(?:اضاءه|سطوع|نور|دقه) (?:ال)?(?:شاشه|جهاز|كمبيوتر)(?= |$)|(?:^| )(?:ال)?ماوس(?= |$)|(?:^| )(?:سجل|صور|شارك) (?:ال)?شاشه(?= |$)|(?:^| )(?:ال)?شاشه (?:ال)?(?:ثانيه|تانيه|اخرى|اخري)(?= |$)|(?:^| )(?:ال|لل)?ويندوز(?= |$)`,
     // In a PDF editor «النموذج» is the form in front, and only in its settings a model: «امسح النموذج» empties the form.
     String.raw`^(?:امسح|فضي|فرغ|نظف|احذف|عب|عبي|املا|اطبع|احفظ|ارسل) (?:ال|هال|هذا ال)?نموذج$`,
+    String.raw`(?:^| )(?:ال)?بريد (?:ال)?صوتي(?= |$)`,
     String.raw`(?:^| )(?:في|من|داخل) (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رساله|بريد|محادثه|فيديو)(?= |$)`,
   ].join('|'),
 );
@@ -156,5 +157,10 @@ export function asksOfAnother(words: string): boolean {
   const said = normalize(withoutReason(words)).replace(BEFORE, '');
   if (!said || /\bzood\b|زود/.test(said)) return false;
   if (WHICH.test(said) || ASKED_AR.test(said) || strangeWords(said).length > 0) return true;
-  return [said, normalize(withoutWhy(words)).replace(BEFORE, '')].some((one) => OF_ANOTHER_EN.test(one) || OF_ANOTHER_AR.test(one));
+  return [said, normalize(withoutWhy(words)).replace(BEFORE, '')].some(namesAnother);
+}
+
+/** Whether another program or a thing of the computer's is named in `said`, as compared; an unknown word alone says nothing here. */
+export function namesAnother(said: string): boolean {
+  return OF_ANOTHER_EN.test(said) || OF_ANOTHER_AR.test(said);
 }

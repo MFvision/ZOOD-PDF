@@ -537,7 +537,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'ai',
     label: 'ask.settings.tapKey',
     kind: 'show',
-    names: ['tap key', 'the key i tap', 'right ctrl', 'right control', 'right command', 'مفتاح الضغط', 'المفتاح اللي اضغطه', 'كنترول اليمين'],
+    names: ['tap key', 'menu key', 'key to call you', 'المفتاح اللي اناديك فيه', 'the key i tap', 'right ctrl', 'right control', 'right command', 'مفتاح الضغط', 'المفتاح اللي اضغطه', 'كنترول اليمين'],
     desktop: true,
     unnamed: true,
   },

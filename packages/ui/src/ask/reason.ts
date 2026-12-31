@@ -66,7 +66,7 @@ const I_DO_AR = /(\S\s+)أ(?=(?:فتح|شتغل|سوق|ستخدم|شوف|قر[أ
 const saidOut = (words: string) => normalize(words.slice(0, 500).replace(I_DO_AR, '$1انا ا'));
 
 /** How many things `words` ask to be done. */
-function acts(words: string): number {
+export function acts(words: string): number {
   return words
     .split(/[,،.;؛!?؟\n]+/)
     .map(saidOut)

@@ -78,6 +78,14 @@ fixed, each with a test that fails on the commit before its fix.
   part that names a setting by itself, with a new sentence beside it. Measured on wordings written
   after the rule: 25 of 30 settings found and 29 of 34 requests about something else left alone;
   the misses were then mended. A new wording can still miss, and then goes to the model.
+- **"Don't listen to my microphone"**, "don't check for updates", «لا تحفظ محادثاتي» were answered
+  "Okay, I won't do that" and nothing changed. What ZOOD does by itself is now turned off (`HABITS`
+  in `ask/negation.ts`), or shown with what is still on: no switch turns off only the microphone, so
+  it says so and lights Ask ZOOD's own. Any other "don't" says that nothing was done and no setting changed.
+- **"Let it see the screen" off means no window is looked at.** A tap (to type, or twice for a reply)
+  took the picture without asking that switch, and a model that sees was shown it; the picture never
+  left the computer. The host now asks it everywhere (`eyes` in `src/ask/mod.rs`). A double tap then
+  says that the switch is off. The switch is shown for the models that only read words as well.
 - **"Should I do it?" is answered with the keys too**: "yes" or «نعم», said or typed, goes on with
   what was asked; "no", Esc or another request lets go of it (`held` in `Island.tsx`). The question
   says that a step may send, delete, pay or sign only where it may.

@@ -110,7 +110,7 @@ import { getSettings } from '../state/settings';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
 import { FOLLOW_UP_MS, answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, readAgainAs, safeSite, settledAnswer, siteAsked, siteName, stillFresh } from './followUp';
-import { refusal, settingRefused } from './negation';
+import { habitRefused, refusal, settingRefused } from './negation';
 import type { LastTurn } from './followUp';
 import { DECK_LOOKS, DECK_SIZES, canvasMeasure, deckAsked, deckFile, deckGrammar, deckPrompt, deckRequest, deckTopic, drawBackground, readDeck } from './deck';
 import type { DeckLook } from './deck';
@@ -1225,7 +1225,7 @@ function Island() {
       const moment = momentOf(await still(mine, invokeHost('ask_moment')));
       const sees = Boolean(brain.sees) && moment.screen;
       if (!sees && !moment.readable)
-        return setPhase({ kind: 'problem', message: 'ask.problem.screen' });
+        return setPhase({ kind: 'problem', message: prefs.screen ? 'ask.problem.screen' : 'ask.problem.screenOff' });
       if (!sees) setPhase({ kind: 'reading' });
       const text = await still(mine, wordsOfWindow(moment, brain));
       setPhase({ kind: 'drafting', app: moment.app });
@@ -2192,6 +2192,12 @@ function Island() {
     // "Don't delete page 3", «لا تحذف الصفحة»: nothing is done. A "don't" beside
     // something to do ("save but don't print") is the model's to read whole,
     // never a lane's that would see only the command's name (`negation.ts`).
+    // "Don't listen to my microphone", «لا تشوف شاشتي»: what ZOOD does by itself is turned off, or shown with what is still true.
+    const habit = !chosen && !past && !replying ? habitRefused(words) : null;
+    if (habit) {
+      if (!part && !plan.current) beginRun(words, [{ kind: 'do', words }], spoken, NO_MOMENT, true);
+      if (await settingsLane(words, spoken, false, habit.ask, habit.note)) return;
+    }
     const refused = !chosen && !past && !replying ? refusal(words) : null;
     if (refused === 'all') {
       // «لا ترد بالصوت», "no dark mode": a setting named with no verb is turned off.
@@ -2482,7 +2488,7 @@ function Island() {
    * row lit, and the change made — or, for Show me, left to the person.
    * False when no setting and no Settings page is named.
    */
-  const settingsLane = async (words: string, spoken: boolean, unknown = false, forced?: SettingAsk): Promise<boolean> => {
+  const settingsLane = async (words: string, spoken: boolean, unknown = false, forced?: SettingAsk, note?: TKey): Promise<boolean> => {
     const said = intentOf(words);
     // "What does night reading do?" is answered, not done.
     if (!unknown && !forced && !said && /[?؟]/.test(words)) return false;
@@ -2541,7 +2547,7 @@ function Island() {
       // "Fewer undo steps" names no number: the setting is shown, nothing is changed, and no tick says it was.
       if (asked && done.ran && mode === 'do' && asked.value === null && !asksToSee(words)) {
         verdict.current = answered('');
-        return (sayOnly(words, translate(language, 'ask.setting.choose', vars), spoken), true);
+        return (sayOnly(words, translate(language, note ?? 'ask.setting.choose', vars), spoken), true);
       }
       const say = unknown
         ? translate(language, 'ask.setting.unknown')
@@ -2553,7 +2559,7 @@ function Island() {
             ? translate(language, 'ask.setting.here', vars)
             : translate(language, done.reason === 'same' ? 'ask.setting.same' : 'ask.setting.done', vars);
       // No setting by that name, or one that could not be changed: said, with a cross on its line.
-      sayOnly(words, say, spoken, unknown || (Boolean(asked) && !done.ran));
+      sayOnly(words, note && done.ran ? `${say} ${translate(language, note)}` : say, spoken, unknown || (Boolean(asked) && !done.ran));
     } catch (error) {
       if (!live()) return true;
       endGuide();
