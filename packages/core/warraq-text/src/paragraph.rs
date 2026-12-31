@@ -69,6 +69,16 @@ pub fn detect_paragraphs(lines: &[TextLine]) -> Vec<Paragraph> {
     out
 }
 
+/// A line of a page as an editor takes it, or a piece of one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    pub line: TextLine,
+    /// The line it is, or is cut from: its index among those given.
+    pub of: usize,
+    /// Whether that one was cut.
+    pub cut: bool,
+}
+
 /// The lines of a page as an editor needs them, and their paragraphs.
 ///
 /// `reconstruct_lines` makes one line of everything on a baseline, which is
@@ -79,15 +89,29 @@ pub fn detect_paragraphs(lines: &[TextLine]) -> Vec<Paragraph> {
 /// pieces are gathered into columns by what is above them, and each
 /// column's paragraphs are found on their own.
 ///
-/// Returns the pieces, a column after a column, with for each whether it was
-/// cut from a longer line, and the paragraphs, whose `lines` index the
-/// pieces. A page of one column comes back as `detect_paragraphs` has it.
-pub fn edit_paragraphs(lines: &[TextLine]) -> (Vec<TextLine>, Vec<bool>, Vec<Paragraph>) {
-    let mut pieces: Vec<(TextLine, bool)> = vec![];
-    for line in lines {
-        let cut = split_at_gutters(line);
-        let split = cut.len() > 1;
-        pieces.extend(cut.into_iter().map(|piece| (piece, split)));
+/// A line has one size and one baseline, and a heading and the small print
+/// beside it have two: `set_in` says what the letters of a line are set in
+/// between two places across it, their size and their baseline, when it can.
+///
+/// Returns the pieces, a column after a column, and the paragraphs, whose
+/// `lines` index the pieces. A page of one column comes back as
+/// `detect_paragraphs` has it.
+pub fn edit_paragraphs(
+    lines: &[TextLine],
+    set_in: impl Fn(usize, (f32, f32)) -> Option<(f32, f32)>,
+) -> (Vec<Piece>, Vec<Paragraph>) {
+    let mut pieces: Vec<Piece> = vec![];
+    for (of, line) in lines.iter().enumerate() {
+        let parts = split_at_gutters(line);
+        let cut = parts.len() > 1;
+        pieces.extend(parts.into_iter().map(|line| {
+            let own = cut.then(|| set_in(of, (line.x, line.x + line.width)));
+            let line = match own.flatten() {
+                Some((size, baseline)) => line.set_in(size, baseline),
+                None => line,
+            };
+            Piece { line, of, cut }
+        }));
     }
     // Columns, in the order their first piece is met. A piece joins the
     // column whose last piece it follows.
@@ -97,13 +121,19 @@ pub fn edit_paragraphs(lines: &[TextLine]) -> (Vec<TextLine>, Vec<bool>, Vec<Par
         cut_extent: Option<(f32, f32)>,
     }
     let mut columns: Vec<Column> = vec![];
-    for (i, (piece, split)) in pieces.iter().enumerate() {
+    for (
+        i,
+        Piece {
+            line: piece, cut, ..
+        },
+    ) in pieces.iter().enumerate()
+    {
         let size = (piece.height / 1.2).max(1.0);
         let home = columns.iter().position(|column| {
-            let (last, last_split) =
-                &pieces[*column.members.last().expect("a column has a member")];
+            let above = &pieces[*column.members.last().expect("a column has a member")];
+            let last = &above.line;
             same_column(last, piece)
-                && match (*last_split, *split) {
+                && match (above.cut, *cut) {
                     (true, true) | (false, false) => true,
                     // A whole line under a column cut from longer lines
                     // belongs to it only when it fits inside it; a line the
@@ -130,29 +160,26 @@ pub fn edit_paragraphs(lines: &[TextLine]) -> (Vec<TextLine>, Vec<bool>, Vec<Par
             }
         };
         column.members.push(i);
-        if *split {
+        if *cut {
             let (x0, x1) = column.cut_extent.unwrap_or((f32::MAX, f32::MIN));
             column.cut_extent = Some((x0.min(piece.x), x1.max(piece.x + piece.width)));
         }
     }
-    let mut ordered: Vec<TextLine> = Vec::with_capacity(pieces.len());
-    let mut was_cut: Vec<bool> = Vec::with_capacity(pieces.len());
-    let mut paragraphs = vec![];
-    for column in &columns {
-        let start = ordered.len();
-        for &i in &column.members {
-            ordered.push(pieces[i].0.clone());
-            was_cut.push(pieces[i].1);
-        }
-        for range in paragraphs_in(&ordered[start..]) {
-            paragraphs.push((start + range.start, start + range.end));
-        }
-    }
-    let paragraphs = paragraphs
-        .into_iter()
-        .map(|(a, b)| paragraph_of(&ordered, a..b))
+    let ordered: Vec<Piece> = columns
+        .iter()
+        .flat_map(|column| column.members.iter().map(|&i| pieces[i].clone()))
         .collect();
-    (ordered, was_cut, paragraphs)
+    let lines: Vec<TextLine> = ordered.iter().map(|piece| piece.line.clone()).collect();
+    let mut paragraphs = vec![];
+    let mut start = 0;
+    for column in &columns {
+        let end = start + column.members.len();
+        for range in paragraphs_in(&lines[start..end]) {
+            paragraphs.push(paragraph_of(&lines, start + range.start..start + range.end));
+        }
+        start = end;
+    }
+    (ordered, paragraphs)
 }
 
 /// A line cut where a gutter runs through it: a gap between its letters much

@@ -67,6 +67,13 @@ pub struct MarkedGlyphs {
     /// after them, from its annotations' appearances (a filled form field's
     /// value among them), which are not the page's text to edit.
     pub page_glyphs: usize,
+    /// The operator that drew each glyph: its place in `shows`.
+    pub drawn_by: Vec<u32>,
+    /// The operators that show text, in the order they are met, those that
+    /// draw nothing too: where the pen stands as each begins, in page space.
+    pub shows: Vec<(f32, f32)>,
+    /// How many of those are the page's own content's.
+    pub page_shows: usize,
 }
 
 /// A straight line the page draws along one axis — a stroke, or a filled

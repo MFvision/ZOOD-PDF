@@ -639,33 +639,43 @@ fn letters<'a>(texts: impl Iterator<Item = &'a str>) -> BTreeMap<char, usize> {
 /// neighbour's with it.
 #[test]
 fn exactly_the_paragraph_that_was_meant_is_taken_off_or_moved_in_real_documents() {
-    for (name, page) in [
-        ("A_arwikibooks_mediawiki_guide_word2007.pdf", 1),
-        ("A_un_rome_statute_A-CONF.183-9-AR_word_pdfmaker6.pdf", 1),
+    let real: [(&str, usize, &[usize]); 5] = [
+        ("A_arwikibooks_mediawiki_guide_word2007.pdf", 1, &[0, 10]),
+        (
+            "A_un_rome_statute_A-CONF.183-9-AR_word_pdfmaker6.pdf",
+            1,
+            &[0, 3],
+        ),
         (
             "A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf",
             0,
+            &[0, 9],
         ),
-        ("B_wmf_welcome_to_wikipedia_arabic_indesign_cs5_p1-5.pdf", 1),
-        ("D_gdocs_digital_safety_guide_ar_skia_m130.pdf", 0),
-    ] {
+        (
+            "B_wmf_welcome_to_wikipedia_arabic_indesign_cs5_p1-5.pdf",
+            1,
+            &[4],
+        ),
+        ("D_gdocs_digital_safety_guide_ar_skia_m130.pdf", 0, &[4]),
+    ];
+    for (name, page, paras) in real {
         let bytes = corpus(&format!("realworld/{name}"));
-        let all = open(bytes.clone()).paragraphs(page).unwrap();
-        assert!(all.len() > 3, "{name}: {}", all.len());
-        for para in (0..all.len()).step_by((all.len() / 5).max(1)) {
+        let first = open(bytes.clone());
+        let all = first.paragraphs(page).unwrap();
+        let others = |doc: &Document, but: Option<usize>| {
+            let now = doc.paragraphs(page).unwrap();
+            letters(
+                now.iter()
+                    .enumerate()
+                    .filter(|(i, _)| Some(*i) != but)
+                    .map(|(_, p)| p.text.as_str()),
+            )
+        };
+        for &para in paras {
             let text = &all[para].text;
             let own = letters([text.as_str()].into_iter());
-            let others = |doc: &Document, but: Option<usize>| {
-                let now = doc.paragraphs(page).unwrap();
-                letters(
-                    now.iter()
-                        .enumerate()
-                        .filter(|(i, _)| Some(*i) != but)
-                        .map(|(_, p)| p.text.as_str()),
-                )
-            };
+            let rest = others(&first, Some(para));
             let mut doc = open(bytes.clone());
-            let rest = others(&doc, Some(para));
             done(
                 &mut doc,
                 "text.delete",

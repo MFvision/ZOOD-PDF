@@ -706,6 +706,9 @@ impl<'a> Device<'a> for GlyphDevice {
         // baseline direction of this run; device y grows downwards, so negate
         let angle = -(c[1] as f32).atan2(c[0] as f32);
         self.marked.inside.push(self.open.clone());
+        self.marked
+            .drawn_by
+            .push((self.marked.shows.len() as u32).saturating_sub(1));
         self.glyphs.push(PositionedGlyph {
             x: center.map(|p| p.0).unwrap_or(c[4] as f32),
             y: center.map(|p| p.1).unwrap_or(c[5] as f32),
@@ -726,6 +729,10 @@ impl<'a> Device<'a> for GlyphDevice {
     }
     fn end_marked_content(&mut self) {
         self.open.pop();
+    }
+    fn begin_show_text(&mut self, pen: Affine) {
+        let [.., x, y] = pen.as_coeffs();
+        self.marked.shows.push((x as f32, y as f32));
     }
 }
 
@@ -856,6 +863,7 @@ impl RenderDoc for HayroDoc {
         // form, 2026-12-21).
         interpret_page(page, &mut ctx, &mut dev);
         dev.marked.page_glyphs = dev.glyphs.len();
+        dev.marked.page_shows = dev.marked.shows.len();
         interpret_annotations(page, &mut ctx, &mut dev);
         let mut glyphs = dev.glyphs;
         shape_recover(&mut glyphs, &dev.font_data, &dev.skeleton_fonts);

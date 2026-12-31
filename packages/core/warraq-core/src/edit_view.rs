@@ -1,0 +1,705 @@
+//! A page's text as Edit holds it: its lines and paragraphs, and for each the
+//! operators of the page's content that draw it — so that what is moved,
+//! replaced or taken off is exactly the words that were meant.
+//!
+//! Where a paragraph's words are was not enough to go by. Taken up by where
+//! their operators start, a line set close under another took that one with
+//! it, and a line of Word's that starts with spaces nobody sees was left
+//! behind. The renderer says which operator drew each letter, and the lines
+//! say which letters they are read from.
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+
+use warraq_pdf::blocks::{turn_and_scale, BlockInfo, Held, TextRun};
+use warraq_pdf::Matrix;
+use warraq_text::{
+    detect_paragraphs, edit_paragraphs, is_mark_or_control, lines_and_glyphs, whole_paragraph,
+    Paragraph, Piece, PositionedGlyph, TextLine,
+};
+
+use crate::{CoreError, Document, Reading};
+
+/// x, top, width and height in points.
+pub(crate) type Rect = (f32, f32, f32, f32);
+
+/// How far apart two accounts of where one operator starts may be, in points.
+const SAME_PLACE: f32 = 0.1;
+/// How many operators one of the two lists may hold that the other does not,
+/// at one place: a hidden layer's form with all its text.
+const MAX_SKIPPED: usize = 4096;
+/// Comparisons made to pair one page's operators at most.
+const MAX_COMPARED: usize = 4_000_000;
+/// Pages whose text is kept for the next edit.
+const MAX_CACHED: usize = 4;
+
+/// The pages read for an edit, until something is edited.
+pub(crate) type Cache = std::cell::RefCell<HashMap<(usize, Reading), Rc<PageText>>>;
+
+/// A letter a line is read from.
+struct Letter {
+    /// Its middle, across the page.
+    middle: f32,
+    blank: bool,
+    /// Its size and its baseline; none for a space or a mark, which may have
+    /// others than the words they stand in.
+    set_in: Option<(f32, f32)>,
+    /// The run that starts the line of runs it is drawn in.
+    lead: Option<usize>,
+}
+
+impl Letter {
+    fn of(glyph: &PositionedGlyph, lead: Option<usize>) -> Letter {
+        let says = glyph.text.as_deref().unwrap_or("\u{FFFD}");
+        let blank = says.trim().is_empty();
+        let mark = says.chars().next().is_some_and(is_mark_or_control);
+        Letter {
+            middle: glyph.x + glyph.advance / 2.0,
+            blank,
+            set_in: (!blank && !mark).then_some((glyph.size, glyph.y)),
+            lead,
+        }
+    }
+}
+
+/// The size and the baseline that more than half of these letters share, to
+/// a tenth of a point or so. A line's own are those of the letter in it that
+/// stands highest, or comes first: a raised number's, or those of the heading
+/// in the next column, and what replaced the words was drawn in them.
+fn most_shared<'a>(letters: impl Iterator<Item = &'a Letter>) -> Option<(f32, f32)> {
+    let mut kinds: HashMap<(i64, i64), (usize, (f32, f32))> = HashMap::new();
+    let mut all = 0;
+    for (size, baseline) in letters.filter_map(|l| l.set_in) {
+        let near = |v: f32| (v * 10.0).round() as i64;
+        kinds
+            .entry((near(size), near(baseline)))
+            .or_insert((0, (size, baseline)))
+            .0 += 1;
+        all += 1;
+    }
+    // With those on the other side of a rounding.
+    let about = |(size, baseline): (i64, i64)| -> usize {
+        (-1..=1)
+            .flat_map(|a| (-1..=1).map(move |b| (a, b)))
+            .filter_map(|(a, b)| kinds.get(&(size.saturating_add(a), baseline.saturating_add(b))))
+            .map(|(n, _)| n)
+            .sum()
+    };
+    let (kind, (_, set_in)) = kinds.iter().max_by_key(|(kind, (n, _))| (*n, **kind))?;
+    (2 * about(*kind) > all).then_some(*set_in)
+}
+
+/// The lines glyphs are read as, each as most of its letters are set, with
+/// those letters and where each is among the glyphs.
+fn lines_as_set(
+    glyphs: &[PositionedGlyph],
+    lead_of: impl Fn(usize) -> Vec<Option<usize>>,
+) -> Vec<(TextLine, Vec<Letter>)> {
+    lines_and_glyphs(glyphs)
+        .into_iter()
+        .map(|(line, members)| {
+            let letters: Vec<Letter> = members
+                .into_iter()
+                .flat_map(|g| lead_of(g).into_iter().map(move |lead| (g, lead)))
+                .map(|(g, lead)| Letter::of(&glyphs[g], lead))
+                .collect();
+            let line = match most_shared(letters.iter()) {
+                Some((size, baseline)) if line.turned.is_none() => line.set_in(size, baseline),
+                _ => line,
+            };
+            (line, letters)
+        })
+        .collect()
+}
+
+/// One reading of a page's text.
+pub(crate) struct PageText {
+    lines: Vec<TextLine>,
+    /// The letters of each line.
+    letters: Vec<Vec<Letter>>,
+    /// Runs none of these lines is read from, and where each starts: what
+    /// they draw has no text, or says that it has none.
+    unread: Vec<(usize, (f32, f32))>,
+    /// The letters of each block, by its number, in the page's order.
+    blocks: Vec<(u32, Vec<PositionedGlyph>)>,
+}
+
+/// The lines of a page as the editor takes them, their paragraphs (whose
+/// `lines` index them), and the runs that draw each line.
+pub(crate) struct EditView {
+    pub lines: Vec<TextLine>,
+    pub paragraphs: Vec<Paragraph>,
+    runs: Vec<BTreeSet<usize>>,
+}
+
+/// A page's paragraphs as the editor holds them.
+pub(crate) struct EditText {
+    pub paragraphs: Vec<Paragraph>,
+    pub held: Vec<HeldText>,
+}
+
+/// Where a paragraph is and how it is set, in the frame its text is upright
+/// in: that of the page as shown, unless the text runs up its margin or the
+/// page was turned after a block was written.
+#[derive(Debug, Clone)]
+pub(crate) struct HeldText {
+    /// Its block, when it is one of its own.
+    pub block: Option<BlockInfo>,
+    /// From that frame to the page as shown.
+    pub upright: Matrix,
+    pub lines: Vec<TextLine>,
+    pub bbox: Rect,
+    /// What draws it.
+    pub held: Held,
+}
+
+/// For each operator the renderer met that shows text, which of the page's
+/// runs it is. Both list the page's in the order they come, so they pair one
+/// to one; where one of them met some that the other did not (a form on a
+/// layer that is not shown), they are brought together again by where the
+/// pen stands.
+fn paired(runs: &[TextRun], shows: &[(f32, f32)]) -> Vec<Option<usize>> {
+    // A run that carries on from the one before it says nothing of where it is.
+    let agree = |r: usize, s: usize| -> bool {
+        let (Some(run), Some((x, y))) = (runs.get(r), shows.get(s)) else {
+            return true;
+        };
+        run.at
+            .is_none_or(|(rx, ry)| (rx - x).abs() <= SAME_PLACE && (ry - y).abs() <= SAME_PLACE)
+    };
+    if runs.len() == shows.len() && (0..runs.len()).all(|k| agree(k, k)) {
+        return (0..runs.len()).map(Some).collect();
+    }
+    let mut out = vec![None; shows.len()];
+    let mut left = MAX_COMPARED;
+    let (mut r, mut s) = (0, 0);
+    while r < runs.len() && s < shows.len() {
+        if agree(r, s) {
+            out[s] = Some(r);
+            (r, s) = (r + 1, s + 1);
+            continue;
+        }
+        // Two that agree, and the two after them.
+        let mut meets = |r: usize, s: usize| -> bool {
+            left = left.saturating_sub(1);
+            r < runs.len()
+                && s < shows.len()
+                && runs[r].at.is_some()
+                && agree(r, s)
+                && agree(r + 1, s + 1)
+        };
+        let ahead = (1..=MAX_SKIPPED).find_map(|n| {
+            if meets(r + n, s) {
+                Some((n, 0))
+            } else if meets(r, s + n) {
+                Some((0, n))
+            } else if meets(r + n, s + n) {
+                Some((n, n))
+            } else {
+                None
+            }
+        });
+        let Some((a, b)) = ahead.filter(|_| left > 0) else {
+            break;
+        };
+        (r, s) = (r + a, s + b);
+    }
+    out
+}
+
+impl PageText {
+    /// The runs that draw each piece of the page's lines.
+    fn runs_of(&self, pieces: &[Piece]) -> Vec<BTreeSet<usize>> {
+        let mut out = vec![BTreeSet::new(); pieces.len()];
+        let mut of: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (k, piece) in pieces.iter().enumerate() {
+            of.entry(piece.of).or_default().push(k);
+        }
+        for (line, parts) in of {
+            for letter in self.letters.get(line).into_iter().flatten() {
+                let Some(lead) = letter.lead else { continue };
+                // How far it is from a piece: a mark may stand a little
+                // outside the letters, and a space in the gutter between two
+                // is nobody's.
+                let off = |k: usize| {
+                    let piece = &pieces[k].line;
+                    (piece.x - letter.middle)
+                        .max(letter.middle - (piece.x + piece.width))
+                        .max(0.0)
+                };
+                let nearest = match parts.as_slice() {
+                    [whole] => Some(*whole),
+                    parts => (parts.iter().copied())
+                        .min_by(|a, b| off(*a).total_cmp(&off(*b)))
+                        .filter(|k| !letter.blank || off(*k) <= 0.01),
+                };
+                if let Some(k) = nearest {
+                    out[k].insert(lead);
+                }
+            }
+        }
+        out
+    }
+
+    /// The lines as the editor takes them: a page set in columns — cards side
+    /// by side, a table — cut into its columns, so each is a paragraph of its
+    /// own (`warraq_text::edit_paragraphs`).
+    ///
+    /// A column can only be edited on its own when its text is drawn by runs
+    /// of its own. Where two pieces of a line share one — the whole line is
+    /// one operator, spaced out — the page keeps its lines whole, as
+    /// `detect_paragraphs` has them, rather than let an edit to one column
+    /// take its neighbour's text with it.
+    fn view(&self) -> EditView {
+        let (pieces, paragraphs) = edit_paragraphs(&self.lines, |line, (x0, x1)| {
+            let within = |l: &&Letter| l.middle >= x0 - 0.01 && l.middle <= x1 + 0.01;
+            most_shared(self.letters.get(line)?.iter().filter(within))
+        });
+        let runs = self.runs_of(&pieces);
+        let mut drawn: HashMap<(usize, usize), usize> = HashMap::new();
+        let own = pieces
+            .iter()
+            .zip(&runs)
+            .enumerate()
+            .all(|(k, (piece, runs))| {
+                !piece.cut
+                    || (!runs.is_empty()
+                        && runs
+                            .iter()
+                            .all(|run| *drawn.entry((piece.of, *run)).or_insert(k) == k))
+            });
+        if own {
+            return EditView {
+                lines: pieces.into_iter().map(|piece| piece.line).collect(),
+                paragraphs,
+                runs,
+            };
+        }
+        let whole: Vec<Piece> = (self.lines.iter().cloned().enumerate())
+            .map(|(of, line)| Piece {
+                line,
+                of,
+                cut: false,
+            })
+            .collect();
+        EditView {
+            paragraphs: detect_paragraphs(&self.lines),
+            runs: self.runs_of(&whole),
+            lines: self.lines.clone(),
+        }
+    }
+
+    /// What draws a paragraph: the runs its lines are read from, and those
+    /// that stand on its lines with nothing to read. Where no run could be
+    /// told, whatever starts in its box.
+    fn held(&self, view: &EditView, para: &Paragraph) -> Held {
+        let mut runs: BTreeSet<usize> = BTreeSet::new();
+        for &i in &para.lines {
+            runs.extend(view.runs.get(i).into_iter().flatten());
+        }
+        if runs.is_empty() {
+            return Held::Box(para.bbox);
+        }
+        for line in para.lines.iter().filter_map(|&i| view.lines.get(i)) {
+            if line.turned.is_some() {
+                continue;
+            }
+            let size = (line.height / 1.2).max(1.0);
+            let baseline = line.y + line.height / 1.2;
+            runs.extend(
+                self.unread
+                    .iter()
+                    .filter(|(_, (x, y))| {
+                        (y - baseline).abs() <= 0.35 * size
+                            && *x >= line.x - 0.2 * size
+                            && *x <= line.x + line.width + 0.2 * size
+                    })
+                    .map(|(run, _)| *run),
+            );
+        }
+        Held::Runs(runs.into_iter().collect())
+    }
+}
+
+/// A turned line as a level one, and the turn that takes it back.
+fn level(line: &TextLine) -> Option<(TextLine, Matrix)> {
+    let turned = line.turned.as_ref()?;
+    let x0 = turned.spans.iter().map(|s| s.0).fold(f32::MAX, f32::min);
+    let x1 = turned.spans.iter().map(|s| s.1).fold(f32::MIN, f32::max);
+    if turned.spans.is_empty() || !(x1 > x0 && turned.size > 0.0) {
+        return None;
+    }
+    let (s, c) = turned.angle.sin_cos();
+    Some((
+        TextLine {
+            text: line.text.clone(),
+            x: x0,
+            y: turned.baseline - turned.size,
+            width: x1 - x0,
+            height: 1.2 * turned.size,
+            direction: line.direction,
+            spans: turned.spans.clone(),
+            turned: None,
+        },
+        Matrix([c, -s, s, c, 0.0, 0.0]),
+    ))
+}
+
+/// A line with the box of its letters: a line's own box takes its last letter
+/// to be as wide as most are, and an Arabic line that starts with an alef (and
+/// most start with one) reached past its real edge, so what replaced it began
+/// that much further right.
+fn snug(mut line: TextLine) -> TextLine {
+    if line.turned.is_none() && line.spans.len() == line.text.chars().count() {
+        let letters = || {
+            line.text
+                .chars()
+                .zip(&line.spans)
+                .filter(|(c, _)| !c.is_whitespace())
+                .map(|(_, span)| *span)
+        };
+        let x0 = letters().map(|s| s.0).fold(f32::MAX, f32::min);
+        let x1 = letters().map(|s| s.1).fold(f32::MIN, f32::max);
+        if x1 > x0 && x0.is_finite() && x1.is_finite() {
+            (line.x, line.width) = (x0, x1 - x0);
+        }
+    }
+    line
+}
+
+/// The box round lines; `otherwise` when there are none.
+fn round(lines: &[TextLine], otherwise: Rect) -> Rect {
+    if lines.is_empty() {
+        return otherwise;
+    }
+    let left = lines.iter().map(|l| l.x).fold(f32::MAX, f32::min);
+    let top = lines.iter().map(|l| l.y).fold(f32::MAX, f32::min);
+    let right = lines.iter().map(|l| l.x + l.width).fold(f32::MIN, f32::max);
+    let bottom = lines
+        .iter()
+        .map(|l| l.y + l.height)
+        .fold(f32::MIN, f32::max);
+    (left, top, right - left, bottom - top)
+}
+
+/// The box round a box that is turned.
+pub(crate) fn turned_box(m: Matrix, (x, y, w, h): Rect) -> Rect {
+    if m == Matrix::IDENTITY {
+        return (x, y, w, h);
+    }
+    let corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| m.apply(x, y));
+    let left = corners.iter().map(|p| p.0).fold(f32::MAX, f32::min);
+    let right = corners.iter().map(|p| p.0).fold(f32::MIN, f32::max);
+    let top = corners.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+    let bottom = corners.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+    (left, top, right - left, bottom - top)
+}
+
+/// The glyphs of the page as shown, in the frame `upright` takes to it.
+fn in_frame(glyphs: &[PositionedGlyph], upright: Matrix) -> Vec<PositionedGlyph> {
+    let back = (upright != Matrix::IDENTITY)
+        .then(|| upright.invert())
+        .flatten();
+    let Some(back) = back else {
+        return glyphs.to_vec();
+    };
+    let turn = (-upright.0[1]).atan2(upright.0[0]);
+    glyphs
+        .iter()
+        .cloned()
+        .map(|mut g| {
+            (g.x, g.y) = back.apply(g.x, g.y);
+            let angle = g.angle - turn;
+            g.angle = angle.sin().atan2(angle.cos());
+            if g.angle.abs() < 0.01 {
+                g.angle = 0.0;
+            }
+            g
+        })
+        .collect()
+}
+
+/// Where among the page's paragraphs a block is read. In a row of others, in
+/// its turn; else after the nearest one above it that it stands under, or
+/// before the first below it. So a paragraph that is changed where it stands
+/// keeps its number, and someone who steps through the page meets the words
+/// where they see them.
+fn place_in_reading(paragraphs: &[Paragraph], block: &Paragraph) -> usize {
+    let (x, y, w, _) = block.bbox;
+    let size = block.font_size.max(1.0);
+    let boxes = || paragraphs.iter().map(|p| p.bbox).enumerate();
+    let beside = || boxes().filter(|(_, b)| (b.0 + b.2).min(x + w) > b.0.max(x));
+    let above = beside()
+        .filter(|(_, b)| b.1 < y - 0.3 * size)
+        .max_by(|(_, a), (_, b)| (a.1 + a.3).total_cmp(&(b.1 + b.3)));
+    // Close under one of its size: of the same column.
+    if let Some((i, b)) = above {
+        let like = (paragraphs[i].font_size - block.font_size).abs() <= 0.3 * size;
+        if like && y - (b.1 + b.3) < size {
+            return i + 1;
+        }
+    }
+    let row: Vec<(usize, Rect)> = boxes()
+        .filter(|(_, b)| (b.1 - y).abs() <= 0.5 * size)
+        .collect();
+    if let (Some((first, a)), Some((last, b))) = (row.first(), row.last()) {
+        let from_right = if first == last {
+            block.direction == warraq_text::Direction::Rtl
+        } else {
+            a.0 > b.0
+        };
+        let after = |b: &Rect| if from_right { b.0 < x } else { b.0 > x };
+        return row
+            .iter()
+            .find(|(_, b)| after(b))
+            .map_or(last + 1, |(i, _)| *i);
+    }
+    let below = beside()
+        .filter(|(_, b)| b.1 >= y)
+        .min_by(|(_, a), (_, b)| a.1.total_cmp(&b.1));
+    match (above, below) {
+        (Some((i, _)), _) => i + 1,
+        (None, Some((i, _))) => i,
+        // Beside nothing at all: by its height on the page.
+        (None, None) => paragraphs
+            .iter()
+            .position(|p| p.bbox.1 > y)
+            .unwrap_or(paragraphs.len()),
+    }
+}
+
+impl HeldText {
+    /// The size of its first line, and that line's baseline.
+    pub fn first(&self) -> (f32, f32) {
+        let line = self.lines.first();
+        let size = line.map_or(1.0, |l| (l.height / 1.2).max(1.0));
+        (size, line.map_or(self.bbox.1, |l| l.y) + size)
+    }
+
+    /// The left and right edges a block's text is kept between, in the
+    /// frame its lines are in.
+    pub fn kept_edges(&self) -> Option<(f32, f32)> {
+        let block = self.block.as_ref()?;
+        let (a, b) = block.layout.edges?;
+        let back = block.to_shown.then(self.upright.invert()?);
+        let (x0, x1) = (back.apply(a, 0.0).0, back.apply(b, 0.0).0);
+        (x0.is_finite() && x1.is_finite() && x1 > x0).then_some((x0, x1))
+    }
+
+    /// The edges it is set between: those it is kept between, or its own.
+    pub fn edges(&self) -> (f32, f32) {
+        let (x, _, w, _) = self.bbox;
+        self.kept_edges().unwrap_or((x, x + w))
+    }
+}
+
+/// A block's letters as a line, when none of them says anything: a file whose
+/// font does not say what its letters are is still one whose words can be
+/// moved, and moved again.
+fn unreadable(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
+    let seen = || glyphs.iter().filter(|g| g.size > 0.0);
+    let Some(size) = seen().map(|g| g.size).max_by(f32::total_cmp) else {
+        return vec![];
+    };
+    let left = seen().map(|g| g.x).fold(f32::MAX, f32::min);
+    let right = seen().map(|g| g.x + g.advance).fold(f32::MIN, f32::max);
+    let baseline = seen().map(|g| g.y).fold(f32::MIN, f32::max);
+    vec![TextLine {
+        text: "\u{FFFD}".into(),
+        x: left,
+        y: baseline - size,
+        width: (right - left).max(0.1),
+        height: 1.2 * size,
+        direction: warraq_text::Direction::Ltr,
+        spans: vec![],
+        turned: None,
+    }]
+}
+
+impl Document {
+    /// A page's text and what draws it, from one reading of the page.
+    fn page_text(&self, index: usize, reading: Reading) -> Result<Rc<PageText>, CoreError> {
+        if let Some(known) = self.edit_cache.borrow().get(&(index, reading)) {
+            return Ok(known.clone());
+        }
+        let page = self.read_glyph_sets(index, &[reading])?;
+        let set = page.sets.into_iter().next().unwrap_or_default();
+        // A page whose content is too long to edit is still read.
+        let runs = self.pdf.text_runs(index).unwrap_or_default();
+        let run_of = paired(&runs, &page.shows);
+        let lead_of = |glyph: usize| {
+            let show = *page.drawn_by.get(glyph)?;
+            let run = run_of.get(show as usize).copied().flatten()?;
+            Some(runs[run].lead)
+        };
+        let mut from: Vec<Vec<usize>> = vec![vec![]; set.glyphs.len()];
+        for (glyph, home) in &set.from {
+            if let Some(home) = home {
+                from[*home].push(*glyph);
+            }
+        }
+        let (lines, letters): (Vec<TextLine>, Vec<Vec<Letter>>) = lines_as_set(&set.glyphs, |g| {
+            from[g].iter().map(|n| lead_of(*n)).collect()
+        })
+        .into_iter()
+        .unzip();
+        let read: BTreeSet<usize> = letters.iter().flatten().filter_map(|l| l.lead).collect();
+        let unread = runs
+            .iter()
+            .enumerate()
+            .filter(|(k, run)| run.block.is_none() && !read.contains(k))
+            .filter_map(|(k, run)| Some((k, run.at?)))
+            .collect();
+        let text = Rc::new(PageText {
+            lines,
+            letters,
+            unread,
+            blocks: page.blocks,
+        });
+        let mut cache = self.edit_cache.borrow_mut();
+        if cache.len() >= MAX_CACHED {
+            cache.clear();
+        }
+        cache.insert((index, reading), text.clone());
+        Ok(text)
+    }
+
+    /// The lines of a page as the editor takes them, and their paragraphs.
+    pub(crate) fn edit_view(&self, index: usize, reading: Reading) -> Result<EditView, CoreError> {
+        Ok(self.page_text(index, reading)?.view())
+    }
+
+    /// The page's paragraphs and how each is held.
+    pub(crate) fn edit_text(&self, index: usize) -> Result<EditText, CoreError> {
+        let page = self.page_text(index, Reading::Own)?;
+        let mut view = page.view();
+        let paragraphs = std::mem::take(&mut view.paragraphs);
+        let mut out = EditText {
+            paragraphs: vec![],
+            held: vec![],
+        };
+        for mut para in paragraphs {
+            let held = page.held(&view, &para);
+            let lines: Vec<TextLine> = para
+                .lines
+                .iter()
+                .filter_map(|&i| view.lines.get(i).cloned())
+                .map(snug)
+                .collect();
+            para.bbox = round(&lines, para.bbox);
+            let turned = match lines.as_slice() {
+                [line] => level(line),
+                _ => None,
+            };
+            let (lines, upright, bbox) = match turned {
+                Some((line, upright)) => {
+                    let bbox = (line.x, line.y, line.width, line.height);
+                    (vec![line], upright, bbox)
+                }
+                None => (lines, Matrix::IDENTITY, para.bbox),
+            };
+            out.held.push(HeldText {
+                block: None,
+                upright,
+                lines,
+                bbox,
+                held,
+            });
+            out.paragraphs.push(para);
+        }
+        if page.blocks.is_empty() {
+            return Ok(out);
+        }
+        let known = self.pdf.text_blocks(index)?;
+        let mut before = view.lines.len();
+        for (id, glyphs) in &page.blocks {
+            let Some(block) = known.iter().find(|b| b.id == *id) else {
+                continue;
+            };
+            let (upright, scale) =
+                turn_and_scale(block.to_shown).unwrap_or((Matrix::IDENTITY, 1.0));
+            let glyphs = in_frame(glyphs, upright);
+            let mut lines: Vec<TextLine> = lines_as_set(&glyphs, |_| vec![None])
+                .into_iter()
+                .map(|(line, _)| snug(line))
+                .collect();
+            if lines.is_empty() {
+                lines = unreadable(&glyphs);
+            }
+            let Some(mut para) = whole_paragraph(&lines) else {
+                continue;
+            };
+            let bbox = para.bbox;
+            if let Some(alignment) = block.layout.alignment {
+                para.alignment = alignment;
+            }
+            if let Some(direction) = block.layout.direction {
+                para.direction = direction;
+            }
+            if let Some(leading) = block.layout.leading {
+                para.leading = leading * scale;
+            }
+            para.bbox = turned_box(upright, bbox);
+            for i in &mut para.lines {
+                *i += before;
+            }
+            before += lines.len();
+            let at = place_in_reading(&out.paragraphs, &para);
+            out.paragraphs.insert(at, para);
+            out.held.insert(
+                at,
+                HeldText {
+                    block: Some(*block),
+                    upright,
+                    lines,
+                    bbox,
+                    held: Held::Block(*id),
+                },
+            );
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(k: usize, at: Option<(f32, f32)>) -> TextRun {
+        TextRun {
+            lead: k,
+            at,
+            block: None,
+        }
+    }
+
+    #[test]
+    fn the_renderers_operators_pair_with_the_pages_runs() {
+        let runs: Vec<TextRun> = (0..5)
+            .map(|k| run(k, Some((10.0 * k as f32, 5.0))))
+            .collect();
+        let shows: Vec<(f32, f32)> = (0..5).map(|k| (10.0 * k as f32, 5.02)).collect();
+        let all: Vec<Option<usize>> = (0..5).map(Some).collect();
+        assert_eq!(paired(&runs, &shows), all);
+
+        // The renderer passed over a layer that is not shown.
+        let some = [shows[0], shows[3], shows[4]];
+        assert_eq!(paired(&runs, &some), [Some(0), Some(3), Some(4)]);
+        // And met one the page's own list does not have.
+        let more = [shows[0], (500.0, 5.0), shows[1], shows[2]];
+        assert_eq!(paired(&runs, &more), [Some(0), None, Some(1), Some(2)]);
+        // A run that carries on goes with the one before it.
+        let mut carried = runs.clone();
+        carried[1].at = None;
+        assert_eq!(
+            paired(&carried, &[shows[0], (33.0, 5.0), shows[2]]),
+            [Some(0), Some(1), Some(2)]
+        );
+        // Nothing in common, and nothing at all.
+        assert_eq!(
+            paired(&runs, &[(f32::NAN, 1.0), (900.0, 1.0)]),
+            [None, None]
+        );
+        assert!(paired(&runs, &[]).is_empty());
+        assert_eq!(paired(&[], &shows), [None; 5]);
+    }
+}

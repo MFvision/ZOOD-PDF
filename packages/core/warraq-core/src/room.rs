@@ -8,7 +8,7 @@
 use serde::Serialize;
 use warraq_pdf::Matrix;
 
-use crate::text::{turned_box, Rect};
+use crate::edit_view::{turned_box, Rect};
 use crate::{CoreError, Document};
 
 /// How far a colour is from another (0 to 765) before it is something else.

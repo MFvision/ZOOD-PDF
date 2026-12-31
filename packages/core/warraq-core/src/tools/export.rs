@@ -161,7 +161,7 @@ pub fn call(
             let lines = if a.reading {
                 doc.text_lines(a.page)?
             } else {
-                doc.edit_view(a.page, crate::Reading::Page)?.0
+                doc.edit_view(a.page, crate::Reading::Page)?.lines
             };
             let links = web_links(doc, a.page);
             // What each line is set in, as the file names it: a paragraph of

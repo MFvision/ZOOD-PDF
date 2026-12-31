@@ -3,10 +3,11 @@ use serde::Serialize;
 use warraq_pdf::PdfDocument;
 use warraq_render::RenderDoc;
 use warraq_text::{
-    find_in_lines, reconstruct_lines, with_actual_text, PositionedGlyph, SearchNormalization,
-    TextLine,
+    find_in_lines, reconstruct_lines, with_actual_text_and_homes, PositionedGlyph,
+    SearchNormalization, TextLine,
 };
 
+mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
 mod room;
@@ -87,21 +88,30 @@ enum Reading {
     Own,
 }
 
+/// The glyphs a reading takes.
+#[derive(Default)]
+struct GlyphSet {
+    glyphs: Vec<PositionedGlyph>,
+    /// Each glyph of the page it was made from, by its place among all the
+    /// page draws, and which of `glyphs` says what it says: a run marked with
+    /// `/ActualText` is one.
+    from: Vec<(usize, Option<usize>)>,
+}
+
 /// One reading of a page's glyphs.
 #[derive(Default)]
 struct PageGlyphs {
-    /// The glyphs each reading asked for takes.
-    sets: Vec<Vec<PositionedGlyph>>,
-    /// Whether any is in one of Warraq's marks, and whether an annotation
-    /// drew any.
+    /// What each reading asked for takes.
+    sets: Vec<GlyphSet>,
+    /// Whether any is in one of Warraq's marks.
     marked: bool,
-    annotated: bool,
     /// Each block of text of its own, by its number, in the page's order.
-    blocks: Blocks,
+    blocks: Vec<(u32, Vec<PositionedGlyph>)>,
+    /// The operator that drew each glyph of the page's content, and where
+    /// the pen stood as each operator began.
+    drawn_by: Vec<u32>,
+    shows: Vec<(f32, f32)>,
 }
-
-/// The glyphs of each block of a page.
-type Blocks = Vec<(u32, Vec<PositionedGlyph>)>;
 
 /// The document drawn without its text (`export.picture`), made once when
 /// asked for; with, for each page, whether all its text was invisible.
@@ -132,7 +142,7 @@ pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
     lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
-    blocks_cache: std::cell::RefCell<std::collections::HashMap<usize, Blocks>>,
+    edit_cache: edit_view::Cache,
     textless: std::cell::RefCell<Option<Textless>>,
 }
 
@@ -154,7 +164,7 @@ impl Document {
             pdf,
             render,
             lines_cache: Default::default(),
-            blocks_cache: Default::default(),
+            edit_cache: Default::default(),
             textless: Default::default(),
         })
     }
@@ -214,25 +224,19 @@ impl Document {
             return Ok(l.clone());
         }
         // The page's text and all of it come from one reading of the page,
-        // and are kept together: search after Export or Edit reads no page
+        // and are kept together: search after Export or Compare reads no page
         // twice. On a page without Warraq's marks they are the same lines.
         let readings: &[Reading] = match reading {
-            Reading::Marks => &[Reading::Marks],
-            _ => &[
-                Reading::Content,
-                Reading::Everything,
-                Reading::Page,
-                Reading::Own,
-            ],
+            Reading::Content | Reading::Everything => &[Reading::Content, Reading::Everything],
+            _ => std::slice::from_ref(&reading),
         };
         let page = self.read_glyph_sets(index, readings)?;
-        let same = !page.marked && !page.annotated && page.blocks.is_empty();
         let mut wanted = None;
         let mut first: Option<Vec<TextLine>> = None;
-        for (r, glyphs) in readings.iter().zip(page.sets) {
+        for (r, set) in readings.iter().zip(page.sets) {
             let lines = match &first {
-                Some(lines) if same => lines.clone(),
-                _ => reconstruct_lines(&glyphs),
+                Some(lines) if !page.marked => lines.clone(),
+                _ => reconstruct_lines(&set.glyphs),
             };
             if *r == reading {
                 wanted = Some(lines.clone());
@@ -240,24 +244,7 @@ impl Document {
             first.get_or_insert_with(|| lines.clone());
             self.lines_cache.borrow_mut().insert((index, *r), lines);
         }
-        if reading != Reading::Marks {
-            self.blocks_cache.borrow_mut().insert(index, page.blocks);
-        }
         Ok(wanted.unwrap_or_default())
-    }
-
-    /// The glyphs of each block of text of its own on the page.
-    fn cached_blocks(&self, index: usize) -> Result<Blocks, CoreError> {
-        if let Some(blocks) = self.blocks_cache.borrow().get(&index) {
-            return Ok(blocks.clone());
-        }
-        self.cached_lines(index, Reading::Own)?;
-        Ok(self
-            .blocks_cache
-            .borrow()
-            .get(&index)
-            .cloned()
-            .unwrap_or_default())
     }
 
     /// The glyphs of the page a reading takes.
@@ -271,7 +258,8 @@ impl Document {
             .sets
             .into_iter()
             .next()
-            .unwrap_or_default())
+            .unwrap_or_default()
+            .glyphs)
     }
 
     /// The glyphs each of `readings` takes, from one reading of the page, and
@@ -329,18 +317,26 @@ impl Document {
             })
             .collect();
         let page_glyphs = marked.page_glyphs.min(glyphs.len());
-        let annotated = page_glyphs < glyphs.len();
         // Glyphs inside `/ActualText` read as that text — when the sequences
         // pair; otherwise as they are.
         let texts: Option<Vec<Option<String>>> =
             sequences.map(|s| s.into_iter().map(|s| s.actual_text).collect());
         let take = |wanted: &mut dyn Iterator<Item = usize>| {
-            let (glyphs, inside): (Vec<_>, Vec<_>) = wanted
-                .map(|n| (glyphs[n].clone(), inside[n].clone()))
+            let members: Vec<usize> = wanted.collect();
+            let (glyphs, inside): (Vec<_>, Vec<_>) = members
+                .iter()
+                .map(|&n| (glyphs[n].clone(), inside[n].clone()))
                 .unzip();
-            match &texts {
-                Some(texts) => with_actual_text(glyphs, &inside, texts),
-                None => glyphs,
+            let (glyphs, homes) = match &texts {
+                Some(texts) => with_actual_text_and_homes(glyphs, &inside, texts),
+                None => {
+                    let each = (0..glyphs.len()).map(Some).collect();
+                    (glyphs, each)
+                }
+            };
+            GlyphSet {
+                glyphs,
+                from: members.into_iter().zip(homes).collect(),
             }
         };
         let sets = readings
@@ -370,13 +366,17 @@ impl Document {
         }
         let blocks = members
             .into_iter()
-            .map(|(id, members)| (id, take(&mut members.into_iter())))
+            .map(|(id, members)| (id, take(&mut members.into_iter()).glyphs))
             .collect();
+        let (mut drawn_by, mut shows) = (marked.drawn_by, marked.shows);
+        drawn_by.truncate(page_glyphs);
+        shows.truncate(marked.page_shows);
         Ok(PageGlyphs {
             sets,
             marked: any_mark,
-            annotated,
             blocks,
+            drawn_by,
+            shows,
         })
     }
 
@@ -517,7 +517,7 @@ impl Document {
 
     pub fn pdf_mut(&mut self) -> &mut PdfDocument {
         self.lines_cache.borrow_mut().clear();
-        self.blocks_cache.borrow_mut().clear();
+        self.edit_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();
         &mut self.pdf
     }
@@ -551,7 +551,7 @@ impl Document {
         let bytes = self.pdf.save_to_vec()?;
         self.render = open_renderer(&self.pdf, bytes, None)?;
         self.lines_cache.borrow_mut().clear();
-        self.blocks_cache.borrow_mut().clear();
+        self.edit_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();
         Ok(())
     }

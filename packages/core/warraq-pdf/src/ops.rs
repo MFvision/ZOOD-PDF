@@ -519,7 +519,7 @@ pub fn erase_area(
     rect: (f32, f32, f32, f32),
 ) -> Result<usize> {
     let area = shown_area(pdf, page_index, rect)?;
-    pdf.delete_text(page_index, &Held::Page(area))
+    pdf.delete_text(page_index, &Held::Box(area))
 }
 
 /// A box of the page's user space (x, y of the bottom edge, width, height)
@@ -588,22 +588,6 @@ pub fn cover_area(
     pdf.put_content(page_id, content)
 }
 
-/// Where each text-showing operator of a page's own text starts, on the page
-/// as shown, and its size: what a caller needs to tell whether two pieces of
-/// a line are drawn by runs of their own.
-pub fn show_run_origins(pdf: &PdfDocument, page_index: usize) -> Result<Vec<(f32, f32, f32)>> {
-    let frame = pdf.display_frame(page_index)?;
-    Ok(PageText::read(pdf, page_index)?
-        .runs
-        .iter()
-        .filter(|run| run.block.is_none())
-        .map(|run| {
-            let (x, y) = frame.shown(run.x, run.y);
-            (x, y, run.size)
-        })
-        .collect())
-}
-
 /// Erase a paragraph and draw `edit.text` in its place, reflowed to the box width
 /// with correct shaping and bidi. Returns the number of lines drawn.
 ///
@@ -632,7 +616,7 @@ pub fn replace_paragraph(
     );
     let (_, lines_drawn) = pdf.set_text(
         page_index,
-        Some(&Held::Page(area)),
+        Some(&Held::Box(area)),
         &NewText {
             text: edit.text,
             face: &face,

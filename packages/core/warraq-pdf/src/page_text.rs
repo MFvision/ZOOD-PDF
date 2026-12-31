@@ -14,14 +14,14 @@
 //! can lose an inline picture (`lex`). A form is never changed in place —
 //! other pages, and its other uses on this one, go on drawing it as it was:
 //! the one use whose text changed is given a copy of its own.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
 use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId};
 
-use crate::blocks::{Layout, TAG};
+use crate::blocks::{Held, Layout, TAG};
 use crate::lex::Op;
 use crate::text_walk::Matrix;
 use crate::{Error, PdfDocument, Result};
@@ -402,6 +402,66 @@ impl PageText {
             }
         }
         out
+    }
+
+    /// The runs an edit is about.
+    pub fn held(
+        &self,
+        doc: &lopdf::Document,
+        frame: &crate::frame::Frame,
+        held: &Held,
+    ) -> Vec<usize> {
+        match held {
+            Held::Block(id) => self.of_block(*id),
+            Held::Box(area) => self.within(frame, *area),
+            Held::Runs(leads) => self.led_by(doc, leads),
+        }
+    }
+
+    /// The runs of the page's own text whose lines `leads` start. Runs that
+    /// stand for one text together (`/ActualText`) go together.
+    fn led_by(&self, doc: &lopdf::Document, leads: &[usize]) -> Vec<usize> {
+        let mut leads: BTreeSet<usize> = leads.iter().copied().collect();
+        let mut says: HashMap<usize, bool> = HashMap::new();
+        let mut spoken = |sequence: usize| -> bool {
+            *says.entry(sequence).or_insert_with(|| {
+                self.properties(doc, sequence)
+                    .is_some_and(|p| p.has(b"ActualText"))
+            })
+        };
+        // The outermost sequence round a run that says what it says.
+        let texts: Vec<Option<usize>> = self
+            .runs
+            .iter()
+            .map(|run| {
+                let (mut at, mut found) = (run.inside, None);
+                while let Some(s) = at {
+                    if spoken(s) {
+                        found = Some(s);
+                    }
+                    at = self.sequences[s].parent;
+                }
+                found
+            })
+            .collect();
+        loop {
+            let said: BTreeSet<usize> = (self.runs.iter().zip(&texts))
+                .filter(|(run, _)| leads.contains(&run.lead))
+                .filter_map(|(_, text)| *text)
+                .collect();
+            let before = leads.len();
+            for (run, text) in self.runs.iter().zip(&texts) {
+                if text.is_some_and(|s| said.contains(&s)) {
+                    leads.insert(run.lead);
+                }
+            }
+            if leads.len() == before {
+                break;
+            }
+        }
+        (0..self.runs.len())
+            .filter(|&k| self.runs[k].block.is_none() && leads.contains(&self.runs[k].lead))
+            .collect()
     }
 
     /// The runs of the block `id`.

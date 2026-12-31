@@ -7,19 +7,14 @@
 //! says how that is written into the file, and how words that were added,
 //! changed or moved stay a block of their own.
 use serde::Serialize;
-use warraq_pdf::blocks::{turn_and_scale, BlockInfo, Face, Held, Layout, NewText};
+use warraq_pdf::blocks::{Face, Held, Layout, NewText};
 use warraq_pdf::ownfont::PageFonts;
 use warraq_pdf::Matrix;
-use warraq_text::{
-    detect_paragraphs, edit_paragraphs, reconstruct_lines, whole_paragraph, Direction, Paragraph,
-    PositionedGlyph, TextLine,
-};
+use warraq_text::{Direction, Paragraph, TextLine};
 
+use crate::edit_view::{HeldText, Rect};
 use crate::room::{self, Room};
-use crate::{CoreError, Document, Reading};
-
-/// x, top, width and height in points.
-pub(crate) type Rect = (f32, f32, f32, f32);
+use crate::{CoreError, Document};
 
 /// The least and the most a block may be scaled by at once.
 const SCALE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
@@ -98,114 +93,6 @@ pub(crate) fn size_matching_width(
     size * (was / now).clamp(0.75, 1.0)
 }
 
-/// A page's paragraphs as the editor holds them.
-struct EditText {
-    paragraphs: Vec<Paragraph>,
-    held: Vec<HeldText>,
-}
-
-/// Where a paragraph is and how it is set, in the frame its text is upright
-/// in: that of the page as shown, unless the text runs up its margin or the
-/// page was turned after a block was written.
-#[derive(Debug, Clone)]
-struct HeldText {
-    /// Its block, when it is one of its own.
-    block: Option<BlockInfo>,
-    /// From that frame to the page as shown.
-    upright: Matrix,
-    lines: Vec<TextLine>,
-    bbox: Rect,
-}
-
-fn frame_line_of(line: &TextLine) -> Option<(TextLine, Matrix)> {
-    let turned = line.turned.as_ref()?;
-    let x0 = turned.spans.iter().map(|s| s.0).fold(f32::MAX, f32::min);
-    let x1 = turned.spans.iter().map(|s| s.1).fold(f32::MIN, f32::max);
-    if turned.spans.is_empty() || !(x1 > x0 && turned.size > 0.0) {
-        return None;
-    }
-    let (s, c) = turned.angle.sin_cos();
-    Some((
-        TextLine {
-            text: line.text.clone(),
-            x: x0,
-            y: turned.baseline - turned.size,
-            width: x1 - x0,
-            height: 1.2 * turned.size,
-            direction: line.direction,
-            spans: turned.spans.clone(),
-            turned: None,
-        },
-        Matrix([c, -s, s, c, 0.0, 0.0]),
-    ))
-}
-
-/// A line with the box of its letters: a line's own box takes its last letter
-/// to be as wide as most are, and an Arabic line that starts with an alef (and
-/// most start with one) reached past its real edge, so what replaced it began
-/// that much further right.
-fn snug(mut line: TextLine) -> TextLine {
-    if line.turned.is_none() && line.spans.len() == line.text.chars().count() {
-        let letters = || {
-            line.text
-                .chars()
-                .zip(&line.spans)
-                .filter(|(c, _)| !c.is_whitespace())
-                .map(|(_, span)| *span)
-        };
-        let x0 = letters().map(|s| s.0).fold(f32::MAX, f32::min);
-        let x1 = letters().map(|s| s.1).fold(f32::MIN, f32::max);
-        if x1 > x0 && x0.is_finite() && x1.is_finite() {
-            (line.x, line.width) = (x0, x1 - x0);
-        }
-    }
-    line
-}
-
-/// The box round lines; that of `otherwise` when there are none.
-fn round(lines: &[TextLine], otherwise: Rect) -> Rect {
-    if lines.is_empty() {
-        return otherwise;
-    }
-    let left = lines.iter().map(|l| l.x).fold(f32::MAX, f32::min);
-    let top = lines.iter().map(|l| l.y).fold(f32::MAX, f32::min);
-    let right = lines.iter().map(|l| l.x + l.width).fold(f32::MIN, f32::max);
-    let bottom = lines
-        .iter()
-        .map(|l| l.y + l.height)
-        .fold(f32::MIN, f32::max);
-    (left, top, right - left, bottom - top)
-}
-
-/// Where among the page's paragraphs a block is read: after the nearest one
-/// above it that it stands under, or before the first below it. So a
-/// paragraph that is changed where it stands keeps its number, and someone
-/// who steps through the page meets the words where they see them.
-fn place_in_reading(paragraphs: &[Paragraph], (x, y, w, _): Rect) -> usize {
-    let beside = || {
-        paragraphs
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (i, p.bbox))
-            .filter(|(_, b)| (b.0 + b.2).min(x + w) > b.0.max(x))
-    };
-    let above = beside()
-        .filter(|(_, b)| b.1 < y)
-        .max_by(|(_, a), (_, b)| a.1.total_cmp(&b.1));
-    let below = beside()
-        .filter(|(_, b)| b.1 >= y)
-        .min_by(|(_, a), (_, b)| a.1.total_cmp(&b.1));
-    match (above, below) {
-        (Some((i, _)), _) => i + 1,
-        (None, Some((i, _))) => i,
-        // Beside nothing at all: by its height on the page.
-        (None, None) => paragraphs
-            .iter()
-            .position(|p| p.bbox.1 > y)
-            .unwrap_or(paragraphs.len()),
-    }
-}
-
 /// Whether a picture under a paragraph draws its words too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum PictureWords {
@@ -216,74 +103,6 @@ enum PictureWords {
     Uncoverable,
 }
 
-/// The box round a box that is turned.
-pub(crate) fn turned_box(m: Matrix, (x, y, w, h): Rect) -> Rect {
-    if m == Matrix::IDENTITY {
-        return (x, y, w, h);
-    }
-    let corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| m.apply(x, y));
-    let left = corners.iter().map(|p| p.0).fold(f32::MAX, f32::min);
-    let right = corners.iter().map(|p| p.0).fold(f32::MIN, f32::max);
-    let top = corners.iter().map(|p| p.1).fold(f32::MAX, f32::min);
-    let bottom = corners.iter().map(|p| p.1).fold(f32::MIN, f32::max);
-    (left, top, right - left, bottom - top)
-}
-
-/// The glyphs of the page as shown, in the frame `upright` takes to it.
-fn in_frame(glyphs: Vec<PositionedGlyph>, upright: Matrix) -> Vec<PositionedGlyph> {
-    let Some(back) = (upright != Matrix::IDENTITY)
-        .then(|| upright.invert())
-        .flatten()
-    else {
-        return glyphs;
-    };
-    let turn = (-upright.0[1]).atan2(upright.0[0]);
-    glyphs
-        .into_iter()
-        .map(|mut g| {
-            (g.x, g.y) = back.apply(g.x, g.y);
-            let angle = g.angle - turn;
-            g.angle = angle.sin().atan2(angle.cos());
-            if g.angle.abs() < 0.01 {
-                g.angle = 0.0;
-            }
-            g
-        })
-        .collect()
-}
-
-impl HeldText {
-    fn held(&self, para: &Paragraph) -> Held {
-        match &self.block {
-            Some(block) => Held::Block(block.id),
-            None => Held::Page(para.bbox),
-        }
-    }
-
-    /// The size of its first line, and that line's baseline.
-    fn first(&self) -> (f32, f32) {
-        let line = self.lines.first();
-        let size = line.map_or(1.0, |l| (l.height / 1.2).max(1.0));
-        (size, line.map_or(self.bbox.1, |l| l.y) + size)
-    }
-
-    /// The left and right edges a block's text is kept between, in the
-    /// frame its lines are in.
-    fn kept_edges(&self) -> Option<(f32, f32)> {
-        let block = self.block.as_ref()?;
-        let (a, b) = block.layout.edges?;
-        let back = block.to_shown.then(self.upright.invert()?);
-        let (x0, x1) = (back.apply(a, 0.0).0, back.apply(b, 0.0).0);
-        (x0.is_finite() && x1.is_finite() && x1 > x0).then_some((x0, x1))
-    }
-
-    /// The edges it is set between: those it is kept between, or its own.
-    fn edges(&self) -> (f32, f32) {
-        let (x, _, w, _) = self.bbox;
-        self.kept_edges().unwrap_or((x, x + w))
-    }
-}
-
 impl Document {
     /// Paragraphs of a page, in reading order, with their boxes in DEVICE space
     /// (y down from the top-left corner, points at scale 1) so the UI can hit-test
@@ -291,132 +110,6 @@ impl Document {
     /// words that were added, changed or moved.
     pub fn paragraphs(&self, index: usize) -> Result<Vec<Paragraph>, CoreError> {
         Ok(self.edit_text(index)?.paragraphs)
-    }
-
-    /// The page's paragraphs and how each is held.
-    fn edit_text(&self, index: usize) -> Result<EditText, CoreError> {
-        let (lines, mut paragraphs) = self.edit_view(index, Reading::Own)?;
-        let mut out = EditText {
-            held: paragraphs
-                .iter_mut()
-                .map(|para| {
-                    let own: Vec<TextLine> = para
-                        .lines
-                        .iter()
-                        .filter_map(|&i| lines.get(i).cloned())
-                        .map(snug)
-                        .collect();
-                    para.bbox = round(&own, para.bbox);
-                    if let [line] = own.as_slice() {
-                        if let Some((level, upright)) = frame_line_of(line) {
-                            let bbox = (level.x, level.y, level.width, level.height);
-                            return HeldText {
-                                block: None,
-                                upright,
-                                lines: vec![level],
-                                bbox,
-                            };
-                        }
-                    }
-                    HeldText {
-                        block: None,
-                        upright: Matrix::IDENTITY,
-                        lines: own,
-                        bbox: para.bbox,
-                    }
-                })
-                .collect(),
-            paragraphs,
-        };
-        let blocks = self.cached_blocks(index)?;
-        if blocks.is_empty() {
-            return Ok(out);
-        }
-        let known = self.pdf.text_blocks(index)?;
-        let mut before = lines.len();
-        for (id, glyphs) in blocks {
-            let Some(block) = known.iter().find(|b| b.id == id) else {
-                continue;
-            };
-            let (upright, scale) =
-                turn_and_scale(block.to_shown).unwrap_or((Matrix::IDENTITY, 1.0));
-            let lines: Vec<TextLine> = reconstruct_lines(&in_frame(glyphs, upright))
-                .into_iter()
-                .map(snug)
-                .collect();
-            let Some(mut para) = whole_paragraph(&lines) else {
-                continue;
-            };
-            let bbox = para.bbox;
-            if let Some(alignment) = block.layout.alignment {
-                para.alignment = alignment;
-            }
-            if let Some(direction) = block.layout.direction {
-                para.direction = direction;
-            }
-            if let Some(leading) = block.layout.leading {
-                para.leading = leading * scale;
-            }
-            para.bbox = turned_box(upright, bbox);
-            for i in &mut para.lines {
-                *i += before;
-            }
-            before += lines.len();
-            let at = place_in_reading(&out.paragraphs, para.bbox);
-            out.paragraphs.insert(at, para);
-            out.held.insert(
-                at,
-                HeldText {
-                    block: Some(*block),
-                    upright,
-                    lines,
-                    bbox,
-                },
-            );
-        }
-        Ok(out)
-    }
-
-    /// The lines of a page as the editor takes them, and their paragraphs
-    /// (whose `lines` index those lines): a page set in columns — cards side
-    /// by side, a table — cut into its columns, so each is a paragraph of its
-    /// own (`warraq_text::edit_paragraphs`).
-    ///
-    /// Replacing a paragraph blanks the text operators that start inside its
-    /// box, so a column can only be edited on its own when its text is drawn
-    /// by operators of its own. Where a piece cut from a line has none that
-    /// starts in it — the whole line is one operator, spaced out — the page
-    /// keeps its lines whole, as `detect_paragraphs` has them, rather than
-    /// let an edit to one column take its neighbour's text with it.
-    pub(crate) fn edit_view(
-        &self,
-        index: usize,
-        reading: Reading,
-    ) -> Result<(Vec<TextLine>, Vec<Paragraph>), CoreError> {
-        let lines = self.cached_lines(index, reading)?;
-        let (pieces, was_cut, paragraphs) = edit_paragraphs(&lines);
-        if !was_cut.contains(&true) {
-            return Ok((pieces, paragraphs));
-        }
-        let runs = warraq_pdf::ops::show_run_origins(&self.pdf, index)?;
-        let own_runs = pieces.iter().zip(&was_cut).all(|(piece, cut)| {
-            if !cut {
-                return true;
-            }
-            let size = (piece.height / 1.2).max(1.0);
-            runs.iter().any(|&(x, y, _)| {
-                x >= piece.x - 0.2 * size
-                    && x <= piece.x + piece.width + 0.2 * size
-                    && y >= piece.y - 0.2 * size
-                    && y <= piece.y + piece.height + 0.5 * size
-            })
-        });
-        if own_runs {
-            Ok((pieces, paragraphs))
-        } else {
-            let paragraphs = detect_paragraphs(&lines);
-            Ok((lines, paragraphs))
-        }
     }
 
     /// What each paragraph of a page is set in and what can be done with it,
@@ -429,7 +122,7 @@ impl Document {
             .iter()
             .zip(&text.held)
             .map(|(para, how)| {
-                let held = how.held(para);
+                let held = how.held.clone();
                 ParagraphFont {
                     face: fonts.face_of(&held),
                     own_font: para.direction == Direction::Ltr
@@ -520,7 +213,7 @@ impl Document {
         width: Option<f32>,
     ) -> Result<(usize, ParagraphReplacement), CoreError> {
         let (para, how) = self.paragraph(index, para_index)?;
-        let held = how.held(&para);
+        let held = how.held.clone();
         self.stays_on_page(index, para.bbox, by)?;
         let (line_size, baseline) = how.first();
         let mut fonts = PageFonts::read(&self.pdf, index)?;
@@ -721,7 +414,7 @@ impl Document {
         how: &HeldText,
         change: Matrix,
     ) -> Result<usize, CoreError> {
-        let held = how.held(para);
+        let held = how.held.clone();
         if PageFonts::read(&self.pdf, index)?.hidden(&held) {
             return Err(CoreError::Picture);
         }
@@ -753,7 +446,7 @@ impl Document {
     /// answer is `E_PICTURE`, and nothing is changed.
     pub fn delete_text(&mut self, index: usize, para_index: usize) -> Result<(), CoreError> {
         let (para, how) = self.paragraph(index, para_index)?;
-        let held = how.held(&para);
+        let held = how.held.clone();
         if how.block.is_none() {
             let (size, _) = how.first();
             match self.picture_words_under(index, para.bbox, size) {
@@ -775,7 +468,7 @@ impl Document {
     /// text, a picture's edge, or the page's own margin.
     pub fn text_room(&self, index: usize, para_index: usize) -> Result<Room, CoreError> {
         let (para, how) = self.paragraph(index, para_index)?;
-        let hidden = PageFonts::read(&self.pdf, index)?.hidden(&how.held(&para));
+        let hidden = PageFonts::read(&self.pdf, index)?.hidden(&how.held.clone());
         let (left, right) = how.edges();
         self.room_for(index, &how, &para, hidden, (0.0, 0.0), right - left)
     }

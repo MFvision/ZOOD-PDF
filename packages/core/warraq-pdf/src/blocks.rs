@@ -139,12 +139,26 @@ pub struct BlockInfo {
     pub to_shown: Matrix,
 }
 
-/// The text an edit is about: a block, or the page's own text.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The text an edit is about: a block, or some of the page's own.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Held {
     Block(u32),
+    /// The runs that start these lines of text, by their number on the page
+    /// (`PdfDocument::text_runs`), with those that carry them on.
+    Runs(Vec<usize>),
     /// What starts in this box of the page as shown.
-    Page(Area),
+    Box(Area),
+}
+
+/// An operator that shows text, for telling whose words it draws.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextRun {
+    /// The run that starts its line: itself, when an operator places it.
+    pub lead: usize,
+    /// Where it starts on the page as shown, when an operator places it.
+    pub at: Option<(f32, f32)>,
+    /// The block it belongs to.
+    pub block: Option<u32>,
 }
 
 /// What new words are drawn in.
@@ -753,6 +767,23 @@ fn carry(
 }
 
 impl PdfDocument {
+    /// The operators of a page's content that show text, those of the forms
+    /// it draws among them, in the order they are met.
+    pub fn text_runs(&self, page_index: usize) -> Result<Vec<TextRun>> {
+        let frame = self.display_frame(page_index)?;
+        let page = PageText::read(self, page_index)?;
+        Ok(page
+            .runs
+            .iter()
+            .enumerate()
+            .map(|(k, run)| TextRun {
+                lead: run.lead,
+                at: (run.lead == k).then(|| frame.shown(run.x, run.y)),
+                block: run.block,
+            })
+            .collect())
+    }
+
     /// The blocks of a page, in the order of its content.
     pub fn text_blocks(&self, page_index: usize) -> Result<Vec<BlockInfo>> {
         let frame = self.display_frame(page_index)?;
@@ -809,8 +840,8 @@ impl PdfDocument {
                 let space = new_space(&frame, Matrix::IDENTITY);
                 (page.of_block(*id), *id, block.layout, space)
             }
-            Held::Page(area) => (
-                page.within(&frame, *area),
+            Held::Runs(_) | Held::Box(_) => (
+                page.held(&self.doc, &frame, held),
                 fresh_id(&page),
                 // Across the page the new block's own space and the frame
                 // the layout is given in are the same.
@@ -915,11 +946,7 @@ impl PdfDocument {
             return Err(Error::Edit(format!("font size {size} is not usable")));
         }
 
-        let runs = match held {
-            Some(Held::Block(id)) => page.of_block(*id),
-            Some(Held::Page(area)) => page.within(&frame, *area),
-            None => vec![],
-        };
+        let runs = held.map_or(vec![], |held| page.held(&self.doc, &frame, held));
         let ink = most_shared_ink(&page, &runs);
         let mut lift = Lift {
             page: &page,
@@ -1047,7 +1074,7 @@ fn take_off(
             }
             runs
         }
-        Held::Page(area) => page.within(frame, *area),
+        _ => page.held(&pdf.doc, frame, held),
     };
     carry(pdf, page, &runs, edits);
     for &k in &runs {

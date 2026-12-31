@@ -24,5 +24,11 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    reader can take the page's content first and its annotations after, and
    know where one ends: a filled form field's value is drawn by the field, and
    Edit text read it as page text (2026-12-21). Drawing is unchanged.
+5. **Which operator drew a glyph.** A device is told when an operator that
+   shows text begins, and where the pen stands (`Device::begin_show_text`,
+   `src/device.rs`; empty unless a device wants it). Edit takes a paragraph's
+   words up by the operators that drew them. Told by where they start, a line
+   set close under another took that one along, and one that began with spaces
+   left its words behind (2026-12-31). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`.

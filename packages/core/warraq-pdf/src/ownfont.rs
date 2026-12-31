@@ -468,11 +468,11 @@ impl<'a> PageFonts<'a> {
 
     /// The runs of a paragraph: the ones replacing it would take off.
     fn runs_of(&self, held: &Held) -> Vec<&Run> {
-        let found = match held {
-            Held::Block(id) => self.page.of_block(*id),
-            Held::Page(area) => self.page.within(&self.frame, *area),
-        };
-        found.into_iter().map(|k| &self.page.runs[k]).collect()
+        self.page
+            .held(&self.pdf.doc, &self.frame, held)
+            .into_iter()
+            .map(|k| &self.page.runs[k])
+            .collect()
     }
 
     /// The runs that start in a box of the page as shown, blocks' too.
