@@ -9,6 +9,32 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+
+He met four problems while filling in and signing a scanned form on Windows, and said more notes
+are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
+any of them.** They are written up, with what was tried and what a fix needs, in
+`docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
+
+- **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway.
+- **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
+  delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
+  be moved and binned once clicked, but nothing says so and the Delete key does nothing.
+- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
+- **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
+  pictures that cannot be clicked. He expects to pick the pages themselves.
+
+- **Tried, and where:** N1 to N3 in the web build of this branch, in headless Chromium on Linux,
+  with made-up files. N4 was read in the code only: the ring exists only in the desktop app.
+  Nothing was tried on Windows, on a Mac or on a phone. His PC runs at 200% scaling, which may be
+  part of N2 and cannot be reproduced in a cloud session.
+- **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
+  "none found, low": they now name the gap, and its count of high-risk features is 27.
+- **Waits on the owner:** the rest of his notes; which button he used to add his name (Edit ›
+  Add text is the likelier one); what "like Acrobat" should cover in N3; whether N4 is about
+  whole pages or about cutting out part of a page.
+
 ## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
 
 Where things stand: desktop **0.4.45** has been on the stable channel since 2026-12-21
@@ -93,7 +119,9 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   same breath may go unasked (seen in the code, not reproduced).
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real
-  PC; his word before a release.
+  PC; his word before a release. He agreed to the switch on 2026-12-31. A cloud session
+  cannot make it (changing the repository's settings is refused there), so he presses the
+  button himself, and is told the moment the builds are down so it can go private again.
 - **From his ask of 2026-12-21, elsewhere:** Quick View on Windows (Space on a file in
   Explorer shows it; more kinds of file on the phones) is draft pull request 150, from
   another thread (branch `claude/project-thread-e73lo4`). It changes the same host, settings
