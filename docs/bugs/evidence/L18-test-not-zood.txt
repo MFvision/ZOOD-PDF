@@ -1,0 +1,35 @@
+L18: "a saved file can lose a signature" is a fault of the test, not of ZOOD
+First judge, 2026-12-31 21:35 to 21:55 UTC, web build of cb244a63 (PR 155 joined with PR 165 up to 8a5954ed), Linux.
+
+1. Read in apps/web/e2e/save-integrity.spec.ts (lines 52 to 60): each saved file is kept as test-results/integrity-<count>-<name>,
+   and the count starts at 1 in every test process. Two test processes in one folder write the same file.
+   The test beside it, "a signature turned and deleted in the same breath", saves a file with no signature mark on purpose.
+2. The two kept files (judge-finds/signature-lost), read with pypdf: page 1 of the good one has a Widget and an Ink mark,
+   page 1 of the other has the Widget only: what the neighbouring test writes.
+3. Runs:
+=== B. L18: 'a signature turned twice in the same breath', 40 times with four at once
+  40 passed (2.8m)
+=== done 21:39
+=== L18-1. 'a signature turned twice in the same breath' 30 times, one at a time, nothing shared, six busy loops as load
+  30 passed (7.9m)
+=== L18-2. two runs side by side in one folder: 'turned twice' x6 (port 4399) beside 'turned and deleted' x6 (port 4398)
+  ✓  1 e2e/save-integrity.spec.ts:367:3 › Save straight after a change, on a long file › Fill & sign: a signature turned twice in the same breath is saved at the angle on screen (11.0s)
+  ✘  2 e2e/save-integrity.spec.ts:367:3 › Save straight after a change, on a long file › Fill & sign: a signature turned twice in the same breath is saved at the angle on screen (39.9s)
+  ✓  3 e2e/save-integrity.spec.ts:367:3 › Save straight after a change, on a long file › Fill & sign: a signature turned twice in the same breath is saved at the angle on screen (7.9s)
+  ✓  4 e2e/save-integrity.spec.ts:367:3 › Save straight after a change, on a long file › Fill & sign: a signature turned twice in the same breath is saved at the angle on screen (8.9s)
+  ✓  5 e2e/save-integrity.spec.ts:367:3 › Save straight after a change, on a long file › Fill & sign: a signature turned twice in the same breath is saved at the angle on screen (8.9s)
+  ✓  6 e2e/save-integrity.spec.ts:367:3 › Save straight after a change, on a long file › Fill & sign: a signature turned twice in the same breath is saved at the angle on screen (7.7s)
+    Error: the angle in the saved file
+    expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+      384 |     await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    > 385 |     await expect.poll(async () => (await viewSignatures(page)).angles, { message: 'the angle in the saved file' }).toEqual([30]);
+  1 failed
+  5 passed (1.5m)
+-- the run beside it:
+  6 passed (52.5s)
+
+So: with nothing shared the test passes 30 of 30 under load (and 40 of 40 with four workers, which run the same test only);
+with a second run of the neighbouring test in the same folder it fails as reported (the saved file opened again has no signature).
+The finder withdrew the report at 21:40 UTC and gives each worker its own file name in commits after cb244a63 (test files only).
