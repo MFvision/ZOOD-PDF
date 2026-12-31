@@ -50,6 +50,10 @@ joined with PR 160. Each has a test committed before its fix.
   searched or copied. They now go in through the core's `file.annotate`, as an update. Never put
   PDFKit's `dataRepresentation()` into the person's file.
 - **A ✓ in a field or text box** is drawn: the app passes the core more faces (`AppFonts.more`).
+- **What is filled in on the page itself** (a box typed in, a square ticked, a list chosen from) is
+  in the file (`Forms/PageTyping.swift`). PDFKit keeps it in its own copy of the document, and
+  nothing read it back: no Save was offered and the words were lost. Whatever reads or replaces the
+  file calls `model.typing.keep()` first, as it settles the pen's strokes.
 - **Tried, and where:** the engine's half on Linux, the app's half in a simulator on GitHub's Mac;
   the pull request says which runs passed. Nothing was tried on a real iPhone or iPad.
 - A pull request's run on GitHub tests the branch joined with its base, so a fault in the base's
