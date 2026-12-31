@@ -35,6 +35,9 @@
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr SHCTX "Software\Classes\ZoodPDF.Document\DefaultIcon" "" "$INSTDIR\resources\windows\pdf-document.ico"
   WriteRegStr SHCTX "Software\Classes\.pdf\OpenWithProgids" "ZoodPDF.Document" ""
+  ; Tauri writes this command with the program's path bare. The folder is
+  ; "ZOOD PDF": Windows would first try a ZOOD.exe beside it (H15).
+  WriteRegStr SHCTX "Software\Classes\ZoodPDF.Document\shell\open\command" "" '"$INSTDIR\warraq-desktop.exe" "%1"'
   ; Explorer caches icons: tell it the associations changed (FileAssociation.nsh).
   !insertmacro UPDATEFILEASSOC
 !macroend

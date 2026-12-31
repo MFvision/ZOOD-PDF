@@ -76,7 +76,7 @@ export interface AiSettings {
   localApi: LocalApi;
   localModel: string;
   /**
-   * The on-device model, once chosen; until then the one `defaultModelFor`
+   * The on-device model, once chosen; until then the one `modelForThisComputer`
    * picks for this machine, so a setting never names a model this
    * computer would be the wrong size for.
    */
