@@ -19,6 +19,14 @@ final class ParityTests: XCTestCase {
         XCTAssertNil(CommandBook.match("what is the total on this invoice"))
     }
 
+    /// A file can store ؤ and ئ as the bare letter and a hamza after it.
+    func testALetterStoredAsTwoCharactersIsTheSameLetter() {
+        for (one, two) in [("شؤون", "شو\u{0654}ون"), ("رئيس", "رى\u{0654}يس"), ("شاطئ", "شاطي\u{0654}"), ("شاطئ", "شاطی\u{0654}"), ("أحمد", "ا\u{0654}حمد")] {
+            XCTAssertEqual(CommandBook.normalize(two), CommandBook.normalize(one), one)
+            XCTAssertEqual(WordListEngine.labelKey(two), WordListEngine.labelKey(one), one)
+        }
+    }
+
     func testDeckIsAskedAndReadLeniently() {
         XCTAssertTrue(DeckMaker.asked("سوي لي عرض تقديمي عن المبيعات"))
         XCTAssertFalse(DeckMaker.asked("convert this PDF to PowerPoint"))
