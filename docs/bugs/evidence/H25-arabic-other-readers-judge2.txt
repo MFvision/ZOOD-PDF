@@ -1,0 +1,72 @@
+H25. Arabic that ZOOD writes into a PDF, read by other programs. Second judge, 2026-12-31, Linux only.
+
+VERDICT: PASS at 2ab3a8bf (branch claude/project-thread-8skbn7; tests e5873210, repair ea05b3aa).
+Tried also on a local test join with the added-text join (36843107 + 2ab3a8bf, never pushed).
+
+The fault before the repair (how a person meets it)
+  The fourth judge's 36 words (ar-pairs.pptx made into a PDF, Cairo), words read back whole:
+    poppler 13, MuPDF 13, pdfminer 13, PDFium (Chrome's and Edge's reader) 16, pdf.js (Firefox's reader) 9, pypdf 36.
+  So copy and search in Chrome and Firefox were wrong too: الشركة came back as الرشكة.
+
+The repair's own test (cargo test -p warraq-core --test other_readers)
+  e5873210 (tests first): 0 passed, 5 failed.   ea05b3aa (repair): 6 passed, 0 failed.
+
+My own tries: 1,922 words (the 36, 266 real words, 50 names with الله, 35 with لا, 17 with harakat,
+1,518 letter pairs in three frames), put through every writer, read by six other programs and by ZOOD.
+Words read back whole, before (5fd8e329, or cdbcb628 for added text and Edit) and after (2ab3a8bf, or the join):
+
+  made from Word, Cairo (also Arial, Calibri, Tahoma)   before  poppler 1726  MuPDF 1726  pdfminer 1727  pypdf 1917  PDFium 1742  pdf.js 1709
+                                                         after   poppler 1922  MuPDF 1919  pdfminer 1913  pypdf 1922  PDFium 1922  pdf.js 1911
+  made from Word, Amiri (also Times New Roman)           before  poppler 1888  MuPDF 1899  pdfminer 1886  pypdf 1909  PDFium 1906  pdf.js 1834
+                                                         after   poppler 1922  MuPDF 1916  pdfminer 1913  pypdf 1922  PDFium 1922  pdf.js 1911
+  PowerPoint and Excel: the same numbers within 15 (MuPDF 1905 to 1919).
+  added text (text.add), Cairo                           before  poppler 1726  PDFium 1742  pdf.js 1709      after  1922  1922  1911
+  Edit (text.replace), Cairo, 138 words                  before  poppler 51    PDFium 62    pdf.js 46        after  138   138   127
+  page marks (headers), Cairo, 138                       before  poppler 51    PDFium 62    pdf.js 46        after  138   138   129
+  form values, Cairo, 138 (poppler and MuPDF read them)  before  poppler 51    MuPDF 51                      after  137   135
+  flattened form, Cairo, 138                             before  poppler 51    PDFium 62                     after  137   138
+  a scan's text layer, Cairo, 1,922                      before  poppler 1721  PDFium 1710  pdf.js 1708      after  1922  1922  1908
+  a signature's words, Cairo, 36                         before  poppler 12    MuPDF 12                      after  36    36
+  PDF/A copy of a ZOOD-made file                         before  poppler 1726                                 after  1922
+  ZOOD's own reading: 1,922 of 1,922 before and after.
+  Every word still wrong after is a word with harakat, except in MuPDF (below).
+  Words right before and wrong after, all files and readers: one, للأسف in MuPDF in the Amiri files (below).
+
+The real screen (Playwright, my j-h25.spec.ts, on 36843107 before and on the local join after)
+  Edit > Add text, 60 words: Cairo  poppler 20 -> 60, PDFium 23 -> 60, pdf.js 15 -> 60; Amiri 58 -> 60, 60, 48 -> 60.
+  Edit, a paragraph of another program's page given new words, 18: Cairo poppler 1 -> 18, PDFium 3 -> 18.
+  Fill & sign > Type on the page 24: poppler 23 -> 24. Comment text box 18: 17 -> 18. A form's boxes 12: 11 -> 12.
+  9 of 9 of the spec's steps ran on both.
+
+The drawing is the same
+  The same files before and after, drawn at 300 dpi by poppler, MuPDF and PDFium (Word, PowerPoint, Excel,
+  forms, flattened forms, marks, signatures; Cairo, Amiri, Noto Naskh): no ink further than one pixel from
+  ink in the other picture, in any of 31 comparisons. Files are 2 to 7% larger.
+
+Afterwards
+  Redact (six words, on four ZOOD-made files): gone from all six readers; every other word still read,
+  except the same words written with harakat (the search is blind to harakat, as before).
+  Edit again, move, delete a ZOOD-made text: same answers as before the repair.
+
+Neighbours
+  Engine, whole workspace at 2ab3a8bf: 767 passed, 0 failed, 7 ignored. Arabic reading score (acid gate):
+  49 files, improved 0, failures 0. No golden picture or baseline was refreshed by the repair.
+  Browser, on the local join: create, ocr, redact-search, marks, form-fill, form-written, signatures,
+  standards, added-text, typed-on-page, edit-pdf, edit-font, view-text, export: 152 passed, 0 failed.
+
+Leftovers (row H26)
+  1. MuPDF (SumatraPDF and tools built on it): a haraka on the last letter of a line goes to the end of
+     the line before. 20 letter lines ending in جداً, شكراً, فوراً: 0 of 20 right before and after; the
+     line before each ends right in 1 of 20 (Cairo), 0 of 20 (Amiri), before and after. Poppler and PDFium:
+     20 of 20 after (0 of 20 before). The one newly wrong word (للأسف) is this, on a line that was right by chance.
+  2. Words with harakat: of 17, pdfminer misses 9, pdf.js 11, MuPDF 3 (all 17 were wrong in most readers before).
+  3. Amiri: ججه ححه خخه read as جه حه خه by MuPDF, before and after.
+  4. Files made before the repair keep the fault.
+
+Not tried: Acrobat, Preview and Word's own PDF reading (none here), a real Chrome or Firefox window
+(their reading libraries were used), Windows, Mac, the iPhone app (its own writer).
+
+For the join: 2ab3a8bf and the added-text join 36843107 clash in one file only,
+packages/ui/src/export/roundtrip.quality.test.ts (both changed the same test of the line to sign on).
+
+Tools and score sheets: /mnt/project-files/judge-finds/h25/
