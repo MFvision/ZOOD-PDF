@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../i18n/en.json';
 import ar from '../i18n/ar.json';
-import { QUICK_TOOLS, combinedName, findQuickTool, partName, ringToolsFor, splitGroups, splitProblem, startingOptions, toolsFor } from './plan';
+import { QUICK_TOOLS, combinedName, emptyParts, findQuickTool, partName, ringToolsFor, splitGroups, splitProblem, startingOptions, toolsFor, windowOptions } from './plan';
 
 const ids = (names: string[]) => toolsFor(names).map((tool) => tool.id);
 
@@ -49,6 +49,13 @@ describe('the quick tools', () => {
     expect(findQuickTool('format-disk')).toBeUndefined();
   });
 
+  it('opens its window with nothing chosen where choosing is the whole job, and as the tool starts elsewhere', () => {
+    // It opened on every page chosen, and its button wrote the whole file again.
+    expect(windowOptions(findQuickTool('extract')!)).toEqual({ pages: { which: 'list', list: '' } });
+    expect(windowOptions(findQuickTool('split')!)).toEqual({ how: 'ranges', every: 1, ranges: '' });
+    for (const tool of QUICK_TOOLS.filter((one) => !['extract', 'split'].includes(one.id))) expect(windowOptions(tool), tool.id).toEqual(startingOptions(tool));
+  });
+
   it('names a file made of several after the first', () => {
     expect(combinedName('C:\\docs\\تقرير.pdf', '-مدمج')).toBe('تقرير-مدمج.pdf');
     expect(combinedName('scan.JPG', '-together')).toBe('scan-together.pdf');
@@ -94,10 +101,29 @@ describe('the quick tools', () => {
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '1-2, 4-' }, 6)).toEqual([[0, 1], [3, 4, 5]]);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '١-٢، ٣' }, 3)).toEqual([[0, 1], [2]]);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '9-' }, 3)).toBeNull();
-    expect(splitGroups({ how: 'every', every: 1, ranges: '' }, 100_000)!.length).toBe(500);
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '' })).toBe('quick.problem.split');
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '1-x' })).toBe('quick.problem.split');
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '1-3, 4-' })).toBeNull();
     expect(partName('C:\\docs\\تقرير.pdf', '-جزء', 2)).toBe('تقرير-جزء2.pdf');
+  });
+
+  it('puts every page in a file, however many files that makes', () => {
+    // It once stopped at 500 files and said "All done": pages 501 to 620 were in none (BUGS.md, A2).
+    for (const [count, every] of [[620, 1], [100_000, 1], [1_501, 3]] as const) {
+      const groups = splitGroups({ how: 'every', every, ranges: '' }, count)!;
+      expect(groups.length).toBe(Math.ceil(count / every));
+      expect(groups.flat()).toEqual(Array.from({ length: count }, (_, k) => k));
+    }
+    const parts = Array.from({ length: 620 }, (_, k) => k + 1);
+    expect(splitGroups({ how: 'ranges', every: 1, ranges: parts.join(', ') }, 620)).toEqual(parts.map((page) => [page - 1]));
+  });
+
+  it('knows the parts a file has no pages for', () => {
+    const parts = (ranges: string) => ({ how: 'ranges', every: 1, ranges }) as const;
+    expect(emptyParts(parts('1-2, 9-12'), 5)).toEqual(['9-12']);
+    expect(emptyParts(parts('١-٢، ٧، ٩-'), 5)).toEqual(['٧', '٩-']);
+    // A range past the end is cut there, as the page lists are everywhere: its pages are all in a file.
+    expect(emptyParts(parts('1-2, 3-12'), 5)).toEqual([]);
+    expect(emptyParts({ how: 'every', every: 9, ranges: '99' }, 5)).toEqual([]);
   });
 });

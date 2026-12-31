@@ -139,6 +139,13 @@ same kind of window and should be looked at in the same job.
 One reading to confirm with him: if "cut things out" meant cutting out *part of a page* rather
 than whole pages, that is a different tool (crop), and the ring has none.
 
+**Built the same day** (branch `fix/scissors`; `docs/HANDOVER.md`, "The scissors open the
+document"). The window shows every page and they are chosen by pointing at them; Split cuts
+between them. *Measured:* on the old window a click on a page picture did nothing and 25 of 25
+checks failed; on the new one 31 of 31 pass (`apps/web/e2e/scissors.spec.ts`). *Proven in a
+browser on Linux only*, with a stand-in for the desktop: the ring in front of the window, and
+the window on his PC at 200%, are still to be tried.
+
 ## The method he asked for the fix work (same day)
 
 After the four problems he sent the way he wants the fixes done: **pstack**, a set of working

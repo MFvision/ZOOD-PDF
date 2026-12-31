@@ -69,6 +69,7 @@ pub fn call(
 ) -> Result<Reply, CoreError> {
     match op.split_once('.') {
         Some(("export", name)) => export::call(doc, name, args, blobs),
+        Some(("forms", name)) => forms::call(doc, name, args, blobs),
         Some(("images", name)) => images::call(doc, name, args, blobs),
         Some(("links", name)) => links::call(doc, name, args, blobs),
         Some(("pages", name)) => pages::call(doc, name, args, blobs),
