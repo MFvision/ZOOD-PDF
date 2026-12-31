@@ -39,6 +39,46 @@ async function openFillSign(page: Page, file: string): Promise<void> {
   await chooseTool(page, 'Fill & sign');
 }
 
+/**
+ * How many signatures this browser has kept (the store of
+ * `embed/savedSignatures.ts`), or -1 when it cannot be read.
+ *
+ * Keeping a new signature is a read and then a write, some tens of
+ * milliseconds after Save is pressed. No person closes the app that fast; a
+ * test does. "A typed signature turns by the buttons alone" reloaded in that
+ * moment, found no signature offered, and failed four of GitHub's seven builds
+ * of 2026-12-21; here it took a browser slowed six times to see it once. So
+ * these tests close the app when the signature is kept, as it is for a person.
+ */
+async function keptSignatures(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const opening = indexedDB.open('zood-signatures', 1);
+        // Not there yet: nothing is kept, and this look must not be what makes it.
+        opening.onupgradeneeded = () => opening.transaction?.abort();
+        opening.onerror = () => resolve(0);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const done = (count: number) => {
+            db.close();
+            resolve(count);
+          };
+          try {
+            const read = db.transaction('entries', 'readonly').objectStore('entries').get('saved');
+            read.onsuccess = () => {
+              const kept = (read.result as { value?: { entries?: unknown } } | undefined)?.value?.entries;
+              done(Array.isArray(kept) ? kept.length : 0);
+            };
+            read.onerror = () => done(-1);
+          } catch {
+            done(-1);
+          }
+        };
+      }),
+  );
+}
+
 /** Where on the page a placed signature goes: the empty foot of the invoice (or wherever `at` says). */
 async function placeOffered(page: Page, at: [number, number] = [0.5, 0.9]): Promise<void> {
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
@@ -185,6 +225,7 @@ test('a drawn signature is remembered after the app is reopened, tilts, and is s
   await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
   await expect(offered(page)).toHaveCount(1);
+  await expect.poll(() => keptSignatures(page)).toBe(1);
 
   // The app is closed and opened again.
   await page.reload();
@@ -244,6 +285,7 @@ test('a typed signature turns by the buttons alone, on a page that is itself tur
   await embed(page).getByRole('button', { name: 'Type', exact: true }).click();
   await embed(page).getByPlaceholder('e.g. John Smith').fill('Test Signer');
   await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => keptSignatures(page)).toBe(1);
 
   await page.reload();
   await openFillSign(page, sideways);
@@ -284,9 +326,11 @@ test('a removed signature is not offered again, and the others stay', async ({ p
   }
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
   await expect(offered(page)).toHaveCount(2);
+  await expect.poll(() => keptSignatures(page)).toBe(2);
   await embed(page).getByTitle('Remove signature').first().click();
   await expect(offered(page)).toHaveCount(1);
 
+  // At once, on purpose: a removal holds even when the page goes before the store has written it.
   await page.reload();
   await openFillSign(page, INVOICE);
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();

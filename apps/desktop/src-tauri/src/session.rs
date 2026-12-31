@@ -125,24 +125,19 @@ pub fn keep_tabs(session: Session, keep: impl Fn(&str) -> bool) -> Session {
     })
 }
 
-/// Reads the session back; a missing or unreadable file is no session.
-pub fn load(file: &Path) -> Session {
-    std::fs::read(file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Session>(&bytes).ok())
-        .map(tidy)
-        .unwrap_or_default()
+/// Reads the session back. No file is no session. A file that is there and
+/// cannot be read is an error the interface is told (the tabs were not
+/// forgotten, they could not be read: `session_load` answers with it); one
+/// that is not a session is set aside before the next save replaces it
+/// (`kept.rs`).
+pub fn load(file: &Path) -> Result<Session, String> {
+    crate::kept::load_json::<Session>(file).map(tidy)
 }
 
 /// Writes beside the old one and renames it over it, so a crash halfway
 /// leaves the old session whole.
-pub fn store(file: &Path, session: &Session) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec(session).map_err(std::io::Error::other)?;
-    let temp = file.with_extension("json.writing");
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, file).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+pub fn store(file: &Path, session: &Session) -> Result<(), String> {
+    crate::kept::write_json(file, session)
 }
 
 fn session_file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -176,7 +171,7 @@ pub fn session_save<R: Runtime>(
     });
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
     let target = session_file(&app)?;
-    store(&target, &session).map_err(|e| format!("E_IO: {}: {e}", target.display()))
+    store(&target, &session)
 }
 
 /// The tabs as they were left, with only the files still there, each put
@@ -193,7 +188,7 @@ pub fn session_load<R: Runtime>(
         return Ok(Session::default());
     }
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
-    let session = load(&session_file(&app)?);
+    let session = load(&session_file(&app)?)?;
     let scope = app.fs_scope();
     Ok(keep_tabs(session, |path| {
         let file = Path::new(path);
@@ -303,14 +298,27 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("session.json");
         std::fs::write(&file, b"{not json").unwrap();
-        assert_eq!(load(&file), Session::default());
+        assert_eq!(load(&file).unwrap(), Session::default());
         let session = Session {
             tabs: vec![tab("/a.pdf", Some(4))],
             groups: vec![group(4, "cyan")],
             active: Some(0),
         };
         store(&file, &session).unwrap();
-        assert_eq!(load(&file), session);
+        assert_eq!(load(&file).unwrap(), session);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_read_or_written_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("zood-session-x-{}", std::process::id()));
+        let file = dir.join("session.json");
+        // A folder where the file should be: there, not readable, not writable.
+        std::fs::create_dir_all(&file).unwrap();
+        assert!(load(&file).unwrap_err().starts_with("E_IO"));
+        assert!(store(&file, &Session::default())
+            .unwrap_err()
+            .starts_with("E_IO"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

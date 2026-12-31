@@ -37,7 +37,7 @@ import { searchLibrary } from '../ai/chat/library';
 import { machineMemoryGiB } from '../ai/device/useDeviceModel';
 import type { DeviceModel } from '../ai/device/models';
 import { answerFor, askedDetail, keptFromModels, lessonFromTalk, saidDetail, withLessons } from '../ai/profile/learn';
-import { loadWallet, saveWallet } from '../ai/profile/walletState';
+import { loadWallet, saveWallet, UNREADABLE } from '../ai/profile/walletState';
 import { targetWords, valueOf } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import { getSharedCoreClient } from '../core/client';
@@ -604,6 +604,8 @@ function Island() {
   const [struckNotice, setStruckNotice] = useState(false);
   /** A made file that could not be opened any more, by its path. */
   const [goneFile, setGoneFile] = useState<string | null>(null);
+  /** History was pressed and could not be opened. */
+  const [historyFailed, setHistoryFailed] = useState(false);
   /** The tapped window's words, read once per moment. */
   const windowText = useRef<Promise<string> | null>(null);
   /** The draft before, when "Write it again" asked for another: the text written next is asked for in other words. */
@@ -1178,7 +1180,7 @@ function Island() {
   };
 
   /** A fact kept, and read back from memory before it is ticked (`checks.ts`). */
-  const remember = (words: string, spoken: boolean) => {
+  const remember = async (words: string, spoken: boolean) => {
     const language = languageOf(words);
     soloIs('remember');
     const fact = factOf(words);
@@ -1186,16 +1188,25 @@ function Island() {
     // forms are filled from. An ID or a bank account is kept only there, never in the notes a model reads.
     const said = saidDetail(words);
     if (said) {
-      void loadWallet(t('wallet.me'))
-        .then((wallet) => {
-          const lesson = wallet.profiles[0] && lessonFromTalk(said, wallet.profiles[0], targetWords(said.target, language));
-          return lesson && wallet.profiles[0] ? saveWallet(withLessons(wallet, wallet.profiles[0].id, [lesson])) : undefined;
-        })
-        .catch((error) => uiLog(`ask: saving to My details failed: ${String(error)}`));
+      const saving = loadWallet(t('wallet.me')).then((wallet) => {
+        const lesson = wallet.profiles[0] && lessonFromTalk(said, wallet.profiles[0], targetWords(said.target, language));
+        return lesson && wallet.profiles[0] ? saveWallet(withLessons(wallet, wallet.profiles[0].id, [lesson])) : undefined;
+      });
       if (keptFromModels(said.target)) {
+        // An ID or a bank account is kept in My details and nowhere else, so
+        // "kept" is said only once it is: it used to be said before the
+        // save had ended, and when that failed only the log knew.
+        try {
+          await saving;
+        } catch (error) {
+          uiLog(`ask: saving to My details failed: ${String(error)}`);
+          return sayOnly(words, translate(language, String(error).includes(UNREADABLE) ? 'failure.detailsRead' : 'failure.detailsSave'), spoken, true);
+        }
         verdict.current = { end: 'done', note: '' };
         return sayOnly(words, translate(language, 'learn.ask.kept', { detail: targetWords(said.target, language) }), spoken);
       }
+      // Kept as a note below as well, and that is what the answer speaks of.
+      void saving.catch((error: unknown) => uiLog(`ask: saving to My details failed: ${String(error)}`));
     }
     keepFact(fact, Date.now());
     const kept = factVerdict(fact, readJournal(), language);
@@ -1231,11 +1242,17 @@ function Island() {
 
   /** History: Settings › AI at its Request history, where every request is kept with its ticks, its answer and its files. */
   const openHistory = () => {
+    setHistoryFailed(false);
     void (async () => {
+      // Whether the editor had to be started first: a failure here shows in the command below.
       if (await invokeHost('ask_open_editor').catch(() => false)) await sleep(2500);
       const step: BookStep = { id: 'setting', setting: 'askHistory', value: null, label: t('ask.history.title') };
-      await invokeHost('ask_command', { step, mode: 'do' }).catch(() => undefined);
-    })();
+      await invokeHost('ask_command', { step, mode: 'do' });
+    })().catch((error: unknown) => {
+      // Said under the button: it used to do nothing.
+      uiLog(`ask: history not opened: ${String(error)}`);
+      setHistoryFailed(true);
+    });
   };
 
   /** The island goes at once, and what it was doing with it. */
@@ -3857,6 +3874,11 @@ function Island() {
           <button type="button" className="ask-cancel" onClick={openHistory}>
             <History /> {translate(listLang, 'ask.plan.history')}
           </button>
+          {historyFailed && (
+            <span className="ask-detail" role="alert">
+              {translate(listLang, 'failure.historyInline')}
+            </span>
+          )}
         </div>
       )}
     </div>

@@ -170,7 +170,7 @@ export function SignForm({ onSigned }: { onSigned: () => void }) {
       }
       const result = reply.json.done ? reply.blobs[0] : await withTimestamp(services.client, reply, authority);
       if (!result) throw new Error('E_SIGN: no file');
-      await services.replaceFile(result);
+      await services.replaceFile(result, bytes);
       refresh();
       setSigned(true);
       dispatch({ type: 'TOAST', key: 'signatures.saveToKeep' });

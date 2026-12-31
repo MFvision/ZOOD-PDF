@@ -534,6 +534,12 @@ pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     // A run started in the background has no Dock icon until the editor comes.
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    raise(&window);
+    Some(window)
+}
+
+/// Shows `window` in front of the other programs' windows, with the keyboard.
+pub fn raise<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.unminimize();
     let _ = window.show();
     // Windows may refuse the front to an app the person is not using (a PDF
@@ -546,7 +552,6 @@ pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         let _ = window.set_always_on_top(false);
     }
     let _ = window.set_focus();
-    Some(window)
 }
 
 /// Closes the quick window asking; its job is forgotten. When it was the only

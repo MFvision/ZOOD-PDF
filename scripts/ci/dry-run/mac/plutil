@@ -1,0 +1,5 @@
+#!/bin/bash
+# In a dry run: `plutil -extract CFBundleDocumentTypes json -o - Info.plist`.
+# The answer is what Tauri's bundler writes from tauri.macos.conf.json, with
+# the rank that file declares today (../open-checks.sh reads it).
+printf '%s\n' "${STAND_IN_DOCUMENT_TYPES:?what the bundle says it opens}"

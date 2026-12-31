@@ -15,6 +15,15 @@
                      whose own keystroke script writes into another field,
                      and a tick box and radio buttons that a sum follows
 
+  choices-list-ar.pdf  lists (not drop-downs) of Arabic options: one stored
+                     under Latin values, one of several, and a Latin list
+
+  choices-typed.pdf  drop-downs that can be typed into: Latin options, Arabic
+                     options stored under Latin values, and beside them one
+                     that can only be chosen from
+  choices-typed-calc.pdf  a drop-down that can be typed into, whose number
+                     the form checks (1 to 30) and doubles into another field
+
 Written by hand, byte by byte, so nothing else decides what is in them:
 
   python3 tests/fixtures/forms/make_choices.py
@@ -230,6 +239,41 @@ plain.choice("nationality", COMBO, ["سعودي", "مصري", "أردني"], 40,
 (HERE / "choices-plain.pdf").write_bytes(plain.build())
 
 
+# Lists whose rows are Arabic: every row is on the page at once.
+lists = Form("Lists of Arabic options")
+lists.choice("branch_ar", 0, [("R", "الرياض"), ("J", "جدة"), ("D", "الدمام"), ("M", "مكة المكرمة")], 40, 700, h=64)
+lists.choice("langs_ar", MULTI, ["العربية", "الإنجليزية", "الفرنسية"], 220, 700, h=64)
+lists.choice("level", 0, ["Junior", "Middle", "Senior", "Lead"], 400, 700, h=64)
+(HERE / "choices-list-ar.pdf").write_bytes(lists.build())
+
+
+# Drop-downs the form lets the person type into (/Ff Edit): a word of their
+# own, or one of the options.
+typed = Form("Choices that can be typed into")
+typed.choice("job", COMBO | EDIT, ["Engineer", "Manager", "Analyst"], 40, 740)
+typed.choice("city_ar", COMBO | EDIT, [("RUH", "الرياض"), ("JED", "جدة"), ("DMM", "الدمام")], 220, 740)
+typed.choice("grade", COMBO, ["G1", "G2", "G3"], 400, 740)
+typed.text("note", 40, 680)
+(HERE / "choices-typed.pdf").write_bytes(typed.build())
+
+
+# The same in a form with scripts: what is typed is checked when the box is
+# left, not at every key, and calculated with.
+typed_calc = Form("A typed choice that is checked and added up")
+typed_calc.choice("days", COMBO | EDIT, ["5", "10", "15"], 40, 740, w=100,
+                  extra=b"/AA << /V " + script("AFRange_Validate(true, 1, true, 30);") + b" >>")
+typed_calc.text("days_twice", 160, 740, w=100, flags=READ_ONLY, calculated=True,
+                extra=b"/AA << /C " + script("event.value=Number(this.getField('days').value)*2;") + b" >>")
+typed_calc.text("note", 300, 740)
+# Its options store a number each and show a word: typed, the word chooses
+# its option, and the number is what is checked and calculated with.
+typed_calc.choice("rate", COMBO | EDIT, [("100", "Standard"), ("250", "Premium")], 40, 680, w=100,
+                  extra=b"/AA << /V " + script("AFRange_Validate(true, 50, true, 300);") + b" >>")
+typed_calc.text("rate_twice", 160, 680, w=100, flags=READ_ONLY, calculated=True,
+                extra=b"/AA << /C " + script("event.value=Number(this.getField('rate').value)*2;") + b" >>")
+(HERE / "choices-typed-calc.pdf").write_bytes(typed_calc.build())
+
+
 # What the fields of the second form call.
 LIBRARY = """var PLAN={'B':'Basic cover','S':'Silver cover','G':'Gold cover'};
 function planName(d){var f=d.getField('plan');var v=f?f.valueAsString:'';return PLAN[v]?PLAN[v]:'';}
@@ -266,4 +310,4 @@ calc.checkbox("extra.b", "20", 160, 520)
 calc.text("extras", 400, 515, w=100, flags=READ_ONLY, calculated=True,
           extra=b"/AA << /C " + script('AFSimple_Calculate("SUM", new Array("extra.a", "extra.b"));') + b" >>")
 (HERE / "choices-calc.pdf").write_bytes(calc.build())
-print("wrote choices-plain.pdf and choices-calc.pdf")
+print("wrote choices-plain.pdf, choices-list-ar.pdf, choices-typed.pdf, choices-typed-calc.pdf and choices-calc.pdf")

@@ -1,3 +1,5 @@
+import { reportFailure } from '../core/failures';
+
 /**
  * A small key–value store on IndexedDB, one database per use (saved chats,
  * earlier versions of files, recovery copies). In the desktop app IndexedDB
@@ -5,6 +7,13 @@
  * leaves the device. Where IndexedDB cannot be opened (a private window that
  * refuses it, a test), the store lives in memory for as long as the app is
  * open, and says so through `persistent`.
+ *
+ * A store that opened and then fails (the disk is full, the write was
+ * aborted) rejects, for the caller to say so. It used to switch to memory
+ * for good at the first failure of any kind and answer "kept": the safety
+ * copies, the earlier versions, the chats and the signatures of that run
+ * were then gone at the next start with no word, and one read that failed
+ * made everything kept look empty (the sweep of 2026-12-21).
  */
 
 export interface Entry<T> {
@@ -24,14 +33,18 @@ export interface KeyValueStore<T> {
   readonly persistent: boolean;
 }
 
-function request<R>(made: IDBRequest<R>): Promise<R> {
+const STORE = 'entries';
+
+/** `work` in one transaction; done when the transaction is, so a write that is aborted at the end (a full disk) is a failure. */
+function transact<R>(db: IDBDatabase, mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<R>): Promise<R> {
   return new Promise((resolve, reject) => {
-    made.onsuccess = () => resolve(made.result);
-    made.onerror = () => reject(made.error ?? new Error('IndexedDB'));
+    const transaction = db.transaction(STORE, mode);
+    const made = work(transaction.objectStore(STORE));
+    transaction.oncomplete = () => resolve(made.result);
+    transaction.onabort = () => reject(transaction.error ?? made.error ?? new Error('E_STORAGE: IndexedDB aborted'));
+    transaction.onerror = () => reject(transaction.error ?? made.error ?? new Error('E_STORAGE: IndexedDB'));
   });
 }
-
-const STORE = 'entries';
 
 function openDatabase(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -68,20 +81,25 @@ export function memoryStore<T>(): KeyValueStore<T> {
   };
 }
 
-/** The store named `name`; falls back to memory, once, if IndexedDB fails. */
+/** The store named `name`; in memory when IndexedDB is not there or cannot be opened at all (`persistent` is then false). */
 export function keyValueStore<T>(name: string): KeyValueStore<T> {
   let database: Promise<IDBDatabase> | null = null;
   let fallback: KeyValueStore<T> | null = typeof indexedDB === 'undefined' ? memoryStore<T>() : null;
   const db = () => (database ??= openDatabase(name));
   const run = async <R, F = R>(work: (store: IDBObjectStore) => IDBRequest<R>, mode: IDBTransactionMode, orElse: (store: KeyValueStore<T>) => Promise<F>): Promise<R | F> => {
     if (fallback) return orElse(fallback);
+    let opened: IDBDatabase;
     try {
-      const store = (await db()).transaction(STORE, mode).objectStore(STORE);
-      return await request(work(store));
-    } catch {
-      fallback = memoryStore<T>();
+      opened = await db();
+    } catch (error) {
+      // Not there for this window at all: kept in memory, as `persistent`
+      // says, and said to the person once: nothing kept will last.
+      if (!fallback) reportFailure('storage', error);
+      fallback ??= memoryStore<T>();
       return orElse(fallback);
     }
+    // Opened: what fails now is the caller's to report, never "kept" in memory.
+    return transact(opened, mode, work);
   };
   return {
     get persistent() {

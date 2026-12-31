@@ -46,19 +46,14 @@ struct QuickStrip: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Space.x3) {
-                    ForEach(options) { option in
-                        chip(option.title, symbol: option.symbol) { run(option) }
-                            .accessibilityIdentifier("quick.\(option.rawValue)")
-                    }
-                    if let add {
-                        chip("Add to My documents", symbol: "tray.and.arrow.down", action: add)
-                            .accessibilityIdentifier("document.addToLibrary.strip")
-                    }
-                }
-                .padding(.leading, Space.x5)
+            // All of them in sight: on an iPhone the pictures give way first.
+            // Only what still does not fit is scrolled to.
+            ViewThatFits(in: .horizontal) {
+                row(icons: true)
+                row(icons: false)
+                ScrollView(.horizontal, showsIndicators: false) { row(icons: false) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(TextStyle.caption)
@@ -77,19 +72,37 @@ struct QuickStrip: View {
         .task(id: model.revision) { fillable = FormAutofill.hasTextFields(model.pdf) }
     }
 
-    private func chip(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+    private func row(icons: Bool) -> some View {
+        HStack(spacing: icons ? Space.x3 : Space.x2) {
+            ForEach(options) { option in
+                chip(option.title, symbol: icons ? option.symbol : nil) { run(option) }
+                    .accessibilityIdentifier("quick.\(option.rawValue)")
+            }
+            if let add {
+                chip("Add to My documents", symbol: icons ? "tray.and.arrow.down" : nil, action: add)
+                    .accessibilityIdentifier("document.addToLibrary.strip")
+            }
+        }
+        .padding(.leading, icons ? Space.x5 : Space.x4)
+    }
+
+    private func chip(_ title: LocalizedStringKey, symbol: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(TextStyle.callout)
-                .foregroundStyle(Surface.label)
-                .lineLimit(1)
-                .padding(.horizontal, Space.x4)
-                .frame(minHeight: 36)
-                .background(Surface.groupedCell, in: Capsule())
-                .overlay(Capsule().strokeBorder(Surface.tertiaryLabel.opacity(0.4)))
-                // A finger's height to press, whatever the capsule's.
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: Space.x2) {
+                if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+                Text(title)
+            }
+            .font(TextStyle.callout)
+            .foregroundStyle(Surface.label)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, Space.x4)
+            .frame(minHeight: 36)
+            .background(Surface.groupedCell, in: Capsule())
+            .overlay(Capsule().strokeBorder(Surface.tertiaryLabel.opacity(0.4)))
+            // A finger's height to press, whatever the capsule's.
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
     }

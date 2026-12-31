@@ -1,4 +1,4 @@
-import type { TKey } from '../i18n/messages';
+import type { TKey, TParams } from '../i18n/messages';
 import type { FontChoice, FontUsed } from '../edit/fontMatch';
 import type { CoreStatus, DocumentMetadata, PageSize } from '../core/types';
 import { applyEdit, EMPTY_EDIT_STACK } from '../edit/editStack';
@@ -70,7 +70,7 @@ export interface AppState {
   error: TKey | null;
   /** The file an error is about, named in its message ({name}). */
   errorName: string | null;
-  toast: { key: TKey; nonce: number } | null;
+  toast: { key: TKey; params?: TParams; nonce: number } | null;
   /** 1-based. */
   currentPage: number;
   zoom: number;
@@ -119,7 +119,7 @@ export type AppAction =
     }
   | { type: 'PASSWORD_CANCELLED' }
   | { type: 'ERROR_DISMISSED' }
-  | { type: 'TOAST'; key: TKey }
+  | { type: 'TOAST'; key: TKey; params?: TParams }
   | { type: 'TOAST_CLEARED' }
   | { type: 'CORE_STATUS'; status: CoreStatus }
   | { type: 'SET_CURRENT_PAGE'; page: number }
@@ -364,7 +364,7 @@ function reduce(state: AppState, action: AppAction): AppState {
     case 'ERROR_DISMISSED':
       return { ...state, error: null, errorName: null };
     case 'TOAST':
-      return { ...state, toast: { key: action.key, nonce: (state.toast?.nonce ?? 0) + 1 } };
+      return { ...state, toast: { key: action.key, params: action.params, nonce: (state.toast?.nonce ?? 0) + 1 } };
     case 'TOAST_CLEARED':
       return { ...state, toast: null };
     case 'CORE_STATUS':

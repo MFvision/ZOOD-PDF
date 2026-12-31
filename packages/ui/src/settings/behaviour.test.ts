@@ -5,6 +5,10 @@ import { LAYOUT_COMMANDS, declaresRightToLeft, rememberZoom, rememberedZoom } fr
 import { partOfDay } from '../home/Greeting';
 import { patternName } from '../quick/output';
 import { ringToolsFor } from '../quick/plan';
+import { applyEdit } from '../edit/editStack';
+import type { EditStack } from '../edit/editStack';
+import { outputFor } from '../quick/output';
+import { getSettings, updateSettings } from '../state/settings';
 
 const bytes = (text: string) => new TextEncoder().encode(text).buffer;
 
@@ -59,5 +63,41 @@ describe('settings that change what the app does', () => {
     expect(ringToolsFor(['a.jpg'], ['rotate', 'topdf']).map((tool) => tool.id)).toEqual(['topdf']);
     expect(ringToolsFor(['a.pdf'], []).length).toBeGreaterThan(0);
     expect(patternName('{name} ({tool})', 'a.pdf', '-x', 'pdf')).toBe('a (x).pdf');
+  });
+
+  // The settings themselves, as kept, read by the code that acts on them
+  // (e2e/settings-behaviour.spec.ts proves the controls; these prove the act).
+  it('keeps as many undo steps as Settings › History says, each of its three values', () => {
+    for (const steps of [50, 100, 200] as const) {
+      updateSettings({ undoSteps: steps });
+      let stack: EditStack = { entries: [], cursor: 0 };
+      for (let n = 0; n < 260; n += 1) stack = applyEdit(stack, { kind: 'text', n } as unknown as EditStack['entries'][number]);
+      expect(stack.entries.length, `${steps} steps`).toBe(steps);
+      expect((stack.entries.at(-1) as unknown as { n: number }).n, 'the newest is kept, the oldest go').toBe(259);
+    }
+    updateSettings({ undoSteps: 100 });
+  });
+
+  it('answers in the language Settings › AI says, each of its three values', () => {
+    updateSettings({ answerLanguage: 'ar' });
+    expect(answerIn('What is this?')).toContain('Arabic');
+    updateSettings({ answerLanguage: 'en' });
+    expect(answerIn('ما هذا؟')).toBe('Write in English.');
+    updateSettings({ answerLanguage: 'question' });
+    expect(answerIn('ما هذا؟')).toContain('Arabic');
+    expect(answerIn('What is this?')).toBe('Write in English.');
+  });
+
+  it('puts a quick tool’s result where Settings › Quick tools says, named by its pattern', async () => {
+    updateSettings({ output: 'beside', outputPattern: '{tool} - {name}' });
+    const beside = await outputFor(getSettings(), async () => 'never asked');
+    expect(beside?.target('C:\\in\\a.pdf')).toEqual({ beside: 'C:\\in\\a.pdf' });
+    expect(beside?.name('a.pdf', 'compressed', 'pdf')).toBe('compressed - a.pdf');
+    updateSettings({ output: 'folder', outputFolder: 'D:\\Out' });
+    expect((await outputFor(getSettings(), async () => 'never asked'))?.target('C:\\in\\a.pdf')).toEqual({ dir: 'D:\\Out' });
+    updateSettings({ output: 'ask' });
+    expect((await outputFor(getSettings(), async () => 'E:\\Asked'))?.target('C:\\in\\a.pdf')).toEqual({ dir: 'E:\\Asked' });
+    expect(await outputFor(getSettings(), async () => null), 'the question closed: nothing runs').toBeNull();
+    updateSettings({ output: 'beside', outputFolder: '', outputPattern: '{name} ({tool})' });
   });
 });

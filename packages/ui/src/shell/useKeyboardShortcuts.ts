@@ -7,7 +7,9 @@ import type { MenuItemModel } from './menuModel';
 import { isEditable } from './typing';
 import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
-import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep, selectPageText } from '../embed/embedControl';
+import { selectAllIn } from '../embed/selectAll';
+import { linkJumpsIn } from '../embed/linkJumps';
+import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
 const isZoomInKey = (event: KeyboardEvent) =>
   event.key === '=' || event.key === '+' || event.code === 'Equal' || event.code === 'NumpadAdd';
@@ -188,6 +190,15 @@ export function useKeyboardShortcuts(): void {
         reach();
         return;
       }
+      // Esc in the search field closes the search, as in every reader, and
+      // the pages have the keyboard again. EmbedPDF's panel has no key for
+      // it: "Esc: close bar or dialog" in the list of shortcuts did nothing
+      // there (found 2026-12-21).
+      if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey && inSearch && searching) {
+        take();
+        runCommand(registry, EMBED_COMMANDS.find);
+        return;
+      }
       // F3 and Shift+F3, and Enter again in the field once it has searched: the next or previous place.
       const again = inSearch && event.key === 'Enter' && !mod && !event.altKey;
       if ((event.key === 'F3' && !mod && !event.altKey) || again) {
@@ -204,17 +215,31 @@ export function useKeyboardShortcuts(): void {
         }
         return;
       }
+      // Alt+Left and Alt+Right, as in a browser: back to where a link, a
+      // bookmark or Go to page was followed from, and on again. EmbedPDF keeps
+      // no such places, so a jump could not be undone (embed/linkJumps.ts).
+      if (event.altKey && !mod && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        if (!services.embedShowing || isEditable(event.composedPath()[0] as Element) || document.querySelector('dialog[open]')) return;
+        const jumps = linkJumpsIn(registry);
+        // Taken even with nowhere to go: Alt+Left must never leave the app for the browser's last page.
+        take();
+        if (event.key === 'ArrowLeft') jumps.back();
+        else jumps.forward();
+        return;
+      }
       if (!mod || event.altKey) return;
       const key = shortcutLetter(event);
-      // Ctrl+A: the text of the page on screen, ready for Ctrl+C (sweep
-      // 2026-12-21, D7) — the browser's own select-all only lit up the app's
-      // buttons. A text field keeps its own, and so do a dialog, Organize's
-      // page grid and Warraq's editor.
+      // Ctrl+A: every page's text, to copy (sweep 2026-12-21, D7) — EmbedPDF
+      // has no key for it, the browser took it, and nothing on the pages was
+      // selected (embed/selectAll.ts). 0.4.45 selected the page on screen;
+      // this is the whole file, as every reader does. A text field keeps its
+      // own, and so do a dialog, Organize's page grid and Warraq's editor.
       if (key === 'a' && !event.shiftKey) {
         const target = event.composedPath()[0] as Element | undefined;
-        if (isEditable(target) || target?.closest?.('[role="dialog"]') || warraqOwnsDocument(current)) return;
+        if (isEditable(target) || target?.closest?.('[role="dialog"]') || document.querySelector('dialog[open]') || warraqOwnsDocument(current)) return;
+        if (!services.embedShowing) return;
         take();
-        selectPageText(registry);
+        void selectAllIn(registry).selectAll();
         return;
       }
       if (key === 'g') {

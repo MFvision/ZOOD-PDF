@@ -1,0 +1,54 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R 9 0 R] /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R 8 0 R 9 0 R] >>
+endobj
+4 0 obj
+<< /Length 207 >>
+stream
+BT /F1 14 Tf 40 800 Td (Choices that can be typed into) Tj ET
+BT /F1 8 Tf 40 766 Td (job) Tj ET
+BT /F1 8 Tf 220 766 Td (city_ar) Tj ET
+BT /F1 8 Tf 400 766 Td (grade) Tj ET
+BT /F1 8 Tf 40 706 Td (note) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 393216 /T (job) /Opt [(Engineer) (Manager) (Analyst)] /Rect [40 740 190 762] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 393216 /T (city_ar) /Opt [[(RUH) <FEFF062706440631064A06270636>] [(JED) <FEFF062C062F0629>] [(DMM) <FEFF06270644062F064506270645>]] /Rect [220 740 370 762] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 131072 /T (grade) /Opt [(G1) (G2) (G3)] /Rect [400 740 550 762] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 0 /T (note) /Rect [40 680 190 702] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000170 00000 n 
+0000000227 00000 n 
+0000000387 00000 n 
+0000000645 00000 n 
+0000000742 00000 n 
+0000000919 00000 n 
+0000001175 00000 n 
+0000001339 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1474
+%%EOF

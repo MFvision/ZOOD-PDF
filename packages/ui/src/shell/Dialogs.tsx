@@ -16,6 +16,7 @@ import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { formatShortcut, isApplePlatform } from './menuModel';
 import { documentStem } from '../state/saveFile';
+import { readPageNumber } from './pageNumber';
 
 function GoToPageForm({ total, initialPage, onGo, onCancel }: { total: number; initialPage: number; onGo: (page: number) => void; onCancel: () => void }) {
   const t = useT();
@@ -27,18 +28,45 @@ function GoToPageForm({ total, initialPage, onGo, onCancel }: { total: number; i
     inputRef.current?.select();
   }, []);
 
+  // A number the file has no page for used to do nothing at all, or show the
+  // browser's own bubble in the browser's language; Arabic-Indic digits could
+  // not be typed (a number field refuses them).
+  const [refused, setRefused] = useState(false);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const page = Number(value);
-    if (Number.isInteger(page) && page >= 1 && page <= total) onGo(page);
+    const page = readPageNumber(value, total);
+    if (typeof page === 'number') onGo(page);
+    else {
+      setRefused(true);
+      inputRef.current?.select();
+    }
   };
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} noValidate>
       <label className="field">
         <span>{t('goto.label', { total })}</span>
-        <input ref={inputRef} className="text-input" type="number" inputMode="numeric" min={1} max={total} value={value} onChange={(event) => setValue(event.target.value)} />
+        <input
+          ref={inputRef}
+          className="text-input"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? 'goto-hint' : undefined}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setRefused(false);
+          }}
+        />
       </label>
+      {refused && (
+        <p id="goto-hint" className="field-error" role="alert">
+          {t('goto.outOfRange', { total })}
+        </p>
+      )}
       <div className="dialog-actions">
         <button type="button" className="icon-btn icon-btn-labeled" onClick={onCancel}>
           {t('goto.cancel')}
@@ -175,6 +203,7 @@ const SHORTCUT_ROWS: ReadonlyArray<{ keys: string; labelKey: TKey; only?: 'apple
   { keys: 'Shift+F3', labelKey: 'shortcuts.findPrevious', only: 'other' },
   { keys: 'Mod+G', labelKey: 'shortcuts.findNext', only: 'apple' },
   { keys: 'Mod+Shift+G', labelKey: 'shortcuts.findPrevious', only: 'apple' },
+  { keys: 'Mod+A', labelKey: 'shortcuts.selectAll' },
   { keys: 'Mod+Z', labelKey: 'shortcuts.undo' },
   { keys: 'Mod+Shift+Z', labelKey: 'shortcuts.redo' },
   { keys: 'Mod+=', labelKey: 'shortcuts.zoomIn' },
@@ -184,6 +213,8 @@ const SHORTCUT_ROWS: ReadonlyArray<{ keys: string; labelKey: TKey; only?: 'apple
   { keys: 'Mod+P', labelKey: 'shortcuts.print' },
   { keys: 'Ctrl+G', labelKey: 'shortcuts.goToPage', only: 'other' },
   { keys: 'Mod+Shift+N', labelKey: 'shortcuts.goToPage' },
+  { keys: 'Alt+Left', labelKey: 'shortcuts.back' },
+  { keys: 'Alt+Right', labelKey: 'shortcuts.forward' },
   { keys: 'F10', labelKey: 'shortcuts.menuBar', only: 'other' },
   { keys: 'F4', labelKey: 'shortcuts.leftPane' },
   { keys: 'Shift+F4', labelKey: 'shortcuts.rightPane' },

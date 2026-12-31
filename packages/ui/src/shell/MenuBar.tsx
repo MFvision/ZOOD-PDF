@@ -67,7 +67,7 @@ export function MenuBar() {
   if (settings.menuBar === 'all') return <MenuRibbon menus={menus} end={end} />;
 
   return (
-    <div ref={barRef} className="menubar" role="menubar" aria-label={t('menu.label')} onKeyDown={onKeyDown}>
+    <div ref={barRef} className={settings.menuBar === 'custom' ? 'menubar menubar-custom' : 'menubar'} role="menubar" aria-label={t('menu.label')} onKeyDown={onKeyDown}>
       {menus.map((menu) => (
         <MenuDropdown
           key={menu.id}

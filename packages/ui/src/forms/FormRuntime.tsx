@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAppDispatch, useServices } from '../state/AppContext';
-import { formHistory, formScope, watchActiveDocument, watchCommits } from './embedForms';
-import { changedValues, forView, hasScripts, ownChangeUndone, recalcInput, rejectionKey } from './formTypes';
-import type { FormModel, OwnChange, RecalcOutcome } from './formTypes';
+import { boxTypedInto, formHistory, formScope, typingInto, watchActiveDocument, watchCommits } from './embedForms';
+import { changedValues, forView, hasScripts, optionValue, ownChangeUndone, recalcInput, rejectionKey } from './formTypes';
+import type { FormFieldInfo, FormModel, OwnChange, RecalcOutcome } from './formTypes';
 
 /**
  * The form of the open file, read by Warraq's core (`forms.inspect`) each
@@ -31,7 +31,7 @@ export function useFormRuntime(): FormRuntime {
 export function FormRuntimeProvider({ children }: { children: ReactNode }) {
   const services = useServices();
   const dispatch = useAppDispatch();
-  const { client, documentBytes, documentPassword, embedRegistry } = services;
+  const { client, documentBytes, documentPassword, embedRegistry, attachFormChecks } = services;
   // The form as read, with the bytes it was read from: a model of other
   // bytes is not this file's.
   const [read, setRead] = useState<{ bytes: ArrayBuffer; model: FormModel | null } | null>(null);
@@ -87,14 +87,16 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
     // Runs asked for while one was running.
     const queue: Run[] = [];
     let closed = false;
+    // The last field whose value was refused, until Save asks (`formChecks.ts`).
+    let refused: string | null = null;
 
     // Lists and drop-downs: a choice is committed as it is made. EmbedPDF
     // names a drop-down's control after its tooltip where it has one.
-    const choices = new Set<string>();
+    const choices = new Map<string, FormFieldInfo>();
     const choiceControls = new Set<string>();
     for (const field of model.fields) {
       if (field.type !== 'choice') continue;
-      choices.add(field.name);
+      choices.set(field.name, field);
       choiceControls.add(field.name);
       if (field.tooltip) choiceControls.add(field.tooltip);
     }
@@ -150,6 +152,7 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
         if (changed && result.rejected) {
           const previous = accepted.current[changed] ?? '';
           if (!movedOn) await apply({ [changed]: previous }, values);
+          refused = model.fields.find((field) => field.name === changed)?.tooltip?.trim() || changed;
           dispatch({ type: 'TOAST', key: rejectionKey(result.rejected) });
           return;
         }
@@ -171,22 +174,48 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
     };
 
     // A committed value reaches EmbedPDF's engine a moment after its input
-    // loses the focus: it is checked once it has — its value-change event —
-    // or, when nothing changed, after a short wait. A second commit of the
-    // same field before then does not drop the first: it is checked at once.
+    // loses the focus: it is checked once it has — the value-change event
+    // that holds it — or, when nothing changed, after a short wait. A second
+    // commit of the same field before then does not drop the first: it is
+    // checked at once.
+    //
+    // EmbedPDF writes a field at every key, one write after another, so
+    // typed quickly the letters are still arriving when the box is left. The
+    // first of them to arrive was taken for the committed value and checked
+    // with the page holding only "3": a wrong date was refused, nothing
+    // was taken back from a field that seemed typed in again, and the rest
+    // arrived and stayed under the notice (4 runs of 4 on a busy computer,
+    // 2026-12-21). The text committed is what is waited for.
     const commits = new Map<string, { timer: number; typed?: string }>();
-    // What each field held when its short wait ran out. On a busy machine
-    // the value reaches EmbedPDF's engine later still: checked before it was
-    // there, a refused value had nothing to be taken back from, then arrived
-    // and stayed. Arriving late, it is checked again as the commit it is.
-    const late = new Map<string, string>();
+    // What each field was to hold, and did not yet, when its short wait ran
+    // out. On a busy machine the value reaches EmbedPDF's engine later
+    // still: checked before it was there, a refused value had nothing to be
+    // taken back from, then arrived and stayed. Arriving late, it is checked
+    // again as the commit it is.
+    const late = new Map<string, { typed: string; at: number }>();
+    // How long such a value is still expected: one that never comes must
+    // not keep a drop-down's later choices from being checked (`arriving`).
+    const LATE_MS = 5000;
     const commit = (name: string, waited = false) => {
       const pending = commits.get(name);
       window.clearTimeout(pending?.timer);
       commits.delete(name);
-      if (waited && pending?.typed !== undefined) late.set(name, pending.typed);
+      if (waited && pending?.typed !== undefined && (scope.getFormValues()[name] ?? '') !== pending.typed)
+        late.set(name, { typed: pending.typed, at: performance.now() });
       else late.delete(name);
       void recalculate({ changed: name, typed: pending?.typed });
+    };
+    /**
+     * Whether letters typed into `name` before its box was left are still
+     * reaching the view. Those of a drop-down are no choice made: each was
+     * checked as one, and "Premium" typed quickly into a field that allows
+     * 50 to 300 for the 250 it stands for was emptied, one run in two
+     * (2026-12-21).
+     */
+    const arriving = (name: string): boolean => {
+      if (commits.has(name)) return true;
+      const waited = late.get(name);
+      return waited !== undefined && performance.now() - waited.at < LATE_MS;
     };
     const unsubscribe = [
       // Every value EmbedPDF writes is calculated with.
@@ -219,30 +248,71 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
         // when the value committed has arrived (or its short wait runs out).
         const value = event.widget.field?.value ?? '';
         const pending = name ? commits.get(name) : undefined;
-        const arrived = pending !== undefined && (pending.typed === undefined || pending.typed === value);
-        if (name && arrived) commit(name);
-        else if (name && applying === 0 && late.get(name) === (event.widget.field?.value ?? '')) {
+        if (name && pending && (pending.typed === undefined || pending.typed === value)) commit(name);
+        else if (name && applying === 0 && late.get(name)?.typed === value) {
           late.delete(name);
-          void recalculate({ changed: name, typed: event.widget.field?.value ?? '' });
+          void recalculate({ changed: name, typed: value });
         }
         // A choice is committed the moment it is made: its checks and its
-        // own keystroke script run then, not when the list is left.
-        else if (name && applying === 0 && choices.has(name)) void recalculate({ changed: name });
+        // own keystroke script run then, not when the list is left. Words
+        // being typed into a drop-down that takes them are no choice yet.
+        // Checked at every key, "25" was checked as "2" first; and typed
+        // quickly, a key fell while the total of the key before was being
+        // written and was not checked at all: "45" stayed in a field that
+        // allows 1 to 30 (found by its spec, 2026-12-21). They are committed
+        // when the box is left, below, as a text field's are; nor are those
+        // of them that reach the view after it was left.
+        else if (name && applying === 0 && choices.has(name) && !typingInto(name) && !arriving(name))
+          void recalculate({ changed: name });
         else void recalculate({ changed: null });
       }),
-      watchCommits((name, typed) => {
-        // A list's choice was committed as it was made.
-        if (choiceControls.has(name)) return;
+      watchCommits((name, words) => {
+        // A list's choice was committed as it was made; words typed into a
+        // drop-down's box are committed here, as a text field's are.
+        if (choiceControls.has(name) && words === undefined) return;
+        // Words that are an option's own chose that option: the value the
+        // form stores for it is what the view holds, and what is checked.
+        const choice = choices.get(name);
+        const typed = choice && words !== undefined ? optionValue(choice, words) : words;
         if (commits.has(name)) commit(name);
         commits.set(name, { timer: window.setTimeout(() => commit(name, true), 400), typed });
       }),
     ];
+    attachFormChecks({
+      leaveBox: () => {
+        const box = boxTypedInto();
+        const field = box && model.fields.find((one) => one.name === box.name);
+        if (!box || !field || !hasScripts(field)) return () => {};
+        const { selectionStart, selectionEnd } = box;
+        box.blur();
+        return () => {
+          // Unless the person has gone on elsewhere meanwhile.
+          if (closed || !box.isConnected || boxTypedInto() || (document.activeElement && document.activeElement !== document.body)) return;
+          box.focus({ preventScroll: true });
+          box.setSelectionRange(selectionStart, selectionEnd);
+        };
+      },
+      settled: async (limitMs) => {
+        const until = performance.now() + limitMs;
+        while (!closed && (commits.size > 0 || running || queue.length > 0 || applying > 0)) {
+          if (performance.now() >= until) return false;
+          await new Promise((resolve) => window.setTimeout(resolve, 20));
+        }
+        return true;
+      },
+      takeRefused: () => {
+        const name = refused;
+        refused = null;
+        return name;
+      },
+    });
     return () => {
       closed = true;
+      attachFormChecks(null);
       commits.forEach((pending) => window.clearTimeout(pending.timer));
       unsubscribe.forEach((off) => off());
     };
-  }, [client, dispatch, embedRegistry, model, active]);
+  }, [client, dispatch, embedRegistry, model, active, attachFormChecks]);
 
   const value = useMemo(() => ({ model }), [model]);
   return <FormContext.Provider value={value}>{children}</FormContext.Provider>;

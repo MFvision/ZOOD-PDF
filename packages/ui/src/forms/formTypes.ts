@@ -3,6 +3,7 @@
  * (`warraq-core/src/tools/forms.rs`), and the small pure steps the panel and
  * the form runtime take with them.
  */
+import { own } from '../core/own';
 import type { TKey } from '../i18n/messages';
 
 /** A box on a page as shown: points from its top-left, `[x0, top, x1, bottom]`. */
@@ -59,6 +60,8 @@ export interface FormFieldInfo {
   value: string;
   tooltip: string | null;
   readOnly: boolean;
+  /** The most characters a text field takes, where it says. */
+  maxLength?: number | null;
   widgets: { page: number; rect: PageRect }[];
   scripts: {
     keystroke: string | null;
@@ -185,10 +188,20 @@ export function optionLabel(field: FormFieldInfo, value: string): string {
   return (at >= 0 ? field.optionLabels?.[at] : undefined) ?? value;
 }
 
+/**
+ * What the form stores for words typed into a drop-down: an option's own
+ * value where the words are what that option shows, as EmbedPDF chooses it,
+ * and the words themselves otherwise.
+ */
+export function optionValue(field: FormFieldInfo, words: string): string {
+  const at = field.optionLabels?.indexOf(words) ?? -1;
+  return (at >= 0 ? field.options?.[at] : undefined) ?? words;
+}
+
 /** The fields and their current values, as `forms.recalculate` takes them. */
 export function recalcInput(model: FormModel, values: Readonly<Record<string, string>>) {
   return model.fields.map((field) => {
-    const value = values[field.name] ?? field.value;
+    const value = own(values, field.name) ?? field.value;
     return {
       name: field.name,
       value,
@@ -246,7 +259,7 @@ export function changedValues(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(next))
-    if ((current[name] ?? '') !== value) out[name] = value;
+    if ((own(current, name) ?? '') !== value) out[name] = value;
   return out;
 }
 

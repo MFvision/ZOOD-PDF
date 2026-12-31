@@ -37,7 +37,7 @@ The list comes from the product itself, not from older documents: the tool regis
 | Nothing | 33 |
 | Desktop-only (cannot run in a browser test) | 50 |
 | Desktop-only with no click proof of any kind | 42 |
-| Rated high risk | 26 |
+| Rated high risk | 27 |
 
 The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
 the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
@@ -108,13 +108,14 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Page navigation: next/previous, page box, Go to page | toolbar, Edit menu | **click spec**: view.spec:29 | Arabic-Indic digits, out-of-range and empty input driven by hand today | low |
 | Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92 | Actual size and the zoom list are not clicked | low |
-| Page layout: continuous / one page / two pages / book | View menu, Settings | **nothing**: ask/coverage unit only | No spec changes the layout. One page at a time: wheel and Page Down do not turn the page (sweep D5) | medium |
-| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec | none found | low |
+| Page layout: continuous / one page / two pages / book | View menu, Settings | **click spec**: reader-basics.spec (wheel, Page Down/Up, Space, Home/End, arrows in each layout; Arabic interface) | Sweep D5 fixed 2026-12-21. End on a file whose last page is small says the page before it | low |
+| Turn the view a quarter (the file is not changed) | the viewer's own page menu: View › Markup toolbar › Page Settings | **click spec**: reader-basics.spec "viewing: the view turned" (turn, double and triple click, the search's mark, turn back) | Not in the View menu, and no key: the viewer's own Ctrl+] and Ctrl+[ go to the next and the previous page instead. Ask ZOOD does not know it | medium |
+| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec, save-integrity.spec (Delete, Replace, Insert and Extract from this menu, looked at in the saved file) | Add Page, Rotate and Split PDF from this menu are clicked by no spec; they go the way Delete and Extract go. Until 21 December the specs looked only at the page count in the toolbar, and the menu's changes never reached the page view or the saved file | medium |
 | Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
 | Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
 | Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |
 | Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
-| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216 | Drag and Ctrl+C works. Ctrl+A then Ctrl+C copies nothing (sweep D7) | medium |
+| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A) | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
 | Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
 | Present (full screen, keys, black-out) | toolbar, Tools menu | **click spec**: present.spec | none found | low |
 | Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
@@ -141,7 +142,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8) | none found | low |
-| Add text where you click | Edit tool | **click spec**: editor.spec:66 | none found | low |
+| Add text where you click | Edit tool | **click spec**: editor.spec:66 | Only adding is tested. The line cannot be moved, has no delete, and shrinks when its words grow (owner, 2026-12-31: `docs/backlog/owner-notes-2026-12-31.md` N2) | high |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
@@ -176,9 +177,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | none found | low |
+| Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | Only the button is tested. Moving, changing and deleting the text are not; the Delete key does nothing on it (owner's notes of 2026-12-31, N2) | high |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
-| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms; fixed on another branch | high |
+| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (10: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
 | Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
 | Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |
@@ -252,7 +253,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Add radio button | Prepare form | **nothing** | none found | medium |
 | Add drop-down | Prepare form | **nothing**: embed-latin.spec only checks its words | none found | medium |
 | Add list box | Prepare form | **nothing** | none found | medium |
-| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | none found | low |
+| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Finds nothing on a scanned page, even after OCR, and Fill & sign never offers it (owner's notes of 2026-12-31, N1) | medium |
 | Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
 
 ### Page marks
@@ -314,6 +315,10 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **nothing**: ask/settingsBook unit for some | none found | low |
 
 ### Settings
+
+Since this map was written, every setting has a click spec of its own: `settings-behaviour.spec.ts`
+(what each row there proves, and which are proven only against a faked desktop host, is in
+`docs/testing/settings-proof.md`). The "Proven by" cells below are as they stood before it.
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
@@ -496,6 +501,8 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 Commands registered but not named anywhere in the interface source (called another way, or unused; each worth a look): none.
 
 ## Appendix B: every setting in packages/ui/src/state/settings.ts (46 keys)
+
+As it stood before `settings-behaviour.spec.ts`, which now names all 46 (`docs/testing/settings-proof.md`).
 
 Found by searching the browser specs and the unit tests for the setting's name. A name can appear in a spec for another reason, so "named in" is the most generous reading; an empty cell is certain.
 

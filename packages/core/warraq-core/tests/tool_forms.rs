@@ -361,58 +361,6 @@ fn a_form_fills_itself_in_through_its_own_functions() {
     assert!(out["values"].get("total").is_none(), "{out}");
 }
 
-#[test]
-fn a_filled_form_is_flattened_into_the_page() {
-    let values = json!({ "values": [
-        { "name": "rate_1", "value": "4" },
-        { "name": "notes", "value": "ملاحظات المدير: أداء ممتاز خلال عام 2026 مع فريق ZOOD" },
-    ]});
-    let filled = call_static(
-        "forms.fill",
-        &values.to_string(),
-        vec![fixture(RATING), amiri()],
-    )
-    .unwrap();
-    let reply = call_static(
-        "forms.flatten",
-        "{}",
-        vec![filled.blobs[0].clone(), amiri()],
-    )
-    .unwrap();
-    assert!(json_of(&reply)["fields"].as_u64().unwrap() >= 2);
-    let flat = reply.blobs[0].clone();
-    let text = String::from_utf8_lossy(&flat).into_owned();
-    assert!(!text.contains("/AcroForm"), "no form is left");
-    assert!(!text.contains("/JavaScript"), "no script is left");
-    let doc = Document::open(flat, None).unwrap();
-    assert!(doc.form().fields.is_empty());
-    assert_eq!(doc.page_count(), 1);
-}
-
-/// My details asks how much a field takes before it types into it: a phone
-/// number longer than its field was cut without a word (2026-12-31).
-#[test]
-fn a_text_field_says_how_many_characters_it_takes() {
-    let pdf = std::fs::read(format!(
-        "{}/../../../tests/fixtures/forms/break-hr.pdf",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap();
-    let reply = call_static("forms.inspect", "{}", vec![pdf]).unwrap();
-    let form: Value = serde_json::from_str(&reply.json).unwrap();
-    let max = |name: &str| {
-        form["fields"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|f| f["name"] == name)
-            .unwrap()["maxLength"]
-            .clone()
-    };
-    assert_eq!(max("t3"), 10);
-    assert_eq!(max("t1"), Value::Null);
-}
-
 /// A form filled by name (`forms.fill`: Fill form and Autofill on the phone
 /// apps) works itself out as it does when it is filled by hand.
 fn filled_by_name(name: &str, values: &[(&str, &str)]) -> Value {
@@ -465,4 +413,56 @@ fn filled_by_name_a_choice_fills_in_what_follows_from_it() {
     // Through the document's function, and the list's own keystroke script.
     assert_eq!(out["plan_name"], "Gold cover", "{out}");
     assert_eq!(out["branch_code"], "JED", "{out}");
+}
+
+#[test]
+fn a_filled_form_is_flattened_into_the_page() {
+    let values = json!({ "values": [
+        { "name": "rate_1", "value": "4" },
+        { "name": "notes", "value": "ملاحظات المدير: أداء ممتاز خلال عام 2026 مع فريق ZOOD" },
+    ]});
+    let filled = call_static(
+        "forms.fill",
+        &values.to_string(),
+        vec![fixture(RATING), amiri()],
+    )
+    .unwrap();
+    let reply = call_static(
+        "forms.flatten",
+        "{}",
+        vec![filled.blobs[0].clone(), amiri()],
+    )
+    .unwrap();
+    assert!(json_of(&reply)["fields"].as_u64().unwrap() >= 2);
+    let flat = reply.blobs[0].clone();
+    let text = String::from_utf8_lossy(&flat).into_owned();
+    assert!(!text.contains("/AcroForm"), "no form is left");
+    assert!(!text.contains("/JavaScript"), "no script is left");
+    let doc = Document::open(flat, None).unwrap();
+    assert!(doc.form().fields.is_empty());
+    assert_eq!(doc.page_count(), 1);
+}
+
+/// My details asks how much a field takes before it types into it: a phone
+/// number longer than its field was cut without a word (2026-12-31).
+#[test]
+fn a_text_field_says_how_many_characters_it_takes() {
+    let pdf = std::fs::read(format!(
+        "{}/../../../tests/fixtures/forms/break-hr.pdf",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let reply = call_static("forms.inspect", "{}", vec![pdf]).unwrap();
+    let form: Value = serde_json::from_str(&reply.json).unwrap();
+    let max = |name: &str| {
+        form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name)
+            .unwrap()["maxLength"]
+            .clone()
+    };
+    assert_eq!(max("t3"), 10);
+    assert_eq!(max("t1"), Value::Null);
 }

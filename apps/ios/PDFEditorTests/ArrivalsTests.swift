@@ -224,4 +224,27 @@ final class ArrivalsTests: XCTestCase {
         guard case .failed = assistant.state else { return XCTFail("\(assistant.state)") }
         model.close()
     }
+
+    /// Whose detail a field asks for, by any of its words. (The desktop's own
+    /// list of labels is in `FormLabelTests`.)
+    func testTheWordListKnowsWhoseDetailIsAskedFor() {
+        XCTAssertNil(key("Phone", name: "emergency_phone"))
+        XCTAssertNil(key("Project name", name: "name"))
+        XCTAssertNil(key("", name: "managerName"))
+        XCTAssertEqual(key("Full name", name: "topmostSubform[0].Page1[0].f1_name_x[0]"), .nameEnglish)
+        let hinted = FieldDescription(name: "Text1", label: "Name", current: "", page: 1, tooltip: "Manager name")
+        XCTAssertNil(WordListEngine.key(for: hinted, among: ProfileKey.allCases))
+    }
+
+    /// Whatever a model answers, another person's box is not proposed for.
+    func testAModelCannotGiveAnotherPersonsBoxTheseDetails() {
+        var profile = Profile()
+        profile.phone = "0500000000"
+        func field(_ label: String) -> FillableField {
+            FillableField(name: label, label: label, tooltip: "", current: "", page: 0, rect: .zero)
+        }
+        let fields = [field("Mobile number"), field("Emergency contact number")]
+        let said = fields.map { FieldAssignment(field: $0.name, profileKey: .phone, documentQuote: nil) }
+        XCTAssertEqual(FormAutofill.check(said, fields: fields, profile: profile, documentText: "").map(\.field.name), ["Mobile number"])
+    }
 }

@@ -1,3 +1,4 @@
+import { orReport, quietly } from '../core/failures';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
@@ -190,11 +191,15 @@ export function LibraryPanel() {
     const library = ops.current;
     void (async () => {
       try {
-        const kept = await store.current.readIndex().catch(() => null);
+        // A kept index or its tags that cannot be read is a failure the
+        // panel shows (below), never "an empty Library": opened empty, the
+        // next file added was written over the whole index, and the next
+        // tag over every tag and star.
+        const kept = await quietly(() => store.current.readIndex());
+        const kept2 = await quietly(() => store.current.readMeta());
         const { handle: id } = await library.open(kept ?? undefined);
         opened = id;
-        const [kept2, count, known] = await Promise.all([
-          store.current.readMeta().catch(emptyMeta),
+        const [count, known] = await Promise.all([
           library.stats(id),
           library.rules(id),
         ]);
@@ -227,7 +232,8 @@ export function LibraryPanel() {
 
   const rememberMeta = useCallback(async (next: LibraryMeta) => {
     setMeta(next);
-    await store.current.writeMeta(next).catch(() => undefined);
+    // A tag or a star that shows now and is gone after a restart: said.
+    await orReport('libraryKeep', () => store.current.writeMeta(next), { again: true });
     announceLibraryChanged();
   }, []);
 
@@ -254,7 +260,8 @@ export function LibraryPanel() {
           onProgress: setProgress,
           onFile: (file) => done.push(file),
         });
-        const before = await store.current.readMeta().catch(emptyMeta);
+        // Not read is not empty: written back from an empty one, every tag, star and folder was gone.
+        const before = await quietly(() => store.current.readMeta());
         const records = { ...before.files };
         for (const file of answer.files) {
           if (!file.added) continue;
@@ -546,7 +553,8 @@ export function LibraryPanel() {
     if (handle === null) return;
     void (async () => {
       try {
-        const before = await store.current.readMeta().catch(emptyMeta);
+        // Not read is not empty: written back from an empty one, every tag, star and folder was gone.
+        const before = await quietly(() => store.current.readMeta());
         const keys = keysUnder(before, folder);
         if (keys.length > 0) await ops.current.forget(handle, keys);
         if (folder.source === 'path' && folder.path) forgetLibraryPlace(folder.path);
@@ -573,7 +581,8 @@ export function LibraryPanel() {
       await ops.current.forget(handle, keys);
       ledger.current.forget(keys);
       await store.current.forgetThumbs(keys).catch(() => undefined);
-      const before = await store.current.readMeta().catch(emptyMeta);
+      // Not read is not empty (as above): the caller shows the failure.
+      const before = await quietly(() => store.current.readMeta());
       const files = { ...before.files };
       for (const key of keys) {
         delete files[key];

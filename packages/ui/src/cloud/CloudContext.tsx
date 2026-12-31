@@ -5,6 +5,7 @@ import type { TKey } from '../i18n/messages';
 import { useT } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import type { SaveTarget } from '../state/AppContext';
+import { isNotCurrent, wasReplaced } from '../state/docTruth';
 import type { BrowserBroker } from './brokers';
 import { builtConfig } from './config';
 import type { ProviderId } from './config';
@@ -460,15 +461,17 @@ function CloudProviderFor({ service, children }: { service: CloudService; childr
     async (provider: ProviderId, folderKey: string | null, name: string) => {
       const file = services.openedFile;
       setError(null);
-      let bytes: Uint8Array<ArrayBuffer> | null;
+      let read: Awaited<ReturnType<typeof services.readForSave>>;
       try {
-        bytes = await services.bytesForSave();
-      } catch {
-        dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveFailed' });
+        read = await services.readForSave();
+      } catch (error) {
+        // As Save says it (`AppContext`): another document on screen by now, one still being handed over, or a failure.
+        if (wasReplaced(error)) dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveOvertaken', name });
+        else dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.saveNotReady' : 'file.saveFailed' });
         return;
       }
-      if (!bytes) return;
-      const body = wholeBuffer(bytes);
+      if (!read) return;
+      const body = wholeBuffer(read.bytes);
       const back = sheetRef.current;
       setActivity(provider, { kind: 'saving', provider, name });
       try {
@@ -488,7 +491,8 @@ function CloudProviderFor({ service, children }: { service: CloudService; childr
         }
         adopt(provider, saved, file);
         if (saved.name !== state.document?.name) dispatch({ type: 'DOCUMENT_RENAMED', name: saved.name });
-        dispatch({ type: 'DOCUMENT_SAVED' });
+        // Only if nothing was changed while it went up to the drive.
+        services.markSaved(read.generation);
         dispatch({ type: 'TOAST', key: `cloud.saved.${provider}` as TKey });
         setRecent(addCloudRecent({ provider, key: saved.key, name: saved.name, openedAt: Date.now() }));
         setSheet(null);

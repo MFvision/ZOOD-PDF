@@ -8,11 +8,14 @@ import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
 import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
-import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, scrollToStart, setZoom, watchZoom } from './embedControl';
+import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
 import { getSettings, useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
+import { installReadingOrder } from './embedText';
+import { installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
+import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installSinglePageTurns } from './singlePage';
 import { installUpright } from './turnSelected';
@@ -30,7 +33,11 @@ import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar
  * that never renders.
  */
 
-/** How long EmbedPDF takes to lay a newly opened file out and set its own zoom. */
+/**
+ * How long EmbedPDF takes, at the least, to lay a newly opened file out and
+ * set its own zoom: the view is not set sooner. A file that takes longer is
+ * waited for (`whenLaidOut`).
+ */
 const OPEN_SETTLE_MS = 250;
 
 /** Windows charset of Arabic in PDFium's fallback table (`FontCharset.ARABIC`). */
@@ -78,6 +85,8 @@ export interface EmbedViewerProps {
   onError?: (firstOpen: boolean) => void;
   /** EmbedPDF has opened the bytes it was given (these, by identity). */
   onOpened?: (bytes: ArrayBuffer) => void;
+  /** These bytes are loaded: from here the view's own copy of them can be read back. */
+  onLoaded?: (bytes: ArrayBuffer) => void;
 }
 
 interface DocumentManager {
@@ -144,7 +153,7 @@ function useNight(theme: EmbedViewerProps['theme'], setting: 'off' | 'on' | 'dar
   return theme === 'dark' || (theme === 'system' && systemDark);
 }
 
-export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = false, onRegistry, onError, onOpened }: EmbedViewerProps) {
+export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = false, onRegistry, onError, onOpened, onLoaded }: EmbedViewerProps) {
   const registryRef = useRef<PluginRegistry | null>(null);
   /** EmbedPDF's element: its theme is set on it, not through the config it started with. */
   const containerRef = useRef<{ setTheme(preference: EmbedViewerProps['theme']): void } | null>(null);
@@ -152,6 +161,23 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   /** The file on screen by name, and the files already shown once while the app is open. */
   const shownRef = useRef<string | null>(null);
   const seenRef = useRef(new Set<string>());
+  /**
+   * The opening view still owed to the file on screen: Settings › Viewing
+   * the first time it is shown, the zoom it was left at when it comes back.
+   * Kept until it is set, so that new bytes of the file arriving first (an
+   * edit while a large file is still loading) carry it instead of losing it.
+   */
+  const owedRef = useRef<{ name: string; again: boolean; requests: number } | null>(null);
+  /**
+   * The EmbedPDF document whose zoom is the person's own, so it is kept as
+   * they change it: the one on screen, from the moment it is given the zoom
+   * it opens at. Until then the zooms a document passes through are
+   * EmbedPDF's (it starts fitted, before Settings › Viewing is applied to
+   * it), and keeping those wrote over the zoom the file was left at before
+   * it was ever read: "As last time for that file" opened every file fitted
+   * again after a restart (the settings proof, 2026-12-21).
+   */
+  const ownZoomRef = useRef<string | null>(null);
   const edgeRef = useRef<ReturnType<typeof holdReadingEdge> | null>(null);
   useEffect(() => () => edgeRef.current?.stop(), []);
   /** Stops keeping the person's signatures (savedSignatures.ts) when the viewer goes. */
@@ -226,7 +252,6 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // document, and a close that fails cannot keep the new file out.
     const previous = openedRef.current;
     // New bytes of the file on screen (an edit, a save): the zoom it was at,
-    // read now, before the new document's own starting zoom is remembered,
     // and whether its page thumbnails were showing.
     const same = shownRef.current === currentName;
     const keptZoom = same ? rememberedZoom(currentName) : null;
@@ -238,21 +263,34 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // a few seconds on.
     const arriving = !same;
     if (arriving) holdPages(OPEN_SETTLE_MS + 4000);
+    let documentId: string;
+    let loaded: Promise<boolean>;
     try {
       // A copy: the engine may take the buffer over, and Warraq keeps its own.
       const response = await manager
         .openDocumentBuffer({ buffer: current.slice(0), name: currentName, password: currentPassword, autoActivate: true })
         .toPromise();
-      openedRef.current = response.documentId;
+      documentId = response.documentId;
+      openedRef.current = documentId;
       // The load itself, which can still fail after it started: PDFium could
       // not read a file cut short by a download ("FPDF_LoadMemDocument failed,
       // Error Code: 3") and EmbedPDF drew that over an open tab (First Five,
       // Rami). Not awaited: the rest goes on as before for a file that loads.
-      void response.task?.toPromise().catch((error: unknown) => {
-        if (openedRef.current !== response.documentId) return;
-        uiLog(`embedpdf could not load ${currentName}: ${String(error)}`);
-        onError?.(!same);
-      });
+      // Loaded, and only then is its copy the one to read back: asked while
+      // it still loads, the view hands over the file from before.
+      loaded = (response.task?.toPromise() ?? Promise.resolve()).then(
+        () => {
+          if (openedRef.current === documentId) onLoaded?.(current);
+          return true;
+        },
+        (error: unknown) => {
+          if (openedRef.current !== documentId) return false;
+          uiLog(`embedpdf could not load ${currentName}: ${String(error)}`);
+          if (arriving) releasePages();
+          onError?.(!same);
+          return false;
+        },
+      );
       showMarkupBar(registry, markupRef.current);
       uiLog(`embedpdf opened ${currentName}`);
       reportDrawn(currentName);
@@ -264,50 +302,62 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       return;
     }
     if (previous) await manager.closeDocument(previous).toPromise().catch(() => undefined);
-    // An edit keeps the view the file was in: its page thumbnails, then its zoom.
-    if (same) {
-      setTimeout(() => {
-        if (shownRef.current !== currentName) return;
-        if (keptPanel !== null) setPagePanel(registry, keptPanel);
-        if (keptZoom !== null) setZoom(registry, keptZoom);
-      }, OPEN_SETTLE_MS);
-    }
-    // Settings › Viewing, for a file that has just come on screen (not for
-    // new bytes of the same one after an edit): the first time, the layout
+    // Settings › Viewing is owed to a file that has just come on screen (not
+    // to new bytes of the same one after an edit): the first time, the layout
     // and zoom it says; when the file comes back (another tab, then this),
-    // the zoom it was left at. A view setting that fails never fails the open.
+    // the zoom it was left at.
     if (shownRef.current !== currentName) {
       shownRef.current = currentName;
-      const again = seenRef.current.has(currentName);
+      owedRef.current = { name: currentName, again: seenRef.current.has(currentName), requests };
       seenRef.current.add(currentName);
-      // After EmbedPDF's own first layout, which sets its starting zoom.
-      setTimeout(() => {
-        if (shownRef.current !== currentName) return;
-        // Once the zoom below is set (and the start, 60 ms on): a page asked
-        // for can be gone to.
-        setTimeout(() => shownRef.current === currentName && releasePages(), 120);
-        try {
-          if (again) applyOpenZoom(registry, 'remember', currentName);
+      setSpreadDirection(shadowRef.current, spreadsRightToLeft(current));
+    }
+    // A slow load outlasts the hold above: a page asked for waits from the
+    // load's end as well, until the opening zoom is set.
+    void loaded.then((ok) => {
+      if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(OPEN_SETTLE_MS + 4000);
+    });
+    // The view is set once EmbedPDF has loaded the file, laid it out and set
+    // its own starting zoom, and no sooner than it used to be. Before that
+    // it takes nothing: see `whenLaidOut`.
+    const settle = new Promise<void>((resolve) => setTimeout(resolve, OPEN_SETTLE_MS));
+    void Promise.all([loaded, whenLaidOut(registry, documentId), settle]).then(([isLoaded, laidOut]) => {
+      // Closed, or new bytes opened since: that open sets the view.
+      if (!isLoaded || !laidOut || openedRef.current !== documentId) return;
+      const owed = owedRef.current?.name === currentName ? owedRef.current : null;
+      // From here its zoom is the person's own: what is set below, and what they change after.
+      ownZoomRef.current = documentId;
+      // A view setting that fails never fails the open.
+      try {
+        if (owed) {
+          owedRef.current = null;
+          // Once the zoom below is set (and the start, 60 ms on): a page asked
+          // for can be gone to.
+          setTimeout(() => shownRef.current === currentName && releasePages(), 120);
+          if (owed.again) applyOpenZoom(registry, 'remember', currentName);
           else {
             applyOpenSettings(registry, currentName);
             // A new zoom keeps the middle of the view: a file just opened starts at its top.
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
-            setTimeout(() => shownRef.current === currentName && requests >= 0 && pageRequests() === requests && scrollToStart(registry), 60);
+            holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           }
-        } catch (error) {
-          uiLog(`view settings not applied to ${currentName}: ${String(error)}`);
+          // Once its zoom and start are set: in Arabic a page wider than the view
+          // from its right edge, and the keyboard on the pages, so Page Down and
+          // End read on without a Tab into them first.
+          setTimeout(() => {
+            if (shownRef.current !== currentName) return;
+            edgeRef.current?.show();
+            focusPagesIfIdle();
+          }, 160);
+        } else if (same) {
+          // An edit keeps the view the file was in: its page thumbnails, then its zoom.
+          if (keptPanel !== null) setPagePanel(registry, keptPanel);
+          if (keptZoom !== null) setZoom(registry, keptZoom);
         }
-      }, OPEN_SETTLE_MS);
-      // Once its zoom and start are set: in Arabic a page wider than the view
-      // from its right edge, and the keyboard on the pages, so Page Down and
-      // End read on without a Tab into them first.
-      setTimeout(() => {
-        if (shownRef.current !== currentName) return;
-        edgeRef.current?.show();
-        focusPagesIfIdle();
-      }, OPEN_SETTLE_MS + 160);
-      setSpreadDirection(shadowRef.current, spreadsRightToLeft(current));
-    }
+      } catch (error) {
+        uiLog(`view settings not applied to ${currentName}: ${String(error)}`);
+      }
+    });
   };
 
   // A different document, or new bytes after a Warraq edit, reopens it.
@@ -384,15 +434,36 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const forget = rememberSignatures(registry);
         // And one placed on a page that is stored turned stands upright.
         const lie = installUpright(registry);
+        // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
+        const jumps = linkJumpsIn(registry);
+        // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
+        const reach = installExtendSelection(registry);
+        // …a double click takes the whole word, and a triple click the whole line.
+        const word = installWordSelection(registry);
+        const line = installLineSelection(registry);
+        const ends = installLineEnds(registry);
+        // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
+        let order = () => undefined as void;
+        try {
+          order = installReadingOrder(registry);
+        } catch {
+          // No engine yet in this viewer: PDFium's own count stands.
+        }
         signaturesRef.current = () => {
           forget();
           lie();
+          jumps.stop();
+          reach();
+          word();
+          line();
+          ends();
+          order();
         };
         // One page at a time: the wheel and Page Down turn the page, read from the setting at each turn.
         turnsRef.current?.();
         turnsRef.current = installSinglePageTurns(registry, () => getSettings().pageLayout === 'single');
-        watchZoom(registry, (zoom) => {
-          if (shownRef.current) rememberZoom(shownRef.current, zoom);
+        watchZoom(registry, (zoom, documentId) => {
+          if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
         });
         edgeRef.current?.stop();
         edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl');
