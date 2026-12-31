@@ -177,6 +177,21 @@ so a word added there is also somebody else's with a number or a letter after it
   guarantor or an emergency has its values asked, but for a label that names the person ("Employee name").
 - The office's part ("Application received by", "For clinic use", «لاستخدام العيادة», `headsTheOffice`)
   gets nothing, unless the title or "Personal details" stands between it and the field.
+- Only a heading ZOOD knows is ticked (A35, `headsAnUnknown`). A list of trades never ended: 24 of the
+  checker's 74 headings still ticked the person's own name ("Notary", «أمين الصندوق»). So it is the
+  ordinary words that are listed (`THINGS`), and under any other heading the values are shown and asked.
+  If an ordinary heading asks, add its word there; never one that may be somebody ("reference",
+  "approval", "family") or has a name or a telephone of its own ("hotel", "course").
+- "Owner", "Buyer", "Tenant", «المستفيد», «المالك» (`PARTIES`) are the person when nobody else on the
+  form could be. With a seller, an applicant or a company named on any page, they are asked
+  (`rolesIn`). A label "Owner name" is still left empty.
+- Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
+- On a scan a misread word is not an unknown person. One reading's good heading stands for another's
+  nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
+  wrong («نوذج», `isMisreadForm`), and long lines, questions and the words of tick boxes are no headings.
+  Without this, a 12-page set of made-up scans went from 19 ticked boxes to 10, and four tests of
+  `scan-fill.spec.ts` failed. With it, 25 made-up scans tick what they did before.
+- The signature line of a scan is found and not marked on purpose: Place signature is for it (D6).
 - Talking through a form asks for such a box and does not offer the person's own detail, nor remember
   the answer as theirs (`ai/talk/formQuestions.ts`).
 - Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
