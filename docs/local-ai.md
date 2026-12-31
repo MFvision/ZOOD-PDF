@@ -14,7 +14,7 @@ Foundation Models, AVSpeech) is documented with the iOS app.*
   Anthropic key) and Ollama / LM Studio remain, behind it, exactly as before.
 - **The model is not in the installer.** The panel says which model, its
   licence (Apache-2.0), its size and its SHA-256, and offers one button:
-  *Download the on-device model (1.0 GB, once)*. Only that click fetches
+  *Download the on-device model*, with its size. Only that click fetches
   anything — from Qwen's own repository on Hugging Face, following its redirect
   to Hugging Face's CDN and nowhere else — and the file is kept only once its
   size and SHA-256 match `packages/ui/src/ai/device/models.json`, the one
@@ -70,7 +70,7 @@ Foundation Models, AVSpeech) is documented with the iOS app.*
 
 | Host | Engine | Model | Where it runs |
 |---|---|---|---|
-| Desktop (Tauri) | llama.cpp through `llama-cpp-2` (MIT), built from source by cmake; `src-tauri/src/ai.rs` | Qwen2.5-1.5B-Instruct Q4_K_M (1.1 GB) on a machine with 8 GB or more; Qwen2.5-0.5B-Instruct (491 MB) below that (`ai_memory_bytes`) | Metal on the Mac; the processor on Windows (AVX2 where present, chosen by ggml at run time). Context 8,192 from 8 GB of memory, 4,096 below (`ai/device/context.ts`; the request names it, the host keeps it within 2,048–16,384); `ai_count_tokens` gives the model's own count of a text; tokens streamed to the webview as events |
+| Desktop (Tauri) | llama.cpp through `llama-cpp-2` (MIT), built from source by cmake; `src-tauri/src/ai.rs` | Ask ZOOD's own, since 2026-12-31: Qwen3.5 4B (3.4 GB with its picture part) from 12 GB of memory, 2B (2.0 GB) from 8 GB, 0.8B below that; or the best of them already on the computer, while the right one is not. A model picked in the panel stays picked. Before that Qwen2.5-1.5B, and 0.5B below 8 GB | Metal on the Mac; the processor on Windows (AVX2 where present, chosen by ggml at run time). Context 8,192 from 8 GB of memory, 4,096 below (`ai/device/context.ts`; the request names it, the host keeps it within 2,048–16,384); `ai_count_tokens` gives the model's own count of a text; tokens streamed to the webview as events |
 | Web, PWA, extension | `@wllama/wllama` 3.6 (MIT), llama.cpp in WebAssembly, served from the app's own origin | Qwen2.5-0.5B-Instruct Q4_K_M, in the origin's private file system | Several threads where the page is cross-origin isolated, one otherwise; the panel says answers are weaker than on the desktop |
 | Tests (CI, e2e) | a stub installed on the page before the app loads (`apps/web/e2e/deviceStub.ts`), on the hook `ai/device/engine.ts` looks for | none downloaded | — |
 
@@ -129,10 +129,9 @@ desktop's policy is unchanged, since its host does the downloading.
 
 ## Limits, stated plainly
 
-- Answers from a 1.5B model are far weaker than Claude's: it gets the gist of
-  a document and answers a plain question from the right passage, but rarely
-  cites pages, decays in long Arabic answers and restates itself on a
-  follow-up. The 0.5B — the only one a browser runs — cannot summarize a long
+- Answers from a model this size are weaker than Claude's, and a summary is
+  worth checking against the page it cites. What each was seen to get wrong is
+  under "Summaries, measured" below. The 0.5B — the only one a browser runs — cannot summarize a long
   document at all (measured: docs/STATUS.md, "The assistant").
 - Ask ZOOD (the key tap) summarizes what is on the screen, not the whole
   file: it reads the window it was tapped in. Its step now says so when a
@@ -150,6 +149,41 @@ desktop's policy is unchanged, since its host does the downloading.
   count, the 8,192-token window, the DPAPI store and Microsoft voices are
   built from the same code and not proven by hand. Nor was the browser's
   engine run with a real model for the chat.
+
+## Summaries, measured (2026-12-31, 4-core cloud CPU, no GPU)
+
+The bug list's H9: "the AI summary is unsure on a real PC". The real models were run through the
+desktop host's own engine (`packages/ui/src/ai/chat/realModel.test.ts`; its head says how) on two
+made-up two-page files, an English contract and an Arabic remote-work policy, and on the 15-page
+Arabic guide of the corpus. One run each, read against the file by the session that wrote this:
+enough to see faults, too few for a score.
+
+| Model | English contract, 2 pages | Arabic policy, 2 pages |
+|---|---|---|
+| Qwen2.5 1.5B (the AI tool's until now) | said VAT was included, which is wrong; one wrong page; repeated itself | turned a rule round (unused days carry over); a foreign word; left page 2 out |
+| Qwen3.5 2B (8 GB) | one wrong day (Monday for Sunday) | right, some points of page 2 left out; 24 to 28 s for either file |
+| Qwen3.5 4B (12 GB and more) | nothing wrong found; 57 s | nothing wrong found; 130 s with other work running; 5.0 GB of memory at its highest |
+
+Two causes, both put right:
+
+1. **The weaker model was used beside a better one.** Ask ZOOD downloads Qwen3.5 by itself, but the
+   AI tool kept to Qwen2.5 1.5B and asked for that to be downloaded too
+   (`ai/device/useDeviceModel.ts`, `modelForThisComputer`).
+2. **A longer file was summarized from eight notes on it, not from its pages.** On a processor a
+   turn carries fewer pages than the window holds, so that a question's first word comes soon. A
+   summary went the same way: notes, an outline, then the answer, three requests. With the 2B on the
+   15-page guide the summary stopped at the worksheet and cited pages one off from page 4 on. While
+   one request can hold the file it now goes whole (`ai/chat/answer.ts`): the same model then
+   covered pages 1 to 12, and the citations looked up (pages 3 to 8) were right. It took 187 s, the
+   first word after 104 s. Asked again it reads the file again (117 s), where notes were kept before.
+   Files longer than the window are still summarized from notes.
+
+In the real desktop app, built on Linux, the AI tool showed Qwen3.5 4B by itself and summarized the
+Arabic policy in English with no wrong fact and its pages cited. **Not tried:** Windows, a Mac, a
+graphics card, the 4B on a long file.
+
+Still weak, and not put right: the 2B answered "how do I protect my passwords?" on that guide partly
+from its own knowledge, with a page cited for it that does not say so.
 
 ## Quick decider, measured (2026-10-21, 4-core cloud CPU, no GPU)
 

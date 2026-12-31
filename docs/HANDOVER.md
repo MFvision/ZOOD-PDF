@@ -433,6 +433,31 @@ Seen, not judged a fault: the stamps are in English only in the Arabic app. Run 
 only; not on Windows, macOS or a phone.
 
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
+The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows row):
+
+- **End and Home always arrive** (`embed/readingKeys.ts`), pressed in the middle of Page Up's glide
+  too, and so does the key pressed straight after them: for about a tenth of a second the browser
+  drops it, so ZOOD moves the pages itself while it holds them. In "One page at a time" the side
+  arrows count from the page just turned to.
+- **Turning a page or changing tabs leaves the marking toolbar and the page panel as they were.**
+- **AI summaries** come from the best model on the computer, and from the pages themselves while
+  one request can hold them: `docs/local-ai.md`, "Summaries, measured". A computer with none of
+  Ask ZOOD's models is now offered a larger download than before (2.0 or 3.4 GB, was 1.1).
+- **Windows, the open command** is written with the program's path in quotes
+  (`src-tauri/windows/hooks.nsh`), and **very many files** chosen in Explorer reach ZOOD in several
+  command lines and one window (`shell-ext/src/menu.rs`, `src/quick.rs`).
+- **The nine tests that failed on his Mac** were faults in the tests: they pressed one system's keys
+  whatever system they ran on. They now say which (`runsOn` in `e2e/helpers.ts`), and
+  `ZOOD_POSE=mac` runs a spec with the browser saying it is a Mac.
+- **No longer happen, nothing changed:** the confusing lines in Settings (every page of Settings
+  looked at), and Convert failing once on Windows in October. That one was never pinned to a file:
+  43 files went to every format in the engine, and two files to seven formats in the real app on
+  Linux, without a failure.
+- **Tried, and where:** Linux only. The open command was checked in what the real installer
+  compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
+  **Not tried** on Windows or on a Mac.
+
+## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
 are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
