@@ -339,6 +339,36 @@ test.describe('viewing: one page at a time', () => {
   });
 });
 
+test('End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const slow = await page.context().newCDPSession(page);
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  // About one press in three was lost at these moments of the glide: eight tries of each.
+  for (let round = 0; round < 8; round += 1) {
+    const moment = round % 2 === 0 ? 150 : 250;
+    await page.keyboard.press('Home');
+    await expect.poll(async () => (await settled(page)).top, `Home, round ${round}`).toBe(0);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await settled(page)).top).toBeGreaterThan(100);
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(moment);
+    await page.keyboard.press('End');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }, { message: `End ${moment} ms after Page Up, round ${round}`, timeout: 5_000 }).toBeLessThanOrEqual(1);
+    await page.keyboard.press('PageUp');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }).toBeGreaterThan(100);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(moment);
+    await page.keyboard.press('Home');
+    await expect.poll(async () => (await settled(page)).top, { message: `Home ${moment} ms after Page Down, round ${round}`, timeout: 5_000 }).toBe(0);
+  }
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  // The person's next move is theirs: a key straight after End goes on from there.
+  await page.keyboard.press('End');
+  await page.keyboard.press('PageUp');
+  await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }).toBeGreaterThan(100);
+});
+
 for (const layout of ['continuous', 'two', 'book'] as const satisfies readonly Layout[]) {
   test.describe(`viewing: ${layout}`, () => {
     test('the wheel and the reading keys move through the file, and back', async ({ page, stayLocal: _ }) => {
