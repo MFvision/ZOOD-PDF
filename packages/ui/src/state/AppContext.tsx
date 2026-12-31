@@ -60,6 +60,7 @@ import type { TKey } from '../i18n/messages';
 import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } from './appReducer';
 import type { AppAction, AppState } from './appReducer';
 import { readJson, readPreferences, writePreferences } from './preferences';
+import type { FormChecks } from '../forms/formChecks';
 import { changesUnderWay } from './underWay';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
@@ -311,6 +312,8 @@ export interface AppServices {
   requestCreateFiles: () => void;
   /** Called by the EmbedPDF view once its plugin registry is ready. */
   attachEmbed: (registry: PluginRegistry) => void;
+  /** Called by the form runtime with the open form's checks, and with null when they end: Save waits for them. */
+  attachFormChecks: (checks: FormChecks | null) => void;
   /** EmbedPDF's plugin registry once it is ready: the toolbar reads its zoom. */
   embedRegistry: PluginRegistry | null;
   /** Called by the EmbedPDF view each time it has opened a file, with the bytes it opened. */
@@ -1670,6 +1673,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setEmbed(registry);
   }, []);
 
+  // The open form's checks of what is typed into it (`forms/formChecks.ts`).
+  const formChecks = useRef<FormChecks | null>(null);
+  const attachFormChecks = useCallback((checks: FormChecks | null) => {
+    formChecks.current = checks;
+  }, []);
+
   /**
    * EmbedPDF has loaded the bytes it was given: from here its own copy is
    * the one to read. Until then the bytes themselves are (`docTruth.ts`).
@@ -1928,6 +1937,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // What the view is still writing is part of what is on screen: a field
     // being typed into reaches the file a letter at a time, each in steps.
     if (viewWrites.current && !(await viewWrites.current.quiet(COMMIT_SETTLE_MS))) throw new NotCurrentError();
+    // A value whose box was just left is checked by its form a moment later,
+    // and one it refuses is taken out again: read before that, it was in the file.
+    if (formChecks.current) {
+      if (!(await formChecks.current.settled(COMMIT_SETTLE_MS))) throw new NotCurrentError();
+      if (viewWrites.current && !(await viewWrites.current.quiet(COMMIT_SETTLE_MS))) throw new NotCurrentError();
+    }
     // Noted before the view is asked, never after: a change made while it
     // writes is then newer than this read, and is not called saved.
     const generation = truth.generation();
@@ -3288,12 +3303,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (toDevice: boolean): Promise<boolean> => {
       const name = stateRef.current.document?.name;
       if (!documentRef.current || !name) return false;
-      // Read before the save: a form with a required field left empty is
-      // saved all the same, and the word after it says so.
-      const unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
+      // The value still in its box is checked as if the box had been left.
+      const checks = embedShowingRef.current ? formChecks.current : null;
+      checks?.takeRefused();
+      const backToBox = checks?.leaveBox();
+      // Read before the file is written: a form with a required field left
+      // empty is saved all the same, and the word after it says so.
+      let unfilled: string[] = [];
+      let refused: string | null = null;
       const saved = (key: TKey) =>
         dispatch(
-          unfilled.length > 0
+          refused !== null
+            ? { type: 'TOAST', key: 'forms.rejected.saved', params: { name: refused } }
+            : unfilled.length > 0
             ? { type: 'TOAST', key: unfilled.length === 1 ? 'forms.required.one' : 'forms.required.many', params: { n: unfilled.length, name: unfilled[0] ?? '' } }
             : { type: 'TOAST', key },
         );
@@ -3301,6 +3323,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const read = await readForSave();
         if (!read) return false;
         const { bytes, generation } = read;
+        refused = checks?.takeRefused() ?? null;
+        unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
+        backToBox?.();
         const target = toDevice ? null : saveTarget.current;
         if (target) {
           const outcome = await target.save(bytes, name);
@@ -3410,6 +3435,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openRecent,
       requestCreateFiles,
       attachEmbed,
+      attachFormChecks,
       embedRegistry: embed,
       embedOpened,
       embedLoaded,
@@ -3503,6 +3529,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openRecent,
       requestCreateFiles,
       attachEmbed,
+      attachFormChecks,
       embed,
       embedOpened,
       embedLoaded,

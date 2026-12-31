@@ -300,6 +300,7 @@ fn report_json(report: &FormReport) -> Value {
                 "value": f.value,
                 "tooltip": f.tooltip,
                 "readOnly": f.read_only,
+                "maxLength": f.max_length,
                 "widgets": f.widgets.iter().map(|w| json!({ "page": w.page, "rect": w.rect })).collect::<Vec<_>>(),
                 "scripts": {
                     "keystroke": f.keystroke,

@@ -1,4 +1,7 @@
+import { own } from '../../core/own';
 import { LIMITS, fieldTarget, labelKey, targetFor, valueOf, withValue } from './wallet';
+import { dateFrom, fitted } from './fit';
+import type { Box } from './fit';
 import type { Target, Wallet, WalletProfile } from './wallet';
 
 /**
@@ -123,7 +126,7 @@ export function fitsTarget(target: Target, value: string): boolean {
 /* ------------------------------------------------------- learning from forms */
 
 /** A value the person typed into a form field. */
-export interface TypedField {
+export interface TypedField extends Box {
   /** The field's name in the file. */
   name: string;
   /** The words printed beside it. */
@@ -194,7 +197,8 @@ export function lessonsFromForm(typed: readonly TypedField[], profile: WalletPro
   const out: Lesson[] = [];
   const seen = new Set<string>();
   for (const field of typed) {
-    const value = field.value.replace(/\s+/g, ' ').trim();
+    const shown = field.value.replace(/\s+/g, ' ').trim();
+    const value = field.datePattern ? dateFrom(shown, field.datePattern) : shown;
     if (!value || value.length > LIMITS.value) continue;
     const words = [field.label, field.tooltip ?? '', field.name.replace(/([\p{Ll}])([\p{Lu}])/gu, '$1 $2')];
     if (isPrivate(words) || looksLikeCard(value)) continue;
@@ -215,7 +219,7 @@ export function lessonsFromForm(typed: readonly TypedField[], profile: WalletPro
     }
     if (seen.has(target)) continue;
     const holds = valueOf(profile, target);
-    if (holds && same(holds, value)) continue;
+    if (holds && (same(holds, value) || same(fitted(holds, field), shown))) continue;
     seen.add(target);
     out.push({
       id: field.name,
@@ -234,7 +238,7 @@ export function lessonsFromForm(typed: readonly TypedField[], profile: WalletPro
 export function withHistory(wallet: Wallet, key: string, value: string): Wallet {
   const clean = value.trim().slice(0, LIMITS.historyValue);
   if (!key || !clean || value.trim().length > LIMITS.historyValue) return wallet;
-  const before = wallet.history[key] ?? [];
+  const before = own(wallet.history, key) ?? [];
   const values = [clean, ...before.filter((one) => !same(one, clean))].slice(0, LIMITS.historyValues);
   const entries = Object.entries(wallet.history).filter(([k]) => k !== key);
   entries.push([key, values]);
@@ -271,7 +275,7 @@ export function suggestionsFor(field: Pick<TypedField, 'name' | 'label' | 'toolt
   const custom = customLabel(field.label || field.tooltip || '');
   if (!target && custom) add(valueOf(profile, `custom.${custom}`));
   const key = historyKey(field, wallet.labels);
-  for (const value of (key && wallet.history[key]) || []) add(value);
+  for (const value of (key && own(wallet.history, key)) || []) add(value);
   return out.slice(0, 4);
 }
 
