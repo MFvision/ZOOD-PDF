@@ -167,6 +167,15 @@ export function setPagePanel(registry: PluginRegistry, open: boolean): void {
   if (commandActive(registry, SIDEBAR) !== open) runCommand(registry, SIDEBAR);
 }
 
+/**
+ * The page thumbnails of a file that comes back on screen (another tab, then
+ * this one): as they were when it was left. Not where they would cover the
+ * page (`sheetWidth`), as when a file is first opened.
+ */
+export function comeBackPanel(registry: PluginRegistry, open = getSettings().pagePanel): void {
+  setPagePanel(registry, open && !sheetWidth());
+}
+
 /* ---- Night reading and page order --------------------------------------- */
 
 /** Pages light on dark: the page pictures inverted, their colours turned back. */
