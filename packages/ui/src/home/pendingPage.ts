@@ -24,6 +24,9 @@ let asked = 0;
 let heldUntil = 0;
 const listeners = new Set<() => void>();
 
+/** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
+export const HOLD_MS = 4250;
+
 export function requestPage(page: number): void {
   pending = page;
   asked += 1;
@@ -38,6 +41,11 @@ export function holdPages(ms: number): void {
 /** The file on screen has settled: a page asked for can be gone to now. */
 export function releasePages(): void {
   heldUntil = 0;
+}
+
+/** Whether the file on screen is still settling: a page gone to now would be undone. */
+export function pagesHeld(): boolean {
+  return Date.now() < heldUntil;
 }
 
 /** The page asked for and not yet shown, if any. */
@@ -75,7 +83,7 @@ export function PendingPage(): null {
     const timer = setInterval(() => {
       left -= 1;
       // The file is still settling: going there now would be undone.
-      if (Date.now() < heldUntil && left > 0) return;
+      if (pagesHeld() && left > 0) return;
       // Arrived only when the view really shows it: EmbedPDF reports the page
       // it was sent to at once, even when the view did not move. A page near
       // the end may never come to the top (the view cannot scroll past the

@@ -405,7 +405,7 @@ test.describe('going to a page', () => {
       requestAnimationFrame(watch);
     });
     await page.goto('/');
-    await openSettled(page, READER);
+    await openPdf(page, READER);
     await expect.poll(() => embedPage(page), { timeout: 10_000 }).toBe(3);
     await settled(page);
     expect(await embedPage(page)).toBe(3);

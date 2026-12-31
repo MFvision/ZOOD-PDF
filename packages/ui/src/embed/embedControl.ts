@@ -1,4 +1,5 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
+import { headingFor, onJourneyOver } from './heading';
 
 /**
  * Warraq's menus, shortcuts and toolbar acting on the EmbedPDF view
@@ -431,6 +432,7 @@ export interface EmbedWatchers {
 /** Follows the page on screen and what can be undone. Returns the unsubscribe. */
 export function watch(registry: PluginRegistry, { onPage, onHistory, onChange, onDocument }: EmbedWatchers): Unsubscribe {
   const history = capability<History>(registry, 'history');
+  const scroll = capability<Scroll>(registry, 'scroll');
   const readHistory = () => {
     // With no document active — between closing one file and opening the
     // next — EmbedPDF's history throws. Thrown from inside its own event, that
@@ -444,7 +446,19 @@ export function watch(registry: PluginRegistry, { onPage, onHistory, onChange, o
     onHistory(state);
   };
   const subscriptions = [
-    capability<Scroll>(registry, 'scroll')?.onPageChange(({ pageNumber }) => onPage(pageNumber)),
+    // On the way to a page, that page is the page: the ones passed are not said (journeys.ts).
+    scroll?.onPageChange(({ pageNumber }) => {
+      const to = headingFor(registry);
+      if (to === null || to === pageNumber) onPage(pageNumber);
+    }),
+    onJourneyOver(registry, () => {
+      try {
+        const page = scroll?.getCurrentPage();
+        if (page) onPage(page);
+      } catch {
+        // No document any more: the next one says its own page.
+      }
+    }),
     history?.onHistoryChange(() => {
       readHistory();
       onChange?.();
