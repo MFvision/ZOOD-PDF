@@ -171,6 +171,23 @@ the problem. None of these has been rerun by the checker yet, so all are `report
 | H20 | Features with no test at all: 33 in the feature map (highlight, underline, strike out, sticky note, rectangle, arrow, create and place a signature, stamp, redact an area, Versions, large file, form check box, radio, drop-down and list box, and settings); 50 more with unit tests only | `docs/testing/feature-map.md` | not faults, but for 1.0 each "nothing" needs one click-through test or it is unknown, not working | none | reported |
 | H21 | Speed and memory | owner, 12-31 | thread "Make ZOOD fast and light"; the rule is the committed benchmark run before and after | that thread | measured rows are added when it names them |
 
+## I. iPhone and iPad: the My details faults in the phone's own code
+
+The iPhone app fills forms with its own Swift code (`apps/ios/PDFEditor/AI/FormAutofill.swift`),
+so none of the passes on A6 to A25 cover it. A cloud session cannot run Swift: everything here
+is **read in the code, not run**. Proof is a Swift test in `PDFEditorTests/FormAutofillTests.swift`
+run on GitHub's Mac or on his MacBook.
+
+| Id | Fault on the phone | What the code shows | Fixer | State |
+|---|---|---|---|---|
+| I1 (A6) | The person's own details offered, ticked, for a manager's, father's or witness's field | the on-device model picks a detail for each field and `check` accepts any pick whose detail has a value; nothing asks whose field it is | none | reported; likely, depends on the model's pick; needs a test with such labels |
+| I2 (A8) | Two fields on one line share a label | `labelFor` takes the nearest line in the same band and its comment says "the desktop's rule", the rule that failed on the desktop | none | reported; likely; a plain unit test of `labelFor` can prove it |
+| I3 (A10) | A number longer than its field is cut or overflows, nothing said | `write` sets the value with no look at the field's length | none | reported; possible |
+| I4 (A25) | A birth date written as stored, not as the date field asks | `write` sets the stored value as it is | none | reported; likely |
+| I5 (A9) | A wrong date still in its box is saved | typing goes through Apple's own form fields, different code | none | reported; not known either way |
+| I6 (A7) | Other people's names learned as the person's own | no learning from filled forms was found in the phone app | none | ruled out by reading (inferred) |
+| I7 (A23) | A field labelled "Constructor" stops the fill | Swift's dictionaries have no such inherited name | none | ruled out by reading (inferred) |
+
 ## Z. Only his own PC, Mac or phone can settle these (left for the end, his word of 12-31)
 
 | What | Why a machine here cannot |
@@ -207,7 +224,8 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
-- 2026-12-31 13:45 UTC: PR 155 complete: A8, A10, A25 PASS at `b4735a1c` with the neighbouring tests; all eight My details rows are checked on the desktop and web code. The iPhone's own autofill code is not covered by any of this. New rows A27, G6 from PR 158.
+- 2026-12-31 13:37 UTC: section I added: the My details faults in the iPhone's own autofill code, read in code only; I1 to I4 need Swift tests and a builder.
+- 2026-12-31 13:37 UTC: PR 155 complete: A8, A10, A25 PASS at `b4735a1c` with the neighbouring tests; all eight My details rows are checked on the desktop and web code. The iPhone's own autofill code is not covered by any of this. New rows A27, G6 from PR 158.
 - 2026-12-31 13:25 UTC: Present B6 and B7 PASS at `423f059f` (PR 157), with the neighbouring tests.
 - 2026-12-31 13:14 UTC: Undo E1 to E5 PASS (PR 156). Withdrawn: the passes on C1, C2, C4, after the tester found the scan fix misreads numbers (new row C8). Reopened: A8, whose fix broke another test. New rows A26 (tables), B7 (gradients on slides). Rule 10 added. A second judge asked for, for PR 152.
 - 2026-12-31 12:59 UTC: verdicts. PR 155: A6, A7, A8, A9 PASS, A10 still open. PR 152 scan reading: C1, C2, C4 PASS, C3 sent back (unchanged), C5 not judged. New rows A25 and E6 from builders. Queue: Undo (PR 156), Excel, Word, tables, brackets (PR 152), Quick View (PR 150), shared files (PR 154).
