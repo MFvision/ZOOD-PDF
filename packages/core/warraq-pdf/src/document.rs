@@ -139,6 +139,7 @@ impl PdfDocument {
         // addition, and is saved together with the parent that now names it.
         let base_max_id = doc.max_id;
         let mend::PageList { pages, changed } = mend::page_list(&mut doc);
+        mended |= mend::mend_pages(&mut doc, &pages);
         mended = !pages.is_empty() && (mended || pages != as_lopdf);
         Ok(Self {
             doc,

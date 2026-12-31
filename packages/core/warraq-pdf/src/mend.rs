@@ -617,6 +617,103 @@ pub(crate) fn page_list(doc: &mut Document) -> PageList {
     list
 }
 
+/// A number of points past this is no page's: a whole number too long for 64
+/// bits, which `lopdf` reads as a fraction and PDFium as 0.
+const MAX_POINTS: f32 = 1.0e9;
+/// The size PDFium gives a page that has none of its own.
+const USUAL_SIZE: [i64; 4] = [0, 0, 612, 792];
+
+/// What the pages say of themselves that PDFium does not go by, taken out: in
+/// a list of contents, what is no content (the engine read such a page as
+/// blank); and a box with no room in it, or none that can be used (it took a
+/// page for millions of points tall, and a redaction of its words covered
+/// nothing). True when anything was. It is not written to the file unless the
+/// page is changed.
+pub(crate) fn mend_pages(doc: &mut Document, pages: &[ObjectId]) -> bool {
+    let mut any = false;
+    // A list kept apart may be many pages': it is gone through once.
+    let mut seen = HashSet::new();
+    for &id in pages {
+        let Ok(page) = doc.get_dictionary(id) else {
+            continue;
+        };
+        let contents = page.get(b"Contents").ok();
+        let apart = contents.and_then(|c| c.as_reference().ok());
+        let list = match apart {
+            Some(id) if !seen.insert(id) => None,
+            Some(id) => doc.get_object(id).ok(),
+            None => contents,
+        };
+        let is_content = |o: &Object| {
+            o.as_reference()
+                .is_ok_and(|id| matches!(doc.get_object(id), Ok(Object::Stream(_))))
+        };
+        let kept = list
+            .and_then(|l| l.as_array().ok())
+            .filter(|l| !l.iter().all(is_content))
+            .map(|l| {
+                let kept = l.iter().filter(|o| is_content(o)).cloned().collect();
+                Object::Array(kept)
+            });
+        let media = inherited(doc, page, b"MediaBox").is_some_and(|b| !is_box(doc, b));
+        let crop = inherited(doc, page, b"CropBox").is_some_and(|b| !is_box(doc, b));
+        let whole = inherited(doc, page, b"MediaBox")
+            .filter(|_| !media)
+            .cloned();
+        if kept.is_none() && !media && !crop {
+            continue;
+        }
+        any = true;
+        if let (Some(kept), Some(apart)) = (&kept, apart) {
+            doc.objects.insert(apart, kept.clone());
+        }
+        let Ok(page) = doc.get_dictionary_mut(id) else {
+            continue;
+        };
+        if let (Some(kept), None) = (kept, apart) {
+            page.set("Contents", kept);
+        }
+        let usual = || Object::Array(USUAL_SIZE.map(Object::Integer).to_vec());
+        if media {
+            page.set("MediaBox", usual());
+        }
+        if crop {
+            // Cut to the page itself, so that it hides nothing of it.
+            page.set("CropBox", whole.unwrap_or_else(usual));
+        }
+    }
+    any
+}
+
+/// What `page` has under `key`, or the nearest branch above it.
+fn inherited<'a>(doc: &'a Document, page: &'a Dictionary, key: &[u8]) -> Option<&'a Object> {
+    let mut node = page;
+    for _ in 0..MAX_TREE_DEPTH {
+        if let Ok(value) = node.get(key) {
+            return Some(value);
+        }
+        node = node
+            .get(b"Parent")
+            .and_then(Object::as_reference)
+            .and_then(|id| doc.get_dictionary(id))
+            .ok()?;
+    }
+    None
+}
+
+/// Four numbers with some room between them.
+fn is_box(doc: &Document, value: &Object) -> bool {
+    let Ok(Object::Array(sides)) = doc.dereference(value).map(|(_, o)| o) else {
+        return false;
+    };
+    let sides: Vec<f32> = sides
+        .iter()
+        .filter_map(|side| doc.dereference(side).ok()?.1.as_float().ok())
+        .filter(|side| side.abs() < MAX_POINTS)
+        .collect();
+    matches!(sides[..], [a, b, c, d] if a != c && b != d)
+}
+
 /// The root of the page tree, made an object of its own when it is not one.
 fn root_of_pages(doc: &mut Document, list: &mut PageList) -> Option<ObjectId> {
     let tree = doc.catalog().ok()?.get(b"Pages").ok()?;
