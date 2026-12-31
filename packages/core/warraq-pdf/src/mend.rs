@@ -275,7 +275,9 @@ fn members(stream: &Stream, content: &[u8]) -> Vec<(u32, usize)> {
         .map(|word| std::str::from_utf8(word).ok()?.parse().ok())
         .collect();
     numbers
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .filter_map(|pair| {
             let number = u32::try_from(pair[0]?).ok()?;
             Some((number, first.checked_add(pair[1]?)?))
@@ -330,12 +332,21 @@ fn mend_references_in(object: &mut Object, ids: &[ObjectId]) -> bool {
                 _ => false,
             }
         }
-        Object::Array(items) => items
-            .iter_mut()
-            .fold(false, |any, o| mend_references_in(o, ids) || any),
-        Object::Dictionary(dict) | Object::Stream(Stream { dict, .. }) => dict
-            .iter_mut()
-            .fold(false, |any, (_, o)| mend_references_in(o, ids) || any),
+        // Every one of them, not up to the first that is changed.
+        Object::Array(items) => {
+            let mut any = false;
+            for item in items {
+                any |= mend_references_in(item, ids);
+            }
+            any
+        }
+        Object::Dictionary(dict) | Object::Stream(Stream { dict, .. }) => {
+            let mut any = false;
+            for (_, value) in dict.iter_mut() {
+                any |= mend_references_in(value, ids);
+            }
+            any
+        }
         _ => false,
     }
 }
