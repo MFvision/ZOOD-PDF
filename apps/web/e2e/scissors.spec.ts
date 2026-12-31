@@ -452,7 +452,7 @@ test.describe('a file that does not simply open', () => {
     expect(await sheets((await quick.written())[0]!.bytes)).toEqual([3, 6]);
   });
 
-  test('a damaged one and one that is gone are said in words, with nothing to press by mistake', async ({ page, stayLocal: _ }) => {
+  test('a damaged one is said in words, with nothing to press by mistake', async ({ page, stayLocal: _ }) => {
     await openQuick(page, { tool: 'extract', files: [{ name: 'broken.pdf', bytes: Buffer.from('this was never a PDF') }] });
     await expect(page.getByRole('alert')).toContainText('This is not a PDF ZOOD PDF can open.');
     await expect(pages(page)).toHaveCount(0);
@@ -548,6 +548,29 @@ test.describe('Split: the scissors between two pages', () => {
     await split(page).click();
     await expect.poll(async () => (await quick.written()).length).toBe(2);
     expect(await Promise.all((await quick.written()).map((file) => sheets(file.bytes)))).toEqual([[1, 2], [3, 4, 5]]);
+  });
+});
+
+test.describe('several files at once', () => {
+  test('Split cuts each file where it can, and says which one was too short for the parts', async ({ page, stayLocal: _ }) => {
+    const quick = await open(page, {
+      tool: 'split',
+      files: [
+        { name: 'long.pdf', bytes: bigPdf(9) },
+        { name: 'short.pdf', bytes: bigPdf(2) },
+      ],
+    });
+    await expect(page.getByText('The same choice is used for each file.')).toBeVisible();
+    await page.getByRole('textbox', { name: 'The parts' }).fill('4-6, 7-');
+    await page.getByRole('button', { name: 'Split each file' }).click();
+    const short = page.getByRole('listitem').filter({ hasText: 'short.pdf' });
+    await expect(short).toContainText('the file has none of these pages.');
+    await expect(page.getByRole('status').filter({ hasText: 'Done: 1. Failed: 1.' })).toBeVisible();
+    const made = await quick.written();
+    expect(made.map((file) => file.name)).toEqual(['long (part) 1.pdf', 'long (part) 2.pdf']);
+    expect(await Promise.all(made.map((file) => sheets(file.bytes)))).toEqual([[4, 5, 6], [7, 8, 9]]);
+    // A window with something to say about a file stays.
+    expect(await quick.closed()).toBe(false);
   });
 });
 

@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { friendlyError } from '../batch/friendlyError';
 import type { CoreClient, RemoteDocument } from '../core/client';
 import { onlyLogged } from '../core/failures';
-import { openFailureOf, readBatchFile, uiLog } from '../core/host-tauri';
-import type { OpenFailure } from '../core/host-tauri';
+import { readBatchFile } from '../core/host-tauri';
 import type { TKey } from '../i18n/messages';
 
 /** The file whose pages the window shows: its document, or why there is none, in words. */
@@ -16,18 +15,9 @@ export type ShownFile =
 
 const OPENING: ShownFile = { is: 'opening' };
 
-const UNREAD: Record<OpenFailure, TKey> = { gone: 'batch.error.missing', tooBig: 'batch.error.tooBig', unread: 'batch.error.read' };
-
 async function open(client: CoreClient, path: string, password: string): Promise<ShownFile> {
-  let bytes: ArrayBuffer;
   try {
-    bytes = await readBatchFile(path);
-  } catch (error) {
-    uiLog(`quick pages: not read ${String((error as Error)?.message ?? error).slice(0, 300)}`);
-    return { is: 'failed', key: UNREAD[openFailureOf(error)] };
-  }
-  try {
-    return { is: 'ready', doc: await client.open(bytes, password || undefined) };
+    return { is: 'ready', doc: await client.open(await readBatchFile(path), password || undefined) };
   } catch (error) {
     if (/^E_PASSWORD/.test(String((error as { code?: string } | null)?.code))) return { is: 'locked', wrong: password ? 1 : 0 };
     return { is: 'failed', key: friendlyError(error, 'read', 'quick pages') };
