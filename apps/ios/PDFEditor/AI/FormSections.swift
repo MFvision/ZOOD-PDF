@@ -68,6 +68,11 @@ enum FormSections {
         return pages.reduce(into: []) { $0.formUnion(aboutOthers(on: $1, roles: roles)) }
     }
 
+    /// The same for a form of one page.
+    static func aboutOthers(_ places: [Placed], lines: [TextLine]) -> Set<String> {
+        aboutOthers([Page(places: places, lines: lines)])
+    }
+
     /// Everybody a page names who might be the person filling it in.
     private static func roles(on page: Page) -> Set<FormLabel.Role> {
         var said: Set<FormLabel.Role> = []

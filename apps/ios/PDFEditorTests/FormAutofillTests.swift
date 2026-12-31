@@ -429,23 +429,38 @@ final class FormAutofillTests: XCTestCase {
 
     // MARK: - Somebody ZOOD does not know (docs/bugs/BUGS.md, A33)
 
-    /// A one-page English form in `folder`: each line's words and, where it
-    /// has a name, an empty text field beside them.
+    /// Starts another page among the lines of a `form`.
+    private let nextPage = "next page"
+
+    /// An English form in `folder`: each line's words and, where it has a
+    /// name, an empty text field beside them. One named "tick" is a tick box.
     private func form(_ lines: [(words: String, field: String?)]) throws -> URL {
-        func top(_ at: Int) -> Int { 700 - at * 40 }
-        let content = lines.enumerated().map { "BT /F1 12 Tf 50 \(top($0.offset)) Td (\($0.element.words)) Tj ET\n" }.joined()
-        let named = lines.enumerated().filter { $0.element.field != nil }
-        let kids = named.indices.map { "\($0 + 6) 0 R" }.joined(separator: " ")
-        var objects = [
-            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [\(kids)] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [\(kids)] >>",
-            "<< /Length \(content.utf8.count) >>\nstream\n\(content)endstream",
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-        ]
-        for line in named {
-            objects.append("<< /Type /Annot /Subtype /Widget /FT /Tx /T (\(line.element.field ?? "")) /Rect [200 \(top(line.offset) - 5) 420 \(top(line.offset) + 15)] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) >>")
+        let pages = lines.split(omittingEmptySubsequences: false) { $0.words == nextPage }.map { Array($0) }
+        // The catalog, the tree and the font, then each page with its words,
+        // then the fields.
+        var fields: [String] = [], tree: [String] = []
+        let firstField = 4 + pages.count * 2
+        for (number, rows) in pages.enumerated() {
+            let page = 4 + number * 2, first = fields.count
+            var content = ""
+            for (at, row) in rows.enumerated() {
+                let top = 700 - at * 40
+                content += "BT /F1 12 Tf 50 \(top) Td (\(row.words)) Tj ET\n"
+                guard let name = row.field else { continue }
+                let kind = name == "tick" ? "/FT /Btn /Rect [30 \(top) 42 \(top + 12)]" : "/FT /Tx /Rect [200 \(top - 5) 420 \(top + 15)] /DA (/Helv 11 Tf 0 g)"
+                fields.append("<< /Type /Annot /Subtype /Widget /T (\(name)) \(kind) /F 4 /P \(page) 0 R >>")
+            }
+            let annotations = (first..<fields.count).map { "\($0 + firstField) 0 R" }.joined(separator: " ")
+            tree.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents \(page + 1) 0 R /Resources << /Font << /F1 3 0 R >> >> /Annots [\(annotations)] >>")
+            tree.append("<< /Length \(content.utf8.count) >>\nstream\n\(content)endstream")
         }
+        let kids = pages.indices.map { "\(4 + $0 * 2) 0 R" }.joined(separator: " ")
+        let all = fields.indices.map { "\($0 + firstField) 0 R" }.joined(separator: " ")
+        let objects: [String] = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [\(all)] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [\(kids)] /Count \(pages.count) >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        ] + tree + fields
         var pdf = "%PDF-1.7\n"
         var offsets: [Int] = []
         for (at, body) in objects.enumerated() {
@@ -467,7 +482,7 @@ final class FormAutofillTests: XCTestCase {
         await model.load()
         XCTAssertEqual(model.state, .ready)
         let fields = await FormAutofill.fields(in: model)
-        XCTAssertEqual(fields.map(\.name), lines.compactMap { $0.field })
+        XCTAssertEqual(fields.map(\.name), lines.compactMap { $0.field }.filter { $0 != "tick" })
         let proposals = try await FormAutofill.propose(fields: fields, profile: everyDetail, documentText: "", engine: engine)
         model.close()
         return Dictionary(proposals.map { ($0.field.name, $0.accepted) }, uniquingKeysWith: { a, _ in a })
@@ -690,9 +705,23 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(two("Owner", "Witness"), ["3.0"])
         // «المستفيد» of a transfer is whoever is paid.
         XCTAssertTrue(asked([["المستفيد"], ["الاسم:"], ["رقم الآيبان:"]]).contains("1.0"))
-        // The owner on one page and the tenant on the next.
-        XCTAssertEqual(FormSections.aboutOthers([page([["Owner"], ["Name:"]], "a"), page([["Tenant"], ["Mobile:"]], "b")]), ["a1.0", "b1.0"])
-        XCTAssertEqual(FormSections.aboutOthers([page([["Owner"], ["Name:"]], "a"), page([["Section B"], ["Mobile:"]], "b")]), [])
+    }
+
+    /// The owner on one page and the tenant on the next.
+    func testThePartsOfAFormAreReadOverAllItsPages() async throws {
+        let two = try await review([("Owner", nil), ("Full name:", "a"), (nextPage, nil), ("Tenant", nil), ("Mobile:", "b")])
+        XCTAssertEqual(two, ["a": false, "b": false])
+        let one = try await review([("Owner", nil), ("Full name:", "a"), (nextPage, nil), ("Section B", nil), ("Mobile:", "b")])
+        XCTAssertEqual(one, ["a": true, "b": true])
+    }
+
+    /// On a real form: under a trade no list has, and beside a tick box,
+    /// whose words head nothing.
+    func testUnderATradeNobodyListedTheFormIsAsked() async throws {
+        let notary = try await review([("Full name:", "a"), ("Notary", nil), ("Mobile:", "b"), ("Contact details", nil), ("Email:", "c")])
+        XCTAssertEqual(notary, ["a": true, "b": false, "c": true])
+        let ticked = try await review([("Full name:", "a"), ("Interview", "tick"), ("Mobile:", "b")])
+        XCTAssertEqual(ticked, ["a": true, "b": true])
     }
 
     func testUnderTheCompanysHeadingItsOwnNumbersAndTheJobAreNotAsked() {
@@ -704,10 +733,6 @@ final class FormAutofillTests: XCTestCase {
         for line in ["One letter in each box, capital letters only", "Which berth?", "About the course", "ما الدورة التي ترغب بها؟", "عن الدورة"] {
             XCTAssertEqual(asked(under(line)), [], line)
         }
-        var ticked = page([["Interview"], ["Mobile:"]])
-        XCTAssertEqual(FormSections.aboutOthers([ticked]), ["1.0"])
-        ticked.ticks = [CGRect(x: 10, y: 40, width: 12, height: 12)]
-        XCTAssertEqual(FormSections.aboutOthers([ticked]), [])
     }
 
     func testALetterheadOverTheTitleSaysNothing() {
@@ -773,12 +798,9 @@ final class FormAutofillTests: XCTestCase {
         isArabic(heading) ? [[heading], ["الاسم:"], ["رقم الجوال:"]] : [[heading], ["Name:"], ["Mobile:"]]
     }
 
-    /// The ids of the boxes asked about.
-    private func asked(_ rows: [[String]]) -> [String] { FormSections.aboutOthers([page(rows)]).sorted() }
-
-    /// A page: a row is what stands on one line, from the right in Arabic; a
-    /// word with a colon has a box, named by its row and place in it.
-    private func page(_ rows: [[String]], _ name: String = "") -> FormSections.Page {
+    /// The ids of the boxes asked about. A row is what stands on one line,
+    /// from the right in Arabic; a word with a colon has a box.
+    private func asked(_ rows: [[String]]) -> [String] {
         var places: [FormSections.Placed] = []
         var lines: [TextLine] = []
         for (row, cells) in rows.enumerated() {
@@ -789,9 +811,9 @@ final class FormAutofillTests: XCTestCase {
                 lines.append(TestLines.line(text, x: Float(rtl ? left + 170 - wide : left), y: Float(top), width: Float(wide), height: 12, rtl: rtl))
                 guard text.hasSuffix(":") else { continue }
                 let box = rtl ? CGRect(x: left, y: top, width: 166 - wide, height: 15) : CGRect(x: left + wide + 4, y: top, width: 166 - wide, height: 15)
-                places.append(FormSections.Placed(id: "\(name)\(row).\(column)", label: text, rect: box))
+                places.append(FormSections.Placed(id: "\(row).\(column)", label: text, rect: box))
             }
         }
-        return FormSections.Page(places: places, lines: lines)
+        return FormSections.aboutOthers(places, lines: lines).sorted()
     }
 }
