@@ -242,7 +242,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Arabic scan recognised, layer saved; deskew; clean-up options | Scan & OCR | **click spec**: ocr.spec (4), library-ingest.spec | Persian/Urdu choices not clicked | low |
+| Arabic scan recognised, layer saved; deskew; clean-up options | Scan & OCR | **click spec**: ocr.spec (8: English pages, turned, stamped and faint scans too), library-ingest.spec | Persian/Urdu choices not clicked | low |
 
 ### Prepare form
 

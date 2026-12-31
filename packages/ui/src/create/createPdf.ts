@@ -173,6 +173,10 @@ export interface CreateReport {
   picturesLeftOut: number;
   /** A workbook's formulas saved without a result, left blank. */
   formulasLeftOut: number;
+  /** A Word file's comments, not drawn. */
+  commentsLeftOut: number;
+  /** Files embedded whole in a Word file, not read. */
+  embeddedLeftOut: number;
   /** A sheet or presentation was too large to take whole. */
   truncated: boolean;
   /** Files that could not be read at all. */
@@ -313,6 +317,8 @@ async function createDocument(
       missingGlyphs: result.missingGlyphs,
       picturesLeftOut: result.picturesLeftOut + leftOut + read.picturesLeftOut,
       formulasLeftOut: read.formulasLeftOut ?? 0,
+      commentsLeftOut: read.commentsLeftOut ?? 0,
+      embeddedLeftOut: read.embeddedLeftOut ?? 0,
       truncated: read.truncated,
     },
   };
@@ -350,7 +356,7 @@ async function createFromPictures(
   for (const k of result.leftOut) if (kept[k]) unreadable.push(kept[k]);
   const bytes = out[0];
   if (!bytes) return null;
-  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, truncated: false }, unreadable };
+  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false }, unreadable };
 }
 
 function mimeOf(name: string): string {
@@ -368,7 +374,7 @@ function mimeOf(name: string): string {
  */
 export async function createPdf(files: readonly CreateFile[], options: CreateOptions, env: CreateEnvironment): Promise<CreateResult> {
   const parts: ArrayBuffer[] = [];
-  const report: CreateReport = { pages: 0, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
+  const report: CreateReport = { pages: 0, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
   let pictures: CreateFile[] = [];
   const add = (made: { bytes: ArrayBuffer; report: PartReport }) => {
     parts.push(made.bytes);
@@ -376,6 +382,8 @@ export async function createPdf(files: readonly CreateFile[], options: CreateOpt
     report.missingGlyphs += made.report.missingGlyphs;
     report.picturesLeftOut += made.report.picturesLeftOut;
     report.formulasLeftOut += made.report.formulasLeftOut;
+    report.commentsLeftOut += made.report.commentsLeftOut;
+    report.embeddedLeftOut += made.report.embeddedLeftOut;
     report.truncated ||= made.report.truncated;
   };
   const flushPictures = async () => {
