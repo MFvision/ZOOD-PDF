@@ -198,6 +198,12 @@ fn gather(gathered: &mut Vec<PathBuf>, files: Vec<PathBuf>) {
     }
 }
 
+/// Waits for the requests of one tool to stop arriving. `count` is how many
+/// files have come, `pause` waits a [`GATHER`].
+fn until_all_came(_count: impl Fn() -> usize, mut pause: impl FnMut()) {
+    pause();
+}
+
 /// Takes a request: its files go in the file scope, and a window opens once
 /// requests for the same tool stop arriving.
 pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
@@ -239,10 +245,16 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
     // A thread of its own: building a window from an event handler of the
     // main thread can deadlock on Windows.
     std::thread::spawn(move || {
-        std::thread::sleep(GATHER);
         let Some(state) = app.try_state::<QuickState>() else {
             return;
         };
+        until_all_came(
+            || {
+                let gathering = state.gathering.lock();
+                gathering.map_or(0, |all| all.get(&key).map_or(0, Vec::len))
+            },
+            || std::thread::sleep(GATHER),
+        );
         // Gone: Ask ZOOD was stopped before the window opened (`stop_for_ask`).
         let Some(files) = state
             .gathering
@@ -800,6 +812,30 @@ mod tests {
         }
         assert_eq!(gathered, files, "in many launches, each once");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Explorer starts the app once for each chosen file. A PC that starts
+    /// five a second hands over 40 files in eight seconds: "Combine" would
+    /// open with the files of the first half second, and again for the rest.
+    #[test]
+    fn files_that_keep_arriving_are_one_request() {
+        let passed = std::cell::Cell::new(Duration::ZERO);
+        let came = || ((passed.get().as_millis() / 200) as usize + 1).min(40);
+        until_all_came(came, || passed.set(passed.get() + GATHER));
+        assert_eq!(came(), 40, "the window opened after {:?}", passed.get());
+        // One file alone still opens at once.
+        passed.set(Duration::ZERO);
+        until_all_came(|| 1, || passed.set(passed.get() + GATHER));
+        assert!(passed.get() <= GATHER * 2, "{:?}", passed.get());
+        // Files that never stop coming do not keep the window away for good.
+        passed.set(Duration::ZERO);
+        until_all_came(
+            || passed.get().as_millis() as usize,
+            || {
+                passed.set(passed.get() + GATHER);
+                assert!(passed.get() < Duration::from_secs(120));
+            },
+        );
     }
 
     #[test]
