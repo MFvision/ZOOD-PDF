@@ -8,6 +8,7 @@ import {
   isYes,
   linkIn,
   offeredUrl,
+  readAgainAs,
   safeSite,
   siteAsked,
   siteName,
@@ -163,5 +164,12 @@ describe('the languages a short spoken answer is heard as', () => {
     expect(answerLanguages(turn('تبيني أكمل؟'), 1, 1000 + 5 * 60_000)).toBeNull();
     expect(answerLanguages(turn('تبيني أكمل؟'), 6, 2000)).toBeNull();
     expect(answerLanguages(turn('تبيني أكمل؟'), Number.NaN, 2000)).toBeNull();
+  });
+  it('an English question answered in Arabic: what was no yes and no no is read once more, as Arabic', () => {
+    // «لا» came out as "La." and "Love.", «نعم» as "Nam." and "Now." (the tester's recordings, 2026-12-31).
+    for (const heard of ['La.', 'Love.', 'Nam.', 'name.', 'Now.', '']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, ['ar']]);
+    for (const heard of ['Yes.', 'no', 'Sure, go ahead.', 'لا', 'نعم.', 'open the last file instead']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, null]);
+    expect(readAgainAs(['ar'], 'كلام')).toBeNull();
+    expect(readAgainAs(null, 'La.')).toBeNull();
   });
 });
