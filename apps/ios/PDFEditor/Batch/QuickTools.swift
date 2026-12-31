@@ -128,13 +128,14 @@ enum QuickRunner {
             let format = { (bytes: Int) in ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
             return QuickResult(tool: tool, files: result.files, note: "\(format(input.bytes.count)) → \(format(after))")
         case .word:
-            let data = DocxLayout.docx(pages: try await DocxLayout.pages(of: core), title: input.name)
+            let data = try await OfficeConverter.file(.word, of: core, name: input.name)
             return QuickResult(tool: tool, files: [try write(data, "", "docx")], note: nil)
         case .excel:
-            let sheets = try await OfficeExport.sheets(core: core) { String(localized: "Page \($0)") }
-            return QuickResult(tool: tool, files: [try write(OfficeExport.xlsx(sheets), "", "xlsx")], note: nil)
+            let data = try await OfficeConverter.file(.excel, of: core, name: input.name)
+            return QuickResult(tool: tool, files: [try write(data, "", "xlsx")], note: nil)
         case .powerPoint:
-            return QuickResult(tool: tool, files: [try write(try await OfficeExport.powerPoint(core: core), "", "pptx")], note: nil)
+            let data = try await OfficeConverter.file(.powerPoint, of: core, name: input.name)
+            return QuickResult(tool: tool, files: [try write(data, "", "pptx")], note: nil)
         case .text:
             var out = ""
             for page in 0..<(await core.pageCount) {

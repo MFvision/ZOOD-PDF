@@ -2,8 +2,7 @@
 import XCTest
 
 /// The iPhone's catch-up with the desktop: the command book, the deck
-/// reader, Sort's rules, numbers for Excel, the Office files' zips and the
-/// model's lenient JSON. All of it runs without a model or a network.
+/// reader, Sort's rules and the model's lenient JSON. All of it runs without a model or a network.
 @MainActor
 final class ParityTests: XCTestCase {
     func testCommandBookRunsToolsAndLeavesQuestionsToTheModel() {
@@ -65,16 +64,6 @@ final class ParityTests: XCTestCase {
         XCTAssertTrue(suggestions.contains(.merge(files: [files[0].url, files[1].url], name: "scan")))
         XCTAssertTrue(suggestions.contains(.folder(file: files[2].url, folder: SortPlan.Topic.invoices.folder)))
         XCTAssertTrue(suggestions.contains { if case .rename(files[2].url, _) = $0 { true } else { false } })
-    }
-
-    func testNumbersForExcel() {
-        XCTAssertEqual(OfficeExport.number("1,250.50")?.value, 1250.5)
-        XCTAssertEqual(OfficeExport.number("١٢٣")?.value, 123)
-        XCTAssertEqual(OfficeExport.number("15%")?.percent, true)
-        XCTAssertNil(OfficeExport.number("0551234567"))
-        XCTAssertNil(OfficeExport.number("12 boxes"))
-        let book = OfficeExport.xlsx([OfficeExport.Sheet(name: "Page 1", rows: [[OfficeExport.Cell(text: "Total"), OfficeExport.Cell(text: "100")]])])
-        XCTAssertEqual(book.prefix(2), Data("PK".utf8))
     }
 
     func testModelAssignmentsAreReadLeniently() {

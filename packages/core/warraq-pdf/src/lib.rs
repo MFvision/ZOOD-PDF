@@ -5,6 +5,7 @@ pub mod compress;
 pub mod create;
 pub mod crypt;
 pub mod document;
+pub mod drawing;
 pub mod face;
 pub mod fonts;
 pub mod forms;

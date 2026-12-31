@@ -295,6 +295,52 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
   whether N4 is about whole pages or about cutting out part of a page.
 
+## Charts on slides, and how fonts and tables come across (2026-12-31, rows H8 and H7)
+
+- **Charts were left out when PowerPoint became PDF**: the page had a gap where one was. They are
+  read now (`create/chart.ts`) and drawn as lines and shapes with real text (`create/chartDraw.ts`,
+  the engine's `drawing` block): columns, bars, lines, areas, pies, rings, points, bubbles, radar,
+  stock, stacks, a second axis, trend lines, error bars, labels, Arabic from right to left.
+  Compared by eye with LibreOffice's drawing of the same 27 charts, on Linux. PowerPoint's own
+  drawing was not at hand. Not drawn, and counted as left out: surface charts, the kinds of 2016
+  (waterfall, treemap, funnel…), charts whose numbers are only in their workbook, and every chart
+  in Word and Excel. 3D charts are drawn flat.
+- **PDF to Word and PowerPoint gave a paragraph one look**: a bold name, a red amount, a larger
+  word or the raised 2 of m² inside it came out plain, and flowing Word and the text-only slides
+  lost a table's shades, colours, bold and sides. The engine tells how each stretch of a line is
+  set (`export.lines`, `runs`; `warraq-core/src/line_looks.rs`, from what `warraq-render` draws),
+  and the exports write it (`export/looks.ts`). An Arabic word is never cut in two, and words are
+  never left in a colour that cannot be read on what is behind them.
+- **PowerPoint to PDF knew one table style.** The styles a file describes are read now
+  (`create/tableStyle.ts`), and the usual one in all six accents: colours, bold, and the lines
+  between cells, a cell's own over its style's. Shades were darker than PowerPoint's and are not
+  any more. A table's rows are as tall as on the slide, and a cell's words stand at its top,
+  middle or foot as they did; before, every table came out shorter than its place.
+- **Underlined and crossed-out words keep their line** in Word and PowerPoint text. A PDF draws
+  such a line beside the text, as it draws a table's rules and a form's lines, so it is known by
+  its place: it starts where a letter starts, ends where one ends, and is no side of a box. Over
+  the page's picture it is taken out of the picture (`export.picture`, `wordLines`), or it would
+  stay behind when the word is edited. Of the 189 PDFs in `tests/`, the website and the
+  break-tests, only words and links that are underlined on the page were called so.
+- **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
+  table in one of PowerPoint's other built-in styles that the file does not describe (files made
+  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
+- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
+  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
+  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
+  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
+  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
+  writing stay native. A fix to `src/export` reaches the iPhone with
+  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
+  that was forgotten, and compares the files part by part with the computer's. A file with no
+  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
+  own viewer and was not changed. On GitHub's Mac the app built with it and 79 of 82
+  tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
+  see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
+  tried on a real iPhone.
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
+
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
 "When you click on the scissors to cut things out, it does not open the document for you to cut

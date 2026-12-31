@@ -28,5 +28,10 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    dropped a mask whose group has no `/CS`, which is optional and which Chrome
    leaves out: gradient headings were solid bars and fades did not fade
    (2026-12-31). Two masks made from one group are also told apart now.
+6. **Every font says its name.** `OutlineGlyph::postscript_name`
+   (`src/font/mod.rs`, `outline.rs`, `type1.rs`): only fonts whose program
+   could be handed out had theirs, so words set in a Type 1 or a standard face
+   could not be told from the ones beside them (2026-12-31). Drawing is
+   unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, and `soft_masks.rs` for 5.

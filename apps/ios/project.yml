@@ -90,6 +90,7 @@ targets:
       - target: Widgets
       - target: ShareExtension
       - sdk: PDFKit.framework
+      - sdk: JavaScriptCore.framework
       - sdk: CoreSpotlight.framework
       - sdk: LocalAuthentication.framework
       - sdk: Vision.framework
@@ -373,6 +374,16 @@ targets:
       - path: ../../tests/corpus/arabic/generated/variant-arabic-metadata-outlines-annots.pdf
         buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf
+        buildPhase: resources
+      # Words of another look, underlined and crossed-out ones, a coloured
+      # table and charts, for the conversions to and from Office.
+      - path: ../../tests/fixtures/convert-quality/mixed-looks.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/convert-quality/lined-words.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/convert-quality/doc-tables.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/create/charts.pptx
         buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/coretext-albayan-tashkeel.pdf
         buildPhase: resources
