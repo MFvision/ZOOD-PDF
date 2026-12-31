@@ -329,12 +329,12 @@ fn asked_page_by_page_no_name_comes_twice() {
     // One by one, on an open document, with the names so far passed on.
     let mut doc = Document::open(whole, None).unwrap();
     let mut names: Vec<String> = Vec::new();
-    for index in 0..2 {
+    for (index, at_once) in pages.iter().enumerate() {
         let args = json!({ "pages": [index], "taken": names });
         let reply = doc.call("forms.detect", &args.to_string(), vec![]).unwrap();
         let page = json_of(&reply)["pages"][0].clone();
         assert_eq!(page["index"], index);
-        assert_eq!(page["fields"], pages[index]["fields"]);
+        assert_eq!(page["fields"], at_once["fields"]);
         names.extend(
             fields(&page)
                 .iter()

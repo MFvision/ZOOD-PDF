@@ -36,6 +36,9 @@ pub struct Blank {
     /// `[x0, top, x1, bottom]`, in the page before it was turned.
     pub rect: [f32; 4],
     pub label: String,
+    /// The same label in the form's other language: either names the blank.
+    #[serde(default)]
+    pub also: Option<String>,
     #[serde(default)]
     pub comb: Option<usize>,
     /// `page` for the few a page draws itself; `picture` when left out.
@@ -154,6 +157,8 @@ pub struct Score {
     /// Rows of letter boxes found, and those with the right count.
     pub combs: usize,
     pub counted: usize,
+    /// How long the call took, in milliseconds.
+    pub took: f64,
 }
 
 impl Score {
@@ -200,6 +205,18 @@ fn loose(name: &str) -> String {
         .join(" ")
 }
 
+/// Whether a name says what a label says: one within the other, or the same
+/// words the other way round, as two languages on one row may be read.
+fn names(name: &str, label: &str) -> bool {
+    let (a, b) = (loose(name), loose(label));
+    let words = |s: &str| {
+        s.split(' ')
+            .map(str::to_string)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    !a.is_empty() && (a.contains(&b) || b.contains(&a) || words(&a) == words(&b))
+}
+
 /// Scores one page's answer against what is on it.
 pub fn score(file: &File, layout: &Layout, page: &Value) -> Score {
     let none = vec![];
@@ -236,8 +253,8 @@ pub fn score(file: &File, layout: &Layout, page: &Value) -> Score {
         if !blank.label.is_empty() {
             out.labelled += 1;
             let name = field["name"].as_str().unwrap_or_default();
-            let (a, b) = (loose(name), loose(&blank.label));
-            if field["named"] == true && !a.is_empty() && (a.contains(&b) || b.contains(&a)) {
+            let labels = std::iter::once(&blank.label).chain(&blank.also);
+            if field["named"] == true && labels.into_iter().any(|l| names(name, l)) {
                 out.named += 1;
             } else {
                 out.misnamed
@@ -277,7 +294,13 @@ pub fn run(folder: &str, set: &str, with_words: bool) -> Vec<Score> {
             } else {
                 json!({})
             };
-            score(file, layout, &detect(pdf, args))
+            let start = std::time::Instant::now();
+            let page = detect(pdf, args);
+            let took = start.elapsed().as_secs_f64() * 1000.0;
+            Score {
+                took,
+                ..score(file, layout, &page)
+            }
         })
         .collect()
 }
