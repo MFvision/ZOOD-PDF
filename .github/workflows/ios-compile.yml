@@ -17,6 +17,9 @@ on:
       before:
         description: 'A commit from before a fix: the tests named below are also run there, where they must fail'
         default: ''
+      before_files:
+        description: 'Only these files of the app go back to "before" (several: with spaces); the tests stay as they are now'
+        default: ''
       before_tests:
         description: 'Those tests, such as PDFEditorTests/PicturesTests (several: with spaces)'
         default: ''
@@ -287,9 +290,12 @@ jobs:
         env:
           BEFORE: ${{ inputs.before }}
           TESTS: ${{ inputs.before_tests }}
+          FILES: ${{ inputs.before_files }}
         run: |
           git fetch --depth=1 origin "$BEFORE"
-          git checkout --force FETCH_HEAD
+          # Today's tests on the older code of the fix alone, where no commit
+          # holds just that.
+          if [ -n "$FILES" ]; then git checkout --force FETCH_HEAD -- $FILES; else git checkout --force FETCH_HEAD; fi
           (cd apps/ios && xcodegen generate --quiet)
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
