@@ -625,6 +625,7 @@ pub fn ring_pick<R: Runtime>(app: AppHandle<R>, tool: String, only: Option<Vec<S
 // Off the main thread on Windows, where it draws every window (`stall.rs`).
 #[cfg_attr(windows, tauri::command(async))]
 #[cfg_attr(not(windows), tauri::command)]
+#[allow(clippy::too_many_arguments)] // A command's arguments are what the interface sends.
 pub fn ring_configure<R: Runtime>(
     app: AppHandle<R>,
     ring: bool,
