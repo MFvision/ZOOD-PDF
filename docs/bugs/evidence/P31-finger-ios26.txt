@@ -1,0 +1,13 @@
+P31: on iOS 26 a finger on the page does nothing (iPhone and iPad)
+Read by the checker on 2026-12-31 20:20 UTC from GitHub's Mac log of run 53021951814 (head 1c7adbde, PR 159's branch).
+Simulators in the log:
+      2 iOS 26.4.1
+
+Named tests and how often each line shows (two simulators; screen tests are tried twice):
+      2 Test Case '-[PDFEditorTests.PageTouchTests testAFingerOnThePageReachesTheToolInHand]' failed
+      4 Test Case '-[PDFEditorUITests.AnnotateUITests testDrawingWithAFingerBecomesInk]' failed
+      4 Test Case '-[PDFEditorUITests.AnnotateUITests testHighlightNoteStampAndSignatureSurviveSaveAndReopen]' failed
+      4 Test Case '-[PDFEditorUITests.EditUITests testALineOfArabicIsAddedWhereTheFingerLands]' failed
+
+Not run by the checker: any iPhone or iPad (no Mac here). The builder reports the same three screen tests failing on the iPhone simulator at app 2dd90d54 and at PR 165's 8b8d99f5; the checker did not read those runs.
+Fix d87de0ff is not proven: run 53031990668 was still going at 20:40 UTC.
