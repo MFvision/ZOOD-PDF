@@ -252,3 +252,72 @@ STEP169 5fd8e329 lines3-after: Tests 5 passed | 44 skipped (49)
 STEP169 5fd8e329 head-quality: Tests 49 passed (49)
 STEP169 5fd8e329 e2e: passed=30 failed=0
 C169 5fd8e329 cargo: 32 groups, 751 passed, 0 failed, 7 ignored
+
+8. H24 (H2O), THE FORM LINE AND THE SLANTED TABLE STYLE, AT 2ab3a8bf (20:40 to 22:00 UTC)
+   Commits: 8428eab2 (H24 and "Date: ___ Place: ___"), 87bd2076 (slant; chart timing test),
+   5cd2fe30 (merge of the 1.0 branch), head 2ab3a8bf. Tests and fix are in one commit, so
+   "before" is the commit before with the fix's test file checked out over it.
+
+   a. Each test before its fix and on it (packages/ui, roundtrip.quality.test.ts)
+      ea05b3aa's code, 8428eab2's tests     7 fail, 48 pass
+          the four "H2O is one word" modes, "stands a line with a larger word",
+          "leaves each word of a form", "leaves in the page's picture"
+      8428eab2                               55 of 55 pass
+      8428eab2's code, 87bd2076's tableStyle test   2 fail, 8 pass
+      87bd2076 (tableStyle.test.ts and chart.test.ts)   26 of 26 pass
+   b. The head 2ab3a8bf
+      roundtrip.quality 55 of 55; src/export and src/create 383 pass, 2 skipped;
+      whole unit suite 2,356 pass, 2 fail: both src/ask/coverage.test.ts on its 5 s limit
+      while three other jobs ran (alone: 6 of 6 pass); types clean;
+      browser (create, export, export-office, convert-quality, quick-convert) 35 of 35;
+      engine, whole, not stopping at a failure: 34 groups, 766 pass, 1 fails, 7 ignored. The one:
+      warraq-pdf images::tests::forms_that_fan_out_are_walked_within_a_budget ran out of its
+      20 s twice in the whole run (load 18, three browser jobs beside it) and passes alone 3 of
+      3 in 6 to 7 s. The test is older than PR 169 (dc33cf42) and PR 169 does not touch that
+      file; it passed in the whole run at 5fd8e329.
+   c. The judge's own files, before and after
+      j4-looks.pdf: "HO" and a 2 of its own before; "H", lowered "2", "O" in one word after,
+        in Word and PowerPoint, with layout and as text. The slide line with a LARGE word
+        stood 9.5 pt too low before (y 95.6, now 86.1); LibreOffice's picture of the slide
+        now matches the PDF.
+      j4-lines2.pdf: "Date: ____ Place: ____" was a table with "Place:" on top of the first
+        blank; now a line (tables 4, now 3).
+      j4-lowered.pdf (new, made in LibreOffice: /mnt/project-files/judge4/pr169/h24/): CO2,
+        H2SO4, A_ij, x1, x2 with y squared, a note mark, a lowered bold and a lowered
+        underlined digit, a line that begins with a lowered number, an Arabic line with CO2
+        and H2O, 20 pt letters, a table with a formula in a cell. Every lowered and raised
+        letter is in its word, lowered or raised, in all four modes (before: the line with A_ij, x1, x2 had "ij 1 2" on a line of
+        its own, the bold 7 and underlined 8 likewise, "HO" in the 20 pt line, and CO2, H2O
+        in the table cells were not lowered).
+      j4-table-style.pptx to PDF: the style's slanted first column was upright at 8428eab2
+        and is slanted at 87bd2076 and on the head, as LibreOffice draws it.
+      The 75 damaged decks of the chart rounds: all 75 still become PDFs on the head.
+   d. Did anything that was right get worse? 143 PDFs (every PDF under tests/, and
+      the judge's own) to Word with layout and as text, before and after: 262 outputs on
+      both sides (the run ends on its 600 s limit on both), 254 the same byte for byte in
+      their words, lines and tables. The 8 that differ: the two files above as meant;
+      A_arwikibooks_mediawiki_guide_word2007.pdf, tables 61 to 56 and fewer words: checked
+      against poppler, the words that went were doubled before ("forminput", "formlink",
+      "arraymaptemplate" 3 times, 2 in the PDF and 2 after), nothing of the PDF is lost;
+      E_ia_bv056..ocr_text_layer.pdf: the same 3,380 letters, two words of broken OCR in
+      another order.
+      A page of tight small lines (j4-tight.pdf: a caption 9 pt under a 22 pt heading,
+      7 pt lines 6.5 pt apart, a small unit after a price, a label under a big number, note
+      marks): the same before and after but for one letter (below). No tight line is taken
+      for a lowered number that was not taken so before.
+   e. Found on the way, not part of this repair
+      H27: a small line close under a large one is mixed into it letter by letter:
+        "Annual Report 2026" with "draft for the board, not for release" 9 pt below comes out
+        as "Adraftn for nthe uboaard, nlo t Rfor reeleapseort 2026"; "42" over "units sold"
+        as "4units2 sold"; "1,250 SAR per month" as "1,250SARper month". The same on a
+        branch without PR 169 (876f0088). poppler reads all of them right. With this repair
+        the last letter of "4units2 sold" is also lowered; the line was already wrong.
+      H28: flowing Word of A_arwikibooks_mediawiki_guide_word2007.pdf still writes some
+        table rows twice, once in the table and once as text ("#FFFF00 ... #FFFFFF"): 33
+        Latin words come out more often than the PDF has them (4 with layout). Before this
+        repair it was worse.
+      Not a row: in flowing Word and text-only slides the form of three lines in
+        j4-lowered.pdf comes out as a table without lines, and its two blanks made of
+        underlined tabs are left out (the blanks made of underscores stay). The same at
+        5fd8e329; it is the limit already written in row A34 ("with text only a line to sign
+        on is left out").
