@@ -115,6 +115,10 @@ struct HoldToCompareButton: View {
                     .onChanged { _ in if !isHeld { isHeld = true } }
                     .onEnded { _ in isHeld = false }
             )
+            // One control: the eye beside the words was a second button of
+            // its own, called "Show", for whoever has the screen read out.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isHeld ? Text("Showing the original") : Text("Hold to compare with the original"))
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(Text("Hold to see the photo before enhancement"))
             .accessibilityIdentifier("enhance.original")

@@ -109,11 +109,8 @@ final class ScanTests: XCTestCase {
         modes.buttons.element(boundBy: 1).tap()
         app.switches["enhance.creases"].firstMatch.tap()
         let compare = app.descendants(matching: .any)["enhance.original"].firstMatch
-        if !compare.waitForExistence(timeout: 3) {
-            // Below the sheet's fold on a phone: a list makes its rows as they scroll in.
-            app.swipeUp()
-        }
-        XCTAssertTrue(compare.waitForExistence(timeout: 5))
+        // Below the sheet's fold on a phone, at its very edge on an iPad.
+        XCTAssertTrue(PartBApp(app: app, fileURL: nil).bringUp(compare), "the comparing button can be pressed")
         compare.press(forDuration: 1.0)
         app.buttons["sheet.done"].tap()
         waitForPage(0, in: app)

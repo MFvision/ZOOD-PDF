@@ -316,6 +316,14 @@ final class CloudScanTests: XCTestCase {
         XCTAssertFalse(camera.isErrorAboutPagesLeftOut)
     }
 
+    /// SwiftUI can build the scanner's view twice around one session: what it
+    /// was opened with still comes in once.
+    func testTheScannerTakesWhatItWasOpenedWithOnce() {
+        let session = ScanSession(documentsFolder: folder)
+        XCTAssertTrue(session.takesStart())
+        XCTAssertFalse(session.takesStart())
+    }
+
     func testEveryCardHasAPageOfItsOwnInThePDF() async throws {
         let session = ScanSession(mode: .idCard, documentsFolder: folder)
         let image = try picture(320, 200)

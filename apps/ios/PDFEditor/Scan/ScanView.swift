@@ -33,7 +33,6 @@ struct ScanView: View {
     @State private var retaking: UUID?
     @State private var captures = 0
     @State private var liveText = false
-    @State private var loadedLaunchArguments = false
     /// Whether the camera can be opened, and when not, why. Read when the
     /// scanner appears and again whenever it comes back to the front, so a
     /// permission changed in Settings is noticed.
@@ -45,9 +44,6 @@ struct ScanView: View {
     /// The camera was opened by the person from inside the scanner (the
     /// shutter, the empty stage's button), not by the scanner as it appeared.
     @State private var cameraByHand = false
-    /// Pictures a UI test handed in on the command line are on their way in,
-    /// so the camera must not cover them.
-    @State private var expectingLaunchPictures = false
     /// Auto: the corners Vision finds. Off: the whole photo, corners by hand.
     @State private var auto = true
     /// The photo with its corner handles on the stage (after a capture, or
@@ -116,10 +112,10 @@ struct ScanView: View {
         }
         .onAppear(perform: applyStoredSettings)
         .task {
-            if !initialImages.isEmpty, session.pages.isEmpty {
-                take(initialImages, origin: .picture)
+            if session.takesStart() {
+                if !initialImages.isEmpty { take(initialImages, origin: .picture) }
+                loadLaunchArguments()
             }
-            loadLaunchArguments()
             await openCameraOnceOnAppearing()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -511,7 +507,7 @@ struct ScanView: View {
         guard !offeredCamera else { return }
         offeredCamera = true
         access = CameraAccess.now
-        guard session.pages.isEmpty, initialImages.isEmpty, !expectingLaunchPictures else { return }
+        guard session.pages.isEmpty, initialImages.isEmpty, !session.expectsPictures else { return }
         switch start {
         case .camera:
             await openCamera(asking: true)
@@ -612,8 +608,6 @@ struct ScanView: View {
     /// picks the mode (passport: ID Card at passport size).
     private func loadLaunchArguments() {
         #if DEBUG
-        guard !loadedLaunchArguments else { return }
-        loadedLaunchArguments = true
         let defaults = UserDefaults.standard
         if let raw = defaults.string(forKey: "warraqScanMode") {
             if raw == "passport" {
@@ -626,7 +620,7 @@ struct ScanView: View {
         guard let list = defaults.string(forKey: "warraqScan"), !list.isEmpty else { return }
         let urls = list.split(separator: ",").map { URL(filePath: String($0)) }
         // Read before the camera is offered, so it does not cover them.
-        expectingLaunchPictures = true
+        session.expectsPictures = true
         Task { await load(urls) }
         #endif
     }

@@ -176,6 +176,23 @@ final class ScanSession {
     /// The latest drawing asked for; an earlier one that ends after it is dropped.
     @ObservationIgnored private var composition = 0
     let documentsFolder: URL
+    /// The pictures the scanner was opened with were asked for already. Kept
+    /// here and not in the view: SwiftUI can build the scanner's view a second
+    /// time around the same session, with the view's own flags new again, and
+    /// every picture then came in twice (a book's spread gave four pages, one
+    /// ID card two: GitHub's iPad, 2026-12-31).
+    @ObservationIgnored private(set) var tookStart = false
+
+    /// True the first time only.
+    func takesStart() -> Bool {
+        guard !tookStart else { return false }
+        tookStart = true
+        return true
+    }
+
+    /// Pictures are on their way in from outside, so the camera is not opened
+    /// over them. Here for the same reason.
+    @ObservationIgnored var expectsPictures = false
 
     init(mode: ScanMode = .document,
          documentsFolder: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
