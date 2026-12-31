@@ -383,6 +383,14 @@ targets:
       # table and charts, for the conversions to and from Office.
       - path: ../../tests/corpus/convert/letter-ar.docx
         buildPhase: resources
+      - path: ../../tests/fixtures/legacy/report-ar.doc
+        buildPhase: resources
+      - path: ../../tests/fixtures/legacy/report-ar.rtf
+        buildPhase: resources
+      - path: ../../tests/fixtures/legacy/budget-ar.xls
+        buildPhase: resources
+      - path: ../../tests/fixtures/legacy/slides-ar.ppt
+        buildPhase: resources
       - path: ../../tests/fixtures/convert-quality/mixed-looks.pdf
         buildPhase: resources
       - path: ../../tests/fixtures/convert-quality/lined-words.pdf
