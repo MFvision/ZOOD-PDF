@@ -191,7 +191,7 @@ export async function openQuick(page: Page, lang: Lang, tool: string, files: Rec
   );
   await page.goto('/?quick=1');
   await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-  await expect(page.locator('.quick-options')).toBeVisible();
+  await expect(page.locator('.quick-do')).toBeVisible();
   return quick;
 }
 
