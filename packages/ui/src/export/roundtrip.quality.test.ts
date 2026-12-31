@@ -102,13 +102,13 @@ async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: 
   return { bytes, missingGlyphs: result.report.missingGlyphs, pages: result.report.pages, leftOut: result.report.picturesLeftOut };
 }
 
-async function fromPdf(bytes: Uint8Array, name: string, format: 'docx' | 'xlsx' | 'pptx'): Promise<Record<string, string>> {
+async function fromPdf(bytes: Uint8Array, name: string, format: 'docx' | 'xlsx' | 'pptx', how: Partial<ExportRequest> = {}): Promise<Record<string, string>> {
   const doc = openDoc(module, bytes);
   try {
-    const request: ExportRequest = { format, dpi: 72, name, pageLabel: (p) => `Page ${p}`, tableLabel: (t) => `Table ${t}`, pagesWord: 'pages' };
+    const request: ExportRequest = { format, dpi: 72, name, pageLabel: (p) => `Page ${p}`, tableLabel: (t) => `Table ${t}`, pagesWord: 'pages', ...how };
     const result = await exportDocument(doc, request);
     expect(result, `${name} as ${format}`).not.toBeNull();
-    keep(`${name}.${format}`, result!.bytes);
+    keep(`${name}${how.words || how.slides ? '.text' : ''}.${format}`, result!.bytes);
     const parts: Record<string, string> = {};
     for (const [path, data] of Object.entries(unzipSync(result!.bytes))) if (/\.(xml|rels)$/.test(path)) parts[path] = strFromU8(data);
     return parts;
@@ -382,6 +382,70 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       expect(merged).toContain('<w:gridSpan w:val="3"/>');
       expect(wordRun(merged, 'Region')).toMatch(/<w:color w:val="F[0-9A-F]F[0-9A-F]F[0-9A-F]"\/>/);
     }, 120_000);
+  });
+
+  describe('words of another look inside a paragraph, and a coloured table', () => {
+    const made: Record<string, string> = {};
+    beforeAll(async () => {
+      const bytes = fixture('mixed-looks.pdf');
+      made.word = (await fromPdf(bytes, 'mixed-looks.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'mixed-looks.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'mixed-looks.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'mixed-looks.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+
+    /** What the run holding exactly `words` (or `words` and a space) is set in. */
+    const wordLook = (xml: string, words: string) => {
+      const look = new RegExp(`<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?(?:<w:br/>)?<w:t[^>]*>\\s?${words}\\s?</w:t>`).exec(xml);
+      expect(look, words).not.toBeNull();
+      const has = look![1] ?? '';
+      return { bold: has.includes('<w:b/>'), italic: has.includes('<w:i/>'), color: /<w:color w:val="(\w+)"/.exec(has)?.[1], size: Number(/<w:sz w:val="(\d+)"/.exec(has)?.[1] ?? 0) / 2, family: /w:ascii="([^"]+)"/.exec(has)?.[1] };
+    };
+    const slideLook = (xml: string, words: string) => {
+      const look = new RegExp(`<a:rPr ([^>]*)>((?:(?!</a:rPr>).)*)</a:rPr><a:t>\\s?${words}\\s?</a:t>`).exec(xml);
+      expect(look, words).not.toBeNull();
+      return { bold: look![1]!.includes('b="1"'), italic: look![1]!.includes('i="1"'), color: /srgbClr val="(\w+)"/.exec(look![2]!)?.[1], size: Number(/sz="(\d+)"/.exec(look![1]!)?.[1]) / 100, family: /latin typeface="([^"]+)"/.exec(look![2]!)?.[1] };
+    };
+
+    for (const [name, look] of [['word', wordLook], ['flowing', wordLook], ['slide', slideLook], ['bare', slideLook]] as const) {
+      it(`${name}: a bold, a leaning, a red, a larger and a typewriter word stay so, and the rest stays plain`, () => {
+        const xml = made[name]!;
+        expect(look(xml, 'heavy words')).toMatchObject({ bold: true, italic: false, size: 12, family: 'Liberation Sans' });
+        expect(look(xml, 'leaning words')).toMatchObject({ bold: false, italic: true });
+        // Broken over two lines on the page: joined where the text flows.
+        expect(look(xml, name === 'flowing' ? 'crimson words' : 'crimson').color).toBe('C00000');
+        expect(look(xml, 'larger words')).toMatchObject({ size: 16, bold: false });
+        expect(look(xml, 'typewriter words').family).toBe('Liberation Mono');
+        expect(look(xml, 'The plain words come first, then')).toMatchObject({ bold: false, italic: false, size: 12, family: 'Liberation Sans' });
+        expect(look(xml, 'كلام عريض')).toMatchObject({ bold: true });
+        expect(look(xml, 'كلام أحمر').color).toBe('C00000');
+        expect(look(xml, 'كلام أحمر').bold).toBe(false);
+      });
+
+      it(`${name}: a table keeps its header’s weight, its red loss, its bold total and the side of its numbers`, () => {
+        const xml = made[name]!;
+        const table = /<(w|a):tbl>.*?<\/\1:tbl>/.exec(xml)![0];
+        expect(look(table, 'Amount').bold).toBe(true);
+        expect(look(table, 'paid').bold).toBe(false);
+        expect(look(table, 'Total').bold).toBe(true);
+        expect(look(table, '\\(3,400.00\\)').color).toBe('C00000');
+        const paragraph = new RegExp(`<(w|a):p>(?:(?!</\\1:p>).)*12,000.00`).exec(table)![0];
+        expect(paragraph).toMatch(/<w:jc w:val="right"\/>|algn="r"/);
+        for (const path of ['word', 'flowing']) expect(validate(made[path]!, WORDPROCESSING), path).toEqual([]);
+        for (const path of ['slide', 'bare']) expect(validate(made[path]!, PRESENTATION), path).toEqual([]);
+      });
+    }
+
+    it('text alone, with no picture behind it: the table draws its own shades, and white words only on a dark one', () => {
+      for (const [xml, cell] of [[made.flowing!, /<w:tc>.*?<\/w:tc>/g], [made.bare!, /<a:tc>.*?<\/a:tc>/g]] as const) {
+        const cells = xml.match(cell)!;
+        const holding = (words: string) => cells.find((c) => c.includes(`>${words}<`))!;
+        expect(holding('Item')).toMatch(/w:fill="1F4E79"|<\/a:lnB><a:solidFill><a:srgbClr val="1F4E79"\/>/);
+        expect(holding('Item')).toMatch(/<w:color w:val="FFFFFF"\/>|<a:rPr[^>]*><a:solidFill><a:srgbClr val="FFFFFF"\/>/);
+        expect(holding('late')).toMatch(/w:fill="DDEBF7"|<\/a:lnB><a:solidFill><a:srgbClr val="DDEBF7"\/>/);
+        expect(holding('paid')).not.toMatch(/w:fill="|<\/a:lnB><a:solidFill>/);
+      }
+    });
   });
 
   describe('a PDF’s tables to Word and Excel', () => {
