@@ -299,6 +299,36 @@ describe('a turn of the chat', () => {
     expect(progress.at(-1)).toBe('end');
   });
 
+  it('a summary of a document over a turn but within one request is made from its pages, not from notes on them', async () => {
+    // A computer that reads slowly is given less in a turn than its window holds. Such a document used to be boiled
+    // down to eight notes first and summarized from those: three requests, the later pages left out, pages one off.
+    const doc = longDocument(12);
+    const size = doc.characters + doc.pages.length * 30;
+    const runner = { ...recorder(size * 2, () => 'THE SUMMARY [p. 12]'), turnBudget: Math.floor(size / 2) };
+    const turned = await answerTurn(doc, { kind: 'overview', text: 'Summarize the document.' }, [], runner, options());
+    expect(turned.ok && turned.basis).toEqual({ kind: 'whole', pageCount: 12 });
+    expect(runner.asked).toHaveLength(1);
+    for (const page of doc.pages) expect(runner.asked[0]!.prompt.user).toContain(`<page number="${page.page}">\n${page.text}\n</page>`);
+    // A question is still answered from the passages alone: its first word must not wait for the whole document.
+    const asked = await answerTurn(doc, { kind: 'question', text: 'What is the value on page 9?' }, [], runner, options());
+    expect(asked.ok && asked.basis.kind).toBe('passages');
+  });
+
+  it('should the model count that document as too large after all, its notes are used', async () => {
+    const doc = longDocument(12);
+    const size = doc.characters + doc.pages.length * 30;
+    const runner = {
+      ...recorder(size * 2, (prompt) => {
+        if (!prompt.user.includes('Request:')) return notes(prompt);
+        return prompt.user.includes('<document>') ? { ok: false, failure: { kind: 'tooLarge' } } : 'FROM NOTES';
+      }),
+      turnBudget: Math.floor(size / 2),
+    };
+    const turned = await answerTurn(doc, { kind: 'overview', text: 'Summarize the document.' }, [], runner, options());
+    expect(turned.ok && turned.answer.text).toBe('FROM NOTES');
+    expect(turned.ok && turned.basis.kind).toBe('analysis');
+  });
+
   it('typed in words, a request for a summary is read the same way, in Arabic or English', () => {
     for (const text of ['summarize this', 'Give me an overview', 'what is this document about?', 'key points please', 'لخّص المستند', 'ما أهم النقاط؟', 'أريد ملخصاً', 'عمّ يتحدث هذا الملف؟']) expect(asksForOverview(text), text).toBe(true);
     for (const text of ['What is the penalty in article 5?', 'كم المبلغ الإجمالي؟', 'who signed it']) expect(asksForOverview(text), text).toBe(false);
