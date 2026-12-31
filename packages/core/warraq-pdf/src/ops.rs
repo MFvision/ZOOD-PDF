@@ -35,79 +35,6 @@ pub(crate) fn mark_page_objects(pdf: &mut PdfDocument, page_id: ObjectId) {
     }
 }
 
-/// Register `font_id` under a fresh resource name on the page; returns the name.
-pub(crate) fn add_font_resource(
-    pdf: &mut PdfDocument,
-    page_id: ObjectId,
-    font_id: ObjectId,
-) -> Result<Vec<u8>> {
-    let page = pdf
-        .doc
-        .get_dictionary(page_id)
-        .map_err(|e| Error::Parse(e.to_string()))?
-        .clone();
-    let res_ref = page
-        .get(b"Resources")
-        .ok()
-        .and_then(|o| o.as_reference().ok());
-    let mut res = match res_ref {
-        Some(id) => pdf
-            .doc
-            .get_dictionary(id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        None => page
-            .get(b"Resources")
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
-    };
-    let fonts_ref = res.get(b"Font").ok().and_then(|o| o.as_reference().ok());
-    let mut fonts = match fonts_ref {
-        Some(id) => pdf
-            .doc
-            .get_dictionary(id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        None => res
-            .get(b"Font")
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
-    };
-    let mut n = 1;
-    while fonts.has(format!("FW{n}").as_bytes()) {
-        n += 1;
-    }
-    let name = format!("FW{n}").into_bytes();
-    fonts.set(name.clone(), Object::Reference(font_id));
-    match fonts_ref {
-        Some(id) => {
-            *pdf.doc
-                .get_dictionary_mut(id)
-                .map_err(|e| Error::Parse(e.to_string()))? = fonts
-        }
-        None => res.set(b"Font".to_vec(), Object::Dictionary(fonts)),
-    }
-    match res_ref {
-        Some(id) => {
-            if fonts_ref.is_none() {
-                *pdf.doc
-                    .get_dictionary_mut(id)
-                    .map_err(|e| Error::Parse(e.to_string()))? = res;
-            }
-        }
-        None => pdf
-            .doc
-            .get_dictionary_mut(page_id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .set(b"Resources".to_vec(), Object::Dictionary(res)),
-    }
-    Ok(name)
-}
-
 /// The name a subset embedded for an edit goes by: the font's own family
 /// and style, as a PostScript name (`Montserrat-SemiBold`, `Amiri`), so the
 /// file says truthfully what its text is set in — and the next edit of the
@@ -314,24 +241,9 @@ fn first_font_map(
     pdf: &PdfDocument,
     page_id: ObjectId,
 ) -> Result<(Vec<u8>, std::collections::BTreeMap<u32, String>)> {
-    let page = pdf
-        .doc
-        .get_dictionary(page_id)
-        .map_err(|e| Error::Parse(e.to_string()))?;
-    let res = match page
-        .get(b"Resources")
-        .map_err(|e| Error::Parse(e.to_string()))?
-    {
-        Object::Reference(id) => pdf
-            .doc
-            .get_dictionary(*id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        o => o
-            .as_dict()
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-    };
+    let res = pdf
+        .page_resources(page_id)
+        .ok_or_else(|| Error::Parse("the page has no resources".into()))?;
     let fonts = match res.get(b"Font").map_err(|e| Error::Parse(e.to_string()))? {
         Object::Reference(id) => pdf
             .doc
@@ -426,7 +338,7 @@ pub fn replace_word(
     let glyphs = shaper.shape_run(new, warraq_text::base_direction(new));
     let subset = FontSubset::build(font, &shaper, &glyphs)?;
     let font_id = embed_subset_font(&mut pdf.doc, &shaper, &subset, "WarraqEdit");
-    let new_name = add_font_resource(pdf, page_id, font_id)?;
+    let new_name = pdf.add_font(page_id, font_id)?;
     let mut new_ops: Vec<Operation> = vec![];
     let mut cur_size = 12.0f32;
     for (oi, op) in ops.iter().enumerate() {

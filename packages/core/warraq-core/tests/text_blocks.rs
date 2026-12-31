@@ -1562,6 +1562,31 @@ fn a_page_that_was_not_read_whole_is_left_as_it_is() {
     }
 }
 
+/// A page may name a list of fonts and pictures that the file does not have:
+/// the one above it in the page tree is drawn with, and an edit gives the page
+/// a list of its own that has it all.
+#[test]
+fn a_page_whose_own_list_is_nowhere_keeps_what_the_one_above_it_has() {
+    let mut doc = open(file(&[
+        "<</Type/Catalog/Pages 2 0 R>>".into(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1/Resources<</Font<</F1 5 0 R>>>>>>".into(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources 9 0 R/Contents 4 0 R>>".into(),
+        stream("", TWO_LINES),
+        HELVETICA.into(),
+    ]));
+    let (op, args) = added_at(json!({}));
+    done(&mut doc, op, args, &[CAIRO]);
+    let saved = lopdf::Document::load_mem(&doc.save().unwrap()).unwrap();
+    let page = saved.get_dictionary(saved.get_pages()[&1]).unwrap();
+    let fonts = page
+        .get(b"Resources")
+        .and_then(lopdf::Object::as_dict)
+        .and_then(|own| own.get(b"Font"))
+        .and_then(lopdf::Object::as_dict)
+        .unwrap();
+    assert!(fonts.has(b"F1") && fonts.has(b"FW1"), "{fonts:?}");
+}
+
 #[test]
 fn a_page_that_is_packed_in_an_unusual_way_is_changed_like_any_other() {
     let packed = hex(HELLO);

@@ -13,6 +13,9 @@ pub(crate) const MAX_STREAM: usize = 64 * 1024 * 1024;
 /// `/Contents` may list the same stream many times over.
 pub(crate) const MAX_PAGE_CONTENT: usize = 256 * 1024 * 1024;
 
+/// What begins the name an embedded subset has in a page's resources.
+const SUBSET: &str = "FW";
+
 /// A page as it was before a change of its content (`page_before`).
 pub struct PageBefore {
     id: ObjectId,
@@ -209,14 +212,19 @@ impl PdfDocument {
     }
 
     /// The resources the page draws with: its own, or the nearest ancestor's.
+    /// An entry that names nothing the file has is passed over.
     pub(crate) fn page_resources(&self, page_id: ObjectId) -> Option<&Dictionary> {
-        let page = self.doc.get_dictionary(page_id).ok()?;
-        let resources = self.inherited(page, b"Resources")?;
-        match resources {
-            Object::Reference(id) => self.doc.get_dictionary(*id).ok(),
-            Object::Dictionary(d) => Some(d),
-            _ => None,
+        let mut node = self.doc.get_dictionary(page_id).ok()?;
+        // Bounded: a hostile file can make its `/Parent` chain a loop.
+        for _ in 0..64 {
+            let named = node.get(b"Resources").ok();
+            if let Some(Ok(found)) = named.map(|r| resolve(&self.doc, r).as_dict()) {
+                return Some(found);
+            }
+            let parent = node.get(b"Parent").and_then(Object::as_reference).ok()?;
+            node = self.doc.get_dictionary(parent).ok()?;
         }
+        None
     }
 
     /// Gives the page a resource dictionary of its own, written in the page,
@@ -305,6 +313,17 @@ impl PdfDocument {
         Ok(name)
     }
 
+    /// Gives the page a font embedded for new words; returns its name there.
+    ///
+    /// The one way every tool does it. The page's fonts may be listed in it,
+    /// in a list it shares, or on a node above it in the page tree: a page
+    /// given a list of its own with the new font alone lost its picture and
+    /// its other fonts, and a shared list that was changed but not marked for
+    /// the save lost the new words (2026-12-31).
+    pub(crate) fn add_font(&mut self, page_id: ObjectId, font: ObjectId) -> Result<Vec<u8>> {
+        self.bring_resource(page_id, b"Font", SUBSET, Object::Reference(font))
+    }
+
     /// Lets go of what a page no longer uses after its content changed: the
     /// names of our own in its resources that nothing on it says any more,
     /// and the objects only they, or `old`, its streams until now, held.
@@ -338,7 +357,7 @@ impl PdfDocument {
                     continue;
                 };
                 let ours: &[&str] = match category.as_slice() {
-                    b"Font" => &["FW", "ZT"],
+                    b"Font" => &[SUBSET, "ZT"],
                     b"XObject" => &["ZF"],
                     b"ExtGState" | b"ColorSpace" | b"Pattern" => &["ZT"],
                     _ => continue,

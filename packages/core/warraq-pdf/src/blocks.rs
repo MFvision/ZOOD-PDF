@@ -63,8 +63,6 @@ const MAX_LIFTED: usize = 8 << 20;
 const MAX_STATES: usize = 256;
 /// What begins the name of a resource brought to the page from a form.
 const BROUGHT: &str = "ZT";
-/// The name an embedded subset has in the page's resources.
-const SUBSET: &str = "FW";
 
 /// x, top, width and height of a box on the page as shown.
 pub type Area = (f32, f32, f32, f32);
@@ -1528,9 +1526,7 @@ impl Drawn<'_, '_> {
                     &subset,
                     &subset_name(font, "Warraq"),
                 );
-                let resource =
-                    lift.pdf
-                        .bring_resource(lift.page_id, b"Font", SUBSET, font_id.into())?;
+                let resource = lift.pdf.add_font(lift.page_id, font_id)?;
                 if *bold {
                     fill(lift, true)?;
                     lift.text(&format!(
