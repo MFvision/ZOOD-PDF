@@ -330,6 +330,25 @@ const STARTS_REMEMBER =
 const TO_BE_REMINDED =
   /\b(?:remind|alert|wake) (?:me|us)\b|\blet me forget\b|\b(?:set|give|send)(?: me)? (?:an? |the )?(?:reminder|alarm|alert)\b|\b(?:don ?t forget|do not forget|remember) to\b|(?:^|\s)و?ت?(?:ذكرني|ذكريني|ذكرنا|نبهني|نبهيني|صحني|صحيني|قومني)(?=\s|$)|(?:تخليني|تخلني|تخلوني) انس/u;
 
+const REMINDER_EN = String.raw`(?:reminder|alarm|alert|timer|countdown|notification)`;
+const AT_A_TIME_EN = String.raw`(?:in (?:\S+ ){1,3}(?:seconds?|minutes?|mins?|hours?|days?|weeks?)|at (?:\d|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)|when it(?: s| is) (?:\d|time|noon|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)|when (?:the )?time)`;
+const REMINDER_AR = '(?:ال)?(?:منبه|تنبيه|تذكير|م[ؤو]قت|عداد تنازلي)';
+/** The same, said another way: "ping me in ten minutes", "put a reminder on Sunday", "remind Sara to…", «حط منبه», «سوي لي تنبيه». */
+const REMINDED_TOO = new RegExp(
+  [
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*(?:ping|nudge|buzz|poke|notify|beep) me\b`,
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*(?:tell|text|message|call|let) me (?:know )?(?:\S+ )?${AT_A_TIME_EN}`,
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*remind (?!me\b|us\b)\S+(?: \S+)? to\b`,
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*(?:set|put|add|create|make|start|schedule|give|get|need|want|i need|i want|i would like|i d like|we need)(?: me| us| up)?(?: an?| the| my| another)?(?: \S+)? ${REMINDER_EN}\b(?! (?:sound|tone|settings?|email|template|letter|message|text|bar)\b)`,
+    String.raw`^و?(?:(?:لو سمحت|ممكن|زود|يا زود|بعدين|وبعدين) )*(?:(?:ت?فكر|ت?ذكر|ت?نبه|ت?صحي?)(?:ني|يني|نا)(?= \S)|رن علي(?= |$))`,
+    String.raw`^و?(?:(?:لو سمحت|ممكن|زود|يا زود) )*(?:حط|سو|سوي|تسوي|تحط|اضبط|ضبط|اعمل|اضف|ضيف|شغل|عطني|اعطني|ابي|ابغي|ابغا|اريد|احتاج|جهز|خل)(?: لي| لنا)? ${REMINDER_AR}(?= |$)`,
+    String.raw`^و?(?:(?:لو سمحت|ممكن|زود|يا زود) )*(?:(?:قل|قول|قولي) لي|قلي|علمني|خبرني|بلغني) (?:(?:لما|اذا|يوم|وقت) (?:تصير|صارت|يصير|تجي|جت) |(?:علي |في |مع )?الساعه (?!كم)|بعد (?!كم)\S+ ?(?:ساع|دقي|يوم))`,
+    String.raw`^و?(?:ذكر|نبه|فكر) (?!ان|اني|انه|لي|عن|فيها|في|بال)\S+ (?:[تي]\S{2,}|انه? [تي]\S+|ان [تي]\S+)`,
+    String.raw`(?:^| )لا يفوتني(?= )`,
+  ].join('|'),
+  'u',
+);
+
 /**
  * Whether the words ask to be reminded. Nothing in ZOOD speaks up at a time:
  * such a request is kept as a note, and says so. "Remind me tomorrow at 9 to
@@ -338,13 +357,13 @@ const TO_BE_REMINDED =
  */
 export function asksToBeReminded(words: string): boolean {
   const said = normalize(words);
-  return TO_BE_REMINDED.test(said) && !ASKS_TO_BE_TOLD.test(said);
+  return (TO_BE_REMINDED.test(said) || REMINDED_TOO.test(said)) && !ASKS_TO_BE_TOLD.test(said);
 }
 
 /** Whether the words ask for something to be kept for later. */
 export function asksToRemember(words: string): boolean {
   const said = normalize(words);
-  return (TO_REMEMBER.test(said) || TO_BE_REMINDED.test(said)) && !ASKS_TO_BE_TOLD.test(said);
+  return (TO_REMEMBER.test(said) && !ASKS_TO_BE_TOLD.test(said)) || asksToBeReminded(words);
 }
 
 // "remember that…", «تذكر إن…»: what stands in front of the fact itself.
@@ -938,6 +957,7 @@ function settleOne(step: Step, source: boolean): Step {
     return { kind: TEXT_TASK.test(said) || refersBack(words) ? 'answer' : 'do', words };
   }
   if (step.kind === 'answer') {
+    if (asksToBeReminded(words)) return { kind: 'remember', words };
     if (asksToFind(words)) return { kind: 'do', words };
     if (!inWords && !refersBack(words)) {
       // Not a question: what the words are by themselves, when a rule knows («ذكرني آخذ الجاكيت» is a reminder).
@@ -962,7 +982,7 @@ function settleOne(step: Step, source: boolean): Step {
   }
   if (step.kind === 'do') {
     // "Remind me to…", «واحفظ لي ان…»: kept for later, whatever it was called.
-    if (asksToRemember(words) && STARTS_REMEMBER.test(said)) return { kind: 'remember', words };
+    if (asksToBeReminded(words) || (asksToRemember(words) && STARTS_REMEMBER.test(said))) return { kind: 'remember', words };
     const file = source ? fileAsked(words) : null;
     if (file) return { kind: 'file', words, file };
     // A plain question is answered with the others, at the end; "where is my file" is found.

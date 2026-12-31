@@ -129,5 +129,5 @@ export function asksAGeneralQuestion(words: string): boolean {
   if (!said || SETTING.test(said) || HERE.test(said)) return false;
   // "Type my usual greeting": wanted where the person writes, not as an answer.
   if (asksAboutWords(words) || asksToReadOut(words) || /^(?:please )?(?:type|insert|paste) /.test(said)) return false;
-  return QUESTION.test(said) || asksTheWorld(words) || TEXT.test(said);
+  return QUESTION.test(said) || asksTheWorld(words) || (TEXT.test(said) && !ITS_GREETING.test(said));
 }

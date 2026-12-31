@@ -46,4 +46,11 @@ describe('what takes something away', () => {
       for (const name of entry.names) expect(settingAsked(name, true)?.value ?? null, name).toBeNull();
     }
   });
+
+  it('knows all the settings put back as they were, however it is said', () => {
+    for (const words of ['put all settings back', 'start over with the settings', 'put the settings back as they were', 'restore the default settings', 'change all my settings to the original', 'رجع الإعدادات زي أول', 'صفّر الإعدادات', 'رجّع كل الإعدادات الأصلية'])
+      expect([words, settingAsked(words, true)?.entry.id]).toEqual([words, 'resetAll']);
+    for (const words of ['take me back to the settings', 'open the settings', 'change the ring settings', 'افتح الإعدادات'])
+      expect([words, settingAsked(words, true)?.entry.id === 'resetAll']).toEqual([words, false]);
+  });
 });

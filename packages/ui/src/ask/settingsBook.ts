@@ -328,7 +328,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'home',
     label: 'prefs.greeting',
     kind: 'toggle',
-    names: ['greeting', 'welcome message', 'التحيه', 'الترحيب', 'رساله الترحيب'],
+    names: ['greeting', 'greeting me', 'greet me', 'welcome message', 'التحيه', 'الترحيب', 'رساله الترحيب'],
   },
   {
     id: 'userName',
@@ -764,7 +764,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     ],
     on: '5',
     off: '0',
-    names: ['versions to keep', 'how many versions', 'keep versions', 'keep 5 versions', 'keep 20 versions', 'keep no versions', '5 versions', '20 versions', 'احفظ 5 نسخ', 'احفظ 20 نسخه', 'عدد النسخ', 'حفظ النسخ'],
+    names: ['keeping versions', 'versions to keep', 'how many versions', 'keep versions', 'keep 5 versions', 'keep 20 versions', 'keep no versions', '5 versions', '20 versions', 'احفظ 5 نسخ', 'احفظ 20 نسخه', 'عدد النسخ', 'حفظ النسخ'],
     unnamed: true,
   },
   {
@@ -922,12 +922,24 @@ const BARE_VERB =
   /^(?:please |can you |could you )?(?:switch(?: it| the app)? to|change(?: it| the app)? to|set(?: it| the app)? to|make (?:it|the app)|use|go|turn (?:it|the app)|حول(?:ه|ها)?(?: الي| لل| ل)?|غير(?:ه|ها)?(?: الي| لل| ل)?|بدل(?:ه|ها)?(?: الي| لل| ل)?|خل(?:ي|يه|يها|ه)?|خلي التطبيق|اجعل(?:ه|ها)?)\s/;
 
 /**
+ * All of the settings as they first were, however it is put: "put all
+ * settings back", "start over with the settings". Taken for "show me the
+ * settings", it was ticked with nothing said about what had not been done.
+ */
+const ALL_BACK =
+  /\b(?:put|bring|get|set|turn|change|return|take) (?:back )?(?:all |the |my |zood |of |every )*settings? (?:back|to (?:the |their |its )*(?:default|original|factory|first)|as (?:they|it) (?:were|was))\b|\b(?:undo|revert|restore|reset|wipe|clear|erase|start over(?: with)?|start again(?: with)?) (?:all |the |my |zood |of |default |original )*settings\b|\bsettings? from scratch\b|(?:^| )(?:رجع|رجعي|ارجع|اعد|صفر|استرجع|استعد|امسح|ابدا) (?:لي |لنا )?(?:كل |جميع )?(?:ال)?اعدادات(?: (?:كلها|زي|مثل|من|كما|الافتراضيه|الاصليه|الاولي).*)?$/;
+
+/**
  * The setting `words` ask about, and the choice they name; null when they
  * name no setting. `desktop`: the desktop app's settings count too.
  */
 export function settingAsked(words: string, desktop = true): SettingAsk | null {
   const said = plain(words);
   if (!said || said.split(' ').length > 14) return null;
+  if (ALL_BACK.test(normalize(words))) {
+    const all = SETTINGS_BOOK.find((entry) => entry.id === 'resetAll');
+    if (all) return { entry: all, value: null };
+  }
   let found: { entry: SettingEntry; invert: boolean; length: number } | null = null;
   for (const entry of SETTINGS_BOOK) {
     if (entry.desktop && !desktop) continue;

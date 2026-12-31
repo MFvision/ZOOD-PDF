@@ -3556,7 +3556,7 @@
   "ask.guide.onlyPoints": "In other apps I only point, and you click. Click where the pointer is.",
   "ask.guide.looking": "Looking at the screen for the next step…",
   "ask.guide.clicking": "Clicking it for you. Move the mouse to stop me.",
-  "ask.guide.confirm": "This step sends, deletes, pays or signs. Should I do it?",
+  "ask.guide.confirm": "This step may send, delete, pay or sign something. Nothing is done yet. Should I do it?",
   "ask.guide.confirmAway": "Nothing is done yet. Should I do it?",
   "ask.guide.paused": "You moved the mouse, so I stopped.",
   "ask.guide.telling": "Next moves on to the next part.",

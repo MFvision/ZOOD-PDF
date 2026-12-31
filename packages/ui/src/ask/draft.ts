@@ -393,6 +393,10 @@ const NAMED = new RegExp(
     String.raw`(?:ال)?(?:مبنى|مبني|مكتب|غرف[هة]|شق[هة]|بواب[هة]|فيلا) (?:رقم )?(?<n8>\d{1,5})`,
     String.raw`(?:ال)?(?:رحل(?:[هة]|تي|تك|تنا)) (?:رقم(?:ها)? |هي )?(?<n9>[a-z\d]{2} ?\d{2,4})`,
     String.raw`رقم (?:ال)?(?:فاتور[هة]|طلب|تذكر[هة]|شحن[هة]|حجز|عقد|حساب|هوي[هة]|مرجع|رحل[هة])(?: هو|:)? #?(?<n10>[a-z]{0,5}[ -]?\d{2,}[a-z\d-]*)`,
+    // A booking's letters and digits mixed, and a car's plate: "ZX7Q9K", "ABC 1234", «أ ب ج ١٢٣٤».
+    String.raw`(?:reference|ref|pnr|booking|reservation|confirmation|code|رقم (?:ال)?(?:حجز|مرجع|تاكيد))(?: (?:number|no\.?|code))?(?: is|:| هو)? #?(?<n11>(?=[a-z]*\d)(?=\d*[a-z])[a-z\d]{5,10})`,
+    String.raw`(?:car|vehicle|plate|registration)(?: (?:number|plate|registration))?(?: is|:)? (?<n12>[a-z]{1,3}[ -]?\d{3,4})`,
+    String.raw`(?:لوح[هة]|سيار[هة])(?: (?:ال)?سيار[هة]| رقمها| هي)?:? (?<n13>(?:[ء-ي] ){2}[ء-ي] ?\d{1,4})`,
   ]
     .map((one) => String.raw`${START}(?:${one})${END}`)
     .join('|'),

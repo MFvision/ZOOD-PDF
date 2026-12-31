@@ -46,13 +46,32 @@ const THEN_DO_AR = new RegExp(String.raw`^(\S+(?: \S+)?) [تي][ء-ي]{2,}(?:ن�
 const DO_NEXT = new RegExp(String.raw`(?:^| )(?=(?:(?:please|can you|could you|لو سمحت|ممكن) )?(?:${DO_EN}|${DO_AR}|${DO_AR.split('|').map((verb) => `${verb}ه`).join('|')})(?= |$))`, 'g');
 
 /** What begins a new sentence: someone, or something with its article. */
-const BEGINS_EN = /^(?:(?:and|but|so) )?(?:i|im|ive|id|we|he|she|it|its|they|theyre|this|that|there|people|everyone|everything|nobody|my|our|his|her|their|the|when|while) \S+/;
+const BEGINS_EN = /^(?:(?:and |but |so )?(?:i|im|ive|id|we|he|she|it|its|they|theyre|people|everyone|nobody|my|our|his|her|their) \S|(?:this|that|there|everything|the|when|while) \S+ \S)/;
 /** A word that is not an end: what follows belongs to it. "The voice on | my alexa", "the theme of | the party". */
 const GOES_ON_EN = /(?:^| )(?:in|on|of|for|from|to|at|with|inside|into|by|and|or|the|a|an|my|this|that|your|is|are|when|while|if|turn|switch|change|set|make|use|put|show|hide|open|keep|stop|start|read|save|up|do|does|did|can|could|will|would|should|how|what|which|who|why|where|not|dont|t)$/;
 /** «في الجوال», «للواتساب», «حق السيارة»: said of the setting itself, and so what it belongs to. */
 const JOINS_AR = /^(?:في|علي|على|من|حق|حقت|مال|الي|عن|مع|و|او|لل\S+|بال\S+|ل|ب|لما|اذا|عند|كل|اللي|الي)(?: |$)|^لل\S|^بال\S/;
 /** «لغة | الجوال»: with no article, a name takes the next word as its owner. A choice («داكن», «عربي») does not. */
 const OWNED_AR = /(?:^| )(?:ثيم|لغه|لون|الوان|صوت|شكل|خط|حجم|وضع|اعدادات|شاشه|خلفيه|اسم|ايقونات|ازرار|شريط|نافذه|نوافذ|ملفات|تحديثات|تحديث|اختصار|حركه|حركات|قائمه|ادوات|محادثات|سجل|ترحيب|في|علي|من|الي|عن|ال|غير|حول|بدل|خل|خلي|شغل|طف|طفي|وقف|كبر|صغر|شيل|حط|افتح|اعرض)$/;
+
+/** What a person asks to be done, beyond changing a setting: two of these are two requests. */
+const WORKS_EN = 'save|print|send|email|mail|convert|translate|summari[sz]e|write|draft|reply|answer|explain|rename|compress|merge|combine|split|sign|copy|paste|close|delete|clear|search|find|look|tell|call|remind|create|build|add|rotate|protect|lock|share|scan|zoom|go|fill|check|list|draw|play';
+const ACT_EN = `${DO_EN}|${WORKS_EN}`;
+const ACT_AR = `${DO_AR}|اطبع|ارسل|ابعث|ترجم|لخص|اختصر|اكتب|رد|اشرح|سم|سمي|اضغط|ادمج|قسم|وقع|انسخ|الصق|سكر|اقفل|قفل|احذف|امسح|ابحث|دور|قل|قول|ذكر|ذكرني|اتصل|سو|سوي|اعمل|اضف|ضيف|دور|احم|شارك|صور|عب|عبي|روح|جهز|عطني|جيب|حول|لف`;
+const ACTS_FIRST = new RegExp(String.raw`^(?:(?:please|pls|can you|could you|zood|just|also|then|and|so|لو سمحت|ممكن|زود|وبعدين|بعدين|ثم|كمان) )*و?(?:${ACT_EN}|${ACT_AR})(?:ها|ه|هم|لي)?(?= |$)`);
+const ACTS_JOINED = new RegExp(String.raw`(?: (?:and|then|also|plus|ثم|بعدين|وبعدين|كمان|وكمان)(?: please| then| also)? | و)(?:${ACT_EN}|${ACT_AR})(?:ها|ه|هم|لي)?(?= |$)| (?:${WORKS_EN}) (?:it|them|this)(?= |$)`, 'g');
+
+/** «أفتح عقد واحد»: "I open", by its hamza; without it, «افتح» asks for it. Said out, as it is lost once normalized. */
+const I_DO_AR = /(\S\s+)أ(?=(?:فتح|شتغل|سوق|ستخدم|شوف|قر[أا]|كتب|حتاج|نسى|طبع|داوم|سمع|ركز|لبس|سافر|درس|دور)(?:ه|ها|هم)?(?:\s|$))/g;
+const saidOut = (words: string) => normalize(words.slice(0, 500).replace(I_DO_AR, '$1انا ا'));
+
+/** How many things `words` ask to be done. */
+function acts(words: string): number {
+  return words
+    .split(/[,،.;؛!?؟\n]+/)
+    .map(saidOut)
+    .reduce((count, part) => count + (ACTS_FIRST.test(part) ? 1 : 0) + [...part.matchAll(ACTS_JOINED)].length, 0);
+}
 
 /** Whether `said` names a setting by itself, in words that are all of ZOOD's. */
 function stands(said: string): boolean {
@@ -70,7 +89,7 @@ function askedPart(said: string, arabic: boolean): string | null {
   for (let at = words.length - 1; at >= 2; at -= 1) {
     const [before, after] = [words.slice(0, at).join(' '), words.slice(at).join(' ')];
     const apart = arabic ? !JOINS_AR.test(after) && !OWNED_AR.test(before) && (words.length - at > 1 || /^[تي][ء-ي]{2,}(?:ني|نا)$/.test(after)) : BEGINS_EN.test(after) && !GOES_ON_EN.test(before);
-    if (apart && stands(before)) return before;
+    if (apart && acts(after) === 0 && stands(before)) return before;
   }
   // The reason first, then what to do.
   for (const match of said.matchAll(DO_NEXT)) {
@@ -80,7 +99,7 @@ function askedPart(said: string, arabic: boolean): string | null {
   // Not one setting for sure, but all in ZOOD's words, and a sentence of its own after it: left to be offered.
   for (let at = words.length - 2; at >= 3; at -= 1) {
     const [before, after] = [words.slice(0, at).join(' '), words.slice(at).join(' ')];
-    if ((arabic ? /^(?:انا|عندي|ما|النت|الناس|[ء-ي]{3,}ي) \S/.test(after) && !JOINS_AR.test(after) && !OWNED_AR.test(before) : BEGINS_EN.test(after) && !GOES_ON_EN.test(before)) && strangeWords(before).length === 0) return before;
+    if ((arabic ? /^(?:انا|عندي|ما|النت|الناس|[ء-ي]{3,}ي) \S/.test(after) && !JOINS_AR.test(after) && !OWNED_AR.test(before) : BEGINS_EN.test(after) && !GOES_ON_EN.test(before)) && acts(after) === 0 && strangeWords(before).length === 0) return before;
   }
   return null;
 }
@@ -100,11 +119,32 @@ export function withoutWhy(words: string): string {
   return last!.said.whole;
 }
 
+/**
+ * Whether `words` are one setting and why, however many sentences: "dark
+ * mode please, the screen is too bright at night". Nothing else in them is
+ * asked to be done, so there is nothing for the planner to find.
+ */
+export function oneWithAReason(words: string): boolean {
+  if (words.length > 500 || acts(words) > 1) return false;
+  const only = withoutReason(words);
+  if (only !== words) return stands(normalize(only));
+  // Found with its reason beside it as well: still one thing, when the rest is a sentence of its own.
+  const said = saidOut(words);
+  return askedPart(said, /[ء-ي]/.test(said)) !== null;
+}
+
+/** "Can you set the language to English?", «ممكن تغير الثيم»: asked as a question, and wanted done. */
+const CAN_YOU = /^(?:(?:hey|hi|zood|please) )*(?:can|could|would|will) you |^(?:ممكن|تقدر|تقدرين) /;
+
+export function asksForASetting(words: string): boolean {
+  return words.length <= 500 && CAN_YOU.test(normalize(words)) && settingFirst(withoutReason(words));
+}
+
 /** The request read last: each lane asks about the same one. */
 let last: { words: string; said: { whole: string; asked: string } } | null = null;
 
 function asked(words: string): { whole: string; asked: string } {
-  const whole = normalize(words.slice(0, 500));
+  const whole = saidOut(words);
   if (!whole) return { whole: words, asked: words };
   const arabic = /[ء-ي]/.test(whole);
   let said = whole;
@@ -114,7 +154,7 @@ function asked(words: string): { whole: string; asked: string } {
   }
   said = arabic ? said.replace(FOR_TASK_AR, '') : said.replace(FOR_PEOPLE_EN, '').replace(FOR_TASK_EN, '');
   const judged = said.replace(JUDGED_LAST, '');
-  if (judged.includes(' ')) said = judged.replace(/ (?:is|are)$/, '');
+  if (judged.includes(' ')) said = judged.replace(/(?: (?:it|they|this|that))? (?:is|are)$/, '');
   // "Call me Abu Khalid": the name is any word; never "call me a taxi" or "call me back".
   said = said.replace(/^((?:please )?call me|نادني|ناديني|سمني) (?!(?:an?|back|later|when|if|at|on|in|by|now|tomorrow|today|after|before|again|لما|اذا|بعد|بكره|علي)(?: |$))(?!\d)\S+(?: \S+){0,2}$/, '$1');
   const all = said;
