@@ -103,6 +103,7 @@ import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, m
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
 import { asksOfAnother, asksSomethingElse } from './elsewhere';
+import { withoutReason } from './reason';
 import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
 import { leftToThePerson, takesAway } from './losing';
 import { getSettings } from '../state/settings';
@@ -2147,7 +2148,7 @@ function Island() {
     const refused = !chosen && !past && !replying ? refusal(words) : null;
     if (refused === 'all') {
       // «لا ترد بالصوت», "no dark mode": a setting named with no verb is turned off.
-      const off = settingRefused(words, true);
+      const off = settingRefused(withoutReason(words), true);
       if (off && (await settingsLane(words, spoken, false, off))) return;
       return sayOnly(words, translate(languageOf(words), 'ask.negated'), spoken);
     }
@@ -2216,7 +2217,7 @@ function Island() {
     // there, "new message" is the app's button, not ZOOD's greeting.
     if (named && !moment.ours && (await still(mine, controlsLane(words, spoken, 'bare')))) return;
     if (named && !moment.ours && (await still(mine, controlsLane(words, spoken, 'named')))) return;
-    if (setting && settingFirst(words, true) && (await still(mine, settingsLane(words, spoken)))) return;
+    if (setting && settingFirst(withoutReason(words), true) && (await still(mine, settingsLane(words, spoken)))) return;
     if (named && moment.ours && (await still(mine, bookLane(words, spoken)))) return;
     // "How do I add a signature?" in ZOOD PDF is still shown on the screen, when a command is
     // named outright; a general "how do I …" is never guessed into one of ZOOD's commands.
@@ -2437,14 +2438,15 @@ function Island() {
     // "What does night reading do?" is answered, not done.
     if (!unknown && !forced && !said && /[?؟]/.test(words)) return false;
     const language = languageOf(words);
-    const asked = forced ?? (unknown ? null : settingAsked(words, true));
+    // Looked for in what is asked, not in why: "turn off the glow, it distracts me" (`reason.ts`).
+    const asked = forced ?? (unknown ? null : settingAsked(withoutReason(words), true));
     let step: BookStep;
     let named = { name: '', choice: '' };
     if (asked) {
       named = settingWords(asked.entry, asked.value, language);
       step = { id: 'setting', setting: asked.entry.id, value: asked.value, label: named.choice ? `${named.name}: ${named.choice}` : named.name };
     } else {
-      const page = unknown ? null : settingsPageAsked(words);
+      const page = unknown ? null : settingsPageAsked(withoutReason(words));
       if (page === undefined) return false;
       step = { id: 'setting', setting: `page:${page ?? 'general'}`, value: null, label: translate(language, 'settings.title') };
     }
@@ -2527,12 +2529,12 @@ function Island() {
     // A question about the world ("how many days until Ramadan", «متى العيد») is the model's.
     if (asksTheWorld(words)) return false;
     const entries = await still(era.current, bookNow(ours));
-    const sure = fuzzyPick(words, entries, true);
+    const sure = fuzzyPick(withoutReason(words), entries, true);
     if (sure) {
       await runPicked(sure, words, spoken);
       return true;
     }
-    const offers = fuzzyOffers(words, entries, true);
+    const offers = fuzzyOffers(withoutReason(words), entries, true);
     if (offers.length === 0) return false;
     const language = languageOf(words);
     aloud(

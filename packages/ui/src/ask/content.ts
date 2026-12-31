@@ -80,10 +80,13 @@ const WORKED = new RegExp(
   ].join('|'),
 );
 
+/** "Hide the greeting", "stop greeting me": ZOOD's own words on its first screen, not a greeting to write. */
+const ITS_GREETING = /^(?:please )?(?:turn|switch|hide|show|stop|disable|enable|remove|keep)\b.*\bgreetings?\b|\bgreetings?\b.*\b(?:turn|switch) it (?:on|off)$|\bgreetings?\b.*\b(?:hide|stop|remove|disable) it$/;
+
 /** Whether what is asked for is itself something to write or say: "a polite sentence to…", «عطني نكتة», "a list of what is done". */
 export function asksForText(words: string): boolean {
   const said = simple(words);
-  return !SETTING.test(said) && (TEXT.test(said) || WORKED.test(said) || (TOLD.test(said) && !AS_FILE.test(said)));
+  return !SETTING.test(said) && !ITS_GREETING.test(said) && (TEXT.test(said) || WORKED.test(said) || (TOLD.test(said) && !AS_FILE.test(said)));
 }
 
 const READ_OUT =

@@ -108,14 +108,14 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
       { value: 'home', label: 'prefs.startWith.home', words: ['home', 'home screen', 'رئيسيه', 'شاشه رئيسيه'] },
       { value: 'reopen', label: 'prefs.startWith.reopen', words: ['reopen', 'last files', 'last documents', 'اخر الملفات', 'اخر المستندات', 'اخر ملف', 'رجع الملفات'] },
     ],
-    names: ['open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at start', 'at launch', 'when zood starts', 'when zood opens', 'reopen my last files', 'open my last files', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'عند الفتح', 'عند البدء', 'البدايه'],
+    names: ['where i left off', 'كان مفتوح', 'كانت مفتوحه', 'open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at start', 'at launch', 'when zood starts', 'when zood opens', 'reopen my last files', 'open my last files', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'عند الفتح', 'عند البدء', 'البدايه'],
   },
   {
     id: 'quitAsks',
     section: 'general',
     label: 'prefs.quitAsks',
     kind: 'toggle',
-    names: ['ask before quitting', 'confirm quit', 'ask before quit', 'quit confirmation', 'اسال قبل الانهاء', 'تاكيد الانهاء', 'السؤال قبل الانهاء', 'اسال قبل الخروج', 'تاكيد الخروج'],
+    names: ['ask me before quitting', 'ask before quitting', 'تسالني قبل الخروج', 'السؤال قبل الخروج', 'ask before quitting', 'confirm quit', 'ask before quit', 'quit confirmation', 'اسال قبل الانهاء', 'تاكيد الانهاء', 'السؤال قبل الانهاء', 'اسال قبل الخروج', 'تاكيد الخروج'],
     desktop: true,
     host: true,
   },
@@ -124,7 +124,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'updates.auto',
     kind: 'toggle',
-    names: ['automatic updates', 'auto update', 'auto updates', 'update automatically', 'تحديث تلقائي', 'تحديثات تلقائيه', 'التحديث التلقائي'],
+    names: ['turn off updates', 'turn updates off', 'stop updates', 'turn on updates', 'stop checking for updates', 'طف التحديثات', 'وقف التحديثات', 'شغل التحديثات', 'automatic updates', 'auto update', 'auto updates', 'update automatically', 'تحديث تلقائي', 'تحديثات تلقائيه', 'التحديث التلقائي'],
     desktop: true,
   },
   // Appearance
@@ -140,7 +140,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     ],
     on: 'dark',
     off: 'light',
-    names: ['theme', 'appearance', 'dark mode', 'light mode', 'night mode', 'colour mode', 'color mode', 'ثيم', 'وضع داكن', 'وضع ليلي', 'وضع فاتح', 'وضع نهاري', 'وضع مظلم'],
+    names: ['light look', 'dark look', 'theme', 'appearance', 'dark mode', 'light mode', 'night mode', 'colour mode', 'color mode', 'ثيم', 'وضع داكن', 'وضع ليلي', 'وضع فاتح', 'وضع نهاري', 'وضع مظلم'],
     bare: true,
   },
   {
@@ -173,7 +173,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'prefs.iconSize',
     kind: 'choice',
     choices: SIZES,
-    names: ['icon size', 'icons size', 'icons', 'size of the icons', 'حجم الايقونات', 'ايقونات'],
+    names: ['button size', 'bigger buttons', 'buttons bigger', 'smaller buttons', 'buttons smaller', 'icon size', 'icons size', 'icons', 'size of the icons', 'حجم الايقونات', 'ايقونات'],
   },
   {
     id: 'menuBar',
@@ -185,7 +185,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
       { value: 'all', label: 'prefs.menu.all', words: ['all', 'all commands', 'every command', 'everything', 'all buttons', 'الكل', 'كل الاوامر', 'كل الازرار', 'كلها'] },
       { value: 'custom', label: 'prefs.menu.custom', words: ['custom', 'my own', 'my buttons', 'choose', 'مخصصه', 'مخصص', 'اختار بنفسي', 'ازراري'] },
     ],
-    names: ['menu', 'menus', 'menu bar', 'menu style', 'the menu', 'top menu', 'menu at the top', 'app menu', 'قائمه', 'قايمه', 'القوائم', 'شريط القوائم', 'شكل القائمه', 'شكل القوائم', 'نوع القائمه', 'القائمه العلويه', 'المنيو', 'منيو'],
+    names: ['commands as buttons', 'menu', 'menus', 'menu bar', 'menu style', 'the menu', 'top menu', 'menu at the top', 'app menu', 'قائمه', 'قايمه', 'القوائم', 'شريط القوائم', 'شكل القائمه', 'شكل القوائم', 'نوع القائمه', 'القائمه العلويه', 'المنيو', 'منيو'],
   },
   {
     id: 'menuBarItems',
@@ -276,10 +276,10 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'prefs.openIn',
     kind: 'choice',
     choices: [
-      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'تبويبات', 'تبويب'] },
-      { value: 'windows', label: 'prefs.openIn.windows', words: ['windows', 'new windows', 'new window', 'نوافذ', 'نافذه', 'نوافذ جديده'] },
+      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'one window', 'same window', 'تبويبات', 'تبويب', 'نافذه واحده', 'نفس النافذه'] },
+      { value: 'windows', label: 'prefs.openIn.windows', words: ['windows', 'new windows', 'new window', 'own window', 'separate window', 'نافذه لحاله', 'نافذه لحالها', 'نوافذ', 'نافذه', 'نوافذ جديده'] },
     ],
-    names: ['open documents in', 'open files in', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
+    names: ['each file in', 'every file in', 'every pdf in', 'open everything in', 'كل ملف في', 'كل الملفات في', 'open documents in', 'open files in', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
     desktop: true,
   },
   {
@@ -335,7 +335,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'home',
     label: 'prefs.userName',
     kind: 'show',
-    names: ['my name', 'your name for me', 'what you call me', 'اسمي', 'الاسم'],
+    names: ['my name', 'your name for me', 'what you call me', 'call me', 'نادني', 'سمني', 'اسمي', 'الاسم'],
   },
   {
     id: 'sidebarTools',
@@ -605,7 +605,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     on: 'always',
     off: 'never',
     host: true,
-    names: ['talk back', 'talking back', 'speak answers', 'spoken answers', 'voice answers', 'read answers aloud', 'answer out loud', 'الرد بالصوت', 'الرد الصوتي', 'رد بالصوت', 'ترد بالصوت', 'ترد علي بالصوت', 'تكلم', 'تتكلم', 'الكلام'],
+    names: ['speak the answers', 'speak your answers', 'talk back', 'talking back', 'speak answers', 'spoken answers', 'voice answers', 'read answers aloud', 'answer out loud', 'الرد بالصوت', 'الرد الصوتي', 'رد بالصوت', 'ترد بالصوت', 'ترد علي بالصوت', 'تكلم', 'تتكلم', 'الكلام'],
     desktop: true,
   },
   {
@@ -672,7 +672,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'ai',
     label: 'settings.speech',
     kind: 'show',
-    names: ['voice', 'voices', 'reading voice', 'read aloud voice', 'read aloud settings', 'speaking voice', 'reading speed', 'الصوت', 'الاصوات', 'صوت القراءه', 'سرعه القراءه', 'اعدادات القراءه بصوت'],
+    names: ['your voice', 'صوتك', 'voice', 'voices', 'reading voice', 'read aloud voice', 'read aloud settings', 'speaking voice', 'reading speed', 'الصوت', 'الاصوات', 'صوت القراءه', 'سرعه القراءه', 'اعدادات القراءه بصوت'],
     unnamed: true,
   },
   {
@@ -799,7 +799,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'prefs.defaultApp',
     kind: 'show',
-    names: ['default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
+    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
     desktop: true,
   },
   {

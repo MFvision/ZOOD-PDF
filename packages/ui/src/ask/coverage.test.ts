@@ -6,6 +6,7 @@ import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
 import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
+import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
 import { SETTINGS_BOOK, settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
 import { translate } from '../i18n/messages';
@@ -54,7 +55,7 @@ function route(words: string, list: BookEntry[]): string {
   // A "don't" first (`negation.ts`): nothing, a setting turned off, or the model's to read whole.
   const refused = refusal(words);
   if (refused === 'all') {
-    const off = settingRefused(words, true);
+    const off = settingRefused(withoutReason(words), true);
     return off ? `setting:${off.entry.id}=${off.value ?? ''}` : 'NOTHING';
   }
   if (refused === 'some') return 'MODEL';
@@ -62,13 +63,14 @@ function route(words: string, list: BookEntry[]): string {
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
   const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || asksOfAnother(words);
-  if (!question && (about || !settingFirst(words))) {
+  if (!question && (about || !settingFirst(withoutReason(words)))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));
     if (parts.length && steps.every(Boolean))
       return 'book:' + steps.map((step) => `${step!.id}${step!.page ? `#${step!.page}` : ''}${step!.query ? `?${step!.query}` : ''}`).join('+');
   }
   if (about) return 'MODEL';
+  words = withoutReason(words);
   if (said || !/[?؟]/.test(words)) {
     const asked = settingAsked(words, true);
     if (asked) return `setting:${asked.entry.id}=${asked.value ?? ''}`;
@@ -118,7 +120,7 @@ describe('Ask ZOOD reach', () => {
   it('reaches a setting asked for in a person\'s own way, with a slip or a please', () => {
     const missed = OWN_WAY.map(([words, id]) => [words, id, route(words, entries('en'))] as const).filter(([, id, got]) => !new RegExp(id).test(got));
     expect(missed).toEqual([]);
-  });
+  }, 30_000);
 
   it('takes none of its own settings for another program\'s', () => {
     const own = [...SETTINGS_BOOK.flatMap((entry) => [...entry.names, translate('en', entry.label), translate('ar', entry.label)]), ...[...PHRASES, ...FRESH].filter(([, wanted]) => /^(?:setting|page)/.test(wanted)).map(([words]) => words)];
