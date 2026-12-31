@@ -374,8 +374,9 @@ struct LibraryShell: View {
             classicPath = []
             columnPath = NavigationPath()
         }
-        .onChange(of: library.opened?.id) {
-            // The scene remembers the open document by a bookmark.
+        .onChange(of: library.opened?.url) {
+            // The scene remembers the open document by a bookmark: another
+            // one when the work goes on in a copy.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
         }
         .task {

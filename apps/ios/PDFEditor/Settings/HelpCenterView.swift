@@ -66,7 +66,7 @@ struct HelpCenterView: View {
         "“Make me a presentation about our new service”",
         "“Merge my scans”",
         "“Open the lease”",
-        "“لخص هذا الملف”",
+        "«لخّص هذا الملف»",
     ]
 
     var body: some View {

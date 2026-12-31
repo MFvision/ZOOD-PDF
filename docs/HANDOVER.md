@@ -26,12 +26,40 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+  `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
+  uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
 - **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
   (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
+
+## iPhone and iPad: work that is not saved yet is never lost or written over (2026-12-31)
+
+The break-test of the iPhone app (#166) proved nine ways to lose or spoil work (P1, P3 to P8, P24
+and P25 in its list). All are fixed on one branch on top of #165, each with a test in
+`PDFEditorTests/UnsavedWorkTests.swift` or `PDFEditorUITests/UnsavedWorkUITests.swift`.
+
+- **Signing in dark mode** saved a white signature on a white page: PencilKit turns black ink white
+  there. The canvases and the picture made from them are light always, and a signature an earlier
+  version kept in white is given back in black (`SignatureStore.readable`).
+- **Save over a newer version.** `DocumentModel.save` looks at the file first (`FileStamp`, then the
+  bytes) and throws `DocumentSaveError.changedElsewhere`; the screen asks: save mine as a copy,
+  replace, or cancel. Saving on leaving never asks twice: it keeps both, and says so.
+- **What is in hand counts as work.** Words in Edit PDF's field make `isEdited` true, and
+  `DocumentModel.takeWorkInHand` puts them, the pen's strokes and a change on its way into the
+  document before a save, a share, another tool, or leaving. A new tool that holds something on the
+  pages joins `DocumentScreen.holdsWork` and `takeWorkInHand`, and nothing else.
+- **Safety copies are written while the person works** (`UnsavedCopies`, about two seconds after a
+  change), not only as the app leaves the screen, and go when the document is saved or let go of.
+- **A file with unsaved work, opened again,** is the same document again (`LibraryModel.held(at:)`).
+- **Undo after Save** goes back to the page as it was: a step holds its bytes, never "as the file is".
+- **Deleting a file** lets go of that file's documents only. **Moving several** carries each star and
+  tag even when one is refused. A file in a folder of My documents is known as kept.
+- **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
+  or the document is left; a file another app rewrites in place, without a new file, may not be
+  noticed while it is open. No real iPhone was tried.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
@@ -284,6 +312,21 @@ holds the test of each fix.
   `pnpm --filter @warraq/ui build:phone-converter`: `converter.test.ts` fails when it was forgotten.
 - **Tried, and where:** the conversion itself on Linux with the real engine. The Swift was only read
   and checked for syntax when this was written; the pull request says what a Mac has run since.
+
+## The iPhone and iPad app in Arabic (2026-12-31, same branch)
+
+- About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
+  guides, Quick tools, Sort with ZOOD, Ask ZOOD, the AI sheet, cloud drives. Xcode does not call
+  that an error. All have it now, in the words the desktop uses.
+- `scripts/ios/check-arabic.py` fails when any text in the Swift source has no Arabic, or when the
+  Arabic takes other values than the English. It needs no Mac: the `web` job runs it on Linux, and
+  `iOS compile` runs it again over the keys the compiler itself found (`--stringsdata`).
+- What the engine refuses was shown as its own English with its code ("E_EDIT: …"). It is said in
+  words now, in both languages (`CoreError.errorDescription`); the code stays for the tests.
+- Signing's "Place" was the Arabic for "put it here"; it is its own text now ("Location", المكان).
+- Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
+- What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
+  in English.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 

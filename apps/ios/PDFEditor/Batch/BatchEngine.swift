@@ -129,8 +129,6 @@ enum BatchEngine {
             throw failure
         } catch is CancellationError {
             throw CancellationError()
-        } catch let error as CoreError {
-            throw BatchFailure.core(error.message)
         } catch {
             throw BatchFailure.core(error.localizedDescription)
         }
@@ -186,7 +184,7 @@ enum BatchEngine {
             if chosen.isEmpty { throw BatchFailure.noPages }
             if chosen.count == count { return doc }
             let reply = try await core.call(op: "pages.extract", args: PagesArgs(pages: chosen))
-            guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("pages.extract answered no file") }
+            guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("pages.extract answered no file") }
             // A new file of those pages, made without the original's protection.
             return BatchDoc(bytes: bytes, password: nil, fileExtension: "pdf")
         }
@@ -204,7 +202,7 @@ enum BatchEngine {
         switch answer.refused {
         case "protected"?: throw BatchFailure.compressProtected
         case "signed"?: throw BatchFailure.compressSigned
-        case let other?: throw BatchFailure.core(other)
+        case let other?: throw CoreError.badReply(other)
         case nil: break
         }
         // Already as small as it gets: the file itself, not a rewrite of it.
@@ -216,7 +214,7 @@ enum BatchEngine {
         struct Args: Encodable { let password: String?; let remove: [String] }
         let reply = try await Core.callStatic(op: "redact.scrub", args: Args(password: doc.password, remove: kinds), blobs: [doc.bytes])
         if reply.object["refused"] != nil { throw BatchFailure.hiddenProtected }
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("redact.scrub answered no file") }
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("redact.scrub answered no file") }
         return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension)
     }
 
@@ -232,7 +230,7 @@ enum BatchEngine {
         let args = Args(password: doc.password, openPassword: open, ownerPassword: owner,
                         permissions: Protect.Permissions(print: step.allowPrint, copy: step.allowCopy, change: step.allowChange))
         let reply = try await Core.callStatic(op: "protect.set", args: args, blobs: [doc.bytes])
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("protect.set answered no file") }
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("protect.set answered no file") }
         return BatchDoc(bytes: bytes, password: open, fileExtension: doc.fileExtension)
     }
 
@@ -260,7 +258,7 @@ enum BatchEngine {
         let chosen = try pages(step, count: count)
         if chosen.isEmpty { return doc }
         let form = markForm(step, locale: context.locale)
-        guard let font = form.font.bytes else { throw BatchFailure.core("the bundled font is missing") }
+        guard let font = form.font.bytes else { throw CoreError.badReply("the bundled font is missing") }
         struct Args: Encodable {
             let password: String?
             let mark: [String: JSONValue]
@@ -272,7 +270,7 @@ enum BatchEngine {
                         mark: MarkSpec.spec(of: form, fileName: context.name, now: context.now, locale: context.locale),
                         pages: chosen.count == count ? [] : chosen)
         let reply = try await Core.callStatic(op: "marks.add", args: args, blobs: [doc.bytes, font])
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("marks.add answered no file") }
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("marks.add answered no file") }
         return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension)
     }
 

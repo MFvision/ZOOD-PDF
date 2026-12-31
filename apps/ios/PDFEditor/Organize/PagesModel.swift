@@ -409,7 +409,7 @@ final class PagesModel {
             switch core {
             case .password: return "That file needs its password."
             case .parse: return "That is not a PDF this app can read."
-            default: return LocalizedStringKey(core.message)
+            default: return LocalizedStringKey(core.localizedDescription)
             }
         }
         if let refusal = error as? Exporter.Refusal {

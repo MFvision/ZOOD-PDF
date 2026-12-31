@@ -200,6 +200,9 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
     private func showCanvas() {
         if canvas == nil {
             let canvas = PKCanvasView(frame: bounds)
+            // The page is white in dark mode too, where PencilKit would draw
+            // the black pen white on it.
+            canvas.overrideUserInterfaceStyle = .light
             canvas.backgroundColor = .clear
             canvas.isOpaque = false
             canvas.drawingPolicy = PencilUse.shared.policy

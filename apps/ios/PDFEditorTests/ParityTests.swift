@@ -1,4 +1,5 @@
 @testable import PDFEditor
+import WarraqCore
 import XCTest
 
 /// The iPhone's catch-up with the desktop: the command book, the deck
@@ -18,9 +19,55 @@ final class ParityTests: XCTestCase {
         XCTAssertNil(CommandBook.match("what is the total on this invoice"))
     }
 
+    /// What Ask ZOOD offers to try, in Arabic, does what it says.
+    func testTheSuggestionsWorkInArabic() throws {
+        let arabic = try arabicWords()
+        func said(_ key: String) -> String {
+            let words = arabic.localizedString(forKey: key, value: nil, table: nil)
+            XCTAssertTrue(hasArabic(words), "no Arabic for: \(key) (\(words))")
+            return words
+        }
+        XCTAssertEqual(CommandBook.match(said("Summarize my last document")), .summarizeLast)
+        XCTAssertEqual(CommandBook.match(said("Make a presentation about saving energy at home")), .presentation)
+        XCTAssertEqual(CommandBook.match(said("Compress a PDF")), .tool(.quickTools))
+        XCTAssertNil(CommandBook.match(said("How do I sign a PDF?")), "a question is for the model")
+        XCTAssertEqual(CommandBook.match(said("“Merge my scans”")), .tool(.combine))
+    }
+
+    /// A refusal of the core is said in the person's words, in both languages,
+    /// never as the core's own English with its code.
+    func testTheCoresRefusalsAreSaidInWords() throws {
+        let arabic = try arabicWords()
+        let refusals: [CoreError] = [
+            .arguments("E_ARGS: x"), .unknownOperation("E_UNKNOWN_OP: x"), .parse("E_PARSE: x"), .password, .page("E_PAGE: x"),
+            .render("E_RENDER: x"), .font("E_FONT: x"), .edit("E_EDIT: x"), .io("E_IO: x"), .index("E_INDEX: x"),
+            .sign(code: "E_SIGN", message: "E_SIGN: x"), .panic("E_PANIC: x"), .other(code: "E_OTHER", message: "E_OTHER: x"), .closed, .badReply("x"),
+        ]
+        for refusal in refusals {
+            let words = refusal.localizedDescription
+            XCTAssertFalse(words.contains("E_"), words)
+            XCTAssertFalse(words.contains("CoreError"), words)
+            let said = arabic.localizedString(forKey: words, value: nil, table: nil)
+            XCTAssertTrue(hasArabic(said), "no Arabic for: \(words) (\(said))")
+        }
+    }
+
+    private func hasArabic(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+    }
+
+    private func arabicWords() throws -> Bundle {
+        try XCTUnwrap(Bundle(path: XCTUnwrap(Bundle.main.path(forResource: "ar", ofType: "lproj"))))
+    }
+
     func testDeckIsAskedAndReadLeniently() {
         XCTAssertTrue(DeckMaker.asked("سوي لي عرض تقديمي عن المبيعات"))
         XCTAssertFalse(DeckMaker.asked("convert this PDF to PowerPoint"))
+        // As it is written with its endings, and with "about" in the other word for it.
+        XCTAssertTrue(DeckMaker.asked("اكتب لي عرضًا تقديميًا عن توفير الطاقة في المنزل"))
+        XCTAssertTrue(DeckMaker.asked("أنشئ عرضًا تقديميًا حول المبيعات"))
+        XCTAssertFalse(DeckMaker.asked("حوّل هذا الملف إلى بوربوينت"))
+        XCTAssertFalse(DeckMaker.asked("أبغى أحول الملف إلى بوربوينت"))
         XCTAssertEqual(DeckMaker.topic("make a presentation about our Q3 sales."), "our Q3 sales")
         let deck = DeckMaker.parse("""
         Sure! Here it is.

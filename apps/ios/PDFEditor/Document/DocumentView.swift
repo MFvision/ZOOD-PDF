@@ -88,7 +88,26 @@ struct DocumentView: View {
     // round it, the sheets and the alerts — each its own expression. Swift 6
     // gives up type-checking one long enough to hold all of them.
     var body: some View {
-        toolSheets(on: alerts(on: sheets(on: chrome(on: stack))))
+        toolSheets(on: keepingWork(on: alerts(on: sheets(on: chrome(on: stack)))))
+    }
+
+    /// Nothing the person did is left out or written over unseen: words in
+    /// Edit PDF's field go into the document before anything else reads or
+    /// changes it, and a file changed somewhere else is asked about.
+    private func keepingWork(on view: some View) -> some View {
+        view
+            .onChange(of: screen.showsSheet) { _, shows in
+                if shows, edit?.hasDraft == true { Task { await model.takeWorkInHand() } }
+            }
+            .alert("This file was changed somewhere else", isPresented: $screen.askingToReplace) {
+                Button("Save mine as a copy", action: saveAsCopy)
+                    .accessibilityIdentifier("changed.copy")
+                Button("Replace the file", role: .destructive) { save(replacing: true) }
+                    .accessibilityIdentifier("changed.replace")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Another app or another person saved it after you opened it here. Replacing it removes their changes.")
+            }
     }
 
     /// Redact's and Prepare form's sheets and questions, once they exist.
@@ -109,7 +128,10 @@ struct DocumentView: View {
     }
 
     private func addToLibrary() {
-        library?.addToLibrary(model)
+        Task {
+            await model.takeWorkInHand()
+            library?.addToLibrary(model)
+        }
         screen.libraryOfferClosed = true
     }
 
@@ -539,8 +561,8 @@ struct DocumentView: View {
             PasswordPrompt(wrong: wrong) { password in
                 await model.load(password: password)
             }
-        case let .failed(code, message):
-            EmptyState(symbol: "doc.questionmark", title: "Cannot open this file", message: "\(code): \(message)")
+        case let .failed(_, message):
+            EmptyState(symbol: "doc.questionmark", title: "Cannot open this file", message: LocalizedStringKey(message))
                 .background(Surface.underPage)
         case .ready:
             if readerMode {
@@ -592,7 +614,7 @@ struct DocumentView: View {
                 .accessibilityIdentifier("document.scan")
             }
             if model.isEdited, model.url != nil {
-                Button("Save", systemImage: "square.and.arrow.down", action: save)
+                Button("Save", systemImage: "square.and.arrow.down") { save() }
                     .keyboardShortcut("s", modifiers: .command)
                     .accessibilityIdentifier("document.save")
             }
@@ -728,7 +750,7 @@ struct DocumentView: View {
                 // so the computer gets what is on screen.
                 Button("Send to computer", systemImage: "laptopcomputer.and.arrow.down") {
                     Task {
-                        if model.isEdited { try? await model.save() }
+                        guard await saved() else { return }
                         if let url = model.url { library.sendToComputer = [url] }
                     }
                 }
@@ -740,7 +762,13 @@ struct DocumentView: View {
             Button("Protect…", systemImage: model.password != nil || model.metadata?.encrypted == true ? "lock.fill" : "lock") { showingProtect = true }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.protect")
-            Button("Compare…", systemImage: "square.split.2x1") { showingCompare = true }
+            Button("Compare…", systemImage: "square.split.2x1") {
+                // It takes the file as it is when it opens.
+                Task {
+                    await model.takeWorkInHand()
+                    showingCompare = true
+                }
+            }
                 .accessibilityIdentifier("document.compare")
             Button("Signatures…", systemImage: "signature") { showingSignatures = true }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
@@ -801,7 +829,7 @@ struct DocumentView: View {
     /// Markup on iPad shows the numbered strip of pages beside the
     /// document, as the design target does; it goes back with Done.
     private func startMarkup() {
-        if editing { finishEditing() }
+        guard !editing else { return endEditing(then: startMarkup) }
         // Read aloud's highlight is a PDFKit annotation: a mark's commit
         // writes PDFKit's document, so the reading stops first.
         reader.stop()
@@ -825,15 +853,15 @@ struct DocumentView: View {
     /// Redact opens with the other tools put away: they lay their own
     /// gestures over the same pages. Its marks wait in its model.
     private func startRedact() {
+        guard !editing else { return endEditing(then: startRedact) }
         if markup { finishMarkup() }
-        if editing { finishEditing() }
         tools?.finishForm(force: true)
         tools?.redacting = true
     }
 
     private func startPrepare() {
+        guard !editing else { return endEditing(then: startPrepare) }
         if markup { finishMarkup() }
-        if editing { finishEditing() }
         tools?.finishRedact(force: true)
         tools?.preparing = true
     }
@@ -844,7 +872,28 @@ struct DocumentView: View {
         tools?.finishForm(force: true)
     }
 
+    /// Edit PDF put away. Words still in its field go into the document
+    /// first, as Apply puts them there; only Cancel throws them away. A page
+    /// that does not take them leaves the field open, with the reason.
     private func finishEditing() {
+        endEditing(then: {})
+    }
+
+    private func endEditing(then next: @escaping () -> Void) {
+        guard let edit, edit.hasDraft || edit.working else {
+            putEditingAway()
+            next()
+            return
+        }
+        Task {
+            await edit.takeDraft()
+            guard !edit.hasDraft else { return }
+            putEditingAway()
+            next()
+        }
+    }
+
+    private func putEditingAway() {
         edit?.cancel()
         edit?.placingArmed = false
         edit?.selectedPicture = nil
@@ -881,10 +930,34 @@ struct DocumentView: View {
         }
     }
 
-    private func save() {
+    private func save(replacing: Bool = false) {
+        Task { await saved(replacing: replacing) }
+    }
+
+    /// Saves what there is to save. False when it was not saved: the screen
+    /// then says why, or asks.
+    @discardableResult
+    private func saved(replacing: Bool = false) async -> Bool {
+        do {
+            try await model.save(replacing: replacing)
+            return true
+        } catch DocumentSaveError.changedElsewhere {
+            screen.askingToReplace = true
+        } catch {
+            saveError = error.localizedDescription
+        }
+        return false
+    }
+
+    /// The person keeps both: their work goes on in a copy.
+    private func saveAsCopy() {
         Task {
             do {
-                try await model.save()
+                if let library {
+                    try await library.saveAsCopy(model)
+                } else {
+                    try await model.saveAsCopy(in: URL.documentsDirectory)
+                }
             } catch {
                 saveError = error.localizedDescription
             }
@@ -899,6 +972,7 @@ struct SharedPDF: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .pdf) { shared in
+            await shared.model.takeWorkInHand()
             let (bytes, name) = await MainActor.run { (shared.model.bytes, shared.model.name) }
             let folder = FileManager.default.temporaryDirectory.appending(path: "share-\(UUID().uuidString)", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

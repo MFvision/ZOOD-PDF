@@ -3,6 +3,17 @@ import Observation
 import PDFKit
 import WarraqCore
 
+/// Why a save was not made.
+enum DocumentSaveError: LocalizedError {
+    /// The file is not the one that was opened: another app, another person
+    /// or another window saved it since.
+    case changedElsewhere
+
+    var errorDescription: String? {
+        String(localized: "This file was changed somewhere else")
+    }
+}
+
 /// One open document: the bytes as read from disk, the bytes as edited by
 /// the core (an incremental update on top of the original — nothing on disk
 /// changes until `save()`), PDFKit's document for drawing them, and the
@@ -24,9 +35,10 @@ final class DocumentModel: Identifiable, Hashable {
 
     let id = UUID()
     /// Where the file is, when the model owns the file (opened from the
-    /// Library). Nil inside a `DocumentGroup` scene, which saves itself.
-    let url: URL?
-    let name: String
+    /// Library). Nil inside a `DocumentGroup` scene, which saves itself. It
+    /// changes only when the work is saved as a copy (`saveAsCopy`).
+    private(set) var url: URL?
+    private(set) var name: String
     /// The picture this document was made from, when it was opened from a
     /// photo (the scanner offers to enhance and read it).
     var sourceImage: CGImage?
@@ -55,12 +67,26 @@ final class DocumentModel: Identifiable, Hashable {
     /// take the bytes and need it too.
     private(set) var password: String?
     private var holdsSecurityScope = false
+    /// The file as it was when it was read, or last written here.
+    @ObservationIgnored private var stamp: FileStamp?
     /// Counts the edits, so views that draw the bytes know to look again.
     private(set) var revision = 0
+    /// Counts everything a safety copy must follow: the edits, the letters
+    /// typed in Edit PDF's field, and the saves.
+    @ObservationIgnored private(set) var changes = 0
+    /// Told each time `changes` goes up (`UnsavedCopies`).
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
+
+    func noteChange() {
+        changes += 1
+        onChange?()
+    }
 
     /// The bytes as they stand: edited, or the original.
     var bytes: Data { edited ?? original }
-    var isEdited: Bool { edited != nil }
+    /// Changes that are not in the file, the words being typed in Edit PDF's
+    /// field among them.
+    var isEdited: Bool { edited != nil || openScreen?.edit?.hasDraft == true }
     var isReady: Bool { state == .ready }
 
     /// What the document's screen has open (`DocumentScreen`), shared by
@@ -80,7 +106,9 @@ final class DocumentModel: Identifiable, Hashable {
     init(url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
         do {
-            self.original = try Self.coordinatedRead(url)
+            let read = try Self.coordinatedRead(url)
+            self.original = read.0
+            self.stamp = read.1
         } catch {
             if scoped { url.stopAccessingSecurityScopedResource() }
             throw error
@@ -96,35 +124,39 @@ final class DocumentModel: Identifiable, Hashable {
     static func reading(_ url: URL) async throws -> DocumentModel {
         let scoped = url.startAccessingSecurityScopedResource()
         do {
-            let bytes = try await Task.detached(priority: .userInitiated) { try Self.coordinatedRead(url) }.value
-            return DocumentModel(url: url, bytes: bytes, holdsSecurityScope: scoped)
+            let (bytes, stamp) = try await Task.detached(priority: .userInitiated) { try Self.coordinatedRead(url) }.value
+            return DocumentModel(url: url, bytes: bytes, stamp: stamp, holdsSecurityScope: scoped)
         } catch {
             if scoped { url.stopAccessingSecurityScopedResource() }
             throw error
         }
     }
 
-    private init(url: URL, bytes: Data, holdsSecurityScope: Bool) {
+    private init(url: URL, bytes: Data, stamp: FileStamp?, holdsSecurityScope: Bool) {
         self.url = url
         self.name = url.deletingPathExtension().lastPathComponent
         self.original = bytes
+        self.stamp = stamp
         self.holdsSecurityScope = holdsSecurityScope
     }
 
-    /// The file's bytes, read in step with anything else using the file.
-    nonisolated private static func coordinatedRead(_ url: URL) throws -> Data {
+    /// The file's bytes, read in step with anything else using the file, and
+    /// what the file was as they were read.
+    nonisolated private static func coordinatedRead(_ url: URL) throws -> (Data, FileStamp?) {
         var readError: NSError?
         var bytes = Data()
+        var stamp: FileStamp?
         var innerError: (any Error)?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &readError) { readURL in
             do {
+                stamp = FileStamp(of: readURL)
                 bytes = try Data(contentsOf: readURL, options: .mappedIfSafe)
             } catch {
                 innerError = error
             }
         }
         if let error = readError ?? (innerError as NSError?) { throw error }
-        return bytes
+        return (bytes, stamp)
     }
 
     /// From bytes already in hand (a `DocumentGroup` scene, a test).
@@ -179,7 +211,7 @@ final class DocumentModel: Identifiable, Hashable {
         } catch CoreError.password {
             state = .needsPassword(wrong: password != nil)
         } catch let error as CoreError {
-            state = .failed(code: error.code, message: error.message)
+            state = .failed(code: error.code, message: error.localizedDescription)
         } catch {
             state = .failed(code: "E_OTHER", message: error.localizedDescription)
         }
@@ -244,12 +276,12 @@ final class DocumentModel: Identifiable, Hashable {
     @discardableResult
     func apply(_ op: String, json: String = "", blobs: [Data] = [], undoManager: UndoManager? = nil) async throws -> Reply {
         guard let core = await readyEngine() else { throw CoreError.closed }
-        let before = edited
         let reply = try await core.call(op: op, args: json, blobs: blobs)
         let bytes = try await core.save()
+        let before = self.bytes
         take(bytes: bytes)
-        pageCount = await core.pageCount
         registerUndo(to: before, with: undoManager)
+        pageCount = await core.pageCount
         return reply
     }
 
@@ -263,12 +295,12 @@ final class DocumentModel: Identifiable, Hashable {
     @discardableResult
     func applyEdit<R: Sendable>(undoManager: UndoManager? = nil, _ body: @Sendable (Core) async throws -> R) async throws -> R {
         guard let core = await readyEngine() else { throw CoreError.closed }
-        let before = edited
         let result = try await body(core)
         let bytes = try await core.save()
+        let before = self.bytes
         take(bytes: bytes)
-        pageCount = await core.pageCount
         registerUndo(to: before, with: undoManager)
+        pageCount = await core.pageCount
         return result
     }
 
@@ -283,13 +315,15 @@ final class DocumentModel: Identifiable, Hashable {
     /// with the new password (nil once the protection is removed), and
     /// undo brings the old one back with the old bytes.
     func replace(bytes: Data, password newPassword: String?, undoManager: UndoManager?) async throws {
-        let before = edited
-        let passwordBefore = password
         let core = try await Core.open(bytes: bytes, password: newPassword)
+        let metadata = try? await core.metadata()
+        let pageCount = await core.pageCount
+        let before = self.bytes
+        let passwordBefore = password
         self.core = core
         password = newPassword
-        metadata = try? await core.metadata()
-        pageCount = await core.pageCount
+        self.metadata = metadata
+        self.pageCount = pageCount
         take(bytes: bytes)
         registerUndo(to: before, passwordBefore: passwordBefore, with: undoManager)
     }
@@ -324,6 +358,7 @@ final class DocumentModel: Identifiable, Hashable {
         pageTexts.removeAll()
         loadPDFKit()
         revision += 1
+        noteChange()
     }
 
     /// How many steps of undo a document of this size keeps: each holds the
@@ -332,13 +367,16 @@ final class DocumentModel: Identifiable, Hashable {
         max(3, min(20, 300_000_000 / max(size, 1)))
     }
 
-    private func registerUndo(to before: Data?, with undoManager: UndoManager?) {
+    private func registerUndo(to before: Data, with undoManager: UndoManager?) {
         registerUndo(to: before, passwordBefore: password, with: undoManager)
     }
 
-    private func registerUndo(to before: Data?, passwordBefore: String?, with undoManager: UndoManager?) {
+    /// A step holds the bytes themselves, never "as the file is": the file
+    /// changes with every save, and Undo after one then led nowhere, or
+    /// forward to what had just been saved.
+    private func registerUndo(to before: Data, passwordBefore: String?, with undoManager: UndoManager?) {
         guard let undoManager else { return }
-        let after = edited
+        let after = bytes
         let passwordAfter = password
         // The handler runs on the main actor, as the model does.
         undoManager.registerUndo(withTarget: self) { model in
@@ -349,9 +387,9 @@ final class DocumentModel: Identifiable, Hashable {
     /// Goes back to the bytes before an edit (the core reopened on them),
     /// with the password they open with, and gives the undo manager the way
     /// forward again.
-    func restore(_ bytes: Data?, password passwordBefore: String?, redoTo after: Data?, password passwordAfter: String?, undoManager: UndoManager) {
+    func restore(_ bytes: Data, password passwordBefore: String?, redoTo after: Data, password passwordAfter: String?, undoManager: UndoManager) {
         password = passwordBefore
-        take(bytes: bytes ?? original)
+        take(bytes: bytes)
         undoManager.registerUndo(withTarget: self) { model in
             model.restore(after, password: passwordAfter, redoTo: bytes, password: passwordBefore, undoManager: undoManager)
         }
@@ -371,26 +409,86 @@ final class DocumentModel: Identifiable, Hashable {
 
     // MARK: - Saving
 
+    /// Whether `takeWorkInHand` has something to take.
+    var holdsWork: Bool { openScreen?.holdsWork == true }
+
+    /// What the pages hold and the file does not have yet — the words in Edit
+    /// PDF's field, the pen's strokes, a change still on its way — goes into
+    /// the document.
+    func takeWorkInHand() async {
+        await openScreen?.takeWorkInHand()
+    }
+
+    /// The document as it stands, with the words being typed in Edit PDF's
+    /// field, for a safety copy. Nothing changes on screen.
+    func bytesToKeep() async -> Data {
+        await openScreen?.edit?.bytesWithDraft() ?? bytes
+    }
+
     /// Writes the edited bytes over the file, coordinated with anything else
     /// reading it. Only then do the original bytes change.
-    func save() async throws {
+    ///
+    /// A file that is no longer the one that was opened is left as it is, and
+    /// `DocumentSaveError.changedElsewhere` says so: the person decides
+    /// (`replacing`, or `saveAsCopy`).
+    func save(replacing: Bool = false) async throws {
+        await takeWorkInHand()
         guard let url, let edited else { return }
+        let known = stamp
+        let opened = original
+        var written: FileStamp?
         var writeError: NSError?
         var innerError: (any Error)?
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &writeError) { writeURL in
             do {
+                if !replacing, try Self.isChanged(writeURL, since: known, from: opened) {
+                    throw DocumentSaveError.changedElsewhere
+                }
                 try edited.write(to: writeURL, options: .atomic)
+                written = FileStamp(of: writeURL)
             } catch {
                 innerError = error
             }
         }
-        if let error = writeError ?? (innerError as NSError?) {
-            throw error
-        }
+        if let innerError { throw innerError }
+        if let writeError { throw writeError }
         original = edited
         self.edited = nil
+        stamp = written
+        noteChange()
         // A file opened from OneDrive or Google Drive goes back there (CloudCenter).
         NotificationCenter.default.post(name: .zoodDocumentSaved, object: url)
+    }
+
+    /// Whether the file at `url` holds something else than `original`. The
+    /// bytes are compared only when its size, its date or the file itself is
+    /// another: iCloud can touch a file and change nothing in it.
+    nonisolated private static func isChanged(_ url: URL, since stamp: FileStamp?, from original: Data) throws -> Bool {
+        // Not there any more: nothing of anyone's is written over.
+        guard let now = FileStamp(of: url), now != stamp else { return false }
+        return try Data(contentsOf: url, options: .mappedIfSafe) != original
+    }
+
+    /// Keeps the work as a new file in `folder`, "Name 2.pdf" when the name
+    /// is taken, and goes on with that one. The file it was opened from stays
+    /// as whoever changed it left it.
+    @discardableResult
+    func saveAsCopy(in folder: URL) async throws -> URL {
+        await takeWorkInHand()
+        let target = LibraryFiles.freeURL(for: "\(name).pdf", in: folder, isFolder: false)
+        let bytes = self.bytes
+        try bytes.write(to: target, options: .atomic)
+        if holdsSecurityScope, let url {
+            url.stopAccessingSecurityScopedResource()
+            holdsSecurityScope = false
+        }
+        url = target
+        name = target.deletingPathExtension().lastPathComponent
+        original = bytes
+        edited = nil
+        stamp = FileStamp(of: target)
+        noteChange()
+        return target
     }
 
     /// Lets go of the core and of the file.
@@ -411,5 +509,21 @@ final class DocumentModel: Identifiable, Hashable {
 
     nonisolated func hash(into hasher: inout Hasher) {
         hasher.combine(id)
+    }
+}
+
+/// What a file was at one moment: enough to see that it was written since.
+struct FileStamp: Equatable, Sendable {
+    let size: Int
+    let modified: Date?
+    /// The file itself: most apps save by putting a new one in its place.
+    let number: Int?
+
+    /// Nil when there is no file there.
+    init?(of url: URL) {
+        guard let found = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        size = (found[.size] as? NSNumber)?.intValue ?? 0
+        modified = found[.modificationDate] as? Date
+        number = (found[.systemFileNumber] as? NSNumber)?.intValue
     }
 }

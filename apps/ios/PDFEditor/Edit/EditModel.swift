@@ -82,12 +82,16 @@ final class EditModel {
     /// Counts the edits made here, for the haptic and for the tests.
     private(set) var edits = 0
 
-    var editing: Editing?
-    var placing: Placing?
+    var editing: Editing? { didSet { noteDraft() } }
+    var placing: Placing? { didSet { noteDraft() } }
     /// "Add a line" is in hand: the next tap on a page is where it goes.
     var placingArmed = false
     /// What is in the field on the page, whichever of the two it is showing.
-    var draft = ""
+    var draft = "" { didSet { noteDraft() } }
+    /// The field holds words the document does not have yet: they count as a
+    /// change not saved (`DocumentModel.isEdited`). Kept as a value of its
+    /// own, so the screen is drawn again when it turns, not at every letter.
+    private(set) var hasDraft = false
     var selectedPicture: PictureRef?
     var selectedLink: LinkRef?
     /// The picked picture is being cropped rather than resized.
@@ -208,6 +212,97 @@ final class EditModel {
         placing = Placing(page: index, point: point)
     }
 
+    /// A paragraph chosen from the list beside the pages. Words typed in the
+    /// one that is open go into the document first; the paragraph is then
+    /// looked for again, since the change may have moved it.
+    func open(_ paragraph: Paragraph, onPage index: Int) {
+        guard hasDraft else {
+            begin(editing: paragraph, onPage: index)
+            return
+        }
+        Task {
+            await takeDraft()
+            guard !hasDraft else { return }
+            await read(page: index)
+            if let now = paragraphs(onPage: index)?.first(where: { $0.index == paragraph.index && $0.text == paragraph.text }) {
+                begin(editing: now, onPage: index)
+            }
+        }
+    }
+
+    /// Text, Pictures or Links, from the bar. Words still in the field go
+    /// into the document first; a page that does not take them keeps it open.
+    func choose(_ next: Mode) async {
+        guard next != mode else { return }
+        if hasDraft {
+            await takeDraft()
+            guard !hasDraft else { return }
+        }
+        mode = next
+    }
+
+    private func noteDraft() {
+        let holds: Bool
+        if let editing {
+            holds = draft != editing.paragraph.text
+        } else {
+            holds = placing != nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard holds || hasDraft else { return }
+        if holds != hasDraft { hasDraft = holds }
+        model.noteChange()
+    }
+
+    /// Puts the words in the field into the document, as Apply does: the
+    /// person saves, leaves, or takes up another tool. When the page does not
+    /// take them the field stays open, and `error` says why.
+    func takeDraft() async {
+        await settled()
+        guard hasDraft else { return }
+        if editing != nil { await commit() } else { await addLine() }
+    }
+
+    /// Waits for a change that is on its way into the document.
+    func settled() async {
+        while working { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    /// The document with the words in the field written into it, for a
+    /// safety copy. The document itself, and the field, stay as they are.
+    /// Nil when there is nothing typed, or the page does not take it.
+    func bytesWithDraft() async -> Data? {
+        await settled()
+        guard hasDraft else { return nil }
+        let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (editing, placing, text, automatic, size, hex) = (self.editing, self.placing, draft, automaticFont, self.size, color.hex)
+        let drawn = editing == nil ? lineFace(for: line) : (automatic ? closestFace : font)
+        guard let face = drawn.bytes,
+              let core = try? await Core.open(bytes: model.bytes, password: model.password) else { return nil }
+        do {
+            if let editing {
+                let page = editing.page
+                let index = editing.paragraph.index
+                // The same paragraph as the one on screen, or none.
+                guard try await core.paragraphs(page: page).first(where: { $0.index == index })?.text == editing.paragraph.text else { return nil }
+                _ = try await Self.replace(paragraph: index, page: page, with: text, face: face, automatic: automatic, in: core)
+            } else if let placing {
+                try await core.addText(page: placing.page, x: Float(placing.point.x), y: Float(placing.point.y),
+                                       size: size, text: line, font: face, color: hex)
+            }
+            return try await core.save()
+        } catch {
+            return nil
+        }
+    }
+
+    /// The words in the field, taken out of it: the page would not have them.
+    func giveBackDraft() -> String? {
+        guard hasDraft else { return nil }
+        let words = draft
+        cancel()
+        return words
+    }
+
     /// Closes the field without writing anything.
     func cancel() {
         editing = nil
@@ -278,14 +373,7 @@ final class EditModel {
         let index = editing.paragraph.index
         do {
             let result = try await model.applyEdit(undoManager: undoManager) { core in
-                if automatic {
-                    do {
-                        return try await core.replaceParagraph(page: page, paragraph: index, text: text, font: Data())
-                    } catch let refusal as CoreError where refusal.isOwnFontRefusal {
-                        // Nothing was changed: drawn in the closest face instead.
-                    }
-                }
-                return try await core.replaceParagraph(page: page, paragraph: index, text: text, font: face)
+                try await Self.replace(paragraph: index, page: page, with: text, face: face, automatic: automatic, in: core)
             }
             notice = Self.notice(for: result, drawnIn: drawn, automatic: automatic)
             cancel()
@@ -294,6 +382,26 @@ final class EditModel {
             self.error = PagesModel.describe(error)
         }
         working = false
+    }
+
+    /// The core's side of a replacement: on Automatic the paragraph's own
+    /// font is tried first.
+    nonisolated private static func replace(paragraph index: Int, page: Int, with text: String, face: Data,
+                                            automatic: Bool, in core: Core) async throws -> ParagraphReplacement {
+        if automatic {
+            do {
+                return try await core.replaceParagraph(page: page, paragraph: index, text: text, font: Data())
+            } catch let refusal as CoreError where refusal.isOwnFontRefusal {
+                // Nothing was changed: drawn in the closest face instead.
+            }
+        }
+        return try await core.replaceParagraph(page: page, paragraph: index, text: text, font: face)
+    }
+
+    /// The face for a new line. It has no paragraph to match: its script
+    /// chooses.
+    private func lineFace(for text: String) -> EditFace {
+        automaticFont ? EditFace.closest(fontClass: nil, text: text, rightToLeft: false) : font
     }
 
     /// What is worth telling the person about a replacement: nothing when it
@@ -319,9 +427,7 @@ final class EditModel {
             cancel()
             return
         }
-        // A new line has no paragraph to match: its script chooses the face.
-        let drawn = automaticFont ? EditFace.closest(fontClass: nil, text: trimmed, rightToLeft: false) : font
-        guard let face = drawn.bytes else {
+        guard let face = lineFace(for: trimmed).bytes else {
             error = "The bundled font is missing."
             return
         }
