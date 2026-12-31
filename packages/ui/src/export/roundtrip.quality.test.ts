@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRuntime, handleRequest } from '../core/handlers';
 import type { CoreRequest } from '../core/protocol';
 import type { CoreModule, TextLineData } from '../core/types';
@@ -89,7 +89,7 @@ const keep = (name: string, bytes: Uint8Array) => {
 
 let module: CoreModule;
 
-async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number }> {
+async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number; leftOut: number }> {
   const name = path.split('/').pop()!;
   const source = readFileSync(path);
   const result = await createPdf(
@@ -99,7 +99,7 @@ async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: 
   );
   const bytes = new Uint8Array(result.bytes);
   keep(`${name}.pdf`, bytes);
-  return { bytes, missingGlyphs: result.report.missingGlyphs, pages: result.report.pages };
+  return { bytes, missingGlyphs: result.report.missingGlyphs, pages: result.report.pages, leftOut: result.report.picturesLeftOut };
 }
 
 async function fromPdf(bytes: Uint8Array, name: string, format: 'docx' | 'xlsx' | 'pptx'): Promise<Record<string, string>> {
@@ -203,6 +203,68 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       expect(arabic!.rows).toHaveLength(3);
       // Left to right as drawn: the first column, الفرع, is the right one.
       expect(arabic!.rows[0]!.map((c) => c?.text)).toEqual(['المبيعات', 'الموظفون', 'الفرع']);
+    });
+  });
+
+  describe('charts on slides to PDF', () => {
+    let made: Awaited<ReturnType<typeof toPdf>>;
+    let pdf: Awaited<ReturnType<typeof readPdf>>;
+    let doc: Open;
+    beforeAll(async () => {
+      made = await toPdf(`${root}tests/fixtures/create/charts.pptx`);
+      pdf = await readPdf(made.bytes);
+      doc = openDoc(module, made.bytes);
+    }, 120_000);
+    afterAll(() => doc?.free());
+    const words = (slide: number) => pdf.lines.filter((l) => l.page === slide - 1).map((l) => l.text);
+    const all = (slide: number) => words(slide).join(' | ');
+    /** How many dots of the slide are of each colour: what a bar or a slice covers. */
+    const dots = async (slide: number, ...colors: string[]): Promise<number[]> => {
+      const image = await doc.render_page(slide - 1, 1);
+      const data = image.rgba;
+      return colors.map((color) => {
+        const [r, g, b] = [0, 2, 4].map((k) => parseInt(color.slice(k, k + 2), 16)) as [number, number, number];
+        let count = 0;
+        for (let k = 0; k < data.length; k += 4) if (Math.abs(data[k]! - r) + Math.abs(data[k + 1]! - g) + Math.abs(data[k + 2]! - b) < 12) count += 1;
+        return count;
+      });
+    };
+    /** The first four accents of the slides' theme. */
+    const [BLUE, RED, GREEN, PURPLE] = ['4f81bd', 'c0504d', '9bbb59', '8064a2'] as const;
+
+    it('leaves none out, and draws every letter', () => {
+      expect(made).toMatchObject({ pages: 8, leftOut: 0, missingGlyphs: 0 });
+    });
+
+    it('writes a chart’s own words: its title, its axes and their names, its series and its numbers', () => {
+      for (const said of ['Sales by quarter', 'Thousand riyals', 'Quarter of 2026', 'Riyadh', 'Jeddah', 'Q1', 'Q4', '1,850', '2,400', '1,300', '3,000']) expect(all(1)).toContain(said);
+      for (const said of ['Retail', 'Leasing', 'Projects', 'Income', 'Costs', '-40', '60']) expect(all(2)).toContain(said);
+      for (const said of ['Jan', 'Jun', 'Visitors', 'Orders', '7.0']) expect(all(3)).toContain(said);
+      for (const said of ['Residential', 'Land', '45%', '25%', '20%', '10%']) expect(all(4)).toContain(said);
+      for (const said of ['Done', 'Left', 'Owned', 'Rented', '2023', '2026', '40']) expect(all(5)).toContain(said);
+      for (const said of ['Villas', 'Flats', '350']) expect(all(6)).toContain(said);
+      for (const said of ['Yes', 'No', 'North', 'South', '100%', 'Units', 'Margin', '35%', '160']) expect(all(8)).toContain(said);
+    });
+
+    it('draws bars and slices as large as their numbers', async () => {
+      const [riyadh, jeddah] = await dots(1, BLUE, RED);
+      expect(riyadh! / jeddah!).toBeCloseTo(6350 / 4150, 1);
+      const [income, costs] = await dots(2, '0b7a75', 'c1440e');
+      expect(income! / costs!).toBeCloseTo(135 / 85, 1);
+      const slices = await dots(4, BLUE, RED, GREEN, PURPLE);
+      const whole = slices.reduce((sum, n) => sum + n, 0);
+      expect(whole).toBeGreaterThan(20_000);
+      [0.45, 0.25, 0.2, 0.1].forEach((share, k) => expect(slices[k]! / whole).toBeCloseTo(share, 1));
+    });
+
+    it('keeps an Arabic chart right to left: the first month at the right', () => {
+      const at = (word: string) => pdf.lines.find((l) => l.page === 6 && l.text.includes(word))!.x;
+      expect(all(7)).toContain('المبيعات بآلاف الريالات');
+      for (const said of ['الرياض', 'جدة', '400']) expect(all(7)).toContain(said);
+      expect(at('يناير')).toBeGreaterThan(at('فبراير'));
+      expect(at('فبراير')).toBeGreaterThan(at('مارس'));
+      // The axis of the numbers starts where the months do.
+      expect(at('400')).toBeGreaterThan(at('يناير'));
     });
   });
 
