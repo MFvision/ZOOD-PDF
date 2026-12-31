@@ -139,11 +139,11 @@ describe('numbers in the place of what was read there', () => {
 
 describe('letters of the same shape', () => {
   it('give way to the number alone in a cell that was read as them', () => {
-    for (const [read, confidence, number] of [['\u200Fلا\u200E', 82, '٧'], ['الا', 87, '٧١'], ['AV', 92, '٨٧'], ['Vo', 85, '٧٥'], ['aq', 91, '٩٩']] as const)
+    for (const [read, confidence, number] of [['\u200Fلا\u200E', 82, '٧'], ['الا', 87, '٧١'], ['AV', 92, '٨٧'], ['Vo', 85, '٧٥'], ['aq', 91, '٩٩'], ['vo', 97, '٧٥']] as const)
       expect(said(withNumbers([word(read, 300, 340, confidence)], [run(number, 300, 338, 1)], line))).toBe(number);
   });
   it('stay where the network is not as sure, or the word is longer than the number', () => {
-    for (const [read, confidence, number, sure] of [['OV', 84, '٥٧', 0.97], ['TV', 95, '٤٧', 1], ['Vo', 96, '٧٥', 1], ['لا', 93, '٧', 0.9], ['لا', 93, '١', 1], ['هو', 90, '٧', 1]] as const) {
+    for (const [read, confidence, number, sure] of [['OV', 84, '٥٧', 0.97], ['TV', 95, '٤٧', 1], ['Vo', 96, '٧٥', 0.91], ['AV', 96, '٨٧', 1], ['لا', 93, '٧', 0.9], ['لا', 93, '١', 1], ['هو', 90, '٧', 1]] as const) {
       const words = [word(read, 300, 340, confidence)];
       expect(withNumbers(words, [run(number, 300, 338, sure)], line)).toEqual(words);
     }

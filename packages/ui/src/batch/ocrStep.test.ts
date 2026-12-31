@@ -21,6 +21,6 @@ it('Scan & OCR in a batch names the pages it could not read, whole or in part', 
   await step.run({ bytes: new ArrayBuffer(0), extension: 'pdf' }, step.defaults(), context);
   expect(said).toEqual([
     'No text could be read on these pages: 2.',
-    'Some print on these pages was too unclear to read and may be missing: 1, 3–4. Check it against the page, amounts most of all.',
+    'Some print on these pages was too unclear to read and may be missing: 1, 3-4. Check it against the page, amounts most of all.',
   ]);
 });

@@ -114,12 +114,15 @@ unread. Not released.
   what it does not). Words have spaces between them when copied. A page with small print along its
   foot is still a scan, and a page deleted while the scan is read stays deleted. Dirt on a page is
   not read as words or numbers, and a blank page with only dirt on it is named as not read.
+  Tables of short names and small quantities are read (Tesseract dropped most of their lines,
+  before this work too), 91.1 no longer comes back as 911, and a page with print too unclear to
+  read is named in the result, in Scan & OCR and in a batch.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.
 - **Sort** puts files away only when the one PDF made of them holds all of each.
 - **Where it was proven.** Linux, web build. The invoice number his Mac doubled
-  (INV-2026-0042) also on GitHub's Apple-silicon Mac, before and after. Nothing on Windows, and
+  (INV-2026-0042), 22,144.29, 11/11/2026 and the Arabic numbers also on GitHub's Apple-silicon Mac. Nothing on Windows, and
   the iPhone app reads scans with Apple's reader: of this it only gets the spaces between words
   and the kept signs, which the engine writes, and that was not tried there.
 - **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
@@ -127,7 +130,9 @@ unread. Not released.
   the test page by a pixel or two shows the same misses on Linux: do that before calling a change
   to `ocr/lines.ts` done.
 - **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
-  not read; on a very dirty page a speck can still, seldom, be read as a number.
+  not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
+  cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
+  with as many digits as the print has is not noticed: amounts off a poor scan need checking.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 

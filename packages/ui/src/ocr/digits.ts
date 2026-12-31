@@ -263,6 +263,8 @@ function inLine(words: readonly LineWord[]): LineWord[] {
   return out;
 }
 
+/** Of those, the ones that are no word or name in English either: «vo» is ٧٥ however sure Tesseract was of it. */
+const NO_WORD = /^(?:[Vv][vo]|aq)$/;
 /** The words Tesseract makes of ٧, ٧١, ٧٥, ٨٧ and ٩٩ where nothing beside them says better. */
 const LOOKS_LIKE = /^(?:\u0627?\u0644\u0627|[AVOaqgov0-9]{2,3})$/;
 
@@ -276,7 +278,7 @@ const LOOKS_LIKE = /^(?:\u0627?\u0644\u0627|[AVOaqgov0-9]{2,3})$/;
 function standsFor(word: LineWord, run: DigitRun, width: number): boolean {
   const said = word.text.replace(/[\u200E\u200F]/g, '');
   if (!LOOKS_LIKE.test(said) || !/[٢-٩]/.test(run.text) || spread(word.box) > 1.5 * width) return false;
-  return /[A-Za-z]/.test(said) ? run.sure >= 0.995 && word.confidence < 95 : run.sure >= DIGIT_ALONE_SURE;
+  return /[A-Za-z]/.test(said) && !NO_WORD.test(said) ? run.sure >= 0.995 && word.confidence < 95 : run.sure >= DIGIT_ALONE_SURE;
 }
 
 /**

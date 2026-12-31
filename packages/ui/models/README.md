@@ -149,6 +149,12 @@ numbers) with every digit and sign right:
   so a number of those digits alone is taken from 97 % (`DIRT_SURE`). 86 of 90
   short printed ones (١٥٠, ٥٠, ١٠٠) are that sure; dirt was 4 times. A blank
   page whose dirt is all that was read has no text (`saysAnything`, lines.ts).
+- One digit alone in a cell: 88 of 100 (ten digits in five faces), from 98 %. A
+  ٠, ١, ٥, ٦ or ٩ by itself is taken only where other numbers stand above or
+  under it (`settleAlone`). A lone ٠ is so small that the line finder does not
+  see it. What was seen and not taken is counted, and the page is named.
+- Over «لا», «إلا», «هو» and «AV» in print it said no number, so where it is
+  sure, ٧ and ٨٧ take the place of a «لا» or an «AV» Tesseract made of them.
 
 Known limits: it does not read handwriting; a short number of ٠, ١, ٥, ٦ and ٩
 is left out when the print is unclear, and on a very dirty page a speck can
