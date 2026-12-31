@@ -8,12 +8,12 @@
 //! changed or moved stay a block of their own.
 use serde::Serialize;
 use warraq_pdf::blocks::{Cover, Face, Layout, NewText};
-use warraq_pdf::ops::Words;
+use warraq_pdf::ops::{Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
 use warraq_pdf::Matrix;
 use warraq_text::{Direction, Paragraph, TextLine};
 
-use crate::edit_view::{HeldText, Rect};
+use crate::edit_view::{turned_box, HeldText, Rect};
 use crate::room::{self, Room};
 use crate::{CoreError, Document};
 
@@ -31,7 +31,8 @@ pub struct ParagraphReplacement {
     pub font_substituted: bool,
     /// True when the text had to be shrunk to fit the room there is.
     pub shrunk: bool,
-    /// True when it still runs past it; the user should be warned.
+    /// True when it still runs past it, or, kept to a width that was given,
+    /// off the page; the person should be warned.
     pub overflowed: bool,
     /// The size actually used.
     pub font_size: f32,
@@ -230,7 +231,8 @@ impl Document {
     /// about a substitution (brief §15.5).
     ///
     /// `width` is how far the words run from their start edge before they
-    /// wrap. Left out, one line grows into the free room beside it and wraps
+    /// wrap; given, their size stays as it is, whatever they run down over.
+    /// Left out, one line grows into the free room beside it and wraps
     /// only when that is used up — corrected by three letters, a name used to
     /// come back smaller — and several lines keep the width they had, unless
     /// the person ended each of them (`ParagraphFont::run`). The letters are
@@ -329,13 +331,25 @@ impl Document {
         // And down: what it had, or the free room under it when it needs more.
         let lines = face.lines(new_text, across / size).max(1);
         let needs = (lines as f32 - 1.0) * leading + size;
-        let down = if needs <= height + 0.5 {
-            height
+        let fitted = if width.is_some() {
+            // Whoever gave the width saw the lines at it, in this size, where
+            // they are going to be: they run down over whatever is there.
+            let set = turned_box(how.upright, (edges.0, how.bbox.1, across, needs));
+            Fitted {
+                size,
+                leading,
+                shrunk: false,
+                overflowed: !self.whole_on_page(index, set, by)?,
+            }
         } else {
-            // The letters' tails under the last baseline want room too.
-            (measured(self, across)?.height - 0.25 * size).max(height)
+            let down = if needs <= height + 0.5 {
+                height
+            } else {
+                // The letters' tails under the last baseline want room too.
+                (measured(self, across)?.height - 0.25 * size).max(height)
+            };
+            warraq_pdf::ops::fit(&face, new_text, size, leading, across, down)
         };
-        let fitted = warraq_pdf::ops::fit(&face, new_text, size, leading, across, down);
 
         let cover = self.cover_for(index, &para, &how);
         let new = NewText {
@@ -485,6 +499,18 @@ impl Document {
         let (para, how, around) = self.paragraph(index, para_index)?;
         let hidden = PageFonts::read(&self.pdf, index)?.hidden(&how.held);
         room::measure(self, index, &asked_about(&how, &para, hidden, around))
+    }
+
+    /// Whether all of a box is on the page, once it is moved `by`.
+    fn whole_on_page(
+        &self,
+        index: usize,
+        (x, y, w, h): Rect,
+        (dx, dy): (f32, f32),
+    ) -> Result<bool, CoreError> {
+        let (width, height) = self.page_size(index)?;
+        let (x, y) = (x + dx, y + dy);
+        Ok(x >= -0.5 && y >= -0.5 && x + w <= width + 0.5 && y + h <= height + 0.5)
     }
 
     /// Refuses a move that would take a paragraph off the page.
