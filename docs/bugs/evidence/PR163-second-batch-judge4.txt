@@ -1,0 +1,157 @@
+PR 163, second round (G6, G8's side arrows, H9, H15, H16, H18, very many files,
+closing with words being typed, file names): fourth judge
+=============================================================================
+2026-12-31, judged at 876f0088 (branch claude/project-thread-hmsntn). Linux only:
+the web build in Chromium, unit tests, and Rust tests of the Windows add-on's
+own logic. Nothing was installed or run on Windows or on a Mac. Four cores,
+other checks of mine running beside these; the load is named where it matters.
+Not mine and not judged here: A31, G9, G10 (third judge, passed at 02bdd07d),
+the text tools joined into this branch (rows D2, D3, A4, A5, A22), and the
+iPhone page tools (they are not on this branch).
+
+1. G6: End and Home, and the key pressed straight after them
+-------------------------------------------------------------
+Builder's test "End and Home pressed while Page Up or Page Down still glides
+are not lost, on a slow computer" (browser slowed 6 times), 9 runs each:
+  7c3882a9 (the test, on the fix that was sent back)   5 of 9 fail
+  b4fced4f (the repair)                                 9 of 9 pass
+  876f0088 (head), with the quick-keys test             18 of 18 pass
+The whole of reader-basics.spec.ts on 876f0088: 45 of 45.
+
+My own tries (judge4-keys.spec.ts, judge4-keys2.spec.ts, in
+/mnt/project-files/judge4/pr163/), other moments and mixes than the builder's:
+  a. continuous, two pages, book; browser at full speed, slowed 4 and 10 times:
+     End 0 to 400 ms after three Page Downs with no pause, Home after three Page
+     Ups, End then Home and Home then End in one breath, End twice, an arrow
+     straight after End or Home, End after Page Down held down: 245 checks, all
+     right but the two named under c.
+  b. the key 90 to 450 ms after End or Home, browser slowed 6 and 10 times, 84
+     tries of each key on each commit:
+                      28abb18e (before the repair)   876f0088
+       Page Up        1 lost                          0 lost
+       Page Down      0                               0
+       Shift+Space    9 lost                          9 lost
+       Space          2 lost                          2 lost
+  c. So what is left: on a computer 6 or 10 times slower than this one,
+     Shift+Space pressed up to half a second after End does nothing about one
+     time in ten (the view stays at the end), and Space after Home about one in
+     forty. Never at full speed or slowed 4 times (40 tries). It was the same
+     before the repair, so the repair neither made nor mended it. A guess, not
+     proven: Shift goes down before Space, and any key going down lets go of the
+     place the repair holds, so Space is left to the browser as Page Up was
+     before. New small row G12.
+  To repeat: copy judge4-keys2.spec.ts into apps/web/e2e/ and run
+    J4_NOTES=/tmp/keys.txt npx playwright test --trace off e2e/judge4-keys2.spec.ts -g "the key after End"
+  then grep WRONG /tmp/keys.txt.
+
+2. G8 again: quick page keys in "One page at a time", the side arrows too
+-------------------------------------------------------------------------
+Builder's test "keys pressed faster than the view moves each turn one page":
+  28abb18e (the test)   5 of 5 fail        b4709e19 (the fix)   5 of 5 pass
+  876f0088              9 of 9 pass
+My own tries on a long file (judge4-keys3.spec.ts, judge4-fit.spec.ts, same
+folder). In "One page at a time" a fitted page can still be scrolled 5 pixels
+in most windows (hundred A4 pages at 1400x1000, 1280x720 and 1920x1080;
+reader.pdf at 1280x720 and 1920x1080; not reader.pdf at 1400x1000, which is the
+one case the builder's test uses). So of two slow Spaces the first turns the
+page and the second only moves it 5 pixels: 2@0 2@5 3@0 3@5 4@0 4@5 (page@top
+after each of six Spaces). It is the same on PR 160's head 2ca0a6df, which has
+none of this work, so it is older than PR 163. New row G13.
+With that, quick keys still end on another page than the same keys pressed
+slowly (seven mixes, presses 0 to 200 ms apart, full speed and slowed 4 times):
+  28abb18e   12 of 70        876f0088   10 of 70
+for example eight Spaces 33 ms apart end on page 4, slowly on page 5. So the
+fix holds where a page has nothing to scroll (the builder's test) and changes
+little where it has those 5 pixels. Counted under G13, not against this fix.
+Also seen, older too: in a window 1920 wide "One page at a time" shows two
+pages side by side and the page box goes 2, 4, 6. New row G14.
+
+3. H9: the AI summary
+---------------------
+Unit tests only; the real models were not run by me (the builder's own
+measurements are in docs/local-ai.md).
+  3c683182 (test)  4 fail, 7 pass      080778fd (fix)  11 pass
+  cf614b70 (test)  1 fail, 22 pass     e5c595ad (fix)  23 pass
+  all of src/ai on bddf466e: 265 pass, 3 skipped (they need a real model).
+What a summary says on his PC stays for his own try (row Z).
+
+4. H15: the open command in quotes
+----------------------------------
+The builder's test windows_opens_pdf_files_with_the_programs_path_in_quotes
+(tests/desktop_contract.rs), run by itself in a small crate of mine because the
+whole desktop app does not compile here (the function is copied word for word;
+only the folder it reads comes from a variable):
+  5b6d35e7 (the test)  fails      4043aba1 (the fix)  passes      876f0088  passes
+The line it looks for,
+  WriteRegStr SHCTX "Software\Classes\ZoodPDF.Document\shell\open\command" "" '"$INSTDIR\warraq-desktop.exe" "%1"'
+is in apps/desktop/src-tauri/windows/hooks.nsh after Tauri's own lines, and the
+class and program names are those of tauri.conf.json. The installer was not
+built or run here; whether Windows then opens a PDF by double-click is for his
+PC (section Z).
+
+5. Very many files chosen in Explorer
+-------------------------------------
+The add-on's own tests (cargo test in apps/desktop/src-tauri/shell-ext):
+  bd0364dd (test)  1 fails        bb0f1383 (fix)  8 pass
+Compiled and run on Linux only; the add-on itself runs only on Windows. Stays
+in section Z for his PC.
+
+6. H16: the nine tests that failed only on his Mac
+--------------------------------------------------
+The builder's reading: all nine were faults in the tests. Checked with the
+builder's own switch ZOOD_POSE=mac (the browser says it is a Mac and
+ControlOrMeta is the Mac's key), on 876f0088, the four spec files the commit
+d5f055c0 touched:
+  with the spec files as they were before d5f055c0:   52 pass, 8 fail
+  with the spec files of 876f0088:                    63 pass, 3 fail
+The 8 before: both "My details that cannot be read" tests, "Go to page
+(Ctrl+G)", "in the search field Ctrl+A is the field's own", "each does in the
+page view what the list says", the drop-down that can be typed into, "a file
+with an Arabic name opens from the picker", and the old End-key test.
+The 3 after, each rerun 3 times alone:
+  - "on a Mac the list has the Mac's own keys": passes 3 of 3 alone; it failed
+    once only with three other runs on the machine.
+  - "a drop-down that can be typed into": fails 3 of 3, but for a reason the
+    pose makes: the test selects with the Mac's Select All, which Linux does not
+    have, so "Team lead" is typed after "Engineer". Not a finding.
+  - "a file with an Arabic name opens from the picker, and Home lists it
+    afterwards" (reader-basics.spec.ts:1382): fails 3 of 3, before and after.
+    It presses ControlOrMeta+W to close the file, and on a Mac ZOOD leaves that
+    key to the system (useKeyboardShortcuts.ts:260, `key === 'w' && ...
+    !isApplePlatform()`), so the file stays open. It is a test of the same kind
+    as the others and was not corrected: it will fail on his Mac. To repeat:
+      ZOOD_POSE=mac npx playwright test --trace off e2e/reader-basics.spec.ts -g "a file with an Arabic name"
+The two drop-down tests now choose the option directly when the test itself
+runs on a Mac (process.platform); that cannot be posed on Linux and was read
+only.
+So: test faults, as the builder says, for all I could try; one test of the
+kind is still uncorrected. None of this is a fault in ZOOD.
+
+7. H18: Convert failed once on Windows in October
+-------------------------------------------------
+Nothing was changed for it and nothing can be judged: no file and no format
+are known. It stays with his own PC.
+
+8. Closing the window while words are being typed on a page (after H12)
+-----------------------------------------------------------------------
+quit-unsaved.spec.ts "words being typed on a page...":
+  c48ba431 (test)  fails        078a15e3 (fix)  passes       876f0088  passes
+
+9. File names told apart by capitals alone (the Windows and Mac builds)
+-----------------------------------------------------------------------
+src/fileNames.test.ts: fails at 717da5bf, passes at 876f0088.
+My own count over the whole tree (names without their endings, capitals
+ignored): embed/EmbedText and embed/embedText clash at 717da5bf, nothing
+clashes at 876f0088, nor on PR 158, 160, 165 and 169's heads.
+Whether GitHub's Windows and Mac builds then succeed was not looked at here
+(no builds started).
+
+10. Neighbours on 876f0088
+--------------------------
+Browser tests: quit-unsaved, typed-on-page, form-fill, page-panel,
+save-integrity, tabs, view, signature-saved, edit-pdf, saving, recovery,
+toolbar, panes, reading-pages, ai-summary, ai, keyboard: 133 of 133.
+Unit tests: 1,948 pass, 11 skipped, 1 failed in the full run
+(src/ask/coverage.test.ts, 5 s time limit, with three other runs on the
+machine); alone it passes 6 of 6, and this PR does not touch src/ask. Types
+clean.
