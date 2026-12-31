@@ -533,6 +533,58 @@ fn ocr_text_layer_is_read_back_by_warraq_s_own_reader() {
     }
 }
 
+/// The line finder's boxes are taller than the print and grown at the edges,
+/// so the gaps between words are small beside them: read back by the gaps
+/// alone, "were received" came out as "werereceived".
+#[test]
+fn ocr_words_close_together_in_tall_boxes_are_read_back_apart() {
+    let scan = corpus("generated/scan-arial-200dpi-bilevel.pdf");
+    let font = std::fs::read(format!(
+        "{}/../../../tests/fonts/Amiri-Regular.ttf",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let read_back = |words: serde_json::Value| {
+        let args = serde_json::json!({ "pages": [{ "index": 0, "words": words }] });
+        let reply = call_static(
+            "ocr.add_text_layer",
+            &args.to_string(),
+            vec![scan.clone(), font.clone()],
+        )
+        .unwrap();
+        reply.blobs[0].clone()
+    };
+    let text = |pdf: Vec<u8>| Document::open(pdf, None).unwrap().extract_text(0).unwrap();
+    // Boxes 20 points tall around 12-point print, 3 points between the words.
+    let english = read_back(serde_json::json!([
+        { "text": "Goods ", "bbox": [72.0, 100.0, 105.0, 120.0] },
+        { "text": "were ", "bbox": [108.0, 100.0, 132.0, 120.0] },
+        { "text": "received ", "bbox": [135.0, 100.0, 180.0, 120.0] },
+        { "text": "12 ", "bbox": [183.0, 100.0, 195.0, 120.0] },
+        { "text": "May", "bbox": [195.2, 100.0, 218.0, 120.0] },
+        { "text": "Total", "bbox": [72.0, 122.0, 98.0, 142.0] },
+    ]));
+    let english = text(english);
+    assert!(
+        english.contains("Goods were received 12 May"),
+        "{english:?}"
+    );
+    assert!(!english.contains("May Total"), "{english:?}");
+    // From the right in Arabic, its numbers in reading order.
+    let arabic = text(read_back(serde_json::json!([
+        { "text": "المبلغ ", "bbox": [360.0, 100.0, 400.0, 120.0] },
+        { "text": "١٢٬٧٥٠٫٥٠ ", "bbox": [306.0, 100.0, 357.0, 120.0] },
+        { "text": "بتاريخ ", "bbox": [270.0, 100.0, 303.0, 120.0] },
+        { "text": "١٥/٠٣/٢٠٢٦ ", "bbox": [205.0, 100.0, 267.0, 120.0] },
+        { "text": "جوال ", "bbox": [170.0, 100.0, 202.0, 120.0] },
+        { "text": "٠٥٠-١٢٣٤٥٦٧", "bbox": [100.0, 100.0, 167.0, 120.0] },
+    ])));
+    assert!(
+        arabic.contains("المبلغ ١٢٬٧٥٠٫٥٠ بتاريخ ١٥/٠٣/٢٠٢٦ جوال ٠٥٠-١٢٣٤٥٦٧"),
+        "{arabic:?}"
+    );
+}
+
 #[test]
 fn a_corrected_ocr_layer_takes_the_place_of_the_first_and_its_words_come_back() {
     let font = std::fs::read(format!(
