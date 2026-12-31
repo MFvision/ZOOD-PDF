@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 20:01 UTC, 12-31; 197 rows)
+## Count (updated 20:08 UTC, 12-31; 197 rows)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 106 | 4 (C3, C6, K4, A35) | 12 | 63 | 1 (L10: a protected file's extracted pages open without a password and nothing says so) | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
+| 106 | 4 (C3, C6, K4, A35) | 12 | 64 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -282,7 +282,7 @@ phone need his devices (section Z).
 | L7 | Arabic interface: a number typed alone on a page (an ID number, a date) runs right of the click, over the Arabic label | the main fixing thread, met while building the text tools | seen | direction of a lone number | R | reported 12-31; no kept failing test yet |
 | L8 | Fill & sign shows "Fill form fields" as on while "Type on the page" is the tool in the hand; nothing says which one is. Same on `3ff0143b` | the main fixing thread, met while building the text tools | seen | two states shown as one | thread "Fix signature and mark shortcut faults" | reported 12-31; no kept failing test yet |
 | L9 | **Work lost.** With one of the viewer's own windows open (Document Menu, Print), Delete or Backspace removes the mark selected on the page behind the window: a rectangle drawn with Comment was gone after Document Menu, Print, Delete, Escape | the main fixing thread, measured on PR 165 with its join, web, Linux; test being written: `mark-keys.spec.ts` "with the viewer's Print window open, Delete and Backspace leave the selected mark behind it alone" | web, Linux | `shell/useKeyboardShortcuts.ts` asks only for the app's own dialogs (read) | thread "Make ZOOD reliable without a rebuild", inside its join with 1.0. The same fault of its added text is repaired at `4b68a51c` (tests first `220152c9`, branch `fix/text-screen`) | reported 12-31 by its finder; **not rerun by the checker**; being fixed |
-| L10 | **The copy is not protected and nothing says so.** A protected file opened with its password, Organize pages, Extract as a new file: the new file opens without a password, and the only words are "The pages were saved as a new file." G10 was repaired for the quick window only. Split and Combine not measured | the checker's `judge-l10.spec.ts` (`/mnt/project-files/judge-finds/protected-copies/`), fails; first read in the code by the main fixing thread | web build of `84bbb986`, Linux | not known | the coordinator assigns once measured | **proven** 12-31 20:01 UTC by the checker (`evidence/L10-protected-copy.txt`). No fix yet; the choice already made for G10 was to say it, not to protect the copy |
+| L10 | **The copy is not protected and nothing says so.** A protected file opened with its password, Organize pages, Extract as a new file: the new file opens without a password, and the only words are "The pages were saved as a new file." G10 was repaired for the quick window only. Split and Combine not measured | the checker's `judge-l10.spec.ts` (`/mnt/project-files/judge-finds/protected-copies/`), fails; first read in the code by the main fixing thread | web build of `84bbb986`, Linux | not known | thread "Make ZOOD reliable without a rebuild" (set by the coordinator, 20:02 UTC; it made the G10 repair) | **proven** 12-31 20:01 UTC by the checker (`evidence/L10-protected-copy.txt`). Being fixed; the choice already made for G10 was to say it, not to protect the copy |
 
 ## P. iPhone and iPad break-test (12-31, PR 166, tests only)
 
