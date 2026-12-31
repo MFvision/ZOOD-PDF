@@ -109,7 +109,11 @@ struct DocumentView: View {
     }
 
     private func addToLibrary() {
-        library?.addToLibrary(model)
+        Task {
+            // The copy has what was just filled in on the page.
+            await model.typing.keep()
+            library?.addToLibrary(model)
+        }
         screen.libraryOfferClosed = true
     }
 
@@ -750,7 +754,13 @@ struct DocumentView: View {
             Button("Protect…", systemImage: model.password != nil || model.metadata?.encrypted == true ? "lock.fill" : "lock") { showingProtect = true }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.protect")
-            Button("Compare…", systemImage: "square.split.2x1") { showingCompare = true }
+            Button("Compare…", systemImage: "square.split.2x1") {
+                // It takes the file as it is when it opens.
+                Task {
+                    await model.typing.keep()
+                    showingCompare = true
+                }
+            }
                 .accessibilityIdentifier("document.compare")
             Button("Signatures…", systemImage: "signature") { showingSignatures = true }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
