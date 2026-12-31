@@ -72,6 +72,6 @@ export function choosePages(choice: PageChoice, count: number): number[] | null 
 export function sanitizeChoice(raw: unknown, fallback: PageChoice = ALL_PAGES): PageChoice {
   const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const which = (['all', 'odd', 'even', 'list'] as const).find((w) => w === given.which) ?? fallback.which;
-  const list = typeof given.list === 'string' ? given.list.slice(0, 200) : fallback.list;
+  const list = typeof given.list === 'string' ? given.list : fallback.list;
   return { which, list };
 }
