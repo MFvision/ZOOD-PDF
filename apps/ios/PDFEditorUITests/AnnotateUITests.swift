@@ -173,17 +173,27 @@ final class AnnotateUITests: XCTestCase {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
             return ui.page.screenshot().pngRepresentation
         }
-        /// How wide the page's words are drawn, which is how far it is zoomed.
-        func width() -> CGFloat { ui.app.scrollViews.textViews.firstMatch.frame.width }
+        /// How wide the page's words are drawn, which is how far it is
+        /// zoomed; -1 where PDFKit does not say.
+        func width() -> CGFloat {
+            let words = ui.app.textViews.firstMatch
+            return words.exists ? words.frame.width : -1
+        }
+        // The scroll view the pages stand in, not the tool bar's.
+        func scroller() -> XCUIElement? { ui.app.scrollViews.allElementsBoundByIndex.first { $0.frame.height > 300 } }
+        func pinch(_ element: XCUIElement?, _ scale: CGFloat, _ speed: CGFloat = 1.5) {
+            guard let element, element.exists else { return print("TOUCH two fingers: nothing there to pinch") }
+            element.pinch(withScale: scale, velocity: scale > 1 ? speed : -speed)
+        }
         // On an iPad's simulator the first of these moved nothing even with
         // no tool, so what works there is found first, and then used in every
         // state: the question is whether a tool takes the zoom away.
         let ways: [(name: String, pinch: (CGFloat) -> Void)] = [
-            ("the page", { ui.page.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
-            ("the page, fast", { ui.page.pinch(withScale: $0, velocity: $0 > 1 ? 4 : -4) }),
-            ("its scroll view", { ui.app.scrollViews.containing(.textView, identifier: nil).firstMatch.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
-            ("the words", { ui.app.scrollViews.textViews.firstMatch.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
-            ("the whole app", { ui.app.pinch(withScale: $0, velocity: $0 > 1 ? 1.5 : -1.5) }),
+            ("the page", { pinch(ui.page, $0) }),
+            ("the page, fast", { pinch(ui.page, $0, 4) }),
+            ("its scroll view", { pinch(scroller(), $0) }),
+            ("the words", { pinch(ui.app.textViews.firstMatch, $0) }),
+            ("the whole app", { pinch(ui.app, $0) }),
         ]
         var way = 0
         /// Whether two fingers zoom, said in the log for each state.
@@ -197,6 +207,9 @@ final class AnnotateUITests: XCTestCase {
         }
         while !zooms("with no tool"), way < ways.count - 1 { way += 1 }
         let first = zooms("with no tool")
+        if !first {
+            for line in ui.app.debugDescription.split(separator: "\n").prefix(120) { print("TOUCH | \(line.prefix(200))") }
+        }
         ui.app.buttons["document.markup"].tap()
         ui.tapMarkup("markup.highlight")
         let marking = zooms("with the highlighter")
