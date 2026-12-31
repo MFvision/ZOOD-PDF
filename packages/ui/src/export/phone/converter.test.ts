@@ -23,6 +23,7 @@ const haveCore = existsSync(new URL('warraq_core_bg.wasm', wasmDir));
 
 interface Converter {
   start(json: string): void;
+  startCreate(name: string, bytes: ArrayBuffer): void;
   next(): Step | null;
   answer(id: number, json: string, blobs: ArrayBuffer[]): void;
   refuse(id: number, message: string): void;
@@ -38,15 +39,21 @@ function converter(): Converter {
   return runInContext(`${readFileSync(PHONE_CONVERTER, 'utf8')}\nZoodConverter`, context) as Converter;
 }
 
-/** Carries what the converter asks, as the app does; `serve` is the core. */
-async function run(phone: Converter, request: PhoneRequest, serve: (step: Step) => Served | Promise<Served>) {
+type Serve = (step: Step) => Served | Promise<Served>;
+
+async function run(phone: Converter, request: PhoneRequest, serve: Serve) {
   phone.start(JSON.stringify(request));
+  return (await carry(phone, serve)).bytes;
+}
+
+/** Carries what the converter asks, as the app does; `serve` is the core. */
+async function carry(phone: Converter, serve: Serve): Promise<Extract<Step, { kind: 'done' }>> {
   for (;;) {
     // The app's engine runs the promises on when its call returns.
     await new Promise((resolve) => setImmediate(resolve));
     const step = phone.next();
     if (!step) throw new Error('nothing is asked and nothing is done');
-    if (step.kind === 'done') return step.bytes;
+    if (step.kind === 'done') return step;
     if (step.kind === 'failed') throw new Error(step.message);
     try {
       const { json, blobs = [] } = await serve(step);
@@ -137,5 +144,63 @@ describe('the iPhone’s converter', () => {
         for (const [path, bytes] of Object.entries(other)) expect(strFromU8(one[path]!, true) === strFromU8(bytes, true), path).toBe(true);
       });
     }
+
+    /** A PDF of a file, made as the app makes it, and what its pages read as. */
+    async function created(name: string, bytes: Uint8Array) {
+      const asked: string[] = [];
+      const phone = converter();
+      phone.startCreate(name, bytes.slice().buffer as ArrayBuffer);
+      const done = await carry(phone, (step) => {
+        asked.push(step.kind);
+        switch (step.kind) {
+          case 'static': {
+            const reply = module.call_static(step.op, step.args, step.blobs.map((b) => new Uint8Array(b)));
+            return { json: reply.json, blobs: reply.blobs.map((b) => (b as Uint8Array).slice().buffer as ArrayBuffer) };
+          }
+          case 'fonts': {
+            const files = ['tests/fonts/Amiri-Regular.ttf', 'tests/fonts/Cairo-Variable.ttf', 'tests/fonts/Inter-Variable.ttf', 'packages/ui/public/fonts/NotoSansSymbols2-Subset.ttf'];
+            return { json: '["Amiri","Cairo","Inter","NotoSansSymbols2"]', blobs: files.map((f) => new Uint8Array(readFileSync(root + f)).slice().buffer) };
+          }
+          case 'font':
+          case 'picture':
+            return { json: '{}' };
+          default:
+            throw new Error(`not asked: ${step.kind}`);
+        }
+      });
+      const doc = openDoc(module, done.bytes!);
+      const text: string[] = [];
+      for (let k = 0; k < doc.pageCount; k += 1) text.push(await doc.extract_text(k));
+      return { text: text.join('\n').replace(/\s+/g, ' '), left: done.left, asked };
+    }
+
+    it('makes a PDF of a text file whose Arabic reads back, saved as UTF-8 or by an older Windows', async () => {
+      const words = 'مرحبا بكم في زود\r\nالسطر الثاني: 2026';
+      // Windows-1256, letter by letter: what Notepad on an Arabic Windows wrote.
+      const page = new TextDecoder('windows-1256').decode(Uint8Array.from({ length: 256 }, (_, k) => k));
+      const windows = Uint8Array.from(words, (c) => page.indexOf(c));
+      for (const bytes of [new TextEncoder().encode(words), windows]) {
+        const { text } = await created('note.txt', bytes);
+        expect(text).toContain('مرحبا بكم في زود');
+        expect(text).toContain('السطر الثاني: 2026');
+      }
+    });
+
+    for (const [path, says] of [
+      ['tests/corpus/convert/letter-ar.docx', 'شركة الأفق للتطوير العقاري'],
+      ['tests/corpus/convert/employees.xlsx', 'خالد عبدالرحمن الدوسري'],
+      ['tests/corpus/convert/report-ar.pptx', '(27/01/2026 - 27/01/2027)'],
+      ['tests/fixtures/create/legacy-1256.html', 'مرحبا بكم في'],
+    ] as const) {
+      it(`makes a PDF of ${path} that reads back`, { timeout: 120_000 }, async () => {
+        const { text, left } = await created(path.split('/').at(-1)!, new Uint8Array(readFileSync(root + path)));
+        expect(text).toContain(says);
+        expect(left).toEqual({ pictures: 0, letters: 0, truncated: false });
+      });
+    }
+
+    it('says when a file is not one it can read', async () => {
+      await expect(created('note.txt', Uint8Array.from([0, 1, 2, 3]))).rejects.toThrow('E_CREATE');
+    });
   });
 });

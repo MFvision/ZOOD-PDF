@@ -209,6 +209,8 @@ struct QuickToolsView: View {
     @State private var makingFrom = false
     @State private var making = false
     @State private var made: URL?
+    /// What of the file is not in the PDF made of it.
+    @State private var madeWithout: [LocalizedStringKey] = []
     @State private var working: QuickTool?
     @State private var asking: QuickTool?
     @State private var input = QuickRunner.Input(name: "", bytes: Data())
@@ -345,6 +347,10 @@ struct QuickToolsView: View {
                     }
                 }
                 .padding(.horizontal, Space.x2)
+                ForEach(madeWithout.indices, id: \.self) { index in
+                    Text(madeWithout[index]).font(TextStyle.caption).foregroundStyle(Surface.secondaryLabel)
+                }
+                .padding(.horizontal, Space.x2)
             }
         }
     }
@@ -355,10 +361,14 @@ struct QuickToolsView: View {
         making = true
         defer { making = false }
         do {
-            let data = try await MakePDF.pdf(from: url)
-            let target = try Exporter.folder().appending(path: url.deletingPathExtension().lastPathComponent + ".pdf")
-            try data.write(to: target)
+            let file = try await MakePDF.made(from: url)
+            let target = try Exporter.folder().appending(path: FileNames.fitting(url.deletingPathExtension().lastPathComponent, ext: "pdf"))
+            try file.bytes.write(to: target)
             made = target
+            madeWithout = []
+            if file.pictures > 0 { madeWithout.append("Pictures or charts left out, because they are on the internet, damaged, or in a format that cannot be drawn: \(file.pictures).") }
+            if file.letters > 0 { madeWithout.append("Characters with no shape in ZOOD PDF’s fonts, shown as empty boxes: \(file.letters).") }
+            if file.truncated { madeWithout.append("The file was too large to take whole: its last rows, slides or pages were left out.") }
         } catch {
             self.error = "This file could not be turned into a PDF on this iPhone."
         }

@@ -262,6 +262,29 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
 
+## iPhone and iPad: page tools and making PDFs (2026-12-31, P12, P13, P16 to P20 and P27)
+
+The faults were shown on GitHub's Mac by `BreakTests` (pull request 166). `PDFEditorTests/PageToolsTests.swift`
+holds the test of each fix.
+
+- **Organize** runs one change after another (`PagesModel.perform`), and what is chosen or aimed at
+  follows its page through the changes before it (`PageChange`). Files brought in together keep
+  their order, a file with a password is asked about, one that cannot be read is named.
+- **Quick split** gives every page or says it failed; **Combine** (My files, Share, Shortcuts) is
+  made with every file in it or not at all, and names the file at fault. **File names** are cut to
+  the 255 bytes a device takes (`Export/FileNames.swift`): 120 chosen pages listed in a name were refused.
+- **Sort with ZOOD**, found on the way: a long file was split into its first 40 pages and then put
+  aside. It now splits all of it, or leaves the file where it was and says so.
+- **A PDF from Word, Excel, PowerPoint, a web page or text** is made by the computer's own readers
+  (`packages/ui/src/create`, run by `Export/OfficeConverter.swift`), so its Arabic can be searched
+  and copied, and a text file in Windows-1256 opens. `Batch/MakePDF.swift` says what still goes the
+  old way, through the system's viewer: .doc, .xls, .ppt and .rtf. The Arabic in those looks right
+  and may still not read back.
+- **After a change under `src/create` or `src/export`** run
+  `pnpm --filter @warraq/ui build:phone-converter`: `converter.test.ts` fails when it was forgotten.
+- **Tried, and where:** the conversion itself on Linux with the real engine. The Swift was only read
+  and checked for syntax when this was written; the pull request says what a Mac has run since.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes

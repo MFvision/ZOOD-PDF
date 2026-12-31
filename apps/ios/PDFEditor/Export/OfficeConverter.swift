@@ -43,6 +43,24 @@ enum OfficeConverter {
         try await Conversion().run(kind, of: core, name: name, locale: locale)
     }
 
+    /// A PDF made of a Word, Excel, PowerPoint, web or text file, and what of
+    /// the file is not in it.
+    struct Made: Sendable {
+        let bytes: Data
+        /// Pictures and charts that could not be drawn, or are on the internet.
+        var pictures = 0
+        /// Characters none of the faces has.
+        var letters = 0
+        /// The file was too large to take whole.
+        var truncated = false
+    }
+
+    /// The other way: a PDF of the file `bytes`, by the computer's readers.
+    /// `name` tells a text file from Markdown and a web page.
+    static func pdf(of bytes: Data, name: String) async throws -> Made {
+        try await Conversion().create(from: bytes, name: name)
+    }
+
     /// RGBA (over white, so opaque) as a PNG that knows its resolution.
     static func png(width: Int, height: Int, rgba: Data, dpi: Double) -> Data? {
         guard width > 0, height > 0, rgba.count >= width * height * 4,
@@ -107,6 +125,29 @@ private actor Conversion {
         }
         let labels = (0..<count).map { String(localized: "Page \($0 + 1)", locale: locale) }
         try invoke("start", [try json(Request(format: kind.fileExtension, textOnly: kind == .wordText, name: name, pageSizes: sizes, pageLabels: labels))])
+        let done = try await carry(core)
+        guard let bytes = done.forProperty("bytes"), !bytes.isNull else { throw OfficeConverter.NoText() }
+        guard let file = JSBytes.data(of: bytes) else { throw CoreError.badReply("the converter answered no file") }
+        return file
+    }
+
+    func create(from bytes: Data, name: String) async throws -> OfficeConverter.Made {
+        guard let source = JSBytes.buffer(bytes, in: context) else { throw CoreError.badReply("the file could not be given to the converter") }
+        try invoke("startCreate", [name, source])
+        let done = try await carry(nil)
+        guard let bytes = done.forProperty("bytes"), let file = JSBytes.data(of: bytes), !file.isEmpty else {
+            throw CoreError.badReply("the converter answered no file")
+        }
+        let left = done.forProperty("left")
+        return OfficeConverter.Made(bytes: file,
+                                    pictures: Int(left?.forProperty("pictures")?.toInt32() ?? 0),
+                                    letters: Int(left?.forProperty("letters")?.toInt32() ?? 0),
+                                    truncated: left?.forProperty("truncated")?.toBool() ?? false)
+    }
+
+    /// Gives the converter what it asks for until it is done; answers its last
+    /// step. `core` has the document of an export; a file made a PDF has none.
+    private func carry(_ core: Core?) async throws -> JSValue {
         // What the core refused, to be thrown as it was and not as the converter tells it.
         var refusal: (any Error)?
         while true {
@@ -116,9 +157,7 @@ private actor Conversion {
             }
             let what = text(step, "kind")
             if what == "done" {
-                guard let bytes = step.forProperty("bytes"), !bytes.isNull else { throw OfficeConverter.NoText() }
-                guard let file = JSBytes.data(of: bytes) else { throw CoreError.badReply("the converter answered no file") }
-                return file
+                return step
             }
             if what == "failed" {
                 throw refusal ?? CoreError.badReply(text(step, "message"))
@@ -126,20 +165,11 @@ private actor Conversion {
             let id = number(step, "id")
             do {
                 let reply: Reply
-                switch what {
-                case "call":
-                    reply = try await core.call(op: text(step, "op"), args: text(step, "args"))
-                case "paragraphs":
-                    let found = try await core.paragraphs(page: number(step, "page"))
-                    reply = Reply(json: try json(found))
-                case "text":
-                    let words = try await core.extractText(page: number(step, "page"))
-                    reply = Reply(json: try json(words))
-                case "render":
-                    let scale = Float(step.forProperty("scale")?.toDouble() ?? 1)
-                    let page = try await core.renderPage(number(step, "page"), scale: scale)
-                    reply = Reply(json: try json(Drawn(width: page.width, height: page.height)), blobs: [page.rgba])
-                default:
+                if let given = try await withoutDocument(what, step) {
+                    reply = given
+                } else if let core {
+                    reply = try await fromDocument(what, step, core)
+                } else {
                     throw CoreError.badReply("the converter asked for “\(what)”")
                 }
                 let blobs = reply.blobs.compactMap { JSBytes.buffer($0, in: context) }
@@ -150,6 +180,52 @@ private actor Conversion {
             }
             // A page's pictures are eight megabytes each: gone when it is done, not when the engine thinks of it.
             if what == "render" { JSGarbageCollect(context.jsGlobalContextRef) }
+        }
+    }
+
+    private func fromDocument(_ what: String, _ step: JSValue, _ core: Core) async throws -> Reply {
+        switch what {
+        case "call":
+            return try await core.call(op: text(step, "op"), args: text(step, "args"))
+        case "paragraphs":
+            let found = try await core.paragraphs(page: number(step, "page"))
+            return Reply(json: try json(found))
+        case "text":
+            let words = try await core.extractText(page: number(step, "page"))
+            return Reply(json: try json(words))
+        case "render":
+            let scale = Float(step.forProperty("scale")?.toDouble() ?? 1)
+            let page = try await core.renderPage(number(step, "page"), scale: scale)
+            return Reply(json: try json(Drawn(width: page.width, height: page.height)), blobs: [page.rgba])
+        default:
+            throw CoreError.badReply("the converter asked for “\(what)”")
+        }
+    }
+
+    /// What needs no open document; nil when `what` is not one of these.
+    private func withoutDocument(_ what: String, _ step: JSValue) async throws -> Reply? {
+        switch what {
+        case "static":
+            return try await Core.callStatic(op: text(step, "op"), args: text(step, "args"), blobs: try blobs(step))
+        case "fonts":
+            let faces = OfficeFonts.bundled()
+            return Reply(json: try json(faces.map(\.name)), blobs: faces.map(\.bytes))
+        case "font":
+            let face = OfficeFonts.installed(family: text(step, "family"), text: text(step, "text"))
+            return Reply(json: "{}", blobs: face.map { [$0] } ?? [])
+        case "picture":
+            let drawn = try blobs(step).first.flatMap(PDFMaker.prepare)
+            return Reply(json: "{}", blobs: drawn.map { [$0] } ?? [])
+        default:
+            return nil
+        }
+    }
+
+    private func blobs(_ step: JSValue) throws -> [Data] {
+        guard let list = step.forProperty("blobs"), list.isArray else { return [] }
+        return try (0..<number(list, "length")).map { index in
+            guard let data = list.atIndex(index).flatMap(JSBytes.data) else { throw CoreError.badReply("the converter gave no bytes") }
+            return data
         }
     }
 

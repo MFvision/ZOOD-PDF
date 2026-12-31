@@ -13344,6 +13344,36 @@
           }
         }
       }
+    },
+    "Pictures or charts left out, because they are on the internet, damaged, or in a format that cannot be drawn: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صور أو رسوم بيانية تُركت، لأنها على الإنترنت أو تالفة أو بصيغة لا يمكن رسمها: %lld."
+          }
+        }
+      }
+    },
+    "Characters with no shape in ZOOD PDF’s fonts, shown as empty boxes: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محارف ليس لها شكل في خطوط محرر زود PDF فظهرت مربعات فارغة: %lld."
+          }
+        }
+      }
+    },
+    "The file was too large to take whole: its last rows, slides or pages were left out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملف أكبر من أن يؤخذ كاملًا، فتُركت صفوفه أو شرائحه أو صفحاته الأخيرة."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

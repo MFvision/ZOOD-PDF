@@ -226,6 +226,57 @@ extension BatchTests {
         XCTAssertEqual(PDFDocument(data: made)?.pageCount, 3)
     }
 
+    // MARK: - A PDF from another file
+
+    private func words(of pdf: Data) async throws -> String {
+        let core = try await Core.open(bytes: pdf)
+        var out = ""
+        for page in 0..<(await core.pageCount) { out += try await core.extractText(page: page) + "\n" }
+        await core.close()
+        return out.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    func testATextFileMadeAPDFReadsBackSavedByAnIPhoneOrAnOlderWindows() async throws {
+        let folder = try place()
+        let words = "مرحبا بكم في زود"
+        let windows = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.windowsArabic.rawValue)))
+        for (name, encoding) in [("plain.txt", String.Encoding.utf8), ("windows.txt", windows), ("unicode.log", .utf16)] {
+            let file = folder.appending(path: name)
+            try XCTUnwrap(words.data(using: encoding)).write(to: file)
+            let read = try await self.words(of: try await MakePDF.pdf(from: file))
+            XCTAssertTrue(read.contains(words), "\(name): \(read)")
+        }
+        let junk = folder.appending(path: "junk.txt")
+        try Data([0, 1, 2, 3]).write(to: junk)
+        do {
+            _ = try await MakePDF.pdf(from: junk)
+            XCTFail("what is not text is refused")
+        } catch {}
+    }
+
+    func testAWordFileMadeAPDFReadsBack() async throws {
+        let letter = try XCTUnwrap(Bundle(for: BatchTests.self).url(forResource: "letter-ar", withExtension: "docx"))
+        let made = try await MakePDF.made(from: letter)
+        let read = try await words(of: made.bytes)
+        for part in ["شركة الأفق للتطوير العقاري", "INV-C01136/2026", "45,250.00"] {
+            XCTAssertTrue(read.contains(part), "\(part) in: \(read.prefix(300))")
+        }
+        XCTAssertEqual(made.letters, 0)
+        print("BREAK word-to-pdf: \(PDFDocument(data: made.bytes)?.pageCount ?? 0) pages: \(read.prefix(120))")
+    }
+
+    /// The face a document names, where this device has it.
+    func testAFaceOfThisDeviceIsUsedAndOneItLacksIsNot() async throws {
+        let arial = OfficeFonts.installed(family: "Arial", text: "Invoice فاتورة 2026")
+        print("BREAK installed-face: Arial \(arial?.count ?? 0) bytes")
+        if let arial { XCTAssertNotNil(CGDataProvider(data: arial as CFData).flatMap(CGFont.init), "a font file the system reads") }
+        XCTAssertNil(OfficeFonts.installed(family: "No Such Face", text: "Invoice"))
+        XCTAssertEqual(OfficeFonts.bundled().map(\.name), ["Amiri", "Cairo", "Inter", "NotoSansSymbols2"])
+        let data = OfficeFonts.file(of: ["glyf": Data([1, 2, 3]), "OS/2": Data(count: 4)])
+        XCTAssertEqual(data.count, 12 + 32 + 4 + 4)
+        XCTAssertEqual(data[12..<16], Data("OS/2".utf8), "tables in the order of their tags")
+    }
+
     // MARK: - Sort with ZOOD
 
     func testSortNeverPutsAsideAFileThatIsInNoDocument() async throws {

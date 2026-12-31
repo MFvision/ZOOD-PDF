@@ -147,8 +147,8 @@ final class ExportTests: XCTestCase {
         XCTAssertTrue(try look("Friday", in: lined).contains(" strike=\"sngStrike\""), "crossed out")
     }
 
-    /// Office files become PDF by the system's own viewer here, not by
-    /// ZOOD's reader: whether a chart is drawn is up to it.
+    /// Office files become PDF by the computer's readers here too, which draw
+    /// the charts (`create/chartDraw.ts`).
     func testAChartOnASlideIsDrawnInThePDF() async throws {
         let source = try XCTUnwrap(Bundle(for: ExportTests.self).url(forResource: "charts", withExtension: "pptx"))
         let bytes = try await MakePDF.pdf(from: source)
