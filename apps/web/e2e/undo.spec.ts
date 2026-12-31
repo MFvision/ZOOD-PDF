@@ -22,7 +22,7 @@ const tile = (page: Page, n: number) => page.getByRole('listbox', { name: 'Pages
 let saves = 0;
 async function saved(page: Page): Promise<{ pages: number; turns: number[]; text: string; bytes: Buffer; path: string }> {
   const [download] = await Promise.all([
-    page.waitForEvent('download'),
+    page.waitForEvent('download', { timeout: 60_000 }),
     page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
   ]);
   // In the test's own folder: two runs side by side wrote over each other's files.
@@ -94,10 +94,22 @@ async function replaceFirstParagraph(page: Page, words = REPLACED): Promise<void
   await expect(first.locator('.text-layer')).toContainText(words);
 }
 
+/** Where the page is, all of it on screen (View › Fit page): opened to its width, its lower half is below the window. */
+async function wholePage(page: Page): ReturnType<typeof pageBox> {
+  await page.keyboard.press('ControlOrMeta+0');
+  await expect
+    .poll(async () => {
+      const box = await pageBox(page);
+      return box.y + box.height;
+    })
+    .toBeLessThanOrEqual(page.viewportSize()!.height);
+  return pageBox(page);
+}
+
 async function drawStroke(page: Page): Promise<void> {
   await chooseTool(page, 'Comment');
   await useAction(page, 'Draw');
-  const box = await pageBox(page);
+  const box = await wholePage(page);
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.65, { steps: 12 });
@@ -335,12 +347,40 @@ test.describe('one undo history for the document', () => {
     expect((await saved(page)).turns).toEqual([0, 180, 0]);
   });
 
+  test('with the screen lagging behind, Save straight after two quick steps writes the file with both', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    // React draws, and runs what follows a drawing, by messages to itself: held
+    // up, the screen is as far behind the file as on a busy computer.
+    await page.addInitScript(() => {
+      const post = MessagePort.prototype.postMessage as (this: MessagePort, ...sent: unknown[]) => void;
+      MessagePort.prototype.postMessage = function (this: MessagePort, ...sent: unknown[]) {
+        const lag = (window as unknown as { lag?: number }).lag ?? 0;
+        if (lag > 0) setTimeout(() => post.apply(this, sent), lag);
+        else post.apply(this, sent);
+      } as typeof MessagePort.prototype.postMessage;
+    });
+    await page.goto('/');
+    await openPdf(page, THREE);
+    for (const _turn of [1, 2]) await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
+    expect((await saved(page)).turns).toEqual([0, 180, 0]);
+    // How far behind makes the old copy the one that is read depends on the computer, and on chance: each is
+    // tried, four times. Before the fix about one Save in sixteen wrote the file without the last step.
+    const lags = [10, 20, 40, 80, 120, 160, 240, 320];
+    for (const lag of [...lags, ...lags, ...lags, ...lags]) {
+      await page.evaluate((ms) => ((window as unknown as { lag: number }).lag = ms), lag);
+      for (let press = 0; press < 2; press += 1) await page.keyboard.press('ControlOrMeta+Z');
+      expect((await saved(page)).turns, `undone, ${lag} ms behind`).toEqual([0, 0, 0]);
+      for (let press = 0; press < 2; press += 1) await page.keyboard.press('ControlOrMeta+Shift+Z');
+      expect((await saved(page)).turns, `redone, ${lag} ms behind`).toEqual([0, 180, 0]);
+    }
+  });
+
   test('a stroke lifted a moment before Ctrl+Z is what goes, not the page turned before it', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
     await chooseTool(page, 'Comment');
     await useAction(page, 'Draw');
-    const box = await pageBox(page);
+    const box = await wholePage(page);
     await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.65, { steps: 12 });
