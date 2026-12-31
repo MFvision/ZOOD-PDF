@@ -93,8 +93,8 @@ describes a bug list as such; the list's shape is this project's own.
 | B3 | Desktop: 14 documents open last time, 12 come back, no word | S `T11` | stand-in | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | B4 | Web: a second file with the same name and size as an open one does not open | S `T1` | web, Linux | files told apart by name and size only | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | B5 | Windows: a plain double-click on a PDF opening in the installed app is **not proven** (GitHub's machine gives PDFs to Edge; "Open with" passes) | `scripts/ci/open-check.ps1` step 7 | GitHub Windows machine | the check cannot take the file type from Edge | R, then the owner's PC | reported (owner's fault of 21 December) |
-| B6 | **Serious.** PDFs made with AI tools (Claude and others) show a black screen in Present, on the computer and from the phone; turning the phone's black-page option off does not bring the page back | the owner, 12-31; K is reproducing it; no test yet | his PC and phone | not known | K | reported |
-| B7 | Gradient headings and fades on slides made in Chrome are drawn as solid bars with no words, wherever the engine draws a page | found by builder K; engine test `soft_masks` | engine, Linux | soft masks not drawn | K | fix pushed (`423f059f`, PR 157), check pending |
+| B6 | **Serious.** PDFs made with AI tools (Claude and others) show a black screen in Present, on the computer and from the phone; turning the phone's black-page option off does not bring the page back | the owner, 12-31; K is reproducing it; no test yet | the first picture of a heavy slide took 32.6 s (builder's measure) and the screen stayed black meanwhile | not known | K | **checked, PASS** 12-31 at `423f059f` (PR 157): `present.spec.ts` on the builder's sample of AI-made slides, at 200%: 3 of 4 fail on `3ff0143b` (nothing drawn), 4 of 4 pass after, from the phone path too; 48 phone, reading, print, compare and reader tests and the engine's reference pictures pass on it (`evidence/present-*`). Web build on Linux, a made-up sample: **his own files, the installed app, a real phone and a second screen are in section Z** |
+| B7 | Gradient headings and fades on slides made in Chrome are drawn as solid bars with no words, wherever the engine draws a page | found by builder K; engine test `soft_masks` | engine, Linux | soft masks not drawn | K | **checked, PASS** 12-31 at `423f059f`: engine test `soft_masks` fails 2 of 2 with the old drawing code, passes 2 of 2 after; reference pictures unchanged. Engine, Linux |
 
 ## C. Scans read wrong
 
@@ -205,7 +205,8 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
-- 2026-12-31 13:22 UTC: Undo E1 to E5 PASS (PR 156). Withdrawn: the passes on C1, C2, C4, after the tester found the scan fix misreads numbers (new row C8). Reopened: A8, whose fix broke another test. New rows A26 (tables), B7 (gradients on slides). Rule 10 added. A second judge asked for, for PR 152.
+- 2026-12-31 13:32 UTC: Present B6 and B7 PASS at `423f059f` (PR 157), with the neighbouring tests.
+- 2026-12-31 13:14 UTC: Undo E1 to E5 PASS (PR 156). Withdrawn: the passes on C1, C2, C4, after the tester found the scan fix misreads numbers (new row C8). Reopened: A8, whose fix broke another test. New rows A26 (tables), B7 (gradients on slides). Rule 10 added. A second judge asked for, for PR 152.
 - 2026-12-31 12:59 UTC: verdicts. PR 155: A6, A7, A8, A9 PASS, A10 still open. PR 152 scan reading: C1, C2, C4 PASS, C3 sent back (unchanged), C5 not judged. New rows A25 and E6 from builders. Queue: Undo (PR 156), Excel, Word, tables, brackets (PR 152), Quick View (PR 150), shared files (PR 154).
 - 2026-12-31 12:52 UTC: PR 152 `85630908`: A1's corrected test now guards the blank scan; A24 (footer) PASS. Verdicts so far: A1, A23, A24 pass.
 - 2026-12-31 12:48 UTC: A1 PASS by click-through as well (blank before, whole after).

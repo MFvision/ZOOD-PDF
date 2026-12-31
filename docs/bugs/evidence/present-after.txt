@@ -1,0 +1,6 @@
+== present.spec on 423f059f
+  ✓  1 e2e/present.spec.ts:16:1 › Present shows the page full screen, turns with the keys, blacks out, and ends with Esc (2.2s)
+  ✓  2 e2e/present.spec.ts:96:3 › slides made by an AI tool, on a screen at 200% › Present shows them at once, sharpens them, and the black screen goes both ways (1
+  ✓  3 e2e/present.spec.ts:120:3 › slides made by an AI tool, on a screen at 200% › from the phone too, while the phone asks for pictures of its own (6.4s)
+  ✓  4 e2e/present.spec.ts:145:1 › a page that cannot be drawn says so on the screen, and the others still show (2.0s)
+  4 passed (28.8s)
