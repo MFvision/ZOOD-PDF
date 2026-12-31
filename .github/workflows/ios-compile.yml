@@ -22,7 +22,9 @@ on:
         default: ''
 
 concurrency:
-  group: ios-compile-${{ github.ref }}
+  # A run asked for by hand stands on its own: it does not end the one before
+  # it, which may have waited an hour for a Mac.
+  group: ios-compile-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
