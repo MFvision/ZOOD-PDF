@@ -1461,7 +1461,7 @@ test.describe('the keys in the list of shortcuts', () => {
     expect((await download).suggestedFilename()).toBe('chrome-notonaskh-justified-3pages.pdf');
 
     // Ctrl+W: the document closes, the program stays.
-    await page.keyboard.press('ControlOrMeta+w');
+    await page.keyboard.press('Control+w');
     await expect(page.locator('embedpdf-container')).toHaveCount(0);
     await expect(page.getByText('Open PDF', { exact: true })).toBeVisible();
   });
@@ -1534,11 +1534,13 @@ test.describe('opening a file', () => {
   test('a file with an Arabic name opens from the picker, and Home lists it afterwards', async ({ page, stayLocal: _ }) => {
     const named = join(mkdtempSync(join(tmpdir(), 'reader-basics-')), 'عقد إيجار ٢٠٢٦.pdf');
     copyFileSync(THREE_PAGES, named);
+    // Ctrl+W closes the file; on a Mac ⌘W is the menu bar's Close Window.
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, named);
     await expect(page.getByRole('tab', { name: 'عقد إيجار ٢٠٢٦' })).toBeVisible();
     await expect(documentStatus(page)).toContainText('Page 1 of 3');
-    await page.keyboard.press('ControlOrMeta+w');
+    await page.keyboard.press('Control+w');
     await expect(page.locator('embedpdf-container')).toHaveCount(0);
     await expect(page.getByText('عقد إيجار ٢٠٢٦')).toBeVisible();
   });
