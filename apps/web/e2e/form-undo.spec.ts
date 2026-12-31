@@ -156,6 +156,27 @@ test('a name that was deleted is free again: a new field of that name does not t
   expect(short(await fieldsIn(saved)).filter((line) => /City|Town/.test(line))).toEqual(['City=Jeddah (1)']);
 });
 
+test('a field given a new name and then deleted comes back with Undo, under that name; Undo again gives it the old one', async ({ page, stayLocal: _ }) => {
+  await prepare(page, 'en');
+  const before = await held(page);
+  await open(page, 'en', 'City');
+  await nameBox(page, 'en').fill('Home');
+  await nameBox(page, 'en').press('Tab');
+  await expect.poll(() => held(page)).toContain('Home=Riyadh');
+  await leave(page);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await held(page)).length).toBe(14);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => held(page)).toEqual(before.map((line) => (line === 'City=Riyadh' ? 'Home=Riyadh' : line)));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => held(page)).toEqual(before);
+  // Both at once, and both again.
+  for (const keys of ['Shift+z', 'Shift+z', 'z', 'z']) await page.keyboard.press(`ControlOrMeta+${keys}`);
+  await expect.poll(() => held(page)).toEqual(before);
+  const saved = await save(page, 'undo-renamed-deleted');
+  expect(await fieldsIn(saved)).toEqual(await fieldsIn(OWN));
+});
+
 test('a field drawn and taken back leaves nothing in the form', async ({ page, stayLocal: _ }) => {
   await prepare(page, 'en');
   await press(page, 'en', 'action.textField');
