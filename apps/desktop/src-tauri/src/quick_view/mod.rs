@@ -371,7 +371,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, on: bool) {
 
 /// The file the window shows; none when it shows nothing (or was reloaded
 /// after closing).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn peek_current() -> Option<View> {
     let (file, selected) = shown_file()?;
     view_of(&file, selected)
@@ -426,14 +426,17 @@ pub fn bmp(width: u32, height: u32, pixels: &[u8], see_through: bool) -> Option<
 }
 
 /// The window's own close button.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn peek_close<R: Runtime>(app: AppHandle<R>) {
     close(&app);
 }
 
 /// The window's buttons, on the file it shows and no other: `editor` opens
 /// it in ZOOD PDF, `topdf` makes a PDF of it beside it (the quick tool).
-#[tauri::command]
+// Off the main thread: with the app only in the tray this makes the editor's
+// window, and made on the main thread on Windows it froze the whole app, white
+// (seen by scripts/ci/peek-check.ps1 on its first run, 2026-12-31).
+#[tauri::command(async)]
 pub fn peek_open<R: Runtime>(app: AppHandle<R>, how: String) -> Result<(), String> {
     let (file, _) = shown_file().ok_or("E_SCOPE: nothing is shown")?;
     if !file.is_file() {

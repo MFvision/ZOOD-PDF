@@ -9,7 +9,8 @@
 #   4. Space typed while a file is being renamed, in the search box, or in
 #      the middle of typing a file's name opens nothing;
 #   5. Space on a file on the desktop shows it;
-#   6. "Open in ZOOD PDF" in the window opens the file in the editor.
+#   6. "Open in ZOOD PDF" in the window opens the file in the editor, which
+#      is drawn and answers.
 # Each step is checked in the app's ring.log, where the window says what it
 # drew; the log, the timings and screenshots go to $Out for ci-logs.
 param(
@@ -75,6 +76,24 @@ function Press([uint16]$key) {
   [Peek]::Key($key, $false); Start-Sleep -Milliseconds 60; [Peek]::Key($key, $true)
 }
 $SPACE = 0x20; $ESC = 0x1B; $DOWN = 0x28; $F2 = 0x71; $F3 = 0x72; $HOME_KEY = 0x24
+# Is there more than one plain colour in the middle of the screen?
+function Is-Drawn {
+  $bitmap = New-Object System.Drawing.Bitmap ([Peek]::Width), ([Peek]::Height)
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+  $colours = @{}
+  $points = 0
+  for ($x = [int]($bitmap.Width * 0.1); $x -lt $bitmap.Width * 0.9; $x += 7) {
+    for ($y = [int]($bitmap.Height * 0.1); $y -lt $bitmap.Height * 0.85; $y += 7) {
+      $colour = $bitmap.GetPixel($x, $y).ToArgb()
+      $colours[$colour] = 1 + [int]$colours[$colour]
+      $points++
+    }
+  }
+  $graphics.Dispose(); $bitmap.Dispose()
+  $most = ($colours.Values | Measure-Object -Maximum).Maximum
+  return ($most -lt $points * 0.95)
+}
 function Click($x, $y) {
   [Peek]::Mouse($x, $y, 0); Start-Sleep -Milliseconds 200
   [Peek]::Mouse($x, $y, 0x0002); Start-Sleep -Milliseconds 60
@@ -245,8 +264,17 @@ try {
     $box = $button.Current.BoundingRectangle
     Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
     Check ((Wait-Log 'quick view: opening in the editor' 5) -ge 0) 'its button opens the file in the editor'
-    Start-Sleep -Seconds 8
+    # The window can be there and still be frozen and white: it was, once.
+    $drawn = $false
+    foreach ($try in 1..25) {
+      Start-Sleep -Seconds 1
+      if (Is-Drawn) { $drawn = $true; break }
+    }
+    Start-Sleep -Seconds 3
     Shot '12-editor'
+    Check $drawn 'the editor is drawn, not white'
+    $running.Refresh()
+    Check $running.Responding 'and the app answers'
   } else {
     Check $false 'the button "Open in ZOOD PDF" was found in the window'
   }
