@@ -9,6 +9,242 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
+
+He met four problems while filling in and signing a scanned form on Windows, and said more notes
+are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
+any of them.** They are written up, with what was tried and what a fix needs, in
+`docs/backlog/owner-notes-2026-12-31.md`. He asked for the list first and said go the same day.
+Built is not released: each part goes into version 1.0 once a checker has passed it.
+
+- **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
+  same day, the engine's part only: `forms.detect` looks into the page's picture
+  (`packages/core/API.md`, "Blanks on a scanned form"; its scores are in
+  `docs/testing/scanned-forms.md`). The screen that offers what it finds is made on another
+  branch: nothing of it shows in the app yet.*
+- **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
+  delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
+  be moved and binned once clicked, but nothing says so and the Delete key does nothing.
+  *Built the same day, with N3: "Text on a page is moved, changed and deleted", below.*
+- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job. *Built
+  the same day, with N2.*
+- **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
+  pictures that cannot be clicked. He expects to pick the pages themselves. *Built the same day:
+  "The scissors open the document", below.*
+
+- **Tried, and where:** N1 to N3 in the web build of this branch, in headless Chromium on Linux,
+  with made-up files. N4 was read in the code only: the ring exists only in the desktop app.
+  Nothing was tried on Windows, on a Mac or on a phone. His PC runs at 200% scaling, which may be
+  part of N2 and cannot be reproduced in a cloud session.
+- **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
+  "none found, low": they now name the gap, and its count of high-risk features is 27.
+- **The method he asked for the fixes** (same day): the pstack rules for coding agents and five
+  prompts that each end in a check. The method is taken. (Later that day he had the plugin
+  installed on his Mac, and for this fix work he asked for many agents that check each other's
+  work, in place of one at a time.) It is written out at the end of the notes file and, in short,
+  under "Tests" in `CLAUDE.md`: steps first, reproduce before and after, every claim labelled
+  measured, inferred or guessed, proof on Windows where the problems showed, a break-it review
+  before "done", and his five checks.
+- **Waits on the owner:** a try of each on his PC; what "like Acrobat" should cover beyond what
+  is built; whether N4 can also mean cutting out part of a page.
+
+## Text on a page is moved, changed and deleted (N2 and N3, 2026-12-31, branch `fix/text-screen`)
+
+"After I write it I can't move it, I can't delete it, I can't change anything about it." Not
+released.
+
+- **What a person can do now, in Edit** (text they added and the document's own alike). A click
+  chooses a text and shows its tools beside it: Move, Smaller and Larger with the size between
+  them, Delete text. A drag moves it, and so do the arrow keys (Shift goes further) and Move
+  followed by a click; Delete or Backspace takes it away. A second click opens it: the words are
+  typed on the page itself, in the face, the size and the lines they will have, and a handle on
+  the end edge says how wide the lines run. A longer correction runs on at its own size where it
+  used to shrink. Every step is one Undo. The words of a scan's picture say why they cannot be
+  moved; they can be deleted.
+- **In Fill & sign › Type on the page and Comment › Text box, the same.** What is typed is there
+  from the first letter, starts where the page was clicked, wraps at the edge of the page, and
+  stays chosen with its tools. A form is filled by clicking and typing, place after place: the
+  tools keep above the text, off the place that comes next, and what is typed right after a click
+  on the next place is typed there.
+- **A number alone** (an ID number, a date) has no letter that says which way it runs: it stands as
+  the text nearest to it does, so in an Arabic form it ends at the click and not on the label.
+  "Type on the page" stays on from one text to the next, and its button in the panel says so.
+- **Whose key it is.** The chosen text hears Delete, Backspace, Enter and Escape with the keyboard
+  nowhere in particular, but never while something is open over the pages: a window, a menu, a
+  pop-over, the slides while presenting, or one of the viewer's own menus and windows
+  (`isCovered` in `shell/typing.ts`, `isForPages` in `embed/textView.ts`). Until it asked, Delete
+  took the text away behind the open Print window, and Backspace, which turns back a page while
+  presenting, did the same.
+- **How it is built.** In the file, a text that is added, changed or moved is a marked block of
+  its own at the end of the page (`text.add`, `text.move`, `text.delete`, `text.scale`,
+  `text.replace`, `text.room`: `packages/core/API.md`; `warraq-pdf/src/text_blocks`), so moving it
+  again does not touch the rest of the page. On screen, `edit/` holds what both ways of typing
+  share: `blockGeometry.ts` (the rules, no element in it), `ToolCard.tsx` (the tools' place),
+  `useHand.ts` and `followPress.ts` (a drag, with the page pulled along at its edge), `lift.ts`
+  and `pageInk.ts` (the text off its page while it is in the hand), `TypingBox.tsx`. The reading
+  view's own layer is `embed/EmbedTextLayer.tsx`; two small changes to EmbedPDF's viewer are patched in
+  while it is built (`vite/embedPatches.ts`), each with a test that fails when the viewer changes.
+- **Run on Linux:** the engine's own tests, 736, the 48 of `text_blocks.rs` among them; 1,888 unit
+  tests of the interface, types and lint clean. In a browser: `added-text.spec.ts`,
+  `typed-on-page.spec.ts` and the four specs that share their code, 79 of 79; `save-integrity`,
+  `lifecycle` and `saving`, 50 of 50; ninety deletes in a row; and the 22 specs of everything else
+  that uses Edit or typing, 239 tests. Two of those failed while the machine ran other browsers and
+  a build beside them, and passed 10 of 10 and 5 of 5 alone, as they do without this work: in
+  `read-aloud.spec.ts` Pause was pressed after the short stand-in voice had finished, and in
+  `reader-basics.spec.ts` ("viewing: continuous") End right after Page Up was not followed. The
+  second is an older fault (measured: a slowed browser misses it without this work too), repaired
+  in pull request 163.
+- **Limits.** An underline or a link box drawn with the words stays where it was when they are
+  moved. Two spaces in a row become one in the document's own text. A block with a set width that
+  is corrected on the iPhone, which sends no width, can still shrink.
+- **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
+  WebView2), a Mac, and the iPhone app, which has the engine's part and none of the screen's; its
+  Swift was not compiled here.
+- **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
+
+## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
+
+"When you click on the scissors to cut things out, it does not open the document for you to cut
+it." Not released.
+
+- **What it does now.** The window behind the ring's Extract pages is the document: every page,
+  large enough to know. A click chooses a page and another leaves it out, Shift-click takes the
+  stretch, pressing and sweeping takes what it passes, Ctrl+A takes them all; the arrows, Space
+  and Shift do the same by keyboard, a tap and a swipe along the row by touch. The typed list
+  stays, small, and is the same choice in words. The button says what will happen ("Extract 3
+  pages") and Enter does it. In Split the scissors stand between the pages: click there to cut.
+  Resize and Watermark take their pages the same way. In Arabic the pages run from the right.
+- **How it is built.** One component, `quick/PagePicker.tsx`, for all four; what it works out is
+  in plain functions beside it (`pageWork.ts`: the tool's options are the one truth, and the
+  pages and the list are both read from them; `cuts.ts`, `picking.ts`, `pageGrid.ts`,
+  `pageQueue.ts`). Only the rows near the view are in the window and drawn, nearest first, two at
+  a time, in at most 64 MB. `QuickPreview.tsx` and its twelve pictures are gone.
+- **With it:** the window opens at 920 by 720, or smaller where the screen is (`quick.rs`); a long
+  file opens sooner on the desktop, since the sizes of its pages are asked for 64 at a time
+  (`core/host-tauri.ts`; not timed on a PC); a file that has gone is said to be gone, in the batch
+  too, where it used to say that the result could not be saved; Rotate, Resize and Watermark no
+  longer say what is not so about "every page"; one more step in the Help guide, with a moving
+  picture of the real window.
+- **Run on Linux:** `e2e/scissors.spec.ts`, 31 of 31. It drives the real window over the real
+  engine through a stand-in for the desktop host (`e2e/quickWindow.ts`, new: nothing had ever
+  clicked in this window), runs the job and reads the pages of the file that comes out. Its first
+  25 all failed on the old window. Frames while 300 and 500 pages are scrolled and swept, in
+  headless Chromium with no graphics card on a busy machine: the middle one 16.7 ms; at 100% none
+  of 975 over 50 ms, at 200% five of 900, the longest 133 ms.
+- **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
+  only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
+  in a small crate of its own with the rest of the app stood in for.
+- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
+  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
+  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
+  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
+  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
+  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
+  own Extract and Split, nor by Combine.
+- **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
+- **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
+  the engine's page list loses that page while the renderer still counts and draws it, so a tool
+  that takes pages by number works on the page after the one asked for. Run with a made-up file:
+  Extract gave page 4 for page 3, Delete took page 4 away for page 3. `page_count` in
+  `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
+- **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
+  (crop), which the ring does not have.
+
+## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
+
+Where things stand: desktop **0.4.45** has been on the stable channel since 2026-12-21
+(`DOWNLOADS` in `website/js/story.js`); the table under "What the owner has in hand" is of
+2026-12-01. Nothing in this section is released: it is one pull request against `app`.
+
+- **What it is.** Six branches of fixes written on 2026-12-21 never reached `app`: the session
+  that wrote them ran out of its allowance, and 0.4.45 was shipped from another thread. They
+  are joined here onto today's `app`, one at a time. Where 0.4.45 had already fixed the same
+  thing, the shipped fix stays and only what the branch adds is brought.
+  - Whole-job browser tests and measurements: `e2e/lifecycle.spec.ts`, `scripts/bench/`,
+    `docs/testing/benchmarks.md`, `docs/architecture-assessment.md` (rebuild or repair).
+  - Settings: every setting proven or fixed (`docs/testing/settings-proof.md`).
+  - Opening a file from outside, Windows and Mac: one decision at start-up from the queue of
+    waiting files. `scripts/ci/open-check.ps1` and `.sh` install the built app and open PDFs
+    through the shell, in `desktop-release.yml`, `desktop-windows.yml` and, since
+    2026-12-31, the Windows and Mac jobs of `ci.yml` on every pull request.
+  - Failures are told: `core/failures.ts`, the guard `core/silentCatches.test.ts`, the host's
+    `kept.rs`.
+  - Reading: Arabic selection, one click follows a link, typed drop-downs, reading keys;
+    Arabic list boxes drawn by the engine (`warraq-pdf/src/appearance.rs`).
+  - Save safety: `state/docTruth.ts`, `readDocument`, `markSaved(generation)`,
+    `embed/embedWrites.ts`. 0.4.45 passed 14 of the 29 tests in `e2e/save-integrity.spec.ts`:
+    a page deleted and saved in the same breath was still in the file, "Edited" was lost
+    between tools, a change was lost when another tab was chosen at once. All 29 pass now.
+- **Found while joining, each fixed with a test that failed first:** pages from another file
+  were refused after any page was deleted or added (`lifecycle.spec.ts` c3); a signature
+  turned and deleted in the same breath stayed in the saved file; saved signatures were
+  written over a store that could not be read; My details saved while unread replaced
+  details that turned out to be readable.
+- **Run on Linux (2026-12-26):** typecheck and lint clean for the whole workspace; the
+  interface's unit suite 1,742 passed, 11 skipped; the 44 conversion checks passed. Every
+  browser spec (70 files, 524 tests): 496 passed, 25 skipped by the specs' own rules (21 are
+  the design pictures, which run only when asked for), 3 failed. All three were the tests,
+  not the app, and pass after being put right: two hostile-link tests still pressed Go to
+  Link first where one click now follows a link, and one clicked a layout tile in hand, which
+  bobs and so is never "still" for Playwright (it passed by luck on the day it was written).
+  Engine, as GitHub's `rust` job runs it: the whole workspace 676 passed, 7 ignored, none
+  failed (29 test programs); fmt, clippy on all targets and the wasm32 check clean. Desktop
+  host (not changed since it was run): 366 passed and 1 failed
+  (`library::tests::an_unreadable_folder…`, which cannot pass as root, the container's
+  user); `desktop_contract` 19 passed; fmt clean; clippy stops on two items in `ring.rs`
+  (`DragKey::from_code`, `drag_key`) that only Windows and macOS use, and is clean beside
+  them (GitHub lints the host on those two systems only). The rest of GitHub's `web` job:
+  the web host's unit tests 20 passed, the extension built and Chrome packed it, and Ask
+  ZOOD's six scripted checks (`e2e:ask`) passed.
+- **A test that failed on GitHub, not here.** `signature-saved.spec.ts` "a typed signature
+  turns by the buttons alone" failed 4 of the 7 builds of 2026-12-21, the last build of `app`
+  (2dd90d54) among them, with no signature offered after a reload. The test reloaded in the
+  same instant the signature was made, before it was written (measured: kept 10 to 30 ms
+  after the press returns; in a browser slowed six to eight times the reload won 1 time in
+  6). No person closes the app that fast, so the app is left as it is and the tests wait
+  until the signature is kept (10 of 10 slowed eight times). A slow store was tried too: the
+  picker opened before the store answered still shows the signature when it does. When the
+  click-through fails on GitHub, each failed test's `error-context.md` is now kept as the
+  `warraq-e2e-failures` artifact: this failure had left one line to read.
+- **The two open checks held five mistakes before their first run.** `open-check.ps1` and
+  `open-check.sh` were written on 2026-12-21 beside another version of the host and have
+  never run on a real machine. Run here whole and unchanged against a stand-in app
+  (2026-12-26), each failed a correct app: the Windows one read the program up to the first
+  space of the command Tauri registers without quotes (`...\Local\ZOOD`), the Mac one
+  looked for the rank "Alternate" (the released app declares "Default") and waited for
+  "opened by the system" (this host says "finder opened"), and both waited for the saved
+  file to be "opened in front", which the app says only of a file from outside. All five
+  are corrected, and `desktop_contract.rs` now holds the checks to the words the app says
+  (it fails with the scripts as they were). The run is kept: `scripts/ci/dry-run/open-checks.sh`
+  runs both checks three times each (a correct app must pass; an app that does not bring
+  the second file to the front, and one whose save fails, must fail at that step only), in
+  about two minutes, as root and as an ordinary user here, and as the new `open-checks` job
+  of `ci.yml` on every pull request. It proves the checks' own logic, not the installer,
+  the registry, the shell, Launch Services or the app.
+- **Not run anywhere:** Windows, macOS, iOS, Android. The first real run of the two open
+  checks may still need fixes in what a stand-in cannot show, and they have no
+  `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
+  code compiles only on CI; it was read line by line for this branch, which proves nothing.
+  Seen while reading, left as it is: Tauri's installer registers the open command with the
+  program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
+  program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
+  would need our own copy of Tauri's installer template.
+- **Open, not fixed:** Quit asks about unsaved work from a count an effect reports
+  (`updates/UpdateBanner.tsx`, `src-tauri/src/quit.rs`): a change made and Quit pressed in the
+  same breath may go unasked (seen in the code, not reproduced).
+- **Waits on the owner:** the repository public for the pull request's checks and a test
+  build (GitHub runs neither while it is private); a hand test of the installer on a real
+  PC; his word before a release. He agreed to the switch on 2026-12-31. A cloud session
+  cannot make it (changing the repository's settings is refused there), so he presses the
+  button himself, and is told the moment the builds are down so it can go private again.
+- **From his ask of 2026-12-21, elsewhere:** Quick View on Windows (Space on a file in
+  Explorer shows it; more kinds of file on the phones) is draft pull request 150, from
+  another thread (branch `claude/project-thread-e73lo4`). It changes the same host, settings
+  and language files as this one: whichever is merged second takes the other in first. The
+  plan he asked for (rebuild or fix, the Rust question) is a document in the project, drawn
+  from `docs/architecture-assessment.md`.
+
 ## Reliability round of 2026-12-21 (PR #147, carrying #146)
 
 - The owner's eight reports (double-click open, form drop-downs, Settings layout, signature
@@ -119,6 +355,36 @@ wasm32 check; then the pull request's own checks on GitHub.
 - The two iPhone picture workflows share 71 lines. Not merged: it could not be run to prove it.
 - 53 of the 68 `claude/**` branches are merged, and there are 86 `release/*` branches. Deleting
   them, and the old `windows-*` and `android-*` test builds, waits on the owner's yes.
+
+## The settings proof of 2026-12-21 (the owner: "I changed settings and it broke down")
+
+Every one of the 46 settings is now driven through the real Settings window by one browser spec,
+`apps/web/e2e/settings-behaviour.spec.ts`: each value does what it says, is still there after a
+restart and in a second window, and leaves the app usable. A setting added to `state/settings.ts`
+without an entry there fails the spec's first test. The table of what is proven, and how, is
+`docs/testing/settings-proof.md`.
+
+- **What it found, now fixed with a test each:** a look and accent that flashed in after the window
+  drew; tiles of every layout picture that could not be picked up by a click or tap; Custom menu
+  buttons pushed out of the window; "Page order: right to left" that changed nothing; a tile thrown
+  well outside its row when it was moved again before its glide had ended; "As last time for that file" that forgot the zoom at every restart; page
+  layout and opening zoom ignored for any file that took over a quarter of a second to load; a
+  recent list that stayed long after a shorter one was chosen; a name longer than 60 letters and a
+  file-name pattern that emptied their fields; the To phone tile moved back up at every start; keys
+  already used by Settings accepted for another command.
+- **Stored settings:** a damaged entry is put right one value at a time, never all at once; a
+  newer version's settings are kept for it (the language and look entry too); no tile is dropped
+  from a layout.
+- **Not tried, on any system:** the installed Windows and Mac apps. Nine desktop-only settings are
+  proven only as far as a script standing in for the desktop app; three more (keep chats, answer
+  language, undo steps) only as a value that is kept; the ring's tools and the drop panel's rows on
+  their real pages, with the files in hand scripted. The table marks each. On a PC: change each,
+  close the app, open it again, and see it in force.
+- **Found and left alone:** five things, listed under "Known, not fixed" in
+  `docs/testing/settings-proof.md`. The one that matters: "Fit width" shows the whole page in a
+  window about 1195 to 1440 px wide, the desktop app's first window (1280) among them; the cure is
+  one line but changes how every file first appears, so it waits on a full run of the browser
+  tests and the owner's yes.
 
 ## History (written 2026-10-18 to 2026-11-15; not checked again)
 

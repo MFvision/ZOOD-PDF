@@ -19,7 +19,8 @@ use std::collections::BTreeSet;
 
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
-use warraq_text::{base_direction, Direction, ShapedGlyph, Shaper};
+use warraq_text::normalize::is_mark_or_control;
+use warraq_text::{base_direction, visual_runs, Direction, ShapedGlyph, Shaper};
 
 use crate::document::decode_text_string;
 use crate::fonts::{embed_subset_font, FontSubset};
@@ -43,6 +44,9 @@ const PADDING: f32 = 2.0;
 const FLAG_MULTILINE: i64 = 1 << 12;
 const FLAG_PASSWORD: i64 = 1 << 13;
 const FLAG_COMBO: i64 = 1 << 17;
+const FLAG_COMB: i64 = 1 << 24;
+/// Letter boxes in a row at most.
+const MAX_COMB: i64 = 100;
 /// Annotation flag: hidden (table 167).
 const ANNOT_HIDDEN: i64 = 1 << 1;
 /// Options read of one list, as `forms::fields` reads them.
@@ -103,6 +107,13 @@ struct Job {
     color: Vec<Operation>,
     align: Align,
     multiline: bool,
+    /// A row of letter boxes: how many it has, one letter to each.
+    comb: Option<usize>,
+    /// A list: `text` is its rows, one a line, and these are the chosen
+    /// ones, counted among the rows drawn.
+    chosen: Option<Vec<usize>>,
+    /// What marks the appearance as drawn for this very state (`WarraqText`).
+    stamp: String,
     /// The appearance being replaced: its border and background stay.
     old: Option<Stream>,
 }
@@ -644,6 +655,8 @@ impl PdfDocument {
         // unless changing the string alone does it (`relabelled`).
         let mut stale_label = false;
         let mut combo = false;
+        let mut comb = None;
+        let mut chosen = None;
         let (text, comment, multiline) = match dict.get(b"Subtype").ok()?.as_name().ok()? {
             b"Widget" => {
                 let kind = self.field_value(id, b"FT")?;
@@ -655,7 +668,20 @@ impl PdfDocument {
                 if field_flags & FLAG_PASSWORD != 0 {
                     return None;
                 }
-                let value = match (kind, self.field_value(id, b"V")?) {
+                if kind == b"Tx" && field_flags & (FLAG_COMB | FLAG_MULTILINE) == FLAG_COMB {
+                    comb = self
+                        .field_value(id, b"MaxLen")
+                        .and_then(|n| n.as_i64().ok())
+                        .filter(|n| (2..=MAX_COMB).contains(n))
+                        .map(|n| n as usize);
+                }
+                // A list with nothing chosen has no `/V` and still has rows.
+                let held = match self.field_value(id, b"V") {
+                    Some(value) => value,
+                    None if kind == b"Ch" && field_flags & FLAG_COMBO == 0 => Object::Null,
+                    None => return None,
+                };
+                let value = match (kind, held) {
                     (b"Tx", Object::String(bytes, _)) => decode_text_string(&bytes),
                     (b"Ch", Object::String(bytes, _)) if field_flags & FLAG_COMBO != 0 => {
                         combo = true;
@@ -673,12 +699,21 @@ impl PdfDocument {
                             None => value,
                         }
                     }
+                    // A list shows every option, whatever it holds: PDFium
+                    // draws each row in the field's own font, so Arabic
+                    // options were rows of nothing in every other reader
+                    // (2026-12-21). All its rows are drawn here.
+                    (b"Ch", value) if field_flags & FLAG_COMBO == 0 => {
+                        let (rows, picked) = self.list_rows(id, &value)?;
+                        chosen = Some(picked);
+                        rows.join("\n")
+                    }
                     _ => return None,
                 };
                 (
                     value,
                     false,
-                    kind == b"Tx" && field_flags & FLAG_MULTILINE != 0,
+                    chosen.is_some() || (kind == b"Tx" && field_flags & FLAG_MULTILINE != 0),
                 )
             }
             b"FreeText" => {
@@ -712,7 +747,12 @@ impl PdfDocument {
         // One drawn before text was fitted to its box (no `WarraqFit`) may
         // have its last lines cut off: it is drawn once more.
         let fitted = old.as_ref().is_some_and(|s| s.dict.has(b"WarraqFit"));
-        if drawn.as_deref() == Some(text.as_str()) && fitted {
+        // A list is drawn again when another row is chosen, too.
+        let stamp = match &chosen {
+            Some(picked) => format!("{text}\n\u{1}{picked:?}"),
+            None => text.clone(),
+        };
+        if drawn.as_deref() == Some(stamp.as_str()) && fitted {
             return None;
         }
         let rect = numbers(&self.resolve(dict.get(b"Rect").ok()?))?;
@@ -787,8 +827,75 @@ impl PdfDocument {
             color,
             align,
             multiline,
+            comb,
+            chosen,
+            stamp,
             old,
         })
+    }
+
+    /// A list's rows as it shows them, from the first one in view (`/TI`),
+    /// and which of those are chosen: by the values it holds (`held`, one
+    /// string or several), or by number (`/I`) when it holds none.
+    fn list_rows(&self, widget: ObjectId, held: &Object) -> Option<(Vec<String>, Vec<usize>)> {
+        let opt = self.field_value(widget, b"Opt")?;
+        let text = |o: &Object| self.resolve(o).as_str().ok().map(decode_text_string);
+        // Each option: the value stored for it, and the words it shows.
+        let options: Vec<(String, String)> = opt
+            .as_array()
+            .ok()?
+            .iter()
+            .take(MAX_OPTIONS)
+            .filter_map(|item| match self.resolve(item) {
+                Object::Array(pair) => {
+                    let export = pair.first().and_then(text)?;
+                    let shown = pair.get(1).and_then(text).unwrap_or_else(|| export.clone());
+                    Some((export, shown))
+                }
+                other => text(&other).map(|words| (words.clone(), words)),
+            })
+            .collect();
+        if options.is_empty() {
+            return None;
+        }
+        let values: Vec<String> = match held {
+            Object::String(bytes, _) => vec![decode_text_string(bytes)],
+            Object::Array(items) => items.iter().take(MAX_OPTIONS).filter_map(text).collect(),
+            _ => Vec::new(),
+        };
+        let mut picked: Vec<usize> = if values.is_empty() {
+            match self.field_value(widget, b"I") {
+                Some(Object::Array(items)) => items
+                    .iter()
+                    .take(MAX_OPTIONS)
+                    .filter_map(|i| self.resolve(i).as_i64().ok())
+                    .filter_map(|i| usize::try_from(i).ok())
+                    .collect(),
+                _ => Vec::new(),
+            }
+        } else {
+            values
+                .iter()
+                .filter_map(|value| options.iter().position(|(export, _)| export == value))
+                .collect()
+        };
+        let top = self
+            .field_value(widget, b"TI")
+            .and_then(|t| t.as_i64().ok())
+            .and_then(|t| usize::try_from(t).ok())
+            .filter(|t| *t < options.len())
+            .unwrap_or(0);
+        picked.retain(|i| *i >= top && *i < options.len());
+        picked.sort_unstable();
+        picked.dedup();
+        Some((
+            options
+                .into_iter()
+                .skip(top)
+                .map(|(_, shown)| shown)
+                .collect(),
+            picked.into_iter().map(|i| i - top).collect(),
+        ))
     }
 
     fn appearance_stream(
@@ -821,8 +928,29 @@ impl PdfDocument {
             ),
             Operation::new("W", vec![]),
             Operation::new("n", vec![]),
-            Operation::new("BT", vec![]),
         ];
+        // A list's chosen rows, on the tint readers give them.
+        if let Some(chosen) = &job.chosen {
+            let metrics = shaper.metrics();
+            let row = ((metrics.ascent - metrics.descent) / 1000.0).max(0.5) * size;
+            for line in chosen.iter().filter_map(|i| lines.get(*i)) {
+                text.push(Operation::new(
+                    "rg",
+                    vec![Object::Real(0.6), Object::Real(0.757), Object::Real(0.855)],
+                ));
+                text.push(Operation::new(
+                    "re",
+                    vec![
+                        Object::Real(x0),
+                        Object::Real(line.y + metrics.descent / 1000.0 * size),
+                        Object::Real((x1 - x0).max(0.0)),
+                        Object::Real(row),
+                    ],
+                ));
+                text.push(Operation::new("f", vec![]));
+            }
+        }
+        text.push(Operation::new("BT", vec![]));
         if job.color.is_empty() {
             text.push(Operation::new("g", vec![0.into()]));
         } else {
@@ -899,7 +1027,7 @@ impl PdfDocument {
         }
         dict.set("Resources", resources);
         // What this appearance draws, so the next pass knows it is current.
-        dict.set("WarraqText", crate::signature::text_string(&job.text));
+        dict.set("WarraqText", crate::signature::text_string(&job.stamp));
         dict.set("WarraqFit", true);
         let mut stream = Stream::new(dict, content);
         let _ = stream.compress();
@@ -1099,6 +1227,9 @@ fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
         }
     };
 
+    if let Some(boxed) = job.comb.and_then(|n| in_boxes(shaper, job, n)) {
+        return boxed;
+    }
     if !job.multiline {
         let text = job.text.replace(['\n', '\r'], " ");
         let glyphs = shaper.shape_line(&text);
@@ -1122,6 +1253,27 @@ fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
                 glyphs,
             }],
         );
+    }
+
+    // A list: a row for each option, never wrapped and all one size; the
+    // rows below the box are not drawn at all.
+    if job.chosen.is_some() {
+        let size = if job.size > 0.0 { job.size } else { AUTO_MAX };
+        let mut y = y1 - PADDING - metrics.ascent / 1000.0 * size;
+        let mut lines = Vec::new();
+        for row in job.text.split('\n') {
+            if y + metrics.ascent / 1000.0 * size < y0 {
+                break;
+            }
+            let glyphs = shaper.shape_line(row);
+            lines.push(Line {
+                x: start(row, width_at_one(&glyphs) * size),
+                y,
+                glyphs,
+            });
+            y -= em * size;
+        }
+        return (size, lines);
     }
 
     let wrap = |size: f32| -> Vec<String> {
@@ -1176,6 +1328,70 @@ fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
         })
         .collect();
     (size, lines)
+}
+
+/// The letters of a text in the order they stand from the left, a mark with
+/// the letter it sits on.
+fn letters_from_the_left(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for run in visual_runs(text) {
+        let mut letters: Vec<String> = Vec::new();
+        for c in text.get(run.range).unwrap_or_default().chars() {
+            match letters.last_mut() {
+                Some(letter) if is_mark_or_control(c) => letter.push(c),
+                _ => letters.push(c.to_string()),
+            }
+        }
+        if run.direction == Direction::Rtl {
+            letters.reverse();
+        }
+        out.extend(letters);
+    }
+    out
+}
+
+/// One letter in the middle of each of `n` boxes side by side, each as it is
+/// written alone: people write a form's letter boxes that way, in Arabic from
+/// the right. `None` for a text with more letters than there are boxes, which
+/// is drawn as one line, smaller, and loses nothing.
+fn in_boxes(shaper: &Shaper, job: &Job, n: usize) -> Option<(f32, Vec<Line>)> {
+    let letters = letters_from_the_left(&job.text.replace(['\n', '\r'], " "));
+    if letters.len() > n {
+        return None;
+    }
+    let first = match job.align {
+        Align::Center => (n - letters.len()) / 2,
+        Align::Right => n - letters.len(),
+        Align::Start if base_direction(&job.text) == Direction::Rtl => n - letters.len(),
+        _ => 0,
+    };
+    let [x0, y0, x1, y1] = job.bbox;
+    let (step, h) = ((x1 - x0) / n as f32, y1 - y0);
+    let shaped: Vec<Vec<ShapedGlyph>> = letters.iter().map(|l| shaper.shape_line(l)).collect();
+    let widest = shaped
+        .iter()
+        .map(|glyphs| width_at_one(glyphs))
+        .fold(0.3f32, f32::max);
+    let metrics = shaper.metrics();
+    let em = ((metrics.ascent - metrics.descent) / 1000.0).max(0.5);
+    let asked = if job.size > 0.0 {
+        job.size
+    } else {
+        AUTO_MAX.min((h - 2.0 * PADDING) / em)
+    };
+    // The widest letter keeps clear of its box's sides.
+    let size = asked.min((step - 2.0) / widest).max(MIN_FIT);
+    let y = y0 + (h - em * size) / 2.0 - metrics.descent / 1000.0 * size;
+    let lines = shaped
+        .into_iter()
+        .enumerate()
+        .map(|(i, glyphs)| Line {
+            x: x0 + (first + i) as f32 * step + (step - width_at_one(&glyphs) * size) / 2.0,
+            y,
+            glyphs,
+        })
+        .collect();
+    Some((size, lines))
 }
 
 /// One line as text operators, as `append_line` writes one on a page
@@ -1848,5 +2064,75 @@ mod tests {
         choose(&mut doc, "band", Object::string_literal("B1"), "B1");
         assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
         assert_eq!(shown_strings(&appearance(&doc, band).1), ["Band one"]);
+    }
+
+    /// A list (not a drop-down) of Arabic options showed rows of nothing in
+    /// every other reader after Save: PDFium draws each row in Helvetica.
+    #[test]
+    fn a_list_of_arabic_options_draws_every_row_and_tints_the_chosen_one() {
+        let lists = std::fs::read(format!(
+            "{}/../../../tests/fixtures/forms/choices-list-ar.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let mut doc = PdfDocument::open(lists, None).unwrap();
+        // Both Arabic lists are drawn, whatever they hold; then nothing is.
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 2);
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
+        let list = field(&doc, "branch_ar");
+        doc.doc
+            .get_dictionary_mut(list)
+            .unwrap()
+            .set("V", Object::string_literal("J"));
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        let (stream, ops) = appearance(&doc, list);
+        // Read back glyph by glyph, which is in the order it is seen.
+        let seen: String = drawn_text(&doc, &stream, &ops).chars().rev().collect();
+        for row in ["الرياض", "جدة", "الدمام", "مكة المكرمة"] {
+            assert!(seen.contains(row), "{row} is drawn: {seen}");
+        }
+        // One tinted row, behind the second line of text.
+        let tints: Vec<&Operation> = ops.iter().filter(|op| op.operator == "f").collect();
+        assert_eq!(tints.len(), 1);
+        let rows: Vec<f32> = ops
+            .iter()
+            .filter(|op| op.operator == "Tm")
+            .map(|op| op.operands[5].as_float().unwrap())
+            .collect();
+        let mut baselines = rows.clone();
+        baselines.dedup();
+        assert!(
+            baselines.len() >= 4,
+            "a baseline for each row: {baselines:?}"
+        );
+        let tint = ops
+            .iter()
+            .position(|op| op.operator == "f")
+            .and_then(|at| ops.get(at - 1))
+            .unwrap();
+        let (bottom, height) = (
+            tint.operands[1].as_float().unwrap(),
+            tint.operands[3].as_float().unwrap(),
+        );
+        assert!(
+            bottom < baselines[1] && baselines[1] < bottom + height,
+            "the tint is behind the chosen row"
+        );
+        assert!(baselines[0] > bottom + height && baselines[2] < bottom);
+        // Drawn for this state: saving again changes nothing.
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
+        // Another row chosen is drawn again.
+        doc.doc
+            .get_dictionary_mut(list)
+            .unwrap()
+            .set("V", Object::string_literal("D"));
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 1);
+        // A list of Latin options stays PDFium's.
+        let level = field(&doc, "level");
+        doc.doc
+            .get_dictionary_mut(level)
+            .unwrap()
+            .set("V", Object::string_literal("Senior"));
+        assert_eq!(doc.fix_arabic_appearances(AMIRI).unwrap().fields, 0);
     }
 }

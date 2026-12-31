@@ -404,12 +404,49 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> CoreBridge {
 /// The desktop shell cannot be watched the way the web build can — there is no
 /// console to read — so this is how a maintainer without a screen confirms
 /// that a document really reached the core and really came back as pixels.
-/// Local stdout only: nothing is written to disk and nothing leaves the
-/// machine, which is the same rule as everywhere else in Warraq.
+/// Local stdout only, and nothing leaves the machine, which is the same
+/// rule as everywhere else in Warraq. The one exception to "nothing is
+/// written to disk": whoever set `WARRAQ_DEBUG` may also name a file in
+/// `WARRAQ_DEBUG_LOG` (an absolute path) for the same lines. A PDF opened by
+/// a double-click starts the app with no console to read, on Windows and on
+/// a Mac, and that is the launch the release checks must see
+/// (`scripts/ci/open-check.ps1`, `open-check.sh`).
 pub fn debug_log(message: impl std::fmt::Display) {
-    if std::env::var_os("WARRAQ_DEBUG").is_some() {
-        println!("warraq: {message}");
+    if std::env::var_os("WARRAQ_DEBUG").is_none() {
+        return;
     }
+    println!("warraq: {message}");
+    if let Some(file) = debug_file() {
+        use std::io::Write;
+        if let Ok(mut file) = file.lock() {
+            // One write per line, so lines from two threads do not interleave.
+            let _ = file.write_all(format!("warraq: {message}\n").as_bytes());
+        }
+    }
+}
+
+/// The file `WARRAQ_DEBUG_LOG` names, opened once to be added to.
+fn debug_file() -> Option<&'static std::sync::Mutex<std::fs::File>> {
+    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> =
+        std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
+        let path = debug_log_path(std::env::var_os("WARRAQ_DEBUG_LOG"))?;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()
+            .map(std::sync::Mutex::new)
+    })
+    .as_ref()
+}
+
+/// Where the debug lines are also written, from `WARRAQ_DEBUG_LOG`: an
+/// absolute path only (a relative one would land wherever the app happened
+/// to start), and none when it is not set.
+fn debug_log_path(named: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(named.filter(|name| !name.is_empty())?);
+    path.is_absolute().then_some(path)
 }
 
 /// Hex-decodes the password header back into a `String`.
@@ -596,6 +633,18 @@ pub fn core_engine(bridge: State<'_, CoreBridge>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_debug_file_is_only_ever_one_named_by_an_absolute_path() {
+        assert_eq!(super::debug_log_path(None), None);
+        assert_eq!(super::debug_log_path(Some("".into())), None);
+        assert_eq!(super::debug_log_path(Some("debug.log".into())), None);
+        let named = std::env::temp_dir().join("zood-debug.log");
+        assert_eq!(
+            super::debug_log_path(Some(named.clone().into_os_string())),
+            Some(named)
+        );
+    }
+
     use super::*;
 
     /// A one-page PDF with a correct cross-reference table.
@@ -721,6 +770,12 @@ pub struct ParagraphDto {
     pub font_class: &'static str,
     /// Whether the paragraph's own font can draw the text it has now.
     pub own_font: bool,
+    /// Whether moving the words moves what is seen, whether they were added,
+    /// changed or moved here, and how wide their lines run before they wrap
+    /// (null: into the free room beside them). See `ParagraphFont`.
+    pub movable: bool,
+    pub added: bool,
+    pub run: Option<f32>,
 }
 
 #[tauri::command(async)]
@@ -769,6 +824,9 @@ pub fn doc_paragraphs(
                 font_italic: font.face.as_ref().is_some_and(|f| f.italic),
                 font_class: font.face.as_ref().map_or("unknown", |f| f.class.as_str()),
                 own_font: font.own_font,
+                movable: font.movable,
+                added: font.added,
+                run: font.run,
             })
             .collect())
     })

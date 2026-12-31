@@ -5,7 +5,9 @@
 // (no pointer drawn). Words come from the app's own messages through `t`, so
 // the same recipe takes the Arabic and the English picture. A recipe with
 // `host` pictures the desktop app (the stand-in in desktop-host.mjs); with
-// `window` too, one of its small windows, shown on a plain desktop.
+// `window` too, one of its small windows, shown on a plain desktop. A window
+// that needs more than that opens itself (`window.open`).
+import { readFileSync } from 'node:fs';
 import { desktopHost } from './desktop-host.mjs';
 
 const THREE_PAGES = 'chrome-notonaskh-justified-3pages.pdf';
@@ -24,6 +26,25 @@ const FILES = {
   ],
 };
 const desktop = (lang) => desktopHost(PEOPLE[lang], FILES[lang]);
+
+/** One file whose pages are easy to tell apart, put together by the engine from the made-up samples. */
+async function report() {
+  const built = new URL('../../packages/ui/src/core-wasm/', import.meta.url);
+  const engine = await import(new URL('warraq_core.js', built).href);
+  await engine.default({ module_or_path: readFileSync(new URL('warraq_core_bg.wasm', built)) });
+  const files = ['corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf', `corpus/arabic/generated/${THREE_PAGES}`, 'fixtures/convert-quality/deck-fonts.pdf', 'corpus/arabic/generated/chrome-vazirmatn-persian-prose.pdf'].map((name) => readFileSync(new URL(`../../tests/${name}`, import.meta.url)));
+  return engine.call_static('pages.combine', JSON.stringify({ passwords: files.map(() => null) }), files).blobs[0];
+}
+
+/**
+ * The scissors' window, as the ring opens it. It shows the file itself, so the
+ * table of answers in desktop-host.mjs is not enough: the browser specs' stand-in
+ * has the real engine behind it.
+ */
+async function scissors(page, lang) {
+  const { openQuick } = await import('../../apps/web/e2e/quickWindow.ts');
+  await openQuick(page, { tool: 'extract', lang, files: [{ name: lang === 'ar' ? 'تقرير المشروع.pdf' : 'Project report.pdf', bytes: await report() }] });
+}
 
 /** Files thrown on ZOOD, and what the host read in them, for the Sort window's pictures. */
 const SORTED = {
@@ -92,6 +113,35 @@ async function choose(s, button, files) {
   await chooser.setFiles(files.map((file) => s.corpus(file)));
 }
 
+/** Words of a person's own on a page: a name that is nobody's. */
+const ADDED = { ar: 'سارة أحمد', en: 'Sara Ahmed' };
+/** How far down the invoice there is nothing printed any more. */
+const EMPTY = 0.6;
+
+/** Edit, open on an invoice, and a place on its page with nothing printed near. */
+async function emptyPlace(s) {
+  await s.open();
+  await s.tool('edit');
+  const page = s.page.locator('section[data-page="1"]');
+  await page.locator('.edit-box').first().waitFor();
+  await s.page.waitForTimeout(1200);
+  const box = await page.boundingBox();
+  return { page, at: { x: box.x + box.width * (s.lang === 'ar' ? 0.62 : 0.32), y: box.y + box.height * EMPTY } };
+}
+
+/** Adds the words there, and answers where they are. */
+async function addWords(s, page, at) {
+  await s.button('edit.addText', s.pane()).click();
+  await page.locator('.edit-place-target').waitFor();
+  await s.page.mouse.click(at.x, at.y);
+  await s.page.keyboard.type(ADDED[s.lang]);
+  await s.page.keyboard.press('Enter');
+  const chosen = page.locator('.edit-box[data-chosen]');
+  await chosen.waitFor();
+  await s.page.waitForTimeout(900);
+  return chosen.boundingBox();
+}
+
 export const SHOTS = {
   // Open
   'open-add': { run: async (s) => ({ mark: s.button('home.add') }) },
@@ -152,6 +202,51 @@ export const SHOTS = {
       await apply.click();
       await editor.waitFor({ state: 'hidden' });
       await frame({ ms: 2200, settle: 1500, at });
+    },
+  },
+
+  'text-add': {
+    async motion(s, frame) {
+      const { page, at } = await emptyPlace(s);
+      await frame({ mark: s.button('edit.addText', s.pane()), ms: 1300 });
+      await s.button('edit.addText', s.pane()).click();
+      await page.locator('.edit-place-target').waitFor();
+      await frame({ at, ms: 1000 });
+      await s.page.mouse.click(at.x, at.y);
+      const words = page.locator('.typing-box');
+      await words.waitFor();
+      await s.page.keyboard.type(ADDED[s.lang].slice(0, 5));
+      await frame({ mark: words, pointer: false, ms: 700 });
+      await s.page.keyboard.type(ADDED[s.lang].slice(5));
+      await frame({ mark: words, pointer: false, ms: 1100 });
+      await s.page.keyboard.press('Enter');
+      await page.locator('.edit-box[data-chosen]').waitFor();
+      await frame({ at: { x: at.x + 60, y: at.y + 70 }, ms: 2000, settle: 900 });
+    },
+  },
+  'text-drag': {
+    async motion(s, frame) {
+      const { page, at } = await emptyPlace(s);
+      const box = await addWords(s, page, at);
+      const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const by = { x: s.lang === 'ar' ? -150 : 150, y: -34 };
+      await frame({ mark: page.locator('.edit-box[data-chosen]'), ms: 1200 });
+      await s.page.mouse.move(from.x, from.y);
+      await s.page.mouse.down();
+      for (const part of [0.35, 0.7, 1]) {
+        const to = { x: from.x + by.x * part, y: from.y + by.y * part };
+        await s.page.mouse.move(to.x, to.y, { steps: 6 });
+        await frame({ at: to, ms: 380, settle: 120 });
+      }
+      await s.page.mouse.up();
+      await frame({ at: { x: from.x + by.x, y: from.y + by.y }, ms: 2200, settle: 1200 });
+    },
+  },
+  'text-tools': {
+    async run(s) {
+      const { page, at } = await emptyPlace(s);
+      await addWords(s, page, at);
+      return { mark: page.locator('.block-tools-row'), around: page.locator('.edit-box[data-chosen]') };
     },
   },
 
@@ -327,8 +422,26 @@ export const SHOTS = {
   },
   'quick-window': {
     host: desktop,
-    window: { width: 680, height: 620, query: '?quick', ready: '.quick-grid' },
+    window: { width: 920, height: 720, query: '?quick', ready: '.quick-grid' },
     run: async (s) => ({ mark: s.page.locator('.quick-grid button', { hasText: s.t('quick.tool.compress') }).first() }),
+  },
+  'quick-pages': {
+    window: { width: 920, height: 720, open: scissors, ready: '.page-pick-picture' },
+    async motion(s, frame) {
+      const chosen = [2, 3, 5].map((number) => s.page.locator(`[role="listbox"] [data-item="${number - 1}"] .page-pick-sheet`));
+      const middle = async (sheet) => {
+        const box = await sheet.boundingBox();
+        return { x: box.x + box.width * 0.5, y: box.y + box.height * 0.55 };
+      };
+      await frame({ at: await middle(chosen[0]), ms: 1100, settle: 1200 });
+      for (const sheet of chosen) {
+        const at = await middle(sheet);
+        await s.page.mouse.click(at.x, at.y);
+        await frame({ at, ms: 900 });
+      }
+      // The first moment with a mark is the still: the three pages, and the button that says so.
+      await frame({ mark: [s.page.locator('.quick-do'), ...chosen], ms: 2200 });
+    },
   },
   'quick-menu-setting': desktopSetting('quick', (s, dialog) => dialog.locator('.prefs-row', { hasText: s.t('quick.settings.menu') }).first()),
   'quick-ring-setting': desktopSetting('quick', (s, dialog) => dialog.locator('.prefs-row', { hasText: s.t('quick.settings.ring') }).first()),

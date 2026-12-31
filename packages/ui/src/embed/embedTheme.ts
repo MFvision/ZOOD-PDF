@@ -1,5 +1,6 @@
 import type { PluginRegistry, ThemeColors } from '@embedpdf/react-pdf-viewer';
 import { capability } from './embedControl';
+import { HELD_CSS } from './textView';
 
 /**
  * EmbedPDF dressed in Warraq's design tokens (styles/tokens.css).
@@ -126,9 +127,11 @@ input, select, textarea { border-radius: var(--radius-6); }
 [data-epdf-i="mode-tabs"] button:hover:not(.text-accent) { background: var(--tertiary-fill); }
 /* Its bar reads as a second row of the window's toolbar. */
 .border-b.bg-bg-surface { background: var(--toolbar-background); }
+/* The pages with the keyboard on them (focusPages), as in Edit. */
+[tabindex="-1"]:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
 /* Hairlines, as thin as the rest of the window's. */
 .border-b, .border-t, .border-l, .border-r { border-color: var(--separator); }
-`;
+${HELD_CSS}`;
 
 /** Adds the stylesheet to EmbedPDF's shadow root, once. */
 export function installThemeStyles(root: ShadowRoot | null | undefined): void {

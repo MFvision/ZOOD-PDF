@@ -58,6 +58,7 @@ use tauri_plugin_fs::FsExt;
 
 use crate::ai::{self, AiState, GenerateRequest, Generated, Media, Message, MEDIA_MARKER};
 use crate::core_bridge::debug_log;
+use crate::geometry;
 
 pub const LABEL: &str = "ask";
 pub const POINT_LABEL: &str = "ask-point";
@@ -82,6 +83,11 @@ pub const HIDE_EVENT: &str = "ask://hide";
 const SHORTEST: f32 = 0.4;
 /// The island's width, in the window's own units.
 const ISLAND_WIDTH: f64 = 460.0;
+/// Its height when made, before its page says how tall it is (`ask_resize`).
+const ISLAND_HEIGHT: f64 = 120.0;
+/// How far above the bottom of the screen the island sits when it is out of
+/// the guide's way, in points: clear of the taskbar or the Dock.
+const ISLAND_ASIDE_GAP: f64 = 96.0;
 /// How long a point stays on the screen.
 const POINT_STAYS: Duration = Duration::from_secs(8);
 /// The most characters typed for one detail.
@@ -856,7 +862,7 @@ pub fn prepare<R: Runtime>(app: &AppHandle<R>) {
 fn island_window<R: Runtime>(handle: &AppHandle<R>) -> Option<tauri::WebviewWindow<R>> {
     match WebviewWindowBuilder::new(handle, LABEL, WebviewUrl::App("index.html?ask=1".into()))
         .title("Ask ZOOD")
-        .inner_size(ISLAND_WIDTH, 120.0)
+        .inner_size(ISLAND_WIDTH, ISLAND_HEIGHT)
         .decorations(false)
         .resizable(false)
         .shadow(false)
@@ -915,13 +921,36 @@ fn show_island<R: Runtime>(app: &AppHandle<R>) {
         };
         // Flush with the top of the screen, in the middle: it grows out of
         // the notch, or out of the one it draws where there is none.
-        if let Some((position, size, scale)) = place {
-            let width = (ISLAND_WIDTH * scale).round() as i32;
-            let x = position.x + (size.width as i32 - width) / 2;
-            let _ = window.set_position(PhysicalPosition::new(x, position.y));
+        // Sized and placed for that screen through `geometry.rs`: placed in
+        // real pixels, a Mac turned them to points by the scale of the screen
+        // the island was last on, and with screens of two scales it came out
+        // off the middle or on the other screen.
+        if let Some(place) = place {
+            island_to(&window, place, false);
         }
         let _ = window.show();
     });
+}
+
+/// Puts the island on the screen `monitor` (as Ask ZOOD keeps it): flush
+/// with the top in the middle, or `aside`, in the middle above the bottom
+/// edge. Its height is kept; its width is the island's.
+fn island_to<R: Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    monitor: (PhysicalPosition<i32>, PhysicalSize<u32>, f64),
+    aside: bool,
+) {
+    let (position, size, scale) = monitor;
+    let screen =
+        geometry::screen_from(((position.x, position.y), (size.width, size.height), scale));
+    let height = geometry::points_of(window).map_or(ISLAND_HEIGHT, |size| size.1);
+    let size = geometry::sized((ISLAND_WIDTH, height), &screen);
+    let at = if aside {
+        geometry::bottom_middle(size, &screen, ISLAND_ASIDE_GAP)
+    } else {
+        geometry::top_middle(size, &screen)
+    };
+    geometry::place(window, at, size);
 }
 
 /// The notch of the screen the island is on, for it to grow out of; none
@@ -942,7 +971,7 @@ fn show_glow<R: Runtime>(app: &AppHandle<R>) {
         .lock()
         .ok()
         .and_then(|m| m.monitor);
-    let Some((position, size, _)) = place else {
+    let Some((position, size, scale)) = place else {
         return;
     };
     let handle = app.clone();
@@ -976,10 +1005,12 @@ fn show_glow<R: Runtime>(app: &AppHandle<R>) {
                 }
             },
         };
-        let _ = window.set_position(position);
         // A pixel short of the whole screen: Windows takes a window on top
         // that covers all of it for a full-screen app, and hides the taskbar.
-        let _ = window.set_size(PhysicalSize::new(size.width, size.height.saturating_sub(1)));
+        let screen =
+            geometry::screen_from(((position.x, position.y), (size.width, size.height), scale));
+        let (at, size) = geometry::covering(&screen, 1.0);
+        geometry::place(&window, at, size);
         let _ = window.set_ignore_cursor_events(true);
         let _ = window.show();
         tell(&handle, GLOW_LABEL, LISTEN_EVENT, true);
@@ -1015,21 +1046,13 @@ pub fn ask_resize<R: Runtime>(app: AppHandle<R>, height: f64) {
 /// is under it, and back to the top after.
 #[tauri::command]
 pub fn ask_island_aside<R: Runtime>(app: AppHandle<R>, state: State<'_, AskState>, aside: bool) {
-    let Some((position, size, scale)) = state.moment.lock().ok().and_then(|m| m.monitor) else {
+    let Some(monitor) = state.moment.lock().ok().and_then(|m| m.monitor) else {
         return;
     };
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
     };
-    let width = (ISLAND_WIDTH * scale).round() as i32;
-    let x = position.x + (size.width as i32 - width) / 2;
-    let y = if aside {
-        let height = window.outer_size().map(|s| s.height as i32).unwrap_or(0);
-        position.y + size.height as i32 - height - (96.0 * scale).round() as i32
-    } else {
-        position.y
-    };
-    let _ = window.set_position(PhysicalPosition::new(x, y));
+    island_to(&window, monitor, aside);
 }
 
 /// The island goes, with the point, and the moment is forgotten. When it

@@ -1,8 +1,8 @@
-import type { TKey } from '../i18n/messages';
+import type { TKey, TParams } from '../i18n/messages';
 import type { FontChoice, FontUsed } from '../edit/fontMatch';
 import type { CoreStatus, DocumentMetadata, PageSize } from '../core/types';
 import { applyEdit, EMPTY_EDIT_STACK } from '../edit/editStack';
-import type { EditEntry, EditStack } from '../edit/editStack';
+import type { BlockRef, ChosenAround, EditEntry, EditStack } from '../edit/editStack';
 import type { ToolId } from '../tools/tools';
 import type { LeftTab, Preferences, ThemeMode, UiLook } from './preferences';
 import { getSettings } from './settings';
@@ -24,7 +24,13 @@ export interface EditState {
   /** Edit mode: paragraphs are outlined on hover and open an in-place editor. */
   active: boolean;
   /** The paragraph whose editor is open, if any (`page` is 0-based). */
-  editing: { page: number; paragraphIndex: number } | null;
+  editing: BlockRef | null;
+  /**
+   * The block of text that is chosen, if any: Move, Smaller, Larger and Delete
+   * stand beside it. Text just added or moved is chosen, and so is a block the
+   * keyboard reaches. Never one whose editor is open: that has its own tools.
+   */
+  chosen: BlockRef | null;
   stack: EditStack;
   /** Bumped by every applied change, including undo and redo. */
   revision: number;
@@ -42,12 +48,20 @@ export interface EditState {
   busy: boolean;
   /** Waiting for the click that says where new text should go. */
   placing: boolean;
-  /** Where that text will start, in page points from the top-left corner. */
-  adding: { page: number; x: number; y: number } | null;
+  /** The point it was clicked at, in page points from the top-left corner: the box to type it in is open there. */
+  adding: NewTextPlace | null;
   /** Points, chosen in the panel before placing. */
   addSize: number;
   /** The face an edit is shaped with: found for each paragraph, or a bundled one chosen. */
   font: FontChoice;
+}
+
+/** A click on a page that says where new text goes. */
+export interface NewTextPlace {
+  /** 0-based. */
+  page: number;
+  x: number;
+  y: number;
 }
 
 export interface OrganizeState {
@@ -70,7 +84,7 @@ export interface AppState {
   error: TKey | null;
   /** The file an error is about, named in its message ({name}). */
   errorName: string | null;
-  toast: { key: TKey; nonce: number } | null;
+  toast: { key: TKey; params?: TParams; nonce: number } | null;
   /** 1-based. */
   currentPage: number;
   zoom: number;
@@ -119,7 +133,7 @@ export type AppAction =
     }
   | { type: 'PASSWORD_CANCELLED' }
   | { type: 'ERROR_DISMISSED' }
-  | { type: 'TOAST'; key: TKey }
+  | { type: 'TOAST'; key: TKey; params?: TParams }
   | { type: 'TOAST_CLEARED' }
   | { type: 'CORE_STATUS'; status: CoreStatus }
   | { type: 'SET_CURRENT_PAGE'; page: number }
@@ -147,6 +161,8 @@ export type AppAction =
   | { type: 'EDIT_MODE'; active: boolean }
   | { type: 'EDIT_OPEN'; page: number; paragraphIndex: number }
   | { type: 'EDIT_CANCEL' }
+  /** Chooses a block of text, or none. */
+  | { type: 'EDIT_CHOOSE'; block: BlockRef | null }
   | { type: 'EDIT_PLACE'; placing: boolean }
   | { type: 'EDIT_ADD_AT'; page: number; x: number; y: number }
   | { type: 'EDIT_ADD_SIZE'; size: number }
@@ -161,10 +177,27 @@ export type AppAction =
       fontSubstituted: boolean;
       fontUsed?: FontUsed;
       shrunk?: boolean;
+      chosen?: ChosenAround;
     }
-  /** A picture, link or added-text change, the file before it kept as `snapshot` for undo. */
-  | { type: 'EDIT_FILE_CHANGED'; page: number; snapshot: number; bytes: number }
-  | { type: 'EDIT_STEPPED'; stack: EditStack; page: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk?: boolean }
+  /** A picture or link changed, or a block of text added, moved, sized or deleted; the file before it kept as `snapshot` for undo. */
+  | {
+      type: 'EDIT_FILE_CHANGED';
+      page: number;
+      snapshot: number;
+      bytes: number;
+      chosen?: ChosenAround;
+      /** Where the new line that this change put on the page was typed: that box closes, and no other. */
+      added?: NewTextPlace | null;
+    }
+  | {
+      type: 'EDIT_STEPPED';
+      stack: EditStack;
+      page: number;
+      fontSubstituted: boolean;
+      fontUsed?: FontUsed;
+      shrunk?: boolean;
+      chosen?: BlockRef | null;
+    }
   | { type: 'EDIT_NOTICE_DISMISSED' }
   | { type: 'DOCUMENT_SAVED' }
   /** The file now has another name: saved under it in a cloud drive. */
@@ -183,6 +216,7 @@ export function createEditState(): EditState {
   return {
     active: false,
     editing: null,
+    chosen: null,
     stack: EMPTY_EDIT_STACK,
     revision: 0,
     savedRevision: 0,
@@ -203,20 +237,30 @@ export function hasUnsavedEdits(state: AppState): boolean {
   return state.edit.revision !== state.edit.savedRevision;
 }
 
-/** Records one applied change: a new revision for the document and for `page`. */
+/**
+ * Records one applied change: a new revision for the document and for `page`,
+ * with `chosen` the block of text it leaves chosen. Whatever was chosen before
+ * is not kept by itself: its number may mean another block now.
+ *
+ * The core takes a moment over a large file, and the person goes on: a place
+ * being chosen for new text, or a box already open for it, is what they are
+ * at now, and a change asked for before that leaves it as it is. (Add text
+ * pressed with a paragraph still open was put out again by that paragraph's
+ * own change.)
+ */
 function bumpRevision(
   edit: EditState,
   page: number,
   fontSubstituted: boolean,
   fontUsed?: FontUsed,
   shrunk = false,
+  chosen: BlockRef | null = null,
 ): EditState {
   return {
     ...edit,
     editing: null,
+    chosen: edit.placing || edit.adding ? null : chosen,
     busy: false,
-    placing: false,
-    adding: null,
     revision: edit.revision + 1,
     pageRevisions: { ...edit.pageRevisions, [page]: (edit.pageRevisions[page] ?? 0) + 1 },
     fontSubstituted: edit.fontSubstituted || fontSubstituted,
@@ -364,7 +408,7 @@ function reduce(state: AppState, action: AppAction): AppState {
     case 'ERROR_DISMISSED':
       return { ...state, error: null, errorName: null };
     case 'TOAST':
-      return { ...state, toast: { key: action.key, nonce: (state.toast?.nonce ?? 0) + 1 } };
+      return { ...state, toast: { key: action.key, params: action.params, nonce: (state.toast?.nonce ?? 0) + 1 } };
     case 'TOAST_CLEARED':
       return { ...state, toast: null };
     case 'CORE_STATUS':
@@ -420,7 +464,7 @@ function reduce(state: AppState, action: AppAction): AppState {
         edit:
           action.tool === 'edit'
             ? { ...state.edit, active: true }
-            : { ...state.edit, active: false, editing: null },
+            : { ...state.edit, active: false, editing: null, chosen: null },
         organize:
           action.tool === 'organize' && state.rightPane.activeTool !== 'organize'
             ? { ...state.organize, selection: NO_SELECTION }
@@ -448,6 +492,7 @@ function reduce(state: AppState, action: AppAction): AppState {
           ...state.edit,
           stack: action.keepEditHistory ? state.edit.stack : EMPTY_EDIT_STACK,
           editing: null,
+          chosen: null,
           revision: state.edit.revision + 1,
         },
       };
@@ -476,6 +521,7 @@ function reduce(state: AppState, action: AppAction): AppState {
           ...state.edit,
           active: action.active,
           editing: action.active ? state.edit.editing : null,
+          chosen: action.active ? state.edit.chosen : null,
         },
         rightPane: action.active
           ? { ...state.rightPane, activeTool: 'edit', open: true }
@@ -488,13 +534,20 @@ function reduce(state: AppState, action: AppAction): AppState {
           ...state.edit,
           active: true,
           editing: { page: action.page, paragraphIndex: action.paragraphIndex },
+          chosen: null,
         },
       };
     case 'EDIT_CANCEL':
       return {
         ...state,
-        edit: { ...state.edit, editing: null, busy: false, placing: false, adding: null },
+        // The text whose editor closes stays chosen: closing it is not leaving it.
+        edit: { ...state.edit, editing: null, chosen: state.edit.editing ?? state.edit.chosen, busy: false, placing: false, adding: null },
       };
+    case 'EDIT_CHOOSE': {
+      const [was, now] = [state.edit.chosen, action.block];
+      if (was === now || (was && now && was.page === now.page && was.paragraphIndex === now.paragraphIndex)) return state;
+      return { ...state, edit: { ...state.edit, chosen: now } };
+    }
     case 'EDIT_PLACE':
       // Arming placement closes any open paragraph editor: one at a time. It
       // also turns Edit mode on, because the overlay that takes the click only
@@ -507,6 +560,7 @@ function reduce(state: AppState, action: AppAction): AppState {
           active: action.placing || state.edit.active,
           adding: null,
           editing: null,
+          chosen: null,
         },
       };
     case 'EDIT_ADD_AT':
@@ -528,23 +582,25 @@ function reduce(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         edit: {
-          ...bumpRevision(state.edit, action.entry.page, action.fontSubstituted, action.fontUsed, action.shrunk),
-          stack: applyEdit(state.edit.stack, { page: action.entry.page, snapshot: action.snapshot, bytes: action.bytes }),
+          ...bumpRevision(state.edit, action.entry.page, action.fontSubstituted, action.fontUsed, action.shrunk, action.chosen?.after),
+          stack: applyEdit(state.edit.stack, { page: action.entry.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
-    case 'EDIT_FILE_CHANGED':
+    case 'EDIT_FILE_CHANGED': {
+      const adding = action.added === state.edit.adding ? null : state.edit.adding;
       return {
         ...state,
         edit: {
-          ...bumpRevision(state.edit, action.page, false),
-          stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot, bytes: action.bytes }),
+          ...bumpRevision({ ...state.edit, adding }, action.page, false, undefined, false, action.chosen?.after),
+          stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
+    }
     case 'EDIT_STEPPED':
       return {
         ...state,
         edit: {
-          ...bumpRevision(state.edit, action.page, action.fontSubstituted, action.fontUsed, action.shrunk),
+          ...bumpRevision(state.edit, action.page, action.fontSubstituted, action.fontUsed, action.shrunk, action.chosen),
           stack: action.stack,
         },
       };

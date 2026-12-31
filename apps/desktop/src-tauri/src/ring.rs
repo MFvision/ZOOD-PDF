@@ -459,6 +459,14 @@ impl From<PagePoint> for PointPayload {
     }
 }
 
+/// The files let go on the ring, a Windows shortcut as the file it points at.
+fn let_go(paths: &[PathBuf]) -> Vec<PathBuf> {
+    paths
+        .iter()
+        .filter_map(|p| crate::lnk::file_of(p))
+        .collect()
+}
+
 /// The ring window's own drag and drop (`lib.rs` passes it here).
 pub fn on_drag<R: Runtime>(
     window: &tauri::Window<R>,
@@ -488,11 +496,7 @@ pub fn on_drag<R: Runtime>(
             let _ = window.emit_to(LABEL, OVER_EVENT, None::<PointPayload>);
         }
         tauri::DragDropEvent::Drop { paths, .. } => {
-            let files: Vec<PathBuf> = paths
-                .iter()
-                .filter_map(|p| crate::lnk::file_of(p))
-                .take(500)
-                .collect();
+            let files = let_go(paths);
             log(&format!("{} files let go on the ring", files.len()));
             if let Ok(mut dropped) = DROPPED.lock() {
                 *dropped = Some(files);
@@ -625,9 +629,10 @@ pub fn ring_configure<R: Runtime>(
         settings.shortcut = keys;
     }
     SCALE.store((scale * 1000.0) as u32, Ordering::Relaxed);
-    if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.set_size(tauri::LogicalSize::new(SIDE * scale, SIDE * scale));
-    }
+    // The window is not sized here: it waits off the screens (`parked.rs`),
+    // where a size in points is taken by the scale of whichever screen is
+    // nearest that corner. `show` sizes it for the screen under the pointer,
+    // every time, from the scale kept above.
     ENABLED.store(ring, Ordering::Relaxed);
     DRAG_KEY.store(key.code(), Ordering::Relaxed);
     crate::sort::set_zone(settings.drop_zone);
@@ -1099,9 +1104,6 @@ mod shortcut {
         SHORTCUT,
     };
 
-    /// The most files the shortcut takes, as a drag would.
-    const MAX_FILES: usize = 500;
-
     /// Puts the shortcut on `keys`, or on the default when those will not do.
     pub fn register<R: Runtime>(app: &AppHandle<R>, keys: &str) {
         if listen(app, keys).is_err() && keys != SHORTCUT {
@@ -1177,13 +1179,11 @@ mod shortcut {
     /// One path a line, as the scripts below print them: existing files only.
     pub fn parse(output: &str) -> Vec<PathBuf> {
         let mut files: Vec<PathBuf> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for line in output.lines().map(str::trim).filter(|l| !l.is_empty()) {
             let path = PathBuf::from(line);
-            if path.is_absolute() && path.is_file() && !files.contains(&path) {
+            if path.is_absolute() && path.is_file() && seen.insert(path.clone()) {
                 files.push(path);
-                if files.len() >= MAX_FILES {
-                    break;
-                }
             }
         }
         files
@@ -1279,6 +1279,25 @@ mod shortcut {
                 std::env::temp_dir().display()
             );
             assert_eq!(super::parse(&output), vec![here]);
+        }
+
+        /// Of 620 files, 120 were left out of what the ring made, unsaid.
+        #[test]
+        fn every_file_is_taken_however_many() {
+            let dir = std::env::temp_dir().join(format!("warraq-ring-many-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let files: Vec<_> = (0..620).map(|n| dir.join(format!("{n}.pdf"))).collect();
+            for file in &files {
+                std::fs::write(file, b"%PDF").unwrap();
+            }
+            let output: String = files.iter().map(|f| format!("{}\n", f.display())).collect();
+            let (selected, dropped) = (super::parse(&output), super::super::let_go(&files));
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(
+                (selected.len(), dropped.len()),
+                (620, 620),
+                "selected, dropped"
+            );
         }
     }
 }

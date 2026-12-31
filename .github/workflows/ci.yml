@@ -107,6 +107,19 @@ jobs:
         run: pnpm --filter @warraq/web e2e:ask
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # What a failed click-through leaves: for each failed test, the page as it
+      # stood (Playwright's error-context.md). Without it a failure seen only on
+      # these machines could not be read: one signature test failed four of the
+      # seven builds of 2026-12-21 and left the one line of its error.
+      - name: Keep what the failed click-through saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          retention-days: 7
+          name: warraq-e2e-failures
+          path: apps/web/test-results/**/error-context.md
+          if-no-files-found: ignore
       - name: Validate the extension (manifest keys + Chrome --pack-extension)
         run: pnpm --filter @warraq/extension check
       # The uploads below may not fail the job, so what they used to check
@@ -272,3 +285,51 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/msi/*.msi
             apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      # A PDF opened the way a person opens one, in the app as this pull
+      # request builds it. The double-click that did not open on the owner's
+      # PC was fixed once and came back with an update
+      # (docs/testing/regressions.md, entries 2 and 3), so every pull request
+      # proves it on both systems, not only a release: closed, running, three
+      # at once, in the background, an Arabic name, and open > change > save >
+      # open again. No continue-on-error. After the upload above, so that a
+      # red check still leaves its installer to try. A few minutes each.
+      - name: open check (PDFs opened from outside, and a save)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app="$(ls -d apps/desktop/src-tauri/target/release/bundle/macos/*.app | head -n 1)"
+          ./scripts/ci/open-check.sh "$app" tests/fixtures/layers/layers.pdf open-check
+      - name: open check (PDFs opened from outside, and a save)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+      - name: keep the open check's log and screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: open-check-${{ matrix.os }}
+          path: open-check/
+          if-no-files-found: ignore
+
+  # (e) The open-a-file checks, tried without the app. The two scripts that
+  #     prove a double-clicked PDF opens (scripts/ci/open-check.ps1 and .sh)
+  #     run at the end of the longest jobs, on Windows and on a Mac. Here
+  #     their own logic runs against a stand-in app, so a mistake in a check
+  #     shows in two minutes, and as the check's own, not as a red build of a
+  #     correct app an hour later: five were found this way on 2026-12-26,
+  #     before the checks' first real run. PowerShell is on GitHub's Ubuntu
+  #     machines already.
+  open-checks:
+    name: open-checks
+    runs-on: ubuntu-latest
+    # The checks wait for an app's lines: one that waits for ever must not
+    # hold a machine for six hours.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Windows and Mac open checks, against a stand-in app
+        run: scripts/ci/dry-run/open-checks.sh

@@ -55,6 +55,11 @@ pub fn bitmap_size(width: f32, height: f32, scale: f32) -> Result<(u32, u32), Re
     }
 }
 
+/// How many of the sequences round a glyph are kept, the outermost first: a
+/// made-up page of a hundred thousand of them, one inside the other, each
+/// with a letter in it, is five thousand million places to keep.
+pub const MAX_NESTED: usize = 64;
+
 /// The marked-content sequences glyphs were drawn in (`BMC`/`BDC` … `EMC`):
 /// each sequence's tag, in the order they began, and for each glyph the
 /// sequences it is inside, outermost first. The sequences' properties —
@@ -67,6 +72,13 @@ pub struct MarkedGlyphs {
     /// after them, from its annotations' appearances (a filled form field's
     /// value among them), which are not the page's text to edit.
     pub page_glyphs: usize,
+    /// The operator that drew each glyph: its place in `shows`.
+    pub drawn_by: Vec<u32>,
+    /// The operators that show text, in the order they are met, those that
+    /// draw nothing too: where the pen stands as each begins, in page space.
+    pub shows: Vec<(f32, f32)>,
+    /// How many of those are the page's own content's.
+    pub page_shows: usize,
 }
 
 /// A straight line the page draws along one axis — a stroke, or a filled
@@ -87,13 +99,24 @@ pub struct Rule {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Drawing {
     pub rules: Vec<Rule>,
-    /// `[x0, top, x1, bottom]`, page space.
+    /// `[x0, top, x1, bottom]`, page space; the first `MAX_PICTURES` of them.
     pub pictures: Vec<[f32; 4]>,
+    /// Where the letters one can see stand, the first `MAX_LETTERS` of them:
+    /// not a scan's invisible text layer, nor text under a picture.
+    pub letters: Vec<(f32, f32)>,
 }
 
 /// No page yields more rules than this: past it the page is a drawing (a map,
 /// a chart), not a form, and its rules are not read at all.
 pub const MAX_RULES: usize = 4000;
+
+/// Pictures of one page that are kept at most. A scan handed over in strips of
+/// a few rows each has some hundreds.
+pub const MAX_PICTURES: usize = 1000;
+
+/// Letters whose places a `Drawing` keeps at most: some ten pages' worth of
+/// print, and only to tell a page of text from a scan.
+pub const MAX_LETTERS: usize = 20_000;
 
 pub trait RenderDoc {
     fn page_count(&self) -> usize;
@@ -107,6 +130,11 @@ pub trait RenderDoc {
         &self,
         index: usize,
     ) -> Result<(Vec<PositionedGlyph>, MarkedGlyphs), RenderError>;
+    /// The page's content as it was read to be drawn, white space between
+    /// its streams; `None` when there is none, or it is not known.
+    fn content(&self, _index: usize) -> Option<&[u8]> {
+        None
+    }
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;

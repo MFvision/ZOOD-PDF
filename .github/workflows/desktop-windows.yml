@@ -199,6 +199,21 @@ jobs:
           set -o pipefail
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib remote -- --include-ignored --nocapture --test-threads=1 2>&1 | tee test-remote.log
 
+      # The installer, installed, and PDFs opened the way a person opens
+      # them: closed, running, three at once, in the background, an Arabic
+      # name and a long path, then open > change > save > open again
+      # (docs/testing/regressions.md, entry 2). Last, so the installer and
+      # the other checks are out whatever it finds, and with no
+      # continue-on-error: a PDF that does not open fails the run. Its log
+      # and screenshots go to ci-logs.
+      - name: open PDFs from outside (the installed app)
+        id: open
+        if: ${{ !cancelled() && !inputs.weight_only }}
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+
       - name: record the outcome
         if: always()
         shell: bash
@@ -216,6 +231,7 @@ jobs:
             echo "ask check: ${{ steps.ask.outcome }}"
             echo "perf check: ${{ steps.perf.outcome }}"
             echo "screenshot check: ${{ steps.shots.outcome }}"
+            echo "open check: ${{ steps.open.outcome }}"
             echo "finished: $(date -u +%Y-%m-%dT%H:%MZ)"
           } > status.txt
           [ -d ../ring-check ] && cp -r ../ring-check ring-check
@@ -223,6 +239,7 @@ jobs:
           [ -d ../quick-check ] && cp -r ../quick-check quick-check
           [ -d ../perf-check ] && cp -r ../perf-check perf-check
           [ -d ../shot-check ] && cp -r ../shot-check shot-check
+          [ -d ../open-check ] && cp -r ../open-check open-check
           for f in build test-core test-desktop test-remote; do
             [ -f "../$f.log" ] && tail -n 250 "../$f.log" > "$f.log"
           done

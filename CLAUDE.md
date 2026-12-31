@@ -86,6 +86,17 @@ One engine, one interface, thin hosts:
 - **How a document moves.** `state/AppContext.tsx` keeps each open document as bytes and hands
   it between EmbedPDF and the engine. EmbedPDF writes files whole, so what it saves goes
   through the engine's `file.rebase`, which appends only the changed objects to the original.
+  Two holders means one of them is behind while a change is handed over: everything that
+  reads the open file (Save, the recovery copy, print, export, a tool, a tab being left) goes
+  through `readDocument` there, which asks `state/docTruth.ts` which copy is current and
+  hands back the generation it read. Never read `documentRef` or EmbedPDF's export directly,
+  and never say "saved" except through `markSaved(generation)`. A change the engine makes is
+  part of the file from the moment it is asked for: it runs under `underWay` (Save, a tab
+  being left or closed and the hand-over wait for it), tells the state through
+  `changeDocument`, and asks `stillOpen` before it keeps what it made. The engine's own copy
+  is the file only in Organize pages and Edit text: anywhere else a change is made as a tool
+  makes one, to the file as it is on screen (`readFile`), and the result replaces the document
+  in both holders (`replaceFile`; for page changes `changePagesInView`).
 - **How the interface reaches the engine.** Always through `core/client.ts`: a Web Worker
   running the WASM in a browser, Tauri commands (`core/host-tauri.ts` to
   `src-tauri/src/core_bridge.rs`) on the desktop. A tool's work is one call: an `op` such as
@@ -115,8 +126,10 @@ packages/core/            the Rust engine (its own cargo workspace)
   fuzz/                   cargo-fuzz targets (nightly)
   API.md                  the engine's contract: every op, its arguments and its answer
 packages/ui/src/          the interface
-  core/                   engine client, worker, desktop bridge (host-tauri.ts), mock engine
-  state/                  AppContext (documents, services), reducer, tabs, settings, preferences
+  core/                   engine client, worker, desktop bridge (host-tauri.ts), mock engine,
+                          failures.ts (how a failure is said) and the silent-catch guard
+  state/                  AppContext (documents, services), docTruth (which copy of the open
+                          file is current), reducer, tabs, settings, preferences
   shell/                  window, toolbar, tab bar, menus (menuModel.ts), keyboard shortcuts
   i18n/                   en.json and ar.json: every word the interface shows
   styles/                 tokens.css, looks.css and looks/, components.css, motion.css
@@ -139,11 +152,16 @@ apps/ios/                 SwiftUI app: PDFEditor/, WarraqCore/ (Swift wrapper), 
 website/                  the public site, help pages, and api/support (PHP relay)
 tests/corpus/arabic/      the Arabic corpus with truth text; tests/acid/ scores it
 tests/golden/ fixtures/ fonts/   reference renders, sample files, the bundled OFL faces
-scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks), support/
-                          (guide pictures and PDFs), icon/, windows/ (Store package)
+scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, the
+                          open-a-file check of the built app, and dry-run/, which tries that
+                          check on Linux against a stand-in app), support/ (guide pictures
+                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory)
 docs/                     HANDOVER.md, STATUS.md, feature-matrix.md, architecture.md,
-                          decisions/ (ADRs), design/README.md, updates.md, cloud.md, local-ai.md,
-                          store.md, support/, backlog/ (the owner's own test notes), research/
+                          architecture-assessment.md (rebuild or repair, measured), decisions/
+                          (ADRs), design/README.md, updates.md, cloud.md, local-ai.md, store.md,
+                          support/, backlog/ (the owner's own test notes), research/, testing/
+                          (feature-map.md: every feature and its test; the sweep, regressions
+                          that came back, settings-proof.md, benchmarks.md)
 .github/workflows/        CI, releases, Windows build, iOS compile, Android, website
 ```
 
@@ -186,6 +204,10 @@ cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --features ff
 cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo clippy --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+# The open-a-file checks themselves, after a change to scripts/ci/open-check.* or to a line
+# the app writes to its debug log (Linux only; the Windows half needs PowerShell 7)
+scripts/ci/dry-run/open-checks.sh
 
 # Browser tests: rebuild the engine and the web app first, every time
 pnpm build:core && pnpm --filter @warraq/web build
@@ -267,6 +289,10 @@ CARGO_TARGET_DIR="$PWD/.tools/wasm-target" wasm-pack build packages/core/warraq-
   --target web --release --no-opt --out-dir ../../ui/src/core-wasm --out-name warraq_core
 ```
 
+PowerShell is not installed there either: for `scripts/ci/dry-run/open-checks.sh`, unpack
+PowerShell 7's Linux archive (MIT, from its releases on GitHub) outside the repository and
+give its path in `PWSH`, or run the Mac half alone (`open-checks.sh mac`).
+
 `verify.sh` needs zsh, so run its steps one by one. The desktop host needs WebKitGTK (the apt
 list is in `ci.yml`) and often cannot be built; there is no Xcode and no Android SDK. For those, CI on the pull request is the
 check, and the report says so.
@@ -329,6 +355,10 @@ The desktop host (Rust, Tauri):
   called only after `isTauriHost()`. The web app must still work without it.
 - It ships on Windows and macOS: code under `#[cfg(target_os = …)]` must compile on both.
 - Files are read and written only at paths the person picked or dropped.
+- The app's own small files go through `src/kept.rs` (or `save::keep`, which the settings
+  fixed in 0.4.45 write with): a missing file is "nothing yet", an unreadable one is an error
+  (never written over), a damaged one is set aside first, and a write is atomic and returns
+  its error. A command never answers "done" for a change that is only in memory.
 - `tests/desktop_contract.rs` pins the configuration (permissions, `custom-protocol`, the
   title bar, the updater). Read it before changing `tauri*.conf.json` or `capabilities/`.
 
@@ -342,6 +372,11 @@ The interface (TypeScript, React):
   the default): a damaged or old entry once opened the app to a white page.
 - **A result belongs to the document it was made from.** Keep the document's id with it, so
   another tab never shows or saves it.
+- **No silent failures.** A failure on something the person did, or that the app keeps for
+  them, is said in words (`core/failures.ts`: `reportFailure`, `orReport`, `quietly`,
+  `onlyLogged`). A read that failed is never taken for "nothing stored": nothing is written
+  over it. `core/silentCatches.test.ts` fails a new catch that does nothing unless it is in
+  `core/silentCatches.allow.ts` with its reason.
 - CSS uses logical properties and tokens only (see Design rules).
 
 The iPhone and iPad app (Swift): Swift 6 with strict concurrency; strings in the `.xcstrings`
@@ -357,6 +392,24 @@ Tests:
   `./helpers`, whose `stayLocal` fixture fails any test that lets a request leave the app.
 - **Never weaken a test to get green:** no skip, no loosened assertion, no refreshed baseline
   that hides a change you did not intend.
+- **A change to how the open file is read, saved or handed between the two engines** runs
+  `e2e/save-integrity.spec.ts` and `e2e/lifecycle.spec.ts` before it is called done. They press
+  Save, another tool or another tab in the same breath as a change, which is where an older
+  copy of the file used to be written (0.4.45 passed 14 of the first one's 29 tests).
+- **The owner's method for fix work (2026-12-31)**, from the pstack rules he sent (the method
+  only; one agent at a time stays the rule unless he asks for more, as he did for the fixes of
+  version 1.0: builders, checkers and a judge). Write the job's steps
+  into the checklist first, and leave a skipped step on it with its reason. Reproduce before
+  fixing, and run the same reproduction after. Say of every claim whether it was measured,
+  inferred or guessed. Prove a fix on the real thing where the problem showed (his are on
+  Windows, at 200% scaling), and say so when that could not be done. Before a fix is called
+  done, a fresh reviewer tries to break it, and only what a command shows failing counts.
+  Never hand him a check you could run. His five checks: a speed claim reruns the committed
+  benchmark cold on a production build (`scripts/bench/`); before code is deleted, three of its
+  lines are broken to see the tests go red; a bug's test fails on the commit before its fix; an
+  unwritten rule of a module is proven, or has a failing test as its counterexample; a
+  smoothness claim has a frame-time profile before and after on the same device. The whole of
+  it: `docs/backlog/owner-notes-2026-12-31.md`.
 
 Git: one branch per job from `app`; commit subjects in plain words that say what changed for
 the person ("Compress: a smaller copy is only offered for the document it was made from");

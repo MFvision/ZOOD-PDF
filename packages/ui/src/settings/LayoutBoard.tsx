@@ -123,6 +123,9 @@ interface Drag<T> {
 const SCROLL_EDGE = 48;
 const SCROLL_STEP = 14;
 
+/** How long after a tap its own click may still arrive (a touch screen sends it late). */
+const TAP_CLICK_MS = 700;
+
 /** The nearest thing around `element` that scrolls up and down. */
 function scrollerOf(element: HTMLElement | null): HTMLElement | null {
   for (let one = element?.parentElement ?? null; one; one = one.parentElement) {
@@ -177,6 +180,8 @@ export function LayoutBoard<T extends string>({
   const [held, setHeld] = useState<T | null>(null);
   const [said, setSaid] = useState('');
   const skipClick = useRef(false);
+  // The tap just taken from a pointer's release, so its click is not taken as a second one.
+  const tapped = useRef<{ item: T; at: number } | null>(null);
 
   const all: Places<T> = {};
   for (const zone of zones) all[zone.id] = [...(layout[zone.id] ?? [])];
@@ -320,7 +325,19 @@ export function LayoutBoard<T extends string>({
     if (!drag || event.pointerId !== drag.pointer) return;
     if (board.current?.hasPointerCapture(event.pointerId)) board.current.releasePointerCapture(event.pointerId);
     setDrag(null);
-    if (!drag.moved) return;
+    if (!drag.moved) {
+      // A press let go where it began is a tap, and it is taken here, not from
+      // the click: the board holds the pointer from the press on, and a browser
+      // now gives the click of a held pointer to whoever holds it (Chrome 158,
+      // so WebView2 on Windows). The tile never heard its click, and nothing
+      // could be picked up by a tap or a click: only by dragging, or from the
+      // keyboard (the settings proof, 2026-12-21).
+      if (event.type !== 'pointercancel') {
+        tap(drag.item);
+        tapped.current = { item: drag.item, at: event.timeStamp };
+      }
+      return;
+    }
     // A drag ends with no click.
     skipClick.current = true;
     window.setTimeout(() => (skipClick.current = false), 0);
@@ -449,6 +466,10 @@ export function LayoutBoard<T extends string>({
         onPointerDown={(event) => grab(event, one)}
         onClick={(event) => {
           event.stopPropagation();
+          // A browser that still gives the tile the click of a tap already taken on the release.
+          const done = tapped.current;
+          tapped.current = null;
+          if (done && done.item === one && event.timeStamp - done.at < TAP_CLICK_MS) return;
           tap(one);
         }}
         onKeyDown={(event) => keys(event, one)}

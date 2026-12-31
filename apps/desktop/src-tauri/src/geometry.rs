@@ -230,6 +230,124 @@ pub fn place<R: Runtime>(window: &WebviewWindow<R>, at: (f64, f64), size: (f64, 
     }
 }
 
+/// A monitor as Tauri gives it: place and size in real pixels, its factor.
+pub type Monitor = ((i32, i32), (u32, u32), f64);
+
+/// A monitor kept from earlier (Ask ZOOD keeps the one the pointer was on),
+/// in the watcher's units.
+pub fn screen_from(monitor: Monitor) -> Screen {
+    screen(monitor.0, monitor.1, monitor.2, Units::native())
+}
+
+/// Where a window of `size` goes to sit flush with the top of `screen`, in
+/// the middle (Ask ZOOD's island). All in the watcher's units.
+pub fn top_middle(size: (f64, f64), screen: &Screen) -> (f64, f64) {
+    let (left, top, width, _, _) = *screen;
+    (left + ((width - size.0) / 2.0).floor(), top)
+}
+
+/// Where a window of `size` goes to sit in the middle of the bottom of
+/// `screen`, `gap` points above its edge (the island out of the guide's way,
+/// above the taskbar or the Dock).
+pub fn bottom_middle(size: (f64, f64), screen: &Screen, gap: f64) -> (f64, f64) {
+    let (left, top, width, height, scale) = *screen;
+    (
+        left + ((width - size.0) / 2.0).floor(),
+        top + height - size.1 - (gap * scale).round(),
+    )
+}
+
+/// Where a window of `size` goes on the right edge of `screen`, `margin`
+/// points in and a third of the way down (the bubble's first place).
+pub fn right_edge(size: (f64, f64), screen: &Screen, margin: f64) -> (f64, f64) {
+    let (left, top, width, height, scale) = *screen;
+    (
+        left + width - size.0 - (margin * scale).round(),
+        top + (height / 3.0).floor(),
+    )
+}
+
+/// The place and size of a window that covers `screen` but for `short` of
+/// the watcher's units at the bottom (the glow: a window on top that covers
+/// a whole screen is taken by Windows for a full-screen app).
+pub fn covering(screen: &Screen, short: f64) -> ((f64, f64), (f64, f64)) {
+    let (left, top, width, height, _) = *screen;
+    ((left, top), (width, (height - short).max(1.0)))
+}
+
+/// A window's place as Tauri reports it (real pixels, by the scale of the
+/// screen the window was on) in the watcher's units, if one of `monitors`
+/// holds it. None when no screen does: the screen it was left on is gone,
+/// and a window put back there would be out of reach.
+///
+/// A Mac counts a window's place in points; Tauri multiplies them by the
+/// window's own scale, and dividing by another screen's scale (the stale
+/// one, of wherever the window happens to be now) put it somewhere else.
+pub fn kept_place(at: (i32, i32), monitors: &[Monitor], units: Units) -> Option<(f64, f64)> {
+    let (x, y) = (f64::from(at.0), f64::from(at.1));
+    monitors.iter().find_map(|(position, size, factor)| {
+        let (left, top) = (f64::from(position.0), f64::from(position.1));
+        let inside =
+            x >= left && x < left + f64::from(size.0) && y >= top && y < top + f64::from(size.1);
+        let unit = match units {
+            Units::Pixels => 1.0,
+            Units::Points => sound(*factor),
+        };
+        inside.then_some((x / unit, y / unit))
+    })
+}
+
+/// A window's place (real pixels as Tauri reports it, on a screen of
+/// `scale`) moved `step` points down and right, in the watcher's units: a
+/// new document window beside the one it came from.
+pub fn stepped(at: (i32, i32), scale: f64, units: Units, step: f64) -> (f64, f64) {
+    let scale = sound(scale);
+    let (x, y) = (f64::from(at.0), f64::from(at.1));
+    match units {
+        Units::Pixels => {
+            let step = (step * scale).round();
+            (x + step, y + step)
+        }
+        Units::Points => (x / scale + step, y / scale + step),
+    }
+}
+
+/// Tauri's monitors, as `kept_place` takes them.
+pub fn monitors_of(monitors: &[tauri::Monitor]) -> Vec<Monitor> {
+    monitors
+        .iter()
+        .map(|m| {
+            let (at, size) = (m.position(), m.size());
+            ((at.x, at.y), (size.width, size.height), m.scale_factor())
+        })
+        .collect()
+}
+
+/// A window's place and the scale of the screen it is on, as Tauri reports
+/// them, for `stepped`.
+pub fn place_of<R: Runtime>(window: &WebviewWindow<R>) -> Option<((i32, i32), f64)> {
+    let at = window.outer_position().ok()?;
+    Some(((at.x, at.y), window.scale_factor().unwrap_or(1.0)))
+}
+
+/// A window's size in points.
+pub fn points_of<R: Runtime>(window: &WebviewWindow<R>) -> Option<(f64, f64)> {
+    let size = window.inner_size().ok()?;
+    let scale = sound(window.scale_factor().unwrap_or(1.0));
+    Some((
+        f64::from(size.width) / scale,
+        f64::from(size.height) / scale,
+    ))
+}
+
+/// Moves a window to `at`, in the watcher's units, its size left alone.
+pub fn move_to<R: Runtime>(window: &WebviewWindow<R>, at: (f64, f64)) {
+    let _ = match Units::native() {
+        Units::Pixels => window.set_position(tauri::PhysicalPosition::new(at.0, at.1)),
+        Units::Points => window.set_position(tauri::LogicalPosition::new(at.0, at.1)),
+    };
+}
+
 /// A drag's position in `window`, in its page's pixels.
 pub fn drag_point<R: Runtime>(
     window: &tauri::Window<R>,
@@ -402,5 +520,156 @@ mod tests {
             "and it ends where it was asked to be"
         );
         assert_eq!(steps(Units::Points), &[Step::Size, Step::Move]);
+    }
+
+    /// The laptop at 200% (main) with a monitor at 100% to its left, as
+    /// Tauri gives them on each system: on a Mac each screen's place is its
+    /// place in points times its own scale.
+    const PC: [Monitor; 2] = [((0, 0), (2880, 1800), 2.0), ((-1920, 0), (1920, 1080), 1.0)];
+    const MAC: [Monitor; 2] = [((0, 0), (2880, 1800), 2.0), ((-1920, 0), (1920, 1080), 1.0)];
+
+    /// Fails with the island placed in real pixels on a Mac: there Tauri
+    /// turned them to points by the scale of the screen the island was last
+    /// on, so going from the Retina screen to the plain one put it at half
+    /// the distance, on the wrong screen.
+    #[test]
+    fn the_island_sits_in_the_top_middle_of_each_screen_whatever_the_others_scale() {
+        // Windows: 460 points are 920 real pixels at 200%, 460 at 100%.
+        let main = screen(PC[0].0, PC[0].1, PC[0].2, Units::Pixels);
+        let size = sized((460.0, 120.0), &main);
+        assert_eq!(size, (920.0, 240.0));
+        assert_eq!(top_middle(size, &main), (980.0, 0.0));
+        let left = screen(PC[1].0, PC[1].1, PC[1].2, Units::Pixels);
+        let size = sized((460.0, 120.0), &left);
+        assert_eq!(size, (460.0, 120.0));
+        assert_eq!(top_middle(size, &left), (-1190.0, 0.0));
+        // A Mac: points on both, whatever each screen's scale.
+        let main = screen(MAC[0].0, MAC[0].1, MAC[0].2, Units::Points);
+        let size = sized((460.0, 120.0), &main);
+        assert_eq!(size, (460.0, 120.0));
+        assert_eq!(top_middle(size, &main), (490.0, 0.0));
+        let left = screen(MAC[1].0, MAC[1].1, MAC[1].2, Units::Points);
+        assert_eq!(
+            top_middle(sized((460.0, 120.0), &left), &left),
+            (-1190.0, 0.0)
+        );
+        // In the middle at every scale: as much room left as right.
+        for scale in SCALES {
+            for units in [Units::Pixels, Units::Points] {
+                let s = screen((-2560, -300), (2560, 1440), scale, units);
+                let size = sized((460.0, 120.0), &s);
+                let (x, y) = top_middle(size, &s);
+                assert_eq!(y, s.1);
+                let (before, after) = (x - s.0, s.0 + s.2 - (x + size.0));
+                // Whole units on the left; a screen's width in points may
+                // end in a fraction (2560 pixels at 300%).
+                assert!((before - after).abs() < 2.0, "{units:?} at {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_island_aside_sits_above_the_bottom_edge_by_the_screens_own_scale() {
+        for scale in SCALES {
+            // Windows: the gap of 96 points is in that screen's real pixels.
+            let s = screen((-1920, 0), (1920, 1080), scale, Units::Pixels);
+            let size = sized((460.0, 200.0), &s);
+            let (x, y) = bottom_middle(size, &s, 96.0);
+            assert!(
+                close(y + size.1 + (96.0 * scale).round(), 1080.0),
+                "at {scale}"
+            );
+            assert_eq!(x, top_middle(size, &s).0);
+            // A Mac: points.
+            let s = screen((0, 0), (2880, 1800), scale, Units::Points);
+            let size = sized((460.0, 200.0), &s);
+            let (_, y) = bottom_middle(size, &s, 96.0);
+            assert!(close(y + 200.0 + 96.0, 1800.0 / scale), "at {scale}");
+        }
+    }
+
+    #[test]
+    fn the_bubbles_first_place_is_whole_on_the_screen_at_every_scale() {
+        for scale in SCALES {
+            for units in [Units::Pixels, Units::Points] {
+                let s = screen((0, 0), (2880, 1800), scale, units);
+                let size = sized((64.0, 64.0), &s);
+                let (x, y) = right_edge(size, &s, 16.0);
+                assert!(x >= s.0 && x + size.0 <= s.0 + s.2, "{units:?} at {scale}");
+                assert!(y >= s.1 && y + size.1 <= s.1 + s.3, "{units:?} at {scale}");
+                // 16 points from the right edge, in that screen's units.
+                assert!(close(s.0 + s.2 - (x + size.0), (16.0 * s.4).round()));
+            }
+        }
+    }
+
+    #[test]
+    fn the_glow_covers_its_screen_but_for_one_unit() {
+        let s = screen((-1920, 0), (1920, 1080), 1.0, Units::Pixels);
+        assert_eq!(covering(&s, 1.0), ((-1920.0, 0.0), (1920.0, 1079.0)));
+        let s = screen((0, 0), (2880, 1800), 2.0, Units::Points);
+        assert_eq!(covering(&s, 1.0), ((0.0, 0.0), (1440.0, 899.0)));
+        assert_eq!(covering(&(0.0, 0.0, 10.0, 0.5, 1.0), 1.0).1, (10.0, 1.0));
+    }
+
+    /// Fails with the bubble put back in real pixels on a Mac: a place kept
+    /// on the plain screen (-1000 points) was divided by the Retina screen's
+    /// 2, where the new window is made, and the bubble came back 500 points
+    /// from where it was left.
+    #[test]
+    fn a_kept_place_comes_back_on_the_screen_it_was_left_on() {
+        // Windows: real pixels, the same number back.
+        assert_eq!(
+            kept_place((-1000, 300), &PC, Units::Pixels),
+            Some((-1000.0, 300.0))
+        );
+        assert_eq!(
+            kept_place((2000, 900), &PC, Units::Pixels),
+            Some((2000.0, 900.0))
+        );
+        // A Mac: by the scale of the screen it was on, not of any other.
+        assert_eq!(
+            kept_place((-1000, 300), &MAC, Units::Points),
+            Some((-1000.0, 300.0))
+        );
+        assert_eq!(
+            kept_place((2000, 900), &MAC, Units::Points),
+            Some((1000.0, 450.0))
+        );
+        // An edge belongs to one screen.
+        assert_eq!(kept_place((0, 0), &MAC, Units::Points), Some((0.0, 0.0)));
+        assert_eq!(kept_place((-1, 0), &MAC, Units::Points), Some((-1.0, 0.0)));
+    }
+
+    #[test]
+    fn a_place_kept_on_a_screen_that_is_gone_is_not_gone_back_to() {
+        // The monitor on the left was unplugged.
+        let alone = [PC[0]];
+        for units in [Units::Pixels, Units::Points] {
+            assert_eq!(kept_place((-1000, 300), &alone, units), None);
+            assert_eq!(kept_place((-20000, -20000), &PC, units), None);
+            assert_eq!(kept_place((100, 100), &[], units), None);
+        }
+    }
+
+    #[test]
+    fn a_new_document_window_steps_away_by_the_scale_of_the_screen_it_is_on() {
+        for scale in SCALES {
+            // Windows: 28 points in that screen's real pixels.
+            let step = (28.0 * scale).round();
+            assert_eq!(
+                stepped((-1900, 40), scale, Units::Pixels, 28.0),
+                (-1900.0 + step, 40.0 + step)
+            );
+            // A Mac: the place back in points first, then 28 points.
+            let (x, y) = stepped((-1900, 40), scale, Units::Points, 28.0);
+            assert!(close(x, -1900.0 / scale + 28.0) && close(y, 40.0 / scale + 28.0));
+        }
+        // A scale that cannot be right is taken as none.
+        assert_eq!(stepped((10, 10), 0.0, Units::Points, 28.0), (38.0, 38.0));
+        assert_eq!(
+            stepped((10, 10), f64::NAN, Units::Pixels, 28.0),
+            (38.0, 38.0)
+        );
     }
 }

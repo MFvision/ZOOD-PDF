@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { defaultLook, readPreferences } from '../state/preferences';
 import { getSettings, useSettings } from '../state/settings';
 import type { AppSettings } from '../state/settings';
@@ -46,7 +46,8 @@ export function applyChosenLook(root: HTMLElement, settings: AppSettings = getSe
  */
 export function useChosenLook(night = false): void {
   const settings = useSettings();
-  useEffect(() => {
+  // Before the window is drawn, so it never shows a frame in another look.
+  useLayoutEffect(() => {
     const apply = () => applyChosenLook(globalThis.document.documentElement, settings, night);
     apply();
     globalThis.addEventListener('storage', apply);
@@ -54,10 +55,15 @@ export function useChosenLook(night = false): void {
   }, [settings, night]);
 }
 
-/** Keeps <html> in step with the settings, in the main window. */
+/**
+ * Keeps <html> in step with the settings, in the main window. Before the
+ * window is drawn, not after: the accent, the icon size and the rest came a
+ * frame or two late at every start, so the window opened in the look's own
+ * colours and sizes and then changed (the settings proof, 2026-12-21).
+ */
 export function SettingsEffects() {
   const settings = useSettings();
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyAppearance(globalThis.document.documentElement, settings);
   }, [settings]);
   return null;

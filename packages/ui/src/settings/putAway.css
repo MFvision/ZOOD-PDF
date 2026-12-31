@@ -101,7 +101,7 @@
   gap: 8px;
 }
 
-.putaway-editor .putaway-days {
+.putaway-editor .putaway-days .text-input {
   inline-size: 64px;
 }
 

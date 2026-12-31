@@ -60,8 +60,18 @@ pub const TOOLS: &[&str] = &[
 ];
 /// The tool that is the editor's own: its file opens there, at that tool.
 pub const EDITOR_TOOLS: &[(&str, &str)] = &[("sign", "fillSign")];
-/// More than anyone selects by hand; a bound on what one request holds.
-const MAX_FILES: usize = 500;
+/// The tools whose window is the document itself, its pages there to choose
+/// from or to cut between: those that ask (`mode: 'ask'` in
+/// `packages/ui/src/quick/plan.ts`; `tests/desktop_contract.rs` keeps the two
+/// the same).
+pub const PAGE_TOOLS: &[&str] = &[
+    "split",
+    "extract",
+    "resize",
+    "watermark",
+    "protect",
+    "unlock",
+];
 /// How long requests for the same tool are gathered before the window opens.
 const GATHER: Duration = Duration::from_millis(450);
 /// A quick window that has not asked for its job by then is shown again and
@@ -151,7 +161,7 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
             tool = TOOLS.iter().find(|t| **t == id).map(|t| t.to_string());
             continue;
         }
-        if arg.starts_with("--") || files.len() >= MAX_FILES {
+        if arg.starts_with("--") {
             continue;
         }
         let path = PathBuf::from(arg);
@@ -159,11 +169,25 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
             Some(cwd) if path.is_relative() => cwd.join(path),
             _ => path,
         };
-        if path.is_file() && !files.contains(&path) {
+        if path.is_file() {
             files.push(path);
         }
     }
-    Some(QuickRequest { tool, files })
+    let mut once = Vec::new();
+    gather(&mut once, files);
+    Some(QuickRequest { tool, files: once })
+}
+
+/// Adds a request's files to those gathered for its tool, each once. All of
+/// them: a file dropped here would be missing from what the tool makes, with
+/// nobody told.
+fn gather(gathered: &mut Vec<PathBuf>, files: Vec<PathBuf>) {
+    let mut seen: HashSet<PathBuf> = gathered.iter().cloned().collect();
+    for file in files {
+        if seen.insert(file.clone()) {
+            gathered.push(file);
+        }
+    }
 }
 
 /// Takes a request: its files go in the file scope, and a window opens once
@@ -197,12 +221,7 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
             return;
         };
         let first = !gathering.contains_key(&key);
-        let files = gathering.entry(key.clone()).or_default();
-        for file in request.files {
-            if files.len() < MAX_FILES && !files.contains(&file) {
-                files.push(file);
-            }
-        }
+        gather(gathering.entry(key.clone()).or_default(), request.files);
         first
     };
     if !first {
@@ -355,6 +374,17 @@ pub fn files_of(files: Vec<PathBuf>) -> Vec<QuickFile> {
         .collect()
 }
 
+/// How large a quick window opens, in the system's points: with a document in
+/// it, two rows of five pages large enough to know, and as large when no tool
+/// is named, since one of those may be picked in it. The others only say how
+/// far they are.
+fn window_size(tool: Option<&str>) -> (f64, f64) {
+    match tool {
+        Some(tool) if !PAGE_TOOLS.contains(&tool) => (680.0, 620.0),
+        _ => (920.0, 720.0),
+    }
+}
+
 fn open_window<R: Runtime>(
     app: &AppHandle<R>,
     state: &QuickState,
@@ -387,14 +417,17 @@ fn open_window<R: Runtime>(
         .lock()
         .ok()
         .and_then(|mut tickets| tickets.remove(tool.as_deref().unwrap_or_default()));
+    let (width, height) = window_size(tool.as_deref());
     if let Ok(mut jobs) = state.jobs.lock() {
         jobs.insert(label.clone(), job_of(tool, files, ticket));
     }
     let window =
         WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html?quick=1".into()))
             .title(title(&crate::presence::load(app).lang))
-            .inner_size(680.0, 620.0)
+            .inner_size(width, height)
             .min_inner_size(400.0, 460.0)
+            // A small screen at 200 % is not as high as that: its button would be under the taskbar.
+            .prevent_overflow()
             .center()
             .always_on_top(true)
             .visible(true)
@@ -470,7 +503,6 @@ pub fn quick_outcome<R: Runtime>(
         .iter()
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && p.is_file() && scope.is_allowed(p))
-        .take(MAX_FILES)
         .collect();
     if let Ok(mut kept) = state.made.lock() {
         if kept.len() + files.len() > MAX_MADE {
@@ -534,6 +566,12 @@ pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     // A run started in the background has no Dock icon until the editor comes.
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    raise(&window);
+    Some(window)
+}
+
+/// Shows `window` in front of the other programs' windows, with the keyboard.
+pub fn raise<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.unminimize();
     let _ = window.show();
     // Windows may refuse the front to an app the person is not using (a PDF
@@ -546,7 +584,6 @@ pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         let _ = window.set_always_on_top(false);
     }
     let _ = window.set_focus();
-    Some(window)
 }
 
 /// Closes the quick window asking; its job is forgotten. When it was the only
@@ -615,6 +652,34 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// 620 files chosen and "Combine": 120 of them were in no file, and the
+    /// window said "All done".
+    #[test]
+    fn every_chosen_file_is_taken_however_many() {
+        let dir = scratch("many");
+        let files: Vec<PathBuf> = (0..620).map(|n| dir.join(format!("{n}.pdf"))).collect();
+        for file in &files {
+            std::fs::write(file, b"%PDF").unwrap();
+        }
+        let names: Vec<String> = ["--quick".to_string(), "--tool=combine".to_string()]
+            .into_iter()
+            .chain(files.iter().map(|f| f.to_string_lossy().into_owned()))
+            .collect();
+        let launched = args(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(
+            parse(&launched, None).unwrap().files.len(),
+            620,
+            "in one launch"
+        );
+        // Windows may start the app once for each file: they are gathered.
+        let mut gathered = Vec::new();
+        for file in files.iter().chain(&files) {
+            gather(&mut gathered, vec![file.clone()]);
+        }
+        assert_eq!(gathered, files, "in many launches, each once");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn an_unknown_tool_and_other_flags_are_ignored() {
         let request = parse(&args(&["--quick", "--tool=format-disk", "--verbose"]), None).unwrap();
@@ -625,6 +690,19 @@ mod tests {
                 files: vec![]
             }
         );
+    }
+
+    #[test]
+    fn a_window_that_shows_a_document_has_room_for_its_pages() {
+        let (width, height) = window_size(Some("extract"));
+        assert!(width >= 900.0 && height >= 700.0);
+        for tool in PAGE_TOOLS {
+            assert!(TOOLS.contains(tool), "{tool} is not a quick tool");
+            assert_eq!(window_size(Some(tool)), (width, height), "{tool}");
+        }
+        // The list of tools may turn into one of them.
+        assert_eq!(window_size(None), (width, height));
+        assert_eq!(window_size(Some("compress")), (680.0, 620.0));
     }
 
     #[test]

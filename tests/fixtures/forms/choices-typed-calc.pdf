@@ -1,0 +1,59 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] /CO [7 0 R 10 0 R] /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] >>
+endobj
+4 0 obj
+<< /Length 265 >>
+stream
+BT /F1 14 Tf 40 800 Td (A typed choice that is checked and added up) Tj ET
+BT /F1 8 Tf 40 766 Td (days) Tj ET
+BT /F1 8 Tf 160 766 Td (days_twice) Tj ET
+BT /F1 8 Tf 300 766 Td (note) Tj ET
+BT /F1 8 Tf 40 706 Td (rate) Tj ET
+BT /F1 8 Tf 160 706 Td (rate_twice) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 393216 /T (days) /Opt [(5) (10) (15)] /Rect [40 740 140 762] /DA (/Helv 11 Tf 0 g) /AA << /V << /S /JavaScript /JS <FEFF0041004600520061006E00670065005F00560061006C0069006400610074006500280074007200750065002C00200031002C00200074007200750065002C0020003300300029003B> >> >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 1 /T (days_twice) /Rect [160 740 260 762] /DA (/Helv 11 Tf 0 g) /AA << /C << /S /JavaScript /JS <FEFF006500760065006E0074002E00760061006C00750065003D004E0075006D00620065007200280074006800690073002E006700650074004600690065006C006400280027006400610079007300270029002E00760061006C007500650029002A0032003B> >> >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 0 /T (note) /Rect [300 740 450 762] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 393216 /T (rate) /Opt [[(100) (Standard)] [(250) (Premium)]] /Rect [40 680 140 702] /DA (/Helv 11 Tf 0 g) /AA << /V << /S /JavaScript /JS <FEFF0041004600520061006E00670065005F00560061006C0069006400610074006500280074007200750065002C002000350030002C00200074007200750065002C00200033003000300029003B> >> >> >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /Ff 1 /T (rate_twice) /Rect [160 680 260 702] /DA (/Helv 11 Tf 0 g) /AA << /C << /S /JavaScript /JS <FEFF006500760065006E0074002E00760061006C00750065003D004E0075006D00620065007200280074006800690073002E006700650074004600690065006C006400280027007200610074006500270029002E00760061006C007500650029002A0032003B> >> >> >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000196 00000 n 
+0000000253 00000 n 
+0000000420 00000 n 
+0000000736 00000 n 
+0000000833 00000 n 
+0000001182 00000 n 
+0000001568 00000 n 
+0000001704 00000 n 
+0000002084 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+2471
+%%EOF

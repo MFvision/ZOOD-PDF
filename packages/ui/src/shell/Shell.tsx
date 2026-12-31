@@ -15,6 +15,8 @@ import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { LearnCard } from '../ai/profile/LearnCard';
 import { EmbedViewer } from '../embed/EmbedViewer';
 import { EmbedPageMenu } from '../embed/EmbedPageMenu';
+import { EmbedTextLayer } from '../embed/EmbedTextLayer';
+import { EmbedTextMenu } from '../embed/EmbedTextMenu';
 import { OrganizeView } from '../organize/OrganizeView';
 import { SignatureBanner } from '../signatures/SignatureBanner';
 import { EmbedReadAloudHighlight } from '../speech/EmbedReadAloudHighlight';
@@ -29,6 +31,7 @@ import { UpdateBanner } from '../updates/UpdateBanner';
 import { useSettings } from '../state/settings';
 import { HistoryEffects } from '../history/HistoryEffects';
 import { useLoadFailed } from './loadFailure';
+import { FailureNotices } from './FailureNotices';
 import { VersionsDialog } from '../history/VersionsDialog';
 import { WelcomeTour } from '../tour/Tour';
 import { useLiquidGlass } from '../styles/liquidGlass';
@@ -49,6 +52,7 @@ import { intentAt, intentOfDrop } from './dropIntent';
 import { useFileDrop } from './useFileDrop';
 import { onAndroidFiles } from '../core/host-android';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
+import { useReadingKeys } from './useReadingKeys';
 import { useNativeMenu } from './useNativeMenu';
 import { useShellMenuSync } from '../quick/QuickSettings';
 import { RemoteLayer } from '../remote/RemoteLayer';
@@ -78,6 +82,7 @@ export function Shell() {
   const nativeMenu = hasNativeMenuBar();
   const glass = useLiquidGlass<HTMLDivElement>();
   useKeyboardShortcuts();
+  useReadingKeys();
   useShellMenuSync();
 
   const [markupOn, setMarkupOn] = useState(readMarkupBar);
@@ -186,6 +191,7 @@ export function Shell() {
             </button>
           </div>
         )}
+        <FailureNotices />
         <HistoryEffects />
         <FontNotice />
         <UpdateBanner />
@@ -227,6 +233,8 @@ export function Shell() {
               <div className="embed-host" hidden={warraqView || homeOver} ref={setEmbedHost}>
                 <EmbedReadAloudHighlight host={embedHost} registry={services.embedRegistry} />
                 <EmbedPageMenu host={embedHost} pageCount={state.document?.pageCount ?? 0} />
+                <EmbedTextMenu host={embedHost} registry={services.embedRegistry} />
+                <EmbedTextLayer host={embedHost} registry={services.embedRegistry} />
                 <EmbedViewer
                   bytes={services.documentBytes}
                   name={state.document?.name ?? 'document.pdf'}
@@ -237,6 +245,7 @@ export function Shell() {
                   onRegistry={services.attachEmbed}
                   onError={services.viewFailed}
                   onOpened={services.embedOpened}
+                  onLoaded={services.embedLoaded}
                 />
               </div>
             )}
@@ -291,7 +300,7 @@ export function Shell() {
         <RemoteLayer />
         {state.toast && (
           <div key={state.toast.nonce} ref={glass} className="toast" role="status">
-            {t(state.toast.key)}
+            {t(state.toast.key, state.toast.params)}
           </div>
         )}
         {dragging && !split && (

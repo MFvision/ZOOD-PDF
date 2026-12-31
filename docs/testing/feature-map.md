@@ -30,14 +30,14 @@ The list comes from the product itself, not from older documents: the tool regis
 
 | | Count |
 |---|---|
-| Features listed | 203 |
-| Proven by a real click in a browser spec | 113 |
-| Clicked, but against a faked desktop host | 8 |
-| Unit tests only | 49 |
+| Features listed | 204 |
+| Proven by a real click in a browser spec | 114 |
+| Clicked, but against a faked desktop host | 9 |
+| Unit tests only | 48 |
 | Nothing | 33 |
 | Desktop-only (cannot run in a browser test) | 50 |
-| Desktop-only with no click proof of any kind | 42 |
-| Rated high risk | 26 |
+| Desktop-only with no click proof of any kind | 41 |
+| Rated high risk | 25 |
 
 The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
 the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
@@ -108,13 +108,14 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Page navigation: next/previous, page box, Go to page | toolbar, Edit menu | **click spec**: view.spec:29 | Arabic-Indic digits, out-of-range and empty input driven by hand today | low |
 | Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92 | Actual size and the zoom list are not clicked | low |
-| Page layout: continuous / one page / two pages / book | View menu, Settings | **nothing**: ask/coverage unit only | No spec changes the layout. One page at a time: wheel and Page Down do not turn the page (sweep D5) | medium |
-| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec | none found | low |
+| Page layout: continuous / one page / two pages / book | View menu, Settings | **click spec**: reader-basics.spec (wheel, Page Down/Up, Space, Home/End, arrows in each layout; Arabic interface) | Sweep D5 fixed 2026-12-21. End on a file whose last page is small says the page before it | low |
+| Turn the view a quarter (the file is not changed) | the viewer's own page menu: View › Markup toolbar › Page Settings | **click spec**: reader-basics.spec "viewing: the view turned" (turn, double and triple click, the search's mark, turn back) | Not in the View menu, and no key: the viewer's own Ctrl+] and Ctrl+[ go to the next and the previous page instead. Ask ZOOD does not know it | medium |
+| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec, save-integrity.spec (Delete, Replace, Insert and Extract from this menu, looked at in the saved file) | Add Page, Rotate and Split PDF from this menu are clicked by no spec; they go the way Delete and Extract go. Until 21 December the specs looked only at the page count in the toolbar, and the menu's changes never reached the page view or the saved file | medium |
 | Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
 | Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
 | Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |
 | Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
-| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216 | Drag and Ctrl+C works. Ctrl+A then Ctrl+C copies nothing (sweep D7) | medium |
+| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A) | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
 | Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
 | Present (full screen, keys, black-out) | toolbar, Tools menu | **click spec**: present.spec | none found | low |
 | Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
@@ -141,7 +142,8 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8) | none found | low |
-| Add text where you click | Edit tool | **click spec**: editor.spec:66 | none found | low |
+| Add text where you click | Edit tool | **click spec**: editor.spec:66; added-text.spec (typed on the page, wraps at its edge, stays chosen) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
+| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, 200%, touch) | An underline or a link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
@@ -176,9 +178,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | none found | low |
+| Type on the page | Fill & sign | **click spec**: typed-on-page.spec (no letter lost, moved, changed, deleted, a form filled place after place, Arabic, a turned page, touch) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
-| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms; fixed on another branch | high |
+| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (10: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
 | Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
 | Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |
@@ -252,7 +254,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Add radio button | Prepare form | **nothing** | none found | medium |
 | Add drop-down | Prepare form | **nothing**: embed-latin.spec only checks its words | none found | medium |
 | Add list box | Prepare form | **nothing** | none found | medium |
-| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | none found | low |
+| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Finds nothing on a scanned page, even after OCR, and Fill & sign never offers it (owner's notes of 2026-12-31, N1) | medium |
 | Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
 
 ### Page marks
@@ -314,6 +316,10 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **nothing**: ask/settingsBook unit for some | none found | low |
 
 ### Settings
+
+Since this map was written, every setting has a click spec of its own: `settings-behaviour.spec.ts`
+(what each row there proves, and which are proven only against a faked desktop host, is in
+`docs/testing/settings-proof.md`). The "Proven by" cells below are as they stood before it.
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
@@ -386,9 +392,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Right-click menu in Explorer/Finder: 20 quick tools (Word, Excel, PowerPoint, text, images, compress, OCR, combine, rotate, split, extract, resize, numbers, watermark, sign, protect, unlock, to PDF) *(desktop only)* | host: quick::*, shell_menu | **unit tests only**: quick/plan.test, quick.rs 5, shell_menu.rs 7 | desktop-windows.yml quick-check runs Word, Compress and a broken file only, on the windows-build branch only | high |
+| Right-click menu in Explorer/Finder: 20 quick tools (Word, Excel, PowerPoint, text, images, compress, OCR, combine, rotate, split, extract, resize, numbers, watermark, sign, protect, unlock, to PDF) *(desktop only)* | host: quick::*, shell_menu | **unit tests only**: quick/plan.test, quick.rs 6, shell_menu.rs 7 | desktop-windows.yml quick-check runs Word, Compress and a broken file only, on the windows-build branch only | high |
 | Ring (shortcut, drop a file on a tool) *(desktop only)* | host: ring::* | **unit tests only**: ringGeometry.test, ring.rs 5 | desktop-windows.yml ring-check (3 gestures), windows-build branch only, continue-on-error | high |
-| Quick window: progress, result, open in editor, failed file kept on screen *(desktop only)* | quick/QuickApp | **unit tests only**: quick-check.ps1 (Windows CI) | none found | medium |
+| Quick window: pages chosen by pointing at them (extract, resize, watermark), cuts between them (split), password, progress, result, failed file kept on screen, open in editor *(desktop only)* | quick/QuickApp, quick/PagePicker | **click spec, faked desktop host**: scissors.spec (31: click, Shift-click, sweep, keyboard, touch, typed list, Arabic, 300 pages, a protected, a damaged and a missing file; the files that come out are read page by page); unit tests quick/picker.test, quick/pageWork.test; quick-check.ps1 (Windows CI) | Owner-reported (N4). The window's own frame and size and PDFium's drawing of the pages are not tried on a real PC; Open in editor and Stop are not clicked | medium |
 
 ### Drop panel
 
@@ -452,12 +458,12 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | lib | 8: core_version, debug_selfcheck, open_url, read_file_bytes, startup_file, startup_tool, ui_log, quick_open_in_editor | 0 | 8 of 8 | 2 (cloud-desktop.spec.ts, desktop-files.spec.ts) |
 | save | 1: save_file | 8 | 1 of 1 | 1 (desktop-files.spec.ts) |
 | doc_window | 1: open_document_window | 1 | 1 of 1 | none |
-| core_bridge | 15: core_engine, doc_open, doc_close, doc_page_count, doc_page_size, doc_render_page, doc_extract_text, doc_text_lines, doc_search, doc_metadata, doc_paragraphs, doc_replace_paragraph, doc_add_text, doc_save, core_call | 6 | 15 of 15 | none |
+| core_bridge | 15: core_engine, doc_open, doc_close, doc_page_count, doc_page_size, doc_render_page, doc_extract_text, doc_text_lines, doc_search, doc_metadata, doc_paragraphs, doc_replace_paragraph, doc_add_text, doc_save, core_call | 6 | 15 of 15 | 1 (scissors.spec.ts, through quickWindow.ts: 9 of them, over the real engine) |
 | print | 4: print_available, print_mode, print_pdf, print_webview | 1 | 4 of 4 | none |
 | signing | 3: net_exchange, pkcs11_certificates, pkcs11_sign | 9 | 3 of 3 | none |
 | cloud | 7: cloud_auth_listen, cloud_auth_wait, cloud_auth_cancel, cloud_token, cloud_has_session, cloud_forget, cloud_http | 22 | 7 of 7 | 7 (cloud-desktop.spec.ts) |
 | menu | 1: set_menu | 6 | 1 of 1 | 1 (native-menu.spec.ts) |
-| batch | 2: batch_list_folder, batch_write | 4 | 2 of 2 | none |
+| batch | 2: batch_list_folder, batch_write | 4 | 2 of 2 | 1 (scissors.spec.ts, through quickWindow.ts: batch_write) |
 | library | 11: library_scan_start, library_scan_stop, library_read_file, library_stat, library_index_path, library_index_save, library_index_load, library_index_list, library_index_delete, library_watch_start, library_watch_stop | 15 | 11 of 11 | none |
 | ai | 9: ai_model_status, ai_model_download, ai_model_cancel_download, ai_model_delete, ai_runtime, ai_memory_bytes, ai_generate, ai_count_tokens, ai_cancel | 18 | 9 of 9 | 3 (askHost.mjs, ask-list.mjs) |
 | decide | 2: ai_decide, ai_decide_warm | 6 | 2 of 2 | none |
@@ -468,7 +474,7 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | places | 2: library_places_remember, library_places_forget | 4 | 2 of 2 | none |
 | updates | 4: update_check, update_install, unsaved_report, unsaved_total | 1 | 4 of 4 | none |
 | quit | 4: open_report, quit_ask_get, quit_ask_set, close_words | 3 | 4 of 4 | none |
-| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 5 | 5 of 5 | none |
+| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 6 | 5 of 5 | 1 (scissors.spec.ts, through quickWindow.ts: quick_job, quick_close) |
 | shell_menu | 2: shell_menu_set, shell_menu_state | 7 | 2 of 2 | none |
 | ring | 6: ring_pick, ring_phone, ring_take, ring_done, ring_configure, ring_settings | 5 | 6 of 6 | none |
 | sort | 16: sort_job, sort_look, sort_made, sort_apply, sort_undo, sort_close, sort_listen, sort_voice, zone_keep, zone_took, zone_act, zone_note, zone_made, zone_undo_made, zone_show_made, zone_print_made | 7 | 16 of 16 | none |
@@ -496,6 +502,8 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 Commands registered but not named anywhere in the interface source (called another way, or unused; each worth a look): none.
 
 ## Appendix B: every setting in packages/ui/src/state/settings.ts (46 keys)
+
+As it stood before `settings-behaviour.spec.ts`, which now names all 46 (`docs/testing/settings-proof.md`).
 
 Found by searching the browser specs and the unit tests for the setting's name. A name can appear in a spec for another reason, so "named in" is the most generous reading; an empty cell is certain.
 

@@ -65,9 +65,13 @@ export function rememberedZoom(file: string): KeptZoom | null {
   return typeof zoom === 'number' && zoom >= 0.1 && zoom <= 10 ? zoom : null;
 }
 
+/** The zoom Settings › Viewing opens this file at: the one it says, or the one the file was left at. */
+function openZoomOf(zoom: OpenZoom, file: string): KeptZoom {
+  return zoom === 'remember' ? (rememberedZoom(file) ?? 'fit-width') : ZOOMS[zoom];
+}
+
 export function applyOpenZoom(registry: PluginRegistry, zoom: OpenZoom, file: string): void {
-  if (zoom !== 'remember') return setZoom(registry, ZOOMS[zoom]);
-  setZoom(registry, rememberedZoom(file) ?? 'fit-width');
+  setZoom(registry, openZoomOf(zoom, file));
 }
 
 /** Above this, fitting the width only blows a small page up (a photo made into a PDF opened at 279 %). */
@@ -76,13 +80,18 @@ const FIT_WIDTH_MOST = 1.5;
 /** Everything Settings › Viewing says about a document that has just opened. */
 export function applyOpenSettings(registry: PluginRegistry, file: string): void {
   const settings = getSettings();
+  // The zoom it opens at, read before anything below: a layout re-fits the
+  // pages, and from here on the view's zoom is kept as this file's own, so
+  // read after the layout "as last time" was the layout's fit, not the
+  // person's zoom.
+  const zoom = openZoomOf(settings.openZoom, file);
   // The page thumbnails first (EmbedPDF's own sidebar in this view), so the
   // zoom fits the room they leave. At phone width they would cover the
   // page, so they open only when asked for there.
   setPagePanel(registry, settings.pagePanel && !sheetWidth());
   applyPageLayout(registry, settings.pageLayout);
   // One page at a time fits each page already.
-  if (settings.pageLayout !== 'single') applyOpenZoom(registry, settings.openZoom, file);
+  if (settings.pageLayout !== 'single') setZoom(registry, zoom);
   // A small page (a receipt photographed and made into a PDF) fitted to the
   // width came up blurred and cut off at 279 %: the whole page instead
   // (First Five, Rami, 2026-10-31).
@@ -121,16 +130,32 @@ export function setPagePanel(registry: PluginRegistry, open: boolean): void {
 
 /* ---- Night reading and page order --------------------------------------- */
 
-/** Pages light on dark: the page pictures inverted, their colours turned back. */
-export const NIGHT_CSS = '.bg-bg-app img { filter: invert(0.92) hue-rotate(180deg); }';
+/**
+ * Pages light on dark: the page pictures inverted, their colours turned back.
+ * And the words typed on a page, which the viewer shows as text and not as a
+ * picture: black on the page's black, they were not to be seen. (3 is a text
+ * box: `FREE_TEXT` in `textBoxes.ts`.)
+ */
+export const NIGHT_CSS = '.bg-bg-app :is(img, [data-annotation-type="3"] span) { filter: invert(0.92) hue-rotate(180deg); }';
 
 /**
  * Two pages side by side, page 1 on the right: the spread's row reversed.
  * (EmbedPDF lays a spread out as a flex row inside the page scroller.)
+ *
+ * The row is found by how EmbedPDF 2.15.1 (pinned) writes it: a `div` with
+ * no class and no attribute of its own but `style="display: flex;
+ * justify-content: center; gap: …"`, holding the two pages, inside the
+ * column of rows (`flex-direction: column`). The rule first looked for
+ * `[data-spread]` and `.flex-row`, which that version never writes, so
+ * "Right to left" changed nothing on the page (the settings proof,
+ * 2026-12-21). A row of one page and the pages of "One page at a time"
+ * (a row, not a column) are left as they are.
  */
-export const RTL_SPREAD_CSS = '.bg-bg-app [data-spread], .bg-bg-app .flex-row:has(> [data-page-index]) { flex-direction: row-reverse; }';
+export const RTL_SPREAD_CSS =
+  '.bg-bg-app div[style*="flex-direction: column"] > div[style*="justify-content: center"]:not([style*="flex-direction"]):has(> :nth-child(2)), .bg-bg-app [data-spread] { flex-direction: row-reverse; }';
 
-function styleIn(root: ShadowRoot, name: string): HTMLStyleElement {
+/** The stylesheet of ours named `name` in EmbedPDF's shadow root; made the first time it is asked for. */
+export function styleIn(root: ShadowRoot, name: string): HTMLStyleElement {
   let style = root.querySelector<HTMLStyleElement>(`style[data-zood="${name}"]`);
   if (!style) {
     style = document.createElement('style');
@@ -141,11 +166,19 @@ function styleIn(root: ShadowRoot, name: string): HTMLStyleElement {
 }
 
 export function setNightReading(root: ShadowRoot | null | undefined, on: boolean): void {
-  if (root) styleIn(root, 'night').textContent = on ? NIGHT_CSS : '';
+  if (!root) return;
+  styleIn(root, 'night').textContent = on ? NIGHT_CSS : '';
+  // For what is ours on the pages, which that stylesheet does not reach: the box a text is typed in.
+  root.host.toggleAttribute('data-night', on);
 }
 
 export function setSpreadDirection(root: ShadowRoot | null | undefined, rtl: boolean): void {
   if (root) styleIn(root, 'spread-direction').textContent = rtl ? RTL_SPREAD_CSS : '';
+}
+
+/** Whether two pages side by side have page 1 on the right now, which EmbedPDF's own sums know nothing of. */
+export function spreadsFromRight(root: ShadowRoot | null | undefined): boolean {
+  return !!root?.querySelector('style[data-zood="spread-direction"]')?.textContent;
 }
 
 /**

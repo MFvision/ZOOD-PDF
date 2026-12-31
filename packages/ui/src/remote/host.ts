@@ -1,3 +1,4 @@
+import { onlyLogged } from '../core/failures';
 import { invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
 import type { PcMessage } from './protocol';
 
@@ -60,7 +61,8 @@ export function setFullscreen(on: boolean): Promise<unknown> {
 /** Sends to one phone, or every connected one. Quietly nothing when none is. */
 export function sendToPhone(message: PcMessage, peer?: number): void {
   if (!isTauriHost()) return;
-  invokeHost('remote_send', { message, peer: peer ?? null }).catch(() => undefined);
+  // Page turns and pointer moves, many a second, to a phone that may have just left: the next one carries the state.
+  invokeHost('remote_send', { message, peer: peer ?? null }).catch(onlyLogged('sending to a paired phone'));
 }
 
 export function onRemoteStatus(handle: (status: RemoteStatus) => void): () => void {

@@ -55,6 +55,16 @@ pub struct ParagraphInfo {
     /// edit that keeps to its letters is then drawn in that very font
     /// (`replace_paragraph` with an empty `font`).
     pub own_font: bool,
+    /// Whether moving the words moves what is seen: false for the invisible
+    /// text over a scan's picture (`text.move` answers `E_PICTURE`).
+    pub movable: bool,
+    /// Whether the words were added, changed or moved here: a block of their
+    /// own.
+    pub added: bool,
+    /// How wide its lines run from their start edge before they wrap, when
+    /// other words are set in it; undefined when they run on into the free
+    /// room beside them (`text.room`).
+    pub run: Option<f32>,
 }
 
 #[wasm_bindgen]
@@ -194,6 +204,9 @@ impl Document {
                     .map_or("unknown", |f| f.class.as_str())
                     .into(),
                 own_font: font.own_font,
+                movable: font.movable,
+                added: font.added,
+                run: font.run,
             })
             .collect())
     }
