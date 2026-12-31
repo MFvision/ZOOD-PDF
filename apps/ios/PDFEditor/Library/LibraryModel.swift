@@ -1076,7 +1076,11 @@ final class LibraryModel {
         broughtBack(from: place, into: documents).count
     }
 
-    nonisolated private static func broughtBack(from place: URL, into documents: URL) -> [URL] {
+    /// Said once the copy of a window that went is in My documents, with the
+    /// files (`[URL]`): a Library still on screen tells the person.
+    nonisolated static let keptFromAWindow = Notification.Name("ZoodKeptFromAWindow")
+
+    nonisolated static func broughtBack(from place: URL, into documents: URL) -> [URL] {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: place.path, isDirectory: &isFolder) else { return [] }
         var files: [URL] = []

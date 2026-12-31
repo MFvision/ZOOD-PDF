@@ -391,7 +391,8 @@ struct KeptCopiesBanner: View {
     let library: LibraryModel
 
     var body: some View {
-        Group {
+        // Not a Group: an empty one hears no notification.
+        ZStack {
             if !library.keptCopies.isEmpty {
                 HStack(spacing: Space.x4) {
                     Label("Unsaved changes were kept as a copy in My documents", systemImage: "clock.arrow.circlepath")
@@ -426,6 +427,12 @@ struct KeptCopiesBanner: View {
             }
         }
         .animation(Motion.travel, value: library.keptCopies.isEmpty)
+        // An iPad window of its own was closed with changes not saved.
+        .onReceive(NotificationCenter.default.publisher(for: LibraryModel.keptFromAWindow)) { note in
+            guard let kept = note.object as? [URL] else { return }
+            library.keptCopies += kept
+            library.refresh()
+        }
     }
 }
 

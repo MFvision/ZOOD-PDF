@@ -44,7 +44,11 @@ final class WindowRecovery: Sendable {
 
     deinit {
         if FileManager.default.fileExists(atPath: folder.path) {
-            _ = LibraryModel.recover(from: folder, into: documents)
+            let kept = LibraryModel.broughtBack(from: folder, into: documents)
+            guard !kept.isEmpty else { return }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: LibraryModel.keptFromAWindow, object: kept)
+            }
         }
     }
 }

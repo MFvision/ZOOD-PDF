@@ -472,8 +472,12 @@ final class LibraryTests: XCTestCase {
         try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
         try Data("%PDF-1.4 changed".utf8).write(to: copies.appending(path: LibraryModel.copyName(0, "Report")))
         XCTAssertFalse(FileManager.default.fileExists(atPath: documents.appending(path: "Report (recovered).pdf").path), "not while the window lives")
-        window = nil
         let kept = documents.appending(path: "Report (recovered).pdf")
+        let told = expectation(forNotification: LibraryModel.keptFromAWindow, object: nil) { note in
+            (note.object as? [URL])?.map(\.lastPathComponent) == [kept.lastPathComponent]
+        }
+        window = nil
+        wait(for: [told], timeout: 5)
         XCTAssertEqual(try Data(contentsOf: kept), Data("%PDF-1.4 changed".utf8))
     }
 
