@@ -513,8 +513,9 @@ final class IPadDocumentUITests: XCTestCase {
 
     // MARK: - The keyboard's shortcuts
 
-    /// Each shortcut of the Document menu does what the menu says. (Two of
-    /// them are also given to Redact and to Prepare form in the More menu.)
+    /// Each shortcut does what its menu says. (⌘⌥R and ⌘⌥P each stood for
+    /// two commands until 2026-12-31: Redact and Prepare form have ⌘⇧R and
+    /// ⌘⇧P since.)
     func testTheKeyboardShortcuts() throws {
         try onlyOnAnIPad()
         let ui = try PartBApp.launch(fixture: PartBApp.outlines, arguments: ["-warraqFresh", "1"])
@@ -540,6 +541,8 @@ final class IPadDocumentUITests: XCTestCase {
         key("pages", "p", [.command, .option], opens: "pages.grid") { press(ui, "pages.done") }
         key("export", "e", [.command, .shift], opens: "export.list") { press(ui, "sheet.done") }
         key("protect", "l", [.command, .shift], opens: "protect.password") { press(ui, "protect.cancel") }
+        key("redact", "r", [.command, .shift], opens: "redact.find") { press(ui, "redact.done") }
+        key("prepare-form", "p", [.command, .shift], opens: "form.detect") { press(ui, "form.done") }
         key("reader-mode", "r", [.command, .option], opens: "document.reader") { ui.app.typeKey("r", modifierFlags: [.command, .option]) }
         XCTAssertTrue(wrong.isEmpty, "these shortcuts do not do what the menu says: \(wrong)")
     }

@@ -477,8 +477,11 @@ final class BreakTests: XCTestCase {
         var refused = "no"
         var count = 0
         do {
-            let made = try await PDFMaker.pdf(fromFiles: files)
-            count = PDFDocument(data: made)?.pageCount ?? 0
+            let made = try await PDFMaker.make(fromFiles: files)
+            count = PDFDocument(data: made.bytes)?.pageCount ?? 0
+            // Left out and named is what a person needs; it used to say nothing.
+            if let note = made.note { refused = "said: \(note)" }
+            XCTAssertEqual(made.unreadable, ["contract.pdf"], "the file is named, and only that one")
         } catch {
             refused = "yes: \(error)"
         }
@@ -490,10 +493,12 @@ final class BreakTests: XCTestCase {
         let good = try PartB.fixture(Self.invoice)
         let locked = try PartB.fixture("variant-encrypted-aes256")
         do {
-            let made = try await PDFMaker.pdf(fromFiles: [("a.pdf", good), ("locked.pdf", locked)])
-            say("combine-protected", "made \(PDFDocument(data: made)?.pageCount ?? -1) pages")
+            let made = try await PDFMaker.make(fromFiles: [("a.pdf", good), ("locked.pdf", locked)])
+            say("combine-protected", "made \(PDFDocument(data: made.bytes)?.pageCount ?? -1) pages, and the person reads: \(made.note ?? "nothing")")
+            XCTAssertEqual(made.locked, ["locked.pdf"], "the protected file is named")
         } catch {
             say("combine-protected", "refused, and the person reads: \(error.localizedDescription)")
+            XCTAssertFalse(error.localizedDescription.contains("CoreError"), "in words, not a code: \(error.localizedDescription)")
         }
     }
 
