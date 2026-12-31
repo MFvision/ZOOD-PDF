@@ -403,4 +403,27 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(held["d1"], "")
         model.close()
     }
+
+    /// The review sheet after such a value: nothing written, the box marked,
+    /// and the rest filled on the next press.
+    func testARefusedValueIsMarkedOnTheReviewSheet() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        let fields = await FormAutofill.fields(in: model)
+        let date = try XCTUnwrap(fields.first { $0.name == "d1" }), name = try XCTUnwrap(fields.first { $0.name == "t1" })
+        let autofill = FormAutofillModel(model: model, engine: WordListEngine(), profile: everyDetail)
+        autofill.proposals = [
+            FillProposal(field: date, value: "31/02/2026", source: .profile(.dateOfBirth), accepted: true),
+            FillProposal(field: name, value: "Sara", source: .profile(.nameEnglish), accepted: true),
+        ]
+        await autofill.write(undoManager: nil)
+        XCTAssertNil(autofill.writtenCount)
+        XCTAssertEqual(autofill.proposals.map(\.isRefused), [true, false])
+        XCTAssertFalse(model.isEdited, "nothing was written")
+        XCTAssertEqual(autofill.acceptedCount, 1)
+        await autofill.write(undoManager: nil)
+        XCTAssertEqual(autofill.writtenCount, 1)
+        let held = try await values(in: model.bytes)
+        XCTAssertEqual([held["d1"], held["t1"]], ["", "Sara"])
+        model.close()
+    }
 }

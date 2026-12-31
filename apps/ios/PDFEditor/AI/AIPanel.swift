@@ -368,6 +368,11 @@ private struct ProposalRow: View {
                     .font(TextStyle.caption)
                     .foregroundStyle(Surface.secondaryLabel)
                     .accessibilityIdentifier("autofill.tooLong.\(proposal.field.name)")
+            } else if proposal.isRefused {
+                Text("This form does not take this value. Change it, or press Fill to leave it out.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.refused.\(proposal.field.name)")
             }
         }
         .padding(.vertical, Space.x1)
@@ -463,6 +468,12 @@ final class FormAutofillModel: Identifiable {
         do {
             let count = try await FormAutofill.write(proposals, into: model, undoManager: undoManager)
             state = .written(count)
+        } catch let refusal as FormValuesRefused {
+            // Back to the list, each marked: changed, or left out by pressing
+            // Fill again.
+            for index in proposals.indices where refusal.fields.contains(proposals[index].field.name) {
+                proposals[index].refused = proposals[index].value
+            }
         } catch {
             state = .failed(error.localizedDescription)
         }

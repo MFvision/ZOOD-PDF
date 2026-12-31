@@ -42,11 +42,21 @@ struct FillProposal: Identifiable, Equatable, Sendable {
 
     var id: String { field.name }
 
+    /// The value the form refused when Fill was pressed (a day that does
+    /// not exist), until it is changed.
+    var refused: String?
+    var isRefused: Bool { refused == value }
+
     /// Longer than its box takes: shown, and never written cut.
     var tooLong: Bool { field.box.isTooLong(value) }
 
     /// Whether Fill writes it.
-    var goesIn: Bool { accepted && !tooLong && !value.trimmingCharacters(in: .whitespaces).isEmpty }
+    var goesIn: Bool { accepted && !tooLong && !isRefused && !value.trimmingCharacters(in: .whitespaces).isEmpty }
+}
+
+/// Values the form's own checks do not take: nothing was written.
+struct FormValuesRefused: Error, Equatable {
+    let fields: Set<String>
 }
 
 /// Reads the form's fields, asks the engine which detail fills which, and
@@ -306,6 +316,10 @@ enum FormAutofill {
         guard let pdf = model.pdf else { return 0 }
         let accepted = proposals.filter(\.goesIn)
         if accepted.isEmpty { return 0 }
+        // PDFKit stores any text: the form's own checks are asked first, and
+        // nothing is written while one value is not what the form takes.
+        let refused = try await FormChecks.refused(Dictionary(accepted.map { ($0.field.name, $0.value) }, uniquingKeysWith: { first, _ in first }), in: model)
+        if !refused.isEmpty { throw FormValuesRefused(fields: Set(refused.map(\.field))) }
         var written = 0
         for proposal in accepted {
             guard let page = pdf.page(at: proposal.field.page),

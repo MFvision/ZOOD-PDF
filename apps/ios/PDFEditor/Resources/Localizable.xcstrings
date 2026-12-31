@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "“%@” takes %lld characters at most. Nothing was filled in.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حقل «%@» يتسع لـ %lld حرفًا على الأكثر. لم يُعبَّأ شيء."
+          }
+        }
+      }
+    },
+    "“%@” is not a value “%@” takes. Nothing was filled in.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "القيمة «%1$@» لا يقبلها حقل «%2$@». لم يُعبَّأ شيء."
+          }
+        }
+      }
+    },
+    "This form does not take this value. Change it, or press Fill to leave it out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يقبل هذا النموذج هذه القيمة. غيّرها، أو اضغط تعبئة لتركها."
+          }
+        }
+      }
+    },
     "Too long for this field, which takes %lld characters: it is not filled, so nothing is cut.": {
       "localizations": {
         "ar": {

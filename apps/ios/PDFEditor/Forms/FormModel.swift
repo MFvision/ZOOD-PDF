@@ -345,6 +345,15 @@ final class FormModel {
         working = true
         defer { working = false }
         do {
+            // Nothing is written while one of them is not what the form takes.
+            if let refusal = try await FormChecks.refused(values, in: model).first {
+                if let limit = refusal.limit {
+                    error = "“\(refusal.title)” takes \(limit) characters at most. Nothing was filled in."
+                } else {
+                    error = "“\(refusal.value)” is not a value “\(refusal.title)” takes. Nothing was filled in."
+                }
+                return false
+            }
             let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font])
             guard let bytes = reply.blobs.first else { throw CoreError.badReply("no file") }
             try await model.replace(bytes: bytes, undoManager: undoManager)
