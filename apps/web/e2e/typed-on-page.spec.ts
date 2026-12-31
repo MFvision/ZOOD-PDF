@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, chooseTool, openPdf, pageBox, test, useAction } from './helpers';
+import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
 import { core } from './pdfBytes';
 
 /**
@@ -117,6 +117,8 @@ const undo = (page: Page): Promise<void> => page.keyboard.press('ControlOrMeta+z
 async function startTyping(page: Page, file = INVOICE): Promise<void> {
   await page.goto('/');
   await openPdf(page, file);
+  // The empty places are low on the page, and a page opens larger than the window is high.
+  await showWholePage(page);
   await chooseTool(page, 'Fill & sign');
   await useAction(page, 'Type on the page');
 }
@@ -494,6 +496,7 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     const saved = await save(page);
     await page.goto('/');
     await openPdf(page, saved);
+    await showWholePage(page);
     await expect.poll(() => words(page)).toEqual([NAME]);
     const sheet = await sheetOf(page);
     const [before] = await typedTexts(page);
@@ -611,6 +614,7 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
   test('Comment has the same: a text box is typed, moved and deleted the same way', async ({ page, stayLocal: _stayLocal }) => {
     await page.goto('/');
     await openPdf(page, INVOICE);
+    await showWholePage(page);
     await chooseTool(page, 'Comment');
     await useAction(page, 'Text box');
     const sheet = await sheetOf(page);
@@ -674,6 +678,7 @@ test.describe('Arabic', () => {
     // Opened again, it is still that text: it moves, and it opens with its words.
     await page.goto('/');
     await openPdf(page, saved);
+    await showWholePage(page);
     await expect.poll(() => words(page)).toEqual([ARABIC]);
     const again = await sheetOf(page);
     const [before] = await typedTexts(page);
