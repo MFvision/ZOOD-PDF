@@ -110,6 +110,7 @@ jobs:
               only+=(-only-testing:PDFEditorTests/BreakTests/testAFingerOnThePageReachesTheToolInHand
                 -only-testing:PDFEditorTests/BreakTests/testReadAloudDoesNotSkipAScannedPageSilently
                 -only-testing:PDFEditorTests/BreakTests/testReadAloudEndsQuietlyOnABlankLastPage
+                -only-testing:PDFEditorUITests/ScanTests/testBookModeSplitsASpreadIntoTwoPages
                 -only-testing:PDFEditorUITests/AnnotateUITests/testDrawingWithAFingerBecomesInk
                 -only-testing:PDFEditorUITests/EditUITests/testALineOfArabicIsAddedWhereTheFingerLands)
             fi
