@@ -558,7 +558,7 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   },
   // A text box typed on a page (Fill & sign › Type on the page, Comment ›
   // Text box) has Warraq's own frame and tools beside it, the same as a text
-  // in Edit (`src/embed/EmbedText.tsx`). The viewer's frame of hair's width,
+  // in Edit (`src/embed/EmbedTextLayer.tsx`). The viewer's frame of hair's width,
   // its eight dots, its round handle and its menu stay away from that one;
   // in the container below, `$own` says so. `b||w`: it is locked, and keeps
   // the viewer's.

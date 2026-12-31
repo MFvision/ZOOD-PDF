@@ -471,6 +471,57 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     expect(await inkIn(await save(page))).toBeNull();
   });
 
+  test("with a menu or a window of the viewer open its keys are that one's: Delete takes no text away behind it, and Escape closes it", async ({
+    page,
+    stayLocal: _stayLocal,
+  }) => {
+    await typed(page);
+    await expect(tools(page)).toBeVisible();
+    const viewer = page.locator('embedpdf-container');
+    await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+    const print = viewer.getByRole('menuitem', { name: 'Print' }).or(viewer.getByRole('button', { name: 'Print', exact: true })).first();
+    const window = viewer.getByRole('heading', { name: 'Print' });
+    const menu = viewer.getByRole('button', { name: 'Document Menu', exact: true }).first();
+
+    await menu.click();
+    await expect(print).toBeVisible();
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Escape');
+    await expect(print).toBeHidden();
+    expect(await words(page), 'behind the menu').toEqual([NAME]);
+
+    await menu.click();
+    await print.click();
+    await expect(window).toBeVisible();
+    for (const key of ['Delete', 'Backspace', 'Enter']) await page.keyboard.press(key);
+    await expect(typing(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(window).toBeHidden();
+    expect(await words(page), 'behind the window').toEqual([NAME]);
+
+    // With both closed the text is the chosen one still, and the keys are about it again.
+    await expect(tools(page)).toBeVisible();
+    await page.keyboard.press('Delete');
+    await expect.poll(() => words(page)).toEqual([]);
+  });
+
+  test('while presenting the keys are for the slides: Backspace turns back and takes no text away, and one Escape ends it', async ({
+    page,
+    stayLocal: _stayLocal,
+  }) => {
+    await typed(page);
+    await page.getByRole('toolbar').getByRole('button', { name: 'Present', exact: true }).click();
+    const slides = page.getByRole('dialog', { name: 'Present mode' });
+    await expect(slides).toBeVisible();
+    // The slide is clicked, and the button that began it no longer has the keyboard: nothing has.
+    const slide = (await slides.locator('canvas').boundingBox())!;
+    await page.mouse.click(slide.x + slide.width / 2, slide.y + slide.height / 2);
+    for (const key of ['Backspace', 'Delete', 'Enter', 'Escape']) await page.keyboard.press(key);
+    await expect(slides).toBeHidden();
+    expect(await words(page)).toEqual([NAME]);
+    await expect(typing(page), 'no box was opened behind the slides').toHaveCount(0);
+  });
+
   test('pressed and dragged it goes with the hand, lands where it is let go, and the saved file has it there', async ({
     page,
     stayLocal: _stayLocal,
