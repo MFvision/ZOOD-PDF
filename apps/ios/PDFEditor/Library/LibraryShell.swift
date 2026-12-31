@@ -738,6 +738,8 @@ struct LibraryShell: View {
             library.closeDocument()
             restoredBookmark = nil
             sectionID = LibrarySection.home.rawValue
+            // The iPhone comes back to the tab an earlier test left it on.
+            tabID = AppTab.home.rawValue
             let files = (try? FileManager.default.contentsOfDirectory(at: library.documentsFolder, includingPropertiesForKeys: nil)) ?? []
             for file in files { try? FileManager.default.removeItem(at: file) }
             // What an earlier test left unsaved came back as "… (recovered)".
