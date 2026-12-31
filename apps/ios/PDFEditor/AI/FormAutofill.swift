@@ -46,6 +46,9 @@ struct FillProposal: Identifiable, Equatable, Sendable {
 enum FormAutofill {
     /// How far from a field its label may be, in points.
     static let near: CGFloat = 160
+    /// Words printed inside the field's own box count as this far from it:
+    /// nearer than a line above, further than a label beside it.
+    private static let inside: CGFloat = 30
 
     /// Whether there is any text field to type into. Looks at the opening
     /// pages: enough for a form, and quick on a book.
@@ -64,47 +67,148 @@ enum FormAutofill {
         var seen: Set<String> = []
         for index in 0..<pdf.pageCount {
             guard let page = pdf.page(at: index) else { continue }
-            let widgets = page.annotations.filter { $0.type == "Widget" && $0.widgetFieldType == .text }
+            let all = page.annotations.filter { $0.type == "Widget" }
+            let widgets = all.filter { $0.widgetFieldType == .text }
             if widgets.isEmpty { continue }
-            let lines = (try? await model.engine?.textLines(page: index)) ?? []
+            let frame = PageSpace.Frame(page: page)
+            // The boxes that are written in. Not the tick boxes: they stand
+            // among the words of a line.
+            let written = all.filter { [.text, .choice, .signature].contains($0.widgetFieldType) }
+            let boxes = written.map { storedRect(fromUser: $0.bounds, in: frame) }
+            let lines = pieces(of: await spannedLines(of: index, in: model), at: boxes)
             for widget in widgets {
                 guard let name = widget.fieldName, !name.isEmpty, !seen.contains(name) else { continue }
                 if widget.isReadOnly { continue }
                 seen.insert(name)
-                let rect = storedRect(fromUser: widget.bounds, in: PageSpace.Frame(page: page))
-                let current = (widget.widgetStringValue ?? "").prefix(200)
-                var label = labelFor(rect: rect, lines: lines)
+                let rect = storedRect(fromUser: widget.bounds, in: frame)
+                let current = String((widget.widgetStringValue ?? "").prefix(200))
+                let others = zip(written, boxes).filter { $0.0 !== widget }.map { $0.1 }
+                var label = labelFor(rect: rect, lines: lines, others: others, current: current)
                 // What the field holds is drawn on the page too: not part of
                 // its label.
-                if !current.isEmpty { label = label.replacingOccurrences(of: String(current), with: "").trimmingCharacters(in: .whitespaces) }
+                if !current.isEmpty { label = label.replacingOccurrences(of: current, with: "").trimmingCharacters(in: .whitespaces) }
                 let tooltip = (widget.value(forAnnotationKey: PDFAnnotationKey(rawValue: "/TU")) as? String) ?? ""
                 found.append(FillableField(name: name, label: label, tooltip: String(tooltip.prefix(120)),
-                                           current: String(current), page: index, rect: rect))
+                                           current: current, page: index, rect: rect))
             }
         }
         return found
     }
 
-    /// The label of a field whose box is `rect`: the line of text on the
-    /// same band of the page closest to it — the line the field sits in,
-    /// or the nearest before it in the line's own direction (to its right
-    /// in Arabic), or failing that, just above it. The desktop's rule.
-    static func labelFor(rect: CGRect, lines: [TextLine]) -> String {
-        let middle = rect.midY
+    /// The page's lines, each with where its chars were drawn (`view.lines`).
+    @MainActor
+    private static func spannedLines(of index: Int, in model: DocumentModel) async -> [TextLine] {
+        struct Lines: Decodable { let lines: [TextLine] }
+        guard let engine = model.engine else { return [] }
+        if let reply = try? await engine.call(op: "view.lines", args: ["page": index]), let answer = try? reply.decode(Lines.self) {
+            return answer.lines
+        }
+        return (try? await engine.textLines(page: index)) ?? []
+    }
+
+    private static func hasLetters(_ text: String) -> Bool {
+        text.unicodeScalars.contains(where: \.properties.isAlphabetic)
+    }
+
+    private static func inBand(_ box: CGRect, _ line: TextLine) -> Bool {
+        box.midY >= CGFloat(line.y) - 2 && box.midY <= CGFloat(line.y + line.height) + 2
+    }
+
+    /// The page's lines cut where a form cuts them: at the boxes standing in
+    /// them, and at a gap as wide as a column's. "Date of birth ____ Phone
+    /// ____ Email ____" is one line of text, and every field of it had the
+    /// whole line for its label (2026-12-31). A line whose chars' places are
+    /// not known stays whole. The desktop's `linePieces`.
+    static func pieces(of lines: [TextLine], at boxes: [CGRect]) -> [TextLine] {
+        struct Drawn {
+            let at: Int
+            let x0: CGFloat
+            let x1: CGFloat
+        }
+        return lines.flatMap { line -> [TextLine] in
+            let chars = Array(line.text.unicodeScalars)
+            let spans = line.spans ?? []
+            guard !chars.isEmpty, spans.count == chars.count, spans.allSatisfy({ $0.count == 2 }) else { return [line] }
+            let here = boxes.filter { inBand($0, line) }
+            // Which box a char stands in (below zero), or how many boxes are
+            // to its left.
+            func zone(_ x: CGFloat) -> Int {
+                if let box = here.firstIndex(where: { x >= $0.minX && x <= $0.maxX }) { return -1 - box }
+                return here.count { $0.maxX < x }
+            }
+            let drawn = chars.indices
+                .filter { !chars[$0].properties.isWhitespace }
+                .map { Drawn(at: $0, x0: CGFloat(spans[$0][0]), x1: CGFloat(spans[$0][1])) }
+                .sorted { ($0.x0, $0.at) < ($1.x0, $1.at) }
+            var cut: [[Drawn]] = []
+            var within: Int?
+            var end = -CGFloat.infinity
+            for one in drawn {
+                let at = zone((one.x0 + one.x1) / 2)
+                if within != at || one.x0 - end > CGFloat(line.height) * 2 { cut.append([]) }
+                cut[cut.count - 1].append(one)
+                within = at
+                end = max(end, one.x1)
+            }
+            if cut.count < 2 { return [line] }
+            return cut.compactMap { piece -> TextLine? in
+                // Back in reading order, with the spaces the line has between them.
+                let own = Set(piece.map(\.at))
+                var text = String.UnicodeScalarView()
+                for at in chars.indices { text.append(own.contains(at) ? chars[at] : " ") }
+                let words = String(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                guard hasLetters(words) else { return nil }
+                let left = piece.map(\.x0).min() ?? 0
+                let right = piece.map(\.x1).max() ?? left
+                let arabic = words.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+                return TextLine(text: words, x: Float(left), y: line.y, width: Float(right - left), height: line.height,
+                                direction: arabic ? "rtl" : "ltr")
+            }
+        }
+    }
+
+    /// The label of a field whose box is `rect`: the words on the same band
+    /// of the page closest to it — those before it in their own direction
+    /// (to its right in Arabic) first, or the words in the box itself — or
+    /// failing that, just above it. `lines` are the page's `pieces`,
+    /// `others` the boxes of the other fields: words with another box
+    /// between them and this one, or standing before another box, are that
+    /// one's label. The desktop's `labelFor`.
+    static func labelFor(rect: CGRect, lines: [TextLine], others: [CGRect] = [], current: String = "") -> String {
         var best: (line: TextLine, distance: CGFloat)?
         for line in lines {
             let text = line.text.trimmingCharacters(in: .whitespaces)
             if text.isEmpty { continue }
-            let x = CGFloat(line.x), width = CGFloat(line.width)
-            let top = CGFloat(line.y), bottom = top + CGFloat(line.height)
-            let sameBand = middle >= top - 2 && middle <= bottom + 2
-            let above = bottom <= rect.minY + 2 && rect.minY - bottom < 40 && x < rect.maxX && x + width > rect.minX
+            let x = CGFloat(line.x), right = x + CGFloat(line.width)
+            let bottom = CGFloat(line.y + line.height)
+            // Inside another field: what that one holds.
+            if others.contains(where: { inBand($0, line) && x >= $0.minX - 4 && right <= $0.maxX + 4 }) { continue }
+            let rtl = line.isRightToLeft
             var distance: CGFloat
-            if sameBand {
-                let gap: CGFloat = x >= rect.maxX ? x - rect.maxX : (x + width <= rect.minX ? rect.minX - (x + width) : 0)
-                let before = line.isRightToLeft ? x >= rect.maxX - 4 : x + width <= rect.minX + 4
-                distance = gap == 0 ? 10 : gap + (before ? 0 : near / 2)
-            } else if above {
+            if inBand(rect, line) {
+                let gap: CGFloat = x >= rect.maxX ? x - rect.maxX : (right <= rect.minX ? rect.minX - right : 0)
+                if gap == 0, x < rect.maxX - 4, right > rect.minX + 4 {
+                    // What the field holds is drawn in it: no label.
+                    if !current.isEmpty, !hasLetters(text.replacingOccurrences(of: current, with: "")) { continue }
+                    distance = x >= rect.minX - 4 && right <= rect.maxX + 4 ? inside : 10
+                } else {
+                    // The label comes first in its line's direction: to the right in Arabic.
+                    let before = rtl ? x >= rect.maxX - 4 : right <= rect.minX + 4
+                    let taken = others.contains { box in
+                        guard inBand(box, line) else { return false }
+                        if x >= rect.maxX - 4 ? (box.midX > rect.maxX && box.midX < x) : (box.midX < rect.minX && box.midX > right) { return true }
+                        return !before && (rtl ? box.midX < x : box.midX > right)
+                    }
+                    if taken || gap > near { continue }
+                    // Before the box on its own line: nearer than anything
+                    // above it, however wide the column.
+                    distance = before ? gap / 4 : gap + near / 2
+                }
+            } else if bottom <= rect.minY + 2, rect.minY - bottom < 40, x < rect.maxX, right > rect.minX {
+                let beside = others.contains { box in
+                    inBand(box, line) && (rtl ? x >= box.maxX - 4 && x - box.maxX < near : right <= box.minX + 4 && box.minX - right < near)
+                }
+                if beside { continue }
                 distance = rect.minY - bottom + near / 4
             } else {
                 continue

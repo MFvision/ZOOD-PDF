@@ -126,6 +126,50 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(FormAutofill.labelFor(rect: CGRect(x: 100, y: 500, width: 180, height: 16), lines: englishLines), "")
     }
 
+    /// The desktop's cases for lines cut at their boxes (`extras.test.ts`).
+    func testEachBoxOfALineTakesItsOwnWords() {
+        /// A line as drawn: each run at its x, 6 points a char.
+        func drawn(_ runs: [(String, Float)], rtl: Bool = false, y: Float = 100) -> TextLine {
+            var spans: [[Float]] = []
+            for (n, run) in runs.enumerated() {
+                if n > 0, let last = spans.last { spans.append([last[1], last[1]]) }
+                for i in 0..<run.0.unicodeScalars.count {
+                    let left = rtl ? run.1 - Float(i) * 6 - 6 : run.1 + Float(i) * 6
+                    spans.append([left, left + 6])
+                }
+            }
+            let x = spans.map { $0[0] }.min()!, right = spans.map { $0[1] }.max()!
+            return TextLine(text: runs.map { $0.0 }.joined(separator: " "), x: x, y: y, width: right - x, height: 14,
+                            direction: rtl ? "rtl" : "ltr", spans: spans)
+        }
+        func box(_ x0: CGFloat, _ top: CGFloat, _ x1: CGFloat, _ bottom: CGFloat) -> CGRect {
+            CGRect(x: x0, y: top, width: x1 - x0, height: bottom - top)
+        }
+        func labels(_ boxes: [CGRect], _ lines: TextLine..., holding: [String] = []) -> [String] {
+            let pieces = FormAutofill.pieces(of: lines, at: boxes)
+            return boxes.indices.map { at in
+                FormAutofill.labelFor(rect: boxes[at], lines: pieces, others: boxes.indices.filter { $0 != at }.map { boxes[$0] },
+                                      current: at < holding.count ? holding[at] : "")
+            }
+        }
+        let three = [box(110, 98, 220, 116), box(270, 98, 380, 116), box(440, 98, 560, 116)]
+        XCTAssertEqual(labels(three, drawn([("Date of birth:", 20), ("Phone:", 230), ("Email:", 400)])), ["Date of birth:", "Phone:", "Email:"])
+        // What one box holds is no label of the next.
+        XCTAssertEqual(labels(Array(three.prefix(2)), drawn([("Date of birth:", 20), ("Riyadh", 120), ("Phone:", 230), ("________", 280)]),
+                              holding: ["Riyadh"]), ["Date of birth:", "Phone:"])
+        XCTAssertEqual(labels([box(340, 98, 520, 116), box(80, 98, 255, 116)], drawn([("الاسم", 560), ("الجوال", 300)], rtl: true)), ["الاسم", "الجوال"])
+        // Not the label of the line above.
+        XCTAssertEqual(labels([box(242, 133, 346, 149), box(198, 168, 551, 198)], drawn([("Phone:", 200)], y: 134), drawn([("Email", 49)], y: 175)),
+                       ["Phone:", "Email"])
+        // Across a wide column, before a title or another box's words above.
+        XCTAssertEqual(labels([box(44, 96, 397, 124), box(44, 131, 397, 159)],
+                              drawn([("نموذج طلب", 420)], rtl: true, y: 73), drawn([("الاسم:", 547), ("محمد", 390)], rtl: true, y: 100),
+                              drawn([("الهوية:", 547), ("1098", 390)], rtl: true, y: 135), holding: ["محمد", "1098"]), ["الاسم:", "الهوية:"])
+        // A second box after one label has none; headings are read by column.
+        XCTAssertEqual(labels([box(60, 98, 90, 116), box(95, 98, 200, 116)], drawn([("Phone:", 20)])), ["Phone:", ""])
+        XCTAssertEqual(labels([box(20, 120, 180, 138), box(220, 120, 380, 138)], drawn([("Phone", 20), ("Email", 220)])), ["Phone", "Email"])
+    }
+
     func testAFieldsBoxIsComparedWithTheLinesInTheCoresSpace() {
         // A crop box away from the origin: a widget's user-space bounds,
         // into the core's stored space and back through PageSpace.
