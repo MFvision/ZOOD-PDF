@@ -60,11 +60,7 @@ export function useLifts(shown: ShownBlocks | null, drawn: number) {
           prefersReducedMotion() ? 0 : RETURN_MS,
         );
       },
-      /** Lets go of those that are done, as each is by now: one the screen last showed as done may be in the hand again. */
-      drop(isDone: (one: Lifted) => boolean) {
-        const left = latest.current.filter((one) => !isDone(one));
-        if (left.length < latest.current.length) set(left);
-      },
+      drop: (over: ReadonlySet<number>) => set(latest.current.filter((one) => !over.has(one.id))),
     };
   }, []);
 
@@ -74,7 +70,10 @@ export function useLifts(shown: ShownBlocks | null, drawn: number) {
     ({ lift, returning }: Lifted) => !returning && isOver(drawnAt(lift, drawn)) && (lift.asked.at(-1)?.revision ?? at) <= at,
     [drawn, at],
   );
-  useEffect(() => lifts.drop(isDone), [all, isDone, lifts]);
+  useEffect(() => {
+    const over = new Set(all.filter(isDone).map((one) => one.id));
+    if (over.size > 0) lifts.drop(over);
+  }, [all, isDone, lifts]);
 
   return [all, lifts] as const;
 }

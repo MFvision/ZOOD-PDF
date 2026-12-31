@@ -626,12 +626,6 @@ released.
     browser the 37 specs of text, keys, Undo, saving, forms, signatures and comments, 355 tests. The
     faults those runs found were in tests: pages open larger in version 1.0, so a press low on a
     page needs the whole page shown first.
-- **Taken up again at once** (row D7, fixed after the check): a text let go and grabbed again just as
-  the page caught up with it did not move, and the page did not come along at the edge of the view.
-  What was on screen a moment ago said that nobody held it, so it was let go of. Each is asked as it
-  is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
-  before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
-  while the page catches up: it stood as far off as the first drag had gone.
 - **Limits.** An underline or a link box drawn with the words stays where it was when they are
   moved. Two spaces in a row become one in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
