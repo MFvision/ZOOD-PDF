@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { ChangeEvent, Dispatch, ReactNode } from 'react';
-import { getSharedCoreClient } from '../core/client';
+import { getSharedCoreClient, lent } from '../core/client';
 import { installDesktopFileBridge } from '../core/desktopFiles';
 import { CREATE_ACCEPT, CREATE_EXTENSIONS } from '../create/createPdf';
 import {
@@ -79,7 +79,7 @@ import type { OcrLanguage } from '../ocr/engine';
 import { PLAIN_READING, recognizeFile } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
-import { requestPage, wantedPage } from '../home/pendingPage';
+import { HOLD_MS, forgetWantedHere, holdPages, pagesHeld, requestPage, wantedHere, wantedPage } from '../home/pendingPage';
 import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
@@ -476,6 +476,8 @@ export interface AppServices {
   bytesForSave: () => Promise<Uint8Array<ArrayBuffer> | null>;
   /** The same, with the generation of the document it is the file of: what `markSaved` is told once it is written. */
   readForSave: () => Promise<ReadAt<Uint8Array<ArrayBuffer>> | null>;
+  /** The state of the document on screen now, as `readForSave` numbers it: the same number is the same file. */
+  documentGeneration: () => number;
   /** The file of `generation` was written: "Edited" goes only if nothing changed since. True when it went. */
   markSaved: (generation: number) => boolean;
   /** Where Save writes while `target` claims it; `null` gives Save back to the device. */
@@ -980,7 +982,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             parked = {
               ...leaving,
               parked: keepNativePath(new File([kept], leaving.name, { type: 'application/pdf' }), leaving.path),
-              page: stateRef.current.currentPage,
+              page: wantedHere() ?? stateRef.current.currentPage,
               edited: leaving.edited || edit.revision !== edit.savedRevision || embedEditsRef.current.made !== embedEditsRef.current.saved,
               save: saveTarget.current,
             };
@@ -1006,6 +1008,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         lockedFile.current = null;
         lockedOptions.current = undefined;
+        // A page asked for in the file being left is kept with its tab, not gone to in this one.
+        forgetWantedHere();
+        // Held from here, not from when the view takes the file up: the page box shows first.
+        holdPages(HOLD_MS);
         // The tabs: the one left is parked, the one opened is live.
         let tabList = tabsRef.current.map((tab) => (parked && tab.key === parked.key ? parked : tab));
         let live: number;
@@ -1014,7 +1020,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
-          if (back.page > 1) requestPage(back.page);
+          if (back.page > 1) requestPage(back.page, true);
         } else {
           live = nextTabKey.current++;
           // Without a tab to go back to, the live document is let go of here.
@@ -1816,19 +1822,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (name) forgetRecentThumbnail(name);
   }, [pendingRedactions]);
 
+  // The bytes looked at already and found to need no redrawing, by identity:
+  // a file nobody has changed is asked for at every tab switch and tool.
+  const nothingToRedraw = useRef(new WeakSet<ArrayBuffer>());
   const withArabicAppearances = useCallback(
     async (bytes: ArrayBuffer): Promise<ArrayBuffer> => {
+      if (nothingToRedraw.current.has(bytes)) return bytes;
       try {
         const font = await loadEditFont('amiri');
         // The file as the view opened it: when it is signed, only what
         // changed since is redrawn — a third party's appearances redrawn
         // after the signature would show it changed on every save.
         const opened = embedBytesRef.current;
-        const { blobs } = await client.callStatic<{ fields: number; comments: number }>(
+        const { result, blobs } = await client.callStatic<{ fields: number; comments: number }>(
           'forms.fix_appearances',
           { password: passwordRef.current ?? null },
-          [bytes.slice(0), font.slice().buffer, ...(opened && opened.byteLength <= REBASE_LIMIT ? [opened.slice(0)] : [])],
+          [lent(client, bytes), font.slice().buffer, ...(opened && opened.byteLength <= REBASE_LIMIT ? [lent(client, opened)] : [])],
         );
+        if (result.fields + result.comments === 0) {
+          nothingToRedraw.current.add(bytes);
+          return bytes;
+        }
         return blobs[0] ?? bytes;
       } catch {
         return bytes;
@@ -1856,7 +1870,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const { result, blobs } = await client.callStatic<{ rebased: boolean }>(
           'file.rebase',
           { password: passwordRef.current ?? null },
-          [own.slice(0), rewritten.slice(0)],
+          [lent(client, own), lent(client, rewritten)],
         );
         return result.rebased && blobs[0] ? blobs[0] : rewritten;
       } catch {
@@ -1931,6 +1945,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Noted before the view is asked, never after: a change made while it
     // writes is then newer than this read, and is not called saved.
     const generation = truth.generation();
+    // Nothing was asked of the view's engine that could have changed the file
+    // since it loaded these bytes: they are the file, as they are. Written
+    // out whole by PDFium, compared with themselves and put back, they came
+    // to the same bytes, at 3 s and five copies for a 79 MB scan, each time a
+    // tab was left or a tool opened (2026-12-31).
+    const had = truth.viewHas<ArrayBuffer>();
+    if (had && id && had === embedBytesRef.current && viewWrites.current?.touched(id) === false) {
+      const drawn = await withArabicAppearances(had);
+      // A copy: the caller may hand its bytes to the engine, which takes them over.
+      if (drawn === had) return { bytes: had.slice(0), generation };
+      return { bytes: keep ? await keepOwnBytes(drawn) : drawn, generation };
+    }
     const exporter = provides<{ saveAsCopy: () => Task<ArrayBuffer> }>('export');
     let written: ArrayBuffer;
     if (exporter) written = await exporter.saveAsCopy().toPromise();
@@ -3196,7 +3222,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // EmbedPDF's view not attached yet: nothing can move. Saying the page
     // changed anyway would tell a waiting search hit it had arrived.
     if (embedShowingRef.current) {
-      if (registry) scrollToPage(registry, page, behavior);
+      // The file is still coming on screen, and its opening zoom would put the
+      // view back on page 1 (the box said 2, or went back to 1 by itself;
+      // break-test, 2026-12-31): gone to as soon as that is set. Another page
+      // asked for before the first is reached takes its place.
+      const wanted = wantedHere();
+      if (!registry || pagesHeld() || (wanted !== null && wanted !== page)) requestPage(page, true);
+      else scrollToPage(registry, page, behavior);
     } else dispatch({ type: 'SCROLL_TO_PAGE', page });
   }, []);
 
@@ -3258,7 +3290,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const tab = activeTabRef.current;
     const path = tabsRef.current.find((one) => one.key === tab)?.path;
     const before = savedBytesRef.current;
-    savedBytesRef.current = bytes.slice().buffer;
+    // The same bytes, not another copy of them: a save hands over a buffer of its own (`readForSave`).
+    savedBytesRef.current = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
     // The save itself is done. An earlier version that could not be kept is
     // said: File › Earlier versions was simply shorter, with no word why.
     if (before) void orReport('versionKeep', () => keepVersion(fileKey(name, path), name, before), { again: true });
@@ -3459,6 +3492,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveToDevice,
       bytesForSave,
       readForSave,
+      documentGeneration: truth.generation,
       markSaved,
       claimSave,
       saveClaim,
@@ -3552,6 +3586,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveToDevice,
       bytesForSave,
       readForSave,
+      truth,
       markSaved,
       claimSave,
       saveClaim,

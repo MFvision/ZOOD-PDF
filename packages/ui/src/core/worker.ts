@@ -16,15 +16,19 @@ const scope = self as unknown as WorkerScope;
 
 let runtimePromise: Promise<CoreRuntime> | null = null;
 
-function getRuntime(forceMock: boolean): Promise<CoreRuntime> {
-  runtimePromise ??= loadCoreModule(forceMock).then(({ module, status }) => createRuntime(module, status));
+function getRuntime(forceMock: boolean, firstDocument = 1): Promise<CoreRuntime> {
+  runtimePromise ??= loadCoreModule(forceMock).then(({ module, status, heldBytes }) => ({
+    ...createRuntime(module, status),
+    nextDocumentId: firstDocument,
+    heldBytes,
+  }));
   return runtimePromise;
 }
 
 scope.onmessage = async (event) => {
   const request = event.data;
   try {
-    const runtime = await getRuntime(request.kind === 'init' && request.mock === true);
+    const runtime = await getRuntime(request.kind === 'init' && request.mock === true, request.kind === 'init' ? request.firstDocument : undefined);
     const { result, transfer } = handleRequest(runtime, request);
     scope.postMessage({ id: request.id, ok: true, result }, transfer);
   } catch (err) {

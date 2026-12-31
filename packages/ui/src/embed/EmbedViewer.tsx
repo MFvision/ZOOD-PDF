@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import standardStamps from '../../public/stamps/en/manifest.json';
 import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
-import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
+import { HOLD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
@@ -18,6 +18,7 @@ import { installExtendSelection, installLineEnds, installLineSelection, installW
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installSinglePageTurns } from './singlePage';
+import { installJourneys } from './journeys';
 import { installUpright } from './turnSelected';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
 
@@ -32,13 +33,6 @@ import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar
  * the strict CSP would block those requests anyway — silently, as a viewer
  * that never renders.
  */
-
-/**
- * How long EmbedPDF takes, at the least, to lay a newly opened file out and
- * set its own zoom: the view is not set sooner. A file that takes longer is
- * waited for (`whenLaidOut`).
- */
-const OPEN_SETTLE_MS = 250;
 
 /** Windows charset of Arabic in PDFium's fallback table (`FontCharset.ARABIC`). */
 const ARABIC_CHARSET = 178;
@@ -262,7 +256,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // would undo it. Let go of below once the view has settled, or at most
     // a few seconds on.
     const arriving = !same;
-    if (arriving) holdPages(OPEN_SETTLE_MS + 4000);
+    if (arriving) holdPages(HOLD_MS);
     let documentId: string;
     let loaded: Promise<boolean>;
     try {
@@ -315,13 +309,13 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // A slow load outlasts the hold above: a page asked for waits from the
     // load's end as well, until the opening zoom is set.
     void loaded.then((ok) => {
-      if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(OPEN_SETTLE_MS + 4000);
+      if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(HOLD_MS);
     });
     // The view is set once EmbedPDF has loaded the file, laid it out and set
-    // its own starting zoom, and no sooner than it used to be. Before that
+    // its own starting zoom, and at once then: a quarter of a second allowed
+    // on top drew every page at a zoom that was then replaced. Before that
     // it takes nothing: see `whenLaidOut`.
-    const settle = new Promise<void>((resolve) => setTimeout(resolve, OPEN_SETTLE_MS));
-    void Promise.all([loaded, whenLaidOut(registry, documentId), settle]).then(([isLoaded, laidOut]) => {
+    void Promise.all([loaded, whenLaidOut(registry, documentId)]).then(([isLoaded, laidOut]) => {
       // Closed, or new bytes opened since: that open sets the view.
       if (!isLoaded || !laidOut || openedRef.current !== documentId) return;
       const owed = owedRef.current?.name === currentName ? owedRef.current : null;
@@ -331,9 +325,6 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       try {
         if (owed) {
           owedRef.current = null;
-          // Once the zoom below is set (and the start, 60 ms on): a page asked
-          // for can be gone to.
-          setTimeout(() => shownRef.current === currentName && releasePages(), 120);
           if (owed.again) applyOpenZoom(registry, 'remember', currentName);
           else {
             applyOpenSettings(registry, currentName);
@@ -341,6 +332,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
             holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           }
+          // Its zoom is set, but for the second look at a small page 120 ms on
+          // (`applyOpenSettings`): after that a page asked for can be gone to.
+          setTimeout(() => shownRef.current === currentName && releasePages(), 140);
           // Once its zoom and start are set: in Arabic a page wider than the view
           // from its right edge, and the keyboard on the pages, so Page Down and
           // End read on without a Tab into them first.
@@ -434,6 +428,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const forget = rememberSignatures(registry);
         // And one placed on a page that is stored turned stands upright.
         const lie = installUpright(registry);
+        // A page asked for is reached though the view is resized on the way (journeys.ts).
+        const journeys = installJourneys(registry);
         // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
         const jumps = linkJumpsIn(registry);
         // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
@@ -452,6 +448,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         signaturesRef.current = () => {
           forget();
           lie();
+          journeys();
           jumps.stop();
           reach();
           word();

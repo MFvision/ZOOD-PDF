@@ -38,6 +38,68 @@ const COUNTED = [
   'flattenAnnotation',
 ] as const;
 
+/**
+ * The engine's calls that only read a document (or open and close one). Any
+ * other call may have changed it, one a later EmbedPDF adds included: what is
+ * not known to leave the file alone counts as a change (`touched`).
+ */
+const READS: ReadonlySet<string> = new Set([
+  'isSupport',
+  'destroy',
+  'openDocumentUrl',
+  'openDocumentBuffer',
+  'getMetadata',
+  'getDocPermissions',
+  'getDocUserPermissions',
+  'getSignatures',
+  'getBookmarks',
+  'renderPage',
+  'renderPageRect',
+  'renderPageRaw',
+  'renderPageRectRaw',
+  'renderThumbnail',
+  'renderPageAnnotation',
+  'renderPageAnnotations',
+  'renderPageAnnotationsRaw',
+  'getPageAnnotations',
+  'getAllAnnotations',
+  'getDocumentJavaScriptActions',
+  'getPageAnnoWidgets',
+  'getPageWidgetJavaScriptActions',
+  'getPageTextRects',
+  'searchAllPages',
+  'getAttachments',
+  'readAttachmentContent',
+  'extractPages',
+  'extractText',
+  'exportAnnotationAppearanceAsPdf',
+  'exportAnnotationsAppearanceAsPdf',
+  'getTextSlices',
+  'getPageGlyphs',
+  'getPageGeometry',
+  'getPageTextRuns',
+  'preparePrintDocument',
+  'saveAsCopy',
+  'closeDocument',
+  'closeAllDocuments',
+  'isEncrypted',
+  'isOwnerUnlocked',
+  // The engine's own helpers, for the calls above.
+  'chunkArray',
+  'renderWithEncoding',
+  'encodeImage',
+  'encodeAppearanceMap',
+]);
+
+/** Every call an engine answers, its class's included. */
+function callsOf(engine: object): string[] {
+  const names = new Set<string>();
+  for (let at: object | null = engine; at && at !== Object.prototype; at = Object.getPrototypeOf(at) as object | null) {
+    for (const name of Object.getOwnPropertyNames(at)) if (name !== 'constructor') names.add(name);
+  }
+  return [...names].filter((name) => typeof (engine as Record<string, unknown>)[name] === 'function');
+}
+
 interface Answered {
   wait(done: () => void, failed: () => void): void;
 }
@@ -52,6 +114,12 @@ export interface ViewWrites {
    * "nothing" has to hold across a turn of the event loop, twice over.
    */
   quiet(limitMs: number): Promise<boolean>;
+  /**
+   * Whether the view's engine was asked for anything that could have changed
+   * this document since it was opened. While it was not, the view's file is
+   * the bytes it was given, and need not be written out to be known.
+   */
+  touched(documentId: string): boolean;
   /** The engine's own calls back. */
   uninstall(): void;
 }
@@ -60,11 +128,24 @@ export function watchViewWrites(registry: PluginRegistry): ViewWrites {
   const engine = registry.getEngine() as unknown as Record<string, Call | undefined>;
   let pending = 0;
   const own = new Map<string, Call>();
-  for (const name of COUNTED) {
+  const changed = new Set<string>();
+  /** A call that changes something without saying which document: all of them, then. */
+  let anyChanged = false;
+  const countedCalls = new Set<string>(COUNTED);
+  for (const name of callsOf(engine)) {
+    const counts = countedCalls.has(name);
+    const changes = !READS.has(name);
     const original = engine[name];
-    if (typeof original !== 'function') continue;
+    if (typeof original !== 'function' || (!counts && !changes)) continue;
     own.set(name, original);
     engine[name] = (...args: unknown[]) => {
+      // Noted as it is asked for, before it is carried out.
+      if (changes) {
+        const id = (args[0] as { id?: unknown } | null | undefined)?.id;
+        if (typeof id === 'string') changed.add(id);
+        else anyChanged = true;
+      }
+      if (!counts) return original.apply(engine, args);
       const task = original.apply(engine, args);
       const answered = task as Partial<Answered> | null;
       if (answered && typeof answered.wait === 'function') {
@@ -82,6 +163,7 @@ export function watchViewWrites(registry: PluginRegistry): ViewWrites {
   const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
   return {
     pending: () => pending,
+    touched: (documentId) => anyChanged || changed.has(documentId),
     async quiet(limitMs) {
       const until = Date.now() + limitMs;
       let still = 0;

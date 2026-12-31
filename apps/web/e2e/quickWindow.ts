@@ -166,6 +166,7 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
           return opened.doc;
         },
         doc_page_count: ({ handle }) => open.get(handle)!.pageCount,
+        doc_page_sizes: ({ handle }) => open.get(handle)!.pageSizes,
         doc_page_size: ({ handle, index }) => open.get(handle)!.pageSizes[index],
         doc_metadata: ({ handle }) => JSON.stringify(open.get(handle)!.metadata),
         doc_render_page: async ({ handle, index, scale }) => {

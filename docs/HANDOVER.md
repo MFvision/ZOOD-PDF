@@ -9,6 +9,25 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Speed and memory for 1.0 (2026-12-31, draft pull request 158 onto 149)
+
+- **Done:** tab switches take half the time; closing a large file gives its memory back; a file
+  left unsaved is no longer rewritten every minute; search after scrolling through 2,000 pages
+  takes 8 s, not 78; the Mac's engine no longer spends 11 s on the page sizes of such a file. The
+  numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
+- **A fault found on the way:** the viewer's queue could run an edit after the save that was
+  asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **A page asked for right after a file opens is gone to** (J16 on the bug list): the opening zoom,
+  and a bar or panel changing the size of the view a moment later, put it back on page 1. It waits
+  for the zoom (`home/pendingPage.ts`), and `embed/journeys.ts`, taken from pull request 160, sees
+  it there. That file changed here: take this version of it when the two are joined.
+- **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
+  Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
+- **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the
+  79 MB scan, because the engine starts anew.
+- **Not tried:** any number on Windows, a Mac or a phone. Export to Word of 2,000 pages, which
+  did not finish in 10 minutes on 2026-12-21, was not tried again.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes

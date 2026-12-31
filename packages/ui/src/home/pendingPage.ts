@@ -12,6 +12,8 @@ import { useAppState, useServices } from '../state/AppContext';
  * — carries it out.
  */
 let pending: number | null = null;
+/** Asked for in the file on screen, not for one about to open: another file never goes to it. */
+let pendingHere = false;
 let asked = 0;
 /**
  * Until when a page asked for waits: EmbedPDF sets a file's opening zoom a
@@ -22,10 +24,13 @@ let asked = 0;
  * screen settles, and lets go once its zoom is set.
  */
 let heldUntil = 0;
+/** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
+export const HOLD_MS = 4250;
 const listeners = new Set<() => void>();
 
-export function requestPage(page: number): void {
+export function requestPage(page: number, here = false): void {
   pending = page;
+  pendingHere = here;
   asked += 1;
   for (const listener of listeners) listener();
 }
@@ -40,9 +45,26 @@ export function releasePages(): void {
   heldUntil = 0;
 }
 
+/** Whether a file is still coming on screen: a page gone to now would be lost, so it is asked for instead. */
+export function pagesHeld(): boolean {
+  return Date.now() < heldUntil;
+}
+
 /** The page asked for and not yet shown, if any. */
 export function wantedPage(): number | null {
   return pending;
+}
+
+/** The page asked for in the file on screen and not yet shown, if any. */
+export function wantedHere(): number | null {
+  return pendingHere ? pending : null;
+}
+
+/** The file on screen is being left: what was asked for in it goes with it. */
+export function forgetWantedHere(): void {
+  if (!pendingHere || pending === null) return;
+  pending = null;
+  for (const listener of listeners) listener();
 }
 
 /** How many pages have been asked for so far: a change says one was asked for since. */
@@ -72,6 +94,7 @@ export function PendingPage(): null {
     // Up to 20 s: a slow machine can take that long to draw a big file the first time.
     let left = 80;
     let sent = 0;
+    let arrived = false;
     const timer = setInterval(() => {
       left -= 1;
       // The file is still settling: going there now would be undone.
@@ -83,7 +106,13 @@ export function PendingPage(): null {
       // view is never held there against the person's own scrolling.
       const shown = pageInView();
       const there = shown !== null && (shown.page === wanted || (sent >= 2 && shown.visible.includes(wanted)));
-      if (there || left <= 0) {
+      // Let go of one look later: until then Next page counts from it, not from
+      // the page the toolbar still says while the view settles.
+      if (there && !arrived) {
+        arrived = true;
+        return;
+      }
+      if (arrived || left <= 0) {
         clearInterval(timer);
         pending = null;
         for (const listener of listeners) listener();

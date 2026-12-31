@@ -6,6 +6,10 @@
 //! `scripts/bench/engine-wasm.mjs` measures the same steps on the WebAssembly
 //! build, so the two can be read side by side (docs/testing/benchmarks.md).
 //!
+//! The desktop app draws with PDFium, which is another engine to open and to
+//! keep in memory: built with `--features pdfium` and `PDFIUM_LIB_DIR` naming
+//! the folder of the library, this is what the installed app runs.
+//!
 //! usage: bench <file.pdf> [<file.pdf> ...]
 //! (one process per file gives each its own peak memory:
 //!  `for f in files/*.pdf; do bench "$f"; done`)
@@ -38,12 +42,28 @@ fn main() {
         let mut doc = warraq_core::Document::open(bytes, None).expect("open");
         let open = ms(t);
         let open_rss = memory_kb("VmRSS:");
+
+        // What the app asks for the moment a file is open (`openDocument` in
+        // packages/ui/src/core/host-tauri.ts): how many pages, and each one's size.
+        let t = Instant::now();
         let pages = doc.page_count();
+        for i in 0..pages {
+            doc.page_size(i).expect("size");
+        }
+        let sizes = ms(t);
 
         let t = Instant::now();
         let drawn = doc.render_page(0, 1.5).expect("render");
         let first_page = ms(t);
         assert!(drawn.width > 0);
+
+        // The page pictures of Organize pages, one after another.
+        let t = Instant::now();
+        let thumbs = pages.min(50);
+        for i in 0..thumbs {
+            doc.render_page(i, 0.25).expect("thumbnail");
+        }
+        let thumbnails = ms(t);
 
         let t = Instant::now();
         let mut chars = 0usize;
@@ -67,7 +87,8 @@ fn main() {
         let save = ms(t);
 
         println!(
-            "{{\"file\":{:?},\"bytes\":{size},\"pages\":{pages},\"openMs\":{open},\"firstPageMs\":{first_page},\"textAllMs\":{text},\"chars\":{chars},\"searchMs\":{search},\"hits\":{hits},\"deletePageMs\":{delete},\"saveMs\":{save},\"savedBytes\":{},\"rssAfterOpenKb\":{open_rss},\"peakRssKb\":{}}}",
+            "{{\"engine\":{:?},\"file\":{:?},\"bytes\":{size},\"pages\":{pages},\"openMs\":{open},\"pageSizesMs\":{sizes},\"firstPageMs\":{first_page},\"thumbnails\":{thumbs},\"thumbnailsMs\":{thumbnails},\"textAllMs\":{text},\"chars\":{chars},\"searchMs\":{search},\"hits\":{hits},\"deletePageMs\":{delete},\"saveMs\":{save},\"savedBytes\":{},\"rssAfterOpenKb\":{open_rss},\"peakRssKb\":{}}}",
+            if cfg!(feature = "pdfium") { "pdfium+hayro" } else { "hayro" },
             std::path::Path::new(&path).file_name().and_then(|n| n.to_str()).unwrap_or(""),
             saved.len(),
             memory_kb("VmHWM:")

@@ -43,11 +43,14 @@ export function fileKey(name: string, path?: string): string {
   return (path ?? name).toLowerCase();
 }
 
+// The store copies what it is given as it writes it: a copy made here as well
+// was one more of the whole file, at the moment there are the most of them.
+
 /** Keeps `bytes` (the file before this save) as a version of `key`, if versions are on. */
 export async function keepVersion(key: string, name: string, bytes: ArrayBuffer): Promise<void> {
   const limit = getSettings().versions;
   if (limit === 0 || bytes.byteLength === 0) return;
-  await versions.put(`${key}\u0000${Date.now()}`, { name, bytes: bytes.slice(0) });
+  await versions.put(`${key}\u0000${Date.now()}`, { name, bytes });
   const kept = await versions.list(`${key}\u0000`);
   for (const old of kept.slice(limit)) await versions.delete(old.key);
 }
@@ -79,7 +82,7 @@ export function clearVersions(): Promise<void> {
 
 /** The copy of an unsaved document, under its tab's id, replaced each time. */
 export function keepRecovery(tab: string, copy: Recovery): Promise<void> {
-  return recovery.put(tab, { ...copy, bytes: copy.bytes.slice(0) });
+  return recovery.put(tab, copy);
 }
 
 export function dropRecovery(tab: string): Promise<void> {
