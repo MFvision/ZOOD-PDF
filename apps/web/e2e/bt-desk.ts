@@ -9,7 +9,7 @@ export const FILES = '/mnt/project-files/break-test-editing/files/';
 const PATH = 'C:\\Users\\me\\Documents\\Talk.pdf';
 export type W = { __phone: (m: unknown, peer?: number) => void; __emit: (e: string, p: unknown) => void; __sent: { message: Record<string, unknown>; peer: number | null }[]; __calls: string[] };
 const status = (phones: unknown[]) => ({ running: true, url: null, qr: null, codeUntil: null, address: 'http://10.0.0.2:47800/', phones, remembered: [], pcControl: false, pcControlAvailable: true, clipboard: true, clipboardAvailable: true, keepReady: false, waiting: 0, pcPairing: false, codeUsed: true });
-export async function desk(page: Page, file = THREE, label = 'main', phones: unknown[] = [{ peer: 1, device: 'd', name: 'iPhone' }]) {
+export async function desk(page: Page, file = THREE, label = 'main', phones: unknown[] = [{ peer: 1, device: 'd', name: 'iPhone' }], settle = true) {
   await page.addInitScript(({ b64, path, label, status }) => {
     const w = window as unknown as Record<string, unknown>;
     const cbs = new Map<number, (p: unknown) => void>(); const on = new Map<string, number[]>(); let next = 1; let given = [{ path, tool: null }];
@@ -33,6 +33,7 @@ export async function desk(page: Page, file = THREE, label = 'main', phones: unk
   }, { b64: readFileSync(file).toString('base64'), path: PATH, label, status: status(phones) });
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Current page' })).toBeVisible({ timeout: 30_000 });
+  if (!settle) return;
   await page.waitForTimeout(400);
   await page.locator('dialog.tour-dialog[open]').getByRole('button').first().waitFor({ timeout: 600 }).catch(() => undefined);
   if (await page.locator('dialog.tour-dialog[open]').count()) await page.keyboard.press('Escape');

@@ -43,3 +43,31 @@ Still failing:
 - `bt_half_an_emoji_does_not_drop_the_connection` (small): half an emoji closes the connection. The page now never cuts one, so no way to reach it by typing was found.
 - O1 (`bt-open.spec.ts`, not the phone's, also in PR 149): a page turned in the first second after a PDF is opened from outside goes back to page 1, in 1 of 4 to 5 of 8 runs. Not seen in the plain web app (0 of 8).
 - R7 and R13: maybe by design, unchanged. R4 was taken out: its two windows cannot both get the message any more.
+
+## Retest of the page jumping back to 1, PR 158 at 6d170b9e (2026-12-31, Linux only)
+
+`bt-open.spec.ts`, 53 tries over 13 ways of turning a page: 21 failed on the commit before, 2 on the fix.
+Left, and there before too: a second page turn while the first is still under way can be lost.
+
+## Retest of the Ask ZOOD fixes, PR 168 at 6273c4da (2026-12-31, Linux only)
+
+The first round's cases all pass (`bt-ask.mjs`, and 9 of 9 in `bt-chat.spec.ts`). New cases: `bt-ask2.mjs`, the
+island with replies played in, run on PR 168 and on PR 165 without it (2dbba199). `bt-askreal.mjs` is the same
+island with the real Qwen3.5 2B behind it (the app's own engine, 29 requests, one run each).
+
+New with PR 168 (pass before, fail after):
+- X1, X2: «وقعت» ("it took place") is read as "I signed", so an answer about a battle or an event is hidden and
+  crossed. The real model did it both times.
+- X6: "share some tips for…" is crossed as if something was to be sent. X9: a table in Arabic with «تم الدفع» is hidden.
+- S1, S2, S6, S7: "open my last files at start", "reopen my last files", «افتح آخر ملف عند التشغيل» and «رجع الملفات
+  عند الفتح» no longer find their setting. (S3, S4, clearing recent files, may be meant.)
+- Q2, Q4: "14 March" is held when the email says 14/3; www.zood.sa when it says https://zood.sa.
+
+Still there (Done, nothing done), all but Y5, Y7, Y8 seen with or taken from the real model's own words:
+- R1 to R3: asked to send, or to turn off the Wi-Fi, the model answers with act "write"; its words are typed at the
+  person's cursor and ticked. R6, R7: "book", "call": a library search that finds nothing is ticked.
+- R4, R5, R8: "I can't … for you" in these wordings is ticked. Y2, Y3: asked politely in Arabic, "I sent it" is
+  ticked and shown. Y1, Y9: a cross, but the false words stay. Y5 to Y8: "is now off", "I emptied".
+- P1 to P5: 920012345, an ID number, 14/3, a number with no leading 0, zood.sa/… are pasted unseen.
+- X3, X4, X7, X8: general requests taken for a setting; "start with the first point" changes one.
+R2, R3, R5, Y3, Y5, Y7 and Y8 pass before only because a wrong setting was offered or run in their place.
