@@ -158,6 +158,8 @@ export interface ReadDocument {
   page?: SourcePage;
   /** Pictures the source refers to and does not carry, or in a form no browser draws (EMF, WMF). */
   picturesLeftOut: number;
+  /** A workbook's formulas saved without a result: their cells are blank. */
+  formulasLeftOut?: number;
   /** Parts of the source left out because they were too large (a sheet's far rows). */
   truncated: boolean;
 }
