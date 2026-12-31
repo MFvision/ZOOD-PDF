@@ -207,7 +207,7 @@ export function ExportPanel() {
         </label>
       )}
       {locked && (
-        <form
+        <form noValidate
           className="export-unlock"
           onSubmit={(event) => {
             event.preventDefault();

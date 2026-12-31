@@ -547,7 +547,7 @@ export function ComparePanel() {
                 </span>
               </div>
               {other.locked && (
-                <form
+                <form noValidate
                   className="compare-unlock"
                   onSubmit={(event) => {
                     event.preventDefault();
