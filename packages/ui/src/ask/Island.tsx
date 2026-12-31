@@ -12,6 +12,7 @@ import {
   History,
   Keyboard,
   Loader,
+  MessageSquareText,
   Mic,
   MousePointerClick,
   PenLine,
@@ -41,6 +42,7 @@ import { loadWallet, saveWallet, UNREADABLE } from '../ai/profile/walletState';
 import { targetWords, valueOf } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import { getSharedCoreClient } from '../core/client';
+import { onlyLogged } from '../core/failures';
 import { announceReady, invokeHost, isTauriHost, onHostEvent, openExternalUrl, saveDeck, sortVoice, uiLog } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
@@ -57,6 +59,7 @@ import {
   lookupWords,
   readDraft,
   speaksAsAssistant,
+  unprovenDetails,
   unprovenMoney,
   todayWords,
 } from './draft';
@@ -98,10 +101,12 @@ import { PAGES_READ, cellText, markdownTable, researchAsked, researchMessages, r
 import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
-import { asksAGeneralQuestion, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
+import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
+import { asksSomethingElse } from './elsewhere';
+import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
-import { asksBack, historyMessages, isNo, isYes, offeredUrl, safeSite, siteAsked, siteName, stillFresh } from './followUp';
+import { answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, safeSite, siteAsked, siteName, stillFresh } from './followUp';
 import { refusal, settingRefused } from './negation';
 import type { LastTurn } from './followUp';
 import { DECK_LOOKS, DECK_SIZES, canvasMeasure, deckAsked, deckFile, deckGrammar, deckPrompt, deckRequest, deckTopic, drawBackground, readDeck } from './deck';
@@ -124,13 +129,18 @@ import {
   clock,
   factVerdict,
   fileVerdict,
+  answered,
+  onlyAnswered,
   researchVerdict,
   rowNames,
-  tally,
+  saysItDid,
+  tallyWords,
   tieRows,
   toolVerdict,
   withBestPick,
 } from './checks';
+import { IN_SETTINGS, problemWords } from './problems';
+import type { Problem } from './problems';
 import type { MadeCheck, MadeFile, StepEnd, ToolDone, Verdict } from './checks';
 import {
   ANSWER_MS,
@@ -156,7 +166,7 @@ import {
 import type { StepResult } from './run';
 import { findQuickTool } from '../quick/plan';
 import type { AskTool, Decision, Moment } from './plan';
-import { pushLevel, quietEnough, watchQuiet } from './listen';
+import { QUIET_AFTER_START_MS, pushLevel, quietEnough, watchQuiet } from './listen';
 import {
   CERTAIN,
   SURE,
@@ -402,6 +412,9 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+/** Why a draft waits, by what it waits for; the two with details in their words are said where they are shown. */
+const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder' } as const;
+
 type Phase =
   | { kind: 'idle' }
   | { kind: 'listening'; screen: boolean; tapped: boolean }
@@ -424,7 +437,8 @@ type Phase =
       files: number;
     }
   | { kind: 'found'; words: string; decision: Decision; hits: Hit[] }
-  | { kind: 'said'; words: string; decision: Decision }
+  /** `wrote`: what the model wrote and is not so (it said it did what was asked), behind a button below the truth. */
+  | { kind: 'said'; words: string; decision: Decision; wrote?: string }
   | { kind: 'choose'; words: string; keys: [QuickKey, QuickKey]; spoken: boolean }
   /** No command or setting clearly named: the few it could be, to choose from (`fuzzy.ts`). */
   | { kind: 'pick'; words: string; offers: Picked[]; spoken: boolean }
@@ -432,8 +446,9 @@ type Phase =
   | { kind: 'tidied'; words: string; say: string; undo: boolean }
   /**
    * A draft pasted where the cursor was; `held`: not pasted yet, shown first (it quotes the Library, the
-   * window is a terminal, it names amounts, `unsure`, that nothing the model was given holds, or it
-   * speaks to the person as an assistant where their own message was wanted).
+   * window is a terminal, it names amounts, `unsure`, that nothing the model was given holds, it
+   * speaks to the person as an assistant where their own message was wanted, or something was to be
+   * done, not written: `order`).
    */
   | {
       kind: 'placed';
@@ -441,7 +456,7 @@ type Phase =
       say: string;
       text: string;
       app: string;
-      held?: 'library' | 'terminal' | 'figures' | 'assistant';
+      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order';
       unsure?: string;
     }
   | { kind: 'ideas'; draft: Draft }
@@ -470,7 +485,11 @@ type Phase =
       source?: string;
     }
   | { kind: 'decked'; words: string; say: string; file?: MadeFile }
-  | { kind: 'problem'; message: TKey; detail?: string };
+  | ({ kind: 'problem' } & Problem);
+
+/** Something is being done or written: what Esc in the app in front stops. An answer, a question and a list to read are not. */
+const WORKING: ReadonlySet<Phase['kind']> = new Set<Phase['kind']>(['listening', 'hearing', 'reading', 'drafting', 'thinking', 'answering', 'researching', 'tooling', 'guide']);
+const isWorking = (phase: Phase): boolean => WORKING.has(phase.kind) || ((phase.kind === 'deck' || phase.kind === 'tidy') && phase.working);
 
 /** How long an answer stays once said, and a list or a question waits. */
 const SAID_STAYS_MS = 9000;
@@ -522,16 +541,8 @@ const TYPING_WAITS_MS = 60000;
 
 let asked = 0;
 
-function errorKey(error: unknown): { message: TKey; detail: string } {
-  const text = error instanceof Error ? error.message : String(error);
-  if (text.includes('E_MODEL_MISSING')) return { message: 'ask.problem.models', detail: '' };
-  if (text.includes('E_MIC')) return { message: 'ask.problem.mic', detail: '' };
-  if (text.includes('E_CANCELLED')) return { message: 'ask.problem.stopped', detail: '' };
-  if (text.includes('E_TIMEOUT')) return { message: 'ask.problem.timeout', detail: '' };
-  if (text.includes('E_TOO_BIG')) return { message: 'ask.problem.tooBig', detail: '' };
-  if (text.includes('E_SCREEN')) return { message: 'ask.problem.screen', detail: '' };
-  return { message: 'ask.problem.failed', detail: text.replace(/^E_[A-Z_]+:\s*/, '') };
-}
+/** A lane's request has gone: closed, or a new one begun. It ends there, and says nothing. */
+class Gone extends Error {}
 
 /**
  * Ask ZOOD's island: a small card at the top of the screen — while it
@@ -553,6 +564,8 @@ function Island() {
   const [bars, setBars] = useState<number[]>([]);
   /** After a tap: when the person has gone quiet. Null while the keys are held. */
   const quiet = useRef<QuietWatch | null>(null);
+  /** The microphone is open for the request on the island: only then are the words it heard taken. */
+  const listening = useRef(false);
   /** The last listening began with a tap. */
   const lastTapped = useRef(false);
   /** The screen's notch, in points, for the island to grow out of; null where it draws its own. */
@@ -584,10 +597,25 @@ function Island() {
   const lastKept = useRef<number | null>(null);
   /** How the step being done ended, as its lane found it (`checks.ts`): set right before its result is shown, read once. */
   const verdict = useRef<Outcome | null>(null);
+  /** Whether the host has done something for the step being done: what a tick with no other proof stands for. */
+  const acted = useRef(false);
   /** The step being done is to stop: the person skipped it, or its time is up. */
   const skipping = useRef<'person' | 'time' | null>(null);
   /** Counts the requests begun and dropped here: a lane whose request has gone says nothing more. */
   const era = useRef(0);
+  /**
+   * The number of the last thing the host was asked to do. From the time the page opened, so the host,
+   * which is told up to which number to stop (`ask/still.rs`), never sees one twice.
+   */
+  const acts = useRef(Date.now());
+  /** What a model wrote and is not so, while it is read all the same. */
+  const [wroteShown, setWroteShown] = useState<string | null>(null);
+  /** How many of those are under way in the host. */
+  const [acting, setActing] = useState(0);
+  /** Counts the times the person called: each has an app of its own in front. */
+  const [called, setCalled] = useState(0);
+  /** Closed, until the person calls Ask ZOOD again: nothing is begun meanwhile, not even by a press on the card as it leaves. */
+  const shut = useRef(true);
   /** The quick tool a step waits on: its ticket, and what ends the wait. */
   const toolWait = useRef<{ ticket: number; resolve: (report: ToolDone | null) => void } | null>(null);
   /** A quick tool's report that came before its step began to wait for it. */
@@ -614,6 +642,8 @@ function Island() {
   const controlsRead = useRef<{ asked: number; at: number; list: Control[] } | null>(null);
   /** Counts the guides begun: a guide whose turn has passed stops. */
   const guideTurn = useRef(0);
+  /** A guide, a setting or a command is under way. */
+  const guiding = useRef(false);
   /** What the guide waits for: the person's Next, Go on or Stop, or their click. */
   const waiter = useRef<((choice: 'next' | 'stop') => void) | null>(null);
   /** The step on the screen, 0..1, that a click near counts as done. */
@@ -629,9 +659,21 @@ function Island() {
     waiter.current = null;
     resolve?.(choice);
   };
-  /** Ends a guide, if one is running: the pointer goes and clicks are no longer watched. */
+  /** Begins a guide, a setting or a command, and ends the one before; answers whether it is still the one going on. */
+  const beginGuide = (): (() => boolean) => {
+    endGuide();
+    const turn = (guideTurn.current += 1);
+    const mine = era.current;
+    guiding.current = true;
+    return () => guideTurn.current === turn && era.current === mine;
+  };
+  /**
+   * Ends a guide, if one is running: the pointer goes, clicks are no longer
+   * watched, and the editor lets go of a step it has lit and not run yet.
+   */
   const endGuide = () => {
-    const running = target.current !== null || waiter.current !== null;
+    const running = guiding.current;
+    guiding.current = false;
     guideTurn.current += 1;
     target.current = null;
     answer('stop');
@@ -661,9 +703,18 @@ function Island() {
     return () => observer.disconnect();
   }, []);
 
+  /**
+   * The host lets go of what it was asked and has not finished: a paste on its way, details being typed.
+   * `tools`: the file tools it started stop too; not for a new request, which only takes the old one's place.
+   */
+  const stopActing = (tools: boolean) => {
+    void invokeHost('ask_stop_acting', { upTo: acts.current, tools }).catch(onlyLogged('telling the computer to stop'));
+  };
+
   /** Lets go of the request being done and of the last one's card: nothing of it is waited for or shown any more. */
   const dropRun = () => {
     era.current += 1;
+    listening.current = false;
     plan.current = null;
     lastRun.current = null;
     setPlanView(null);
@@ -679,6 +730,8 @@ function Island() {
   };
 
   const close = () => {
+    shut.current = true;
+    stopActing(true);
     dropRun();
     setStruckNotice(false);
     endGuide();
@@ -702,14 +755,62 @@ function Island() {
   };
   const closeLater = useEffectEvent(close);
 
+  /**
+   * Every wait of a lane goes through here. `mine` is the request it works
+   * for (`era`, read before its first wait): once that request has gone,
+   * closed with Esc or replaced by a new one, the lane goes no further, and
+   * a step that was told to stop goes no further either. A lane that waited
+   * without asking pasted its reply into the email after Esc.
+   */
+  const still = async <T,>(mine: number, work: Promise<T> | T): Promise<T> => {
+    const got = await work;
+    wanted(mine);
+    return got;
+  };
+
+  /** Ends the lane here unless its request is still the one on the island, and its step was not told to stop. */
+  const wanted = (mine: number) => {
+    if (shut.current || era.current !== mine) throw new Gone();
+    stopIfSkipped();
+  };
+
+  /**
+   * The host does something for the request: pastes, presses, clicks, runs a
+   * command, opens or saves. Never begun for a request that has gone; each
+   * goes with a number of its own, so what the host has begun but not done
+   * yet is let go of there too (`stopActing`, `ask/still.rs`). Async, so a
+   * button pressed on a card already closing ends in its own `catch`.
+   */
+  const act = async (mine: number, command: string, args: Record<string, unknown> = {}): Promise<unknown> => {
+    wanted(mine);
+    acts.current += 1;
+    setActing((count) => count + 1);
+    const did = await still(
+      mine,
+      invokeHost(command, { ...args, act: acts.current }).finally(() => setActing((count) => count - 1)),
+    );
+    acted.current = true;
+    return did;
+  };
+
+  /** A lane's error, said on its card; nothing for a request that has gone: whatever card is up is not its own. */
+  const failed = (mine: number, error: unknown) => {
+    if (shut.current || era.current !== mine || error instanceof Gone) return;
+    request.current = null;
+    setPhase(problemOf(error));
+  };
+
   /** A lane's error as the card says it. A step stopped at its limit says that, not only that it stopped. */
   const problemOf = (error: unknown): Phase => {
-    const key = errorKey(error);
+    const key = problemWords(error);
+    // The words it came in are for whoever is asked to help.
+    if (key.hint) uiLog(`ask: ${String(error).slice(0, 300)}`);
     if (skipping.current === 'time' && key.message === 'ask.problem.stopped') return { kind: 'problem', message: 'ask.problem.timeout' };
     return { kind: 'problem', ...key };
   };
   const endGuideNow = useEffectEvent(endGuide);
   const dropRunNow = useEffectEvent(dropRun);
+  const stopActingNow = useEffectEvent(stopActing);
 
   /** A step by its name: the tool, the file to make, or the kind of thing it is. */
   const stepName = (step: PlanStep, language: 'ar' | 'en') =>
@@ -736,7 +837,8 @@ function Island() {
             ? translate(language, ended.message)
             : '';
     // What the steps before the last did, then what the last one said.
-    const before = run.ends[run.steps.length - 1] === 'done' && endedLine(ended) ? run.done.slice(0, -1) : run.done;
+    const lastEnd = run.ends[run.steps.length - 1];
+    const before = (lastEnd === 'done' || lastEnd === 'answered') && endedLine(ended) ? run.done.slice(0, -1) : run.done;
     const newest = run.results[run.results.length - 1];
     run.keptAt = Date.now();
     lastKept.current = run.keptAt;
@@ -771,12 +873,14 @@ function Island() {
     skipping.current = why;
     run.stopAt = Date.now();
     setStopping(true);
+    stopActing(true);
     stopSpeaking();
     if (request.current) void invokeHost('ai_cancel', { id: request.current }).catch(() => undefined);
     const waiting = toolWait.current;
     toolWait.current = null;
     waiting?.resolve(null);
     if (!run.waits) return;
+    // A guide, a setting or a command ends whatever it was at: waiting, looking or about to click.
     if (run.waits.startsWith('guide')) endGuide();
     setPhase({ kind: 'problem', message: why === 'time' ? 'ask.problem.timeout' : 'ask.problem.stopped' });
   };
@@ -858,15 +962,17 @@ function Island() {
               }
             : (found ??
               (phase.kind === 'problem'
-                ? { end: 'failed', note: [translate(language, phase.message), phase.detail].filter(Boolean).join(' ') }
-                : { end: 'done', note: '' }));
+                ? { end: 'failed', note: translate(language, phase.message) }
+                // A tick is for what the host did for this step. Words on a card are words, whatever they say.
+                : { end: acted.current ? 'done' : 'answered', note: '' }));
+      acted.current = false;
       run.ends[run.at] = end.end;
       run.notes[run.at] = end.note;
       run.files[run.at] = end.files ?? [];
       const text = found?.result ?? resultOf(phase);
       if (text) run.results.push({ at: run.at, words: step?.words.split('\n')[0] ?? run.words, text, web: step?.kind === 'web' });
       const line = endedLine(phase);
-      if (end.end === 'done' && line) run.done.push(line);
+      if ((end.end === 'done' || end.end === 'answered') && line) run.done.push(line);
     }
     if (run.at + 1 >= run.steps.length) {
       finishRunLater(run, phase);
@@ -909,7 +1015,7 @@ function Island() {
     if (plan.current && !plan.current.solo) return; // A list's steps go on by themselves (above).
     const ended = stepEnded(phase) ? lastRun.current : null;
     // Something to open or a cross to read: the card stays for it.
-    const holds = ended !== null && (ended.files.some((made) => (made ?? []).length > 0) || ended.ends.some((end) => end !== 'done'));
+    const holds = ended !== null && (ended.files.some((made) => (made ?? []).length > 0) || ended.ends.some((end) => end !== 'done' && end !== 'answered')) || (phase.kind === 'said' && Boolean(phase.wrote));
     if (ended && !ended.solo) {
       // The last card of a list stays until it is closed while it holds that, or a result to read.
       if (holds || ended.results.length > 0) return;
@@ -987,6 +1093,16 @@ function Island() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  // After a double tap, or while it listens, the app in front keeps the keyboard, and so its Esc: the host
+  // listens for it there, only while something is under way (`ask/still.rs`).
+  const working = acting > 0 || isWorking(phase);
+  useEffect(() => {
+    if (!working) return;
+    const hear = (on: boolean) => void invokeHost('ask_hear_esc', { on }).catch(onlyLogged('listening for Esc in other apps'));
+    hear(true);
+    return () => hear(false);
+  }, [working, called]);
+
   /** The words of the window in front, for a model that does not see it. */
   const wordsOfWindow = (moment: HostMoment, brain: DeviceModel): Promise<string> => {
     // A model that sees is shown the picture itself, when the host took one for it.
@@ -1007,49 +1123,62 @@ function Island() {
    * it is never pasted, only shown to copy. One that names an amount of
    * money nothing the model was given holds (`unsure`) is shown first too:
    * the amount is the model's own. So is a reply (`reply`) that speaks to
-   * the person as an assistant: it is not a message to send.
+   * the person as an assistant: it is not a message to send. Nor is what is
+   * written for "turn off the Wi-Fi" or "email this to Ahmed", which only
+   * their own hands can do. Written or shown, it is never a thing done: its
+   * line gets no tick and says that nothing was sent.
    */
-  const place = async (words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
+  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
+    if (plan.current) verdict.current = answered(translate(languageOf(words), 'ask.check.wrote'));
     if (TERMINAL.test(app)) return setPhase({ kind: 'placed', words, say, text, app, held: 'terminal' });
     if (quotes) return setPhase({ kind: 'placed', words, say, text, app, held: 'library' });
-    if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: 'figures', unsure: unsure.join(' · ') });
+    if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
     if (reply && speaksAsAssistant(text)) return setPhase({ kind: 'placed', words, say, text, app, held: 'assistant' });
-    await invokeHost('ask_paste', { text });
+    if (reply && ordersIt(words) && !asksForReply(words) && !asksToSayTo(words)) return setPhase({ kind: 'placed', words, say, text, app, held: 'order' });
+    await act(mine, 'ask_paste', { text });
     setPhase({ kind: 'placed', words, say, text, app });
   };
 
   /**
-   * The amounts of money a written reply names that are in nothing the model
-   * was given (`draft.ts`, `unprovenMoney`): `given` is the window's words when
+   * The amounts of money, phone numbers, addresses and dates a written reply
+   * names that are in nothing the model was given (`draft.ts`): `given` is the window's words when
    * they were read, the person's notes and documents, and what they asked for.
    * A model that was shown the window as a picture never had its words, so
-   * they are read now, and only when the reply names an amount at all.
+   * they are read now, and only when the reply names one at all.
    */
-  const unsureAmounts = async (reply: string, given: readonly string[], moment: HostMoment, sawPicture: boolean): Promise<string[]> => {
+  const unsureParts = async (reply: string, given: readonly string[], moment: HostMoment, sawPicture: boolean): Promise<string[]> => {
     const style = readStyle();
     const known = [...given, style.about, style.examples].join('\n');
-    if (unprovenMoney(reply, known).length === 0) return [];
-    if (!sawPicture || !moment.readable) return unprovenMoney(reply, known);
+    const unproven = (from: string) => {
+      const money = unprovenMoney(reply, from);
+      return [...money, ...unprovenDetails(reply, from).filter((one) => !money.some((amount) => amount.includes(one)))];
+    };
+    const unsure = unproven(known);
+    if (unsure.length === 0 || !sawPicture || !moment.readable) return unsure;
     windowText.current ??= readWindow().catch(() => '');
-    return unprovenMoney(reply, `${known}\n${await windowText.current}`);
+    return unproven(`${known}\n${await windowText.current}`);
   };
 
   /** Double tap: read the window, then draft the reply or suggest. `previous`: the draft before, when another is asked for. */
   const draft = async (previous = '') => {
+    const mine = era.current;
+    // On the screen from the first moment, with its Close: until now there was nothing to press while it began.
+    setPhase({ kind: 'drafting', app: '' });
     const prefs = readAskPreferences();
-    // A reply is read by someone: written by the best model there is.
-    const brain = await writerFor(chosenBrain(prefs, await machineMemoryGiB()), await machineMemoryGiB());
     asked += 1;
-    const id = `ask-${Date.now()}-${asked}`;
+    const id = `ask-${Date.now()}-${asked}-draft`;
     try {
-      const moment = momentOf(await invokeHost('ask_moment'));
+      const memory = await still(mine, machineMemoryGiB());
+      // A reply is read by someone: written by the best model there is.
+      const brain = await still(mine, writerFor(chosenBrain(prefs, memory), memory));
+      const moment = momentOf(await still(mine, invokeHost('ask_moment')));
       const sees = Boolean(brain.sees) && moment.screen;
       if (!sees && !moment.readable)
         return setPhase({ kind: 'problem', message: 'ask.problem.screen' });
       if (!sees) setPhase({ kind: 'reading' });
-      const text = await wordsOfWindow(moment, brain);
+      const text = await still(mine, wordsOfWindow(moment, brain));
       setPhase({ kind: 'drafting', app: moment.app });
-      const documents = await lookUp(moment.title, text);
+      const documents = await still(mine, lookUp(moment.title, text));
       const context = {
         app: moment.app,
         title: moment.title,
@@ -1060,29 +1189,30 @@ function Island() {
         today: todayWords(),
         language: uiLang === 'ar' ? ('ar' as const) : ('en' as const),
       };
-      request.current = `${id}-draft`;
-      const done = (await invokeHost('ask_think', {
-        request: {
-          id: `${id}-draft`,
-          model: brain.id,
-          messages: [
-            { role: 'system', content: draftSystemPrompt(context) },
-            { role: 'user', content: draftUserMessage(context, previous) },
-          ],
-          grammar: draftGrammar(),
-          maxTokens: 700,
-          contextTokens: 8192,
-          screen: sees,
-          maxMs: DECISION_MS,
-        },
-      })) as { text: string };
-      request.current = null;
+      const done = await still(
+        mine,
+        think(
+          id,
+          {
+            model: brain.id,
+            messages: [
+              { role: 'system', content: draftSystemPrompt(context) },
+              { role: 'user', content: draftUserMessage(context, previous) },
+            ],
+            grammar: draftGrammar(),
+            maxTokens: 700,
+            contextTokens: 8192,
+            screen: sees,
+          },
+          DECISION_MS,
+        ),
+      );
       const result = readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
-        const unsure = await unsureAmounts(result.text, [text, ...documents.map((line) => line.text)], moment, sees);
-        return await place('', result.say, result.text, moment.app, documents.length > 0, unsure, true);
+        const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
+        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true);
       }
       // The ideas are said with the question, so someone listening can answer one.
       if (shouldTalk(prefs.talkBack, false)) {
@@ -1091,8 +1221,7 @@ function Island() {
       }
       setPhase({ kind: 'ideas', draft: result });
     } catch (error) {
-      request.current = null;
-      setPhase(problemOf(error));
+      failed(mine, error);
     }
   };
 
@@ -1159,12 +1288,13 @@ function Island() {
   };
 
   /** A short fixed reply, shown and said. `failed`: it says what could not be done, which is the reason beside the step's cross. */
-  const sayOnly = (words: string, say: string, spoken: boolean, failed = false) => {
+  const sayOnly = (words: string, say: string, spoken: boolean, failed = false, wrote = '') => {
     if (failed && !verdict.current) verdict.current = { end: 'failed', note: say };
     aloud(say, spoken);
     setPhase({
       kind: 'said',
       words,
+      ...(wrote ? { wrote } : {}),
       decision: {
         say,
         act: 'answer',
@@ -1179,8 +1309,34 @@ function Island() {
     });
   };
 
+  /**
+   * A request to do something that the model only answered. Its words are
+   * shown with no tick, and beside them that nothing was done; when they say
+   * that it was done, that comes first, is what is said and kept, and they
+   * stand behind a button (`checks.ts`). True when it was said here.
+   */
+  const answeredOnly = (words: string, decision: Decision, spoken: boolean, toDo = false): boolean => {
+    const language = languageOf(words);
+    const written = [decision.say, decision.text].filter(Boolean).join('\n');
+    const found = onlyAnswered(written, words, toDo);
+    if (!found) return false;
+    const note = translate(language, 'ask.check.answer.notDone');
+    // The steps after it are given nothing that is not so.
+    verdict.current = { ...answered(note), ...(found === 'claim' ? { result: '' } : {}) };
+    if (found === 'claim') {
+      uiLog('ask: the model said it did what it did not do');
+      sayOnly(words, translate(language, 'ask.answer.notDone'), spoken, false, written);
+    } else {
+      // Someone who only listens is told it too.
+      aloud(`${written.slice(0, SPOKEN_MOST)}\n${note}`, spoken);
+      setPhase({ kind: 'said', words, decision });
+    }
+    return true;
+  };
+
   /** A fact kept, and read back from memory before it is ticked (`checks.ts`). */
   const remember = async (words: string, spoken: boolean) => {
+    const mine = era.current;
     const language = languageOf(words);
     soloIs('remember');
     const fact = factOf(words);
@@ -1189,6 +1345,7 @@ function Island() {
     const said = saidDetail(words);
     if (said) {
       const saving = loadWallet(t('wallet.me')).then((wallet) => {
+        wanted(mine);
         const lesson = wallet.profiles[0] && lessonFromTalk(said, wallet.profiles[0], targetWords(said.target, language));
         return lesson && wallet.profiles[0] ? saveWallet(withLessons(wallet, wallet.profiles[0].id, [lesson])) : undefined;
       });
@@ -1197,8 +1354,9 @@ function Island() {
         // "kept" is said only once it is: it used to be said before the
         // save had ended, and when that failed only the log knew.
         try {
-          await saving;
+          await still(mine, saving);
         } catch (error) {
+          if (era.current !== mine || skipping.current) throw error;
           uiLog(`ask: saving to My details failed: ${String(error)}`);
           return sayOnly(words, translate(language, String(error).includes(UNREADABLE) ? 'failure.detailsRead' : 'failure.detailsSave'), spoken, true);
         }
@@ -1240,23 +1398,29 @@ function Island() {
     void invokeHost('ask_made_open', { path: file.path, reveal }).catch(() => setGoneFile(file.path));
   };
 
-  /** History: Settings › AI at its Request history, where every request is kept with its ticks, its answer and its files. */
-  const openHistory = () => {
-    setHistoryFailed(false);
+  /** ZOOD PDF's Settings, at one setting or page of it; `failed` says that it could not be opened. */
+  const openSettingsAt = (setting: string, label: string, failed: () => void) => {
     void (async () => {
       // Whether the editor had to be started first: a failure here shows in the command below.
       if (await invokeHost('ask_open_editor').catch(() => false)) await sleep(2500);
-      const step: BookStep = { id: 'setting', setting: 'askHistory', value: null, label: t('ask.history.title') };
+      const step: BookStep = { id: 'setting', setting, value: null, label };
       await invokeHost('ask_command', { step, mode: 'do' });
     })().catch((error: unknown) => {
       // Said under the button: it used to do nothing.
-      uiLog(`ask: history not opened: ${String(error)}`);
-      setHistoryFailed(true);
+      uiLog(`ask: ${setting} not opened: ${String(error)}`);
+      failed();
     });
+  };
+
+  /** History: Settings › AI at its Request history, where every request is kept with its ticks, its answer and its files. */
+  const openHistory = () => {
+    setHistoryFailed(false);
+    openSettingsAt('askHistory', t('ask.history.title'), () => setHistoryFailed(true));
   };
 
   /** The island goes at once, and what it was doing with it. */
   const leave = () => {
+    shut.current = true;
     dropRun();
     setPhase({ kind: 'idle' });
   };
@@ -1276,6 +1440,7 @@ function Island() {
    * site: the browser opens it at once, with no model (`followUp.ts`).
    */
   const openSite = async (words: string, url: string, spoken: boolean) => {
+    const mine = era.current;
     const language = languageOf(words);
     const site = siteName(url);
     // Only a named web site, never a file, a script, or this computer's network (`safeSite`).
@@ -1285,7 +1450,10 @@ function Island() {
     }
     try {
       await openExternalUrl(url);
+      wanted(mine);
+      acted.current = true;
     } catch (error) {
+      if (era.current !== mine || skipping.current) throw error;
       uiLog(`ask: opening ${url} failed: ${String(error)}`);
       return sayOnly(words, translate(language, 'ask.site.failed', { site }), spoken, true);
     }
@@ -1346,15 +1514,13 @@ function Island() {
     setPhase({ kind: 'researching', words, step: 'search', count: 0 });
     let hits: WebHit[];
     try {
-      hits = ((await invokeHost('ask_web_search', { query: researchQuery(words) })) as WebHit[]).slice(0, 8);
+      hits = ((await still(mine, invokeHost('ask_web_search', { query: researchQuery(words) }))) as WebHit[]).slice(0, 8);
     } catch (error) {
+      if (era.current !== mine || skipping.current) throw error;
       uiLog(`ask: web search failed: ${String(error)}`);
-      if (era.current !== mine) return;
       verdict.current = { end: 'failed', note: translate(language, 'ask.check.web.offline') };
       return sayOnly(words, translate(language, 'ask.web.offline'), spoken);
     }
-    if (era.current !== mine) return;
-    stopIfSkipped();
     if (hits.length === 0) {
       verdict.current = { end: 'failed', note: translate(language, 'ask.check.web.nothing') };
       return sayOnly(words, translate(language, 'ask.web.nothing'), spoken);
@@ -1365,11 +1531,10 @@ function Island() {
         k < PAGES_READ ? (invokeHost('ask_web_read', { url: hit.url }) as Promise<WebPage>).catch(() => null) : Promise.resolve(null),
       ),
     );
-    if (era.current !== mine) return;
-    stopIfSkipped();
+    wanted(mine);
     setPhase({ kind: 'researching', words, step: 'write', count: hits.length });
-    const memory = await machineMemoryGiB();
-    const model = await writerFor(chosenBrain(readAskPreferences(), memory), memory);
+    const memory = await still(mine, machineMemoryGiB());
+    const model = await still(mine, writerFor(chosenBrain(readAskPreferences(), memory), memory));
     const context = contextTokensFor(memory, false);
     const room = Math.floor(materialTokensFor(context) * SAFE_CHARS_PER_TOKEN);
     const today = new Date().toISOString().slice(0, 10);
@@ -1422,9 +1587,17 @@ function Island() {
 
   /** The Library's files for a "find", at most five, each once. */
   const showFound = async (words: string, decision: Decision) => {
-    const hits = await searchLibrary(getSharedCoreClient(), decision.query).catch(() => []);
+    const mine = era.current;
+    const hits = await still(mine, searchLibrary(getSharedCoreClient(), decision.query).catch(() => []));
     const seen = new Set<string>();
     const files = hits.filter((hit) => !seen.has(hit.key) && seen.add(hit.key)).slice(0, 5);
+    // Found nothing: not done. Found something where a call or a booking was asked for: that is not it.
+    verdict.current =
+      files.length === 0
+        ? { end: 'failed', note: translate(languageOf(words), 'ask.foundNone', { query: decision.query }) }
+        : ordersIt(words) && !asksToFind(words)
+          ? answered(translate(languageOf(words), 'ask.check.answer.notDone'))
+          : { end: 'done', note: '' };
     setPhase({ kind: 'found', words, decision, hits: files });
   };
 
@@ -1441,8 +1614,9 @@ function Island() {
     moment: HostMoment,
     chosen?: QuickKey,
   ): Promise<boolean> => {
+    const mine = era.current;
     // A step of a plan names its tool already: no decider is needed for it.
-    const model = await quickReady();
+    const model = await still(mine, quickReady());
     if (!model && !chosen) return false;
     const language = languageOf(words);
     let key: QuickKey;
@@ -1450,7 +1624,7 @@ function Island() {
     if (chosen) key = chosen;
     else if (!model) return false;
     else {
-      const ranked = await decide(model, words, QUICK_QUESTION, QUICK_OPTIONS).catch(() => null);
+      const ranked = await still(mine, decide(model, words, QUICK_QUESTION, QUICK_OPTIONS).catch(() => null));
       if (!ranked) return false;
       const outcome = readQuick(ranked);
       if (outcome.kind === 'model') return false;
@@ -1466,10 +1640,11 @@ function Island() {
     if (!isQuick(key)) return false;
     if (key === 'organize') {
       if (!model) return false;
-      const { place, how } = await tidyChoice(model, words, moment.files.length);
-      const preview = (await invokeHost('ask_tidy_plan', {
-        request: { place, how, names: tidyNames(language) },
-      })) as TidyPreview;
+      const { place, how } = await still(mine, tidyChoice(model, words, moment.files.length));
+      const preview = (await still(
+        mine,
+        invokeHost('ask_tidy_plan', { request: { place, how, names: tidyNames(language) } }),
+      )) as TidyPreview;
       if (preview.count === 0) {
         sayOnly(
           words,
@@ -1489,12 +1664,12 @@ function Island() {
       return true;
     }
     if (key === 'undo') {
-      const last = await invokeHost('ask_tidy_last');
+      const last = await still(mine, invokeHost('ask_tidy_last'));
       if (!last) {
         sayOnly(words, translate(language, 'ask.tidy.nothingToUndo'), spoken);
         return true;
       }
-      const back = (await invokeHost('ask_tidy_undo')) as number;
+      const back = (await act(mine, 'ask_tidy_undo')) as number;
       sayOnly(words, translate(language, 'ask.tidy.undone', { count: back }), spoken);
       return true;
     }
@@ -1536,13 +1711,12 @@ function Island() {
     const files = run && quick ? filesForTool(run.files, run.at, quick.takes) : undefined;
     let started: { ticket: number; count: number };
     try {
-      started = (await invokeHost('ask_step_tool', { tool, files })) as { ticket: number; count: number };
+      started = (await act(mine, 'ask_step_tool', { tool, files })) as { ticket: number; count: number };
     } catch (error) {
       if (!String(error).includes('no files were selected')) throw error;
-      if (era.current !== mine) return;
+      wanted(mine);
       return sayOnly(words, translate(language, 'ask.quick.noFiles'), spoken, true);
     }
-    if (era.current !== mine) return;
     if (quick?.mode === 'editor') {
       // The editor takes it from here (a signature is placed by hand): nothing is reported back.
       verdict.current = { end: 'done', note: translate(language, 'ask.check.tool.editor') };
@@ -1615,14 +1789,13 @@ function Island() {
     const mine = era.current;
     soloIs('answer');
     const prefs = readAskPreferences();
-    const memory = await machineMemoryGiB();
-    const model = await writerFor(await readyBrain(chosenBrain(prefs, memory), memory), memory);
+    const memory = await still(mine, machineMemoryGiB());
+    const model = await still(mine, still(mine, readyBrain(chosenBrain(prefs, memory), memory)).then((brain) => writerFor(brain, memory)));
     const screen = moment.screen && Boolean(model.sees) && !how.general;
     setPhase({ kind: 'thinking', words: whole, screen });
-    const text = how.general ? '' : await wordsOfWindow(moment, model);
+    const text = how.general ? '' : await still(mine, wordsOfWindow(moment, model));
     const tapped = !how.general && (moment.app !== '' || moment.title !== '' || text !== '');
-    const documents = await lookUp(how.general ? '' : moment.title, `${text}\n${question}`);
-    if (era.current !== mine) return;
+    const documents = await still(mine, lookUp(how.general ? '' : moment.title, `${text}\n${question}`));
     // One window size for every answer on this computer: the kept instructions go back into it.
     const context = Math.min(contextTokensFor(memory, false), LARGE_CONTEXT);
     const roomy = context >= LARGE_CONTEXT;
@@ -1689,7 +1862,7 @@ function Island() {
       got = await write(true);
     } catch (error) {
       // More notes than this computer's window holds: the question alone still gets its answer.
-      if (!String(error).includes('E_TOO_LONG')) throw error;
+      if (era.current !== mine || !String(error).includes('E_TOO_LONG')) throw error;
       got = await write(false);
     }
     if (era.current !== mine) return;
@@ -1721,12 +1894,13 @@ function Island() {
       return sayOnly(whole, translate(language, 'ask.answer.nothing'), spoken);
     }
     const all = [decision.say, decision.text].filter(Boolean).join('\n');
+    if (answeredOnly(whole, decision, spoken)) return;
     // The wrong language alone is never a cross: the answer is there to read.
     const held = answerVerdict(fault === 'language' ? null : fault, language, minutes);
     // A summary of a file made from the window alone says so: it is of what was showing, not of every page.
-    const screenOnly = held.end === 'done' && summaryOfScreenOnly(whole, tapped ? { app: moment.app, title: moment.title, text } : null, roomy ? 2400 : 1200);
+    const screenOnly = held.end === 'answered' && summaryOfScreenOnly(whole, tapped ? { app: moment.app, title: moment.title, text } : null, roomy ? 2400 : 1200);
     verdict.current = {
-      ...(how.unsearched && held.end === 'done'
+      ...(how.unsearched && held.end === 'answered'
         ? { end: 'failed' as const, note: translate(language, 'ask.check.web.off') }
         : screenOnly
           ? { ...held, note: translate(language, 'ask.check.answer.screenOnly') }
@@ -1744,8 +1918,9 @@ function Island() {
    * nothing to go on (the request then goes on as one).
    */
   const planOf = async (words: string, files: number): Promise<PlanStep[] | null> => {
-    const memory = await machineMemoryGiB();
-    const model = await writerFor(await readyBrain(chosenBrain(readAskPreferences(), memory), memory), memory);
+    const mine = era.current;
+    const memory = await still(mine, machineMemoryGiB());
+    const model = await still(mine, still(mine, readyBrain(chosenBrain(readAskPreferences(), memory), memory)).then((brain) => writerFor(brain, memory)));
     if (!model.plans) return null;
     setPhase({ kind: 'thinking', words, screen: false });
     asked += 1;
@@ -1774,7 +1949,7 @@ function Island() {
       uiLog(`ask: planned ${steps ? steps.map((step) => step.tool ?? step.file ?? step.kind).join(', ') : 'nothing'}`);
       return steps && steps.length ? steps : null;
     } catch (error) {
-      if (String(error).includes('E_CANCELLED')) throw error;
+      if (era.current !== mine || String(error).includes('E_CANCELLED')) throw error;
       uiLog(`ask: planning failed: ${String(error)}`);
       return null;
     }
@@ -1806,6 +1981,7 @@ function Island() {
     lastRun.current = null;
     planEnd.current = null;
     verdict.current = null;
+    acted.current = false;
     skipping.current = null;
     setStopping(false);
     setShownAt(null);
@@ -1855,6 +2031,7 @@ function Island() {
     if (!run || !step) return;
     const mine = era.current;
     verdict.current = null;
+    acted.current = false;
     run.waits = '';
     run.stepAt = Date.now();
     run.limitMs = LIMIT_MS[step.kind];
@@ -1868,7 +2045,7 @@ function Island() {
           if (step.tool) return await runTool(step.words, step.tool, spoken);
           return await respond(step.words, spoken, undefined, false, true);
         case 'remember':
-          return remember(step.words, spoken);
+          return await remember(step.words, spoken);
         case 'web':
           if (readAskPreferences().web) return await research(step.words, spoken);
           return await answerNow(step.words, spoken, moment, { general: true, whole: run.words, unsearched: true });
@@ -1880,10 +2057,7 @@ function Island() {
           return await respond(step.words, spoken, undefined, false, true);
       }
     } catch (error) {
-      request.current = null;
-      // Its request has gone (closed, or a new one begun): nothing more to say.
-      if (era.current !== mine) return;
-      setPhase(problemOf(error));
+      failed(mine, error);
     }
   };
 
@@ -1899,6 +2073,16 @@ function Island() {
 
   /** A request, spoken or typed: decide, then do or show. */
   const respond = async (said: string, spoken: boolean, chosen?: QuickKey, past = false, part = false): Promise<void> => {
+    const mine = era.current;
+    try {
+      await carryOut(mine, said, spoken, chosen, past, part);
+    } catch (error) {
+      failed(mine, error);
+    }
+  };
+
+  /** `respond`'s own work. Each wait is `still`'s: what the person closed is not gone on with. */
+  const carryOut = async (mine: number, said: string, spoken: boolean, chosen: QuickKey | undefined, past: boolean, part: boolean): Promise<void> => {
     // Taken once: whatever this request turns out to be, the next one is not "another one" by itself.
     const before = another.current;
     another.current = '';
@@ -1922,7 +2106,7 @@ function Island() {
     }
     // A Sort window waiting for an answer (its Speak button, or it is in
     // front) takes the words: it says what it does itself (`sort/voice.ts`).
-    if (!chosen && !past && (await sortVoice(words))) {
+    if (!chosen && !past && (await still(mine, sortVoice(words)))) {
       return close();
     }
     // Words that answer the last answer back: "yes" opens the site it named, or
@@ -1954,7 +2138,6 @@ function Island() {
     // Every request is a list, even of one line: it shows what is being done,
     // for how long, and how it ended. A step of a list (`part`) is in its own.
     if (!part && !plan.current) beginRun(words, [{ kind: 'do', words }], spoken, NO_MOMENT, true);
-    const mine = era.current;
     // The planner reads what no word rule should take whole: never a step of a
     // plan it made (`part`), a choice, a reply, or a "don't".
     const plannable = !chosen && !past && !replying && refused === null && !part && (!plan.current || plan.current.solo);
@@ -1965,18 +2148,11 @@ function Island() {
     // «صغّر الملف وبعدين حوّله وورد»): planned into steps before any word rule
     // can take all of it for itself, each step then done by its own lane.
     if (plannable && mightHoldSeveral(words)) {
-      try {
-        const moment = momentOf(await invokeHost('ask_moment'));
-        const steps = await planOf(words, moment.files.length);
-        planned = true;
-        if (era.current !== mine) return;
-        if (steps && steps.length > 1) return await runPlan(words, steps, spoken, moment);
-        one = steps?.[0] ?? null;
-      } catch (error) {
-        request.current = null;
-        if (era.current !== mine) return;
-        return setPhase(problemOf(error));
-      }
+      const moment = momentOf(await still(mine, invokeHost('ask_moment')));
+      const steps = await still(mine, planOf(words, moment.files.length));
+      planned = true;
+      if (steps && steps.length > 1) return await runPlan(words, steps, spoken, moment);
+      one = steps?.[0] ?? null;
     }
     // "Go to amazon dot sa", «افتح موقع نون»: opened in the browser, no model.
     const site = !chosen && !past && !replying && !refused ? siteAsked(words) : null;
@@ -1987,7 +2163,7 @@ function Island() {
     const myDetail = !chosen && !past && !replying && !refused ? askedDetail(words) : null;
     if (myDetail) {
       const language = languageOf(words);
-      const me = (await loadWallet(t('wallet.me')).catch(() => null))?.profiles[0];
+      const me = (await still(mine, loadWallet(t('wallet.me')).catch(() => null)))?.profiles[0];
       const target = myDetail === 'name' ? (me && answerFor('name', me, language === 'ar') === valueOf(me, 'nameAr') ? 'nameAr' : 'nameEn') : myDetail;
       const value = me ? valueOf(me, target) : '';
       if (value) {
@@ -1996,150 +2172,150 @@ function Island() {
       }
     }
     const prefs = readAskPreferences();
-    const brain = await readyBrain(chosenBrain(prefs, await machineMemoryGiB()), await machineMemoryGiB());
+    const memory = await still(mine, machineMemoryGiB());
+    const brain = await still(mine, readyBrain(chosenBrain(prefs, memory), memory));
     asked += 1;
     const id = `ask-${Date.now()}-${asked}`;
-    try {
-      const moment = momentOf(await invokeHost('ask_moment'));
-      // A question for a general assistant ("what is the weather like in winter?", «كيف أسوي مشروع؟»):
-      // answered in words by the best model, without a picture of the screen or the window's text.
-      const general = !chosen && (replying || refused !== null || asksAGeneralQuestion(words));
-      setPhase({ kind: 'thinking', words, screen: moment.screen && Boolean(brain.sees) && !general });
-      // Inside ZOOD PDF its own commands come first: no picture, no wait.
-      // A setting named with its choice, or a page of Settings, before the menus: "keep 20 versions", "AI settings".
-      const named = !chosen && !past && !general;
-      // Words to write, sum up, read out or judge ("write a reply", "لخص الإيميل") are the model's, never a setting's.
-      const readOut = !moment.ours && asksToReadOut(words);
-      const about = readOut || asksAboutWords(words) || general;
-      const setting = named && !about;
-      // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
-      const shortcut = named && !moment.ours ? shortcutAsked(words) : null;
-      if (shortcut) return await shortcutLane(words, shortcut, spoken);
-      // "Search the internet for…": looked up on the web, read and written here.
-      if (!chosen && !past && !refused && prefs.web && researchAsked(words)) return await research(words, spoken);
-      // "Make me a presentation": a few questions, then ZOOD writes the file itself.
-      if (!chosen && !past && !refused && deckAsked(words)) return startDeck(words, spoken);
-      // Another app's button by its name ("archive", "click Insert", «أرشف»), before ZOOD's own settings:
-      // there, "new message" is the app's button, not ZOOD's greeting.
-      if (named && !moment.ours && (await controlsLane(words, spoken, 'bare'))) return;
-      if (named && !moment.ours && (await controlsLane(words, spoken, 'named'))) return;
-      if (setting && settingFirst(words, true) && (await settingsLane(words, spoken))) return;
-      if (named && moment.ours && (await bookLane(words, spoken))) return;
-      // "How do I add a signature?" in ZOOD PDF is still shown on the screen, when a command is
-      // named outright; a general "how do I …" is never guessed into one of ZOOD's commands.
-      if (general && !refused && moment.ours && intentOf(words) === 'show' && (await bookLane(words, spoken, false))) return;
-      // A setting, by its name, from anywhere: Settings opens at it.
-      if (setting && (await settingsLane(words, spoken))) return;
-      // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
-      if (setting && (await fuzzyLane(words, spoken, moment.ours))) return;
-      // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
-      if (setting && unknownSetting(words)) {
-        uiLog(`ask: no setting matched "${words}"`);
-        await settingsLane(words, spoken, true);
-        return;
-      }
-      // Not a tool either: "extract the dates from this" is not Extract pages.
-      if ((chosen || !about) && (await quickLane(words, spoken, moment, chosen))) return;
-      // Another app: its buttons by their names, before any picture is read.
-      if (!chosen && !past && !general && !moment.ours && (await controlsLane(words, spoken))) return;
-      // No word rule took it. A question is answered in plain words, shown as
-      // they are written (`answer.ts`), with the answer before it when it is a reply.
-      const history = plainHistory(fresh ? last : null, Date.now());
-      if (!chosen && refused === null && (replying || asksAGeneralQuestion(words)))
-        return await answerNow(words, spoken, moment, { general: true, history });
-      // Anything else is read by the planner, when it has not been already: what
-      // it finds to be a question is answered the same way, a quick tool the
-      // words name runs, a fact is kept, and only what is to be done in an app
-      // (written, filled, clicked, shown) goes on to the decision below.
-      if (plannable && !planned) {
-        const steps = await planOf(words, moment.files.length);
-        if (era.current !== mine) return;
-        if (steps && steps.length > 1) return await runPlan(words, steps, spoken, moment);
-        one = steps?.[0] ?? null;
-      }
-      if (one?.kind === 'answer') return await answerNow(words, spoken, moment, { general: !pointsHere(words), history });
-      if (one?.kind === 'tool' && one.tool) return await runTool(words, one.tool, spoken);
-      if (one?.kind === 'remember') return remember(words, spoken);
-      if (one?.kind === 'web')
-        return prefs.web
-          ? await research(words, spoken)
-          : await answerNow(words, spoken, moment, { general: true, history, unsearched: true });
-      setPhase({ kind: 'thinking', words, screen: moment.screen && Boolean(brain.sees) && !general });
-      // Words to be read or heard, and Show me or Do it for me, come from the best model there is (`writerFor`).
-      const model = about || intentOf(words) || shouldTalk(prefs.talkBack, spoken) ? await writerFor(brain, await machineMemoryGiB()) : brain;
-      const screen = moment.screen && Boolean(model.sees) && !general;
-      const wallet = await loadWallet(t('wallet.me')).catch(() => null);
-      const text = general ? '' : await wordsOfWindow(moment, model);
-      const tapped = !general && (moment.app !== '' || moment.title !== '' || text !== '');
-      const documents = await lookUp(general ? '' : moment.title, `${text}\n${words}`);
-      const context: Moment = {
-        files: moment.files,
-        screen,
-        profiles: wallet?.profiles ?? [],
-        window: tapped ? { app: moment.app, title: moment.title, text } : null,
-        style: readStyle(),
-        documents,
-        language: languageOf(words),
-      };
-      const done = await think(
-        `${id}-think`,
-        {
-          model: model.id,
-          messages: [
-            { role: 'system', content: withMemory(systemPrompt(context), words, context.language ?? 'en') },
-            // A reply or another general question sees the answer before it.
-            ...(replying || general ? historyMessages(fresh ? last : null, Date.now()) : []),
-            { role: 'user', content: before ? `${words}\n\n${anotherDraft(before)}` : words },
-          ],
-          grammar: decisionGrammar(context),
-          maxTokens: 700,
-          contextTokens: 8192,
-          screen: context.screen,
-        },
-        DECISION_MS,
-      );
-      if (era.current !== mine) return;
-      // A reply that is no decision is no reason to say "I didn't catch that": the request is answered in plain words.
-      const decision = done.timedOut ? null : readDecision(done.text, context);
-      if (!decision) return await answerNow(words, spoken, moment, { general, history });
-      if (decision.act === 'show' || decision.act === 'do' || decision.act === 'explain')
-        return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
-      // A summary or an answer is said whole, not only its first line; "read this to me" always is.
-      const whole = decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say;
-      if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
-      else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
-      if (decision.act === 'write') {
-        const unsure = await unsureAmounts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen);
-        if (era.current !== mine) return;
-        return await place(words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true);
-      }
-      if (decision.act === 'tool')
-        return setPhase({
-          kind: 'confirm',
-          words,
-          decision,
-          profile: null,
-          files: moment.files.length,
-        });
-      if (decision.act === 'fill') {
-        const profile =
-          context.profiles.find((one) => one.name === decision.profile) ??
-          context.profiles[0] ??
-          null;
-        return setPhase({ kind: 'confirm', words, decision, profile, files: 0 });
-      }
-      if (decision.act === 'find') return await showFound(words, decision);
-      if (decision.act === 'point')
-        await invokeHost('ask_point', { x: decision.x, y: decision.y, label: decision.say }).catch(
-          () => undefined,
-        );
-      setPhase({ kind: 'said', words, decision });
-    } catch (error) {
-      request.current = null;
-      // Its request has gone (closed, or a new one begun): nothing more to say.
-      if (era.current !== mine) return;
-      setPhase(problemOf(error));
+    const moment = momentOf(await still(mine, invokeHost('ask_moment')));
+    // A question for a general assistant ("what is the weather like in winter?", «كيف أسوي مشروع؟»):
+    // answered in words by the best model, without a picture of the screen or the window's text.
+    const general = !chosen && (replying || refused !== null || asksAGeneralQuestion(words));
+    setPhase({ kind: 'thinking', words, screen: moment.screen && Boolean(brain.sees) && !general });
+    // Inside ZOOD PDF its own commands come first: no picture, no wait.
+    // A setting named with its choice, or a page of Settings, before the menus: "keep 20 versions", "AI settings".
+    const named = !chosen && !past && !general;
+    // Words to write, sum up, read out or judge ("write a reply", "لخص الإيميل") are the model's, never a setting's.
+    const readOut = !moment.ours && asksToReadOut(words);
+    const about = readOut || asksAboutWords(words) || asksForText(words) || general;
+    // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
+    const setting = named && !about && !asksSomethingElse(words);
+    // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
+    const shortcut = named && !moment.ours ? shortcutAsked(words) : null;
+    if (shortcut) return await shortcutLane(words, shortcut, spoken);
+    // "Search the internet for…": looked up on the web, read and written here.
+    if (!chosen && !past && !refused && prefs.web && researchAsked(words)) return await research(words, spoken);
+    // "Make me a presentation": a few questions, then ZOOD writes the file itself.
+    if (!chosen && !past && !refused && deckAsked(words)) return startDeck(words, spoken);
+    // Another app's button by its name ("archive", "click Insert", «أرشف»), before ZOOD's own settings:
+    // there, "new message" is the app's button, not ZOOD's greeting.
+    if (named && !moment.ours && (await still(mine, controlsLane(words, spoken, 'bare')))) return;
+    if (named && !moment.ours && (await still(mine, controlsLane(words, spoken, 'named')))) return;
+    if (setting && settingFirst(words, true) && (await still(mine, settingsLane(words, spoken)))) return;
+    if (named && moment.ours && (await still(mine, bookLane(words, spoken)))) return;
+    // "How do I add a signature?" in ZOOD PDF is still shown on the screen, when a command is
+    // named outright; a general "how do I …" is never guessed into one of ZOOD's commands.
+    if (general && !refused && moment.ours && intentOf(words) === 'show' && (await still(mine, bookLane(words, spoken, false)))) return;
+    // A setting, by its name, from anywhere: Settings opens at it.
+    if (setting && (await still(mine, settingsLane(words, spoken)))) return;
+    // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
+    if (setting && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
+    // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
+    if (setting && unknownSetting(words)) {
+      uiLog(`ask: no setting matched "${words}"`);
+      await settingsLane(words, spoken, true);
+      return;
     }
+    // Not a tool either: "extract the dates from this" is not Extract pages.
+    if ((chosen || !about) && (await still(mine, quickLane(words, spoken, moment, chosen)))) return;
+    // Another app: its buttons by their names, before any picture is read.
+    if (!chosen && !past && !general && !moment.ours && (await still(mine, controlsLane(words, spoken)))) return;
+    // No word rule took it. A question is answered in plain words, shown as
+    // they are written (`answer.ts`), with the answer before it when it is a reply.
+    const history = plainHistory(fresh ? last : null, Date.now());
+    if (!chosen && refused === null && (replying || asksAGeneralQuestion(words)))
+      return await answerNow(words, spoken, moment, { general: true, history });
+    // Anything else is read by the planner, when it has not been already: what
+    // it finds to be a question is answered the same way, a quick tool the
+    // words name runs, a fact is kept, and only what is to be done in an app
+    // (written, filled, clicked, shown) goes on to the decision below.
+    if (plannable && !planned) {
+      const steps = await still(mine, planOf(words, moment.files.length));
+      if (steps && steps.length > 1) return await runPlan(words, steps, spoken, moment);
+      one = steps?.[0] ?? null;
+    }
+    if (one?.kind === 'answer') return await answerNow(words, spoken, moment, { general: !pointsHere(words), history });
+    if (one?.kind === 'tool' && one.tool) return await runTool(words, one.tool, spoken);
+    if (one?.kind === 'remember') return await remember(words, spoken);
+    if (one?.kind === 'web')
+      return prefs.web
+        ? await research(words, spoken)
+        : await answerNow(words, spoken, moment, { general: true, history, unsearched: true });
+    setPhase({ kind: 'thinking', words, screen: moment.screen && Boolean(brain.sees) && !general });
+    // Words to be read or heard, and Show me or Do it for me, come from the best model there is (`writerFor`).
+    const model = about || intentOf(words) || shouldTalk(prefs.talkBack, spoken) ? await still(mine, writerFor(brain, memory)) : brain;
+    const screen = moment.screen && Boolean(model.sees) && !general;
+    const wallet = await still(mine, loadWallet(t('wallet.me')).catch(() => null));
+    const text = general ? '' : await still(mine, wordsOfWindow(moment, model));
+    const tapped = !general && (moment.app !== '' || moment.title !== '' || text !== '');
+    const documents = await still(mine, lookUp(general ? '' : moment.title, `${text}\n${words}`));
+    const context: Moment = {
+      files: moment.files,
+      screen,
+      profiles: wallet?.profiles ?? [],
+      window: tapped ? { app: moment.app, title: moment.title, text } : null,
+      style: readStyle(),
+      documents,
+      language: languageOf(words),
+    };
+    const done = await think(
+      `${id}-think`,
+      {
+        model: model.id,
+        messages: [
+          { role: 'system', content: withMemory(systemPrompt(context), words, context.language ?? 'en') },
+          // A reply or another general question sees the answer before it.
+          ...(replying || general ? historyMessages(fresh ? last : null, Date.now()) : []),
+          { role: 'user', content: before ? `${words}\n\n${anotherDraft(before)}` : words },
+        ],
+        grammar: decisionGrammar(context),
+        maxTokens: 700,
+        contextTokens: 8192,
+        screen: context.screen,
+      },
+      DECISION_MS,
+    );
+    wanted(mine);
+    // A reply that is no decision is no reason to say "I didn't catch that": the request is answered in plain words.
+    const decision = done.timedOut ? null : readDecision(done.text, context);
+    if (!decision) return await answerNow(words, spoken, moment, { general, history });
+    if (decision.act === 'show' || decision.act === 'do' || decision.act === 'explain')
+      return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
+    // What it writes beside something that is done or shown never says more than was done (`checks.ts`).
+    if (decision.act !== 'answer' && saysItDid(decision.say)) decision.say = '';
+    if (decision.act === 'answer' && answeredOnly(words, decision, spoken, one?.kind === 'do' || (part && plan.current?.steps[plan.current.at]?.kind === 'do'))) return;
+    // A summary or an answer is said whole, not only its first line; "read this to me" always is.
+    const whole = decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say;
+    if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
+    else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
+    if (decision.act === 'write') {
+      const unsure = await still(mine, unsureParts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen));
+      return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true);
+    }
+    if (decision.act === 'tool')
+      return setPhase({
+        kind: 'confirm',
+        words,
+        decision,
+        profile: null,
+        files: moment.files.length,
+      });
+    if (decision.act === 'fill') {
+      const profile =
+        context.profiles.find((one) => one.name === decision.profile) ??
+        context.profiles[0] ??
+        null;
+      return setPhase({ kind: 'confirm', words, decision, profile, files: 0 });
+    }
+    if (decision.act === 'find') return await showFound(words, decision);
+    if (decision.act === 'point')
+      await still(
+        mine,
+        invokeHost('ask_point', { x: decision.x, y: decision.y, label: decision.say }).catch((e: unknown) => {
+          onlyLogged('pointing at the screen')(e);
+          verdict.current = { end: 'failed', note: translate(languageOf(words), 'ask.check.point.lost') };
+        }),
+      );
+    setPhase({ kind: 'said', words, decision });
   };
 
   /** One more question to the model about the screen as it is now. */
@@ -2172,6 +2348,7 @@ function Island() {
       label: step.say,
       guide: true,
     })) as { x: number; y: number };
+    if (!guiding.current) return; // Closed while the pointer flew there.
     target.current = placed;
     // A step under the island: the island moves to the bottom, out of its way.
     const box = card.current?.getBoundingClientRect();
@@ -2206,11 +2383,12 @@ function Island() {
    * when a part of the request is not a command, for the models to answer.
    */
   const bookLane = async (words: string, spoken: boolean, guess = true): Promise<boolean> => {
+    const mine = era.current;
     const said = intentOf(words);
     // A question about a command ("what does Print do?") is answered, not done.
     if (!said && /[?؟]|^(?:what|why|which|who|is|are|does|ما |ماذا|وش |ايش|ليش|لماذا|هل )/i.test(words.trim()))
       return false;
-    const book = (await invokeHost('ask_book').catch(() => null)) as { entries?: BookEntry[] } | null;
+    const book = (await still(mine, invokeHost('ask_book').catch(() => null))) as { entries?: BookEntry[] } | null;
     const entries = book?.entries ?? [];
     if (entries.length === 0) return false;
     const parts = partsOf(words);
@@ -2220,7 +2398,7 @@ function Island() {
       let step = stepOf(part, entries);
       // Only an outright "do it" or "show me" is worth the decider's guess.
       if (!step && said && guess) {
-        const id = await decided(part, 'Which ZOOD PDF command does the person want?', bookOptions(entries));
+        const id = await still(mine, decided(part, 'Which ZOOD PDF command does the person want?', bookOptions(entries)));
         const entry = id ? entries.find((one) => one.id === id) : undefined;
         if (entry) step = stepFor(entry, part);
       }
@@ -2254,15 +2432,15 @@ function Island() {
       if (page === undefined) return false;
       step = { id: 'setting', setting: `page:${page ?? 'general'}`, value: null, label: translate(language, 'settings.title') };
     }
-    endGuide();
-    const turn = (guideTurn.current += 1);
-    const live = () => guideTurn.current === turn;
+    const mine = era.current;
+    const live = beginGuide();
     const mode: Intent = said === 'show' ? 'show' : 'do';
     const talks = shouldTalk(readAskPreferences().talkBack, spoken);
     setPhase({ kind: 'guide', mode, words, say: step.label, step: 1, of: 1, wait: mode === 'show' ? 'click' : 'busy', onlyPoints: false });
     if (talks && mode === 'show') void utter(step.label);
     try {
       // From the tray or another app, ZOOD PDF's window comes first.
+      wanted(mine);
       if (await invokeHost('ask_open_editor').catch(() => false)) await sleep(2500);
       if (!live()) return true;
       let done: { ran: boolean; reason?: string };
@@ -2274,7 +2452,7 @@ function Island() {
         done = await Promise.race([clicked, waitFor().then((choice) => ({ ran: choice === 'next', reason: 'said' }))]);
         void invokeHost('ask_command_stop').catch(() => undefined);
       } else {
-        done = (await invokeHost('ask_command', { step, mode: 'do' })) as { ran: boolean; reason?: string };
+        done = (await act(mine, 'ask_command', { step, mode: 'do' })) as { ran: boolean; reason?: string };
       }
       if (!live()) return true;
       endGuide();
@@ -2319,7 +2497,7 @@ function Island() {
     if (!intentOf(words) && /[?؟]|^(?:what|why|which|who|is|are|does|ما |ماذا|وش |ايش|ليش|لماذا|هل )/i.test(words.trim())) return false;
     // A question about the world ("how many days until Ramadan", «متى العيد») is the model's.
     if (asksTheWorld(words)) return false;
-    const entries = await bookNow(ours);
+    const entries = await still(era.current, bookNow(ours));
     const sure = fuzzyPick(words, entries, true);
     if (sure) {
       await runPicked(sure, words, spoken);
@@ -2350,9 +2528,8 @@ function Island() {
 
   /** Runs the book's steps in the editor: one by one, lit; Show me waits for each click. */
   const runBook = async (mode: Intent, words: string, steps: BookStep[], spoken: boolean) => {
-    endGuide();
-    const turn = (guideTurn.current += 1);
-    const live = () => guideTurn.current === turn;
+    const mine = era.current;
+    const live = beginGuide();
     const language = languageOf(words);
     const talks = shouldTalk(readAskPreferences().talkBack, spoken);
     const show = (say: string, step: number, wait: GuideWait) =>
@@ -2360,6 +2537,8 @@ function Island() {
     const finish = (say: string, failed = false) => {
       if (!live()) return;
       endGuide();
+      // Every step was clicked, by the person or for them.
+      acted.current = true;
       sayOnly(words, say, spoken, failed);
     };
     try {
@@ -2372,10 +2551,10 @@ function Island() {
           }
           show(say, index + 1, 'busy');
           if (talks) void utter(say);
-          const done = (await invokeHost('ask_command', { step, mode: 'do' })) as { ran: boolean; reason?: string };
+          const done = (await act(mine, 'ask_command', { step, mode: 'do' })) as { ran: boolean; reason?: string };
           if (!live()) return;
           if (!done.ran)
-            return finish(bookEnding(done.reason === 'page' ? 'page' : done.reason === 'missing' ? 'missing' : 'disabled', language, { name: say }), true);
+            return finish(bookEnding(done.reason === 'page' || done.reason === 'missing' || done.reason === 'failed' || done.reason === 'going' ? done.reason : 'disabled', language, { name: say }), true);
           continue;
         }
         show(say, index + 1, 'click');
@@ -2412,6 +2591,7 @@ function Island() {
    * the keys to press, with it off. Closing a tab asks first.
    */
   const shortcutLane = async (words: string, shortcut: Shortcut, spoken: boolean) => {
+    const mine = era.current;
     const language = languageOf(words);
     const mac = /mac/i.test(navigator.platform || navigator.userAgent);
     const keys = keysOf(shortcut, mac);
@@ -2421,13 +2601,12 @@ function Island() {
       return;
     }
     if (ASKS_FIRST.has(shortcut)) {
-      endGuide();
-      const turn = (guideTurn.current += 1);
+      const live = beginGuide();
       setPhase({ kind: 'guide', mode: 'do', words, say: name, step: 1, of: 1, wait: 'confirm', onlyPoints: false });
-      if ((await waitFor()) === 'stop' || guideTurn.current !== turn) return;
+      if ((await waitFor()) === 'stop' || !live()) return;
       endGuide();
     }
-    await invokeHost('ask_shortcut', { name: shortcut });
+    await act(mine, 'ask_shortcut', { name: shortcut });
     sayOnly(words, translate(language, 'ask.shortcut.done', { name, keys }), spoken);
   };
 
@@ -2441,6 +2620,7 @@ function Island() {
   const controlsLane = async (words: string, spoken: boolean, how: 'bare' | 'named' | 'guess' = 'guess'): Promise<boolean> => {
     // Bare: a button's name said alone, with no "click" or "show me": only that name, exactly, counts.
     // Named: "click Insert": the first button by its name only. Guess: the decider may pick it.
+    const mine = era.current;
     const bare = how === 'bare';
     const said = bare ? (intentOf(words) || asksAboutWords(words) ? null : 'do') : intentOf(words);
     if (!said) return false;
@@ -2462,9 +2642,9 @@ function Island() {
           invokeHost('ask_controls').then((found) => (found as Control[] | null) ?? [], () => [] as Control[]),
           sleep(CONTROLS_WAIT_MS).then(() => [] as Control[]),
         ]);
-      const first = await once();
+      const first = await still(mine, once());
       if (first.length >= FEW_CONTROLS) return first;
-      await sleep(400);
+      await still(mine, sleep(400));
       const again = await once();
       return again.length > first.length ? again : first;
     };
@@ -2474,14 +2654,14 @@ function Island() {
       const key = await decided(part, 'Which button should be clicked?', controlOptions(controls));
       return key === null ? null : (controls[Number(key)] ?? null);
     };
-    const controls = await read();
+    const controls = await still(mine, read());
     if (controls.length === 0) return false;
     const first =
       how === 'bare'
         ? controlNamedAlone(parts[0] ?? '', controls)
         : how === 'named'
           ? controlNamed(parts[0] ?? '', controls)
-          : await pick(parts[0] ?? '', controls);
+          : await still(mine, pick(parts[0] ?? '', controls));
     if (!first) return false;
     await runControls(said, words, parts, first, readFresh, pick, spoken);
     return true;
@@ -2497,9 +2677,8 @@ function Island() {
     pick: (part: string, controls: Control[]) => Promise<Control | null>,
     spoken: boolean,
   ) => {
-    endGuide();
-    const turn = (guideTurn.current += 1);
-    const live = () => guideTurn.current === turn;
+    const mine = era.current;
+    const live = beginGuide();
     const language = languageOf(words);
     const prefs = readAskPreferences();
     const talks = shouldTalk(prefs.talkBack, spoken);
@@ -2511,6 +2690,8 @@ function Island() {
     const finish = (say: string, failed = false) => {
       if (!live()) return;
       endGuide();
+      // Every step was clicked, by the person or for them.
+      acted.current = true;
       sayOnly(words, say, spoken, failed);
     };
     try {
@@ -2537,7 +2718,7 @@ function Island() {
           for (;;) {
             if (!live()) return;
             try {
-              await invokeHost('ask_click', { x: control.x, y: control.y, resume, control: true });
+              await act(mine, 'ask_click', { x: control.x, y: control.y, resume, control: true });
               break;
             } catch (error) {
               if (!String(error).includes('E_MOVED')) throw error;
@@ -2580,9 +2761,8 @@ function Island() {
     spoken: boolean,
     model: string,
   ) => {
-    endGuide();
-    const turn = (guideTurn.current += 1);
-    const live = () => guideTurn.current === turn;
+    const mine = era.current;
+    const live = beginGuide();
     const prefs = readAskPreferences();
     const talks = shouldTalk(prefs.talkBack, spoken);
     const language = languageOf(words);
@@ -2595,6 +2775,8 @@ function Island() {
       endGuide();
       // The way was lost, or it took too many steps: said, with a cross on its line.
       if (failed) verdict.current = { end: 'failed', note: say };
+      // Every step was clicked. What an explanation says is words.
+      else if (mode !== 'explain') acted.current = true;
       if (talks) void utter(say);
       setPhase({
         kind: 'said',
@@ -2660,7 +2842,7 @@ function Island() {
           for (;;) {
             if (!live()) return;
             try {
-              await invokeHost('ask_click', { x: step.x, y: step.y, resume });
+              await act(mine, 'ask_click', { x: step.x, y: step.y, resume });
               break;
             } catch (error) {
               if (!String(error).includes('E_MOVED')) throw error;
@@ -2721,25 +2903,24 @@ function Island() {
   });
 
   /** Speaking: the recording as words, then the request. */
-  const hear = useEffectEvent(async () => {
-    const ear = await readyEar(await machineMemoryGiB()).catch(() => undefined);
-    if (!ear) return setPhase({ kind: 'problem', message: 'ask.problem.models' });
+  const hear = useEffectEvent(async (seconds: number) => {
+    const mine = era.current;
     asked += 1;
     const id = `ask-${Date.now()}-${asked}-ear`;
     try {
       setPhase({ kind: 'hearing' });
+      const memory = await still(mine, machineMemoryGiB());
+      const ear = await still(mine, readyEar(memory).catch(() => undefined));
+      if (!ear) return setPhase({ kind: 'problem', message: 'ask.problem.models' });
       request.current = id;
-      const words = ((await invokeHost('ask_transcribe', {
-          id,
-          model: ear.id,
-          words: readAskPreferences().words,
-        })) as string).trim();
+      const langs = answerLanguages(lastTurn.current, seconds, Date.now());
+      const heard = await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...(langs ? { langs } : {}) }));
       request.current = null;
+      const words = (heard as string).trim();
       if (!words) return setPhase({ kind: 'problem', message: 'ask.problem.notHeard' });
       await respond(words, true);
     } catch (error) {
-      request.current = null;
-      setPhase(problemOf(error));
+      failed(mine, error);
     }
   });
 
@@ -2748,6 +2929,9 @@ function Island() {
       endGuideNow();
       // A new request: the one before, its list and its card, are let go of.
       dropRunNow();
+      stopActingNow(false);
+      setCalled((count) => count + 1);
+      shut.current = false;
       // Said once, with the first request after it happened: the lighter model has taken over here.
       setStruckNotice(struckToTell().length > 0);
       window.clearTimeout(leaveTimer.current);
@@ -2767,6 +2951,7 @@ function Island() {
     const stops = [
       onHostEvent<{ screen: boolean; tapped?: boolean }>('ask://listen', (payload) => {
         restart();
+        listening.current = true;
         setLevel(0);
         setBars([]);
         const tapped = payload.tapped === true;
@@ -2785,21 +2970,26 @@ function Island() {
       }),
       onHostEvent<{ seconds: number; short: boolean; problem?: string }>('ask://heard', (heard) => {
         const tapped = quiet.current !== null || lastTapped.current;
+        // Ended by the quiet after the words: that wait was not speaking.
+        const waited = quiet.current === null && tapped ? QUIET_AFTER_START_MS / 1000 : 0;
         quiet.current = null;
-        if (heard.problem)
-          return setPhase({
-            kind: 'problem',
-            message: 'ask.problem.mic',
-            detail: heard.problem.replace(/^E_[A-Z_]+:\s*/, ''),
-          });
+        // Closed, or typing instead, while the microphone was closing: what it heard is not taken.
+        const wanted = listening.current;
+        listening.current = false;
+        if (!wanted && !heard.problem) return;
+        if (heard.problem) {
+          uiLog(`ask: the microphone: ${heard.problem.slice(0, 300)}`);
+          return setPhase({ kind: 'problem', ...problemWords(`E_MIC: ${heard.problem}`) });
+        }
         if (heard.short) return setPhase({ kind: 'short', tapped });
-        void hear();
+        void hear(heard.seconds - waited);
       }),
       onHostEvent<{ x: number; y: number }>('ask://clicked', onClicked),
       // A quick tool run as a step of a list says how it ended (`quick.rs`).
       onHostEvent<ToolDone>('ask://tool-done', onToolDone),
       // The keys again while it waits for typing, from another window.
       onHostEvent('ask://hide', () => closeLater()),
+      onHostEvent('ask://esc', () => closeLater()),
       onHostEvent<{ kind: 'draft' | 'type'; screen: boolean }>('ask://tap', (tap) => {
         restart();
         if (tap.kind === 'type') {
@@ -2840,11 +3030,16 @@ function Island() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const fail = (error: unknown) => setPhase(problemOf(error));
+  /** For what a press on the card begins: its error, said on that card and on no later one. */
+  const orSay = () => {
+    const mine = era.current;
+    return (error: unknown) => failed(mine, error);
+  };
 
   /** While listening: the person would rather type. */
   const typeInstead = () => {
     quiet.current = null;
+    listening.current = false;
     setTyped('');
     setPhase({ kind: 'typing' });
     void invokeHost('ask_type_instead').catch(() => undefined);
@@ -2856,10 +3051,10 @@ function Island() {
     const words = run ? (run.steps[run.at]?.words ?? run.words) : '';
     if (decision.act === 'tool' && decision.tool) {
       // The tool runs as a step: the island stays to say how it ended.
-      void runTool(words, decision.tool, false).catch(fail);
+      void runTool(words, decision.tool, false).catch(orSay());
     } else if (decision.act === 'fill' && profile) {
       const parts = decision.fields.map((field) => valueOf(profile, field));
-      void invokeHost('ask_type', { parts }).then(() => {
+      void act(era.current, 'ask_type', { parts }).then(() => {
         const now = plan.current;
         // Typed where the cursor is. A list goes on to its next step; asked alone, the island gets out of the way.
         if (now && !now.solo) return sayOnly(words, decision.say, false);
@@ -2871,7 +3066,7 @@ function Island() {
           finishRun(now, { kind: 'said', words, decision: { ...decision, act: 'answer', text: '' } });
         }
         leave();
-      }, fail);
+      }, orSay());
     }
   };
 
@@ -2891,6 +3086,8 @@ function Island() {
    */
   const makeDeck = async (asked: Extract<Phase, { kind: 'deck' }>) => {
     stopSpeaking();
+    // Pressed on a card already closing: nothing is begun.
+    if (shut.current) return;
     const mine = era.current;
     soloIs('file', undefined, 'powerpoint');
     setPhase({ ...asked, working: true });
@@ -2898,8 +3095,8 @@ function Island() {
     const id = `ask-deck-${Date.now()}`;
     try {
       const prefs = readAskPreferences();
-      const memory = await machineMemoryGiB();
-      const model = await writerFor(chosenBrain(prefs, memory), memory);
+      const memory = await still(mine, machineMemoryGiB());
+      const model = await still(mine, writerFor(chosenBrain(prefs, memory), memory));
       const done = await think(
         id,
         {
@@ -2919,10 +3116,11 @@ function Island() {
       const deck = done.timedOut ? null : readDeck(done.text, asked.size);
       if (!deck) return setPhase({ kind: 'problem', message: done.timedOut ? 'ask.problem.timeout' : 'ask.deck.failed' });
       const rtl = language === 'ar';
-      const [cover, page] = await Promise.all([drawBackground(asked.look, 'cover', rtl), drawBackground(asked.look, 'page', rtl)]);
+      const [cover, page] = await still(mine, Promise.all([drawBackground(asked.look, 'cover', rtl), drawBackground(asked.look, 'page', rtl)]));
       const file = deckFile(deck, asked.look, rtl, (kind) => (kind === 'cover' ? cover : page), canvasMeasure());
-      stopIfSkipped();
+      wanted(mine);
       const listed = plan.current !== null && !plan.current.solo;
+      // Saved and opened only while it is still wanted: Esc while the file was being made used to open it all the same.
       const path = await saveDeck(file, deck.title, 'pptx', !listed);
       const made = await madeVerdict(path, language);
       if (era.current !== mine) return;
@@ -2935,9 +3133,7 @@ function Island() {
       aloud(say, false);
       setPhase({ kind: 'decked', words: asked.words, say, ...(made.found.files?.length ? { file: made.file } : {}) });
     } catch (error) {
-      request.current = null;
-      if (era.current !== mine) return;
-      setPhase(problemOf(error));
+      failed(mine, error);
     }
   };
 
@@ -2949,15 +3145,17 @@ function Island() {
    */
   const keepAs = async (kind: AnswerFileKind, words: string, answer: string) => {
     stopSpeaking();
+    // Pressed on a card already closing: nothing is begun.
+    if (shut.current) return;
     const mine = era.current;
     soloIs('file', undefined, kind === 'docx' ? 'word' : kind === 'xlsx' ? 'excel' : 'pdf');
     setMaking(kind);
     const language = languageOf(words || answer);
     try {
       const title = answerTitle(words, translate(language, 'ask.file.untitled'));
-      const bytes = await answerFile(kind, title, answer, getSharedCoreClient());
-      stopIfSkipped();
+      const bytes = await still(mine, answerFile(kind, title, answer, getSharedCoreClient()));
       const listed = plan.current !== null && !plan.current.solo;
+      // Saved and opened only while it is still wanted: Esc while the file was being made used to open it all the same.
       const path = await saveDeck(bytes, title, kind, !listed);
       const made = await madeVerdict(path, language);
       if (era.current !== mine) return;
@@ -2979,8 +3177,7 @@ function Island() {
       aloud(say, false);
       setPhase({ kind: 'decked', words, say, ...(made.found.files?.length ? { file: made.file } : {}) });
     } catch (error) {
-      if (era.current !== mine) return;
-      setPhase(problemOf(error));
+      failed(mine, error);
     } finally {
       setMaking(null);
     }
@@ -3025,7 +3222,7 @@ function Island() {
     stopSpeaking();
     setPhase({ kind: 'tidy', words, preview, working: true });
     const language = languageOf(words);
-    void invokeHost('ask_tidy_apply').then(
+    void act(era.current, 'ask_tidy_apply').then(
       (count) =>
         setPhase({
           kind: 'tidied',
@@ -3036,13 +3233,13 @@ function Island() {
           }),
           undo: (count as number) > 0,
         }),
-      fail,
+      orSay(),
     );
   };
 
   const untidy = (words: string) => {
     const language = languageOf(words);
-    void invokeHost('ask_tidy_undo').then(
+    void act(era.current, 'ask_tidy_undo').then(
       (count) =>
         setPhase({
           kind: 'tidied',
@@ -3050,12 +3247,12 @@ function Island() {
           say: translate(language, 'ask.tidy.undone', { count: count as number }),
           undo: false,
         }),
-      fail,
+      orSay(),
     );
   };
 
   const copy = (text: string) => {
-    void invokeHost('ask_copy', { text }).then(() => setCopied(true), fail);
+    void invokeHost('ask_copy', { text }).then(() => setCopied(true), orSay());
   };
 
   /** Reads an answer out, whatever the talk-back setting; pressed again, stops. */
@@ -3303,7 +3500,14 @@ function Island() {
           {t('ask.struck.notice')}
         </p>
       )}
-      {phase.kind === 'problem' && phase.detail && <p className="ask-detail">{phase.detail}</p>}
+      {phase.kind === 'problem' && phase.hint && <p className="ask-detail">{t(phase.hint)}</p>}
+      {phase.kind === 'problem' && IN_SETTINGS.has(phase.message) && (
+        <div className="ask-actions">
+          <button type="button" className="ask-do" onClick={() => openSettingsAt('page:ai', t('settings.title'), () => setPhase({ kind: 'problem', message: 'ask.problem.editor' }))}>
+            {t('ask.openSettings')}
+          </button>
+        </div>
+      )}
       {phase.kind === 'guide' && (
         <div className="ask-plan ask-guide-card">
           <p className="ask-words" dir="auto">
@@ -3404,10 +3608,10 @@ function Island() {
             return (
               <li
                 key={`${i}-${step.kind}`}
-                className={end === 'done' ? 'is-done' : end ? 'is-failed' : isNow ? 'is-now' : over ? 'is-missed' : undefined}
+                className={end === 'done' ? 'is-done' : end === 'answered' ? 'is-answered' : end ? 'is-failed' : isNow ? 'is-now' : over ? 'is-missed' : undefined}
               >
                 <span className="ask-step-mark" aria-hidden="true">
-                  {end === 'done' ? <Check /> : end === 'failed' ? <X /> : end === 'stopped' ? <Square /> : isNow ? <Loader className="spin" /> : i + 1}
+                  {end === 'done' ? <Check /> : end === 'answered' ? <MessageSquareText /> : end === 'failed' ? <X /> : end === 'stopped' ? <Square /> : isNow ? <Loader className="spin" /> : i + 1}
                 </span>
                 <span className="ask-step-body">
                   <span className="ask-step-line">
@@ -3449,7 +3653,7 @@ function Island() {
       )}
       {planView && !planView.solo && over && (
         <p className="ask-tally" dir={listDir}>
-          {translate(listLang, 'ask.plan.tally', tally(planView.ends, planView.steps.length))}
+          {tallyWords(planView.ends, planView.steps.length, listLang)}
         </p>
       )}
       {planView && active && (!planView.solo || !planView.waits) && (
@@ -3490,6 +3694,14 @@ function Island() {
             {phase.decision.say}
           </p>
         )}
+      {phase.kind === 'said' && phase.wrote && (
+        <div className="ask-wrote">
+          <button type="button" className="ask-step-show" aria-expanded={wroteShown === phase.wrote} onClick={() => setWroteShown(wroteShown === phase.wrote ? null : phase.wrote!)}>
+            {t(wroteShown === phase.wrote ? 'ask.wrote.hide' : 'ask.wrote.show')}
+          </button>
+          {wroteShown === phase.wrote && <AnswerText text={phase.wrote} />}
+        </div>
+      )}
       {phase.kind === 'answering' && (
         <div className="ask-plan" aria-live="off">
           <AnswerText text={phase.text} />
@@ -3503,7 +3715,7 @@ function Island() {
               type="button"
               className="ask-do"
               onClick={() =>
-                void place(phase.words, phase.decision.say, phase.decision.text, '').catch(fail)
+                void place(era.current, phase.words, phase.decision.say, phase.decision.text, '').catch(orSay())
               }
             >
               <ClipboardPaste /> {t('ask.putAtCursor')}
@@ -3522,12 +3734,12 @@ function Island() {
             <button
               type="button"
               className="ask-do"
-              onClick={() => void openSite(phase.words, offeredSite(phase.words, phase.decision)!, false).catch(fail)}
+              onClick={() => void openSite(phase.words, offeredSite(phase.words, phase.decision)!, false).catch(orSay())}
             >
               <Globe /> {t('ask.site.yes', { site: siteName(offeredSite(phase.words, phase.decision)!) })}
             </button>
           )}
-          <button type="button" className="ask-cancel" onClick={() => void invokeHost('ask_listen_again').catch(fail)}>
+          <button type="button" className="ask-cancel" onClick={() => void invokeHost('ask_listen_again').catch(orSay())}>
             <Mic /> {t('ask.reply')}
           </button>
         </div>
@@ -3547,7 +3759,9 @@ function Island() {
               <p className="ask-detail">
                 {phase.held === 'figures'
                   ? t('ask.heldFigures', { figures: phase.unsure ?? '' })
-                  : t(phase.held === 'terminal' ? 'ask.heldTerminal' : phase.held === 'assistant' ? 'ask.heldAssistant' : 'ask.heldLibrary')}
+                  : phase.held === 'details'
+                  ? t('ask.heldDetails', { details: phase.unsure ?? '' })
+                  : t(HELD_WORDS[phase.held])}
               </p>
             </>
           ) : (
@@ -3560,7 +3774,7 @@ function Island() {
                 className="ask-do"
                 onClick={() => {
                   const { held: _held, unsure: _unsure, ...shown } = phase;
-                  void invokeHost('ask_paste', { text: phase.text }).then(() => setPhase(shown), fail);
+                  void act(era.current, 'ask_paste', { text: phase.text }).then(() => setPhase(shown), orSay());
                 }}
               >
                 <PenLine /> {t('ask.heldPaste')}
@@ -3572,11 +3786,11 @@ function Island() {
               onClick={() => {
                 // The draft just pasted is undone first, in the app it went to.
                 // Another one: asked for the same way, the model writes the same draft word for word.
-                void (phase.held ? Promise.resolve() : invokeHost('ask_undo')).then(() => {
+                void (phase.held ? Promise.resolve() : act(era.current, 'ask_undo')).then(() => {
                   if (!phase.words) return draft(phase.text);
                   another.current = phase.text;
                   return respond(phase.words, false);
-                }, fail);
+                }, orSay());
               }}
             >
               <RotateCcw /> {t('ask.again')}
@@ -3671,7 +3885,7 @@ function Island() {
                 key={picked.kind === 'book' ? picked.step.id : picked.ask.entry.id}
                 type="button"
                 className="ask-do"
-                onClick={() => void runPicked(picked, phase.words, phase.spoken)}
+                onClick={() => void runPicked(picked, phase.words, phase.spoken).catch(orSay())}
               >
                 {offerName(picked, lang ?? 'en')}
               </button>
@@ -3839,9 +4053,9 @@ function Island() {
                   <button
                     type="button"
                     onClick={() =>
-                      void invokeHost('ask_open', { path: hit.key }).then(
+                      void act(era.current, 'ask_open', { path: hit.key }).then(
                         () => leave(),
-                        fail,
+                        orSay(),
                       )
                     }
                   >

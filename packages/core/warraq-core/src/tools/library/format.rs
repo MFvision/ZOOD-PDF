@@ -562,6 +562,46 @@ mod tests {
         );
     }
 
+    /// An index of an older build has the word without its hamza, and the
+    /// file it came from is not read again while it stays as it was.
+    #[test]
+    fn a_word_an_older_build_stored_without_its_hamza_is_found() {
+        let mut index = Index::default();
+        for (key, text) in [("a", "قسم شو\u{0654}ون شوون"), ("b", "شوون وحدها")]
+        {
+            index
+                .add(
+                    Added {
+                        key: key.into(),
+                        name: format!("{key}.docx"),
+                        kind: Some(Kind::Word),
+                        modified: 1,
+                        bytes: 3,
+                        pages: 1,
+                    },
+                    vec![(0, text.into())],
+                    2,
+                )
+                .expect("added");
+        }
+        // As the older build wrote it: every شؤون under شوون.
+        let joined = index.terms.remove("شؤون").expect("indexed as one letter");
+        let plain = index.terms.get_mut("شوون").expect("the other word");
+        for posting in joined {
+            let same = plain.iter_mut().find(|p| p.content == posting.content);
+            let same = same.expect("the first file has both");
+            same.positions.extend(posting.positions);
+            same.positions.sort_unstable();
+        }
+        let old = write(&index);
+        for bytes in [old.clone(), write(&read(&old).expect("read"))] {
+            let back = read(&bytes).expect("read");
+            let count = |word: &str| back.search_for(word).expect("searched").len();
+            assert_eq!(count("شؤون"), 1);
+            assert_eq!(count("شوون"), 2);
+        }
+    }
+
     #[test]
     fn a_file_that_is_not_an_index_is_refused() {
         assert!(read(b"").is_err());

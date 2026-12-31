@@ -121,13 +121,14 @@ export async function runQuick(run: QuickRun): Promise<void> {
 }
 
 /** Every file into one, in the order given, beside the first. */
-async function combineAll({ files, client, password, onState, onOutput }: QuickRun, suffix: string, out: Output) {
+async function combineAll({ files, client, password, signal, onState, onOutput }: QuickRun, suffix: string, out: Output) {
   files.forEach((_, key) => onState(key, { state: 'working', step: 0 }));
   try {
     const blobs = await Promise.all(files.map((file) => readBatchFile(file.path)));
     const { blobs: made } = await client.callStatic<{ pageCount: number }>('pages.combine', { passwords: files.map(() => password || null) }, blobs);
     const bytes = made[0];
     if (!bytes) throw new Error('E_COMBINE: nothing came back');
+    if (signal.aborted) return files.forEach((_, key) => onState(key, { state: 'cancelled' }));
     const first = files[0]!;
     const written = await writeBatchResult(new Uint8Array(bytes), out.name(first.name, suffix, 'pdf'), out.target(first.path));
     onOutput(0, written);
@@ -168,6 +169,7 @@ async function splitAll({ files, options, client, password, signal, onState, onO
           onState(key, { state: 'working', step: 0, detail: { key: 'quick.split.detail', params: { part: index + 1, of: groups.length } } });
           const { blobs } = await open.call('pages.extract', { pages });
           if (!blobs[0]) throw new Error('E_SPLIT: a part came back empty');
+          if (signal.aborted) break;
           const written = await writeBatchResult(new Uint8Array(blobs[0]), out.name(file.name, suffix, 'pdf', index + 1), out.target(file.path));
           if (index === 0) {
             first = written;
@@ -206,6 +208,10 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
       const names = group.map((key, at) => (group.slice(0, at).some((other) => files[other]!.name === files[key]!.name) ? `${at + 1}/${files[key]!.name}` : files[key]!.name));
       const sources = await Promise.all(group.map(async (key, at) => ({ name: names[at]!, bytes: await readBatchFile(files[key]!.path) })));
       const result = await createPdf(sources, DEFAULT_CREATE_OPTIONS, environment);
+      if (signal.aborted) {
+        group.forEach((key) => onState(key, { state: 'cancelled' }));
+        continue;
+      }
       const first = files[group[0]!]!;
       const fileName = out.name(first.name, group.length > 1 ? t('quick.suffix.together') : '', 'pdf');
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));

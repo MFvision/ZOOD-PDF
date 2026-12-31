@@ -1,3 +1,4 @@
+import { joinTwoPartLetters } from '../i18n/arabicLetters';
 import type { Lang } from '../i18n/messages';
 import type { Article } from './articles';
 
@@ -16,7 +17,7 @@ const STOP = new Set([
 ]);
 
 export function fold(text: string): string {
-  return text
+  return joinTwoPartLetters(text)
     .toLowerCase()
     .replace(DIACRITICS, '')
     .replace(/[إأآٱ]/g, 'ا')

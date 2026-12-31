@@ -64,6 +64,7 @@ export const BOOK_WORDS: Readonly<Record<string, string>> = {
   redo: 'redo, redo that / اعاده، اعد، اعد الخطوه',
   'edit-mode': 'edit mode, edit the text, change the text, type on the pdf / وضع التحرير، تعديل النص، عدل النص، عدل الكلام، اكتب علي الملف',
   find: 'find, search in the file / بحث، ابحث في الملف',
+  flatten: 'flatten the form, flatten form, flatten, make the form final, lock the form / تثبيت النموذج، ثبت النموذج، ثبت الفورم، تسطيح النموذج، سطح النموذج',
   goto: 'go to a page / الذهاب الي صفحه، روح للصفحه',
   'zoom-in': 'zoom in, bigger, make it bigger / تكبير، كبر، كبر الصفحه',
   'zoom-out': 'zoom out, make the page smaller / تصغير العرض، صغر الصفحه، صغر العرض',
@@ -458,6 +459,8 @@ export function controlOptions(controls: readonly Control[], most = 60): Record<
 const BOOK_ENDINGS = {
   disabled: { en: '{name} isn’t available right now.', ar: '«{name}» غير متاح الآن.' },
   missing: { en: 'I couldn’t find {name} in ZOOD PDF.', ar: 'ما لقيت «{name}» في زود PDF.' },
+  failed: { en: '{name} was not done. ZOOD PDF’s window shows why, unless you cancelled it.', ar: 'لم يتم «{name}». السبب ظاهر في نافذة زود PDF، إلا إذا ألغيته أنت.' },
+  going: { en: '{name} is not finished yet. Finish it in ZOOD PDF’s window.', ar: 'لم ينتهِ «{name}» بعد. أكمله من نافذة زود PDF.' },
   page: { en: 'That page isn’t in this file.', ar: 'هذي الصفحة مو موجودة في الملف.' },
   menu: { en: 'Choose {name} in the {menu} menu.', ar: 'اختر «{name}» من قائمة {menu}.' },
   notFound: { en: 'I couldn’t find “{name}” on the screen.', ar: 'ما لقيت «{name}» على الشاشة.' },
