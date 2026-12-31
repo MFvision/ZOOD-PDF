@@ -221,6 +221,42 @@ test('a radio button drawn on its own and then given the name of another joins i
   expect(fields.map((field) => [field.name, field.type, field.widgets.length, new Set(field.states).size])).toEqual([['Payment', 'radio', 2, 2]]);
 });
 
+for (const lang of ['ar', 'en'] as const) {
+  test(`a name another field has, ${lang === 'ar' ? 'Arabic' : 'English'}: asked in that language; No keeps the old name, Yes links the two; another kind of field is refused in words`, async ({ page, stayLocal: _ }) => {
+    const asked: string[] = [];
+    let yes = false;
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.message());
+      void (yes ? dialog.accept() : dialog.dismiss());
+    });
+    const name = lang === 'ar' ? 'رقم الموظف' : 'Employee number';
+    const question = lang === 'ar' ? `يوجد حقل آخر باسم «${name}». هل تريد ربط الحقلين ليحملا الإجابة نفسها دائمًا؟` : `Another field is already named "${name}". Link the two, so that both always hold the same answer?`;
+    await start(page, lang, FILES[lang]);
+    await tool(page, lang, 'tool.prepareForm');
+    await make(page, lang, 'action.textField', [0.3, 0.76], [0.5, 0.785], name);
+    await make(page, lang, 'action.textField', [0.55, 0.76], [0.75, 0.785], name);
+    expect(asked).toEqual([question]);
+    await expect(named(page, lang), 'No: the name it had').not.toHaveValue(name);
+
+    yes = true;
+    await named(page, lang).fill(name);
+    await named(page, lang).press('Tab');
+    await pause(page);
+    expect(asked).toEqual([question, question]);
+    await expect(named(page, lang)).toHaveValue(name);
+
+    // A tick box cannot hold the answer of a text field: said under its name, not asked.
+    await press(page, lang, 'action.checkbox');
+    await make(page, lang, 'action.checkbox', [0.3, 0.82], [0.33, 0.842], name);
+    await expect(viewer(page).getByText(lang === 'ar' ? 'هذا الاسم مستخدم لحقل من نوع آخر. اختر اسمًا آخر.' : 'That field name is already used by a different widget type.')).toBeVisible();
+    expect(asked).toHaveLength(2);
+
+    const saved = await save(page, `kind-shared-name-${lang}`);
+    const shared = (await fieldsIn(saved)).filter((field) => field.name === name);
+    expect(shared.map((field) => [field.type, field.widgets.length])).toEqual([['text', 2]]);
+  });
+}
+
 test('a list whose choices are typed one after another without a pause, and saved at once, has every one of them', async ({ page, stayLocal: _ }) => {
   await start(page, 'en', ENGLISH);
   await tool(page, 'en', 'tool.prepareForm');
