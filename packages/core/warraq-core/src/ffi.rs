@@ -158,8 +158,10 @@ fn code_of(error: &CoreError) -> i32 {
         CoreError::UnknownOp(_) => WARRAQ_E_UNKNOWN_OP,
         CoreError::Index(_) => WARRAQ_E_INDEX,
         CoreError::Sign(_) => WARRAQ_E_SIGN,
-        // The reply's name, `E_OWN_FONT`, is what a host tells it by.
+        // The reply's name (`E_OWN_FONT`, `E_PICTURE`) is what a host tells
+        // these two by.
         CoreError::OwnFont => WARRAQ_E_FONT,
+        CoreError::Picture => WARRAQ_E_EDIT,
         CoreError::Pdf(_) | CoreError::Render(_) => match code_prefix(&error.to_string()) {
             "E_PARSE" => WARRAQ_E_PARSE,
             "E_PASSWORD" => WARRAQ_E_PASSWORD,
@@ -1012,6 +1014,20 @@ mod tests {
         let text = unsafe { CStr::from_ptr(raw) }.to_str().unwrap().to_string();
         assert_eq!(text, "a\u{FFFD}b");
         drop(unsafe { CString::from_raw(raw) });
+    }
+
+    /// Two refusals share a number with others of their kind, and a host
+    /// that has something to do about them knows them by name.
+    #[test]
+    fn a_refusal_a_host_acts_on_is_told_by_its_name() {
+        for (error, number, name) in [
+            (CoreError::OwnFont, WARRAQ_E_FONT, "E_OWN_FONT"),
+            (CoreError::Picture, WARRAQ_E_EDIT, "E_PICTURE"),
+        ] {
+            let (code, named, message) = failed(error_out(&error));
+            assert_eq!((code, named.as_str()), (number, name));
+            assert!(message.starts_with(name), "{message}");
+        }
     }
 
     #[test]
