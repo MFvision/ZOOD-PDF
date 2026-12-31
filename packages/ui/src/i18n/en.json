@@ -1164,6 +1164,7 @@
   "shortcuts.action": "Action",
   "shortcuts.back": "Back to where a link or a jump to a page was made from",
   "shortcuts.browserNote": "Some browsers keep Ctrl/Cmd+Shift+N for themselves: type the number in the page field instead, or choose Go to page… in the Edit menu.",
+  "shortcuts.deleteMark": "Remove the selected mark, text box or signature",
   "shortcuts.escape": "Close bar or dialog",
   "shortcuts.find": "Find",
   "shortcuts.fitPage": "Fit page",

@@ -9,6 +9,8 @@ import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { selectAllIn } from '../embed/selectAll';
 import { linkJumpsIn } from '../embed/linkJumps';
+import { deleteSelectedMarks } from '../embed/markKeys';
+import { remoteView } from '../remote/store';
 import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
 const isZoomInKey = (event: KeyboardEvent) =>
@@ -80,6 +82,17 @@ export function useKeyboardShortcuts(): void {
           if (!noSheet) dispatch({ type: 'TOGGLE_RIGHT_PANE' });
         }
         else if (hasDocument) services.viewCommand('sidebar');
+        return;
+      }
+      // Delete and Backspace remove the mark selected on the page, as its bin
+      // button does (embed/markKeys.ts). While words are typed they are the
+      // typing's, and nothing goes from behind a dialog or the slides.
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey && !event.shiftKey) {
+        const target = event.composedPath()[0] as Element | undefined;
+        const registry = services.embedRegistry;
+        if (!hasDocument || !registry || event.defaultPrevented || !services.embedShowing || warraqOwnsDocument(current)) return;
+        if (isEditable(target) || target?.closest?.('select') || document.querySelector('dialog[open]') || remoteView().presenting) return;
+        if (deleteSelectedMarks(registry)) event.preventDefault();
         return;
       }
       if (!mod || event.altKey) return;

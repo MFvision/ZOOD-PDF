@@ -1164,6 +1164,7 @@
   "shortcuts.action": "الإجراء",
   "shortcuts.back": "الرجوع إلى حيث كنت قبل رابط أو انتقال إلى صفحة",
   "shortcuts.browserNote": "بعض المتصفحات تحجز Ctrl/Cmd+Shift+N لنفسها: اكتب الرقم في حقل الصفحة بدلًا من ذلك، أو اختر «الانتقال إلى صفحة…» من قائمة «تحرير».",
+  "shortcuts.deleteMark": "حذف العلامة أو مربع النص أو التوقيع المحدد",
   "shortcuts.escape": "إغلاق الشريط أو مربع الحوار",
   "shortcuts.find": "بحث",
   "shortcuts.fitPage": "ملاءمة الصفحة",
