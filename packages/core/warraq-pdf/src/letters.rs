@@ -254,7 +254,7 @@ pub(crate) fn add_letters(
     let mut add = |glyf: &mut Vec<u8>, drawing: &[u8], metric: (u16, i16), text: String| {
         let id = metrics.len();
         glyf.extend_from_slice(drawing);
-        while glyf.len() % 4 != 0 {
+        while !glyf.len().is_multiple_of(4) {
             glyf.push(0);
         }
         offsets.push(glyf.len() as u32);
