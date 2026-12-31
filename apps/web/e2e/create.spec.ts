@@ -143,7 +143,9 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     });
     await page.getByLabel('Put them all in one PDF').check();
     await page.getByRole('button', { name: /^(Convert to PDF|Run on 2 files)$/ }).click();
-    await expect(page.locator('.quick-summary')).toContainText('Could not be read: broken.docx.', { timeout: 60_000 });
+    // On the file's own line, which is not ticked: the one PDF was made without it.
+    await expect(page.locator('.quick-files li', { hasText: 'broken.docx' })).toContainText('Could not be read: broken.docx.', { timeout: 60_000 });
+    await expect(page.locator('.quick-summary')).not.toContainText('All done');
   });
 
   test('a Word file dropped on the window is made into a PDF, and a file it cannot read is named', async ({ page, stayLocal: _ }) => {
