@@ -112,6 +112,18 @@ export function readTheme(xml: string | null): Theme {
   return { colors, fonts: readThemeFonts(elements) };
 }
 
+/**
+ * A colour lightened as PowerPoint does a `tint`: `share` of it and the rest
+ * white, mixed as light and not as the numbers that stand for it. Mixed as
+ * numbers, a table's bands came out a good deal darker than PowerPoint's
+ * (#b4c7e7 where it draws #cfd5ea).
+ */
+export function tinted(color: [number, number, number], share: number): [number, number, number] {
+  const light = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const number = (l: number) => 255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
+  return color.map((v) => Math.min(255, Math.max(0, number(Math.min(1, Math.max(0, light(v) * share + 1 - share)))))) as [number, number, number];
+}
+
 /** The colour a fill or colour element says, as `#rrggbb`. */
 export function colourOf(element: XmlElement | null, theme: Theme): string | undefined {
   if (!element) return undefined;
@@ -134,6 +146,6 @@ export function colourOf(element: XmlElement | null, theme: Theme): string | und
   const shade = num(attr(firstChild(choice, 'shade'), 'val'));
   if (shade !== undefined) color = color.map((v) => v * (shade / 100_000)) as [number, number, number];
   const tint = num(attr(firstChild(choice, 'tint'), 'val'));
-  if (tint !== undefined) color = color.map((v) => v + (255 - v) * (1 - tint / 100_000)) as [number, number, number];
+  if (tint !== undefined) color = tinted(color, tint / 100_000);
   return hex(color);
 }
