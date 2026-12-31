@@ -122,6 +122,14 @@ struct PDFKitView: UIViewRepresentable {
         host?.view = view
         view.locale = context.environment.locale
         reader?.attach(view)
+        // On iOS 26 PDFKit switches a page's view off for touches and answers
+        // every one itself, so nothing laid over the page was ever pressed:
+        // no highlight, no drawing, no field of Edit PDF (measured on 26.4.1,
+        // 2026-12-31). In its markup mode it lets them through. Only while a
+        // tool is in hand: with none, selecting, links and a form's boxes are
+        // PDFKit's own.
+        let marking = tool != nil || edit != nil || redact != nil || form != nil
+        if view.isInMarkupMode != marking { view.isInMarkupMode = marking }
         if view.document !== document {
             // The bytes changed (an edit): show the same place in the new
             // document, and keep the direction the document asks for.

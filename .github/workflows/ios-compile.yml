@@ -28,6 +28,9 @@ on:
       only:
         description: 'Only these tests, in place of the usual ones (several: with spaces). Screen tests run on the iPhone and the iPad'
         default: ''
+      every_ios:
+        description: 'Tests to run on an iPhone of every iOS this Mac has, from 18 on (several: with spaces)'
+        default: ''
       signed:
         description: 'Tests that need the Keychain, where My details are kept (several: with spaces): the app is signed for the simulator first. iPhone only'
         default: ''
@@ -288,6 +291,39 @@ jobs:
             done
             xcrun simctl shutdown "$device" || true
           done
+          exit $status
+      # A fault of one iOS only: PDFKit of iOS 26 kept every touch on the page
+      # for itself, and no test said since when (2026-12-31).
+      - name: On every iOS this Mac has
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.every_ios != '' }}
+        env:
+          TESTS: ${{ inputs.every_ios }}
+        run: |
+          xcrun simctl list runtimes
+          only=()
+          for test in $TESTS; do only+=("-only-testing:$test"); done
+          status=0
+          while read -r version runtime type; do
+            echo "== iOS $version"
+            device=$(xcrun simctl create "every-ios-$version" "$type" "$runtime" < /dev/null) || continue
+            # Nothing in here may read the list of versions the loop reads.
+            xcrun simctl bootstatus "$device" -b > /dev/null < /dev/null
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${only[@]}" \
+              test-without-building > "every-$version.log" 2>&1 < /dev/null || status=$?
+            grep -E "Test Case .*(passed|failed)|error:|TOUCH|\*\* TEST" "every-$version.log" | awk '!seen[$0]++' | cut -c1-900 | head -40 || true
+            xcrun simctl shutdown "$device" || true
+            xcrun simctl delete "$device" || true
+          done < <(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          for one in json.load(sys.stdin)["runtimes"]:
+              version = one["version"]
+              if one.get("platform", "iOS") != "iOS" or not one["isAvailable"] or int(version.split(".")[0]) < 18:
+                  continue
+              phones = [t["identifier"] for t in one.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"]
+              if phones:
+                  print(version, one["identifier"], phones[-1])
+          ')
           exit $status
       # An unsigned app has no Keychain, so My details come back empty and the
       # autofill sheet offers nothing: the screen test for it failed on GitHub's

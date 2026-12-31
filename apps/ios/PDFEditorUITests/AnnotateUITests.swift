@@ -145,6 +145,44 @@ final class AnnotateUITests: XCTestCase {
         }
     }
 
+    /// With a tool in hand two fingers still zoom; the tool put away, the
+    /// page scrolls, zooms and selects its words as before. (A tool puts
+    /// PDFKit in its markup mode, and that must not stay behind.)
+    func testThePageScrollsZoomsAndSelectsAfterATool() throws {
+        let ui = try PartBApp.launch(fixture: PartBApp.threePages)
+        ui.waitForPage(containing: "الفصل")
+        func looks() -> Data {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+            return ui.page.screenshot().pngRepresentation
+        }
+        ui.app.buttons["document.markup"].tap()
+        ui.tapMarkup("markup.highlight")
+        var seen = looks()
+        ui.page.pinch(withScale: 2, velocity: 1.5)
+        XCTAssertNotEqual(looks(), seen, "two fingers zoom with a tool in hand")
+        ui.page.pinch(withScale: 0.4, velocity: -1.5)
+        ui.app.buttons["markup.done"].tap()
+        XCTAssertTrue(waitFor { !ui.app.buttons["markup.done"].exists }, "the tool is put away")
+
+        // A press on a word selects it: the menu over it says so.
+        var selected = false
+        for y in [0.2, 0.26, 0.32, 0.38, 0.44, 0.5] where !selected {
+            ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y)).press(forDuration: 1.2)
+            selected = ui.app.menuItems.firstMatch.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(selected, "a word is selected: \(ui.tree)")
+        ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
+
+        seen = looks()
+        ui.page.pinch(withScale: 2, velocity: 1.5)
+        XCTAssertNotEqual(looks(), seen, "and the page zooms")
+        ui.page.pinch(withScale: 0.4, velocity: -1.5)
+        // On a tall iPad the last page never comes to the middle, so page 2
+        // is enough.
+        for _ in 0..<6 where ui.status.label.contains("Page 1 of") { ui.page.swipeUp() }
+        XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
+    }
+
     private func waitFor(timeout: TimeInterval = 15, _ condition: () -> Bool) -> Bool {
         let deadline = Date(timeIntervalSinceNow: timeout)
         while Date() < deadline {
