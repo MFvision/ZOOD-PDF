@@ -355,7 +355,8 @@ export function questionsOf(model: FormModel, linesOf: (page: number) => readonl
       continue;
     }
     const heading = headingOf(rect, label, linesOf(page), boxesOf(page));
-    const others = readLabel(heading, learned) === 'other';
+    // `asked`: a heading further up, or the words along the line, say the box may be about somebody else.
+    const others = one.asked === true || readLabel(heading, learned) === 'other';
     const repeated = labels.filter((key) => key === labelKey(one.label)).length > 1;
     // Two fields called "Name" are told apart by what they stand under.
     const asked = heading && (others || repeated) ? `${heading}: ${label}` : label;
