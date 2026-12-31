@@ -11,10 +11,17 @@
 use hayro_ccitt::{DecodeSettings, DecoderContext, EncodingMode};
 use lopdf::{dictionary, Document, Object, Stream};
 
-use crate::picture::{Picture, PictureInfo};
+use crate::picture::{Picture, PictureInfo, PicturePages};
 use crate::{Error, Result};
 
-const MAX_PAGES: usize = 5_000;
+/// Pages taken of one TIFF. A real one of the size a picture may have (64 MB)
+/// holds a few thousand; a made-up one could claim a million, each some 7 KB
+/// of the new file in memory. What is past it is said to be missing.
+const MAX_PAGES: usize = 50_000;
+/// Bytes all the pages of one TIFF may decode to: 2 400 colour pages of A4 at
+/// 300 dpi, or 60 000 of fax. Pages may share their picture data, so a small
+/// file could otherwise ask for days of decoding.
+const MAX_ALL_DECODED: u64 = 64 << 30;
 const MAX_SIDE: u32 = 16_384;
 const MAX_PIXELS: u64 = 40_000_000;
 /// Decoded bytes one page may take (CMYK at the pixel limit, 8 bits).
@@ -120,19 +127,29 @@ impl Ifd<'_> {
     }
 }
 
-/// The pages' directories, in order.
-fn directories<'a>(r: &'a Reader<'a>) -> Result<Vec<Ifd<'a>>> {
+/// The directories of the first `most` pages, in order, and whether those are
+/// all the pages the file says it has.
+fn directories<'a>(r: &'a Reader<'a>, most: usize) -> Result<(Vec<Ifd<'a>>, bool)> {
     let mut out = Vec::new();
+    let mut whole = true;
+    // Directories never overlap in a real file, so together they are no longer
+    // than it is; a file that says otherwise is not followed any further.
+    let mut left = r.b.len();
     let mut next = r.u32(4).ok_or_else(|| refuse("the TIFF has no pages"))? as usize;
     let mut seen = std::collections::HashSet::new();
-    while next != 0 && out.len() < MAX_PAGES {
-        if !seen.insert(next) {
-            break;
-        }
-        let Some(count) = r.u16(next) else {
+    // A last page that points back at an earlier one ends the chain.
+    while next != 0 && seen.insert(next) {
+        // More pages than are taken, or a file cut off before its next page.
+        let count = r.u16(next).filter(|_| out.len() < most);
+        let Some(count) = count.map(usize::from) else {
+            whole = false;
             break;
         };
-        let count = (count as usize).min(4096);
+        let Some(after_it) = left.checked_sub(2 + 12 * count) else {
+            whole = false;
+            break;
+        };
+        left = after_it;
         let mut entries = Vec::with_capacity(count);
         for k in 0..count {
             let at = next + 2 + 12 * k;
@@ -164,13 +181,14 @@ fn directories<'a>(r: &'a Reader<'a>) -> Result<Vec<Ifd<'a>>> {
             });
         }
         let after = next + 2 + 12 * count;
+        whole &= after <= r.b.len();
         out.push(Ifd { r, entries });
         next = r.u32(after).unwrap_or(0) as usize;
     }
     if out.is_empty() {
         return Err(refuse("the TIFF has no pages"));
     }
-    Ok(out)
+    Ok((out, whole))
 }
 
 /// What a page is, before it is decoded.
@@ -276,7 +294,7 @@ pub fn tiff_info(bytes: &[u8]) -> Option<PictureInfo> {
         b: bytes,
         big: bytes.starts_with(b"MM"),
     };
-    let first = directories(&r).ok()?;
+    let (first, _) = directories(&r, 1).ok()?;
     let l = layout(first.first()?).ok()?;
     Some(PictureInfo {
         width: l.width,
@@ -311,7 +329,7 @@ fn packbits(data: &[u8], limit: usize) -> Vec<u8> {
 /// A strip or tile's bytes, uncompressed, at most `limit` of them.
 fn inflate(data: &[u8], compression: u32, limit: usize) -> Result<Vec<u8>> {
     let mut out = match compression {
-        1 => data.to_vec(),
+        1 => data[..data.len().min(limit)].to_vec(),
         32773 => packbits(data, limit),
         5 => {
             // In pieces, so a strip that would expand without end stops at the limit.
@@ -416,6 +434,9 @@ fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> Result<Vec<u8>> {
     });
     let reversed: Vec<u8>;
     let data = if l.reversed {
+        // A strip with no length runs to the end of the file: no more of it is
+        // turned round than these rows could take (a code is under two bytes).
+        let data = &data[..data.len().min((2 * columns as usize + 16) * rows as usize)];
         reversed = data.iter().map(|b| b.reverse_bits()).collect();
         &reversed
     } else {
@@ -462,9 +483,27 @@ fn undo_predictor(row: &mut [u8], samples: usize, bits: u32, big: bool) {
     }
 }
 
+/// How reading a TIFF's pages goes.
+struct Progress {
+    /// Bytes that may still be decoded.
+    room: u64,
+    /// Every page so far had all of its picture data.
+    whole: bool,
+}
+
+impl Progress {
+    fn take(&mut self, bytes: u64) -> Result<()> {
+        self.room = self
+            .room
+            .checked_sub(bytes)
+            .ok_or_else(|| refuse("the TIFF is too large"))?;
+        Ok(())
+    }
+}
+
 /// A page's pixels: rows of `samples` samples of `bits` bits, each row
 /// starting on a byte, as the TIFF stores a chunky page.
-fn pixels(r: &Reader, ifd: &Ifd, l: &Layout) -> Result<Vec<u8>> {
+fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<Vec<u8>> {
     let planes = if l.planar { l.samples } else { 1 };
     let per_pixel = if l.planar { 1 } else { l.samples };
     let bits_per_pixel = (per_pixel * l.bits) as u64;
@@ -474,6 +513,7 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout) -> Result<Vec<u8>> {
     if plane_bytes * planes as u64 > MAX_DECODED {
         return Err(refuse("the picture is too large"));
     }
+    progress.take(plane_bytes * planes as u64)?;
     let across = l.width.div_ceil(l.tile_width) as usize;
     let down = l.height.div_ceil(l.tile_height) as usize;
     let per_plane = across * down;
@@ -484,12 +524,19 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout) -> Result<Vec<u8>> {
     if fax && (l.bits != 1 || l.samples != 1) {
         return Err(refuse("a fax page must be one bit a pixel"));
     }
-    for (k, &(offset, len)) in l
-        .chunks
-        .iter()
-        .enumerate()
-        .take(per_plane * planes as usize)
-    {
+    let chunks = &l.chunks[..l.chunks.len().min(per_plane * planes as usize)];
+    // Strips and tiles the file says it has past its own end: it was cut off,
+    // and they would be blank. (One with no length was left blank on purpose.)
+    let missing = |&(offset, len): &(usize, usize)| {
+        len > 0 && (offset >= r.b.len() || (len < u32::MAX as usize && len > r.b.len() - offset))
+    };
+    if chunks.iter().any(missing) {
+        progress.whole = false;
+        if chunks.iter().all(|c| c.0 >= r.b.len()) {
+            return Err(refuse("a TIFF page's picture data is missing"));
+        }
+    }
+    for (k, &(offset, len)) in chunks.iter().enumerate() {
         let plane = k / per_plane;
         let (ty, tx) = ((k % per_plane) / across, (k % per_plane) % across);
         let Some(data) =
@@ -505,6 +552,8 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout) -> Result<Vec<u8>> {
         let mut chunk = if fax {
             ccitt(data, l, t4, l.tile_height)?
         } else if l.compression == 7 {
+            // Read whole each time, and pages may share it.
+            progress.take(data.len() as u64)?;
             jpeg_chunk(data, tables, l)?
         } else {
             inflate(data, l.compression, want)?
@@ -640,7 +689,12 @@ fn to_eight(data: &[u8], big: bool) -> Vec<u8> {
 }
 
 /// One page as an image XObject.
-fn page_picture(doc: &mut Document, r: &Reader, ifd: &Ifd) -> Result<(Picture, PictureInfo)> {
+fn page_picture(
+    doc: &mut Document,
+    r: &Reader,
+    ifd: &Ifd,
+    progress: &mut Progress,
+) -> Result<(Picture, PictureInfo)> {
     let mut l = layout(ifd)?;
     if l.compression == 7 {
         // Decoded to 8-bit grey or RGB, whatever the JPEG held.
@@ -650,7 +704,7 @@ fn page_picture(doc: &mut Document, r: &Reader, ifd: &Ifd) -> Result<(Picture, P
         l.planar = false;
         l.predictor = 1;
     }
-    let mut data = pixels(r, ifd, &l)?;
+    let mut data = pixels(r, ifd, &l, progress)?;
     let (width, height) = (l.width, l.height);
     let fax = matches!(l.compression, 2..=4);
     let mut bits = l.bits;
@@ -733,13 +787,18 @@ fn page_picture(doc: &mut Document, r: &Reader, ifd: &Ifd) -> Result<(Picture, P
 }
 
 /// Every page of a TIFF, as image XObjects added to `doc`; a page that
-/// cannot be read is left out, and none at all is an error.
-pub fn add_tiff_pages(doc: &mut Document, bytes: &[u8]) -> Result<Vec<(Picture, PictureInfo)>> {
+/// cannot be read is left out — and `whole` is then false — and none at all
+/// is an error.
+pub fn add_tiff_pages(doc: &mut Document, bytes: &[u8]) -> Result<PicturePages> {
     let r = Reader {
         b: bytes,
         big: bytes.starts_with(b"MM"),
     };
-    let pages = directories(&r)?;
+    let (pages, whole) = directories(&r, MAX_PAGES)?;
+    let mut progress = Progress {
+        room: MAX_ALL_DECODED,
+        whole,
+    };
     let mut out = Vec::new();
     let mut first_error = None;
     for ifd in &pages {
@@ -747,9 +806,10 @@ pub fn add_tiff_pages(doc: &mut Document, bytes: &[u8]) -> Result<Vec<(Picture, 
         if ifd.value(254).is_some_and(|t| t & 1 == 1) {
             continue;
         }
-        match page_picture(doc, &r, ifd) {
+        match page_picture(doc, &r, ifd, &mut progress) {
             Ok(p) => out.push(p),
             Err(e) => {
+                progress.whole = false;
                 first_error.get_or_insert(e);
             }
         }
@@ -757,7 +817,10 @@ pub fn add_tiff_pages(doc: &mut Document, bytes: &[u8]) -> Result<Vec<(Picture, 
     if out.is_empty() {
         return Err(first_error.unwrap_or_else(|| refuse("the TIFF has no pages")));
     }
-    Ok(out)
+    Ok(PicturePages {
+        pages: out,
+        whole: progress.whole,
+    })
 }
 
 #[cfg(test)]
@@ -826,7 +889,7 @@ mod tests {
             (2, 1, 8, 3, 2, 1, vec![], rgb.clone()),
         ]);
         let mut doc = Document::with_version("1.7");
-        let pages = add_tiff_pages(&mut doc, &bytes).unwrap();
+        let pages = add_tiff_pages(&mut doc, &bytes).unwrap().pages;
         assert_eq!(pages.len(), 2);
         assert_eq!((pages[0].0.width, pages[0].0.height), (3, 2));
         assert_eq!(decoded(&doc, &pages[0].0), grey);
@@ -844,11 +907,11 @@ mod tests {
         let packed = vec![0xFD, 10, 1, 1, 2];
         let bytes = tiff(&[(6, 1, 8, 1, 1, 32773, vec![], packed)]);
         let mut doc = Document::with_version("1.7");
-        let pages = add_tiff_pages(&mut doc, &bytes).unwrap();
+        let pages = add_tiff_pages(&mut doc, &bytes).unwrap().pages;
         assert_eq!(decoded(&doc, &pages[0].0), vec![10, 10, 10, 10, 1, 2]);
         // Differences 10, +5, +5 with predictor 2: 10, 15, 20.
         let bytes = tiff(&[(3, 1, 8, 1, 1, 1, vec![(317, 3, 2)], vec![10, 5, 5])]);
-        let pages = add_tiff_pages(&mut doc, &bytes).unwrap();
+        let pages = add_tiff_pages(&mut doc, &bytes).unwrap().pages;
         assert_eq!(decoded(&doc, &pages[0].0), vec![10, 15, 20]);
     }
 
@@ -870,7 +933,7 @@ mod tests {
             (8, 8, 8, 1, 1, 8, vec![], deflate),
         ]);
         let mut doc = Document::with_version("1.7");
-        let pages = add_tiff_pages(&mut doc, &bytes).unwrap();
+        let pages = add_tiff_pages(&mut doc, &bytes).unwrap().pages;
         assert_eq!(decoded(&doc, &pages[0].0), raw);
         assert_eq!(decoded(&doc, &pages[1].0), raw);
     }
@@ -880,7 +943,7 @@ mod tests {
         // One bit a pixel, 0 white: the page stays one bit and is inverted by /Decode.
         let bytes = tiff(&[(8, 1, 1, 1, 0, 1, vec![], vec![0b1000_0000])]);
         let mut doc = Document::with_version("1.7");
-        let pages = add_tiff_pages(&mut doc, &bytes).unwrap();
+        let pages = add_tiff_pages(&mut doc, &bytes).unwrap().pages;
         let s = doc.get_object(pages[0].0.id).unwrap().as_stream().unwrap();
         assert_eq!(
             s.dict.get(b"BitsPerComponent").unwrap().as_i64().unwrap(),
@@ -897,7 +960,7 @@ mod tests {
         let n = looping.len();
         let first = u32::from_le_bytes([looping[4], looping[5], looping[6], looping[7]]);
         looping[n - 4..].copy_from_slice(&first.to_le_bytes());
-        assert_eq!(add_tiff_pages(&mut doc, &looping).unwrap().len(), 1);
+        assert_eq!(add_tiff_pages(&mut doc, &looping).unwrap().pages.len(), 1);
         for bytes in [
             &b"II*\0"[..],
             b"II*\0\xff\xff\xff\xff",
