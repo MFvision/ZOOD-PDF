@@ -1,0 +1,72 @@
+D4 (N4), the ring's scissors: second judge's runs, 2026-12-31 16:37 UTC
+All on Linux in the cloud: headless Chrome, the web build and the desktop build of the interface
+against stand-in hosts, the real engine (wasm). Nothing here ran on Windows or a Mac.
+
+Commits: tests first 072775de (parent 3ff0143b), join d72a8bd8 on claude/project-thread-cjhshp.
+The fix does not touch packages/core, so both builds use the engine built from 3ff0143b.
+
+1. The fault's tests, before and after (measured)
+   072775de  playwright test scissors            25 failed, 0 passed   (/tmp/sc-st.log)
+   d72a8bd8  playwright test scissors quick-split 41 passed (scissors 31, quick-split 10)
+
+2. A2, A3, G3 inside the new window (measured, d72a8bd8)
+   The fixer changed only how the ten Split tests find their controls (.quick-list, .quick-do, a press
+   on Cut where a file for each page used to be the starting choice); what they assert is unchanged
+   (git diff d1903a4c d72a8bd8 -- apps/web/e2e/quick-split.spec.ts).
+   The tester's own tests (break-test-editing/b3.spec.ts, its own stand-in host, 200%), with only the
+   three control names changed, English and Arabic:
+     Q1  typed "٢، ٤" gives pages 2 and 4 (poppler)                        pass, pass
+     Q1b pages 2 and 4 clicked give pages 2 and 4                           pass, pass
+     Q2  620 pages, one each: 620 files, pages 1 to 620 each once (poppler) pass, pass
+     Q3  empty the box, type 3: the box shows 3                             pass, pass
+     Q5  page 9 of 5: "This file has no such page: it ends at page 5.", button off, nothing written  pass, pass
+     Q6  protected file: wrong password said in words, right one shows the pages, page 2 comes out  pass, pass
+     Q4  "1-2, 9-12" on 5 pages: one file made, the window stays open and says
+         "five.pdf ends at page 5, so no file was made for these parts: 9-12." (A3 holds; my stricter
+         version, which wanted it said before the run, fails: pages 3 to 5 are marked "Left out"
+         before the run, the part 9-12 is named only after it)
+     Q4b "1-2, 4-5": page 3 is marked "Left out" before the run; files [1,2] and [4,5]
+
+3. Neighbours on d72a8bd8 (measured)
+   vitest src/quick src/batch src/core src/support src/i18n src/ask src/tour src/styles: 548 passed, 3 skipped
+     (the three skips are older: guideCopies and the Ask ZOOD exam, which need files a cloud session lacks)
+   playwright batch support pwa accessibility tools home drop-panel-pointer failures-are-told
+     stored-state look settings-layout keyboard: 76 passed
+
+4. My own tries on d72a8bd8 (measured; the fixer's stand-in host, real engine)
+   S1  at 200%: clicks on pages 5 and 8 choose 5 and 8; the file holds sheets 5 and 8
+   S2  Arabic: click 3, click 6, Shift-click 1 gives 1 to 6, and that is what comes out
+   S3  nothing chosen: the button is off, Enter writes nothing, the window stays
+   S4  620 pages: page 1 and (End) page 620 chosen; the file holds 1 and 620
+   S5  "9" typed on 5 pages: plain answer, nothing written; then "2,4" gives 2 and 4
+   S6  one-page file in Split: "This file has only one page, so there is nowhere to cut it.", button off
+   S7  dark, Arabic, a click on the cut after page 3: files [1,2,3] and [4..8], named "(جزء) 1", "(جزء) 2"
+   Z   windows of 960x492, 683x336 and 400x460 points at 200% (what prevent_overflow would leave on a
+       1920x1080, a 1366x768 screen at 200%, and the smallest allowed): the button and the typed box
+       are whole on screen, nothing scrolls sideways, pages 2 and 7 clicked come out. At 683x336 the
+       page area is 143 points high and a page is 174: no page is ever seen whole (cramped, works).
+   T1  typed entries: none hangs or takes a wrong page. "-3" is 1 to 3; "1-" is all; "٣-٥" is 3 to 5;
+       "2;4" is 2 and 4; "1-999999999" and "abc" say the list cannot be read.
+       Small leftovers: "2 4" takes page 2 only; "0", "3-1", "1.5" and "999999999999999999999" turn
+       the button off without a word.
+   T2  two files, 8 and 3 pages, pages 2 and 7 chosen: long gets [2,7], short gets [2], the window
+       closes as all done and page 7 of the short file is never mentioned.  <- new row A31
+   U1  the same with only page 7: short.pdf "the file has none of these pages", Done 1, Failed 1 (good)
+   U2  Split of the same two files, cut after 5: short gets one file and the window says
+       "short.pdf ends at page 3, so no file was made for these parts: 6-." (good)
+   T3  keys only, Arabic: Space, Left, Left, Space chooses 1 and 3; Enter makes the file [1,3]
+   T4  press and sweep from page 2 to page 4, right to left: 2, 3, 4 chosen and written
+   T5  2,000 pages: pages can be clicked after 1.1 s; "1999-2000, 5" written 0.9 s later as [5,1999,2000]
+   T6  "6,3" typed: the pages come out in the file's order, [3,6]
+   T7  Escape after a choice: the window closes, nothing written
+   Looked at: Arabic and English, light and dark, 100% and 200%, 920x720 (pictures kept in the judge's
+   container, not in the repository).
+
+5. Seen, not judged a fault here
+   A page taken from a protected file (after the right password) is saved without protection
+   (pdfinfo: Encrypted: no). Not compared with 3ff0143b; the engine is untouched by this fix.  <- row G10
+
+6. Not done
+   The real quick window on Windows: its size at 200%, opened from the ring (section Z).
+   The desktop host's own tests (quick.rs window_size, desktop_contract.rs) were still compiling
+   here when this was written; their result is in the list's log.
