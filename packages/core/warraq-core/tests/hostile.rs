@@ -1235,6 +1235,52 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         }
         b
     });
+    // The engine looks for objects that an index has at the wrong place.
+    let with_table = |mut b: Vec<u8>, places: &mut dyn Iterator<Item = usize>| {
+        let start = b.len();
+        let rows: Vec<usize> = places.collect();
+        b.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", rows.len() + 1).as_bytes(),
+        );
+        for at in &rows {
+            b.extend_from_slice(format!("{at:010} 00000 n \n").as_bytes());
+        }
+        b.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",
+                rows.len() + 1
+            )
+            .as_bytes(),
+        );
+        b
+    };
+    let three = format!("%PDF-1.7\n1 0 obj\n{CATALOG}\nendobj\n2 0 obj\n{PAGES1}\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n");
+    // No more than this: `lopdf` reads the blanks through for every place, so
+    // that 50 000 in a megabyte take half a minute before anything of ours.
+    add("an index of 300 places in a long run of blanks", {
+        let mut b = three.clone().into_bytes();
+        let from = b.len();
+        b.resize(from + (128 << 10), b' ');
+        with_table(b, &mut (0..300).map(|k| from + k))
+    });
+    add("a wrong index and 200 000 streams that never end", {
+        let b = three.clone() + &"stream\n".repeat(200_000);
+        with_table(b.into_bytes(), &mut (0..3).map(|_| 5))
+    });
+    add("a wrong index of 60 000 objects", {
+        let mut b = three.clone();
+        for n in 4..60_000 {
+            b.push_str(&format!("{n} 0 obj\nnull\nendobj\n"));
+        }
+        with_table(b.into_bytes(), &mut (1..60_000).map(|_| 5))
+    });
+    add("no index and 60 000 objects that say they are one", {
+        let mut b = three.clone();
+        for n in 4..60_000 {
+            b.push_str(&format!("{n} 0 obj\n<</Type/XRef>>\nendobj\n"));
+        }
+        b.into_bytes()
+    });
     add("names with every escape", file_of(&[s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R /#00#zz#f #/ #ff#FF /MediaBox [/#41 (\\\\\\0777\\) 1e99999 -.e-.] >>")]));
     add(
         "strings unterminated and octal overflow",

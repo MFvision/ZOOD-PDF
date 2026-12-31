@@ -8,7 +8,12 @@
 //! long for 64 bits, or not saying `/Type /Page`, was no page, so Delete and
 //! Redact worked on the page after the one asked for (bug list, L1 and L2).
 //!
-//! So after loading, three things are made to agree with the screen:
+//! A file whose own index names the wrong places had no pages at all here:
+//! Flatten wrote an empty file and called it done (L34). `find_lost` looks
+//! for the objects themselves, and the file is loaded with an index that
+//! has their places added at its end.
+//!
+//! And after loading, three things are made to agree with the screen:
 //!
 //! - a stream whose length is missing or wrong runs to its `endstream`;
 //! - an object the file's table lists and `lopdf` dropped is read again by the
@@ -18,6 +23,7 @@
 //! Everything here reads hostile bytes: nothing indexes without a check, what
 //! is read twice is bounded, and a file with nothing wrong costs one look at
 //! its table.
+use crate::incremental::write_object;
 use lopdf::xref::XrefEntry;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 use std::collections::{BTreeMap, HashSet};
@@ -34,16 +40,181 @@ const MAX_MEMBERS: usize = 8 << 20;
 /// `/Pages` nodes nested deeper than this are not followed, as in `lopdf`.
 const MAX_TREE_DEPTH: usize = 256;
 
+/// How far from its place in the index an object's `12 0 obj` may end. An
+/// index can name a million places in the same long stretch of spaces.
+const MAX_HEADER: usize = 256;
+/// The most of a stream's dictionary that is read to see if it is an index.
+const MAX_INDEX_DICT: usize = 4096;
+/// Objects numbered past this are not looked for: a file may claim any number,
+/// and the index is as long as the highest one.
+const MAX_LOST_NUMBER: u32 = 8_388_607;
+
+/// An object the file's index has at the wrong place, or not at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub number: u32,
+    pub generation: u16,
+    /// Counted from the start of the file, whatever stands before its header.
+    pub at: usize,
+}
+
+/// The objects that `file` holds and its index does not lead to, and the bytes
+/// with an index of their places added at the end. `None` when there is
+/// nothing to find. `doc` is what `lopdf` made of the file, if it could.
+pub(crate) fn find_lost(doc: Option<&Document>, file: &[u8]) -> Option<(Vec<Place>, Vec<u8>)> {
+    let header = header_at(file);
+    let bytes = &file[header..];
+    let no_entries = BTreeMap::new();
+    let entries = doc.map_or(&no_entries, |d| &d.reference_table.entries);
+    let known = |number: u32| match entries.get(&number) {
+        Some(XrefEntry::Normal { offset, .. }) => {
+            object_header(bytes, *offset as usize).is_some_and(|(id, _)| id.0 == number)
+        }
+        Some(XrefEntry::Compressed { .. }) => true,
+        _ => false,
+    };
+    let root = doc.and_then(|d| d.trailer.get(b"Root").and_then(Object::as_reference).ok());
+    // PDFium goes through the whole file when the index does not lead to the
+    // catalogue. An object said to be free is one deleted, unless that is it.
+    let whole = !root.is_some_and(|root| known(root.0));
+    let misplaced = |(number, entry): (&u32, &XrefEntry)| {
+        matches!(entry, XrefEntry::Normal { .. }) && !known(*number)
+    };
+    if !whole && !entries.iter().any(misplaced) {
+        return None;
+    }
+    let standing = standing(bytes);
+    let lost: Vec<Place> = standing
+        .iter()
+        .filter(|(number, _)| {
+            !known(**number)
+                && (whole || matches!(entries.get(number), Some(XrefEntry::Normal { .. })))
+        })
+        .map(|(&number, &(generation, at))| Place {
+            number,
+            generation,
+            at: at + header,
+        })
+        .collect();
+    if lost.is_empty() {
+        return None;
+    }
+    let mut trailer = Dictionary::new();
+    let from = match doc {
+        Some(doc) => doc.trailer.clone(),
+        None => trailer_of_streams(bytes, &standing)?,
+    };
+    for key in [b"Root".as_slice(), b"Info", b"ID", b"Encrypt", b"encrypt"] {
+        if let Ok(value) = from.get(key) {
+            trailer.set(key, value.clone());
+        }
+    }
+    let highest = lost
+        .last()?
+        .number
+        .max(entries.keys().last().copied().unwrap_or(0));
+    trailer.set("Size", i64::from(highest) + 1);
+    if let Some(doc) = doc.filter(|d| d.xref_start > 0) {
+        trailer.set("Prev", doc.xref_start as i64);
+    }
+    let mut with_index = file.to_vec();
+    let start = bytes.len() + 1;
+    with_index.extend_from_slice(b"\nxref\n");
+    for place in &lost {
+        let (at, generation) = (place.at - header, place.generation);
+        with_index.extend_from_slice(
+            format!("{} 1\n{at:010} {generation:05} n \n", place.number).as_bytes(),
+        );
+    }
+    with_index.extend_from_slice(b"trailer\n");
+    write_object(&mut with_index, &Object::Dictionary(trailer));
+    with_index.extend_from_slice(format!("\nstartxref\n{start}\n%%EOF\n").as_bytes());
+    Some((lost, with_index))
+}
+
+/// `lopdf` counts every offset from the header, wherever it stands.
+fn header_at(file: &[u8]) -> usize {
+    file.windows(5).position(|w| w == b"%PDF-").unwrap_or(0)
+}
+
+/// Every object that stands in the file at the start of a line, by number: its
+/// generation and place. Of two with one number the later is the newer. What
+/// is inside a stream is passed over, or a file kept in it would be taken for
+/// this one.
+fn standing(bytes: &[u8]) -> BTreeMap<u32, (u16, usize)> {
+    let mut found = BTreeMap::new();
+    let mut line = true;
+    // Once no `endstream` is left, the rest is not searched for one again.
+    let mut ends = true;
+    let mut at = 0;
+    while let Some(&b) = bytes.get(at) {
+        if b == b's' && bytes[at..].starts_with(b"stream") && !bytes[..at].ends_with(b"end") {
+            let data = at + b"stream".len();
+            let mut end = None;
+            if ends && matches!(bytes.get(data), Some(b'\r' | b'\n')) {
+                end = bytes[data..].windows(9).position(|w| w == b"endstream");
+                ends = end.is_some();
+            }
+            // With no end, what follows is looked at like the rest.
+            at = end.map_or(data, |n| data + n + b"endstream".len());
+            line = end.is_none();
+            continue;
+        }
+        if line && b.is_ascii_digit() {
+            if let Some((id, body)) = object_header(bytes, at) {
+                if (1..=MAX_LOST_NUMBER).contains(&id.0) {
+                    found.insert(id.0, (id.1, at));
+                }
+                at = body;
+                line = false;
+                continue;
+            }
+        }
+        // The header may follow the word before it on the same line.
+        line = is_space(b) && (line || b == b'\n' || b == b'\r')
+            || bytes[..=at].ends_with(b"endobj")
+            || bytes[..=at].ends_with(b"endstream");
+        at += 1;
+    }
+    found
+}
+
+/// The trailer of a file that keeps its index in a stream, when nothing leads
+/// to it: that of the last such stream which names a catalogue.
+fn trailer_of_streams(bytes: &[u8], standing: &BTreeMap<u32, (u16, usize)>) -> Option<Dictionary> {
+    let mut places: Vec<usize> = standing.values().map(|(_, at)| *at).collect();
+    places.sort_unstable();
+    let mut end = bytes.len();
+    for at in places.into_iter().rev() {
+        // Read to where the next one starts, so no byte is read for two.
+        let object = object_header(bytes, at).and_then(|(_, body)| bytes.get(body..end));
+        end = at;
+        let Some(object) = object else { continue };
+        // Its kind stands near its start; no other object is read.
+        let start = &object[..object.len().min(MAX_INDEX_DICT)];
+        if !start.windows(5).any(|w| w == b"/XRef") {
+            continue;
+        }
+        if let Some(Object::Dictionary(dict)) = Reader::new(start).object() {
+            // Protected, the file could only be saved without its password.
+            if dict.has_type(b"XRef") && dict.has(b"Root") && !dict.has(b"encrypt") {
+                return Some(dict);
+            }
+        }
+    }
+    None
+}
+
 /// Puts back what `lopdf` dropped of `file`, the bytes `doc` was loaded from.
 /// True when an object was put back: the rasterizer may have dropped it too.
-pub(crate) fn mend(doc: &mut Document, file: &[u8]) -> bool {
-    // `lopdf` counts every offset from the header, wherever it stands.
-    let header = file.windows(5).position(|w| w == b"%PDF-").unwrap_or(0);
-    let bytes = &file[header..];
+/// `found` says that the file's index was not, so nothing tells which object
+/// each container holds but the containers.
+pub(crate) fn mend(doc: &mut Document, file: &[u8], found: bool) -> bool {
+    let bytes = &file[header_at(file)..];
     let mut ends = Ends::new(bytes);
     let objects = mend_objects(doc, &mut ends);
     mend_streams(doc, &mut ends);
-    mend_members(doc) || objects
+    mend_members(doc, found) || objects
 }
 
 /// Where streams can end, found once: looking from each stream to the end of
@@ -207,8 +378,17 @@ fn mend_objects(doc: &mut Document, ends: &mut Ends) -> bool {
 /// not read them or could not open their container. Run again once an
 /// encrypted file is decrypted, whose containers cannot be read before. True
 /// when any was put back.
-pub(crate) fn mend_members(doc: &mut Document) -> bool {
+///
+/// With no index (`every`), all that any container holds is wanted.
+pub(crate) fn mend_members(doc: &mut Document, every: bool) -> bool {
     let mut wanted: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    if every {
+        let streams = doc.objects.iter().filter(|(_, o)| {
+            o.as_stream()
+                .is_ok_and(|stream| stream.dict.has_type(b"ObjStm"))
+        });
+        wanted.extend(streams.map(|(id, _)| (id.0, Vec::new())));
+    }
     for (&number, entry) in &doc.reference_table.entries {
         if let XrefEntry::Compressed { container, .. } = *entry {
             if !has_number(doc, number) {
@@ -241,7 +421,8 @@ pub(crate) fn mend_members(doc: &mut Document) -> bool {
             let Some(body) = content.get(at..end) else {
                 continue;
             };
-            if body.is_empty() || numbers.binary_search(&number).is_err() {
+            let listed = numbers.binary_search(&number).is_ok();
+            if body.is_empty() || !(listed || every && !has_number(doc, number)) {
                 continue;
             }
             let Some(rest) = to_read.checked_sub(body.len()) else {
@@ -369,7 +550,8 @@ fn has_number(doc: &Document, number: u32) -> bool {
 
 /// `12 0 obj` at `at`: the number, and where the object itself starts.
 fn object_header(bytes: &[u8], at: usize) -> Option<(ObjectId, usize)> {
-    let mut reader = Reader::new(bytes.get(at..)?);
+    let window = bytes.get(at..)?;
+    let mut reader = Reader::new(&window[..window.len().min(MAX_HEADER)]);
     // Not `skip_space`, which passes over comments: macOS lists an object it
     // never wrote at offset 0, and the file's own header is a comment there.
     reader.take_while(is_space);
