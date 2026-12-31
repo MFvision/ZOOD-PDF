@@ -3,18 +3,19 @@ import {
   alongOneAxis,
   edgePull,
   growsOnPage,
+  inkAlone,
   isDrag,
   keepOnPage,
   nextSize,
   nudge,
-  paperToGlass,
+  paperOf,
   pieceOf,
   placeTools,
   shifted,
   viewAbove,
   widthTo,
 } from './blockGeometry';
-import type { Shift } from './blockGeometry';
+import type { Colour, Shift } from './blockGeometry';
 import { pageScale } from './geometry';
 import type { ParagraphBox } from './geometry';
 
@@ -262,17 +263,46 @@ describe('the picture of a lifted block', () => {
     expect(pieceOf({ x: 10, y: 10, width: 40, height: 20 }, { width: 0, height: 0 }, sheet, 2)).toBeNull();
   });
 
-  it('is the ink alone: laid on white it is what was there, to the last shade', () => {
-    const page = [[255, 255, 255], [0, 0, 0], [120, 120, 120], [200, 30, 30], [250, 252, 255]];
-    const pixels = Uint8ClampedArray.from(page.flatMap(([r, g, b]) => [r!, g!, b!, 255]));
-    paperToGlass(pixels);
-    expect(pixels[3]).toBe(0);
-    expect(pixels[7]).toBe(255);
-    page.forEach((was, n) => {
-      const solid = pixels[n * 4 + 3]! / 255;
-      was.forEach((channel, c) => {
-        expect(Math.abs(pixels[n * 4 + c]! * solid + 255 * (1 - solid) - channel)).toBeLessThanOrEqual(1);
+  it('is the ink alone: laid back on its paper it is what was there, whatever the paper', () => {
+    const shades = [[255, 255, 255], [0, 0, 0], [120, 120, 120], [200, 30, 30], [250, 252, 255], [20, 40, 160]];
+    for (const paper of [[255, 255, 255], [240, 232, 210], [18, 42, 90], [0, 0, 0]] as Colour[]) {
+      const pixels = Uint8ClampedArray.from([...shades, [...paper]].flatMap(([r, g, b]) => [r!, g!, b!, 255]));
+      inkAlone(pixels, paper);
+      // The paper itself is clear.
+      expect(pixels.at(-1)).toBe(0);
+      shades.forEach((was, n) => {
+        const solid = pixels[n * 4 + 3]! / 255;
+        was.forEach((channel, c) => {
+          expect(Math.abs(pixels[n * 4 + c]! * solid + paper[c]! * (1 - solid) - channel)).toBeLessThanOrEqual(2);
+        });
       });
-    });
+    }
+  });
+
+  it('a canvas that was never drawn stays clear', () => {
+    const pixels = new Uint8ClampedArray(16);
+    inkAlone(pixels, paperOf(pixels, 2, 2));
+    expect([...pixels].every((value) => value === 0)).toBe(true);
+  });
+
+  it('knows its paper by the edge, not by the letters', () => {
+    const [width, height] = [40, 12];
+    const page = (paper: readonly number[], ink: readonly number[], grain = 0) => {
+      const pixels = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) {
+        const [x, y] = [i % width, Math.floor(i / width)];
+        const letter = y > 2 && y < 9 && x % 3 !== 0;
+        const colour = letter || (y === 0 && x < 5) ? ink : paper.map((c) => c - ((x * 7 + y * 3) % (grain + 1)));
+        pixels.set([...colour, 255], i * 4);
+      }
+      return paperOf(pixels, width, height);
+    };
+    expect(page([255, 255, 255], [0, 0, 0])).toEqual([255, 255, 255]);
+    // White words on a dark band.
+    expect(page([20, 40, 90], [255, 255, 255])).toEqual([20, 40, 90]);
+    // A scan's paper, with its grain.
+    const cream = page([238, 230, 210], [40, 40, 40], 5);
+    [238, 230, 210].forEach((c, n) => expect(Math.abs(cream[n]! - c)).toBeLessThanOrEqual(5));
+    expect(paperOf(new Uint8ClampedArray(0), 0, 0)).toEqual([255, 255, 255]);
   });
 });

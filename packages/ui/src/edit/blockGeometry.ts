@@ -234,24 +234,56 @@ export function pieceOf(block: ParagraphBox, canvas: Extent, sheet: Extent, pad:
   return { from, at: { x: x0 / perX, y: y0 / perY, width: from.width / perX, height: from.height / perY } };
 }
 
+export type Colour = readonly [red: number, green: number, blue: number];
+
+const WHITE: Colour = [255, 255, 255];
+/** Enough of an edge to know its colour by. */
+const EDGE_SAMPLES = 1200;
+
 /**
- * How dark a pixel of the page is, as how solid it is on paper: white becomes
- * nothing and black stays, in place, so what is under a lifted block shows
- * between its letters. `pixels` is RGBA, changed where it lies.
+ * The colour of the paper around a block: the one most of its edge has.
+ * Nearly always white; the grey of a table's heading or the cream of a scan
+ * otherwise. `pixels` is RGBA, `width` by `height`.
  */
-export function paperToGlass(pixels: Uint8ClampedArray): void {
+export function paperOf(pixels: Uint8ClampedArray, width: number, height: number): Colour {
+  const edge = 2 * (width + height);
+  if (!(width > 0) || !(height > 0) || pixels.length < width * height * 4) return WHITE;
+  const step = Math.max(1, Math.floor(edge / EDGE_SAMPLES));
+  // Shades near one another count together, so the grain of a scan does not split its paper's vote.
+  const votes = new Map<number, [count: number, red: number, green: number, blue: number]>();
+  for (let n = 0; n < edge; n += step) {
+    const [x, y] =
+      n < width ? [n, 0] : n < 2 * width ? [n - width, height - 1] : n < 2 * width + height ? [0, n - 2 * width] : [width - 1, n - 2 * width - height];
+    const at = (y * width + x) * 4;
+    const [r, g, b] = [pixels[at]!, pixels[at + 1]!, pixels[at + 2]!];
+    const shade = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const vote = votes.get(shade) ?? [0, 0, 0, 0];
+    votes.set(shade, [vote[0] + 1, vote[1] + r, vote[2] + g, vote[3] + b]);
+  }
+  let most: readonly [number, number, number, number] = [0, 0, 0, 0];
+  for (const vote of votes.values()) if (vote[0] > most[0]) most = vote;
+  const [count, r, g, b] = most;
+  return count === 0 ? WHITE : [Math.round(r / count), Math.round(g / count), Math.round(b / count)];
+}
+
+/**
+ * Leaves only the ink of a piece of a page: what has the paper's colour
+ * becomes clear, and the rest as solid as it stands out from it. Laid back on
+ * that paper it is what was there, to the shade; laid anywhere else, what is
+ * under it shows between the letters. `pixels` is RGBA, changed where it lies.
+ */
+export function inkAlone(pixels: Uint8ClampedArray, paper: Colour): void {
   for (let i = 0; i + 3 < pixels.length; i += 4) {
-    const [r, g, b] = [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!];
-    const light = Math.min(r, g, b);
-    const solid = 255 - light;
-    if (solid === 0) {
-      pixels[i + 3] = 0;
-      continue;
+    let solid = 0;
+    for (let c = 0; c < 3; c += 1) {
+      const [was, page] = [pixels[i + c]!, paper[c]!];
+      const out = was > page ? (was - page) / (255 - page) : was < page ? (page - was) / page : 0;
+      if (out > solid) solid = out;
     }
-    // The colour that, this solid over white, is the colour that was there.
-    pixels[i] = ((r - light) * 255) / solid;
-    pixels[i + 1] = ((g - light) * 255) / solid;
-    pixels[i + 2] = ((b - light) * 255) / solid;
-    pixels[i + 3] = (solid * pixels[i + 3]!) / 255;
+    if (solid > 0) {
+      // The colour that, this solid over the paper, is the colour that was there.
+      for (let c = 0; c < 3; c += 1) pixels[i + c] = (pixels[i + c]! - paper[c]!) / solid + paper[c]!;
+    }
+    pixels[i + 3] = pixels[i + 3]! * solid;
   }
 }

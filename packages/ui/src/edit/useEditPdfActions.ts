@@ -28,7 +28,7 @@ interface ChangeOptions<T> {
  * other file's bytes in that tab.
  */
 export function useEngineChange() {
-  const { document, rememberFileChange, stillOpen, changeUnderWay } = useServices();
+  const { document, rememberFileChange, stillOpen, changeInTurn } = useServices();
   const dispatch = useAppDispatch();
 
   const changeNow = useCallback(
@@ -56,8 +56,8 @@ export function useEngineChange() {
   // change the view was never given (`AppContext.tsx`, the hand-over).
   return useCallback(
     <T,>(page: number, op: string, args: object, options: ChangeOptions<T> = {}): Promise<T | null> =>
-      changeUnderWay(changeNow<T>(page, op, args, options)),
-    [changeUnderWay, changeNow],
+      changeInTurn(() => changeNow<T>(page, op, args, options)),
+    [changeInTurn, changeNow],
   );
 }
 

@@ -466,11 +466,14 @@ export interface AppServices {
    */
   stillOpen: (doc: RemoteDocument) => boolean;
   /**
-   * Counts `change` among the changes under way until it has ended, however
-   * it ended: Save, a tab being left and the hand-over between the engines
-   * wait for those.
+   * Makes `change` once those asked for before it have ended, and counts it
+   * among the changes under way from the moment it is asked for until it has
+   * ended, however it ended: Save, a tab being left and the hand-over between
+   * the engines wait for those.
    */
-  changeUnderWay: <T>(change: Promise<T>) => Promise<T>;
+  changeInTurn: <T>(change: () => Promise<T>) => Promise<T>;
+  /** A page's edit counter as it is this moment; the state drawn on screen can be a moment behind it. */
+  pageRevision: (page: number) => number;
   /** Takes back the last edit: text, a picture or a link. */
   undoEdit: () => Promise<void>;
   /** Makes the edit that was undone again. */
@@ -636,6 +639,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const documentRef = useRef<RemoteDocument | null>(null);
   const [changes] = useState(changesUnderWay);
   const underWay = changes.track;
+  /** Changes made in Edit (text, pictures, links, undo): one at a time, in the order they were asked for. */
+  const inTurn = changes.inTurn;
   /**
    * Page changes asked for from the reading view (`changePagesInView`), from
    * the moment they are asked for. Such a change reads the file before it
@@ -2215,8 +2220,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [rememberFileChange, stillOpen],
   );
   const addText = useCallback(
-    (page: number, x: number, y: number, size: number, text: string) => underWay(addTextNow(page, x, y, size, text)),
-    [underWay, addTextNow],
+    (page: number, x: number, y: number, size: number, text: string) => inTurn(() => addTextNow(page, x, y, size, text)),
+    [inTurn, addTextNow],
   );
 
   /**
@@ -2227,40 +2232,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
    */
   const commitParagraph = useCallback(
     (entry: EditEntry, also: WithWords = {}) =>
-      underWay(
-        (async () => {
-          const moved = also.by !== undefined && (also.by[0] !== 0 || also.by[1] !== 0);
-          if (entry.after === entry.before && !moved && also.width === undefined) {
-            dispatch({ type: 'EDIT_CANCEL' });
-            if (also.leave) dispatch({ type: 'EDIT_CHOOSE', block: null });
-            return;
-          }
-          // The file as it was, for Undo: see `restoreSnapshot`.
-          const doc = documentRef.current;
-          if (!doc || stateRef.current.edit.busy) return;
-          let before: Uint8Array;
-          try {
-            before = await doc.save();
-          } catch {
-            if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
-            return;
-          }
-          if (!stillOpen(doc)) return;
-          const done = await replaceParagraph(entry, { ...also, by: moved ? also.by : undefined });
-          if (done === null || !stillOpen(doc)) return;
-          const { para, ...applied } = done;
-          const block = (paragraphIndex: number) => ({ page: entry.page, paragraphIndex });
-          changeDocument({
-            type: 'EDIT_APPLIED',
-            entry,
-            snapshot: keepSnapshot(before),
-            bytes: before.byteLength,
-            chosen: { before: block(entry.paragraphIndex), after: also.leave ? null : block(para) },
-            ...applied,
-          });
-        })(),
-      ),
-    [underWay, replaceParagraph, changeDocument, stillOpen, keepSnapshot],
+      inTurn(async () => {
+        const moved = also.by !== undefined && (also.by[0] !== 0 || also.by[1] !== 0);
+        if (entry.after === entry.before && !moved && also.width === undefined) {
+          dispatch({ type: 'EDIT_CANCEL' });
+          if (also.leave) dispatch({ type: 'EDIT_CHOOSE', block: null });
+          return;
+        }
+        // The file as it was, for Undo: see `restoreSnapshot`.
+        const doc = documentRef.current;
+        if (!doc || stateRef.current.edit.busy) return;
+        let before: Uint8Array;
+        try {
+          before = await doc.save();
+        } catch {
+          if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: 'edit.failed' });
+          return;
+        }
+        if (!stillOpen(doc)) return;
+        const done = await replaceParagraph(entry, { ...also, by: moved ? also.by : undefined });
+        if (done === null || !stillOpen(doc)) return;
+        const { para, ...applied } = done;
+        const block = (paragraphIndex: number) => ({ page: entry.page, paragraphIndex });
+        changeDocument({
+          type: 'EDIT_APPLIED',
+          entry,
+          snapshot: keepSnapshot(before),
+          bytes: before.byteLength,
+          chosen: { before: block(entry.paragraphIndex), after: also.leave ? null : block(para) },
+          ...applied,
+        });
+      }),
+    [inTurn, replaceParagraph, changeDocument, stillOpen, keepSnapshot],
   );
 
   /**
@@ -2308,8 +2311,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [restoreSnapshot, changeDocument],
   );
 
-  const undoEdit = useCallback(() => underWay(step(undoStack)), [underWay, step]);
-  const redoEdit = useCallback(() => underWay(step(redoStack)), [underWay, step]);
+  const undoEdit = useCallback(() => inTurn(() => step(undoStack)), [inTurn, step]);
+  const redoEdit = useCallback(() => inTurn(() => step(redoStack)), [inTurn, step]);
+  const pageRevision = useCallback((page: number) => stateRef.current.edit.pageRevisions[page] ?? 0, []);
 
   /** The last ten states of the file before a page change, and the undone ones. */
   const ORGANIZE_HISTORY = 10;
@@ -3489,7 +3493,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       commitParagraph,
       rememberFileChange,
       stillOpen,
-      changeUnderWay: underWay,
+      changeInTurn: inTurn,
+      pageRevision,
       addText,
       undoEdit,
       redoEdit,
@@ -3582,7 +3587,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       commitParagraph,
       rememberFileChange,
       stillOpen,
-      underWay,
+      inTurn,
+      pageRevision,
       addText,
       undoEdit,
       redoEdit,
