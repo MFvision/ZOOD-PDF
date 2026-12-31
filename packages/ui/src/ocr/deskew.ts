@@ -121,9 +121,12 @@ export function turnedFrame(
   height: number,
   degrees: number,
 ): { width: number; height: number; offset: [number, number] } {
-  const t = Math.abs((degrees * Math.PI) / 180);
-  const turnedWidth = Math.ceil(width * Math.cos(t) + height * Math.sin(t));
-  const turnedHeight = Math.ceil(width * Math.sin(t) + height * Math.cos(t));
+  const t = (degrees * Math.PI) / 180;
+  const [c, s] = [Math.abs(Math.cos(t)), Math.abs(Math.sin(t))];
+  // A quarter turn is exact: the cosine of 90° is not quite nothing, and must not cost a pixel.
+  const whole = (length: number) => Math.ceil(length - 1e-6);
+  const turnedWidth = whole(width * c + height * s);
+  const turnedHeight = whole(width * s + height * c);
   return {
     width: turnedWidth,
     height: turnedHeight,

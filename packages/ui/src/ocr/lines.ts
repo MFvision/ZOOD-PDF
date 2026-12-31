@@ -170,6 +170,34 @@ export function flattenLine(line: GreyLine): void {
   }
 }
 
+/** Paper and ink closer than this are not told apart: a line of nothing but paper is not stretched into noise. */
+const LEAST_INK = 24;
+
+/**
+ * A line's ink made black and its paper white, by the line's own levels: the
+ * darkest 3 % of it is ink, the middle of it paper. Print so faint that
+ * Tesseract saw nothing on the page (grey 190 on 235) is read word for word
+ * after it; print already dark is hardly changed. Changed in place.
+ */
+export function strengthenLine(line: GreyLine): void {
+  const { data } = line;
+  const levels = new Uint32Array(256);
+  for (const v of data) levels[v] = levels[v]! + 1;
+  const level = (share: number) => {
+    let below = 0;
+    for (let v = 0; v < 256; v += 1) {
+      below += levels[v]!;
+      if (below >= data.length * share) return v;
+    }
+    return 255;
+  };
+  const ink = level(0.03);
+  const paper = level(0.6);
+  if (paper - ink < LEAST_INK) return;
+  const k = 255 / (paper - ink);
+  for (let p = 0; p < data.length; p += 1) data[p] = Math.max(0, Math.min(255, Math.round((data[p]! - ink) * k)));
+}
+
 /** Each line's height on the sheet Tesseract reads, the white between lines, and the margin. */
 export const SHEET_LINE = 64;
 export const SHEET_GAP = 30;
@@ -231,26 +259,40 @@ export interface Placement {
   width: number;
 }
 
+/** A line's box with a fifth of its height more on every side, for a second look at it. */
+export function looser([x0, y0, x1, y1]: Box): Box {
+  const more = 0.2 * (y1 - y0);
+  return [x0 - more, y0 - more, x1 + more, y1 + more];
+}
+
+/** `box` in whole pixels within `page`, or `null` when nothing of it is left to cut out. */
+export function cutOf(page: GreyLine, box: Box): Box | null {
+  const x0 = Math.max(0, Math.floor(box[0]));
+  const y0 = Math.max(0, Math.floor(box[1]));
+  const x1 = Math.min(page.width, Math.ceil(box[2]));
+  const y1 = Math.min(page.height, Math.ceil(box[3]));
+  return x1 - x0 < 2 || y1 - y0 < 2 ? null : [x0, y0, x1, y1];
+}
+
 /**
  * The lines of `page` (grey, in page pixels) cut out, each evened out
  * (`flattenLine`), scaled to one height and stacked right-aligned with white
  * between them: one picture Tesseract reads in one go, each line where its
  * own layout analysis cannot lose or merge it.
  */
-export function buildSheet(page: GreyLine, boxes: readonly Box[]): { sheet: GreyLine; placements: Placement[] } {
+export function buildSheet(page: GreyLine, boxes: readonly Box[], strengthen = false): { sheet: GreyLine; placements: Placement[] } {
   const cuts: { box: Box; line: GreyLine; scale: number; width: number }[] = [];
   for (const raw of boxes) {
-    const x0 = Math.max(0, Math.floor(raw[0]));
-    const y0 = Math.max(0, Math.floor(raw[1]));
-    const x1 = Math.min(page.width, Math.ceil(raw[2]));
-    const y1 = Math.min(page.height, Math.ceil(raw[3]));
+    const cut = cutOf(page, raw);
+    if (!cut) continue;
+    const [x0, y0, x1, y1] = cut;
     const w = x1 - x0;
     const h = y1 - y0;
-    if (w < 2 || h < 2) continue;
     const data = new Uint8Array(w * h);
     for (let y = 0; y < h; y += 1) data.set(page.data.subarray((y0 + y) * page.width + x0, (y0 + y) * page.width + x1), y * w);
     const line = { width: w, height: h, data };
     flattenLine(line);
+    if (strengthen) strengthenLine(line);
     const scale = Math.min(SHEET_LINE / h, SHEET_MAX_WIDTH / w);
     cuts.push({ box: [x0, y0, x1, y1], line, scale, width: Math.max(1, Math.round(w * scale)) });
   }
@@ -330,26 +372,125 @@ export function doubtful(word: LineWord): boolean {
   return word.confidence < 50 && !(ARABIC.test(word.text) && word.confidence >= 30);
 }
 
+/** Marks over and under the letters, and the stretch between them. */
+const MARKS = /[\u064B-\u065F\u0670\u0640]/g;
+/** Two Arabic letters together: a word. One alone, or letters among digits, is what Latin print is taken for. */
+const ARABIC_LETTERS = /[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FF\uFB50-\uFDFF\uFE70-\uFEFC]{2}/;
+const NUMBER = /^[^\p{L}\p{N}]*[0-9\u0660-\u0669\u06F0-\u06F9][0-9\u0660-\u0669\u06F0-\u06F9.,/:%\u066A-\u066C()+-]*$/u;
+/** A word in letters and digits of English, and its signs. */
+const ENGLISH = /^[\p{ASCII}\u2018\u2019\u201C\u201D\u2013\u2014\u2022\u2026\u00A9\u00AE\u20AC\u00A3]+$/u;
+
+const hasArabicWord = (word: LineWord) => ARABIC_LETTERS.test(word.text.replace(MARKS, '')) && !/\d/.test(word.text);
+
+/** An Arabic word the Arabic model was sure of. */
+function sureArabic(word: LineWord): boolean {
+  return word.confidence >= 60 && hasArabicWord(word);
+}
+
 /**
- * The English model's reading put in place of the Arabic model's doubtful
- * words: an English word read with confidence (70 or more, with a Latin
- * letter in it) replaces the doubtful words it covers on its line. Reading
- * a page with Arabic and English together let English win on Arabic words
- * and filled Arabic pages with English nonsense ("gull", "LIA"); this way
- * English is only asked where Arabic failed.
+ * Whether a line, as the Arabic model read it, is to be read in English too.
+ *
+ * Low confidence alone does not say so: that model turns clean Latin print
+ * into digits it is quite sure of ("certificate" came back as "6111116316",
+ * "the" as "106" at 66). What it cannot do is turn it into Arabic words. So
+ * a line is asked about when anything on it is neither an Arabic word it was
+ * sure of nor a number it was very sure of, and when it read nothing at all.
+ * A number with a hyphen is asked about too: it may be a code that has lost
+ * its letters («CN-2026-0457» came back as «01-2026-0457»).
+ */
+export function asksEnglish(line: readonly LineWord[]): boolean {
+  return line.length === 0 || line.some((word) => doubtful(word) || !(sureArabic(word) || (word.confidence >= 88 && NUMBER.test(word.text) && !word.text.includes('-')) || !/[\p{L}\p{N}]/u.test(word.text)));
+}
+
+const wide = (words: readonly LineWord[]) => words.reduce((sum, word) => sum + word.box[2] - word.box[0], 0);
+
+/**
+ * Whether a line read both ways is a line of English: words of it the
+ * English model is sure of take up most of the line, and Arabic words the
+ * other is sure of nearly none of it. Arabic print never passes: the English
+ * model makes a word or two of it at most, not a line.
+ */
+function englishLine(arabic: readonly LineWord[], english: readonly LineWord[]): boolean {
+  const sure = wide(english.filter((word) => word.confidence >= 80 && ENGLISH.test(word.text) && /[A-Za-z]{2}/.test(word.text)));
+  const said = english.filter((word) => !NUMBER.test(word.text));
+  // A label in Arabic before an English name («المورد Al Rajhi Trading Company») keeps its place.
+  const label = arabic.some((word) => sureArabic(word) && word.text.length >= 3 && !english.some((w) => w.confidence >= 80 && overlap(w.box, word.box) > 0));
+  return !label && sure > 0 && sure >= 0.6 * wide(said) && sure >= 3 * wide(arabic.filter(sureArabic));
+}
+
+/**
+ * The page from its two readings, line by line.
+ *
+ * A line of English (`englishLine`) is taken whole from the English model.
+ * On any other line the Arabic model's reading stands, and an English word
+ * read with confidence (70 or more, with a Latin letter in it) takes the
+ * place of the words under it when each of them was doubtful, or had no
+ * Arabic word in it and was less sure than the English one. An Arabic word the Arabic
+ * model was sure of is never given up: reading a page with both models at
+ * once let English win there and filled Arabic pages with "gull" and "LIA".
  */
 export function mergeEnglish(arabic: readonly LineWord[], english: readonly LineWord[]): LineWord[] {
-  const out = [...arabic];
-  for (const word of english) {
-    if (word.confidence < 70 || !LATIN.test(word.text)) continue;
-    const covered = out.filter(
-      (w) => w.line === word.line && doubtful(w) && overlap(w.box, word.box) > 0.5 * Math.min(w.box[2] - w.box[0], word.box[2] - word.box[0]),
-    );
-    if (covered.length === 0) continue;
-    const at = out.indexOf(covered[0]!);
-    for (const w of covered) out.splice(out.indexOf(w), 1);
-    out.splice(Math.min(at, out.length), 0, word);
+  const byLine = new Map<number, { arabic: LineWord[]; english: LineWord[] }>();
+  const at = (line: number) => {
+    let both = byLine.get(line);
+    if (!both) byLine.set(line, (both = { arabic: [], english: [] }));
+    return both;
+  };
+  for (const word of arabic) at(word.line).arabic.push(word);
+  for (const word of english) at(word.line).english.push(word);
+  return [...byLine.entries()]
+    .sort(([a], [b]) => a - b)
+    .flatMap(([, both]) => (englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
+}
+
+/** Whether the other word is the figures of this one, its Latin letters lost: «CN-2026-0457» read as «01-2026-0457» or «2026-0457». */
+function sameNumber(english: LineWord, other: LineWord): boolean {
+  const figures = english.text.replace(/^[A-Za-z]+[^A-Za-z0-9]*|[^A-Za-z0-9]*[A-Za-z]+$/g, '');
+  return /\d{3}/.test(figures) && other.text.includes(figures);
+}
+
+function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): LineWord[] {
+  /** The English words that take the place of others, by the first of those they cover. */
+  const placed = new Map<LineWord, LineWord[]>();
+  const gone = new Set<LineWord>();
+  const under = english.map((word) => arabic.filter((w) => overlap(w.box, word.box) > 0.5 * Math.min(w.box[2] - w.box[0], word.box[2] - word.box[0])));
+  const take = (k: number, may: (w: LineWord) => boolean) => {
+    if (under[k]!.length === 0 || !under[k]!.every(may)) return;
+    taken.add(k);
+    for (const w of under[k]!) gone.add(w);
+    placed.set(under[k]![0]!, [...(placed.get(under[k]![0]!) ?? []), english[k]!]);
+  };
+  const taken = new Set<number>();
+  english.forEach((word, k) => {
+    // A letter or two is what a stroke of Arabic is taken for: the English model must be very sure of it.
+    const long = /[A-Za-z].*[A-Za-z]/.test(word.text) && (word.text.match(/[A-Za-z0-9]/g) ?? []).length >= 3;
+    if (word.confidence < (long ? 70 : 90) || !LATIN.test(word.text)) return;
+    take(k, (w) => doubtful(w) || (!hasArabicWord(w) && (w.confidence < word.confidence || sameNumber(word, w))));
+  });
+  // English comes in runs («Al Rajhi Trading Company»): beside a word of it, less is asked of
+  // the next, and two letters the Arabic model made of "Al" do not stand against it.
+  const beside = (k: number, next: number) => {
+    const word = english[k]!;
+    if (!taken.has(next) || taken.has(k) || word.confidence < 80 || !LATIN.test(word.text)) return;
+    take(k, (w) => (!sureArabic(w) || w.text.replace(MARKS, '').length <= 2) && w.confidence < word.confidence);
+  };
+  for (let k = 1; k < english.length; k += 1) beside(k, k - 1);
+  for (let k = english.length - 2; k >= 0; k -= 1) beside(k, k + 1);
+  if (gone.size === 0) return [...arabic];
+  const out: LineWord[] = [];
+  /** Consecutive English words are read from the left, on an Arabic line too. */
+  let run: LineWord[] = [];
+  const close = () => {
+    out.push(...run.sort((a, b) => a.box[0] - b.box[0]));
+    run = [];
+  };
+  for (const word of arabic) {
+    run.push(...(placed.get(word) ?? []));
+    if (gone.has(word)) continue;
+    close();
+    out.push(word);
   }
+  close();
   return out;
 }
 
@@ -364,4 +505,68 @@ export function toPgm(grey: GreyLine): Uint8Array {
   out.set(header, 0);
   out.set(grey.data, header.length);
   return out;
+}
+
+/**
+ * Which way up a page lies: how far it is turned, in degrees counter-clockwise
+ * as it is shown. 0 is upright; turning it clockwise by this makes it so.
+ */
+export type Turn = 0 | 90 | 180 | 270;
+
+/**
+ * Whether the lines stand on their ends: most of the area the line finder
+ * marked is in boxes much taller than wide. A page turned a quarter looks so;
+ * lone letters and figures on an upright one are tall too, but small.
+ */
+export function standsOnEnd(boxes: readonly Box[]): boolean {
+  let all = 0;
+  let tall = 0;
+  for (const [x0, y0, x1, y1] of boxes) {
+    const [w, h] = [x1 - x0, y1 - y0];
+    all += w * h;
+    if (h > 1.5 * w) tall += w * h;
+  }
+  return tall > all / 2;
+}
+
+/** `page` and the lines on it turned clockwise by `turn`: a page lying `turn` counter-clockwise stands upright. */
+export function turnedBack(page: GreyLine, boxes: readonly Box[], turn: Turn): { page: GreyLine; boxes: Box[] } {
+  const { width: w, height: h, data } = page;
+  if (turn === 0) return { page, boxes: [...boxes] };
+  if (turn === 180) {
+    return { page: { width: w, height: h, data: data.slice().reverse() }, boxes: boxes.map(([x0, y0, x1, y1]) => [w - x1, h - y1, w - x0, h - y0]) };
+  }
+  const out = new Uint8Array(data.length);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const [nx, ny] = turn === 90 ? [h - 1 - y, x] : [y, w - 1 - x];
+      out[ny * h + nx] = data[y * w + x]!;
+    }
+  }
+  return {
+    page: { width: h, height: w, data: out },
+    boxes: boxes.map(([x0, y0, x1, y1]) => (turn === 90 ? [h - y1, x0, h - y0, x1] : [y0, w - x1, y1, w - x0])),
+  };
+}
+
+/** The lines a page's direction is judged by: the widest few. */
+export function sampleLines(boxes: readonly Box[], count = 6): Box[] {
+  return [...boxes].sort((a, b) => b[2] - b[0] - (a[2] - a[0])).slice(0, count);
+}
+
+/** How sure a reading is, each word counted by its width: 0 when nothing was read. */
+export function sureness(words: readonly LineWord[]): number {
+  const width = wide(words);
+  return width > 0 ? words.reduce((sum, word) => sum + word.confidence * (word.box[2] - word.box[0]), 0) / width : 0;
+}
+
+/**
+ * A reading this sure was read the right way up. Measured on 45 pages in both
+ * directions: 53 to 95 the right way up, 20 to 43 upside down.
+ */
+export const UPRIGHT = 60;
+
+/** Whether the other way up is the right one: read well there, and much better than here. */
+export function betterTurned(here: number, there: number): boolean {
+  return there >= UPRIGHT && there >= here + 20;
 }

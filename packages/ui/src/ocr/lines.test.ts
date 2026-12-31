@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  asksEnglish,
+  betterTurned,
   SHEET_GAP,
   SHEET_LINE,
   SHEET_MARGIN,
@@ -15,8 +17,11 @@ import {
   scaleBoxes,
   sheetChunks,
   sheetLine,
+  standsOnEnd,
+  strengthenLine,
   toPage,
   toPgm,
+  turnedBack,
 } from './lines';
 import type { Box, GreyLine, LineWord } from './lines';
 
@@ -148,6 +153,51 @@ describe('English where Arabic failed', () => {
     const english = [w('INV-2026-0042', 12, 72, 92), w('gull', 80, 100, 95, 1), w('YoY', 0, 5, 21)];
     expect(mergeEnglish(arabic, english).map((x) => x.text)).toEqual(['رقم', 'INV-2026-0042', 'شكرا']);
   });
+
+  const texts = (words: readonly LineWord[]) => words.map((x) => x.text);
+
+  it('asks for English wherever a line is not plainly Arabic, however sure the Arabic model was', () => {
+    expect(asksEnglish([w('فاتورة', 60, 100, 92), w('15/03/2026', 0, 50, 93)])).toBe(false);
+    // "Salary certificate" as the Arabic model read it, and a word it was 67 % sure of.
+    expect(asksEnglish([w('1111636', 0, 40, 61), w('661111165', 50, 90, 67)])).toBe(true);
+    expect(asksEnglish([w('مرحبا', 0, 40, 95), w('0017', 50, 90, 70)])).toBe(true);
+    expect(asksEnglish([w('01-2026-0457', 0, 40, 93)])).toBe(true);
+    expect(asksEnglish([])).toBe(true);
+  });
+
+  it('takes a line of English whole, in the order it is read', () => {
+    // The clean scan of the 2026-12-31 test, both readings as they came.
+    const arabic = [w('نطنق0ل', 170, 250, 0), w('003000280', 120, 168, 64), w('الا', 90, 118, 87), w('1081', 88, 118, 48), w('661111165', 42, 86, 67), w('كاط', 20, 40, 12), w('1', 0, 18, 27)];
+    const english = [w('This', 0, 40, 96), w('certifies', 42, 86, 96), w('that', 88, 118, 96), w('Mohammed', 120, 168, 92), w('Alotaibi', 170, 250, 91)];
+    expect(texts(mergeEnglish(arabic, english))).toEqual(['This', 'certifies', 'that', 'Mohammed', 'Alotaibi']);
+  });
+
+  it('keeps an Arabic label before an English name, and the name in its own order', () => {
+    const arabic = [w('المورد', 200, 250, 91), w('10111087177', 110, 190, 46), w('11801175', 60, 108, 61), w('نطازق1', 30, 58, 38), w('لظ', 0, 28, 81)];
+    const english = [w('Al', 0, 28, 86), w('Rajhi', 30, 58, 86), w('Trading', 60, 108, 95), w('Company', 110, 190, 92), w('sygall', 200, 250, 0)];
+    expect(texts(mergeEnglish(arabic, english))).toEqual(['المورد', 'Al', 'Rajhi', 'Trading', 'Company']);
+  });
+
+  it('never gives up an Arabic word it was sure of, nor takes a stroke of one for a letter', () => {
+    const arabic = [w('على', 80, 100, 45), w('شكرا', 40, 78, 92), w('4', 20, 38, 60)];
+    const english = [w('Jo', 80, 100, 88), w('gull', 40, 78, 97), w('Ly', 20, 38, 80)];
+    expect(texts(mergeEnglish(arabic, english))).toEqual(['على', 'شكرا', '4']);
+  });
+
+  it('never leaves two readings of one number on top of each other', () => {
+    // Cut a pixel or two higher or lower, the invoice's number came back from
+    // the Arabic model as a number it was sure of and a scrap; the English word
+    // took the scrap's place only, and a reader drew the two together into
+    // INV-22002266--00004422 (an Apple-silicon Mac, 2026-12-31).
+    const arabic = [w('رقم', 200, 230, 95), w('الفاتورة:', 140, 198, 91), w('2026-0042', 40, 130, 94), w('-/ال/|', 0, 38, 10)];
+    const english = [w('INV-2026-0042', 0, 130, 91)];
+    expect(texts(mergeEnglish(arabic, english))).toEqual(['رقم', 'الفاتورة:', 'INV-2026-0042']);
+    // The same number with its letters taken for figures, surer or not.
+    expect(texts(mergeEnglish([w('01-2026-0457', 0, 130, 95)], [w('CN-2026-0457', 0, 130, 89)]))).toEqual(['CN-2026-0457']);
+    // Told apart from it, the number the Arabic model was surer of stands alone.
+    const other = mergeEnglish(arabic, [w('INV-2028-0042', 0, 130, 91)]);
+    for (const [k, a] of other.entries()) for (const b of other.slice(k + 1)) expect(Math.min(a.box[2], b.box[2]) - Math.max(a.box[0], b.box[0])).toBeLessThanOrEqual(0);
+  });
 });
 
 describe('sheet size budget', () => {
@@ -177,5 +227,40 @@ describe('sheet size budget', () => {
   it('gives every line a sheet even when one alone is over a tiny budget', () => {
     const boxes: [number, number, number, number][] = [[0, 0, 500, 40], [0, 50, 500, 90]];
     expect(sheetChunks(boxes, 10)).toEqual([{ start: 0, count: 1 }, { start: 1, count: 1 }]);
+  });
+});
+
+describe('which way up a page lies', () => {
+  const page: GreyLine = { width: 3, height: 2, data: new Uint8Array([1, 2, 3, 4, 5, 6]) };
+
+  it('turns the page and its lines clockwise by as much as it lies the other way', () => {
+    expect(turnedBack(page, [[0, 0, 1, 2]], 90)).toEqual({ page: { width: 2, height: 3, data: new Uint8Array([4, 1, 5, 2, 6, 3]) }, boxes: [[0, 0, 2, 1]] });
+    expect(turnedBack(page, [[0, 0, 1, 2]], 180)).toEqual({ page: { width: 3, height: 2, data: new Uint8Array([6, 5, 4, 3, 2, 1]) }, boxes: [[2, 0, 3, 2]] });
+    expect(turnedBack(page, [[0, 0, 1, 2]], 270)).toEqual({ page: { width: 2, height: 3, data: new Uint8Array([3, 6, 2, 5, 1, 4]) }, boxes: [[0, 2, 2, 3]] });
+  });
+
+  it('takes lines for standing on end by their area, not by a few tall letters', () => {
+    expect(standsOnEnd([[0, 0, 500, 40], [0, 50, 10, 80], [20, 50, 30, 80], [40, 50, 50, 80]])).toBe(false);
+    expect(standsOnEnd([[0, 0, 40, 500], [50, 0, 90, 300], [100, 0, 130, 30]])).toBe(true);
+    expect(standsOnEnd([])).toBe(false);
+  });
+
+  it('turns a page only for a reading that is good, and much better', () => {
+    expect(betterTurned(28, 92)).toBe(true);
+    // The 1977 decree: read poorly, and worse upside down.
+    expect(betterTurned(53, 29)).toBe(false);
+    expect(betterTurned(55, 65)).toBe(false);
+    expect(betterTurned(0, 43)).toBe(false);
+  });
+});
+
+describe('strengthenLine', () => {
+  it('makes faint ink black on white paper, and leaves bare paper alone', () => {
+    const faint = { width: 10, height: 1, data: new Uint8Array([206, 206, 250, 250, 250, 250, 250, 250, 250, 250]) };
+    strengthenLine(faint);
+    expect([...faint.data]).toEqual([0, 0, 255, 255, 255, 255, 255, 255, 255, 255]);
+    const bare = { width: 4, height: 1, data: new Uint8Array([240, 250, 245, 251]) };
+    strengthenLine(bare);
+    expect([...bare.data]).toEqual([240, 250, 245, 251]);
   });
 });
