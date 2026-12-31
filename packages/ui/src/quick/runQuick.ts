@@ -15,7 +15,7 @@ import { friendlyError, rawMessage } from '../batch/friendlyError';
 import { runBatch } from '../batch/run';
 import type { FileState } from '../batch/run';
 import type { SequenceStep } from '../batch/steps';
-import { splitGroups } from './plan';
+import { emptyParts, splitGroups } from './plan';
 import type { QuickTool, SplitOptions } from './plan';
 
 /**
@@ -157,7 +157,11 @@ async function splitAll({ files, options, client, password, signal, onState, onO
             onOutput(key, written);
           }
         }
-        onState(key, signal.aborted ? { state: 'cancelled' } : { state: 'done', output: baseName(first) });
+        const empty = emptyParts(options as SplitOptions, open.pageCount);
+        // Each part keeps its own direction, so "9-" reads the same in an Arabic sentence.
+        const parts = empty.map((part) => `\u2066${part}\u2069`).join(', ');
+        const leftOut = empty.length > 0 ? { key: 'quick.split.leftOut' as const, params: { name: file.name, parts, count: open.pageCount } } : undefined;
+        onState(key, signal.aborted ? { state: 'cancelled' } : { state: 'done', output: baseName(first), leftOut });
       } finally {
         void open.free();
       }

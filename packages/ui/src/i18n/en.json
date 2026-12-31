@@ -2422,6 +2422,7 @@
   "quick.split.everyLabel": "Pages in each file",
   "quick.split.rangesLabel": "The parts",
   "quick.split.files": "{count} new files",
+  "quick.split.leftOut": "“{name}” ends at page {count}, so no file was made for these parts: {parts}.",
   "quick.split.detail": "file {part} of {of}",
   "quick.lockedNote": "Some files are protected. Type their password to go on with them.",
   "quick.problem.split": "The parts cannot be read. Write them like 1-3, 4-9, 10-.",

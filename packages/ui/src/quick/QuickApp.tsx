@@ -12,6 +12,7 @@ import '../batch/batch.css';
 import './quick.css';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
+import { Stepper } from '../components/Stepper';
 import { getSharedCoreClient } from '../core/client';
 import { isQuickWindow, quickClose, quickJob, quickNote, quickOpenInEditor, quickOutcome, quickSettled } from '../core/host-tauri';
 import type { QuickJob } from '../core/host-tauri';
@@ -70,15 +71,7 @@ function SplitFields({ value, onChange }: { value: SplitOptions; onChange: (valu
       {value.how === 'every' ? (
         <label className="field">
           <span>{t('quick.split.everyLabel')}</span>
-          <input
-            className="text-input"
-            type="number"
-            min={1}
-            max={9999}
-            dir="ltr"
-            value={value.every}
-            onChange={(event) => onChange({ ...value, every: Math.max(1, Math.min(9999, Math.floor(Number(event.target.value)) || 1)) })}
-          />
+          <Stepper min={1} max={9999} dir="ltr" value={value.every} onChange={(every) => onChange({ ...value, every: Math.floor(every) })} />
         </label>
       ) : (
         <label className="field">
@@ -88,7 +81,7 @@ function SplitFields({ value, onChange }: { value: SplitOptions; onChange: (valu
             dir="ltr"
             placeholder="1-3, 4-9, 10-"
             value={value.ranges}
-            onChange={(event) => onChange({ ...value, ranges: event.target.value.slice(0, 400) })}
+            onChange={(event) => onChange({ ...value, ranges: event.target.value })}
           />
         </label>
       )}
@@ -201,8 +194,8 @@ function QuickWindow() {
       const failedAll = [...endedAll.current.values()].filter((state) => state.state === 'failed').length;
       void quickOutcome(madeAll.current, failedAll).catch(() => undefined);
     }
-    // All done: the window goes by itself once the tick has shown. A failure keeps it, marked.
-    if (locked.length === 0 && ended.length > 0 && ended.every((state) => state.state === 'done')) {
+    // All done: the window goes by itself once the tick has shown. A failure, or a part left out, keeps it.
+    if (locked.length === 0 && ended.length > 0 && ended.every(wentWell)) {
       window.setTimeout(() => void quickClose(), AUTO_CLOSE_MS);
     }
   };
@@ -286,6 +279,8 @@ function QuickWindow() {
 
   const doneCount = [...states.values()].filter((s) => s.state === 'done').length;
   const failedCount = [...states.values()].filter((s) => s.state === 'failed').length;
+  const allDone = doneCount > 0 && [...states.values()].every(wentWell);
+  const leftOut = [...states.values()].flatMap((s) => (s.state === 'done' && s.leftOut ? [s.leftOut] : []));
 
   if (!isQuickWindow() || loadError) {
     return (
@@ -405,7 +400,12 @@ function QuickWindow() {
         {phase === 'done' ? (
           <>
             <p className="quick-summary" role="status">
-              {failedCount === 0 && doneCount > 0 ? t('quick.allDone') : t('quick.summary', { done: doneCount, failed: failedCount })}
+              {allDone ? t('quick.allDone') : t('quick.summary', { done: doneCount, failed: failedCount })}
+              {leftOut.map((what, index) => (
+                <span key={index} className="quick-left-out">
+                  {t(what.key, what.params)}
+                </span>
+              ))}
             </p>
             {failedCount > 0 ? <IconButton label={t('quick.tryAgain')} icon={<Icon of={RotateCcw} />} showLabel onClick={tryAgain} /> : null}
             <IconButton label={t('quick.close')} icon={<Icon of={CircleCheck} />} showLabel variant={failedCount > 0 ? undefined : 'primary'} onClick={() => void quickClose()} />
@@ -415,6 +415,9 @@ function QuickWindow() {
     </main>
   );
 }
+
+/** Whether a file came out whole: done, and nothing asked for was left out. Only then is it "All done". */
+const wentWell = (state: FileState) => state.state === 'done' && !state.leftOut;
 
 /** How long a window whose files all went well stays, showing its ticks, before it closes. */
 const AUTO_CLOSE_MS = 1200;
