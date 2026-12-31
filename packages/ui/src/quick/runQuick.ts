@@ -204,8 +204,12 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
       group.forEach((key, at) => {
         if (result.report.tooLarge.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'batch.error.tooBig' });
         else if (result.report.unreadable.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'create.unreadable', params: { names: files[key]!.name } });
-        // Said once for the PDF, on its first file.
-        else onState(key, { state: 'done', output: baseName(written), ...(leftOut.length > 0 ? { leftOut: leftOut.splice(0) } : {}) });
+        else {
+          // What the PDF as a whole lacks is said once, on its first file.
+          const lost = leftOut.splice(0);
+          if (result.report.cutShort.includes(names[at]!)) lost.push({ key: 'create.cutShort', params: { names: files[key]!.name }, pages: true });
+          onState(key, { state: 'done', output: baseName(written), ...(lost.length > 0 ? { leftOut: lost } : {}) });
+        }
       });
     } catch (error) {
       group.forEach((key) => onState(key, failure(error)));

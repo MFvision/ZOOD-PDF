@@ -295,6 +295,29 @@ interface SheetCell {
 }
 
 /**
+ * Which side a cell's text stands on and which way it reads.
+ *
+ * A file says left and right, and means the sides of the page; a table here
+ * says start and end, which turn round with the text. A number reads the way
+ * of its sheet, whatever letters its format adds: «1,500.00 ر.س» taken for
+ * Arabic text stood at the left of its cell, away from the other amounts of
+ * its column, with the minus after it.
+ */
+function place(out: TableCell, cell: { text: string; numeric: boolean; align?: string }, sheetRtl: boolean): void {
+  const arabic = /[\u0600-\u06FF]/.test(cell.text);
+  const rtl = cell.numeric ? sheetRtl : arabic || (sheetRtl && !/\p{L}/u.test(cell.text));
+  if (arabic) out.dir = rtl ? 'rtl' : 'ltr';
+  // On a right-to-left sheet a minus is held at the left of its number.
+  if (cell.numeric && rtl && /^[-+]\d/.test(cell.text)) out.text = out.text && `\u200E${out.text}`;
+  if (cell.align === 'center' || cell.align === 'centerContinuous') {
+    out.align = 'center';
+    return;
+  }
+  const side = cell.align === 'left' || cell.align === 'right' ? cell.align : !cell.numeric ? null : sheetRtl ? 'left' : 'right';
+  if (side && (side === 'right') !== rtl) out.align = 'end';
+}
+
+/**
  * A worksheet's XML with only its first `max` rows: the rows past them are
  * cut from the text before it is read, so a sheet of a million rows (a few
  * megabytes zipped) costs no more than one of `max`. Rows come in order in
@@ -439,9 +462,7 @@ function sheetBlocks(
       if (cell?.fill) out.fill = cell.fill;
       if (cell?.color) out.color = cell.color;
       if (cell?.font && cell.font !== styles.font) out.font = cell.font;
-      if (cell?.align === 'center' || cell?.align === 'centerContinuous') out.align = 'center';
-      else if (cell?.numeric || cell?.align === 'right') out.align = 'end';
-      if (cell && !cell.numeric && /[\u0600-\u06FF]/.test(cell.text)) out.dir = 'rtl';
+      if (cell) place(out, cell, rtl);
       row.push(out);
     }
     rows.push(row);

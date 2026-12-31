@@ -645,6 +645,106 @@ fn encoded(format: image::ImageFormat, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
+/// Grey one-pixel pages, and where page `k`'s directory starts: `tiff` gives
+/// each one byte of pixels, then nine tags and the link to the next page.
+fn dots(count: usize) -> Vec<u8> {
+    tiff(&vec![(1, 1, 1, 1, vec![7]); count])
+}
+const fn dot_directory(k: usize) -> usize {
+    8 + k * 115 + 1
+}
+/// Writes the value of a directory's `n`th tag.
+fn set_tag(file: &mut [u8], page: usize, n: usize, v: u32) {
+    let at = dot_directory(page) + 2 + 12 * n + 8;
+    file[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn from_pictures(pictures: Vec<Vec<u8>>) -> (Value, Vec<u8>) {
+    let mut reply = call_static("create.images", r#"{"paper":"own"}"#, pictures).unwrap();
+    (value(&reply), reply.blobs.remove(0))
+}
+
+/// The pages the new file really has, not only the number the answer gives.
+fn page_total(pdf: Vec<u8>) -> usize {
+    Document::open(pdf, None).unwrap().page_count()
+}
+
+#[test]
+fn more_than_five_thousand_pictures_all_become_pages() {
+    // The file stopped at 5 000 pages, and the answer said nothing was left out.
+    let (v, pdf) = from_pictures(vec![png(1, 1, [20, 200, 20]); 5_003]);
+    assert_eq!(v["pages"], 5_003, "{v}");
+    assert_eq!(v["leftOut"], json!([]));
+    assert_eq!(page_total(pdf), 5_003);
+}
+
+#[test]
+fn a_tiff_of_more_than_five_thousand_pages_keeps_them_all() {
+    let (v, pdf) = from_pictures(vec![dots(5_003), png(1, 1, [20, 200, 20])]);
+    assert_eq!(v["pages"], 5_004, "{v}");
+    assert_eq!(v["cutShort"], json!([]), "nothing is missing: {v}");
+    assert_eq!(page_total(pdf), 5_004);
+}
+
+#[test]
+fn a_tiff_with_a_page_that_cannot_be_read_is_named() {
+    let green = || png(1, 1, [20, 200, 20]);
+    // The second of three pages in a compression nothing reads.
+    let mut unknown = dots(3);
+    set_tag(&mut unknown, 1, 3, 9_999);
+    // The second page's pixels lie past the end of the file.
+    let mut gone = dots(3);
+    set_tag(&mut gone, 1, 5, 1 << 20);
+    // The last page says another follows, past the end: half a download.
+    let mut chopped = dots(3);
+    let n = chopped.len();
+    chopped[n - 4..].copy_from_slice(&(1u32 << 20).to_le_bytes());
+    for (what, file, pages) in [
+        ("unknown compression", unknown, 2),
+        ("pixels missing", gone, 2),
+        ("file cut off", chopped, 3),
+    ] {
+        let (v, _) = from_pictures(vec![green(), file, green()]);
+        assert_eq!(v["pages"], pages + 2, "{what}: {v}");
+        assert_eq!(v["leftOut"], json!([]), "{what}: {v}");
+        assert_eq!(v["cutShort"], json!([1]), "{what}: {v}");
+    }
+    // Part of a page's pixels missing: the page is there, and it is said.
+    let mut part = dots(3);
+    set_tag(&mut part, 1, 8, 1 << 20);
+    let (v, _) = from_pictures(vec![part]);
+    assert_eq!(
+        (&v["pages"], &v["cutShort"]),
+        (&json!(3), &json!([0])),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_whole_tiff_is_not_said_to_be_cut_short() {
+    // Its last page points back at the first: every page is there.
+    let mut looping = dots(3);
+    let n = looping.len();
+    looping[n - 4..].copy_from_slice(&(dot_directory(0) as u32).to_le_bytes());
+    // Its last four bytes, the link that says "no more pages", never written.
+    let mut unlinked = dots(3);
+    unlinked.truncate(n - 4);
+    // Its second picture is a small copy of the first, not a page.
+    let mut preview = dots(3);
+    let second = dot_directory(1) + 2;
+    preview[second..second + 2].copy_from_slice(&254u16.to_le_bytes());
+    set_tag(&mut preview, 1, 0, 1);
+    for (what, file, pages) in [
+        ("looping", looping, 3),
+        ("no last link", unlinked, 3),
+        ("with a small copy", preview, 2),
+    ] {
+        let (v, _) = from_pictures(vec![file]);
+        assert_eq!(v["pages"], pages, "{what}: {v}");
+        assert_eq!(v["cutShort"], json!([]), "{what}: {v}");
+    }
+}
+
 #[test]
 fn each_page_of_a_tiff_and_gif_bmp_and_webp_pictures_become_pages() {
     let red = [220u8, 20, 20].repeat(40 * 20);

@@ -41,6 +41,12 @@ export class Upload {
     this.wake?.();
   }
 
+  /** The link went: nothing sent on it will be answered. */
+  cut(): void {
+    this.stopped = true;
+    this.wake?.();
+  }
+
   stop(): void {
     this.stopped = true;
     this.say({ t: 'putStop', id: this.id });

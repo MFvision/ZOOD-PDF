@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { corpus, openPdf, test } from './helpers';
+import { desktopWithPhone, fromPhone } from './phoneDesk';
 
 /**
  * Present mode (packages/ui/src/remote/PresentMode.tsx): the open PDF full
@@ -165,73 +166,3 @@ test('a page that cannot be drawn says so on the screen, and the others still sh
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByText('This page could not be shown.')).toBeVisible();
 });
-
-const fromPhone = (page: Page, message: unknown) =>
-  page.evaluate((said) => (window as unknown as { __phone: (message: unknown) => void }).__phone(said), message);
-
-/**
- * The desktop app with a phone joined and `path` opened from outside, played
- * by a stand-in for the host as in `open-from-outside.spec.ts`. The engine is
- * the real one.
- */
-async function desktopWithPhone(page: Page, path: string, file: string) {
-  await page.addInitScript(
-    (given) => {
-      const callbacks = new Map<number, (payload: unknown) => void>();
-      const listening = new Map<string, number>();
-      let next = 1;
-      const waiting = [{ path: given.path, tool: null }];
-      const pictures: string[] = [];
-      const status = { running: true, url: null, qr: null, codeUntil: null, address: null, phones: [{ peer: 1, device: 'd', name: 'Phone' }], remembered: [], pcControl: false, pcControlAvailable: true, clipboard: false, clipboardAvailable: true, keepReady: false, waiting: 0, pcPairing: false, codeUsed: true };
-      const stub = {
-        metadata: { currentWindow: { label: 'main' } },
-        transformCallback: (callback: (payload: unknown) => void) => {
-          callbacks.set(next, callback);
-          return next++;
-        },
-        unregisterCallback: (id: number) => callbacks.delete(id),
-        invoke: (cmd: string, args: { event?: string; handler?: number; message?: { t: string; page: number; width: number } }) => {
-          switch (cmd) {
-            case 'open_requests':
-              return Promise.resolve(waiting.splice(0));
-            case 'read_file_bytes':
-              return Promise.resolve(Uint8Array.from(atob(given.file), (c) => c.charCodeAt(0)).buffer);
-            case 'remote_status':
-              return Promise.resolve(status);
-            case 'remote_fullscreen':
-              return Promise.resolve(true);
-            case 'remote_send':
-              if (args.message?.t === 'picture') pictures.push(`${args.message.page}:${args.message.width}`);
-              return Promise.resolve(null);
-            case 'plugin:event|listen':
-              listening.set(args.event ?? '', args.handler ?? 0);
-              return Promise.resolve(next++);
-            case 'session_load':
-            case 'session_save':
-            case 'plugin:event|unlisten':
-              return Promise.resolve(null);
-            default:
-              return Promise.reject(new Error(`not played by this stand-in: ${cmd}`));
-          }
-        },
-      };
-      let shown = false;
-      window.Worker = new Proxy(window.Worker, {
-        construct(target, parameters) {
-          const made = Reflect.construct(target, parameters) as Worker;
-          shown = true;
-          return made;
-        },
-      });
-      Object.defineProperty(window, '__TAURI_INTERNALS__', { get: () => (shown ? stub : undefined), configurable: true });
-      const w = window as unknown as Record<string, unknown>;
-      w.__pictures = pictures;
-      w.__phone = (message: unknown) => {
-        const event = 'warraq://remote-message';
-        callbacks.get(listening.get(event) ?? 0)?.({ event, payload: { peer: 1, message } });
-      };
-    },
-    { path, file },
-  );
-  await page.goto('/');
-}

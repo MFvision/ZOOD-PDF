@@ -2991,6 +2991,9 @@ pub struct PictureReport {
     pub pages: usize,
     /// The pictures (by index) that could not be read, left out.
     pub left_out: Vec<usize>,
+    /// The pictures (by index) of which some pages, or parts of them, could
+    /// not be read: a scan's damaged pages, or a file cut off half way.
+    pub cut_short: Vec<usize>,
 }
 
 /// A new PDF with each picture on a page of its own — every page of a
@@ -3006,15 +3009,16 @@ pub fn create_from_pictures(
     let mut pages = Vec::new();
     let mut report = PictureReport::default();
     for (k, bytes) in pictures.iter().enumerate() {
-        let placed = add_picture_pages(&mut doc, bytes).unwrap_or_default();
-        if placed.is_empty() {
+        let Ok(placed) = add_picture_pages(&mut doc, bytes) else {
             report.left_out.push(k);
             continue;
+        };
+        if !placed.whole {
+            report.cut_short.push(k);
         }
-        for (picture, pinfo) in placed {
-            if pages.len() >= MAX_PICTURE_PAGES {
-                break;
-            }
+        // No limit on the pages: a file that stopped at 5 000 once lost the
+        // rest without a word, and every page here was given to be in it.
+        for (picture, pinfo) in placed.pages {
             let (pw, ph) = pinfo.shown();
             let (pw, ph) = (pw.max(1) as f32, ph.max(1) as f32);
             let (width, height, rect) = match setup.paper {
@@ -3082,6 +3086,3 @@ pub fn create_from_pictures(
     report.pages = pages.len();
     Ok((finish(doc, pages, info)?, report))
 }
-
-/// A file of pictures has at most this many pages.
-const MAX_PICTURE_PAGES: usize = 5_000;
