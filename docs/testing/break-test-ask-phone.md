@@ -1,0 +1,32 @@
+# Break-test of Ask ZOOD and the phone connection, 2026-12-31
+Tested on PR 149's branch at 3ff0143b, Linux only. A failing case is a proven fault unless its line says otherwise.
+
+Builds first: `pnpm build:core`, then from `apps/web`: `npx vite build --mode tauri --outDir /tmp/tauri-dist` (desktop interface) and `npx vite build --outDir /tmp/web-dist` (web).
+Use `LC_ALL=C.UTF-8` and `CHROMIUM=/opt/pw-browsers/chromium`.
+
+| Copy | To | Run from apps/web |
+|---|---|---|
+| ask/bt-ask.mjs | apps/web/e2e/ | `ASK_DIST=/tmp/tauri-dist node e2e/bt-ask.mjs [D1 V2 ...]` |
+| ask/bt-chat.spec.ts, bt-desk.ts, bt.config.ts | apps/web/e2e/ (bt.config.ts to apps/web/) | `BT_DIST=/tmp/web-dist npx playwright test -c bt.config.ts bt-chat` |
+| phone/bt-pc.spec.ts, bt-desk.ts | apps/web/e2e/ | same, `bt-pc` |
+| phone/bt-phone.mjs, bt-fakePc.mjs | apps/web/e2e/ | `ASK_DIST=/tmp/tauri-dist node e2e/bt-phone.mjs [K0 ...]` |
+| desktop-rust/bt_remote.rs + mod.rs.patch | src-tauri/src/remote/ | `cargo test --lib remote::tests::bt_` |
+
+Ask ZOOD, failing: D1, D2, V1, V2, W1, W3, W4, K1, L1, M1, M2, M3. Controls that must stay green: D0, D3, V3, V4, W2, K0, K2, C1.
+W5 only prints what is offered for Arabic requests; read it, it never fails.
+W3 (made-up phone number or date pasted into a reply without a word) needs a decision on what to check, not only a fix.
+Chat, failing: A1, A2, A3 (three). Controls: A0, A4, A5, A6.
+
+## Real desktop app on Linux (Xvfb, openbox, `cargo build --features custom-protocol`)
+phone/bt-real.mjs drives the phone page the app itself serves. The container needs a private address (10.x), or the panel says "not on a network"; the panel then recovers by itself (good).
+Seen there: pairing works; a used code is refused; a second phone asking during Present is never shown, nor after Present ends (picture in results/).
+Two document windows: the phone shows Invoice.pdf, both windows go full screen and the screen shows Talk.pdf (picture in results/). R15: a signature then goes into both files (in the browser harness).
+R5: two taps at finger speed turn two pages correctly in the real app. Only two in the same instant lose one.
+
+## Real model sample (Qwen2.5 1.5B, the chat's model on an 8 GB computer; five questions, one run, prompt close to the chat's but not identical)
+Three right, one honest "not in it" in each language, one made up: asked for a deposit the contract does not name, it answered 72,000 SAR (that is the rent). Not the full exams.
+
+## Notes
+- phone/bt-phone.mjs: only K0 means anything on a build where typing is broken. K1 to K6 were run on a scratch build with the letters' field renamed (Trackpad.tsx sends `text` in place of `s`); run them on the fixed build.
+- desktop-rust: also apply mod.rs.patch (adds the include, and makes the test host answer a phone named "Slow" after 1.5 s). `bt_serve_for_the_browser` is ignored on purpose.
+- R7 and R13 may be by design. R10 is withdrawn.

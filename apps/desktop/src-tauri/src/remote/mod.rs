@@ -1249,7 +1249,13 @@ mod tests {
         /// The person allows every phone but one called "Stranger".
         fn allow_new_phone(&self, name: &str) -> Pin<Box<dyn Future<Output = bool> + Send>> {
             let allowed = name != "Stranger";
-            Box::pin(async move { allowed })
+            let slow = name == "Slow";
+            Box::pin(async move {
+                if slow {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                }
+                allowed
+            })
         }
 
         /// The same for computers; the digits are kept for the test to see.
@@ -1826,6 +1832,9 @@ mod tests {
         assert_eq!(std::fs::read(&landed).unwrap(), b"%PDF-1.7 flicked");
         let _ = std::fs::remove_dir_all(&shared.host.landing);
     }
+
+    // ---- break-test 2026-12-31 (tester's file: bt_remote.rs) ----
+    include!("bt_remote.rs");
 
     #[test]
     fn local_addresses_are_private_and_ipv4() {
