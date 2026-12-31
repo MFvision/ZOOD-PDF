@@ -220,9 +220,11 @@ jobs:
             log="$1"; shift
             xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -destination "id=$device" "$@" \
               test-without-building > "$log" 2>&1 || status=$?
-            grep -E "^BREAK|TOUCH|Test Case .*(passed|failed|skipped)|error:|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" "$log" | awk '!seen[$0]++' | cut -c1-1200 | head -700 || true
+            grep -E "^BREAK|TOUCH|Test Case .*(passed|failed|skipped)|error:|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" "$log" | grep -v "^BREAK old-office-file" | awk '!seen[$0]++' | cut -c1-1200 | head -700 || true
+            # A file that did not read back, whole: it must not push the rest out.
+            grep "^BREAK old-office-file" "$log" || true
           }
-          first="UnsavedWorkTests CloudScanTests BatchTests BreakTests ZBreakCrashTests"
+          first="UnsavedWorkTests CloudScanTests PageToolsTests BatchTests BreakTests ZBreakCrashTests"
           rest=()
           for suite in $first; do
             echo "== $suite"
@@ -297,7 +299,8 @@ jobs:
                 xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
                 -destination "id=$device" CODE_SIGNING_ALLOWED=NO $tests \
                 test-without-building > "only-$kind.log" 2>&1 || status=$?
-              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -v "^BREAK old-office-file" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              grep "^BREAK old-office-file" "only-$kind.log" || true
               # The log can be read only when the whole job is over; these sooner.
               grep -hE "error: -\[" "only-$kind.log" | cut -c1-600 | head -9 | sed "s/^/::error::$kind /" || true
             done
