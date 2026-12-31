@@ -47,6 +47,16 @@ describe('Ask ZOOD guiding on the screen', () => {
       expect(risky(text), text).toBe(false);
   });
 
+  // "Anything that resets, deletes or clears asks first": these words were not on the list.
+  it('stops before what resets, clears, restores or makes final', () => {
+    for (const text of [
+      'Reset all settings', 'Clear recent files', 'Click Restore defaults', 'Revert to the last version', 'Forget every chat', 'Wipe the list', 'Flatten form',
+      'إعادة كل الإعدادات', 'إعادة تعيين', 'اضغط استعادة الافتراضي', 'أعد ضبط الإعدادات', 'تفريغ القائمة', 'فرّغ السلة', 'انس كل المحادثات', 'إزالة الصفحة', 'أزل الصفحة', 'شيل الصفحة', 'تثبيت النموذج',
+    ])
+      expect(risky(text), text).toBe(true);
+    for (const text of ['Redo', 'إعادة', 'الناس والمجموعات', 'فتح النموذج']) expect(risky(text), text).toBe(false);
+  });
+
   it('counts a click near the step as reaching it', () => {
     expect(near({ x: 0.5, y: 0.5 }, { x: 0.53, y: 0.52 })).toBe(true);
     expect(near({ x: 0.5, y: 0.5 }, { x: 0.6, y: 0.5 })).toBe(false);

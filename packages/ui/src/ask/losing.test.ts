@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { translate } from '../i18n/messages';
+import { asksFirst } from './book';
+import { risky } from './guide';
+import { leftToThePerson, takesAway } from './losing';
+import { SETTINGS_BOOK, applySetting, settingAsked } from './settingsBook';
+import type { SettingSetters } from './settingsBook';
+
+/*
+ * The rule of 2026-12-31: whatever resets, deletes or clears in ZOOD, asked for
+ * by chat or by voice, first says exactly what it will do and waits for a yes.
+ */
+const setting = (id: string, value: string | null) => ({ id: 'setting', setting: id, value, label: id });
+const nothing: SettingSetters = { setLang: () => undefined, setTheme: () => undefined, setLook: () => undefined, theme: 'light', look: 'zood', lang: 'en' };
+
+describe('what takes something away', () => {
+  it('is said before a setting that keeps less is changed, and not before one that keeps as much or more', () => {
+    const now = { versions: 20, recentLimit: 20, undoSteps: 100 };
+    for (const [id, value] of [['versions', '5'], ['recentLimit', '10'], ['undoSteps', '50']] as const) {
+      const away = takesAway(setting(id, value), now);
+      expect(away, id).not.toBeNull();
+      for (const lang of ['en', 'ar'] as const) expect(translate(lang, away!.key, away!.vars), `${id} ${lang}`).toContain(value);
+    }
+    expect(takesAway(setting('versions', '0'), now)).not.toBeNull();
+    for (const [id, value] of [['versions', '20'], ['recentLimit', '20'], ['recentLimit', '50'], ['undoSteps', '200'], ['undoSteps', '100'], ['theme', 'dark'], ['versions', null]] as const)
+      expect(takesAway(setting(id, value), now), `${id}=${value}`).toBeNull();
+  });
+
+  it('is said before a form is made final, and that step asks first', () => {
+    const flatten = { id: 'flatten', label: translate('en', 'forms.flatten') };
+    expect(takesAway(flatten, { versions: 5, recentLimit: 20, undoSteps: 100 })).not.toBeNull();
+    for (const lang of ['en', 'ar'] as const) expect(asksFirst({ id: 'flatten', label: translate(lang, 'forms.flatten') }), lang).toBe(true);
+  });
+
+  // Every setting, the next one too: one named for taking away is never done from here.
+  it('is left to the person for every setting whose name resets, deletes or clears', async () => {
+    const named = SETTINGS_BOOK.filter((entry) =>
+      /\b(?:reset|clear|delete|remove|forget|erase|empty|restore|wipe)|مسح|حذف|إزالة|تفريغ|استعادة|إعادة/i.test(`${translate('en', entry.label)} ${translate('ar', entry.label)}`),
+    );
+    expect(named.map((entry) => entry.id).sort()).toEqual(['clearRecent', 'forgetChats', 'resetAll']);
+    for (const entry of named) {
+      expect(entry.kind, entry.id).toBe('show');
+      expect(risky(translate('en', entry.label)) && risky(translate('ar', entry.label)), `${entry.id}: a click on it would not ask`).toBe(true);
+      expect(leftToThePerson(entry.id), `${entry.id}: what it does is not said`).not.toBeNull();
+      for (const value of ['on', 'off', 'yes']) expect(await applySetting(entry, value, nothing), `${entry.id}=${value}`).toBe(false);
+      for (const name of entry.names) expect(settingAsked(name, true)?.value ?? null, name).toBeNull();
+    }
+  });
+});

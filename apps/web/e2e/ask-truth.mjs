@@ -239,6 +239,56 @@ for (const [words, locale] of [
       await page.close();
     };
 
+// Whatever resets, deletes or clears says exactly what it will do and waits for a yes.
+for (const [words, what, locale] of [
+  ['keep 5 versions', /last 5 earlier versions of each file.*deleted/s, 'en-US'], ['احفظ 5 نسخ', /آخر 5 نسخ.*تُحذف/s, 'ar'],
+  ['show 10 recent files', /last 10 files.*drop off/s, 'en-US'],
+])
+  for (const yes of [false, true])
+    cases[`"${words}": said first, and ${yes ? 'done after a yes' : 'not done at Stop'}`] = async () => {
+      const page = await openIsland(browser, base, { answers: { ask_command: { ran: true } } }, { locale });
+      await page.evaluate(() => {
+        localStorage.setItem('zood.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('zood.settings') ?? '{}'), versions: 20, recentLimit: 50 }));
+        dispatchEvent(new StorageEvent('storage', { key: 'zood.settings' }));
+      });
+      await type(page, words);
+      await page.locator('.ask-guide-card .ask-do').waitFor();
+      check(what.test(await card(page)), `not said: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+      check((await called(page, 'ask_command')).length === 0, 'done before the yes');
+      await page.locator(yes ? '.ask-guide-card .ask-do' : '.ask-guide-card .ask-cancel').click();
+      await page.waitForTimeout(yes ? 1500 : 700);
+      check((await called(page, 'ask_command')).length === (yes ? 1 : 0), `the setting was changed ${(await called(page, 'ask_command')).length} times`);
+      await page.close();
+    };
+for (const yes of [false, true])
+  cases[`"flatten the form" in ZOOD PDF: what it does is said first, and ${yes ? 'done after a yes' : 'not done at Stop'}`] = async () => {
+    const book = { entries: [{ id: 'flatten', label: 'Flatten form', menu: 'Edit', enabled: true }] };
+    const page = await openIsland(browser, base, { ours: true, answers: { ask_book: book, ask_command: { ran: true } } }, { locale: 'en-US' });
+    await type(page, 'flatten the form');
+    await page.locator('.ask-guide-card .ask-do').waitFor();
+    check(/part of the page.*no longer be edited/s.test(await card(page)), `not said: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+    check((await called(page, 'ask_command')).length === 0, 'done before the yes');
+    await page.locator(yes ? '.ask-guide-card .ask-do' : '.ask-guide-card .ask-cancel').click();
+    await page.waitForTimeout(1200);
+    check((await called(page, 'ask_command')).length === (yes ? 1 : 0), 'the yes was not kept to');
+    await page.close();
+  };
+for (const [words, what, locale] of [
+  ['reset all settings', /Nothing.*Every setting on these pages/s, 'en-US'], ['رجع الاعدادات', /ما تغيّر شيء.*كل إعدادات هذه الصفحات/s, 'ar'],
+  ['clear recent files', /Nothing.*Empties the list/s, 'en-US'], ['delete chat history', /Nothing.*Every conversation/s, 'en-US'],
+])
+  cases[`"${words}": only shown, said that nothing is done yet, and no tick`] = async () => {
+    const page = await openIsland(browser, base, { answers: { ask_command: { ran: true } } }, { locale });
+    await type(page, words);
+    await page.waitForFunction(() => /is-(?:done|failed|answered)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-text, .ask-say, .ask-draft'));
+    await page.waitForTimeout(1500);
+    const asked = await called(page, 'ask_command');
+    check(asked.every((one) => (one.step ?? one.args?.step)?.value === null), `a value was sent: ${JSON.stringify(asked)}`);
+    check(what.test(await card(page)), `not said: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+    check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+    await page.close();
+  };
+
 const failed = [];
 const queue = Object.entries(cases).filter(([name]) => only.length === 0 || only.some((word) => name.includes(word)));
 await Promise.all(
