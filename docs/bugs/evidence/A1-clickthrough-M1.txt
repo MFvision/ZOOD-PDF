@@ -1,0 +1,7 @@
+Tester's click-through M1 (open inherit.pdf, Scan & OCR, Recognize text, Save), web build, Linux, 2026-12-31.
+The saved file was drawn with poppler (pdftoppm -r 20) and the share of pixels that are not white was measured.
+
+                      page 1    page 2    poppler says
+original inherit.pdf  0.0363    0.0389
+saved, 3ff0143b       0.0       0.0       Syntax Error: XObject 'Im0' is unknown / 'Im1' is unknown
+saved, d9556068       0.0363    0.0389    (no error), 48 recognized words in the text layer
