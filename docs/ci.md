@@ -109,6 +109,11 @@ building.
 5. Artifact `warraq-desktop-<os>`: the `.dmg` on macOS and the NSIS `-setup.exe` on Windows. No
    `.msi` is made: `tauri.windows.conf.json` sets the Windows bundle to NSIS only, and the `msi` path
    in the upload step matches nothing
+6. **The open check**, which is not allowed to fail (`scripts/ci/open-check.ps1` with the installer
+   installed, `open-check.sh` with the built app): PDFs opened the way a person opens them, closed,
+   running, three at once, in the background and with an Arabic name, then open, change, save and
+   open again. It comes after the upload, so a red check still leaves its installer; its log and
+   screenshots are the artifact `open-check-<os>` (`docs/testing/regressions.md`, entries 2 and 3)
 
 ## Rust version
 
@@ -286,9 +291,9 @@ Ubuntu, nothing to install (PowerShell 7 is on GitHub's Ubuntu machines). One st
 `scripts/ci/dry-run/open-checks.sh`, about two minutes.
 
 The two scripts that prove a PDF opened from outside ends up in front (`scripts/ci/open-check.ps1`
-on Windows, `open-check.sh` on the Mac) run only when a release or a Windows test build is made, so
-a mistake in one of them would show as a red release of a correct app. This job runs each script
-whole and unchanged on Linux. Only what the script asks of the system is stood in for (the
+on Windows, `open-check.sh` on the Mac) run at the end of the longest jobs, on a Windows machine and
+a Mac, so a mistake in one of them would show an hour later, as a red build of a correct app. This
+job runs each script whole and unchanged on Linux. Only what the script asks of the system is stood in for (the
 installer, the registry, the shell, `open`, `plutil`, Launch Services, the lists of windows and of
 running programs), and the app is `scripts/ci/dry-run/stand-in-app.sh`, which opens nothing and
 writes the lines the real app writes to its debug log. Each script runs three times: with a correct

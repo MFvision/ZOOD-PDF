@@ -24,7 +24,8 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   - Settings: every setting proven or fixed (`docs/testing/settings-proof.md`).
   - Opening a file from outside, Windows and Mac: one decision at start-up from the queue of
     waiting files. `scripts/ci/open-check.ps1` and `.sh` install the built app and open PDFs
-    through the shell, in `desktop-release.yml` and `desktop-windows.yml`.
+    through the shell, in `desktop-release.yml`, `desktop-windows.yml` and, since
+    2026-12-31, the Windows and Mac jobs of `ci.yml` on every pull request.
   - Failures are told: `core/failures.ts`, the guard `core/silentCatches.test.ts`, the host's
     `kept.rs`.
   - Reading: Arabic selection, one click follows a link, typed drop-downs, reading keys;

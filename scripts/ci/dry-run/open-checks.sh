@@ -4,11 +4,11 @@
 #
 #   scripts/ci/dry-run/open-checks.sh [windows] [mac]      both, when none is named
 #
-# Why: those checks run only on GitHub's Windows and Mac machines, on a release
-# or a test build, so a mistake in one of them shows on the day of a release,
-# as a red build of a correct app. On 2026-12-26, before their first real run,
-# they held five such mistakes (docs/testing/regressions.md, entries 2 and 3).
-# They were found by running the checks here.
+# Why: those checks run only on GitHub's Windows and Mac machines, at the end
+# of the longest jobs, so a mistake in one of them shows an hour later, as a
+# red build of a correct app. On 2026-12-26, before their first real run, they
+# held five such mistakes (docs/testing/regressions.md, entries 2 and 3). They
+# were found by running the checks here.
 #
 # How: each check is run whole and unchanged. Only what it asks of the system
 # is stood in for (windows.ps1 for the registry, the shell, the window and

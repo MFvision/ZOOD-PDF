@@ -768,7 +768,13 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
     );
 
     // Wired where an installer is built, and never allowed to fail quietly.
+    // Every pull request builds one (ci.yml): the double-click that did not
+    // open was fixed once and came back with an update.
     for (workflow, scripts) in [
+        (
+            ".github/workflows/ci.yml",
+            &["./scripts/ci/open-check.ps1", "./scripts/ci/open-check.sh"][..],
+        ),
         (
             ".github/workflows/desktop-release.yml",
             &["./scripts/ci/open-check.ps1", "./scripts/ci/open-check.sh"][..],
