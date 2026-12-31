@@ -237,3 +237,25 @@ export const inFind = (page: Page): Promise<boolean> =>
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     return active instanceof HTMLInputElement && active.placeholder !== '' && active.closest('dialog') === null && active.getRootNode() instanceof ShadowRoot;
   });
+
+/**
+ * Clicks the first stamp of the list beside the page, which is Approved. The
+ * page itself is a picture in the same view, and the only one there until
+ * the list has come: the stamp is the first picture under the list's title.
+ */
+export async function clickFirstStamp(page: Page, lang: Lang): Promise<void> {
+  const title = viewer(page).getByText(lang === 'ar' ? 'الأختام' : 'Rubber Stamps', { exact: true });
+  await expect(title).toBeVisible();
+  const at = () =>
+    title.evaluate((heading) => {
+      const column = heading.getBoundingClientRect();
+      for (const image of (heading.getRootNode() as ShadowRoot).querySelectorAll('img')) {
+        const box = image.getBoundingClientRect();
+        if (image.naturalWidth > 0 && box.width > 0 && box.width < 120 && box.top > column.bottom && Math.abs(box.x - column.x) < 250) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }
+      return null;
+    });
+  await expect.poll(at).not.toBeNull();
+  const point = (await at())!;
+  await page.mouse.click(point.x, point.y);
+}
