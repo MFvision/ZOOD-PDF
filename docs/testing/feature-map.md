@@ -304,6 +304,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Summarize a long document (reads every page) | AI tool | **click spec**: ai-chat.spec:187,348 | Scripted model; owner-reported AI summary trouble on a real PC | high |
 | Citations go to the page | AI tool | **click spec**: ai.spec:218,270 | none found | low |
 | Translate page, suggestions wrap | AI tool | **click spec**: ai.spec:105,250 | none found | low |
+| Talk in the chat: dictate, converse aloud, fill a form by its questions (desktop) | AI tool | **click spec**: talk-form.spec (10); answers.test, formTalk.test | The microphone, voice and hearing model are played; never run on Windows or a Mac | high |
 | General chat with no document; commands typed in chat | AI tool, Home | **click spec**: ai-general.spec (4) | none found | low |
 | On-device model: download, licence, delete (browser engine) | AI tool, Settings > AI | **click spec**: ai-device.spec:45,129 | Download is stubbed | medium |
 | On-device model on the desktop (llama.cpp): download, run, cancel, health *(desktop only)* | host: ai::*, ai_health | **unit tests only**: ai.rs 18, ai_health.rs 6 tests | Real generation never run in CI | high |
