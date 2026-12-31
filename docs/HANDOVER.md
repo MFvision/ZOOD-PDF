@@ -85,6 +85,12 @@ Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on
 - **Scanning.** Past 50 pages the app ended in book mode (P9); pages past 50, and pictures that
   could not be read, were dropped in silence (P10): now they are counted and said. ID card mode
   kept the first card only (P11): every card, or passport, is a page of its own.
+- After the first shared Mac run (53024763879, the iPad's part): the scanner took what it was opened
+  with twice (a spread gave four pages, an ID card two), most likely because SwiftUI built its view
+  twice around one session; the session now says once what was taken. "Delete everything" waits for
+  a Library run that is still reading, which wrote its index after the deleting. Not run yet.
+- Open: in that run the app closed by itself on the iPad while Settings was scrolled, just after the
+  sample files were read. Seen once, cause not found by reading; the next run prints its report.
 - Tests: `PDFEditorTests/CloudScanTests.swift`, in `ios-compile.yml`.
 - Not tried: a real OneDrive or Google Drive, a real phone's camera.
 

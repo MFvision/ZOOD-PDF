@@ -206,6 +206,34 @@ final class LibraryTests: XCTestCase {
         await index.close()
     }
 
+    /// "Delete everything" pressed while files are still being read: the run
+    /// has ended when it answers, and nothing of the files is written after it.
+    @MainActor
+    func testDeleteEverythingWhileFilesAreReadLeavesNoneOfTheirWords() async throws {
+        let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        for i in 0..<12 {
+            _ = try copyFixture("chrome-cairo-mixed-invoice", into: documents, as: "file-\(i).pdf")
+        }
+        let indexURL = folder.appending(path: "Index/library.wlx")
+        let index = try await LibraryIndex.open(at: indexURL)
+        let indexer = LibraryIndexer(index: index, documentsFolder: documents, thumbnailsFolder: folder.appending(path: "Thumbnails"))
+        indexer.run(chosen: nil)
+        // Asked for again meanwhile, as a file that arrives does.
+        indexer.run(chosen: nil)
+        try await waitUntil { (indexer.progress?.done ?? 0) >= 2 }
+        await indexer.deleteEverything()
+
+        XCTAssertFalse(indexer.isRunning, "no run goes on behind it")
+        XCTAssertEqual(indexer.catalog.count, 0)
+        let kept = await index.documents
+        XCTAssertEqual(kept, 0, "the index holds none of them")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Index/library-keys.json").path), "nor their names")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(indexer.isRunning, "and none starts again")
+        await index.close()
+    }
+
     func testVisionLanguagesOnThisSimulator() {
         let languages = TextRecognizer.supportedLanguages()
         // Recorded in docs/STATUS.md: whether Arabic is among them here.
