@@ -76,7 +76,7 @@ import { zipSync } from 'fflate';
 import { findTool } from '../tools/tools';
 import { keepPolicy, mentionsSignature } from '../signatures/marker';
 import type { OcrLanguage } from '../ocr/engine';
-import { PLAIN_READING, recognizeFile } from '../ocr/run';
+import { PLAIN_READING, movedTo, readScans, writeRead } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
 import { requestPage, wantedPage } from '../home/pendingPage';
@@ -97,6 +97,10 @@ export interface OcrOutcome {
   imagesKept?: number;
   /** Pages it read, words found or not. */
   tried?: number;
+  /** Pages, zero-based, on which nothing could be read. */
+  unread?: number[];
+  /** Pages, zero-based, changed while they were being read: what was read of them is not in the file. */
+  changed?: number[];
   /** Stopped before the last page. */
   stopped?: boolean;
 }
@@ -2992,13 +2996,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // rewrite of them: a signature over them stays whole.
       const from = await readDocument(true);
       if (!from) throw new Error('E_NOT_FOUND: no open file');
-      const { bytes: read, ...outcome } = await recognizeFile(client, from.bytes, passwordRef.current, languages, scope, onProgress, signal, {
-        ...(options ?? PLAIN_READING),
-        keepOnStop: true,
-      });
-      if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
-      if (outcome.pages > 0) await replaceMadeFrom(from.generation, read);
-      return outcome;
+      const reading = { ...(options ?? PLAIN_READING), keepOnStop: true };
+      const read = await readScans(client, from.bytes, passwordRef.current, languages, scope, onProgress, signal, reading);
+      // The person goes on working while it reads. A page deleted meanwhile
+      // used to throw the whole reading away: what was read is written on
+      // the file as it is by now, each page wherever it went.
+      for (let left = 3; ; left -= 1) {
+        const now = await readDocument(true);
+        if (sequence !== openSequence.current || !documentRef.current || !now) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        const moved = now.generation === from.generation ? { read, changed: [] } : await movedTo(client, from.bytes, now.bytes, passwordRef.current, read);
+        const { bytes: written, ...outcome } = await writeRead(client, now.bytes, passwordRef.current, moved.read, true);
+        if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        try {
+          if (outcome.pages > 0) await replaceMadeFrom(now.generation, written);
+          return { ...outcome, changed: moved.changed };
+        } catch (error) {
+          // Changed again in the moment the words were written: once more, on what it is now.
+          if (!(error instanceof NotCurrentError) || left <= 0) throw error;
+        }
+      }
     },
     [client, readDocument, replaceMadeFrom],
   );
