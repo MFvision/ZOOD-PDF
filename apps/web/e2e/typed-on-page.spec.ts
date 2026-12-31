@@ -1,0 +1,633 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { expect } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { INVOICE, chooseTool, openPdf, pageBox, test, useAction } from './helpers';
+import { core } from './pdfBytes';
+
+/**
+ * Fill & sign › Type on the page, and Comment › Text box: what a person types
+ * on a page is all there, where they clicked, and theirs to move, change and
+ * take away.
+ *
+ * The owner filled a scanned form on Windows (2026-12-31) and could do none of
+ * that with the words he had put on it. Measured on this way of typing the
+ * same day: the first one to three letters after the click were lost, the
+ * words began 50 points left of the click, a long text was cut off at the
+ * edge of its box, a click with nothing typed left the English words "Insert
+ * text" on the page, and nothing on screen moved or deleted what was typed.
+ *
+ * The page is read three ways: what the viewer holds, what is seen (a picture
+ * of the window), and the saved file as the app's own engine draws it, which
+ * is not the one that wrote it.
+ */
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Point = { x: number; y: number };
+type Box = Point & { width: number; height: number };
+
+const NAME = 'Nora Saleh 2026';
+/** An empty place left of the last lines of the page, with room round it. */
+const EMPTY: Point = { x: 0.12, y: 0.79 };
+/** Another, far from it. */
+const ELSEWHERE: Point = { x: 0.7, y: 0.95 };
+
+interface Typed extends Box {
+  words: string;
+  size: number;
+  /** Degrees clockwise against the page as it is stored. */
+  turned: number;
+}
+
+/** The texts typed on a page, as the viewer holds them: points of the page as it is stored. */
+async function typedTexts(page: Page, pageIndex = 0): Promise<Typed[]> {
+  return page.evaluate(async (index) => {
+    const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+    const id = registry.getPlugin('document-manager').provides().getActiveDocumentId();
+    const state = registry.getPlugin('annotation').provides().forDocument(id).getState();
+    return ((state.pages[index] ?? []) as string[])
+      .map((uid) => state.byUid[uid].object as Any)
+      .filter((object) => object.type === 3)
+      .map((object) => ({
+        words: object.contents,
+        size: object.fontSize,
+        turned: object.rotation ?? 0,
+        x: object.rect.origin.x,
+        y: object.rect.origin.y,
+        width: object.rect.size.width,
+        height: object.rect.size.height,
+      }));
+  }, pageIndex);
+}
+
+const words = async (page: Page): Promise<string[]> => (await typedTexts(page)).map((text) => text.words);
+
+/** The page on screen, and how many CSS px a point of it takes. */
+interface Sheet extends Box {
+  point: number;
+}
+async function sheetOf(page: Page, width = 595.28): Promise<Sheet> {
+  const box = await pageBox(page);
+  return { ...box, point: box.width / width };
+}
+const on = (sheet: Box, at: Point): Point => ({ x: sheet.x + sheet.width * at.x, y: sheet.y + sheet.height * at.y });
+
+/** Where a typed text is in the window. */
+const boxOf = (sheet: Sheet, text: Box): Box => ({
+  x: sheet.x + text.x * sheet.point,
+  y: sheet.y + text.y * sheet.point,
+  width: text.width * sheet.point,
+  height: text.height * sheet.point,
+});
+const centre = (box: Box): Point => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** How far the only typed text is from where it was, in whole CSS px. */
+async function movedBy(page: Page, sheet: Sheet, from: Box): Promise<[number, number]> {
+  const [now] = await typedTexts(page);
+  if (!now) throw new Error('no text is typed on the page');
+  return [Math.round((now.x - from.x) * sheet.point), Math.round((now.y - from.y) * sheet.point)];
+}
+
+async function dragBy(page: Page, from: Point, by: Point): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by.x / 3, from.y + by.y / 3, { steps: 4 });
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** The tools beside the chosen text. */
+const tools = (page: Page, name = 'Text block'): Locator => page.getByRole('toolbar', { name });
+const tool = (page: Page, name: string): Locator => tools(page).getByRole('button', { name, exact: true });
+/** The box the words are typed in. */
+const typing = (page: Page): Locator => page.locator('.embed-text textarea');
+
+const undo = (page: Page): Promise<void> => page.keyboard.press('ControlOrMeta+z');
+
+/** Fill & sign, with the pen out. */
+async function startTyping(page: Page, file = INVOICE): Promise<void> {
+  await page.goto('/');
+  await openPdf(page, file);
+  await chooseTool(page, 'Fill & sign');
+  await useAction(page, 'Type on the page');
+}
+
+/** Clicks, and types in the same breath, as quick hands do. */
+async function type(page: Page, at: Point, text: string): Promise<void> {
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.type(text);
+}
+
+async function save(page: Page, press: () => Promise<void> = () => page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click()): Promise<string> {
+  const [download] = await Promise.all([page.waitForEvent('download'), press()]);
+  const path = `test-results/typed-on-page-${Date.now()}-${download.suggestedFilename()}`;
+  await download.saveAs(path);
+  return path;
+}
+
+/* ------------------------------------------------------------- the ink */
+
+interface Drawn {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+}
+
+/** px for each point in the pictures `inkIn` compares. */
+const FINE = 4;
+
+async function draw(path: string): Promise<Drawn> {
+  const { Document } = (await core()) as unknown as {
+    Document: { open(bytes: Uint8Array): { render_page(index: number, scale: number): Drawn & { free(): void }; free(): void } };
+  };
+  const doc = Document.open(new Uint8Array(readFileSync(path)));
+  try {
+    const rendered = doc.render_page(0, FINE);
+    const drawn = { width: rendered.width, height: rendered.height, rgba: rendered.rgba.slice() };
+    rendered.free();
+    return drawn;
+  } finally {
+    doc.free();
+  }
+}
+
+/** The box round the ink the saved file has and the file it was made from has not, in points of the page as it is seen. */
+async function inkIn(saved: string, source = INVOICE): Promise<Box | null> {
+  const [before, after] = [await draw(source), await draw(saved)];
+  expect([after.width, after.height]).toEqual([before.width, before.height]);
+  let [left, top, right, bottom] = [Infinity, Infinity, -1, -1];
+  for (let y = 0; y < after.height; y += 1) {
+    for (let x = 0; x < after.width; x += 1) {
+      const at = (y * after.width + x) * 4;
+      if (Math.abs(after.rgba[at]! - before.rgba[at]!) < 90) continue;
+      [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x + 1), Math.max(bottom, y + 1)];
+    }
+  }
+  return right < 0 ? null : { x: left / FINE, y: top / FINE, width: (right - left) / FINE, height: (bottom - top) / FINE };
+}
+
+/** The box round the dark ink seen in a part of the page, in points from the page's corner. `part` is in points as well. */
+async function inkSeen(page: Page, sheet: Sheet, part: Box): Promise<Box | null> {
+  const clip = {
+    x: sheet.x + part.x * sheet.point,
+    y: sheet.y + part.y * sheet.point,
+    width: part.width * sheet.point,
+    height: part.height * sheet.point,
+  };
+  const picture = (await page.screenshot({ clip })).toString('base64');
+  const found = await page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const pen = canvas.getContext('2d')!;
+    pen.drawImage(bitmap, 0, 0);
+    const { data, width, height } = pen.getImageData(0, 0, bitmap.width, bitmap.height);
+    let [left, top, right, bottom] = [Infinity, Infinity, -1, -1];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const at = (y * width + x) * 4;
+        if (data[at]! > 140) continue;
+        [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x + 1), Math.max(bottom, y + 1)];
+      }
+    }
+    return right < 0 ? null : { left: left / width, top: top / height, right: right / width, bottom: bottom / height };
+  }, picture);
+  if (!found) return null;
+  const [across, down] = [clip.width / sheet.point, clip.height / sheet.point];
+  return {
+    x: part.x + found.left * across,
+    y: part.y + found.top * down,
+    width: (found.right - found.left) * across,
+    height: (found.bottom - found.top) * down,
+  };
+}
+
+/** Puts the pen away and lets the text go, so that a picture of the page has its ink and nothing of the app's. */
+async function letGo(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(tools(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+}
+
+/** Points from the click to the ink: across from where the words start, and down from the middle of their letters. */
+const off = (ink: Box, at: Point, start: 'left' | 'right' = 'left'): Point => ({
+  x: (start === 'left' ? ink.x : ink.x + ink.width) - at.x,
+  y: ink.y + ink.height / 2 - at.y,
+});
+
+/* ----------------------------------------------------------------------- */
+
+test.describe('words typed on a page are all there', () => {
+  test('from the first letter, however soon after the click it comes, and they start where the page was clicked', async ({
+    page,
+    stayLocal: _stayLocal,
+  }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const at = on(sheet, EMPTY);
+    await type(page, at, NAME);
+    // Done typing: a click somewhere else on the page.
+    const away = on(sheet, ELSEWHERE);
+    await page.mouse.click(away.x, away.y);
+    await expect.poll(() => words(page)).toEqual([NAME]);
+
+    const ink = await inkIn(await save(page));
+    if (!ink) throw new Error('the saved file has nothing new on its page');
+    const from = off(ink, { x: EMPTY.x * 595.28, y: EMPTY.y * 841.89 });
+    expect(Math.abs(from.x), `the words start ${from.x} points from the click`).toBeLessThan(2);
+    expect(Math.abs(from.y), `their middle is ${from.y} points from the click`).toBeLessThan(2.5);
+  });
+
+  test('a click with nothing typed leaves nothing, and Escape drops what was typed', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const [at, away] = [on(sheet, EMPTY), on(sheet, ELSEWHERE)];
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(400);
+    await page.mouse.click(away.x, away.y);
+    await page.waitForTimeout(400);
+    expect(await words(page)).toEqual([]);
+    await expect(typing(page)).toHaveCount(0);
+
+    await type(page, at, 'Not this');
+    await expect(typing(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(typing(page)).toHaveCount(0);
+    expect(await words(page)).toEqual([]);
+    // Nothing was done to the file.
+    await expect(page.getByRole('toolbar').getByRole('status', { name: 'Document status' })).not.toContainText('Edited');
+  });
+
+  test('a long text goes on to a next line at the edge of the page, and no letter of it is cut off', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const start = { x: 0.6, y: 0.79 };
+    const long = 'Delivered in full to the main store and counted on the day it came, by hand';
+    await type(page, on(sheet, start), long);
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('Second line');
+    const typed = (await page.locator('.embed-text .typing-words').boundingBox())!;
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([`${long}\nSecond line`]);
+    const [text] = await typedTexts(page);
+    expect(text!.x + text!.width).toBeLessThanOrEqual(595.28);
+
+    await letGo(page);
+    const part = { x: text!.x - 6, y: text!.y - 6, width: 595.28 - text!.x + 6, height: text!.height + 40 };
+    const seen = (await inkSeen(page, sheet, part))!;
+    const ink = (await inkIn(await save(page)))!;
+    // Where they were typed, where they are seen and where the file has them: one place, one size.
+    expect(Math.abs(seen.x - (typed.x - sheet.x) / sheet.point)).toBeLessThan(2);
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs(ink[side] - seen[side]), `${side}: ${ink[side]} in the file, ${seen[side]} on screen`).toBeLessThan(1.6);
+    }
+    // More than two lines of it, and none against the edge of its box, where it would be cut.
+    expect(ink.height).toBeGreaterThan(12 * 1.169 * 2);
+    expect(ink.x + ink.width).toBeLessThan(text!.x + text!.width);
+    expect(ink.y + ink.height).toBeLessThan(text!.y + text!.height);
+  });
+
+  test('Save pressed while they are typed has them, by its button and by its key', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    await type(page, on(sheet, EMPTY), 'First');
+    const first = await inkIn(await save(page));
+    expect(first).not.toBeNull();
+    await type(page, on(sheet, { x: 0.12, y: 0.86 }), 'Second');
+    const both = await inkIn(await save(page, () => page.keyboard.press('ControlOrMeta+s')));
+    expect(both!.height).toBeGreaterThan(first!.height + 40);
+    expect(await words(page)).toEqual(['First', 'Second']);
+  });
+
+  test('a form is filled place after place, and what is typed first stays as it was', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    for (const [n, text] of ['One', 'Two', 'Three'].entries()) {
+      await type(page, on(sheet, { x: 0.12, y: 0.79 + n * 0.05 }), text);
+      await page.keyboard.press('Enter');
+      await expect(tools(page)).toBeVisible();
+    }
+    expect(await words(page)).toEqual(['One', 'Two', 'Three']);
+    expect(new Set((await typedTexts(page)).map((text) => Math.round(text.x))).size).toBe(1);
+  });
+});
+
+test.describe('text typed on a page can be moved, changed and taken away', () => {
+  /** One text typed at `EMPTY` and left chosen. */
+  async function typed(page: Page, text = NAME): Promise<{ sheet: Sheet; before: Typed }> {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    await type(page, on(sheet, EMPTY), text);
+    const away = on(sheet, ELSEWHERE);
+    await page.mouse.click(away.x, away.y);
+    await expect.poll(() => words(page)).toEqual([text]);
+    const [before] = await typedTexts(page);
+    return { sheet, before: before! };
+  }
+
+  test('it stays chosen, with Move and Delete beside it and never on it; Delete and Backspace take it away', async ({
+    page,
+    stayLocal: _stayLocal,
+  }) => {
+    const { sheet, before } = await typed(page);
+    await expect(tool(page, 'Move')).toBeVisible();
+    await expect(tool(page, 'Delete text')).toBeVisible();
+    const [beside, view] = [(await tools(page).boundingBox())!, page.viewportSize()!];
+    expect(overlap(beside, boxOf(sheet, before))).toBe(false);
+    expect(beside.x).toBeGreaterThanOrEqual(0);
+    expect(beside.y).toBeGreaterThanOrEqual(0);
+    expect(beside.x + beside.width).toBeLessThanOrEqual(view.width);
+    expect(beside.y + beside.height).toBeLessThanOrEqual(view.height);
+    // One row of tools for a text, not the viewer's own as well.
+    await expect(page.locator('embedpdf-container').getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+
+    for (const key of ['Delete', 'Backspace']) {
+      await page.keyboard.press(key);
+      await expect.poll(() => words(page)).toEqual([]);
+      await expect(tools(page)).toHaveCount(0);
+      await undo(page);
+      await expect.poll(() => words(page)).toEqual([NAME]);
+      const box = boxOf(sheet, before);
+      await page.mouse.click(centre(box).x, centre(box).y);
+      await expect(tools(page)).toBeVisible();
+    }
+    await tool(page, 'Delete text').click();
+    await expect.poll(() => words(page)).toEqual([]);
+    expect(await inkIn(await save(page))).toBeNull();
+  });
+
+  test('pressed and dragged it goes with the hand, lands where it is let go, and the saved file has it there', async ({
+    page,
+    stayLocal: _stayLocal,
+  }) => {
+    const { sheet, before } = await typed(page);
+    const was = (await inkIn(await save(page)))!;
+    await dragBy(page, centre(boxOf(sheet, before)), { x: 90, y: -60 });
+    await expect.poll(() => movedBy(page, sheet, before)).toEqual([90, -60]);
+    await expect(typing(page)).toHaveCount(0);
+    await expect(tools(page)).toBeVisible();
+    const now = (await inkIn(await save(page)))!;
+    expect(Math.abs(now.x - was.x - 90 / sheet.point)).toBeLessThan(0.6);
+    expect(Math.abs(now.y - was.y + 60 / sheet.point)).toBeLessThan(0.6);
+    expect(Math.abs(now.width - was.width)).toBeLessThan(0.6);
+    // One drag, one Undo.
+    await undo(page);
+    await expect.poll(() => movedBy(page, sheet, before)).toEqual([0, 0]);
+    expect(await words(page)).toEqual([NAME]);
+  });
+
+  test('one that was there when the file was opened moves in one drag, chosen first or not', async ({ page, stayLocal: _stayLocal }) => {
+    await typed(page);
+    const saved = await save(page);
+    await page.goto('/');
+    await openPdf(page, saved);
+    await expect.poll(() => words(page)).toEqual([NAME]);
+    const sheet = await sheetOf(page);
+    const [before] = await typedTexts(page);
+    await dragBy(page, centre(boxOf(sheet, before!)), { x: 50, y: 45 });
+    await expect.poll(() => movedBy(page, sheet, before!)).toEqual([50, 45]);
+    await expect(tools(page)).toBeVisible();
+  });
+
+  test('Move works by a drag, by the arrow keys and by two clicks, and Escape puts it back', async ({ page, stayLocal: _stayLocal }) => {
+    const { sheet, before } = await typed(page);
+    await dragBy(page, centre((await tool(page, 'Move').boundingBox())!), { x: 40, y: 30 });
+    await expect.poll(() => movedBy(page, sheet, before)).toEqual([40, 30]);
+
+    const [dragged] = await typedTexts(page);
+    const inPoints = async () => {
+      const [now] = await typedTexts(page);
+      return [Math.round((now!.x - dragged!.x) * 10) / 10, Math.round((now!.y - dragged!.y) * 10) / 10];
+    };
+    await tool(page, 'Move').focus();
+    for (const key of ['Shift+ArrowUp', 'Shift+ArrowUp', 'ArrowRight', 'ArrowDown']) await page.keyboard.press(key);
+    await page.keyboard.press('Enter');
+    await expect.poll(inPoints).toEqual([1, -19]);
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Escape');
+    await expect.poll(inPoints).toEqual([1, -19]);
+    // The keys kept are one step, whatever number of them.
+    await undo(page);
+    await expect.poll(inPoints).toEqual([0, 0]);
+
+    const move = centre((await tool(page, 'Move').boundingBox())!);
+    await page.mouse.click(move.x, move.y);
+    await page.mouse.move(move.x + 30, move.y - 10, { steps: 5 });
+    await page.mouse.click(move.x + 60, move.y - 45);
+    await expect.poll(() => movedBy(page, sheet, dragged!)).toEqual([60, -45]);
+    await expect(typing(page)).toHaveCount(0);
+    expect(await words(page)).toEqual([NAME]);
+  });
+
+  test('clicked again it opens with its words, and the change is one step to undo', async ({ page, stayLocal: _stayLocal }) => {
+    const { sheet, before } = await typed(page);
+    const box = boxOf(sheet, before);
+    await page.mouse.click(centre(box).x, centre(box).y);
+    await expect(typing(page)).toHaveValue(NAME);
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' and all of her words after it');
+    await page.keyboard.press('Enter');
+    const longer = `${NAME} and all of her words after it`;
+    await expect.poll(() => words(page)).toEqual([longer]);
+    const [after] = await typedTexts(page);
+    expect([after!.x, after!.y, after!.size]).toEqual([before.x, before.y, before.size]);
+    expect(after!.width).toBeGreaterThan(before.width * 2);
+    await expect(tools(page)).toBeVisible();
+    await undo(page);
+    await expect.poll(async () => (await typedTexts(page))[0]).toEqual(before);
+
+    // Emptied, it is gone.
+    await page.mouse.click(centre(box).x, centre(box).y);
+    if ((await typing(page).count()) === 0) await page.mouse.click(centre(box).x, centre(box).y);
+    await typing(page).fill('');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([]);
+  });
+
+  test('its letters are made larger and smaller, and its font and colour are a press away', async ({ page, stayLocal: _stayLocal }) => {
+    const { before } = await typed(page);
+    await tool(page, 'Larger').click();
+    await tool(page, 'Larger').click();
+    await expect.poll(async () => (await typedTexts(page))[0]!.size).toBe(16);
+    const [grown] = await typedTexts(page);
+    expect(Math.abs(grown!.x - before.x)).toBeLessThan(0.1);
+    expect(grown!.width).toBeGreaterThan(before.width * 1.25);
+    // Nothing of it is cut off in the file, in either direction.
+    const ink = (await inkIn(await save(page)))!;
+    expect(ink.x + ink.width).toBeLessThan(grown!.x + grown!.width);
+    expect(ink.width).toBeGreaterThan(before.width * 1.2);
+    await undo(page);
+    await expect.poll(async () => (await typedTexts(page))[0]!.size).toBe(14);
+    await tool(page, 'Smaller').click();
+    await expect.poll(async () => (await typedTexts(page))[0]!.size).toBe(12);
+
+    await tool(page, 'Font and colour').click();
+    await expect(page.locator('embedpdf-container').getByRole('button', { name: 'Bold', exact: true })).toBeVisible();
+  });
+
+  test('Comment has the same: a text box is typed, moved and deleted the same way', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    await chooseTool(page, 'Comment');
+    await useAction(page, 'Text box');
+    const sheet = await sheetOf(page);
+    await type(page, on(sheet, EMPTY), 'Check this');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual(['Check this']);
+    const [before] = await typedTexts(page);
+    await dragBy(page, centre(boxOf(sheet, before!)), { x: 30, y: 40 });
+    await expect.poll(() => movedBy(page, sheet, before!)).toEqual([30, 40]);
+    await page.keyboard.press('Delete');
+    await expect.poll(() => words(page)).toEqual([]);
+  });
+});
+
+test.describe("at 200% scaling, as on the owner's PC", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test('a text is seen where it was typed, lands where it is let go, and the file has it there', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    await type(page, on(sheet, EMPTY), NAME);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([NAME]);
+    const [before] = await typedTexts(page);
+    await dragBy(page, centre(boxOf(sheet, before!)), { x: 47, y: -33 });
+    await expect.poll(() => movedBy(page, sheet, before!)).toEqual([47, -33]);
+    const [after] = await typedTexts(page);
+    await letGo(page);
+    const seen = (await inkSeen(page, sheet, { x: after!.x - 5, y: after!.y - 5, width: after!.width + 10, height: after!.height + 10 }))!;
+    const ink = (await inkIn(await save(page)))!;
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs(ink[side] - seen[side]), `${side}: ${ink[side]} in the file, ${seen[side]} on screen`).toBeLessThan(0.9);
+    }
+  });
+});
+
+test.describe('Arabic', () => {
+  const ARABIC = 'نورة صالح العتيبي';
+
+  test('runs left from the click, and is seen where the saved file has it, in the same letters', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const at = { x: 0.45, y: 0.79 };
+    await type(page, on(sheet, at), ARABIC);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([ARABIC]);
+    const [text] = await typedTexts(page);
+    await letGo(page);
+    const part = { x: text!.x - 8, y: text!.y - 6, width: text!.width + 16, height: text!.height + 12 };
+    const seen = (await inkSeen(page, sheet, part))!;
+    expect(Math.abs(off(seen, { x: at.x * 595.28, y: at.y * 841.89 }, 'right').x)).toBeLessThan(2);
+
+    const saved = await save(page);
+    expect(readFileSync(saved).toString('latin1')).toContain('/WarraqAr');
+    const ink = (await inkIn(saved))!;
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs(ink[side] - seen[side]), `${side}: ${ink[side]} in the file, ${seen[side]} on screen`).toBeLessThan(1);
+    }
+    // Opened again, it is still that text: it moves, and it opens with its words.
+    await page.goto('/');
+    await openPdf(page, saved);
+    await expect.poll(() => words(page)).toEqual([ARABIC]);
+    const again = await sheetOf(page);
+    const [before] = await typedTexts(page);
+    await dragBy(page, centre(boxOf(again, before!)), { x: -35, y: 30 });
+    await expect.poll(() => movedBy(page, again, before!)).toEqual([-35, 30]);
+    const moved = (await inkIn(await save(page)))!;
+    expect(Math.abs(moved.x - ink.x + 35 / again.point)).toBeLessThan(0.8);
+    expect(Math.abs(moved.y - ink.y - 30 / again.point)).toBeLessThan(0.8);
+  });
+
+  test('in the Arabic interface the tools are in Arabic, and the arrows go the way they point', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    await type(page, on(sheet, { x: 0.45, y: 0.79 }), ARABIC);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([ARABIC]);
+    await page.getByRole('menubar').getByRole('combobox', { name: 'Language' }).selectOption({ label: 'العربية' });
+    const row = tools(page, 'مربع النص');
+    await expect(row).toBeVisible();
+    const now = await sheetOf(page);
+    const [before] = await typedTexts(page);
+    expect(overlap((await row.boundingBox())!, boxOf(now, before!))).toBe(false);
+    await row.getByRole('button', { name: 'تحريك' }).focus();
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(async () => {
+        const [after] = await typedTexts(page);
+        return [Math.round(after!.x - before!.x), Math.round(after!.y - before!.y)];
+      })
+      .toEqual([-10, 1]);
+    await row.getByRole('button', { name: 'حذف النص' }).click();
+    await expect.poll(() => words(page)).toEqual([]);
+  });
+});
+
+test.describe('on a page that is stored turned', () => {
+  /** The invoice with its page turned a quarter (/Rotate 90): wider than it is tall. */
+  async function turnedInvoice(): Promise<string> {
+    const { Document } = (await core()) as unknown as {
+      Document: { open(bytes: Uint8Array): { call(op: string, args: string, blobs: Uint8Array[]): unknown; save(): Uint8Array; free(): void } };
+    };
+    const source = Document.open(new Uint8Array(readFileSync(INVOICE)));
+    source.call('pages.rotate', JSON.stringify({ pages: [0], quarterTurns: 1 }), []);
+    const path = 'test-results/typed-on-page-turned-source.pdf';
+    mkdirSync('test-results', { recursive: true });
+    writeFileSync(path, source.save());
+    source.free();
+    return path;
+  }
+
+  test('the words stand upright where the page was clicked, and are dragged the way the hand goes', async ({ page, stayLocal: _stayLocal }) => {
+    const file = await turnedInvoice();
+    await startTyping(page, file);
+    const sheet = await sheetOf(page, 841.89);
+    // The empty strip along the start of the page as it is seen now.
+    const at = { x: 0.06, y: 0.3 };
+    await type(page, on(sheet, at), NAME);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([NAME]);
+    const first = (await inkIn(await save(page), file))!;
+    // Level, not standing on end: as wide as the name is, and one line high.
+    expect(first.width).toBeGreaterThan(first.height * 5);
+    const from = off(first, { x: at.x * 841.89, y: at.y * 595.28 });
+    expect(Math.abs(from.x)).toBeLessThan(2);
+    expect(Math.abs(from.y)).toBeLessThan(2.5);
+
+    const middle = { x: sheet.x + (first.x + first.width / 2) * sheet.point, y: sheet.y + (first.y + first.height / 2) * sheet.point };
+    await dragBy(page, middle, { x: 25, y: 70 });
+    const moved = (await inkIn(await save(page), file))!;
+    expect(Math.abs(moved.x - first.x - 25 / sheet.point)).toBeLessThan(0.8);
+    expect(Math.abs(moved.y - first.y - 70 / sheet.point)).toBeLessThan(0.8);
+  });
+});
+
+test.describe('under a finger', () => {
+  test.use({ hasTouch: true });
+
+  test('a tap starts the text, its tools are large enough, and it goes with the finger', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const at = on(sheet, EMPTY);
+    await page.touchscreen.tap(at.x, at.y);
+    await page.keyboard.type(NAME);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([NAME]);
+    for (const button of await tools(page).getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      expect(Math.min(box.width, box.height), (await button.getAttribute('aria-label')) ?? '').toBeGreaterThanOrEqual(44);
+    }
+    const [before] = await typedTexts(page);
+    const finger = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', to?: Point) =>
+      finger.send('Input.dispatchTouchEvent', { type, touchPoints: to ? [to] : [] });
+    const from = centre(boxOf(sheet, before!));
+    await touch('touchStart', from);
+    for (let n = 1; n <= 8; n += 1) await touch('touchMove', { x: from.x + 5 * n, y: from.y - 6 * n });
+    await touch('touchEnd');
+    await expect.poll(() => movedBy(page, sheet, before!)).toEqual([40, -48]);
+  });
+});
