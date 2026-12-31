@@ -439,6 +439,62 @@ final class DocumentPDFView: PDFView {
             .sorted { $0.accessibilityIdentifier ?? "" < $1.accessibilityIdentifier ?? "" }
     }
 
+    // MARK: The same place when the view changes its width
+
+    /// What was in the middle of the view before it got another width.
+    private struct Place {
+        weak var page: PDFPage?
+        let point: CGPoint
+        let atTop: Bool
+    }
+
+    private var place: Place?
+
+    private var scroller: UIScrollView? { documentView?.superview as? UIScrollView }
+
+    override var frame: CGRect {
+        willSet { remember(before: newValue.width) }
+    }
+
+    override var bounds: CGRect {
+        willSet { remember(before: newValue.width) }
+    }
+
+    /// PDFKit fits the pages to the new width and leaves the pages where they
+    /// were in points, so the page being worked on slid away: in Edit PDF an
+    /// iPad turned on its side went from page 3 to page 2, and its list of
+    /// paragraphs with it (2026-12-31). A new height alone (the keyboard)
+    /// changes no scale, and stays PDFKit's.
+    private func remember(before width: CGFloat) {
+        guard place == nil, bounds.width > 0, width > 0, abs(bounds.width - width) > 0.5,
+              !isUsingPageViewController, let scroller else { return }
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        guard let page = page(for: middle, nearest: true) else { return }
+        place = Place(page: page, point: convert(middle, to: page),
+                      atTop: scroller.contentOffset.y <= -scroller.adjustedContentInset.top + 1)
+        // PDFKit sets its scale again after the first layout.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            layoutIfNeeded()
+            putBack()
+            place = nil
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        putBack()
+    }
+
+    private func putBack() {
+        guard let place, let page = place.page, page.document === document, let scroller else { return }
+        let top = -scroller.adjustedContentInset.top
+        let lowest = max(top, scroller.contentSize.height - scroller.bounds.height + scroller.adjustedContentInset.bottom)
+        let away = convert(place.point, from: page).y - bounds.midY
+        let y = place.atTop ? top : min(max(scroller.contentOffset.y + away, top), lowest)
+        if abs(y - scroller.contentOffset.y) > 0.5 { scroller.contentOffset.y = y }
+    }
+
     private var toolLayerRefs: [WeakView] = []
 
     func register(toolLayer: UIView) {

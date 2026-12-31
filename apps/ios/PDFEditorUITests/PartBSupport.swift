@@ -282,7 +282,13 @@ struct PartBApp {
     func type(_ text: String, into identifier: String) {
         let field = app.textFields[identifier].exists ? app.textFields[identifier] : (app.secureTextFields[identifier].exists ? app.secureTextFields[identifier] : app.textViews[identifier])
         XCTAssertTrue(field.waitForExistence(timeout: 10), "field \(identifier)")
-        field.tap()
+        // A field that took the keyboard by itself needs no tap, and the
+        // keyboard on its way in can lie over it for a moment.
+        let ready = { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+        if !poll(timeout: 1, ready) {
+            _ = poll(timeout: 10) { field.isHittable }
+            field.tap()
+        }
         field.typeText(text)
     }
 

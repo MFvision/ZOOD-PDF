@@ -63,6 +63,11 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   app's windows, above alerts; VoiceOver and the keyboard stop at it. It locks when the whole app is
   left, not when one of two windows is closed. `-warraqLockHolds 1` (Debug) keeps it shut in tests: a
   simulator without a passcode turns the lock off by itself. Not run on a Mac yet.
+- **The page being worked on stays when the view gets another width** (an iPad turned, a list opened
+  beside the pages): `DocumentPDFView` puts the same place back in the middle (`remember`,
+  `putBack`). In Edit PDF a turn went from page 3 to page 2. Not run on a Mac yet.
+- **A screen that stops answering in a test run** is written down as it happens: the Debug app beats
+  once a second (`App/MainPulse.swift`) and `scripts/ios/watch-stuck.sh` samples it when it stops.
 - **What is made of a protected file opens without its password** (L26 in the bug list), and nothing
   said so. As on the computer, the new file stays open and the person is told, where the file is
   handed over: Export, pages taken out or split, Quick tools, Batch, a presentation made from it, and

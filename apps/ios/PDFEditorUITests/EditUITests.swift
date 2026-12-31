@@ -23,7 +23,10 @@ final class EditUITests: XCTestCase {
             if button.frame.minX < screen.minX + 2 { bar.swipeRight() } else { bar.swipeLeft() }
             tries += 1
         }
-        XCTAssertTrue(ui.poll(timeout: 10) { button.exists && button.isHittable }, "edit button \(identifier): \(ui.tree)")
+        let ready = ui.poll(timeout: 10) { button.exists && button.isHittable }
+        // What lies over it, first: a run's log keeps one line.
+        let over = ready ? [] : ui.app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
+        XCTAssertTrue(ready, "edit button \(identifier), there \(button.exists) at \(button.exists ? button.frame : .zero), alerts \(over): \(ui.tree)")
         button.tap()
         return button
     }
@@ -109,7 +112,7 @@ final class EditUITests: XCTestCase {
         // A longer text than the paragraph had is set smaller to fit its
         // box, and the editor says so in an alert over everything else.
         let fitted = ui.app.alerts.firstMatch
-        if fitted.waitForExistence(timeout: 3) { fitted.buttons.firstMatch.tap() }
+        if fitted.waitForExistence(timeout: 10) { fitted.buttons.firstMatch.tap() }
         // On iPad the inspector's row is the core's reading of the paragraph,
         // read again after the edit; the page element holds the text of
         // whichever page PDFKit calls current, and on a tall iPad two are on

@@ -126,7 +126,12 @@ final class IPadDocumentUITests: XCTestCase {
     }
 
     private func cancel(_ ui: PartBApp) {
-        let button = ui.app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "إلغاء"])).allElementsBoundByIndex.last { $0.isHittable }
+        // The sheet may still be on its way in, with the keyboard.
+        var button: XCUIElement?
+        _ = ui.poll(timeout: 15) {
+            button = ui.app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "إلغاء"])).allElementsBoundByIndex.last { $0.isHittable }
+            return button != nil
+        }
         XCTAssertNotNil(button, "a way out: \(ui.tree)")
         button?.tap()
     }
@@ -231,12 +236,22 @@ final class IPadDocumentUITests: XCTestCase {
             look(ui, "edit-links", language: language, needs: ["edit.inspector", "edit.done"])
             press(ui, "edit.done")
         }
-        try screen("page-marks", needs: ["marks.kind", "marks.preview", "marks.add", "marks.cancel"]) { ui.more("document.pageMarks") } close: { press(ui, "marks.cancel") }
+        try screen("page-marks", needs: ["marks.kind", "marks.preview", "marks.add", "marks.cancel"]) {
+            ui.more("document.pageMarks")
+            // The page is drawn with the mark on it once there is one.
+            let words = element(ui, "marks.watermark.text")
+            XCTAssertTrue(ui.bringUp(words), "the watermark's words: \(ui.tree)")
+            words.tap()
+            words.typeText("1")
+            ui.bringDown(element(ui, "marks.preview"))
+        } close: { press(ui, "marks.cancel") }
 
         // Redact, with its list beside the pages and its two sheets.
         try screen("redact", needs: ["redact.done", "redact.find", "redact.hidden", "redact.list"]) { ui.more("document.redact") } close: {
             press(ui, "redact.find")
-            look(ui, "redact-find", language: language, needs: ["redact.find.query", "redact.find.go", "redact.find.close"])
+            look(ui, "redact-find", language: language, needs: ["redact.find.query", "redact.find.close"])
+            // Under the patterns, at the end of the sheet's list.
+            XCTAssertTrue(ui.bringUp(ui.app.buttons["redact.find.go"]), "Find is in reach: \(ui.tree)")
             press(ui, "redact.find.close")
             press(ui, "redact.hidden")
             look(ui, "redact-hidden", language: language, needs: ["hidden.check", "hidden.close"])
