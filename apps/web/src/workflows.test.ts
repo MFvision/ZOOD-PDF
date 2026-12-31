@@ -87,4 +87,9 @@ describe('every workflow', () => {
     expect(release).toMatch(/^ {10}scripts\/ci\/release-base\.sh HEAD origin\/app$/m);
     expect(release).toMatch(/^ {2}build:\n {4}name: .+\n {4}needs: base$/m);
   });
+
+  it('that makes a release first asks for every model and voice the app downloads later', () => {
+    const release = workflows.find(({ name }) => name === 'desktop-release.yml')?.text ?? '';
+    expect(release.split(/^ {2}build:$/m)[0]).toMatch(/^ {8}run: node scripts\/ci\/model-addresses\.mjs$/m);
+  });
 });
