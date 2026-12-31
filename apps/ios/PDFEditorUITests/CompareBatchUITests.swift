@@ -96,17 +96,12 @@ final class CompareBatchUITests: XCTestCase {
         try data.write(to: url.appending(path: "\(name)-\(slug).jpg"), options: .atomic)
     }
 
-    /// Taps the home's Batch card, brought up from under the bars first (on a
-    /// phone it sits low, where the bottom bar takes the tap).
-    private func openBatch(_ app: XCUIApplication, _ card: XCUIElement) {
-        XCTAssertTrue(card.waitForExistence(timeout: 60), "the home's Batch card")
-        let window = app.windows.firstMatch.frame
-        var tries = 0
-        while card.frame.maxY > window.maxY - 160, tries < 4 {
-            app.swipeUp(velocity: .slow)
-            tries += 1
-        }
-        card.tap()
+    /// Taps the home's Batch tile. It is one of the small tools under the
+    /// cards since the Library was rebuilt (0.3.0), in a lazy grid below the
+    /// fold: it is not made until the home is scrolled to it.
+    private func openBatch(_ app: XCUIApplication) {
+        XCTAssertTrue(element(app, "library.home").waitForExistence(timeout: 60), "Home: \(app.debugDescription.prefix(2000))")
+        app.homeCard("home.batch").tap()
         let add = app.buttons["batch.addStep"]
         XCTAssertTrue(add.waitForExistence(timeout: 20), "Batch opens: \(app.debugDescription.prefix(2000))")
         // The cover is still sliding in when its buttons appear.
@@ -265,8 +260,7 @@ final class CompareBatchUITests: XCTestCase {
         try Data("%PDF-1.7\nthis is not a PDF at all\n%%EOF".utf8).write(to: imports.appending(path: "broken.pdf"))
 
         let app = launch(language: "en", documents: documents, imports: imports)
-        let card = app.buttons["home.batch"]
-        openBatch(app, card)
+        openBatch(app)
 
         // One step: delete page 1.
         addStep(app, "deletePages", label: "Delete pages")
@@ -325,7 +319,7 @@ final class CompareBatchUITests: XCTestCase {
         let confirm = app.buttons["batch.save.confirm"]
         (confirm.exists ? confirm : app.alerts.buttons["Save"].firstMatch).tap()
         app.buttons["batch.close"].tap()
-        openBatch(app, card)
+        openBatch(app)
         let saved = app.buttons["batch.saved.Cover"]
         XCTAssertTrue(saved.waitForExistence(timeout: 20), "the saved sequence is listed")
         XCTAssertFalse(element(app, "batch.step.0").exists, "a fresh screen has no steps")
@@ -341,8 +335,7 @@ final class CompareBatchUITests: XCTestCase {
         let imports = try folder("batch-ar-imports")
         try FileManager.default.copyItem(at: fixture(invoice), to: imports.appending(path: "\(invoice).pdf"))
         let app = launch(language: "ar", documents: documents, imports: imports)
-        let card = app.buttons["home.batch"]
-        openBatch(app, card)
+        openBatch(app)
         addStep(app, "compress", label: "ضغط")
         app.buttons["batch.addLibrary"].tap()
         app.buttons["batch.library.\(invoice)"].tap()

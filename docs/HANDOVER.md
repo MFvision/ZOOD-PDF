@@ -319,8 +319,8 @@ holds the test of each fix.
 - **Organize** runs one change after another (`PagesModel.perform`), and what is chosen or aimed at
   follows its page through the changes before it (`PageChange`). Files brought in together keep
   their order, a file with a password is asked about, one that cannot be read is named.
-- **Quick split** gives every page or says it failed; **Combine** (My files, Share, Shortcuts) is
-  made with every file in it or not at all, and names the file at fault. **File names** are cut to
+- **Quick split** gives every page or says it failed; **Combine** (My files, Share, Shortcuts) names
+  every file it could not take: unreadable, or behind a password. **File names** are cut to
   the 255 bytes a device takes (`Export/FileNames.swift`): 120 chosen pages listed in a name were refused.
 - **Sort with ZOOD**, found on the way: a long file was split into its first 40 pages and then put
   aside. It now splits all of it, or leaves the file where it was and says so.
