@@ -60,8 +60,6 @@ pub const TOOLS: &[&str] = &[
 ];
 /// The tool that is the editor's own: its file opens there, at that tool.
 pub const EDITOR_TOOLS: &[(&str, &str)] = &[("sign", "fillSign")];
-/// More than anyone selects by hand; a bound on what one request holds.
-const MAX_FILES: usize = 500;
 /// How long requests for the same tool are gathered before the window opens.
 const GATHER: Duration = Duration::from_millis(450);
 /// A quick window that has not asked for its job by then is shown again and
@@ -151,7 +149,7 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
             tool = TOOLS.iter().find(|t| **t == id).map(|t| t.to_string());
             continue;
         }
-        if arg.starts_with("--") || files.len() >= MAX_FILES {
+        if arg.starts_with("--") {
             continue;
         }
         let path = PathBuf::from(arg);
@@ -159,17 +157,22 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
             Some(cwd) if path.is_relative() => cwd.join(path),
             _ => path,
         };
-        if path.is_file() && !files.contains(&path) {
+        if path.is_file() {
             files.push(path);
         }
     }
-    Some(QuickRequest { tool, files })
+    let mut once = Vec::new();
+    gather(&mut once, files);
+    Some(QuickRequest { tool, files: once })
 }
 
-/// Adds a request's files to those gathered for its tool, each once.
+/// Adds a request's files to those gathered for its tool, each once. All of
+/// them: a file dropped here would be missing from what the tool makes, with
+/// nobody told.
 fn gather(gathered: &mut Vec<PathBuf>, files: Vec<PathBuf>) {
+    let mut seen: HashSet<PathBuf> = gathered.iter().cloned().collect();
     for file in files {
-        if gathered.len() < MAX_FILES && !gathered.contains(&file) {
+        if seen.insert(file.clone()) {
             gathered.push(file);
         }
     }
@@ -474,7 +477,6 @@ pub fn quick_outcome<R: Runtime>(
         .iter()
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && p.is_file() && scope.is_allowed(p))
-        .take(MAX_FILES)
         .collect();
     if let Ok(mut kept) = state.made.lock() {
         if kept.len() + files.len() > MAX_MADE {

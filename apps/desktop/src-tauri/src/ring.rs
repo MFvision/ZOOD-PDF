@@ -464,7 +464,6 @@ fn let_go(paths: &[PathBuf]) -> Vec<PathBuf> {
     paths
         .iter()
         .filter_map(|p| crate::lnk::file_of(p))
-        .take(500)
         .collect()
 }
 
@@ -1105,9 +1104,6 @@ mod shortcut {
         SHORTCUT,
     };
 
-    /// The most files the shortcut takes, as a drag would.
-    const MAX_FILES: usize = 500;
-
     /// Puts the shortcut on `keys`, or on the default when those will not do.
     pub fn register<R: Runtime>(app: &AppHandle<R>, keys: &str) {
         if listen(app, keys).is_err() && keys != SHORTCUT {
@@ -1183,13 +1179,11 @@ mod shortcut {
     /// One path a line, as the scripts below print them: existing files only.
     pub fn parse(output: &str) -> Vec<PathBuf> {
         let mut files: Vec<PathBuf> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for line in output.lines().map(str::trim).filter(|l| !l.is_empty()) {
             let path = PathBuf::from(line);
-            if path.is_absolute() && path.is_file() && !files.contains(&path) {
+            if path.is_absolute() && path.is_file() && seen.insert(path.clone()) {
                 files.push(path);
-                if files.len() >= MAX_FILES {
-                    break;
-                }
             }
         }
         files
