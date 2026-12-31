@@ -28,11 +28,17 @@ final class PicturesTests: XCTestCase {
     // MARK: - Combine
 
     func testEveryPageOfATIFFIsAPage() async throws {
-        let made = try await combine([put(Self.tiff(pages: 3, smallCopy: true), "fax.tiff")])
+        let made = try await combine([put(Self.tiff(pages: 3, smallCopyAt: 1), "fax.tiff")])
         XCTAssertEqual(made.pages, 3, "three pages, and not the small copy of the first")
         XCTAssertEqual(made.said, "", "nothing is missing")
-        let read = PicturePages.read(Self.tiff(pages: 3, smallCopy: true), maxPixels: 2200, room: .app)
-        XCTAssertEqual(read?.pages.map { UIImage(data: $0)?.cgImage?.width }, [120, 120, 120], "the pages, and none of them the small copy")
+        // Each page has a width of its own, so a page lost or in another's place shows.
+        for smallCopy in [0, 1, 3] {
+            let file = Self.tiff(pages: 3, smallCopyAt: smallCopy)
+            XCTAssertEqual(PicturePages.count(of: file), 3)
+            let read = PicturePages.read(file, maxPixels: 2200, room: .app)
+            XCTAssertEqual(read?.pages.map { UIImage(data: $0)?.cgImage?.width }, [120, 121, 122], "the pages in order, the small copy at \(smallCopy) left out")
+            XCTAssertEqual(read?.missing, 0)
+        }
     }
 
     func testCombiningNamesAPictureThatCannotBeRead() async throws {
@@ -163,12 +169,12 @@ final class PicturesTests: XCTestCase {
     }
 
     /// A grey TIFF of `pages` pages, written by hand so that the small copy
-    /// some scanners keep of the first page can be put in after it.
-    static func tiff(pages: Int, smallCopy: Bool = false) -> Data {
+    /// some scanners keep of the first page can be put in, after it or elsewhere.
+    static func tiff(pages: Int, smallCopyAt: Int? = nil) -> Data {
         var out: Data = Data("II".utf8) + word(42) + long(0)
         var link = 4
-        var images = Array(repeating: (width: 120, height: 160, copy: 0), count: pages)
-        if smallCopy { images.insert((width: 30, height: 40, copy: 1), at: 1) }
+        var images = (0..<pages).map { (width: 120 + $0, height: 160, copy: 0) }
+        if let smallCopyAt { images.insert((width: 30, height: 40, copy: 1), at: smallCopyAt) }
         for image in images {
             let pixels = out.count
             out += Data(repeating: 180, count: image.width * image.height)
