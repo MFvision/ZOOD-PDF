@@ -62,8 +62,10 @@ pub const TOOLS: &[&str] = &[
 pub const EDITOR_TOOLS: &[(&str, &str)] = &[("sign", "fillSign")];
 /// More than anyone selects by hand; a bound on what one request holds.
 const MAX_FILES: usize = 500;
-/// How long requests for the same tool are gathered before the window opens.
+/// The window opens once no request for the same tool has come for this long.
 const GATHER: Duration = Duration::from_millis(450);
+/// The most waits of [`GATHER`] for one window: a minute and a half.
+const MAX_GATHERS: u32 = 200;
 /// A quick window that has not asked for its job by then is shown again and
 /// the log says so (the owner's right-click did nothing while ZOOD ran in
 /// the tray, and nothing said why).
@@ -167,9 +169,18 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
 }
 
 /// Waits for the requests of one tool to stop arriving. `count` is how many
-/// files have come, `pause` waits a [`GATHER`].
-fn until_all_came(_count: impl Fn() -> usize, mut pause: impl FnMut()) {
-    pause();
+/// files have come, `pause` waits a [`GATHER`]. A pause in which nothing came
+/// is the end; so is [`MAX_GATHERS`], should files come for ever.
+fn until_all_came(count: impl Fn() -> usize, mut pause: impl FnMut()) {
+    let mut had = count();
+    for _ in 0..MAX_GATHERS {
+        pause();
+        let has = count();
+        if has == had {
+            return;
+        }
+        had = has;
+    }
 }
 
 /// Takes a request: its files go in the file scope, and a window opens once
