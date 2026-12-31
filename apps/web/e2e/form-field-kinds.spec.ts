@@ -202,6 +202,25 @@ for (const [key, kind, type] of [['action.textField', 'text field', 'text'], ['a
   });
 }
 
+test('a radio button drawn on its own and then given the name of another joins its question, unasked', async ({ page, stayLocal: _ }) => {
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await start(page, 'en', ENGLISH);
+  await tool(page, 'en', 'tool.prepareForm');
+  await make(page, 'en', 'action.radio', [0.3, 0.8], [0.33, 0.822], 'Payment');
+  // The tool put away: the next button starts a question of its own.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => activeMode(page)).toBe('pointerMode');
+  await make(page, 'en', 'action.radio', [0.5, 0.8], [0.53, 0.822], 'Payment');
+  const saved = await save(page, 'kind-radio-named-later');
+  expect(asked, 'no browser box').toEqual([]);
+  const fields = await fieldsIn(saved);
+  expect(fields.map((field) => [field.name, field.type, field.widgets.length, new Set(field.states).size])).toEqual([['Payment', 'radio', 2, 2]]);
+});
+
 test('a list whose choices are typed one after another without a pause, and saved at once, has every one of them', async ({ page, stayLocal: _ }) => {
   await start(page, 'en', ENGLISH);
   await tool(page, 'en', 'tool.prepareForm');
