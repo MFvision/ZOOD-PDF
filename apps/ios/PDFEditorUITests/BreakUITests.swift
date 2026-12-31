@@ -169,9 +169,18 @@ final class BreakUITests: XCTestCase {
         pause(10)
         shot(picture)
         let told = again.descendants(matching: .any).matching(copy).firstMatch.exists
+        // The line opens the copy, or is put away.
+        let line = again.descendants(matching: .any)["library.kept"].firstMatch
+        if line.exists {
+            again.buttons["library.kept.close"].firstMatch.tap()
+            XCTAssertTrue(line.waitForNonExistence(timeout: 10), "the line goes when it is closed")
+        }
         again.terminate()
         again.launchArguments += ["-startScreen", "files"]
         again.launch()
+        // On an iPhone "My files" lists the places; the files are one tap in.
+        let place = again.descendants(matching: .any)["files.documents"].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .phone, place.waitForExistence(timeout: 20) { place.tap() }
         let kept = again.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'recovered'")).firstMatch.waitForExistence(timeout: 20)
         shot("\(picture)-files")
         return (kept, told)
@@ -273,13 +282,24 @@ final class BreakUITests: XCTestCase {
                 app.launchArguments = [
                     "-AppleLanguages", "(\(language))", "-AppleLocale", language == "ar" ? "ar_SA" : "en_US",
                     "-language", language, "-appearance", appearance, "-theme", "zood", "-warraqFresh", "1", "-warraqImport", try demo().path,
+                    // The iPhone comes back to the tab an earlier test left it on (My files), and Home is then
+                    // not on screen: every tool was passed over without a word (run 53024763879).
+                    "-startScreen", "home",
                 ]
                 app.launch()
-                guard element(app, "library.home").waitForExistence(timeout: 60) else { say("screens", "no Home"); continue }
+                guard element(app, "library.home").waitForExistence(timeout: 60) else {
+                    // Seen by nobody until the log was read: a walk that looks at nothing fails.
+                    say("screens", "\(tool) \(language) \(appearance): no Home")
+                    shot("no-home-\(tool)-\(language)-\(appearance)")
+                    XCTFail("Home is on screen, to open \(tool) from")
+                    app.terminate()
+                    return
+                }
                 if tool == "quickTools" { shot("home-\(language)-\(appearance)") }
                 guard openTool(app, tool) else {
                     say("screens", "\(tool) \(language) could not be opened from here")
                     shot("missing-\(tool)-\(language)")
+                    XCTFail("\(tool) can be opened in \(language)")
                     app.terminate()
                     continue
                 }
@@ -303,7 +323,7 @@ final class BreakUITests: XCTestCase {
     /// Sort joins two files; the originals can be had back later.
     func testSortKeepsTheOriginalsWithinReach() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-language", "en", "-warraqFresh", "1", "-warraqImport", try demo().path]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-language", "en", "-warraqFresh", "1", "-warraqImport", try demo().path, "-startScreen", "home"]
         app.launch()
         XCTAssertTrue(element(app, "library.home").waitForExistence(timeout: 60))
         guard openTool(app, "sort") else { say("sort-originals", "Sort could not be opened"); return }
