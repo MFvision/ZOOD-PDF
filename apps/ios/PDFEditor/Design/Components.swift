@@ -76,6 +76,15 @@ struct ToolbarStatus: View {
     }
 }
 
+extension UIKeyboardType {
+    /// The keyboard for a number. An iPad's number pad floats beside its
+    /// field, and on Go to page it lay over Cancel and the field itself
+    /// (run 53024763879); the docked keyboard's figures cover nothing.
+    @MainActor static var digits: UIKeyboardType {
+        UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad
+    }
+}
+
 /// A sheet with a title and a Done button, sized to its content on a
 /// phone. What it shows is the caller's; the chrome is always the same.
 struct AppSheet<Content: View>: View {
