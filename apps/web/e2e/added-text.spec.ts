@@ -51,7 +51,11 @@ async function boxOf(locator: Locator): Promise<Box> {
  * screen down by its height, which is no move of the text.
  */
 async function onPage(first: Locator, locator: Locator): Promise<Box> {
-  const [sheet, box] = [await boxOf(first.locator('canvas.page-canvas')), await boxOf(locator)];
+  // The block first: it is brought into view, which scrolls the page, and the
+  // page's corner measured before that was where the page no longer is.
+  const box = await boxOf(locator);
+  const sheet = await first.locator('canvas.page-canvas').boundingBox();
+  if (!sheet) throw new Error('the page is not on screen');
   return { x: box.x - sheet.x, y: box.y - sheet.y, width: box.width, height: box.height };
 }
 
