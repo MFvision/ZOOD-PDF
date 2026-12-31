@@ -3095,6 +3095,21 @@ mod tests {
         let out = doc.to_pdfa(&options(Level::A2b)).unwrap();
         assert!(out.findings.passed(), "{:#?}", out.findings.items);
         assert!(PdfDocument::open(out.bytes, None).is_ok());
+        // The standard allows no protection. It is told with everything else
+        // that was changed: the copy opened without its password in silence.
+        assert!(out.changes.contains(&("protection", String::new())));
+        // A file whose limits are all it had loses those too.
+        let limited = PdfDocument::open(
+            corpus("generated/variant-encrypted-aes256-owner-only.pdf"),
+            None,
+        )
+        .unwrap();
+        let out = limited.to_pdfa(&options(Level::A2b)).unwrap();
+        assert!(out.changes.contains(&("protection", String::new())));
+        let plain =
+            PdfDocument::open(corpus("generated/chrome-cairo-mixed-invoice.pdf"), None).unwrap();
+        let out = plain.to_pdfa(&options(Level::A2b)).unwrap();
+        assert!(!out.changes.iter().any(|(kind, _)| *kind == "protection"));
     }
 
     /// Every Arabic file in the corpus, at every level: converted, read

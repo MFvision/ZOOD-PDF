@@ -723,6 +723,18 @@ mod tests {
     }
 
     #[test]
+    fn a_protected_file_loses_its_password_and_says_so() {
+        let doc = PdfDocument::open(
+            corpus("generated/variant-encrypted-aes256.pdf"),
+            Some("warraq"),
+        )
+        .unwrap();
+        let out = doc.to_pdfx(&options(PRESS)).unwrap();
+        assert!(PdfDocument::open(out.bytes, None).is_ok());
+        assert!(out.changes.contains(&("protection", String::new())));
+    }
+
+    #[test]
     fn a_monitor_profile_is_not_a_press() {
         let doc =
             PdfDocument::open(corpus("generated/chrome-cairo-mixed-invoice.pdf"), None).unwrap();
