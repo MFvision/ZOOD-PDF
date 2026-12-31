@@ -135,6 +135,8 @@ import {
   toolVerdict,
   withBestPick,
 } from './checks';
+import { IN_SETTINGS, problemWords } from './problems';
+import type { Problem } from './problems';
 import type { MadeCheck, MadeFile, StepEnd, ToolDone, Verdict } from './checks';
 import {
   ANSWER_MS,
@@ -474,7 +476,7 @@ type Phase =
       source?: string;
     }
   | { kind: 'decked'; words: string; say: string; file?: MadeFile }
-  | { kind: 'problem'; message: TKey; detail?: string };
+  | ({ kind: 'problem' } & Problem);
 
 /** Something is being done or written: what Esc in the app in front stops. An answer, a question and a list to read are not. */
 const WORKING: ReadonlySet<Phase['kind']> = new Set<Phase['kind']>(['listening', 'hearing', 'reading', 'drafting', 'thinking', 'answering', 'researching', 'tooling', 'guide']);
@@ -532,17 +534,6 @@ let asked = 0;
 
 /** A lane's request has gone: closed, or a new one begun. It ends there, and says nothing. */
 class Gone extends Error {}
-
-function errorKey(error: unknown): { message: TKey; detail: string } {
-  const text = error instanceof Error ? error.message : String(error);
-  if (text.includes('E_MODEL_MISSING')) return { message: 'ask.problem.models', detail: '' };
-  if (text.includes('E_MIC')) return { message: 'ask.problem.mic', detail: '' };
-  if (text.includes('E_CANCELLED')) return { message: 'ask.problem.stopped', detail: '' };
-  if (text.includes('E_TIMEOUT')) return { message: 'ask.problem.timeout', detail: '' };
-  if (text.includes('E_TOO_BIG')) return { message: 'ask.problem.tooBig', detail: '' };
-  if (text.includes('E_SCREEN')) return { message: 'ask.problem.screen', detail: '' };
-  return { message: 'ask.problem.failed', detail: text.replace(/^E_[A-Z_]+:\s*/, '') };
-}
 
 /**
  * Ask ZOOD's island: a small card at the top of the screen — while it
@@ -795,7 +786,9 @@ function Island() {
 
   /** A lane's error as the card says it. A step stopped at its limit says that, not only that it stopped. */
   const problemOf = (error: unknown): Phase => {
-    const key = errorKey(error);
+    const key = problemWords(error);
+    // The words it came in are for whoever is asked to help.
+    if (key.hint) uiLog(`ask: ${String(error).slice(0, 300)}`);
     if (skipping.current === 'time' && key.message === 'ask.problem.stopped') return { kind: 'problem', message: 'ask.problem.timeout' };
     return { kind: 'problem', ...key };
   };
@@ -952,7 +945,7 @@ function Island() {
               }
             : (found ??
               (phase.kind === 'problem'
-                ? { end: 'failed', note: [translate(language, phase.message), phase.detail].filter(Boolean).join(' ') }
+                ? { end: 'failed', note: translate(language, phase.message) }
                 : { end: 'done', note: '' }));
       run.ends[run.at] = end.end;
       run.notes[run.at] = end.note;
@@ -1370,19 +1363,24 @@ function Island() {
     void invokeHost('ask_made_open', { path: file.path, reveal }).catch(() => setGoneFile(file.path));
   };
 
-  /** History: Settings › AI at its Request history, where every request is kept with its ticks, its answer and its files. */
-  const openHistory = () => {
-    setHistoryFailed(false);
+  /** ZOOD PDF's Settings, at one setting or page of it; `failed` says that it could not be opened. */
+  const openSettingsAt = (setting: string, label: string, failed: () => void) => {
     void (async () => {
       // Whether the editor had to be started first: a failure here shows in the command below.
       if (await invokeHost('ask_open_editor').catch(() => false)) await sleep(2500);
-      const step: BookStep = { id: 'setting', setting: 'askHistory', value: null, label: t('ask.history.title') };
+      const step: BookStep = { id: 'setting', setting, value: null, label };
       await invokeHost('ask_command', { step, mode: 'do' });
     })().catch((error: unknown) => {
       // Said under the button: it used to do nothing.
-      uiLog(`ask: history not opened: ${String(error)}`);
-      setHistoryFailed(true);
+      uiLog(`ask: ${setting} not opened: ${String(error)}`);
+      failed();
     });
+  };
+
+  /** History: Settings › AI at its Request history, where every request is kept with its ticks, its answer and its files. */
+  const openHistory = () => {
+    setHistoryFailed(false);
+    openSettingsAt('askHistory', t('ask.history.title'), () => setHistoryFailed(true));
   };
 
   /** The island goes at once, and what it was doing with it. */
@@ -2925,12 +2923,10 @@ function Island() {
         const wanted = listening.current;
         listening.current = false;
         if (!wanted && !heard.problem) return;
-        if (heard.problem)
-          return setPhase({
-            kind: 'problem',
-            message: 'ask.problem.mic',
-            detail: heard.problem.replace(/^E_[A-Z_]+:\s*/, ''),
-          });
+        if (heard.problem) {
+          uiLog(`ask: the microphone: ${heard.problem.slice(0, 300)}`);
+          return setPhase({ kind: 'problem', ...problemWords(`E_MIC: ${heard.problem}`) });
+        }
         if (heard.short) return setPhase({ kind: 'short', tapped });
         void hear();
       }),
@@ -3446,7 +3442,14 @@ function Island() {
           {t('ask.struck.notice')}
         </p>
       )}
-      {phase.kind === 'problem' && phase.detail && <p className="ask-detail">{phase.detail}</p>}
+      {phase.kind === 'problem' && phase.hint && <p className="ask-detail">{t(phase.hint)}</p>}
+      {phase.kind === 'problem' && IN_SETTINGS.has(phase.message) && (
+        <div className="ask-actions">
+          <button type="button" className="ask-do" onClick={() => openSettingsAt('page:ai', t('settings.title'), () => setPhase({ kind: 'problem', message: 'ask.problem.editor' }))}>
+            {t('ask.openSettings')}
+          </button>
+        </div>
+      )}
       {phase.kind === 'guide' && (
         <div className="ask-plan ask-guide-card">
           <p className="ask-words" dir="auto">
