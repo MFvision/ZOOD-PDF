@@ -9,6 +9,7 @@
 //! block of its own, met where its words are now.
 use serde::Deserialize;
 use serde_json::json;
+use warraq_pdf::ops::Words;
 
 use super::{args, Reply};
 use crate::{CoreError, Document};
@@ -19,10 +20,14 @@ struct Add {
     x: f32,
     y: f32,
     size: f32,
+    /// A line for each of its own.
     text: String,
     /// Red, green and blue, 0 to 1; black without it.
     #[serde(default)]
     color: Option<[f32; 3]>,
+    /// How far a line runs from `x` before it wraps; without it none does.
+    #[serde(default)]
+    width: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -80,7 +85,15 @@ pub fn call(
             let a: Add = args(json)?;
             finite(&[a.x, a.y, a.size])?;
             let font = font(blobs);
-            let para = doc.add_block(a.page, (a.x, a.y), a.size, &a.text, &font, a.color)?;
+            let words = Words {
+                text: &a.text,
+                font: &font,
+                size: a.size,
+                at: (a.x, a.y + a.size),
+                width: a.width,
+                color: a.color,
+            };
+            let para = doc.add_block(a.page, &words)?;
             Reply::of(&json!({ "para": para }))
         }
         "move" => {

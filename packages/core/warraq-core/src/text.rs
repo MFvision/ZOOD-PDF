@@ -8,6 +8,7 @@
 //! changed or moved stay a block of their own.
 use serde::Serialize;
 use warraq_pdf::blocks::{Face, Held, Layout, NewText};
+use warraq_pdf::ops::Words;
 use warraq_pdf::ownfont::PageFonts;
 use warraq_pdf::Matrix;
 use warraq_text::{Direction, Paragraph, TextLine};
@@ -561,38 +562,35 @@ impl Document {
         font: &[u8],
         color: Option<[f32; 3]>,
     ) -> Result<(), CoreError> {
-        self.add_block(index, (x, y), size, text, font, color)?;
+        let words = Words {
+            text,
+            font,
+            size,
+            at: (x, y + size),
+            width: None,
+            color,
+        };
+        self.add_block(index, &words)?;
         Ok(())
     }
 
-    /// `add_text_in_color`, and where the new block is among the page's
-    /// paragraphs.
-    pub fn add_block(
-        &mut self,
-        index: usize,
-        (x, y): (f32, f32),
-        size: f32,
-        text: &str,
-        font: &[u8],
-        color: Option<[f32; 3]>,
-    ) -> Result<usize, CoreError> {
-        if text.trim().is_empty() {
+    /// Draws new words on a page as a block of their own, never smaller than
+    /// they are asked for, whatever is printed under them. Returns where the
+    /// block is among the page's paragraphs.
+    pub fn add_block(&mut self, index: usize, words: &Words<'_>) -> Result<usize, CoreError> {
+        let size = words.size;
+        if words.text.trim().is_empty() {
             return Err(warraq_pdf::Error::Edit("there is no text to add".into()).into());
         }
         if !(size.is_finite() && size > 0.0) {
             return Err(warraq_pdf::Error::Edit(format!("font size {size} is not usable")).into());
         }
+        if words.width.is_some_and(|w| !(w.is_finite() && w > 0.0)) {
+            return Err(CoreError::Args("the width is not one".into()));
+        }
         // `page_size` is also the page check: an index out of range fails here.
         self.page_size(index)?;
-        let id = warraq_pdf::ops::add_line(
-            self.pdf_mut(),
-            index,
-            text,
-            font,
-            size,
-            (x, y + size),
-            color,
-        )?;
+        let id = warraq_pdf::ops::add_words(self.pdf_mut(), index, words)?;
         self.refresh_after_edit()?;
         self.paragraph_of_block(index, id)
     }

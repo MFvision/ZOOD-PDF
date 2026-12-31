@@ -244,26 +244,47 @@ pub fn append_line_in_color(
     y: f32,
     color: Option<[f32; 3]>,
 ) -> Result<()> {
-    let (x, baseline) = pdf.display_frame(page_index)?.shown(x_edge, y);
-    add_line(pdf, page_index, text, font, size, (x, baseline), color)?;
+    let at = pdf.display_frame(page_index)?.shown(x_edge, y);
+    let words = Words {
+        text,
+        font,
+        size,
+        at,
+        width: None,
+        color,
+    };
+    add_words(pdf, page_index, &words)?;
     Ok(())
 }
 
-/// A line of new words on the page as shown: `x` is where it starts — its
-/// left edge, or its right one for right-to-left text — and `baseline` is
-/// down from the top. Returns the number of the block it is.
-pub fn add_line(
-    pdf: &mut PdfDocument,
-    page_index: usize,
-    text: &str,
-    font: &[u8],
-    size: f32,
-    (x, baseline): (f32, f32),
-    color: Option<[f32; 3]>,
-) -> Result<u32> {
-    let face = Face::given(font, false)?;
-    // A little more than its width, so that a rounding never wraps it.
-    let width = face.width(text) * size * 1.001 + 0.1;
+/// Words to put on a page, as it is shown.
+#[derive(Debug, Clone, Copy)]
+pub struct Words<'a> {
+    pub text: &'a str,
+    /// The font file they are drawn in.
+    pub font: &'a [u8],
+    pub size: f32,
+    /// Where they start — the left edge of their lines, or the right one of
+    /// right-to-left text — and their first baseline, down from the top.
+    pub at: (f32, f32),
+    /// How far a line runs from there before it wraps. Without it only the
+    /// text itself ends one.
+    pub width: Option<f32>,
+    /// Red, green and blue from 0 to 1; black without it.
+    pub color: Option<[f32; 3]>,
+}
+
+/// Puts new words on a page, as a block of their own and as large as they
+/// are asked for. Returns the block's number.
+pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) -> Result<u32> {
+    let Words { text, size, .. } = *words;
+    let (x, first_baseline) = words.at;
+    let face = Face::given(words.font, false)?;
+    let width = words.width.map_or_else(
+        // A little more than its width, so that a rounding never wraps it.
+        || face.width(text) * size * 1.001 + 0.1,
+        |width| width.max(size),
+    );
     let direction = warraq_text::base_direction(text);
     let edges = match direction {
         Direction::Rtl => (x - width, x),
@@ -278,11 +299,11 @@ pub fn add_line(
             size,
             leading: size * 1.2,
             edges,
-            first_baseline: baseline,
+            first_baseline,
             alignment: Alignment::Start,
             direction,
-            keep_edges: false,
-            color,
+            keep_edges: words.width.is_some(),
+            color: words.color,
             upright: Matrix::IDENTITY,
         },
     )?;
