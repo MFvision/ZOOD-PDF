@@ -3,6 +3,7 @@ import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
 import WarraqCore
+import WebKit
 import XCTest
 
 /// The faults found in the page tools on 2026-12-31: pages, files or an order
@@ -263,6 +264,36 @@ extension BatchTests {
         }
         XCTAssertEqual(made.letters, 0)
         print("BREAK word-to-pdf: \(PDFDocument(data: made.bytes)?.pageCount ?? 0) pages: \(read.prefix(120))")
+    }
+
+    /// Office's formats of before 2007, and RTF, are still drawn by the
+    /// system's viewer: they look right, and their Arabic may not read back.
+    /// The faults it has are expected here and printed; the day one of these
+    /// reads back, this test says so.
+    func testOldOfficeFilesMadePDFsReadBack() async throws {
+        for (name, ending, says) in [("report-ar", "doc", "مقدمة"), ("report-ar", "rtf", "مقدمة"), ("budget-ar", "xls", "الرواتب"), ("slides-ar", "ppt", "أرقام الربع")] {
+            let source = try XCTUnwrap(Bundle(for: BatchTests.self).url(forResource: name, withExtension: ending), "\(name).\(ending)")
+            let made = try await MakePDF.pdf(from: source)
+            let read = try await words(of: made)
+            print("BREAK old-office \(ending): \(PDFDocument(data: made)?.pageCount ?? 0) pages, read back: \(read.prefix(500))")
+            let page = try await Self.viewerPage(of: source)
+            print("BREAK old-office-page \(ending): \(page.prefix(6000))")
+            if !read.contains(says) {
+                XCTExpectFailure("\(ending): its Arabic does not read back") { XCTAssertTrue(read.contains(says), "\(ending): \(read.prefix(200))") }
+            }
+        }
+    }
+
+    /// The page the system's viewer makes of a file, as it is written.
+    private static func viewerPage(of file: URL) async throws -> String {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 794, height: 1123))
+        web.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(100))
+            if !web.isLoading { break }
+        }
+        let page = try await web.evaluateJavaScript("document.documentElement.outerHTML") as? String ?? "none"
+        return page.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 
     /// The face a document names, where this device has it.
