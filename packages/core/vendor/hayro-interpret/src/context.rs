@@ -129,28 +129,33 @@ impl<'a> Context<'a> {
         self.bbox.push(new);
     }
 
+    // ZOOD PDF: was a part of `push_clip_path`; a form's box is asked too.
+    pub(crate) fn covers_bbox(&self, clip_path: &BezPath) -> bool {
+        let Some(clip_rect) = path_as_rect(clip_path) else {
+            return false;
+        };
+        let cur_bbox = self.bbox();
+
+        cur_bbox
+            .min_x()
+            .is_nearly_greater_or_equal(clip_rect.min_x())
+            && cur_bbox
+                .min_y()
+                .is_nearly_greater_or_equal(clip_rect.min_y())
+            && cur_bbox.max_x().is_nearly_less_or_equal(clip_rect.max_x())
+            && cur_bbox.max_y().is_nearly_less_or_equal(clip_rect.max_y())
+    }
+
     pub(crate) fn push_clip_path(
         &mut self,
         clip_path: BezPath,
         fill: FillRule,
         device: &mut impl Device<'a>,
     ) {
-        if let Some(clip_rect) = path_as_rect(&clip_path) {
-            let cur_bbox = self.bbox();
-
-            // If the clip path is a rect and completely covers the current bbox, don't emit it.
-            if cur_bbox
-                .min_x()
-                .is_nearly_greater_or_equal(clip_rect.min_x())
-                && cur_bbox
-                    .min_y()
-                    .is_nearly_greater_or_equal(clip_rect.min_y())
-                && cur_bbox.max_x().is_nearly_less_or_equal(clip_rect.max_x())
-                && cur_bbox.max_y().is_nearly_less_or_equal(clip_rect.max_y())
-            {
-                self.get_mut().clips.push(ClipType::Dummy);
-                return;
-            }
+        // If the clip path is a rect and completely covers the current bbox, don't emit it.
+        if self.covers_bbox(&clip_path) {
+            self.get_mut().clips.push(ClipType::Dummy);
+            return;
         }
 
         let bbox = clip_path.bounding_box();
