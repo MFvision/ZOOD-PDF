@@ -24,7 +24,7 @@ use warraq_text::{Direction, TextLine};
 
 use super::{args, Reply};
 use crate::line_looks::{main_run, LineRun, PageLooks};
-use crate::tables::{page_items, LineCell, PageItem, TableCell};
+use crate::tables::{cut_at_cells, page_items, LineCell, PageItem, TableCell};
 use crate::{CoreError, Document};
 
 #[derive(Deserialize)]
@@ -120,6 +120,23 @@ fn dir(d: Direction) -> &'static str {
     }
 }
 
+/// The editor's lines, those that still run across a table's cells cut there
+/// too: the editor keeps every line of a page whole when one of them cannot be
+/// edited in parts, and cuts none at a narrow gap.
+fn cell_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, CoreError> {
+    let lines = doc.edit_view(page)?.0;
+    let (read, glyphs) = doc.lines_and_glyphs(page)?;
+    let items = page_items(&read, &glyphs, &doc.drawing(page)?.rules);
+    let tables: Vec<_> = items
+        .iter()
+        .filter_map(|item| match item {
+            PageItem::Table(table) => Some(table),
+            PageItem::Line { .. } => None,
+        })
+        .collect();
+    Ok(cut_at_cells(lines, &tables))
+}
+
 pub fn call(
     doc: &mut Document,
     name: &str,
@@ -187,7 +204,7 @@ pub fn call(
             let lines = if a.reading {
                 doc.text_lines(a.page)?
             } else {
-                doc.edit_view(a.page)?.0
+                cell_lines(doc, a.page)?
             };
             let links = web_links(doc, a.page);
             // What each line is set in, as the file names it: a paragraph of
@@ -250,7 +267,7 @@ pub fn call(
             let a: Picture = args(json)?;
             let (mut bitmap, hidden) = doc.render_without_text(a.page, a.scale)?;
             if !a.word_lines && !hidden {
-                let lines = doc.edit_view(a.page)?.0;
+                let lines = cell_lines(doc, a.page)?;
                 let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), None);
                 let (width, _) = doc.page_size(a.page)?;
                 looks.without_word_lines(&lines, &mut bitmap, width);

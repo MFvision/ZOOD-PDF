@@ -4,9 +4,15 @@ Made up. Underlined and crossed-out words, in English and in Arabic, over a
 line break and in a table's cells; beside them what is no underline: the
 rules of a tight table, and the line under a whole paragraph to write on.
 
-    python3 make_lines.py     (python-docx, and LibreOffice for the PDF)
+lined-form.docx and lined-form.pdf: lines that are not all words' own. Blanks
+to sign on, underlined tabs as Word makes them; an Arabic word underlined for
+half of it; and a table whose last column is underlined and bold in places, on
+a page the editor keeps in whole lines (its "Name: ____   Date: ____").
+
+    python3 make_lines.py [form]     (python-docx, and LibreOffice for the PDF)
 """
 import os
+import sys
 
 from docx import Document
 from docx.enum.text import WD_LINE_SPACING
@@ -75,5 +81,44 @@ def make():
     make_pdfs(("lined-words.docx",))
 
 
+def make_form():
+    doc = Document()
+    normal = doc.styles["Normal"]
+    normal.font.name, normal.font.size = "Arial", Pt(12)
+    normal.element.rPr.rFonts.set(qn("w:cs"), "Sakkal Majalla")
+
+    say(doc.add_paragraph(), "Name: ____________________   Date: ____________")
+    p = doc.add_paragraph()
+    say(p, "Signature: ")
+    say(p, "\t\t\t\t", under=True)
+    say(p, " (sign above)")
+    p = doc.add_paragraph()
+    p._p.get_or_add_pPr().append(w("w:bidi"))
+    say(p, "يوم ", rtl=True)
+    say(p, "الأر", rtl=True, under=True)
+    say(p, "بعاء القادم", rtl=True)
+
+    rows = [("Item", "Price", "Note"), ("Desk", "450", "new"), ("Chair", "120", "urgent")]
+    for wide in (True, False):
+        table = doc.add_table(rows=len(rows), cols=3)
+        table.style = "Table Grid"
+        table.autofit = wide
+        if not wide:
+            for column in table.columns:
+                column.width = Pt(50)
+        for r, row in enumerate(rows):
+            for c, text in enumerate(row):
+                cell = table.cell(r, c)
+                if not wide:
+                    cell.width = Pt(50)
+                p = cell.paragraphs[0]
+                p.paragraph_format.space_after = Pt(0)
+                say(p, text, under=(r, c) == (1, 2), struck=(r, c) == (2, 1), color="C00000" if (r, c) == (2, 2) else None)
+                p.runs[0].bold = (r, c) == (2, 2) or None
+        doc.add_paragraph()
+    doc.save(os.path.join(HERE, "lined-form.docx"))
+    make_pdfs(("lined-form.docx",))
+
+
 if __name__ == "__main__":
-    make()
+    make_form() if "form" in sys.argv else make()
