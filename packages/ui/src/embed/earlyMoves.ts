@@ -4,6 +4,9 @@ import { embedScroller } from './embedControl';
 import { readingKey } from './readingKeys';
 import { wheelPixels } from './singlePage';
 
+/** Keeps a move for later; false when there is nothing to wait for. */
+type Keep = (move: () => void) => boolean;
+
 /**
  * The reading keys and the wheel, used while a page asked for is waited for.
  *
@@ -18,7 +21,7 @@ import { wheelPixels } from './singlePage';
  * Listened for from the start, since EmbedPDF's own plugins come later than
  * the first key can.
  */
-export function installEarlyMoves(onceThere: (move: () => void) => boolean): () => void {
+export function installEarlyMoves(onceThere: Keep, onceArrived: Keep): () => void {
   const pages = () => {
     const viewer = document.querySelector<HTMLElement>('.embed-viewer');
     return viewer && viewer.offsetParent !== null ? viewer : null;
@@ -34,7 +37,9 @@ export function installEarlyMoves(onceThere: (move: () => void) => boolean): () 
     const idle = target === document.body || target === document.documentElement;
     if (!idle && (!path.includes(viewer) || target.closest(OWN_KEYS) !== null || isEditable(target))) return;
     const { key, shiftKey } = event;
-    if (!onceThere(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })))) return;
+    const again = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+    // Waited for, or on its way and not on screen yet: End pressed then was lost in going to the page.
+    if (!onceThere(again) && !onceArrived(again)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
@@ -54,7 +59,8 @@ export function installEarlyMoves(onceThere: (move: () => void) => boolean): () 
   };
 }
 
-function turnAgain({ deltaY, deltaMode }: WheelEvent): void {
+/** A turn of the wheel that was kept, made now. */
+export function turnAgain({ deltaY, deltaMode }: WheelEvent): void {
   const scroller = embedScroller();
   if (!scroller) return;
   const event = new WheelEvent('wheel', { deltaY, deltaMode, bubbles: true, composed: true, cancelable: true });

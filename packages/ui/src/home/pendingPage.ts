@@ -106,6 +106,18 @@ export function onceThere(move: () => void): boolean {
   return true;
 }
 
+/** Set while EmbedPDF's view is up (`embed/journeys.ts`): `onceThere` for a page the view has been sent to. */
+let onItsWay: ((move: () => void) => boolean) | null = null;
+
+export function setOnItsWay(keep: ((move: () => void) => boolean) | null): void {
+  onItsWay = keep;
+}
+
+/** The view is on its way to a page not on screen yet: it goes there at once, and `move` is done then. */
+export function onceArrived(move: () => void): boolean {
+  return onItsWay?.(move) ?? false;
+}
+
 /** The view is sent to the page asked for. */
 export function pageSent(): void {
   sentTo = true;
@@ -161,7 +173,7 @@ export function PendingPage(): null {
   const wanted = useSyncExternalStore(subscribe, read, read);
   const goToPage = services.goToPage;
   const pageInView = services.pageInView;
-  useEffect(() => installEarlyMoves(onceThere), []);
+  useEffect(() => installEarlyMoves(onceThere, onceArrived), []);
   // Only once the file's bytes are there to draw: before that a page asked
   // for moves nothing, and the count alone would say it had arrived.
   const pages = state.view === 'viewer' && services.documentBytes !== null ? (state.document?.pageCount ?? 0) : 0;

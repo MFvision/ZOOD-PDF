@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
+import { onceArrived } from '../home/pendingPage';
 import { installJourneys, pageToName } from './journeys';
 
 /** EmbedPDF's plugins, as far as a journey to a page uses them. */
@@ -76,6 +77,28 @@ describe('a journey to a page', () => {
       expect(view.went).toHaveLength(2);
       stop();
     }
+  });
+
+  it('keeps what is pressed before its page is on screen, and does it there, in order, once', () => {
+    let visible = [3];
+    const view = viewer(() => visible);
+    const stop = installJourneys(view.registry);
+    const done: string[] = [];
+    expect(onceArrived(() => done.push('no page is on its way'))).toBe(false);
+    view.scroll.scrollToPage({ pageNumber: 9 });
+    expect(onceArrived(() => done.push('Page Down'))).toBe(true);
+    expect(onceArrived(() => done.push('End'))).toBe(true);
+    view.tell('scroll');
+    vi.advanceTimersByTime(1);
+    expect(done, 'still on another page').toEqual([]);
+    visible = [9];
+    view.tell('scroll');
+    view.tell('scroll');
+    vi.advanceTimersByTime(1);
+    expect(done).toEqual(['Page Down', 'End']);
+    expect(onceArrived(() => done.push('on screen: the key moves the view itself'))).toBe(false);
+    stop();
+    expect(onceArrived(() => done.push('the viewer is gone'))).toBe(false);
   });
 
   it('is finished by a press on the pages, and not taken up again while the scroll bar is dragged', () => {
