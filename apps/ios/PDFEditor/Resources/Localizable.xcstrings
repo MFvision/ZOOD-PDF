@@ -15886,6 +15886,16 @@
           }
         }
       }
+    },
+    "recovered": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مسترجع"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

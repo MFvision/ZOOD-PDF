@@ -1041,19 +1041,30 @@ final class LibraryModel {
     /// documents, named "… (recovered)". This Library's own stay until their
     /// documents are saved or let go of: the app can end in front too.
     func takeUnsavedCopies() {
-        guard Self.recoverCopies(leftIn: unsavedFolder, into: documentsFolder) > 0 else { return }
+        let back = Self.broughtBack(leftIn: unsavedFolder, into: documentsFolder)
+        guard !back.isEmpty else { return }
         documents = listDocuments()
         indexNow()
-        notice = "Unsaved changes were kept as a copy in My documents"
+        keptCopies += back
     }
+
+    /// The copies just brought back, said until the person puts the line away
+    /// or opens one. The app starts on the document it had open, which is the
+    /// original without the change; the line was up for three seconds, and
+    /// after that nothing said where the work was (2026-12-31).
+    var keptCopies: [URL] = []
 
     /// Everything under `root` that is not this run's goes into `documents`
     /// as "… (recovered)". Answers how many documents came back.
     nonisolated static func recoverCopies(leftIn root: URL, into documents: URL) -> Int {
+        broughtBack(leftIn: root, into: documents).count
+    }
+
+    nonisolated private static func broughtBack(leftIn root: URL, into documents: URL) -> [URL] {
         let entries = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        var kept = 0
+        var kept: [URL] = []
         for entry in entries where !entry.lastPathComponent.hasPrefix(launchID) {
-            kept += recover(from: entry, into: documents)
+            kept += broughtBack(from: entry, into: documents)
         }
         removeIfEmpty(root)
         return kept
@@ -1062,8 +1073,12 @@ final class LibraryModel {
     /// Moves the PDF at `place`, or every PDF under it, into `documents` as
     /// "… (recovered)", and removes `place`. Answers how many were kept.
     nonisolated static func recover(from place: URL, into documents: URL) -> Int {
+        broughtBack(from: place, into: documents).count
+    }
+
+    nonisolated private static func broughtBack(from place: URL, into documents: URL) -> [URL] {
         var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: place.path, isDirectory: &isFolder) else { return 0 }
+        guard FileManager.default.fileExists(atPath: place.path, isDirectory: &isFolder) else { return [] }
         var files: [URL] = []
         if isFolder.boolValue {
             if let walker = FileManager.default.enumerator(at: place, includingPropertiesForKeys: nil) {
@@ -1074,15 +1089,18 @@ final class LibraryModel {
         } else if place.pathExtension.lowercased() == "pdf" {
             files = [place]
         }
-        var kept = 0
+        // The one word is what is translated, as on the computer: "Lease
+        // (مسترجع).pdf". It was in English in the Arabic app.
+        let word = String(localized: "recovered")
+        var kept: [URL] = []
         for file in files {
             var base = file.deletingPathExtension().lastPathComponent
             // "0-Name": the number only kept two copies of one name apart.
             if let dash = base.firstIndex(of: "-"), dash != base.startIndex, base[..<dash].allSatisfy(\.isNumber) {
                 base = String(base[base.index(after: dash)...])
             }
-            let target = LibraryFiles.freeURL(for: "\(base) (recovered).pdf", in: documents, isFolder: false)
-            if (try? FileManager.default.moveItem(at: file, to: target)) != nil { kept += 1 }
+            let target = LibraryFiles.freeURL(for: "\(base) (\(word)).pdf", in: documents, isFolder: false)
+            if (try? FileManager.default.moveItem(at: file, to: target)) != nil { kept.append(target) }
         }
         try? FileManager.default.removeItem(at: place)
         return kept

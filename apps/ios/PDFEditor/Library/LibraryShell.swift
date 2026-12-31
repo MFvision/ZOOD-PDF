@@ -254,6 +254,9 @@ struct LibraryShell: View {
         .overlay(alignment: .top) {
             LibraryNoticeBanner(library: library)
         }
+        .overlay(alignment: .bottom) {
+            KeptCopiesBanner(library: library)
+        }
         .fullScreenCover(isPresented: $showingRemote, onDismiss: { library.sendToComputer = [] }) {
             // A PDF sent from the computer joins the Library and opens.
             RemoteView(sending: library.sendToComputer) { file in
@@ -739,6 +742,7 @@ struct LibraryShell: View {
             for file in files { try? FileManager.default.removeItem(at: file) }
             // What an earlier test left unsaved came back as "… (recovered)".
             try? FileManager.default.removeItem(at: LibraryModel.defaultUnsavedFolder)
+            library.keptCopies = []
             try? FileManager.default.removeItem(at: library.indexURL.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
             try? library.store.clear()
@@ -774,6 +778,8 @@ struct LibraryShell: View {
             return
         }
         if let path = UserDefaults.standard.string(forKey: "warraqOpen"), !path.isEmpty {
+            // What an earlier test left has no place over this one's screen.
+            library.keptCopies = []
             library.open(url: URL(filePath: path))
             return
         }

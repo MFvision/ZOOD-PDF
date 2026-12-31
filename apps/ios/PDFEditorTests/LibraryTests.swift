@@ -616,6 +616,14 @@ final class LibraryTests: XCTestCase {
         let recovered = documents.appending(path: "عقد-2 (recovered).pdf")
         XCTAssertEqual(try Data(contentsOf: recovered), bytes)
         XCTAssertFalse(FileManager.default.fileExists(atPath: library.unsavedFolder.path))
-        XCTAssertNotNil(library.notice)
+        XCTAssertEqual(library.keptCopies.map(\.lastPathComponent), ["عقد-2 (recovered).pdf"], "the person is told until the line is put away")
+        // The next look finds nothing new, and takes nothing back.
+        library.takeUnsavedCopies()
+        XCTAssertEqual(library.keptCopies.count, 1)
+    }
+
+    func testTheKeptCopysNameIsArabicInTheArabicApp() throws {
+        let arabic = try XCTUnwrap(Bundle(path: XCTUnwrap(Bundle.main.path(forResource: "ar", ofType: "lproj"))))
+        XCTAssertEqual(arabic.localizedString(forKey: "recovered", value: nil, table: nil), "مسترجع")
     }
 }

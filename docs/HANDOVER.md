@@ -75,6 +75,10 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   that opens for everybody and is only protected against changes. A new way to make a file from an
   open document says it too: `Protect.asks(model.password)`. Batch works it out in one place,
   `BatchEngine.run`, for every step. Not run on a Mac yet.
+- **After the app was ended with work unsaved, the person is told where it is until they put the line
+  away** (P35, `KeptCopiesBanner`): the app starts on the original, without the change, and the line
+  went after three seconds. It has Open and Close. The copy's name is in the app's language, "… (مسترجع)"
+  (P36). Work kept when an iPad window of its own is closed goes to My documents and says nothing yet.
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.
