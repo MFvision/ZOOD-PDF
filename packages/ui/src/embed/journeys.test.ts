@@ -11,16 +11,17 @@ function viewer() {
     return () => delete hear[name];
   };
   const scroll = { scrollToPage: (to: object, id?: string) => void went.push([to, id]) };
+  const change = { isChanging: true };
   const plugins: Record<string, object> = {
     viewport: { onScrollChange: on('scroll') },
     zoom: { onZoomChange: on('zoom') },
-    scroll: { onPageChange: on('page') },
+    scroll: { onPageChange: on('page'), forDocument: () => ({ getPageChangeState: () => change }) },
     'document-manager': { getActiveDocumentId: () => 'doc' },
   };
   const registry = {
     getPlugin: (id: string) => Object.assign(id === 'scroll' ? scroll : {}, { provides: () => plugins[id] }),
   } as unknown as PluginRegistry;
-  return { registry, scroll, went, tell: (name: string, event: object = {}) => hear[name]?.({ documentId: 'doc', ...event }) };
+  return { registry, scroll, went, change, tell: (name: string, event: object = {}) => hear[name]?.({ documentId: 'doc', ...event }) };
 }
 
 describe('a journey to a page', () => {
@@ -71,6 +72,16 @@ describe('a journey to a page', () => {
     view.tell('zoom');
     expect(view.went).toHaveLength(2);
     view.tell('page', { pageNumber: 10 });
+    view.tell('zoom');
+    expect(view.went).toHaveLength(2);
+  });
+
+  it('goes on when the view is only measured before the jump has moved it', () => {
+    const view = viewer();
+    installJourneys(view.registry);
+    view.scroll.scrollToPage({ pageNumber: 3, behavior: 'instant' });
+    view.change.isChanging = false;
+    view.tell('page', { pageNumber: 1 });
     view.tell('zoom');
     expect(view.went).toHaveLength(2);
   });

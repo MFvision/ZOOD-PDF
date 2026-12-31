@@ -37,7 +37,10 @@ export function installJourneys(registry: PluginRegistry): () => void {
   const plugin = registry.getPlugin('scroll') as unknown as ScrollPlugin | null;
   const viewport = capability<{ onScrollChange?: On<{ documentId: string }> }>(registry, 'viewport');
   const zoom = capability<{ onZoomChange?: On<{ documentId: string }> }>(registry, 'zoom');
-  const scroll = capability<{ onPageChange?: On<{ documentId: string; pageNumber: number }> }>(registry, 'scroll');
+  const scroll = capability<{
+    onPageChange?: On<{ documentId: string; pageNumber: number }>;
+    forDocument?(id: string): { getPageChangeState?(): { isChanging: boolean } };
+  }>(registry, 'scroll');
   const documents = capability<{ getActiveDocumentId(): string | null }>(registry, 'document-manager');
   if (typeof plugin?.scrollToPage !== 'function') return () => undefined;
 
@@ -70,9 +73,13 @@ export function installJourneys(registry: PluginRegistry): () => void {
       restIn(REST_MS);
       original.call(plugin, { ...going.to, behavior: 'instant' }, going.documentId);
     }),
-    // The next or previous page, which EmbedPDF goes to another way.
+    // The next or previous page, which EmbedPDF goes to another way. It says a
+    // page too when it only measures the view, before a jump has moved it: page
+    // 1, a moment after page 3 was asked for in a file just opened, and the zoom
+    // of that moment then left page 1 on screen (break-test, 2026-12-31).
     scroll?.onPageChange?.((event) => {
-      if (going?.documentId === event.documentId && event.pageNumber !== going.to.pageNumber) stop();
+      if (going?.documentId !== event.documentId || event.pageNumber === going.to.pageNumber) return;
+      if (scroll.forDocument?.(event.documentId).getPageChangeState?.().isChanging !== false) stop();
     }),
   ];
 

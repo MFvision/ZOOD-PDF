@@ -21,6 +21,7 @@ import { IconButton } from '../components/IconButton';
 import { Popover } from '../components/Popover';
 import { useToolbarKeyboard } from '../components/useToolbarKeyboard';
 import { canRedo, canUndo } from '../edit/editStack';
+import { wantedHere } from '../home/pendingPage';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { hasUnsavedEdits } from '../state/appReducer';
@@ -99,14 +100,14 @@ export function Toolbar() {
                   label={t('nav.prev')}
                   icon={<Icon of={ChevronLeft} mirror />}
                   disabled={state.currentPage <= 1}
-                  onClick={() => services.goToPage(state.currentPage - 1)}
+                  onClick={() => services.goToPage(Math.max(1, (wantedHere() ?? state.currentPage) - 1))}
                 />
                 <PageInput />
                 <IconButton
                   label={t('nav.next')}
                   icon={<Icon of={ChevronRight} mirror />}
                   disabled={state.currentPage >= total}
-                  onClick={() => services.goToPage(state.currentPage + 1)}
+                  onClick={() => services.goToPage(Math.min(total, (wantedHere() ?? state.currentPage) + 1))}
                 />
               </div>
               <div className="toolbar-group toolbar-zoom">
