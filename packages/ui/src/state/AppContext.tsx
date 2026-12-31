@@ -2746,13 +2746,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // A tab brought back from the last run and not shown yet is read from its file.
         const own = target.parked ? await target.parked.arrayBuffer() : await tabBytes(target.key);
         if (!own) throw new Error('E_READ: the tab\'s file could not be read');
-        const { blobs: made } = await client.callStatic<{ pageCount: number }>(
-          'pages.combine',
-          { passwords: [target.password ?? null, null] },
-          [own, extracted],
-        );
-        const joined = made[0];
-        if (!joined) throw new Error('E_COMBINE: nothing came back');
+        // Put in the tab's own file, as an update of it. Joined with Combine
+        // instead, the two came back as a new file with no password: pages
+        // dragged onto a protected document, and its next save was open to
+        // anyone (break-test, 2026-12-31).
+        const into = await client.open(own, target.password);
+        let joined: ArrayBuffer;
+        try {
+          await into.call('pages.insert_file', { at: into.pageCount, password: null }, [extracted]);
+          joined = (await into.save()).slice().buffer;
+        } finally {
+          void into.free();
+        }
+        // Shown, closed or given other pages meanwhile: what was made here is of the file before that.
+        const now = tabsRef.current.find((tab) => tab.key === target.key);
+        if (now?.parked !== target.parked || now?.lazy !== target.lazy) throw new Error('E_CHANGED: the tab was changed meanwhile');
         const file = keepNativePath(new File([joined], target.name, { type: 'application/pdf' }), target.path);
         commitTabs(
           tabsRef.current.map((tab) => (tab.key === target.key ? { ...tab, parked: file, lazy: false, edited: true } : tab)),
