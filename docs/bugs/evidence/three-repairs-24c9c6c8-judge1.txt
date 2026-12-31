@@ -1,0 +1,128 @@
+The three repairs at 24c9c6c8 (bundle on the 1.0 code 5af4d341): L10 and D7, first judge, 12-31 22:35 to 23:05 UTC
+Linux, web build, engine built from each tree. D5 in the same bundle is the second judge's.
+
+##### 1. three repairs, 24c9c6c8
+tree 4327ed9d (L10 tests first, old product code)
+--- engine test before:
+test standards::pdfx::tests::a_protected_file_loses_its_password_and_says_so ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 328 filtered out; finished in 0.04s
+error: test failed, to rerun pass `-p warraq-pdf --lib`
+engine (/tmp/wasm-3r-old) exit 0
+install exit 0
+web build (4327ed9d) exit 0
+--- L10 before, unit (with the engine):
+     × export: it still asks, or it was refused, or it is said 515ms
+     × is still said when the pages taken out are then exported 216ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed (1)
+      Tests  2 failed | 10 passed (12)
+--- L10 before, browser: the builder's protected-copies.spec.ts and the judge's judge-l10.spec.ts
+JUDGE-L10 new file variant-encrypted-aes256 (1).pdf: 118310 bytes, protected: false; anything said about a password or protection: false
+  ✘   1 e2e/judge-l10.spec.ts:16:1 › L10: pages extracted from a protected file: is the new file protected, and is anything said (3.8s)
+  ✘   2 e2e/protected-copies.spec.ts:117:3 › what is taken from a protected file is said to open without its password › Extract: the words stay until they are closed (32.4s)
+  ✘   3 e2e/protected-copies.spec.ts:131:3 › what is taken from a protected file is said to open without its password › Split, in Arabic (32.7s)
+  ✘   4 e2e/protected-copies.spec.ts:143:3 › what is taken from a protected file is said to open without its password › Extract from the menu of a page beside the document (32.6s)
+  ✘   5 e2e/protected-copies.spec.ts:152:3 › what is taken from a protected file is said to open without its password › pages dragged to a tab of their own, and onto a file that opens for everybody; not onto a protected one 
+  ✘   6 e2e/protected-copies.spec.ts:177:3 › what is taken from a protected file is said to open without its password › Combine names the files that ask, one or several (32.8s)
+  ✘   7 e2e/protected-copies.spec.ts:209:3 › what is taken from a protected file is said to open without its password › pages of a protected file put into an open one, by Insert and by Replace; not into a protected one (32.4
+  ✘   8 e2e/protected-copies.spec.ts:247:3 › what is taken from a protected file is said to open without its password › an export says it where it says what was exported (33.1s)
+  ✘   9 e2e/protected-copies.spec.ts:256:3 › what is taken from a protected file is said to open without its password › an archive copy says it before it is saved, and why (1.0m)
+  ✘  10 e2e/protected-copies.spec.ts:266:3 › what is taken from a protected file is said to open without its password › a report on two versions says it of the protected one (33.1s)
+  ✘  11 e2e/protected-copies.spec.ts:278:3 › what is taken from a protected file is said to open without its password › tables the AI tool found, saved as a sheet (33.0s)
+  ✘  12 e2e/protected-copies.spec.ts:298:3 › what is taken from a protected file is said to open without its password › Combine in the quick window names the file that asks, and stays to be read (31.2s)
+  ✘  13 e2e/protected-copies.spec.ts:317:3 › what is taken from a protected file is said to open without its password › flattening a protected form is refused, and the reason is said (32.4s)
+  ✓  14 e2e/protected-copies.spec.ts:325:3 › what is taken from a protected file is said to open without its password › nothing is said of a file that opens for everybody (5.2s)
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toHaveText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+  13 failed
+  1 passed (7.4m)
+tree 24c9c6c8
+--- engine tests after:
+test standards::pdfx::tests::a_protected_file_loses_its_password_and_says_so ... ok
+test result: ok. 326 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 2.09s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+engine (/tmp/wasm-3r) exit 0
+--- D7 before: the head with useLifts.ts and EditLayer.tsx as at 34dcf70c
+web build (D7 before) exit 0
+  ✘  1 e2e/added-text.spec.ts:897:3 › a text that is taken up again › at the very moment the page has caught up with it, it goes with the hand (32.8s)
+  ✘  2 e2e/added-text.spec.ts:920:3 › a text that is taken up again › held while the page catches up with where it was put before, its outline stays round it (2.7s)
+    Error: pressed 0 turns later
+    Error: expect(received).toBeLessThan(expected)
+  2 failed
+Error: No tests found.
+web build (24c9c6c8) exit 0
+--- after, at 24c9c6c8: L10 unit, the builder's spec, the judge's spec
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+JUDGE-L10 new file variant-encrypted-aes256 (1).pdf: 118310 bytes, protected: false; anything said about a password or protection: true
+JUDGE-L10 pane: Organize pages 1 of 3 selected Rotate counter-clockwise Rotate clockwise Move to the start Move earlier Move later Move to the end Insert a blank page Delete Extract as a new file Insert pages from a file Select all Undo Redo Done Its pages go 
+JUDGE-L10 notices: Page 1 of 3 | “variant-encrypted-aes256.pdf” asks for a password. What was taken from it opens without one. | 1 of 3 selected | The pages were saved as a new file.
+  ✓   1 e2e/judge-l10.spec.ts:16:1 › L10: pages extracted from a protected file: is the new file protected, and is anything said (3.9s)
+  ✓   2 e2e/protected-copies.spec.ts:117:3 › what is taken from a protected file is said to open without its password › Extract: the words stay until they are closed (5.2s)
+  ✓   3 e2e/protected-copies.spec.ts:131:3 › what is taken from a protected file is said to open without its password › Split, in Arabic (2.1s)
+  ✓   4 e2e/protected-copies.spec.ts:143:3 › what is taken from a protected file is said to open without its password › Extract from the menu of a page beside the document (2.0s)
+  ✓   5 e2e/protected-copies.spec.ts:152:3 › what is taken from a protected file is said to open without its password › pages dragged to a tab of their own, and onto a file that opens for everybody; not onto a protected one (5.5s)
+  ✓   6 e2e/protected-copies.spec.ts:177:3 › what is taken from a protected file is said to open without its password › Combine names the files that ask, one or several (3.6s)
+  ✓   7 e2e/protected-copies.spec.ts:209:3 › what is taken from a protected file is said to open without its password › pages of a protected file put into an open one, by Insert and by Replace; not into a protected one (5.9s)
+  ✓   8 e2e/protected-copies.spec.ts:247:3 › what is taken from a protected file is said to open without its password › an export says it where it says what was exported (2.8s)
+  ✓   9 e2e/protected-copies.spec.ts:256:3 › what is taken from a protected file is said to open without its password › an archive copy says it before it is saved, and why (2.3s)
+  ✓  10 e2e/protected-copies.spec.ts:266:3 › what is taken from a protected file is said to open without its password › a report on two versions says it of the protected one (3.0s)
+  ✓  11 e2e/protected-copies.spec.ts:278:3 › what is taken from a protected file is said to open without its password › tables the AI tool found, saved as a sheet (3.3s)
+  ✓  12 e2e/protected-copies.spec.ts:298:3 › what is taken from a protected file is said to open without its password › Combine in the quick window names the file that asks, and stays to be read (2.3s)
+  ✓  13 e2e/protected-copies.spec.ts:317:3 › what is taken from a protected file is said to open without its password › flattening a protected form is refused, and the reason is said (2.1s)
+  ✓  14 e2e/protected-copies.spec.ts:325:3 › what is taken from a protected file is said to open without its password › nothing is said of a file that opens for everybody (5.3s)
+  14 passed (51.3s)
+--- after: D7's tests, and the judge's first failing command five times
+  ✓  1 e2e/added-text.spec.ts:897:3 › a text that is taken up again › at the very moment the page has caught up with it, it goes with the hand (7.5s)
+  ✓  2 e2e/added-text.spec.ts:920:3 › a text that is taken up again › held while the page catches up with where it was put before, its outline stays round it (2.7s)
+  2 passed (12.1s)
+Error: No tests found.
+--- after: neighbours (added text whole, organize, combine, compare, export, hidden information, standards, batch, quick split and convert, save-integrity, lifecycle)
+  ✘   70 e2e/lifecycle.spec.ts:744:5 › whole jobs, interface in English › d) combine three files, compress, protect with a password, save, reopen with the password, and export to Word, Excel, PowerPoint, pictures and text (4
+  ✘   79 e2e/lifecycle.spec.ts:744:5 › whole jobs, interface in Arabic › d) combine three files, compress, protect with a password, save, reopen with the password, and export to Word, Excel, PowerPoint, pictures and text (40
+    Error: expect(locator).toHaveText(expected) failed
+    Error: expect(locator).toHaveText(expected) failed
+  2 failed
+  135 passed (12.2m)
+##### 1 done 23:05
+
+=== D7's first failing command, by its name, ten times each (second checkout, same engine):
+install 0
+build (before: EditLayer and useLifts as at 34dcf70c) 0
+  ✘   6 e2e/added-text.spec.ts:949:3 › on a zoomed and scrolled page at 200% scaling › a text lands where it is let go, and the page comes along when it is taken to the edge of the view (34.3s)
+    Error: expect(received).toBeLessThan(expected)
+  1 failed
+  9 passed (1.6m)
+build (24c9c6c8) 0
+  10 passed (1.0m)
+=== done 22:59
+
+=== Reading
+L10. Before the repair (4327ed9d, the tests-first commit): the engine test fails, 2 of 12 unit tests fail,
+12 of the builder's 13 browser cases fail and the judge's own try prints "protected: false; anything said:
+false". At 24c9c6c8: the engine test passes (326 pass), 12 of 12 unit, 13 of 13 and the judge's own try
+pass: the new file still opens without a password (the choice made for G10) and the window says so:
+"“variant-encrypted-aes256.pdf” asks for a password. What was taken from it opens without one."
+The tests around it: 135 pass, 2 fail, both the same whole-job test in English and in Arabic:
+  lifecycle.spec.ts:744 "d) combine three files, compress, protect with a password, save, reopen with the
+  password, and export to Word, Excel, PowerPoint, pictures and text": expect(locator).toHaveText failed.
+  Read in the test (line 818): it expects the export's status to be exactly "Exported “name”." The repair
+  adds "It opens without a password." after it when the file asks for one (ExportPanel.tsx, export.open),
+  and this job's file does. So the app does what the repair means and the test was left behind.
+  Cause read in the code, not rerun alone.
+Verdict L10: SENT BACK for those two tests only. The repair itself holds.
+D7. With EditLayer.tsx and useLifts.ts as at 34dcf70c: both "taken up again" tests fail ("pressed 0 turns
+later"), and "a text lands where it is let go" fails 1 time in 10. At 24c9c6c8: both pass, and 10 of 10.
+The whole of added-text.spec.ts is in the 135 that pass.
+Verdict D7: PASS at 24c9c6c8.
+Not run: Windows at 200% scaling (where D7 was first seen by its owner), a Mac.
