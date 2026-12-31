@@ -1165,7 +1165,7 @@
   "shortcuts.back": "Back to where a link or a jump to a page was made from",
   "shortcuts.browserNote": "Some browsers keep Ctrl/Cmd+Shift+N for themselves: type the number in the page field instead, or choose Go to page… in the Edit menu.",
   "shortcuts.deleteMark": "Remove the selected mark, text box or signature",
-  "shortcuts.escape": "Close bar or dialog",
+  "shortcuts.escape": "Close bar or dialog, or put the drawing tool away",
   "shortcuts.find": "Find",
   "shortcuts.fitPage": "Fit page",
   "shortcuts.fitWidth": "Fit width",

@@ -2,14 +2,16 @@ import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability, runCommand } from './embedControl';
 
 /**
- * Delete and Backspace for the marks on the page.
+ * Delete, Backspace and Escape for the marks on the page.
  *
- * EmbedPDF has a bin button beside a selected mark and no key for it: a
- * selected signature, text box, rectangle, drawing, highlight or note stayed
- * when Delete was pressed (the break-tests of 2026-12-31).
+ * EmbedPDF has a bin button beside a selected mark and a button for each
+ * drawing tool, and no key for either: a selected signature, text box,
+ * rectangle, drawing, highlight or note stayed when Delete was pressed, and
+ * Escape left the drawing tool in the hand, so the next drag on the page drew
+ * another mark (the break-tests of 2026-12-31).
  *
- * The key does what the bin button does, so the change reaches the file and
- * Undo the same way.
+ * The keys do what those buttons do, so a change reaches the file and Undo
+ * the same way.
  */
 
 interface Documents {
@@ -22,13 +24,24 @@ interface AnnotationScope {
   getSelectedAnnotations?(): Tracked[];
   /** A mark its file locks: EmbedPDF shows it and lets nobody change it. */
   isAnnotationLocked?(object: Tracked['object']): boolean;
+  getActiveTool?(): { id: string } | null;
+  setActiveTool(id: string | null): void;
 }
 interface Redaction {
   forDocument(id: string): { getSelectedPending?(): unknown };
 }
+interface Interaction {
+  getDefaultMode(): string;
+  forDocument(id: string): { getActiveMode(): string; activateDefaultMode(): void };
+}
+interface Ui {
+  forDocument(id: string): { getOpenMenus?(): unknown[]; isModalOpen?(): boolean };
+}
 
 const DELETE_MARKS = 'annotation:delete-all-selected';
 const DELETE_REDACTION = 'redaction:delete-selected';
+/** The hand, which moves the page and draws nothing: Escape leaves it be. */
+const HAND = 'panMode';
 
 /** Asks a plugin about the open document; `otherwise` when it has none yet. */
 function ask<T>(question: () => T, otherwise: T): T {
@@ -56,4 +69,36 @@ export function deleteSelectedMarks(registry: PluginRegistry): boolean {
   if (selected.length === 0 || selected.some(({ object }) => scope?.isAnnotationLocked?.(object))) return false;
   runCommand(registry, DELETE_MARKS);
   return true;
+}
+
+/** Whether one of EmbedPDF's own menus or dialogs is open: Escape is that one's. */
+export function embedLayerOpen(registry: PluginRegistry): boolean {
+  const id = documentId(registry);
+  if (!id) return false;
+  return ask(() => {
+    const ui = capability<Ui>(registry, 'ui')?.forDocument(id);
+    return (ui?.getOpenMenus?.().length ?? 0) > 0 || ui?.isModalOpen?.() === true;
+  }, false);
+}
+
+/**
+ * Puts the drawing tool away, and any other tool that waits for a click on
+ * the page (a signature or stamp in the hand, marking for redaction, a new
+ * form field); false when there is none.
+ */
+export function putToolAway(registry: PluginRegistry): boolean {
+  const id = documentId(registry);
+  if (!id) return false;
+  return ask(() => {
+    const annotation = capability<{ forDocument(id: string): AnnotationScope }>(registry, 'annotation')?.forDocument(id);
+    if (annotation?.getActiveTool?.()) {
+      annotation.setActiveTool(null);
+      return true;
+    }
+    const interaction = capability<Interaction>(registry, 'interaction-manager');
+    const mode = interaction?.forDocument(id).getActiveMode();
+    if (!interaction || mode === undefined || mode === HAND || mode === interaction.getDefaultMode()) return false;
+    interaction.forDocument(id).activateDefaultMode();
+    return true;
+  }, false);
 }

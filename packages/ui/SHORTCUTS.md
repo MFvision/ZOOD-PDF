@@ -32,7 +32,7 @@ the editor (`setKeyboard` in `embed/embedControl.ts`).
 | `F4` | Toggle the page thumbnails | EmbedPDF's sidebar, or Warraq's navigation pane in Edit text. Only while a document is open. |
 | `Shift+F4` | Toggle the tools pane | |
 | `Delete` / `Backspace` | Remove the selected mark | A text box, signature, drawing, shape, highlight, note or redaction mark selected on the page, as its bin button does; Undo brings it back. While words are typed, and in every field, the keys are the typing's. |
-| `Esc` | Close the find bar or the open dialog/menu | |
+| `Esc` | Close the find bar or the open dialog/menu, or put the drawing tool away | One thing for each press: what is open closes first. In a text box on the page the words typed so far stay. |
 
 Taken before EmbedPDF sees them (`useKeyboardShortcuts`, capture phase): `Mod+F`,
 `F3`, `Enter` in the search field, `Ctrl+G`, `Mod+W`/`Ctrl+F4` and `F10`. A

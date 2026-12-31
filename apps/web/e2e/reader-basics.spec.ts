@@ -1125,7 +1125,8 @@ test.describe('the keys in the list of shortcuts', () => {
       ['Ctrl+A', 'Select all the text, on every page'],
       ['Alt+Left', 'Back to where a link or a jump to a page was made from'],
       ['Alt+Right', 'Forward again after going back'],
-      ['Esc', 'Close bar or dialog'],
+      ['Delete', 'Remove the selected mark, text box or signature'],
+      ['Esc', 'Close bar or dialog, or put the drawing tool away'],
     ] as const) {
       await expect(list.getByRole('row', { name: `${keys} ${action}`, exact: true })).toBeVisible();
     }

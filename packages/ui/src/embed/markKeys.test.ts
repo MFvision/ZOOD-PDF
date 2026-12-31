@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { deleteSelectedMarks } from './markKeys';
+import { deleteSelectedMarks, embedLayerOpen, putToolAway } from './markKeys';
 
 /** EmbedPDF's plugins, as far as the keys use them. */
-function viewer({ selected = [] as string[], locked = [] as string[], pending = false, documentOpen = true } = {}) {
+function viewer({ selected = [] as string[], locked = [] as string[], pending = false, documentOpen = true, tool = null as string | null, mode = 'pointerMode', menus = 0, modal = false } = {}) {
   const ran: string[] = [];
   const closed = () => {
     throw new Error('No active document');
@@ -16,8 +16,15 @@ function viewer({ selected = [] as string[], locked = [] as string[], pending = 
       forDocument: () => ({
         getSelectedAnnotations: () => (documentOpen ? selected.map((id) => ({ object: { id, pageIndex: 0 } })) : closed()),
         isAnnotationLocked: ({ id }: { id: string }) => locked.includes(id),
+        getActiveTool: () => (tool ? { id: tool } : null),
+        setActiveTool: (id: string | null) => ran.push(`tool:${id}`),
       }),
     },
+    'interaction-manager': {
+      getDefaultMode: () => 'pointerMode',
+      forDocument: () => ({ getActiveMode: () => mode, activateDefaultMode: () => ran.push('mode:default') }),
+    },
+    ui: { forDocument: () => ({ getOpenMenus: () => Array.from({ length: menus }), isModalOpen: () => modal }) },
   };
   const registry = { getPlugin: (id: string) => (plugins[id] ? { provides: () => plugins[id] } : null) } as unknown as PluginRegistry;
   return { registry, ran };
@@ -47,5 +54,32 @@ describe('Delete and Backspace on the page', () => {
     const { registry, ran } = viewer({ selected: ['a'], pending: true });
     expect(deleteSelectedMarks(registry)).toBe(true);
     expect(ran).toEqual(['redaction:delete-selected']);
+  });
+});
+
+describe('Escape on the page', () => {
+  it('puts the drawing tool away', () => {
+    const { registry, ran } = viewer({ tool: 'square', mode: 'square' });
+    expect(putToolAway(registry)).toBe(true);
+    expect(ran).toEqual(['tool:null']);
+  });
+
+  it('ends a mode that waits for a click and is not a drawing tool, as marking for redaction', () => {
+    const { registry, ran } = viewer({ mode: 'redactArea' });
+    expect(putToolAway(registry)).toBe(true);
+    expect(ran).toEqual(['mode:default']);
+  });
+
+  it('leaves the pointer and the hand, which draw nothing', () => {
+    for (const view of [viewer(), viewer({ mode: 'panMode' }), viewer({ documentOpen: false, tool: 'square' })]) {
+      expect(putToolAway(view.registry)).toBe(false);
+      expect(view.ran).toEqual([]);
+    }
+  });
+
+  it('knows when a menu or dialog of the viewer is open', () => {
+    expect(embedLayerOpen(viewer().registry)).toBe(false);
+    expect(embedLayerOpen(viewer({ menus: 1 }).registry)).toBe(true);
+    expect(embedLayerOpen(viewer({ modal: true }).registry)).toBe(true);
   });
 });
