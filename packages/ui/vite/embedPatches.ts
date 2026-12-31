@@ -319,7 +319,19 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'for(const[e,t]of Object.entries(i.byUid))r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
     replace:
       'case Yc:{const{documentId:n,committedUids:o,committedAs:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
-      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState&&"deleted"!==c[e].commitState?{...t,commitState:"dirty"}:t,',
+  },
+  {
+    // Undo in the same breath as Delete: the mark was put back while its
+    // deletion was being written, and went for good when that was done, from
+    // the page and the file, with nothing left to undo (2026-12-31). Taken
+    // off the page only when it is still the one deleted; put back, it stays
+    // new, for the next batch to write (the patch above).
+    why: 'a mark brought back by Undo while its deletion was being written was lost',
+    find: 'case"delete":this.dispatch(md(e,o.ta.object.pageIndex,o.uid)),',
+    replace:
+      'case"delete":const warraqNow=this.getDocumentState(e).byUid[o.uid];' +
+      '(!warraqNow||warraqNow===o.ta)&&this.dispatch(md(e,o.ta.object.pageIndex,o.uid)),',
   },
   {
     why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
