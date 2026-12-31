@@ -125,6 +125,43 @@ describe('what My details offers for the places of a scanned form', () => {
     'Section B', 'Preferences', 'Gender', 'Cover letter', 'Purchase order', 'Career', 'Disclaimer', 'Waiver', 'Other', 'Register', 'Money transfer', 'Horizon Trading Company', 'Employment', 'Customer', 'New member', 'Membership number', 'Please use capital letters', 'Medical history', 'Engineer registration form', 'Trainer application', 'Company visit request', 'October',
     'موعد الزيارة', 'موضوع الطلب', 'سبب الزيارة', 'مدة التصريح', 'مرفقات الطلب', 'ملخص الطلب', 'مريض العيادة', 'شركة الأفق للتجارة', 'القسم الأول', 'الحالة الاجتماعية', 'معلومات العمل', 'مقدمة', 'ملاحظات', 'نموذج تسجيل مهندس', 'المتقدم',
   ])('under "%s" the person\'s own stay ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  // The first checker's fourth list: a longer list of trades never ends, so only a heading ZOOD knows is ticked (2026-12-31).
+  it.each([
+    'Notary', 'Approving authority', 'Midwife', 'Paramedic', 'Chef', 'Judge', 'Sheikh', 'Committee members', 'Interview panel', 'References', 'Family', 'Ahmed Saleh', 'Name and signature of the approving authority', 'Insurance company', 'Other contact', 'Property holder', 'Approval', 'Notary public details',
+    'كاتب العدل', 'المراقب', 'أمين الصندوق', 'رائد الصف', 'الباحث الاجتماعي', 'المرشد الطلابي', 'القاضي', 'العمدة', 'لجنة المقابلة', 'أعضاء اللجنة', 'صاحب الصلاحية', 'أمين السر', 'شيخ القبيلة', 'المعرف', 'المزكي', 'صاحب المنزل', 'مقدم الخدمة', 'شركة التأمين', 'أحمد صالح', 'جهة الاعتماد',
+  ])('under "%s", which ZOOD does not know, nothing is ticked', (heading) => {
+    expect(under(heading).filter((value) => !value.endsWith('?'))).toEqual([]);
+    // The name of the person's own part above it does not make it theirs, and a title over it neither.
+    const arabic = /[؀-ۿ]/.test(heading);
+    expect(offered(arabic ? [['نموذج طلب'], [heading], [['رقم الجوال:']]] : [['Application form'], [heading], [['Mobile:']]])).not.toHaveProperty(arabic ? 'رقم الجوال:' : 'Mobile:', '0501234567');
+  });
+  it.each([
+    'Owner', 'Owner details', 'Buyer', 'Purchaser', 'Tenant', 'Tenant information', 'Lessee', 'Donor', 'Jobseeker', 'Job seeker', 'Taxpayer', 'Tourist', 'Consumer', 'Depositor', 'Exhibitor', 'Competitor', 'Contributor', 'Petitioner', 'Worker', 'Pensioner', 'Shareholder', 'Farmer', 'Fisher', 'Pilgrim', 'Investor', 'Account holder', 'Card holder',
+    'المستفيد', 'المراجع', 'المالك', 'بيانات المالك', 'المشتري', 'المستأجر', 'المتبرع', 'المكلف', 'المودع', 'المتقاعد', 'المزارع', 'الحاج', 'المعتمر', 'المساهم', 'المتسابق', 'المستثمر', 'العامل', 'الباحث عن عمل', 'صاحب الطلب', 'صاحب الحساب', 'Tenant المستأجر',
+  ])('under "%s", the one part of the form with a person in it, the person\'s own are ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  it.each([
+    'Contact details', 'Personal data', 'Section 2: contact information', 'Part two', 'Step 1', 'Terms and conditions', 'Declaration', 'Marital status', 'Work experience', 'Education', 'Skills', 'Languages', 'Payment method', 'Annual leave', 'Leave type', 'Loan amount', 'Rental agreement', 'Employment contract', 'Salary certificate', 'Reason for leave', 'Travel details', 'Order details', 'Subscription type', 'Date and time', 'Notes', 'Additional information', 'Home address', 'Bank details', 'Required documents', 'Please complete all fields', 'Fields marked with * are required', 'January 2027', 'Ref no 1204', 'Kingdom of Saudi Arabia', 'Riyadh University', 'Ministry of Health', 'We are happy to help you', 'Customer satisfaction survey',
+    'بيانات التواصل', 'البيانات الأساسية', 'القسم الثاني', 'الجزء الثالث: بيانات الاتصال', 'الشروط والأحكام', 'إقرار وتعهد', 'المؤهلات العلمية', 'الخبرات العملية', 'اللغات', 'طريقة الدفع', 'نوع الإجازة', 'إجازة سنوية', 'مبلغ القرض', 'عقد إيجار', 'عقد عمل', 'شهادة راتب', 'المستندات المطلوبة', 'معلومات إضافية', 'عنوان السكن', 'البيانات البنكية', 'يرجى تعبئة جميع الحقول', 'المملكة العربية السعودية', 'وزارة الصحة', 'جامعة الملك سعود', 'بسم الله الرحمن الرحيم', 'يناير 2027',
+  ])('under the ordinary heading "%s" the person\'s own stay ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  it('where two people make an agreement, ZOOD cannot tell which one the person is', () => {
+    const two = (first: string, second: string) => offered([[first], [['Name:']], [second], [['Mobile:']]]);
+    for (const [first, second] of [['Owner', 'Tenant'], ['Buyer', 'Seller'], ['Tenant', 'Landlord'], ['Applicant', 'Owner'], ['Worker', 'Sponsor'], ['Donor', 'Patient'], ['Shareholder', 'Company']] as const) {
+      const got = two(first, second);
+      expect([first, second, first === 'Applicant' ? got['Mobile:'] : got['Name:']]).toEqual([first, second, first === 'Applicant' ? '0501234567?' : 'Sara Alotaibi?']);
+      expect(two(second, first)['Mobile:'] ?? '?').toMatch(first === 'Applicant' ? /./ : /\?$/);
+    }
+    expect(offered([['المالك'], [['الاسم:']], ['المستأجر'], [['رقم الجوال:']]])).toEqual({ 'الاسم:': 'سارة العتيبي?', 'رقم الجوال:': '0501234567?' });
+    // Said by a label, and on another page.
+    expect(offered([['Buyer'], [['Mobile:']], [['Seller name:']]])).toEqual({ 'Mobile:': '0501234567?' });
+    const [one, other] = [page([['Owner'], [['Name:']]]), page([['Tenant'], [['Mobile:']]])];
+    const places = [...one.places, ...other.places.map((place) => ({ ...place, id: 'q', page: 1 }))];
+    expect([...offersFor(places, (at) => [at === 0 ? one.words : other.words], me, {}).values()].map((offer) => offer.sure)).toEqual([false, false]);
+    // A witness, a manager or whom to call signs beside them, and is nobody's other half.
+    expect(two('Tenant', 'Emergency contact')).toEqual({ 'Name:': 'Sara Alotaibi' });
+    expect(two('Owner', 'Witness')).toEqual({ 'Name:': 'Sara Alotaibi' });
+    // «المستفيد» of a transfer is whoever is paid.
+    expect(offered([['المستفيد'], [['الاسم:']], [['رقم الآيبان:']]])).toEqual({ 'الاسم:': 'سارة العتيبي?' });
+  });
   it('under the heading of the company its own numbers and the job stay the ones My details holds', () => {
     const work = withValue(withValue(withValue(me, 'employer', 'Horizon Trading'), 'crNumber', '1010101010'), 'jobTitle', 'Engineer');
     const { places, words } = page([['Company information'], [['Company name:']], [['CR number:']], [['Job title:']], [['Employee name:']], [['Email:']]]);
