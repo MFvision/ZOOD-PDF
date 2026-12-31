@@ -63,7 +63,7 @@ final class ShareState {
         } else if let problem = taken.problem {
             phase = .failed(LocalizedStringKey(problem))
         } else {
-            phase = .failed("Nothing shared was a PDF or a picture.")
+            phase = .failed("Nothing shared was a PDF or a picture that can be read.")
         }
     }
 }
@@ -88,6 +88,18 @@ struct ShareView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                    // What is not in the app is said here, while the person
+                    // still has it in front of them.
+                    Group {
+                        if taken.unreadable > 0 {
+                            Text("\(taken.unreadable) could not be read as a PDF or a picture and were not saved.")
+                        }
+                        if taken.over > 0 {
+                            Text("\(taken.over) pages were too many for one go. Share them again in smaller groups.")
+                        }
+                    }
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
                 case let .failed(message):
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 44))

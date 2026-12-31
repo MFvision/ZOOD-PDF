@@ -56,6 +56,7 @@ public enum ShareIntake {
                 case .success:
                     taken.saved += 1
                 case let .failure(error):
+                    taken.unreadable += 1
                     taken.problem = error.localizedDescription
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
@@ -63,23 +64,41 @@ public enum ShareIntake {
                 // all the originals at once.
                 guard let data = await load(provider, type: UTType.image.identifier),
                       let picture = await read(data, maxPages - pages.count, room) else {
+                    taken.unreadable += 1
                     continue
                 }
                 pages += picture.pages
                 room -= picture.pages.reduce(0) { $0 + $1.count }
+                taken.unreadable += picture.unreadable
+                taken.over += picture.over
+            } else if isFile(provider) {
+                taken.unreadable += 1
             }
         }
         guard !pages.isEmpty else { return taken }
         guard let made = await makePDF(pages) else {
+            taken.unreadable += pages.count
             return taken
         }
+        taken.unreadable += made.leftOut
         do {
             try made.bytes.write(to: ShareInbox.freeName("\(picturesName).pdf", in: inbox), options: .atomic)
             taken.saved += 1
         } catch {
+            taken.unreadable += pages.count - made.leftOut
             taken.problem = error.localizedDescription
         }
         return taken
+    }
+
+    /// Whether this is a file of the person's, and not the link or the
+    /// caption an app sends along with one: those are not missed.
+    private static func isFile(_ provider: NSItemProvider) -> Bool {
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { return true }
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) { return false }
+        if provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) { return provider.suggestedName != nil }
+        return provider.hasItemConformingToTypeIdentifier(UTType.data.identifier)
+            || provider.hasItemConformingToTypeIdentifier(UTType.package.identifier)
     }
 
     /// Copies the provider's file into the Inbox. The file the provider

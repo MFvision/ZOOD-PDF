@@ -328,6 +328,12 @@ struct LibraryShell: View {
         } message: {
             Text(library.error ?? "")
         }
+        .alert("Not everything was added", isPresented: Binding(get: { library.leftOut != nil }, set: { if !$0 { library.leftOut = nil } }),
+               presenting: library.leftOut) { left in
+            Button("OK", role: .cancel) { library.open(url: left.url) }
+        } message: { left in
+            Text(verbatim: left.note)
+        }
         // A document left with changes not saved: asked about, not dropped.
         // It cannot be waved away, so nothing is lost to a stray tap; an
         // error on screen is read first.
