@@ -3,6 +3,7 @@
  * (`warraq-core/src/tools/forms.rs`), and the small pure steps the panel and
  * the form runtime take with them.
  */
+import { own } from '../core/own';
 import type { TKey } from '../i18n/messages';
 
 /** A box on a page as shown: points from its top-left, `[x0, top, x1, bottom]`. */
@@ -198,7 +199,7 @@ export function optionValue(field: FormFieldInfo, words: string): string {
 /** The fields and their current values, as `forms.recalculate` takes them. */
 export function recalcInput(model: FormModel, values: Readonly<Record<string, string>>) {
   return model.fields.map((field) => {
-    const value = values[field.name] ?? field.value;
+    const value = own(values, field.name) ?? field.value;
     return {
       name: field.name,
       value,
@@ -256,7 +257,7 @@ export function changedValues(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(next))
-    if ((current[name] ?? '') !== value) out[name] = value;
+    if ((own(current, name) ?? '') !== value) out[name] = value;
   return out;
 }
 

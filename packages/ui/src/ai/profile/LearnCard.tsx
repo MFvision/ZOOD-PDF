@@ -4,6 +4,7 @@ import { Ban, Check, PenLine, Sparkles, X } from 'lucide-react';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
+import { own } from '../../core/own';
 import { formScope, pagesOnScreen, viewportBox, watchCommits, watchFocus, watchView } from '../../forms/embedForms';
 import { useFormRuntime } from '../../forms/FormRuntime';
 import type { FormModel } from '../../forms/formTypes';
@@ -123,7 +124,7 @@ export function LearnCard() {
     if (offered.current.has(documentId)) return;
     const live = formScope(embedRegistry)?.getFormValues() ?? {};
     const lines = proposeFill(
-      fields.map((field) => ({ ...field, current: live[field.name] ?? field.current })),
+      fields.map((field) => ({ ...field, current: own(live, field.name) ?? field.current })),
       profile,
       wallet.labels,
     );
@@ -137,7 +138,7 @@ export function LearnCard() {
     if (!scope) return;
     const live = scope.getFormValues();
     // A field typed into since the offer was made keeps what was typed.
-    const chosen = offer.lines.filter((line) => line.chosen && !(live[line.field] ?? '').trim());
+    const chosen = offer.lines.filter((line) => line.chosen && !(own(live, line.field) ?? '').trim());
     offered.current.add(offer.document);
     setOffer(null);
     if (chosen.length === 0) return;
@@ -193,7 +194,7 @@ export function LearnCard() {
     const live = embedRegistry ? (formScope(embedRegistry)?.getFormValues() ?? null) : null;
     const kept = [...typed.current.values()].filter((field) => {
       // A value the form refused, or one taken back, is not what the field holds.
-      const now = live?.[field.name];
+      const now = own(live, field.name);
       return now === undefined || now.trim() === field.value.trim();
     });
     const lessons = lessonsFromForm(kept, p, w).filter((lesson) => !later.current.has(`${lesson.key}|${lesson.value}`));

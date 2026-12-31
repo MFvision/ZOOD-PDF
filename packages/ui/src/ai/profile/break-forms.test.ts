@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { newProfile, proposeFill } from './wallet';
-import { lessonsFromForm } from './learn';
+import { emptyWallet, newProfile, proposeFill } from './wallet';
+import { lessonsFromForm, suggestionsFor, withHistory } from './learn';
 
 // From the break-test of 2026-12-31 (docs/bugs/BUGS.md, A6, A7 and A23). Each failed before its fix. Everyone here is made up.
 const me = newProfile('Me');
@@ -18,3 +18,9 @@ test("a manager's name or an emergency number typed in a form is not offered, ti
     expect(lessonsFromForm([{ name: 'Text1', label, value }], newProfile('Me'), { labels: {}, never: [], history: {} }).filter((l) => l.confident && !l.target.startsWith('custom.')), label).toEqual([]);
 });
 test('a label "Constructor" does not stop the whole fill', () => expect(() => fill('Constructor')).not.toThrow());
+test('a field called "Constructor" can be remembered too, and offered again', () => {
+  const wallet = withHistory(emptyWallet('Me'), 'constructor', 'Nesma');
+  expect(wallet.history.constructor).toEqual(['Nesma']);
+  expect(suggestionsFor({ name: 'Text1', label: 'Constructor' }, me, wallet)).toEqual(['Nesma']);
+  expect(suggestionsFor({ name: 'Text1', label: 'Constructor' }, me, emptyWallet('Me'))).toEqual([]);
+});

@@ -1,3 +1,4 @@
+import { own } from '../../core/own';
 import { LIMITS, fieldTarget, labelKey, targetFor, valueOf, withValue } from './wallet';
 import type { Target, Wallet, WalletProfile } from './wallet';
 
@@ -234,7 +235,7 @@ export function lessonsFromForm(typed: readonly TypedField[], profile: WalletPro
 export function withHistory(wallet: Wallet, key: string, value: string): Wallet {
   const clean = value.trim().slice(0, LIMITS.historyValue);
   if (!key || !clean || value.trim().length > LIMITS.historyValue) return wallet;
-  const before = wallet.history[key] ?? [];
+  const before = own(wallet.history, key) ?? [];
   const values = [clean, ...before.filter((one) => !same(one, clean))].slice(0, LIMITS.historyValues);
   const entries = Object.entries(wallet.history).filter(([k]) => k !== key);
   entries.push([key, values]);
@@ -271,7 +272,7 @@ export function suggestionsFor(field: Pick<TypedField, 'name' | 'label' | 'toolt
   const custom = customLabel(field.label || field.tooltip || '');
   if (!target && custom) add(valueOf(profile, `custom.${custom}`));
   const key = historyKey(field, wallet.labels);
-  for (const value of (key && wallet.history[key]) || []) add(value);
+  for (const value of (key && own(wallet.history, key)) || []) add(value);
   return out.slice(0, 4);
 }
 

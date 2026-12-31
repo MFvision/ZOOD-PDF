@@ -1,3 +1,4 @@
+import { own } from '../../core/own';
 import type { Lang, TKey } from '../../i18n/messages';
 
 /**
@@ -402,7 +403,7 @@ const hasArabic = (text: string) => /[؀-ۿ]/.test(text);
 export function targetFor(label: string, learned: Readonly<Record<string, Target>>): Target | null {
   const key = labelKey(label);
   if (!key) return null;
-  const taught = learned[key];
+  const taught = own(learned, key);
   if (taught) return taught;
   const padded = ` ${key} `;
   let best: { target: Target; length: number } | null = null;

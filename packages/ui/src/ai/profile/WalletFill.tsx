@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BookmarkPlus, Check, PenLine, Wallet as WalletIcon, X } from 'lucide-react';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
+import { own } from '../../core/own';
 import { formScope } from '../../forms/embedForms';
 import { useFormRuntime } from '../../forms/FormRuntime';
 import { useI18n } from '../../i18n/useT';
@@ -65,7 +66,7 @@ export function WalletFill() {
       const live = scope.getFormValues();
       const fields = (await readFillFields(services.client, bytes, services.documentPassword)).map((field) => ({
         ...field,
-        current: (live[field.name] ?? field.current).slice(0, LIMITS.value),
+        current: (own(live, field.name) ?? field.current).slice(0, LIMITS.value),
       }));
       const found = kind === 'fill' ? proposeFill(fields, profile, wallet.labels) : newDetails(fields, profile, wallet.labels);
       if (found.length === 0) {
