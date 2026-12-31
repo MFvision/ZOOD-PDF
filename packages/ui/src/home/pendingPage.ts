@@ -14,6 +14,8 @@ import { useAppState, useServices } from '../state/AppContext';
 let pending: number | null = null;
 /** Asked for in the file on screen, not for one about to open: another file never goes to it. */
 let pendingHere = false;
+/** The view has been sent there, and is looked at once more before it is let go of. */
+let sentTo = false;
 let asked = 0;
 /**
  * Until when a page asked for waits: EmbedPDF sets a file's opening zoom a
@@ -31,6 +33,7 @@ const listeners = new Set<() => void>();
 export function requestPage(page: number, here = false): void {
   pending = page;
   pendingHere = here;
+  sentTo = false;
   asked += 1;
   for (const listener of listeners) listener();
 }
@@ -84,6 +87,13 @@ export function useHeadedPage(): number | null {
 /** The file on screen is being left: what was asked for in it goes with it. */
 export function forgetWantedHere(): void {
   if (!pendingHere || pending === null) return;
+  pending = null;
+  for (const listener of listeners) listener();
+}
+
+/** The person moves the view after it was sent to the page: it is not sent back there. */
+export function letGoOnceSent(): void {
+  if (pending === null || !sentTo) return;
   pending = null;
   for (const listener of listeners) listener();
 }
@@ -146,6 +156,7 @@ export function PendingPage(): null {
         return;
       }
       sent += 1;
+      sentTo = true;
       goToPage(wanted, 'instant');
     }, 250);
     return () => clearInterval(timer);

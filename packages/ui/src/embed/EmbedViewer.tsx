@@ -19,6 +19,7 @@ import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
+import { installSteadyZoom } from './steadyZoom';
 import { installUpright } from './turnSelected';
 import { installRadioGroups } from '../forms/radioGroups';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
@@ -470,6 +471,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const radios = installRadioGroups(registry);
         // A page asked for is reached though the view is resized on the way (journeys.ts).
         const journeys = installJourneys(registry);
+        // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
+        const steady = installSteadyZoom(registry);
         // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
         const jumps = linkJumpsIn(registry);
         // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
@@ -490,6 +493,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           lie();
           radios();
           journeys();
+          steady();
           jumps.stop();
           reach();
           word();
