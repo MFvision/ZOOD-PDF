@@ -3,7 +3,7 @@ use crate::fonts::{embed_subset_font, FontSubset};
 use crate::show::{show_line, ShownLine};
 use crate::{Error, PdfDocument, Result};
 use lopdf::content::{Content, Operation};
-use lopdf::{Object, ObjectId, StringFormat};
+use lopdf::{Dictionary, Object, ObjectId, StringFormat};
 use warraq_text::{
     layout_paragraph, Alignment, Direction, LayoutBox, LayoutStyle, ShapedGlyph, Shaper,
 };
@@ -36,76 +36,103 @@ pub(crate) fn mark_page_objects(pdf: &mut PdfDocument, page_id: ObjectId) {
     }
 }
 
-/// Register `font_id` under a fresh resource name on the page; returns the name.
+/// How far up the page tree a page's resources are looked for.
+const MAX_TREE_DEPTH: usize = 64;
+
+/// The dictionary at `id`, or the one written in it under `key`.
+fn dict_at<'a>(
+    doc: &'a mut lopdf::Document,
+    id: ObjectId,
+    key: Option<&[u8]>,
+) -> Result<&'a mut Dictionary> {
+    let dict = doc
+        .get_dictionary_mut(id)
+        .map_err(|e| Error::Parse(e.to_string()))?;
+    match key {
+        None => Ok(dict),
+        Some(key) => dict
+            .get_mut(key)
+            .and_then(Object::as_dict_mut)
+            .map_err(|e| Error::Parse(e.to_string())),
+    }
+}
+
+/// Where the page's resources are written: the object that holds them, and
+/// the key they are under when they are not an object of their own. They may
+/// be the page's, or a parent's that every page below it draws with.
+fn resources_home(
+    pdf: &PdfDocument,
+    page_id: ObjectId,
+) -> Option<(ObjectId, Option<&'static [u8]>)> {
+    let mut at = page_id;
+    for _ in 0..MAX_TREE_DEPTH {
+        let node = pdf.doc.get_dictionary(at).ok()?;
+        match node.get(b"Resources") {
+            Ok(Object::Dictionary(_)) => return Some((at, Some(b"Resources"))),
+            Ok(Object::Reference(id)) if pdf.doc.get_dictionary(*id).is_ok() => {
+                return Some((*id, None))
+            }
+            _ => at = node.get(b"Parent").and_then(Object::as_reference).ok()?,
+        }
+    }
+    None
+}
+
+/// Register `font_id` under a fresh resource name for the page; returns the
+/// name, the one it already has when the page's fonts hold it.
+///
+/// The font is added where the page's fonts are written, and what was changed
+/// is marked for the save here, because only here is it known. A page given
+/// a new `/Resources` of its own in place of its parent's lost its picture and
+/// its other fonts, so a recognized scan came out blank; and a shared font
+/// list that was changed but not marked lost the new text on Save
+/// (2026-12-31).
 pub(crate) fn add_font_resource(
     pdf: &mut PdfDocument,
     page_id: ObjectId,
     font_id: ObjectId,
 ) -> Result<Vec<u8>> {
-    let page = pdf
-        .doc
-        .get_dictionary(page_id)
-        .map_err(|e| Error::Parse(e.to_string()))?
-        .clone();
-    let res_ref = page
-        .get(b"Resources")
-        .ok()
-        .and_then(|o| o.as_reference().ok());
-    let mut res = match res_ref {
-        Some(id) => pdf
-            .doc
-            .get_dictionary(id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        None => page
-            .get(b"Resources")
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
+    let (home, key) = match resources_home(pdf, page_id) {
+        Some(found) => found,
+        None => {
+            dict_at(&mut pdf.doc, page_id, None)?
+                .set("Resources", Object::Dictionary(Dictionary::new()));
+            (page_id, Some(b"Resources".as_ref()))
+        }
     };
-    let fonts_ref = res.get(b"Font").ok().and_then(|o| o.as_reference().ok());
-    let mut fonts = match fonts_ref {
-        Some(id) => pdf
-            .doc
-            .get_dictionary(id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        None => res
-            .get(b"Font")
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
+    let shared = match dict_at(&mut pdf.doc, home, key)?.get(b"Font") {
+        Ok(Object::Reference(id)) => Some(*id),
+        _ => None,
+    }
+    .filter(|id| pdf.doc.get_dictionary(*id).is_ok());
+    let (changed, fonts) = match shared {
+        Some(id) => (id, dict_at(&mut pdf.doc, id, None)?),
+        None => {
+            let resources = dict_at(&mut pdf.doc, home, key)?;
+            if !matches!(resources.get(b"Font"), Ok(Object::Dictionary(_))) {
+                resources.set("Font", Object::Dictionary(Dictionary::new()));
+            }
+            let fonts = resources
+                .get_mut(b"Font")
+                .and_then(Object::as_dict_mut)
+                .map_err(|e| Error::Parse(e.to_string()))?;
+            (home, fonts)
+        }
     };
+    let held = fonts
+        .iter()
+        .find(|(_, font)| matches!(font, Object::Reference(id) if *id == font_id))
+        .map(|(name, _)| name.clone());
+    if let Some(name) = held {
+        return Ok(name);
+    }
     let mut n = 1;
     while fonts.has(format!("FW{n}").as_bytes()) {
         n += 1;
     }
     let name = format!("FW{n}").into_bytes();
     fonts.set(name.clone(), Object::Reference(font_id));
-    match fonts_ref {
-        Some(id) => {
-            *pdf.doc
-                .get_dictionary_mut(id)
-                .map_err(|e| Error::Parse(e.to_string()))? = fonts
-        }
-        None => res.set(b"Font".to_vec(), Object::Dictionary(fonts)),
-    }
-    match res_ref {
-        Some(id) => {
-            if fonts_ref.is_none() {
-                *pdf.doc
-                    .get_dictionary_mut(id)
-                    .map_err(|e| Error::Parse(e.to_string()))? = res;
-            }
-        }
-        None => pdf
-            .doc
-            .get_dictionary_mut(page_id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .set(b"Resources".to_vec(), Object::Dictionary(res)),
-    }
+    pdf.mark_touched(changed);
     Ok(name)
 }
 
@@ -300,24 +327,9 @@ fn first_font_map(
     pdf: &PdfDocument,
     page_id: ObjectId,
 ) -> Result<(Vec<u8>, std::collections::BTreeMap<u32, String>)> {
-    let page = pdf
-        .doc
-        .get_dictionary(page_id)
-        .map_err(|e| Error::Parse(e.to_string()))?;
-    let res = match page
-        .get(b"Resources")
-        .map_err(|e| Error::Parse(e.to_string()))?
-    {
-        Object::Reference(id) => pdf
-            .doc
-            .get_dictionary(*id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        o => o
-            .as_dict()
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-    };
+    let res = pdf
+        .page_resources(page_id)
+        .ok_or_else(|| Error::Parse("the page has no resources".into()))?;
     let fonts = match res.get(b"Font").map_err(|e| Error::Parse(e.to_string()))? {
         Object::Reference(id) => pdf
             .doc
