@@ -109,7 +109,7 @@ actor LlamaRunner {
         partial: (@Sendable (String) -> Void)? = nil
     ) throws -> String {
         let model = try loaded(url)
-        guard let vocab = llama_model_get_vocab(model) else { throw AIEngineError.failed("no vocabulary") }
+        guard let vocab = llama_model_get_vocab(model) else { throw AIEngineError.failed(String(localized: "ZOOD's AI model could not be opened. Fetch it again in Settings › AI.")) }
 
         var tokens = [llama_token](repeating: 0, count: prompt.utf8.count + 8)
         var count = llama_tokenize(vocab, prompt, Int32(prompt.utf8.count), &tokens, Int32(tokens.count), true, true)
@@ -117,7 +117,7 @@ actor LlamaRunner {
             tokens = [llama_token](repeating: 0, count: Int(-count))
             count = llama_tokenize(vocab, prompt, Int32(prompt.utf8.count), &tokens, Int32(tokens.count), true, true)
         }
-        guard count > 0 else { throw AIEngineError.failed("nothing to read") }
+        guard count > 0 else { throw AIEngineError.failed(String(localized: "The model could not answer. Try again.")) }
         tokens.removeLast(tokens.count - Int(count))
         if tokens.count + maxTokens > Int(Self.contextTokens) { throw AIEngineError.tooLong }
 
@@ -141,7 +141,7 @@ actor LlamaRunner {
             let status = chunk.withUnsafeMutableBufferPointer { buffer in
                 llama_decode(context, llama_batch_get_one(buffer.baseAddress, Int32(buffer.count)))
             }
-            if status != 0 { throw AIEngineError.failed("the model could not read the prompt (\(status))") }
+            if status != 0 { throw AIEngineError.failed(String(localized: "The model could not answer. Try again.")) }
             start = end
         }
 
