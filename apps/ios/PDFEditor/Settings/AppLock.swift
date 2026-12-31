@@ -38,6 +38,7 @@ final class AppLock {
     /// (the passcode is the system's own fallback on a device), else the
     /// passcode; nil where there is neither.
     static var policy: LAPolicy? {
+        if holds { return .deviceOwnerAuthentication }
         let context = LAContext()
         var error: NSError?
         if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
@@ -52,6 +53,17 @@ final class AppLock {
     /// Whether the lock can be turned on: something to unlock with.
     static var canLock: Bool { policy != nil }
 
+    /// A Debug run started with `-warraqLockHolds 1`: the lock can be turned
+    /// on and nothing opens it. A simulator with no passcode has nothing to
+    /// unlock with, so there the lock turned itself off while a test looked.
+    private static var holds: Bool {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "warraqLockHolds")
+        #else
+        return false
+        #endif
+    }
+
     func lock() {
         guard isEnabled else { return }
         state = .locked
@@ -63,6 +75,10 @@ final class AppLock {
         guard isEnabled, state != .unlocked, !checking else { return }
         checking = true
         defer { checking = false }
+        if Self.holds {
+            state = .failed("Not unlocked.")
+            return
+        }
         // The system's own prompt takes Strings; these two are localized as such.
         let context = LAContext()
         context.localizedCancelTitle = String(localized: "Cancel")
