@@ -90,6 +90,7 @@ async function engine() {
     if (!doc) return 'null';
     if (cmd === 'doc_page_count') return JSON.stringify(doc.page_count());
     if (cmd === 'doc_page_size') return JSON.stringify([...Array.from(doc.page_size(args.index))]);
+    if (cmd === 'doc_page_sizes') return JSON.stringify(Array.from({ length: doc.page_count() }, (_, index) => Array.from(doc.page_size(index))));
     if (cmd === 'doc_metadata') return JSON.stringify(doc.metadata());
     if (cmd === 'doc_render_page') {
       const page = doc.render_page(args.index, args.scale);
@@ -190,10 +191,10 @@ export async function openQuick(page: Page, lang: Lang, tool: string, files: Rec
   );
   await page.goto('/?quick=1');
   await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-  await expect(page.locator('.quick-options')).toBeVisible();
+  await expect(page.locator('.quick-do')).toBeVisible();
   return quick;
 }
 
-export const runButton = (page: Page, lang: Lang, count = 1) => page.getByRole('button', { name: say(lang, 'quick.run', { count }) });
+export const runButton = (page: Page) => page.locator('.quick-do');
 export const summary = (page: Page) => page.locator('.quick-summary');
 export const closed = (page: Page) => page.evaluate(() => (window as unknown as { __closed: string[] }).__closed.length);
