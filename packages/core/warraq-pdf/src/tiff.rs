@@ -11,7 +11,7 @@
 use hayro_ccitt::{DecodeSettings, DecoderContext, EncodingMode};
 use lopdf::{dictionary, Document, Object, Stream};
 
-use crate::picture::{Picture, PictureInfo, PicturePages};
+use crate::picture::{jpeg_is_whole, Picture, PictureInfo, PicturePages};
 use crate::{Error, Result};
 
 /// Pages taken of one TIFF. A real one of the size a picture may have (64 MB)
@@ -326,11 +326,13 @@ fn packbits(data: &[u8], limit: usize) -> Vec<u8> {
     out
 }
 
-/// A strip or tile's bytes, uncompressed, at most `limit` of them.
+/// A strip or tile's bytes, uncompressed: `limit` of them when it is whole.
+/// One more is asked of the decoders where they can give it, because damaged
+/// data that still decodes comes out too long as often as too short.
 fn inflate(data: &[u8], compression: u32, limit: usize) -> Result<Vec<u8>> {
     let mut out = match compression {
         1 => data[..data.len().min(limit)].to_vec(),
-        32773 => packbits(data, limit),
+        32773 => packbits(data, limit + 1),
         5 => {
             // In pieces, so a strip that would expand without end stops at the limit.
             let mut decoder =
@@ -338,7 +340,7 @@ fn inflate(data: &[u8], compression: u32, limit: usize) -> Result<Vec<u8>> {
             let mut out = Vec::new();
             let mut buf = vec![0u8; 64 * 1024];
             let mut input = data;
-            while out.len() < limit {
+            while out.len() <= limit {
                 let step = decoder.decode_bytes(input, &mut buf);
                 input = &input[step.consumed_in..];
                 out.extend_from_slice(&buf[..step.consumed_out]);
@@ -369,7 +371,7 @@ fn inflate(data: &[u8], compression: u32, limit: usize) -> Result<Vec<u8>> {
             )))
         }
     };
-    out.truncate(limit);
+    out.truncate(limit + 1);
     Ok(out)
 }
 
@@ -405,8 +407,26 @@ impl hayro_ccitt::Decoder for Bits {
     }
 }
 
-/// A strip of fax data as rows of bits, 1 for white.
-fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> Result<Vec<u8>> {
+/// How many fax lines end in `data`: eleven 0 bits or more, then a 1, which no
+/// code and no two codes side by side can make.
+fn fax_line_ends(data: &[u8]) -> u32 {
+    let (mut zeros, mut ends) = (0u32, 0u32);
+    for byte in data {
+        for bit in (0..8).rev() {
+            if byte >> bit & 1 == 0 {
+                zeros += 1;
+            } else {
+                ends += (zeros >= 11) as u32;
+                zeros = 0;
+            }
+        }
+    }
+    ends
+}
+
+/// A strip of fax data as rows of bits, 1 for white, and how many of its rows
+/// were read.
+fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> (Vec<u8>, u32) {
     let encoding = match l.compression {
         4 => EncodingMode::Group4,
         3 if t4 & 1 == 1 => EncodingMode::Group3_2D { k: 2 },
@@ -426,27 +446,20 @@ fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> Result<Vec<u8>> {
         rows,
         end_of_block: true,
         end_of_line: l.compression == 3,
-        // Modified Huffman (compression 2) starts every row on a byte; T.4
-        // does when its options say it fills.
-        rows_are_byte_aligned: l.compression == 2 || (l.compression == 3 && t4 & 4 == 4),
+        // Modified Huffman (compression 2) starts every row on a byte. T.4 can
+        // fill too, but so that a row's end mark ends on one: the decoder takes
+        // the filling as part of the mark, and starting the rows on a byte
+        // would cut the mark in two.
+        rows_are_byte_aligned: l.compression == 2,
         encoding,
         invert_black: false,
     });
-    let reversed: Vec<u8>;
-    let data = if l.reversed {
-        // A strip with no length runs to the end of the file: no more of it is
-        // turned round than these rows could take (a code is under two bytes).
-        let data = &data[..data.len().min((2 * columns as usize + 16) * rows as usize)];
-        reversed = data.iter().map(|b| b.reverse_bits()).collect();
-        &reversed
-    } else {
-        data
-    };
     // A damaged strip keeps the rows that were read before the damage.
     let _ = hayro_ccitt::decode(data, &mut out, &mut ctx);
     let mut rows_out = out.rows;
+    let read = (rows_out.len() / row_bytes) as u32;
     rows_out.resize(row_bytes * rows as usize, 0xFF);
-    Ok(rows_out)
+    (rows_out, read)
 }
 
 /// Horizontal differencing (predictor 2) undone, in place, for one row.
@@ -549,14 +562,54 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
             .tile_height
             .min(l.height.saturating_sub(ty as u32 * l.tile_height));
         let want = (tile_row_bytes * l.tile_height as u64) as usize;
+        // No more of the data is gone through than these rows could take, since
+        // pages may share it and a strip with no length runs to the end of the
+        // file: a fax code is under two bytes, the others hardly grow.
+        let most = if fax {
+            (2 * l.tile_width as usize + 16) * l.tile_height as usize
+        } else {
+            2 * want + 4096
+        };
+        let forwards: Vec<u8>;
+        let data = if l.compression == 7 {
+            data
+        } else {
+            let data = &data[..data.len().min(most)];
+            if l.reversed {
+                // Bytes stored with their bits backwards (FillOrder 2) are so
+                // as they lie in the file, before they are uncompressed.
+                forwards = data.iter().map(|b| b.reverse_bits()).collect();
+                &forwards
+            } else {
+                data
+            }
+        };
         let mut chunk = if fax {
-            ccitt(data, l, t4, l.tile_height)?
+            let (rows, read) = ccitt(data, l, t4, l.tile_height);
+            progress.whole &= read >= rows_here;
+            // Group 3 reads on through damage, line after wrong line; but the
+            // marks between its lines are then too few. (Some writers leave
+            // the first or the last one out, and some leave out all of them.)
+            if l.compression == 3 && len < u32::MAX as usize {
+                let ends = fax_line_ends(data);
+                progress.whole &= ends + 1 >= rows_here || ends < rows_here / 2;
+            }
+            rows
         } else if l.compression == 7 {
             // Read whole each time, and pages may share it.
             progress.take(data.len() as u64)?;
+            progress.whole &= jpeg_is_whole(data);
             jpeg_chunk(data, tables, l)?
         } else {
-            inflate(data, l.compression, want)?
+            let mut bytes = inflate(data, l.compression, want)?;
+            // Fewer bytes than its rows take, or more than a whole strip has:
+            // it is damaged. One with no length of its own runs on into the
+            // next, so only too few is a sign there.
+            let short = (bytes.len() as u64) < tile_row_bytes * rows_here as u64;
+            let long = bytes.len() > want && len < u32::MAX as usize;
+            progress.whole &= !short && !long;
+            bytes.truncate(want);
+            bytes
         };
         if l.predictor == 2 {
             for row in chunk.chunks_mut(tile_row_bytes as usize) {
@@ -584,8 +637,6 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
         if l.photometric == 1 {
             out.iter_mut().for_each(|b| *b = !*b);
         }
-    } else if l.reversed && l.bits < 8 {
-        out.iter_mut().for_each(|b| *b = b.reverse_bits());
     }
     if l.planar {
         out = interleave(&out, l, plane_bytes as usize);
