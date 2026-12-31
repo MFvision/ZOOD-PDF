@@ -42,6 +42,30 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
   whether N4 is about whole pages or about cutting out part of a page.
 
+## Conversions and scans (2026-12-31, PR #152)
+
+The break-test of that day found conversions with wrong values and scans that came out blank or
+unread. Not released.
+
+- **Scans.** Numbers in a table and numbers beside names are read (a second look at the page had
+  lost them all), with English ticked or not. Arabic digits (٤٥٨) are read for the first time, by
+  a small network of our own (`packages/ui/models/README.md`: how it was made, what it reads and
+  what it does not). Words have spaces between them when copied. A page with small print along its
+  foot is still a scan, and a page deleted while the scan is read stays deleted.
+- **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
+  Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
+  and get no borders; tables without lines keep every row when their cells wrap.
+- **Sort** puts files away only when the one PDF made of them holds all of each.
+- **Where it was proven.** Linux, web build. The invoice number his Mac doubled
+  (INV-2026-0042) also on GitHub's Apple-silicon Mac, before and after. Nothing on Windows, and
+  the iPhone app reads scans with Apple's reader, which none of this touches.
+- **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
+  and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
+  the test page by a pixel or two shows the same misses on Linux: do that before calling a change
+  to `ocr/lines.ts` done.
+- **Known limits:** about 1 in 23 Arabic-digit numbers is not read or read wrong; handwriting is
+  not read; 11/11/2026 in a narrow face can lose its first 1.
+
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
 "When you click on the scissors to cut things out, it does not open the document for you to cut
