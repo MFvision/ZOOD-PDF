@@ -2,7 +2,9 @@
 //! rows of short dashes for a letter each, and dates in three parts, with or
 //! without a line under them. And not the lines that are something else: the
 //! side of a cell, the rule under a heading, a line that is written on.
-use super::{at_level, captioned, closes, middle, Label, Sheet, Side, Votes, MAX_CANDIDATES};
+use super::{
+    at_level, captioned, closes, ends_in_a_colon, middle, Label, Sheet, Side, Votes, MAX_CANDIDATES,
+};
 use crate::forms::detect::{above, inside, Found, Mark, Rule};
 use crate::forms::scan::Line;
 
@@ -71,6 +73,12 @@ impl Candidate {
         self.to - self.from
     }
 
+    /// Whether it is as thick as the rule of a heading. A row of dots is as
+    /// thick as its dots.
+    fn is_a_bar(&self) -> bool {
+        self.thick >= 1.9 && !self.dotted
+    }
+
     fn row(&self, x: f32) -> f32 {
         self.y + self.lean * (x - self.middle)
     }
@@ -129,7 +137,7 @@ impl Lines {
         let mut lines = dates(whole(lines, print), print);
         lines.retain(|l| {
             l.length() >= if l.date { SHORTEST_DATE } else { SHORTEST }
-                && l.thick < 2.4
+                && l.thick < if l.dotted { 3.2 } else { 2.4 }
                 && (l.dotted || l.date || !joins_letters(l, print))
         });
         for l in &mut lines {
@@ -176,7 +184,7 @@ impl Lines {
             let short = l.length() <= 0.6 * sheet.width && l.length() >= 45.0;
             let under = [l.from, l.y - 1.0, l.to, l.y + 0.5];
             let good = l.on_line.is_none()
-                && l.thick < 1.9
+                && !l.is_a_bar()
                 && (label.side().is_some()
                     || (short
                         && captioned(under, &sheet.print).is_some()
@@ -199,10 +207,10 @@ impl Lines {
                 let side = |side| {
                     sheet
                         .label_further(l.rect(), side, &regions)
-                        .filter(|b| (b.foot - l.row(b.from)).abs() <= 6.5 && !in_a_block(b, sheet))
+                        .filter(|b| b.stands_on(l.row(b.from)) && !in_a_block(b, sheet))
                         .map(|_| side)
                 };
-                (!kept && l.on_line.is_none() && l.thick < 1.9)
+                (!kept && l.on_line.is_none() && !l.is_a_bar())
                     .then(|| side(Side::Left).or_else(|| side(Side::Right)))
                     .flatten()
             })
@@ -218,23 +226,23 @@ impl Lines {
                 kept[i] = (0..lines.len()).any(like);
             }
         }
-        // A label over the line, at one end of it, when another line has one
-        // that stands as far over it.
-        let over: Vec<Option<(Side, f32)>> = lines
+        // A label over the line, at one end of it, when it ends in a colon or
+        // another line has one that stands as far over it.
+        let over: Vec<Option<Over>> = lines
             .iter()
             .map(|l| {
-                let good = l.on_line.is_none() && l.thick < 1.9;
+                let good = l.on_line.is_none() && !l.is_a_bar();
                 good.then(|| over_it(l, &lines, sheet)).flatten()
             })
             .collect();
         for i in 0..lines.len() {
-            let Some((side, gap)) = over[i] else { continue };
-            let alike = |(j, o): (usize, &Option<(Side, f32)>)| {
-                j != i && o.is_some_and(|(s, g)| s == side && (g - gap).abs() <= 3.5)
+            let Some(own) = over[i] else { continue };
+            let alike = |(j, o): (usize, &Option<Over>)| {
+                j != i && o.is_some_and(|o| o.side == own.side && (o.gap - own.gap).abs() <= 3.5)
             };
-            if !kept[i] && over.iter().enumerate().any(alike) {
+            if !kept[i] && (own.asks || over.iter().enumerate().any(alike)) {
                 kept[i] = true;
-                votes.label(side);
+                votes.label(own.side);
             }
         }
         // Lines under one another, alike and with nothing between them, are
@@ -252,7 +260,7 @@ impl Lines {
                 (Some(j), _) if kept[j] => true,
                 (_, Some(j)) => {
                     let (a, b) = (&lines[i], &lines[j]);
-                    a.thick < 1.9
+                    !a.is_a_bar()
                         && (a.from - b.from).abs() <= 6.0
                         && (a.to - b.to).abs() <= 6.0
                         && !above([a.from, a.y - 2.0, a.to, a.y], &sheet.print, 60.0).is_empty()
@@ -351,7 +359,7 @@ impl Labels {
             sheet.label_beside(l.rect(), side, regions).filter(|b| {
                 // It stands on the line's own level, and is a label, not the
                 // next column's text.
-                (b.foot - l.row(end)).abs() <= 6.5 && (b.gap <= 14.0 || b.to - b.from <= 160.0)
+                b.stands_on(l.row(end)) && (b.gap <= 14.0 || b.to - b.from <= 160.0)
             })
         };
         Self {
@@ -380,11 +388,23 @@ impl Labels {
     }
 }
 
+/// A label that stands over a line: at which end of it, how far over it, and
+/// whether it ends in a colon with nothing but room under it.
+#[derive(Debug, Clone, Copy)]
+struct Over {
+    side: Side,
+    gap: f32,
+    asks: bool,
+}
+
 /// The label that stands over a line, at the end one begins to write from,
-/// with room to write between the two; and how far over it. A heading stands
-/// close over its rule, the last line of a paragraph has the others over it,
-/// and an entry of a list stands midway between two rules.
-fn over_it(l: &Candidate, all: &[Candidate], sheet: &Sheet) -> Option<(Side, f32)> {
+/// with room to write between the two. A heading stands close over its rule,
+/// the last line of a paragraph has the others over it, and an entry of a
+/// list stands midway between two rules.
+fn over_it(l: &Candidate, all: &[Candidate], sheet: &Sheet) -> Option<Over> {
+    /// How far over its line a label stands, and one with a colon.
+    const HIGHEST: f32 = 46.0;
+    const HIGHEST_ASKING: f32 = 64.0;
     let body = sheet.seen.body;
     let near = |m: &&Mark| {
         m.x1 > l.from - 9.0 && m.x0 < l.to + 9.0 && m.bottom < l.row(m.cx()) - LEAST_ROOM
@@ -396,7 +416,7 @@ fn over_it(l: &Candidate, all: &[Candidate], sheet: &Sheet) -> Option<(Side, f32
         .map(|m| m.bottom)
         .fold(f32::MIN, f32::max);
     let gap = l.y - foot;
-    if !((1.05 * body).max(12.0)..=46.0).contains(&gap) {
+    if !((1.05 * body).max(12.0)..=HIGHEST_ASKING).contains(&gap) {
         return None;
     }
     // Its row, and what stands right over that.
@@ -436,7 +456,24 @@ fn over_it(l: &Candidate, all: &[Candidate], sheet: &Sheet) -> Option<(Side, f32
         .map(|o| head - o.y)
         .fold(f32::MAX, f32::min);
     let listed = ceiling < 46.0 && gap < 1.15 * ceiling;
-    (to - from <= most * l.length() && tall <= body && !stacked && !listed).then_some((side, gap))
+    // The heading of an open table can end in a colon too: its rule has the
+    // table's own heading right under it.
+    let own = sheet.print.iter().filter(|m| {
+        m.cy() > head - 1.0 && m.cy() < foot + 1.0 && m.x1 > from - 6.0 && m.x0 < to + 6.0
+    });
+    let under = [l.from, l.y + 1.5, l.to, l.y + 1.3 * body];
+    let asks = gap >= 1.6 * body
+        && ends_in_a_colon(own, side == Side::Left, body)
+        && !sheet
+            .solid()
+            .iter()
+            .any(|m| m.x1 > under[0] && m.x0 < under[2] && m.bottom > under[1] && m.top < under[3]);
+    (to - from <= most * l.length()
+        && tall <= body
+        && !stacked
+        && !listed
+        && (asks || gap <= HIGHEST))
+        .then_some(Over { side, gap, asks })
 }
 
 /// Whether a line like this one follows right under what is printed under
@@ -841,7 +878,20 @@ fn dotted_under(l: &Candidate, sheet: &Sheet) -> bool {
         m.cx() > l.from && m.cx() < l.to && m.top > y + 0.4 && m.top < y + 4.5
     };
     let dot = |m: &Mark| m.bottom - m.top <= 3.2 && m.x1 - m.x0 <= 6.0;
-    let marks: Vec<&Mark> = sheet.print.iter().filter(under).collect();
+    // What a slash of a date leaves under the line it crosses is no dot.
+    let tail = |m: &&Mark| {
+        sheet.print.iter().any(|s| {
+            s.is_slash()
+                && (-3.0..=2.0).contains(&(m.cx() - s.x0))
+                && (-0.5..=4.0).contains(&(m.top - s.bottom))
+        })
+    };
+    let marks: Vec<&Mark> = sheet
+        .print
+        .iter()
+        .filter(under)
+        .filter(|m| !tail(m))
+        .collect();
     marks.iter().any(|m| dot(m)) && marks.iter().filter(|m| !dot(m)).count() < 2
 }
 

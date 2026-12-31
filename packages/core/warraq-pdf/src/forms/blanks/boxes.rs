@@ -1,7 +1,9 @@
 //! Boxes to write in or to tick, on a page's picture: which of its lines
 //! close cells, which cells are a row of letter boxes, and which of the empty
 //! ones a form means to be filled in.
-use super::{at_level, captioned, middle, Label, Sheet, Side, Votes, MAX_CANDIDATES};
+use super::{
+    at_level, captioned, ends_in_a_colon, middle, Label, Sheet, Side, Votes, MAX_CANDIDATES,
+};
 use crate::forms::detect::{
     above, area, cell_above, cells, empty_cells, inside, merge_rules, neighbour, same_place, Found,
     Mark, Rule,
@@ -731,19 +733,7 @@ impl Asked {
         if foot - head > 1.9 * body || room < Self::ROOM.max(Self::SHARE * w) {
             return None;
         }
-        // Two dots, one over the other, and nothing past them.
-        let end = marks.iter().find(|m| match label {
-            Side::Left => m.x1 >= to,
-            Side::Right => m.x0 <= from,
-        })?;
-        let mut last = marks.iter().filter(|m| (m.cx() - end.cx()).abs() <= 1.3);
-        let (Some(a), Some(b), None) = (last.next(), last.next(), last.next()) else {
-            return None;
-        };
-        let small = 0.32 * body.max(9.0);
-        let dot = |m: &Mark| m.x1 - m.x0 <= small && m.bottom - m.top <= small;
-        let apart = (a.cy() - b.cy()).abs();
-        if !dot(a) || !dot(b) || !(0.2 * body..=0.75 * body).contains(&apart) {
+        if !ends_in_a_colon(marks.iter().copied(), label == Side::Left, body) {
             return None;
         }
         let (top, bottom) = (cell[1] + 1.5, cell[3] - 1.5);

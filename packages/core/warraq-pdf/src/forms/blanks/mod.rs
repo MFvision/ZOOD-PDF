@@ -26,7 +26,7 @@ use std::collections::HashSet;
 use warraq_text::PositionedGlyph;
 
 use super::detect::{
-    below, beside, further, inside, marks_of, reads_from_right, same_place, settled, Found, Mark,
+    beside, further, inside, marks_of, reads_from_right, same_place, settled, Found, Mark,
     Proposal, Rule,
 };
 use super::scan::{Line, Seen};
@@ -203,6 +203,7 @@ impl<'a> Sheet<'a> {
         let near = || marks.iter().take(4);
         let foot = near().map(|m| m.bottom).fold(f32::MIN, f32::max);
         let head = near().map(|m| m.top).fold(f32::MAX, f32::min);
+        let base = middle(near().map(|m| m.bottom))?;
         Some(Label {
             gap: match side {
                 Side::Right => first.x0 - rect[2],
@@ -213,6 +214,7 @@ impl<'a> Sheet<'a> {
             to,
             head,
             foot,
+            base,
         })
     }
 
@@ -287,12 +289,24 @@ struct Label {
     to: f32,
     head: f32,
     foot: f32,
+    /// Where most of those letters end: one tail can hang a good deal lower.
+    base: f32,
 }
 
-/// The words centred right under a line or a box, no wider than it: what a
-/// signature line has.
+impl Label {
+    /// Whether it stands on a line's own level.
+    fn stands_on(&self, y: f32) -> bool {
+        (self.foot - y).abs() <= 6.5 || (self.base - y).abs() <= 6.5
+    }
+}
+
+/// The words right under a line or a box that say what goes on it, no wider
+/// than it: `Signature` centred under it, or at the start of a line with room
+/// over it to sign. More print right under those words is a paragraph.
 pub(super) fn captioned(rect: [f32; 4], print: &[Mark]) -> Option<[f32; 2]> {
-    let under = below(rect, print, 14.0);
+    /// Room over a line for a name to be signed, in points.
+    const TO_SIGN: f32 = 22.0;
+    let under = row_under(rect, print);
     if under.is_empty() {
         return None;
     }
@@ -305,10 +319,71 @@ pub(super) fn captioned(rect: [f32; 4], print: &[Mark]) -> Option<[f32; 2]> {
     let runs_on = print.iter().any(|m| {
         m.cy() > head - 1.0
             && m.cy() < foot + 1.0
-            && ((m.x1 > rect[2] && m.x0 < to + 2.0 * m.size && m.x0 > rect[0])
-                || (m.x0 < rect[0] && m.x1 > from - 2.0 * m.size && m.x1 < rect[2]))
+            && ((m.x1 > rect[2] + 3.0 && m.x0 < to + 2.0 * m.size && m.x0 > rect[0])
+                || (m.x0 < rect[0] - 3.0 && m.x1 > from - 2.0 * m.size && m.x1 < rect[2]))
     });
     let length = rect[2] - rect[0];
     let off = ((from + to) / 2.0 - (rect[0] + rect[2]) / 2.0).abs();
-    (!runs_on && to - from <= 1.02 * length && off <= 0.2 * length + 3.0).then_some([from, to])
+    let centred = to - from <= 1.02 * length && off <= 0.2 * length + 3.0;
+    let at_an_end = || {
+        let over = [rect[0] + 2.0, rect[1] - TO_SIGN, rect[2] - 2.0, rect[1]];
+        ((from - rect[0]).abs() <= 4.0 || (rect[2] - to).abs() <= 4.0)
+            && to - from <= 0.6 * length
+            && !print.iter().any(|m| {
+                let (more, near) = (foot + 1.3 * m.size, m.x1 > from && m.x0 < to);
+                (near && m.top > foot && m.top < more)
+                    || (m.x1 > over[0] && m.x0 < over[2] && m.bottom > over[1] && m.top < over[3])
+            })
+    };
+    (!runs_on && (centred || at_an_end())).then_some([from, to])
+}
+
+/// The row of print right under a place. Ink has no line it stands on, as
+/// words have: the row is told by its letters, not by the dot of an i.
+fn row_under(rect: [f32; 4], print: &[Mark]) -> Vec<&Mark> {
+    let near: Vec<&Mark> = print
+        .iter()
+        .filter(|m| {
+            (rect[3] - 1.0..=rect[3] + 14.0).contains(&m.top)
+                && (rect[0] - 2.0..=rect[2] + 2.0).contains(&m.cx())
+                && !m.is_blank()
+        })
+        .collect();
+    let tall = |m: &Mark| m.bottom - m.top;
+    let tallest = near.iter().map(|m| tall(m)).fold(0.0f32, f32::max);
+    let first = near
+        .iter()
+        .filter(|m| tall(m) >= 0.6 * tallest)
+        .min_by(|a, b| a.top.total_cmp(&b.top))
+        .copied();
+    let Some(first) = first else {
+        return Vec::new();
+    };
+    near.into_iter()
+        .filter(|m| m.bottom > first.top - 1.0 && m.top < first.bottom)
+        .collect()
+}
+
+/// Whether a label ends in a colon, on the side its words do: two dots, one
+/// over the other, and nothing past them. `marks` are its own.
+fn ends_in_a_colon<'m>(
+    marks: impl Iterator<Item = &'m Mark> + Clone,
+    at_right: bool,
+    body: f32,
+) -> bool {
+    let end = if at_right {
+        marks.clone().max_by(|a, b| a.x1.total_cmp(&b.x1))
+    } else {
+        marks.clone().min_by(|a, b| a.x0.total_cmp(&b.x0))
+    };
+    let Some(end) = end else {
+        return false;
+    };
+    let mut last = marks.filter(|m| (m.cx() - end.cx()).abs() <= 1.3);
+    let (Some(a), Some(b), None) = (last.next(), last.next(), last.next()) else {
+        return false;
+    };
+    let small = 0.32 * body.max(9.0);
+    let dot = |m: &Mark| m.x1 - m.x0 <= small && m.bottom - m.top <= small;
+    dot(a) && dot(b) && (0.2 * body..=0.75 * body).contains(&(a.cy() - b.cy()).abs())
 }

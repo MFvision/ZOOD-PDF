@@ -351,16 +351,15 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
     let enough = (0.45 * f32::from(usual)).max(3.0 * ink.noise).max(12.0) as u8;
     let on: Vec<bool> = dark.iter().map(|v| *v >= enough).collect();
     let pieces = runs(&on);
-    let dots: Vec<(usize, usize)> = dotted(&pieces, &touched)
-        .into_iter()
-        .filter(|(a, b)| (b - a) as f32 >= shortest)
-        .collect();
-    if !dots.is_empty() {
+    let dots = dotted(&pieces, &touched);
+    if dots.iter().any(|(a, b)| (b - a) as f32 >= shortest) {
         if !most_of(dots.iter().map(|(a, b)| b - a).sum()) {
             return whole().into_iter().collect();
         }
         return dots
             .into_iter()
+            .map(|dots| run_together(dots, &pieces, &touched))
+            .filter(|(a, b)| (b - a) as f32 >= shortest)
             .map(|(a, b)| stroke(Kind::Dotted, a, b, [false; 2]))
             .collect();
     }
@@ -408,7 +407,7 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
         let Some(end) = (start..b).rev().find(|i| alone(i) && clear_back(i + 1)) else {
             continue;
         };
-        let end = end + 1;
+        let (start, end) = without_feet(&on, &touched, start, end + 1);
         let length = end.saturating_sub(start) as f32;
         if length < least {
             continue;
@@ -441,6 +440,49 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
         return whole().into_iter().collect();
     }
     out
+}
+
+/// A line without the feet of its label. The last letter of an Arabic word can
+/// have a long flat foot at the line's own height, a small gap after it: past
+/// a gap near an end, what letters stand on is theirs, when nothing stands on
+/// the rest. A row of letter boxes has gaps too, and sides all along it.
+fn without_feet(on: &[bool], touched: &[bool], start: usize, end: usize) -> (usize, usize) {
+    /// Such a gap, in pixels: narrower ones are the scan's.
+    const GAP: usize = 3;
+    let third = end.saturating_sub(start) / 3;
+    let count = |a: usize, b: usize| {
+        let part = touched.get(a..b).unwrap_or(&[]);
+        part.iter().filter(|t| **t).count()
+    };
+    let written = |a: usize, b: usize| count(a, b) * 8 >= b.saturating_sub(a).max(1);
+    let bare = |a: usize, b: usize| count(a, b) * 32 <= b.saturating_sub(a);
+    let gap = |(a, b): &(usize, usize)| b - a >= GAP;
+    let off: Vec<bool> = on
+        .get(start..end)
+        .unwrap_or(&[])
+        .iter()
+        .map(|v| !*v)
+        .collect();
+    let gaps: Vec<(usize, usize)> = runs(&off)
+        .into_iter()
+        .filter(gap)
+        .map(|(a, b)| (start + a, start + b))
+        .collect();
+    let (mut from, mut to) = (start, end);
+    let first = gaps
+        .iter()
+        .rev()
+        .find(|(a, b)| *a < start + third && written(start, *a) && bare(*b, end));
+    if let Some((_, b)) = first {
+        from = *b;
+    }
+    let last = gaps
+        .iter()
+        .find(|(a, b)| *b > end - third && written(*b, end) && bare(from, *a));
+    if let Some((a, _)) = last {
+        to = *a;
+    }
+    (from, to)
 }
 
 /// Where a line begins and ends that is long, dead straight and has nothing
@@ -495,6 +537,54 @@ fn between(ink: &Ink, level: u8, course: &Course, a: usize, b: usize) -> bool {
         }
     }
     inked >= 3
+}
+
+/// Where a stretch of dashes really begins and ends. It goes on over the ones
+/// beside it that ran together: a line typed as `________` is a row of dashes
+/// with a pixel between them, and on a scan some of those gaps are there and
+/// some are not. And it ends before the feet of its label, which can be as
+/// long as a dash and as far apart.
+fn run_together(
+    (mut a, mut b): (usize, usize),
+    pieces: &[(usize, usize)],
+    touched: &[bool],
+) -> (usize, usize) {
+    /// The widest gap between two dashes of such a line, in pixels.
+    const GAP: usize = 6;
+    let clear =
+        |p: &(usize, usize)| touched[p.0..p.1].iter().filter(|t| **t).count() * 4 <= p.1 - p.0;
+    for p in pieces.iter().rev() {
+        if p.1 <= a {
+            if a - p.1 > GAP || !clear(p) {
+                break;
+            }
+            a = p.0;
+        }
+    }
+    for p in pieces {
+        if p.0 >= b {
+            if p.0 - b > GAP || !clear(p) {
+                break;
+            }
+            b = p.1;
+        }
+    }
+    // By itself from a piece on when it is, and most of the next four are.
+    let within: Vec<_> = pieces.iter().filter(|p| p.0 >= a && p.1 <= b).collect();
+    let bare: Vec<bool> = within.iter().map(|p| clear(p)).collect();
+    let from = bare
+        .windows(4)
+        .position(|w| w[0] && w.iter().filter(|c| **c).count() >= 3);
+    let to = bare
+        .windows(4)
+        .rposition(|w| w[3] && w.iter().filter(|c| **c).count() >= 3);
+    match (
+        from.and_then(|i| within.get(i)),
+        to.and_then(|i| within.get(i + 3)),
+    ) {
+        (Some(first), Some(last)) if first.0 < last.1 => (first.0, last.1),
+        _ => (a, b),
+    }
 }
 
 /// The stretches of a line that are dots or dashes: `from ........ to ......`

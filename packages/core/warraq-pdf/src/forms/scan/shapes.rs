@@ -224,13 +224,19 @@ fn look(ink: &Ink, level: u8, r: [i32; 4]) -> Look {
     }
 }
 
+/// How far from a small box print has to keep, for its width. A circle's
+/// keeps further off, because an o of a heading looks like one; and further
+/// still from a box put together from pieces: the r and the t of `birth` make
+/// one between them.
+const NEAR_BOX: f32 = 0.15;
+const NEAR_CIRCLE: f32 = 0.3;
+const NEAR_PIECES: f32 = 0.4;
+
 /// Whether nothing stands close on either side of a small box: a letter in a
 /// word has its neighbour a point away, a box to tick keeps its distance. A
-/// little over it, too: the arms of a T hang over the o beside it. A circle
-/// keeps more, because an o of a heading looks like one.
-fn alone(ink: &Ink, level: u8, r: [i32; 4], round: bool) -> bool {
+/// little over it, too: the arms of a T hang over the o beside it.
+fn alone(ink: &Ink, level: u8, r: [i32; 4], share: f32) -> bool {
     let [x0, y0, x1, y1] = r;
-    let share = if round { 0.3 } else { 0.15 };
     let clear = (((x1 - x0) as f32 * share).round() as i32).max(4);
     let (from, to) = (y0 - (y1 - y0) * 2 / 5, y1 - (y1 - y0) / 6);
     let mut inked = 0;
@@ -271,8 +277,8 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
             let least = l.sides.iter().copied().fold(1.0f32, f32::min);
             let mean = l.sides.iter().sum::<f32>() / 4.0;
             let side = b.w().min(b.h()) as f32;
-            let alone = |round| alone(ink, level, [b.x0, b.y0, b.x1, b.y1], round);
-            if l.inside.min(l.inside_round) <= 0.05 && alone(false) {
+            let alone = |share| alone(ink, level, [b.x0, b.y0, b.x1, b.y1], share);
+            if l.inside.min(l.inside_round) <= 0.05 && alone(NEAR_BOX) {
                 if l.inside <= 0.05 && least >= 0.7 && mean >= 0.85 && l.corners >= 3 {
                     found.push(Tick {
                         x0: b.x0,
@@ -291,7 +297,7 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
                     && side >= 14.0
                     && rim <= 0.15 * side + 0.4
                     && b.w().max(b.h()) as f32 <= 1.2 * side
-                    && alone(true)
+                    && alone(NEAR_CIRCLE)
                 {
                     found.push(Tick {
                         x0: b.x0,
@@ -373,7 +379,7 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
 fn mended(ink: &Ink, level: u8, r: [i32; 4], round: bool, known: bool) -> Option<(f32, Tick)> {
     let l = look(ink, level, r);
     let inside = if round { l.inside_round } else { l.inside };
-    if inside > 0.05 || !alone(ink, level, r, round) {
+    if inside > 0.05 || !alone(ink, level, r, NEAR_PIECES) {
         return None;
     }
     let least = l.sides.iter().copied().fold(1.0f32, f32::min);
