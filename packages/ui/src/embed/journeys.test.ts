@@ -135,14 +135,16 @@ describe('the page named', () => {
     pageVisibilityMetrics: shown.map(([pageNumber, visiblePercentage]) => ({ pageNumber, visiblePercentage })),
   });
 
-  it('is the one asked for, of pages seen equally well, then the one named before', () => {
-    const metrics = seen([4, 30], [5, 100], [6, 99.99999]);
-    expect(pageToName(metrics, [6, 5])).toBe(6);
-    expect(pageToName(metrics, [undefined, 6])).toBe(6);
+  it('is the one asked for while most of it is on screen', () => {
+    expect(pageToName(seen([4, 30], [5, 100], [6, 99.99]), 6, 5)).toBe(6);
+    expect(pageToName(seen([4, 97], [5, 100], [6, 80]), 4, 5)).toBe(4);
+    expect(pageToName(seen([5, 20], [4, 10]), 5, 4)).toBe(5);
+    expect(pageToName(seen([5, 100], [6, 40]), 6, 6)).toBe(5);
   });
 
-  it('is the page seen best when the one asked for is not', () => {
-    expect(pageToName(seen([5, 100], [6, 40]), [6, 6])).toBe(5);
-    expect(pageToName(seen(), [6, 6])).toBe(5);
+  it('is the one named before while it is seen as well as any, else the one seen best', () => {
+    expect(pageToName(seen([5, 100], [6, 99.99999]), undefined, 6)).toBe(6);
+    expect(pageToName(seen([5, 100], [6, 97]), undefined, 6)).toBe(5);
+    expect(pageToName(seen(), 6, 6)).toBe(5);
   });
 });
