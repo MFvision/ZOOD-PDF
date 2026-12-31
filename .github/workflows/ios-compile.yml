@@ -100,14 +100,18 @@ jobs:
       # quick options, several are at the top of Home. The pictures are kept.
       - name: Shared files in the app
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           status=0
-          TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots" \
-            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
-            -only-testing:PDFEditorUITests/ArrivalsUITests \
-            test-without-building > ui-test.log 2>&1 || status=$?
-          grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" ui-test.log | sort -u | head -60 || true
+          for kind in iPhone iPad; do
+            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            echo "== $kind"
+            TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
+              xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
+              -only-testing:PDFEditorUITests/ArrivalsUITests \
+              test-without-building > "ui-test-$kind.log" 2>&1 || status=$?
+            grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
+            xcrun simctl shutdown "$device" || true
+          done
           exit $status
       - name: Keep the log
         if: always()
@@ -120,6 +124,7 @@ jobs:
           path: |
             build.log
             test.log
-            ui-test.log
+            ui-test-iPhone.log
+            ui-test-iPad.log
             shots
           if-no-files-found: ignore
