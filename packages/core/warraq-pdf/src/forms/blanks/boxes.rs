@@ -1,10 +1,10 @@
 //! Boxes to write in or to tick, on a page's picture: which of its lines
 //! close cells, which cells are a row of letter boxes, and which of the empty
 //! ones a form means to be filled in.
-use super::{captioned, Sheet, Side, Votes, MAX_CANDIDATES};
+use super::{captioned, Label, Sheet, Side, Votes, MAX_CANDIDATES};
 use crate::forms::detect::{
     above, area, cell_above, cells, empty_cells, inside, merge_rules, neighbour, same_place, Found,
-    Rule,
+    Mark, Rule,
 };
 use crate::forms::scan::{Line, Seen, SHORTEST_ACROSS, SHORTEST_DOWN};
 
@@ -18,8 +18,11 @@ const MAX_CELLS: usize = 2000;
 
 /// How far a line may stop short of the one it should meet, in points: a
 /// corner that did not come through, or a rounded one. The side of a long
-/// table may stop a little further off.
+/// table may stop a little further off. A shaded area ends where it ends.
 fn reach(l: &Line) -> f32 {
+    if l.edge {
+        return 4.0;
+    }
     (0.12 * (l.to - l.from)).clamp(8.0, 14.0)
 }
 /// How long a side of a box may be lost for.
@@ -78,7 +81,47 @@ pub(super) fn closing(seen: &Seen) -> Vec<Vec<Rule>> {
             to: l.to,
         });
     }
-    out.into_values().filter(|g| g.len() >= 4).collect()
+    out.into_values()
+        .map(|mut group| {
+            let ends = open_ends(&group);
+            group.extend(ends);
+            group
+        })
+        .filter(|g| g.len() >= 4)
+        .collect()
+}
+
+/// The sides a table leaves open at its left and right: its rows' lines end
+/// one under another, where no line runs down. A person sees them closed.
+fn open_ends(group: &[Rule]) -> Vec<Rule> {
+    let (across, down): (Vec<&Rule>, Vec<&Rule>) = group.iter().partition(|r| r.horizontal);
+    let mut out: Vec<Rule> = Vec::new();
+    if down.is_empty() {
+        return out;
+    }
+    for side in [|r: &Rule| r.from, |r: &Rule| r.to] {
+        let mut left: Vec<&Rule> = across
+            .iter()
+            .copied()
+            .filter(|r| !down.iter().any(|d| (d.at - side(r)).abs() <= 4.0))
+            .collect();
+        while let Some(first) = left.first().copied() {
+            let (same, others): (Vec<&Rule>, Vec<&Rule>) = left
+                .iter()
+                .partition(|r| (side(r) - side(first)).abs() <= 3.0);
+            left = others;
+            if same.len() >= 2 {
+                let at = same.iter().map(|r| side(r)).sum::<f32>() / same.len() as f32;
+                out.push(Rule {
+                    horizontal: false,
+                    at,
+                    from: same.iter().map(|r| r.at).fold(f32::MAX, f32::min),
+                    to: same.iter().map(|r| r.at).fold(f32::MIN, f32::max),
+                });
+            }
+        }
+    }
+    out
 }
 
 /// Whether a line passes `at` along itself, give or take `by`.
@@ -396,9 +439,18 @@ pub(super) fn to_fill(
             false
         };
         let nearby = || {
+            // At the box's height: the figures of a chart's axis stand at its
+            // lines.
+            let level = |label: Option<Label>| {
+                let inset = (0.15 * (cell[3] - cell[1])).min(3.0);
+                label.is_some_and(|l| {
+                    let y = (l.head + l.foot) / 2.0;
+                    y >= cell[1] + inset && y <= cell[3] - inset
+                })
+            };
             let words = |side| {
-                sheet.label_beside(cell, side, &regions).is_some()
-                    || sheet.label_further(cell, side, &regions).is_some()
+                level(sheet.label_beside(cell, side, &regions))
+                    || level(sheet.label_further(cell, side, &regions))
             };
             words(Side::Right)
                 || words(Side::Left)
@@ -408,6 +460,109 @@ pub(super) fn to_fill(
         if right || left || heading() || nearby() || column.written > 0 || row.written > 0 {
             out.push(f);
         }
+    }
+    out
+}
+
+/// What is written in a cell that has its label small at the top and room to
+/// write under it: `Last name`, and nothing else in the box.
+struct Caption {
+    cell: [f32; 4],
+    /// Where the label ends and the room begins.
+    foot: f32,
+    /// How high its letters are.
+    tall: f32,
+}
+
+impl Caption {
+    /// The least room worth writing in, in points, and its share of the cell.
+    const ROOM: f32 = 10.5;
+    const SHARE: f32 = 0.42;
+
+    fn of(cell: [f32; 4], print: &[Mark]) -> Option<Caption> {
+        let (w, h) = (cell[2] - cell[0], cell[3] - cell[1]);
+        if w < 30.0 || !(20.0..=200.0).contains(&h) {
+            return None;
+        }
+        let marks: Vec<&Mark> = print
+            .iter()
+            .filter(|m| inside(cell, m.cx(), m.cy()))
+            .collect();
+        let head = marks.iter().map(|m| m.top).fold(f32::MAX, f32::min);
+        let foot = marks.iter().map(|m| m.bottom).fold(f32::MIN, f32::max);
+        let tall = middle(marks.iter().map(|m| m.bottom - m.top))?;
+        (head - cell[1] <= 0.3 * h
+            && foot - head <= 24.0
+            && cell[3] - foot >= Self::ROOM.max(Self::SHARE * h))
+        .then_some(Caption { cell, foot, tall })
+    }
+}
+
+/// The middle one of some values.
+fn middle(values: impl Iterator<Item = f32>) -> Option<f32> {
+    let mut v: Vec<f32> = values.collect();
+    v.sort_by(f32::total_cmp);
+    v.get(v.len() / 2).copied()
+}
+
+/// The room under the labels of cells that have their label inside them. In a
+/// table of data the text can stand at the top of its cell too, with room
+/// under it: but there another cell of the row is full, or the column has a
+/// heading, or the cell is one itself.
+pub(super) fn under_captions(sheet: &Sheet) -> Vec<Found> {
+    let cells = &sheet.cells;
+    let print = sheet.solid();
+    let captions: Vec<Caption> = cells
+        .iter()
+        .filter(|c| sheet.is_written(**c))
+        .filter_map(|c| Caption::of(*c, print))
+        .take(MAX_CANDIDATES)
+        .collect();
+    let caption = |cell: &[f32; 4]| captions.iter().find(|c| c.cell == *cell);
+    let mut out = Vec::new();
+    for own in &captions {
+        let cell = own.cell;
+        let row: Vec<&[f32; 4]> = cells
+            .iter()
+            .filter(|c| {
+                **c != cell && (c[1] - cell[1]).abs() <= 2.5 && (c[3] - cell[3]).abs() <= 2.5
+            })
+            .collect();
+        // A full cell in the row makes it a table of data, unless its letters
+        // are larger: `Sign here`, before the boxes for it.
+        let full = row.iter().any(|c| {
+            sheet.is_written(**c)
+                && caption(c).is_none()
+                && middle(
+                    print
+                        .iter()
+                        .filter(|m| inside(**c, m.cx(), m.cy()))
+                        .map(|m| m.bottom - m.top),
+                )
+                .is_none_or(|tall| tall < 1.25 * own.tall)
+        });
+        let below = |c: &&[f32; 4]| {
+            (c[1] - cell[3]).abs() <= 3.0
+                && (c[0] - cell[0]).abs() <= 3.0
+                && (c[2] - cell[2]).abs() <= 3.0
+        };
+        let headed = !row.is_empty()
+            && cell_above(cell, cells)
+                .is_some_and(|c| sheet.is_written(c) && caption(&c).is_none());
+        let heads = !row.is_empty() && cells.iter().filter(below).any(|c| !sheet.is_written(*c));
+        let rect = [cell[0] + 1.5, own.foot + 1.0, cell[2] - 1.5, cell[3] - 1.5];
+        if full || headed || heads || !sheet.seen.even(rect) {
+            continue;
+        }
+        out.push(Found {
+            kind: "text",
+            rect,
+            source: "cell",
+            pattern: None,
+            rank: 2,
+            cell: Some(cell),
+            comb: None,
+        });
     }
     out
 }

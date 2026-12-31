@@ -71,6 +71,7 @@ pub fn detect_in_picture(page: &PicturePage) -> Vec<Proposal> {
     }));
     found.extend(boxes::to_tick(&sheet, &mut votes, &in_a_row));
     found.extend(boxes::to_fill(&sheet, &mut votes, &in_a_row));
+    found.extend(boxes::under_captions(&sheet));
     found.extend(lines.to_write_on(&sheet, &mut votes, &in_a_row));
     found.retain(|f| {
         let (x, y) = ((f.rect[0] + f.rect[2]) / 2.0, (f.rect[1] + f.rect[3]) / 2.0);
@@ -132,13 +133,25 @@ impl<'a> Sheet<'a> {
                     .iter()
                     .any(|(c, _)| inside([c[0] - 2.0, c[1], c[2] + 2.0, c[3] + 1.0], x, y))
             });
+        let (slashes, solid) = solid.split_at(seen.slashes.min(solid.len()));
         let mut print: Vec<Mark> = solid.iter().map(mark).collect();
+        print.extend(slashes.iter().map(|r| Mark::slash(*r, seen.body)));
         print.extend(letters.map(|r| mark(&r)));
         let solid = print.len();
         print.extend(dots.iter().map(mark));
+        // Something is written in a cell when it holds letters: a cell that is
+        // only filled with colour, as a bar of a chart is, holds none.
+        let fills = |c: &[f32; 4], m: &Mark| {
+            m.x1 - m.x0 >= 0.85 * (c[2] - c[0]) && m.bottom - m.top >= 0.8 * (c[3] - c[1])
+        };
         let written = cells
             .iter()
-            .filter(|c| print[..solid].iter().any(|m| inside(**c, m.cx(), m.cy())))
+            .filter(|c| {
+                print[..solid]
+                    .iter()
+                    .any(|m| inside(**c, m.cx(), m.cy()) && !fills(c, m))
+                    || seen.light_letters([c[0] + 2.0, c[1] + 2.0, c[2] - 2.0, c[3] - 2.0])
+            })
             .map(|c| c.map(f32::to_bits))
             .collect();
         Self {
@@ -181,11 +194,9 @@ impl<'a> Sheet<'a> {
             return None;
         }
         // Where its nearest letters stand.
-        let foot = marks
-            .iter()
-            .take(4)
-            .map(|m| m.bottom)
-            .fold(f32::MIN, f32::max);
+        let near = || marks.iter().take(4);
+        let foot = near().map(|m| m.bottom).fold(f32::MIN, f32::max);
+        let head = near().map(|m| m.top).fold(f32::MAX, f32::min);
         Some(Label {
             gap: match side {
                 Side::Right => first.x0 - rect[2],
@@ -194,6 +205,7 @@ impl<'a> Sheet<'a> {
             .max(0.0),
             from,
             to,
+            head,
             foot,
         })
     }
@@ -248,12 +260,13 @@ enum Side {
 }
 
 /// A label found beside a place: how far it is, where it begins and ends,
-/// and the row its nearest letters stand on.
+/// and between which rows its nearest letters stand.
 #[derive(Debug, Clone, Copy)]
 struct Label {
     gap: f32,
     from: f32,
     to: f32,
+    head: f32,
     foot: f32,
 }
 

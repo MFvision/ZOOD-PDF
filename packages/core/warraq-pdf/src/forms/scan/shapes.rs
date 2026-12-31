@@ -130,12 +130,14 @@ pub(super) struct Tick {
 }
 
 /// How a place looks as a small box: how much of each side is there, how
-/// many corners, and how much ink is inside.
+/// many corners, and how much ink is inside: in a box, and in a circle, whose
+/// rim cuts the corners of a square.
 struct Look {
     sides: [f32; 4],
     corners: usize,
     round: f32,
     inside: f32,
+    inside_round: f32,
 }
 
 fn look(ink: &Ink, level: u8, r: [i32; 4]) -> Look {
@@ -186,32 +188,43 @@ fn look(ink: &Ink, level: u8, r: [i32; 4]) -> Look {
         / WAYS as f32;
     // The room to tick in: well inside the sides, or inside the rim.
     let inset = (0.2 * w.min(h) as f32).round().max(4.0) as i32;
-    let mut room = 0;
-    let mut inked = 0;
+    let (mut room, mut inked) = ([0; 2], [0; 2]);
     for y in y0 + inset..y1 - inset {
         for x in x0 + inset..x1 - inset {
-            room += 1;
-            inked += i32::from(ink.at(x, y) >= level);
+            let (dx, dy) = ((x as f32 - cx) / rx, (y as f32 - cy) / ry);
+            let on = i32::from(ink.at(x, y) >= level);
+            room[0] += 1;
+            inked[0] += on;
+            if dx * dx + dy * dy <= 0.36 {
+                room[1] += 1;
+                inked[1] += on;
+            }
         }
     }
+    let share = |i: usize| {
+        if room[i] == 0 {
+            1.0
+        } else {
+            inked[i] as f32 / room[i] as f32
+        }
+    };
     Look {
         sides,
         corners,
         round,
-        inside: if room == 0 {
-            1.0
-        } else {
-            inked as f32 / room as f32
-        },
+        inside: share(0),
+        inside_round: share(1),
     }
 }
 
 /// Whether nothing stands close on either side of a small box: a letter in a
 /// word has its neighbour a point away, a box to tick keeps its distance. A
-/// little over it, too: the arms of a T hang over the o beside it.
-fn alone(ink: &Ink, level: u8, r: [i32; 4]) -> bool {
+/// little over it, too: the arms of a T hang over the o beside it. A circle
+/// keeps more, because an o of a heading looks like one.
+fn alone(ink: &Ink, level: u8, r: [i32; 4], round: bool) -> bool {
     let [x0, y0, x1, y1] = r;
-    let clear = (((x1 - x0) as f32 * 0.15).round() as i32).max(4);
+    let share = if round { 0.3 } else { 0.15 };
+    let clear = (((x1 - x0) as f32 * share).round() as i32).max(4);
     let (from, to) = (y0 - (y1 - y0) * 2 / 5, y1 - (y1 - y0) / 6);
     let mut inked = 0;
     for y in from..to {
@@ -251,8 +264,9 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
             let least = l.sides.iter().copied().fold(1.0f32, f32::min);
             let mean = l.sides.iter().sum::<f32>() / 4.0;
             let side = b.w().min(b.h()) as f32;
-            if l.inside <= 0.05 && alone(ink, level, [b.x0, b.y0, b.x1, b.y1]) {
-                if least >= 0.7 && mean >= 0.85 && l.corners >= 3 {
+            let alone = |round| alone(ink, level, [b.x0, b.y0, b.x1, b.y1], round);
+            if l.inside.min(l.inside_round) <= 0.05 && alone(false) {
+                if l.inside <= 0.05 && least >= 0.7 && mean >= 0.85 && l.corners >= 3 {
                     found.push(Tick {
                         x0: b.x0,
                         y0: b.y0,
@@ -265,10 +279,12 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
                 // A circle's rim is thin for its size; a letter O's is not.
                 let rim = b.area as f32 / (std::f32::consts::PI * side);
                 if l.round >= 0.85
-                    && l.corners <= 1
+                    && l.inside_round <= 0.05
+                    && (l.corners <= 1 || (l.corners == 2 && l.round >= 0.95 && mean < 0.8))
                     && side >= 14.0
-                    && rim <= 0.15 * side + 1.0
+                    && rim <= 0.15 * side + 0.4
                     && b.w().max(b.h()) as f32 <= 1.2 * side
+                    && alone(true)
                 {
                     found.push(Tick {
                         x0: b.x0,
@@ -352,7 +368,8 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
 /// Of a size the page is known to have, less will do.
 fn mended(ink: &Ink, level: u8, r: [i32; 4], round: bool, known: bool) -> Option<(f32, Tick)> {
     let l = look(ink, level, r);
-    if l.inside > 0.05 || !alone(ink, level, r) {
+    let inside = if round { l.inside_round } else { l.inside };
+    if inside > 0.05 || !alone(ink, level, r, round) {
         return None;
     }
     let least = l.sides.iter().copied().fold(1.0f32, f32::min);
@@ -374,6 +391,82 @@ fn mended(ink: &Ink, level: u8, r: [i32; 4], round: bool, known: bool) -> Option
             round,
         },
     ))
+}
+
+/// Height of a slash, in pixels: 4 to 17 points.
+const SLASH: std::ops::RangeInclusive<i32> = 8..=35;
+
+/// The slashes among the pieces of print: a thin straight stroke that leans
+/// to the right going up. Told by its shape, because a J or a 1 fills as
+/// narrow a box; and followed past the piece's own ends, because a worn one
+/// comes in two.
+pub(super) fn slashes(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Blob> {
+    let faint = (u32::from(level) * 3 / 5).max(1) as u8;
+    let mut out: Vec<Blob> = Vec::new();
+    let mut tries = 0;
+    for b in blobs {
+        if !SLASH.contains(&b.h()) || !(2..=20).contains(&b.w()) || b.w() > b.h() {
+            continue;
+        }
+        tries += 1;
+        if tries > MAX_TRIES {
+            break;
+        }
+        // The middle and the width of the ink on a row, between two columns.
+        let row = |y: i32, from: i32, to: i32, least: u8| -> Option<(f32, i32)> {
+            let mut on = (from..to).filter(|x| ink.at(*x, y) >= least);
+            let first = on.next()?;
+            let last = on.next_back().unwrap_or(first);
+            Some(((first + last) as f32 / 2.0, last - first + 1))
+        };
+        let rows: Vec<(f32, f32, i32)> = (b.y0..b.y1)
+            .filter_map(|y| row(y, b.x0, b.x1, level).map(|(x, w)| (y as f32, x, w)))
+            .collect();
+        let n = rows.len() as f32;
+        if n < 0.9 * b.h() as f32 {
+            continue;
+        }
+        let my = rows.iter().map(|r| r.0).sum::<f32>() / n;
+        let mx = rows.iter().map(|r| r.1).sum::<f32>() / n;
+        let syy: f32 = rows.iter().map(|r| (r.0 - my) * (r.0 - my)).sum();
+        let sxy: f32 = rows.iter().map(|r| (r.0 - my) * (r.1 - mx)).sum();
+        let lean = sxy / syy.max(1.0);
+        let off = rows
+            .iter()
+            .map(|r| (r.1 - mx - lean * (r.0 - my)).abs())
+            .fold(0.0f32, f32::max);
+        let wide = rows.iter().map(|r| r.2).max().unwrap_or(0) as f32;
+        if !(-1.0..=-0.16).contains(&lean) || off > 1.6 || wide > (0.4 * n).clamp(3.0, 8.0) {
+            continue;
+        }
+        // The rest of it, over a gap of a pixel or two.
+        let mut whole = *b;
+        for (way, end) in [(-1, b.y0), (1, b.y1 - 1)] {
+            let mut lost = 0;
+            for step in 1..=12 {
+                let y = end + way * step;
+                let x = mx + lean * (y as f32 - my);
+                let near = (x.round() as i32 - 2, x.round() as i32 + 3);
+                match row(y, near.0, near.1, faint) {
+                    Some((at, w)) if (at - x).abs() <= 1.6 && w <= 5 => {
+                        lost = 0;
+                        whole.y0 = whole.y0.min(y);
+                        whole.y1 = whole.y1.max(y + 1);
+                        whole.x0 = whole.x0.min(at.floor() as i32);
+                        whole.x1 = whole.x1.max(at.ceil() as i32 + 1);
+                    }
+                    _ => lost += 1,
+                }
+                if lost > 2 {
+                    break;
+                }
+            }
+        }
+        if (10..=*SLASH.end()).contains(&whole.h()) {
+            out.push(whole);
+        }
+    }
+    out
 }
 
 /// Takes the lines (`down` ones run down the page) off it, a pixel wider

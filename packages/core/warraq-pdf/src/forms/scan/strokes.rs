@@ -244,6 +244,8 @@ struct Course {
     from: i32,
     rows: Vec<f32>,
     lean: f32,
+    /// How far its points are from a straight line, in the mean.
+    off: f32,
 }
 
 fn course(line: &[Point]) -> Option<Course> {
@@ -263,6 +265,7 @@ fn course(line: &[Point]) -> Option<Course> {
     let to = last.x as i32 + 4;
     let mut rows: Vec<f32> = (from..=to).map(|x| my + lean * (x as f32 - mx)).collect();
     let worst = line.iter().map(|p| off(p).abs()).fold(0.0f32, f32::max);
+    let mean = (line.iter().map(|p| off(p) * off(p)).sum::<f32>() / n).sqrt();
     if worst > 1.5 {
         // Not straight: its own course, evened out over some 25 points.
         const NEAR: usize = 12;
@@ -279,7 +282,12 @@ fn course(line: &[Point]) -> Option<Course> {
             *row += before;
         }
     }
-    Some(Course { from, rows, lean })
+    Some(Course {
+        from,
+        rows,
+        lean,
+        off: mean,
+    })
 }
 
 /// Stretches of `true`, as (start, end).
@@ -327,15 +335,6 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
                 || ink.at(x, down).max(ink.at(x, down + 1)) >= level,
         );
     }
-    let mut sorted = dark.clone();
-    sorted.sort_unstable();
-    let usual = sorted.get(n * 7 / 10).copied().unwrap_or(0);
-    if f32::from(usual) < (4.0 * ink.noise).max(20.0) {
-        return Vec::new();
-    }
-    let enough = (0.45 * f32::from(usual)).max(3.0 * ink.noise).max(12.0) as u8;
-    let on: Vec<bool> = dark.iter().map(|v| *v >= enough).collect();
-    let pieces = runs(&on);
     let stroke = |kind: Kind, a: usize, b: usize, tied: [bool; 2]| {
         let row = |i: usize| course.rows.get(i).copied().unwrap_or(0.0);
         Stroke {
@@ -348,12 +347,37 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
             tied,
         }
     };
-    if let Some((a, b)) = dotted(&pieces, &touched).filter(|(a, b)| (b - a) as f32 >= shortest) {
-        return vec![stroke(Kind::Dotted, a, b, [false; 2])];
+    // A hair line that a copier made black and white is a row of specks, and
+    // some of them keep step: it is dotted only when most of it does.
+    let worn = worn(ink, &course, half, &dark);
+    let most_of = |covered: usize| worn.is_none_or(|(a, b)| covered * 5 >= (b - a) * 3);
+    let whole = || worn.map(|(a, b)| stroke(Kind::Ruled, a, b, [false; 2]));
+
+    let mut sorted = dark.clone();
+    sorted.sort_unstable();
+    let usual = sorted.get(n * 7 / 10).copied().unwrap_or(0);
+    if f32::from(usual) < (4.0 * ink.noise).max(20.0) {
+        return whole().into_iter().collect();
+    }
+    let enough = (0.45 * f32::from(usual)).max(3.0 * ink.noise).max(12.0) as u8;
+    let on: Vec<bool> = dark.iter().map(|v| *v >= enough).collect();
+    let pieces = runs(&on);
+    let dots: Vec<(usize, usize)> = dotted(&pieces, &touched)
+        .into_iter()
+        .filter(|(a, b)| (b - a) as f32 >= shortest)
+        .collect();
+    if !dots.is_empty() {
+        if !most_of(dots.iter().map(|(a, b)| b - a).sum()) {
+            return whole().into_iter().collect();
+        }
+        return dots
+            .into_iter()
+            .map(|(a, b)| stroke(Kind::Dotted, a, b, [false; 2]))
+            .collect();
     }
     // Pieces with a small, clean gap between them are one line, broken on
     // the scan; a slash or a word in the gap, or a wide one, parts two.
-    let mut out = Vec::new();
+    let mut out: Vec<Stroke> = Vec::new();
     let mut joined: Vec<(usize, usize)> = Vec::new();
     for (a, b) in pieces {
         match joined.last_mut() {
@@ -412,7 +436,48 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
             out.push(stroke(Kind::Ruled, start, end, tied));
         }
     }
+    if !most_of(out.iter().map(|s| s.len() as usize).sum()) {
+        return whole().into_iter().collect();
+    }
     out
+}
+
+/// Where a line begins and ends that is long, dead straight and has nothing
+/// beside it, however little of it came through: specks with small gaps.
+/// Print is never so clean, and dashes keep a wider distance.
+fn worn(ink: &Ink, course: &Course, half: f32, dark: &[u8]) -> Option<(usize, usize)> {
+    /// The shortest such line, in pixels: four words' length.
+    const LONG: usize = 110;
+    let n = course.rows.len();
+    if n < LONG || course.off > 0.45 {
+        return None;
+    }
+    let least = (4.0 * ink.noise).max(20.0) as u8;
+    let on: Vec<bool> = dark.iter().map(|v| *v >= least).collect();
+    let pieces = runs(&on);
+    let (from, to) = (pieces.first()?.0, pieces.last()?.1);
+    let mut gaps: Vec<f32> = pieces
+        .windows(2)
+        .map(|p| (p[1].0 - p[0].1) as f32)
+        .collect();
+    let widest = gaps.iter().copied().fold(0.0f32, f32::max);
+    let length = to - from;
+    let inked = on[from..to].iter().filter(|v| **v).count();
+    if length < LONG || inked * 5 < length * 2 || widest > 30.0 || middle(&mut gaps) > 4.0 {
+        return None;
+    }
+    let beside = (course.from..)
+        .zip(&course.rows)
+        .filter(|(x, row)| {
+            [2.5, 3.5].iter().any(|by| {
+                let (up, down) = (*row - half - by, *row + half + by);
+                ink.at(*x, up.round() as i32)
+                    .max(ink.at(*x, down.round() as i32))
+                    >= least
+            })
+        })
+        .count();
+    (beside * 8 <= n).then_some((from, to))
 }
 
 /// Whether something stands in the gap of a line: the foot of a slash, or of
@@ -431,9 +496,28 @@ fn between(ink: &Ink, level: u8, course: &Course, a: usize, b: usize) -> bool {
     inked >= 3
 }
 
-/// Whether the pieces of a line are dots or dashes: short, alike and evenly
-/// apart. Where they begin and end, without the letters beside them.
-fn dotted(pieces: &[(usize, usize)], touched: &[bool]) -> Option<(usize, usize)> {
+/// The stretches of a line that are dots or dashes: `from ........ to ......`
+/// has two, with the feet of the words between them.
+fn dotted(pieces: &[(usize, usize)], touched: &[bool]) -> Vec<(usize, usize)> {
+    /// Stretches on one line at most.
+    const MOST: usize = 12;
+    let mut out = Vec::new();
+    let mut left = vec![pieces];
+    while let Some(part) = left.pop() {
+        if out.len() >= MOST {
+            break;
+        }
+        if let Some((a, b)) = in_step(part, touched) {
+            out.extend(part.get(a).zip(part.get(b)).map(|(a, b)| (a.0, b.1)));
+            left.extend([&part[..a], &part[b + 1..]]);
+        }
+    }
+    out
+}
+
+/// The longest run of pieces that are short, alike and evenly apart, from
+/// which to which.
+fn in_step(pieces: &[(usize, usize)], touched: &[bool]) -> Option<(usize, usize)> {
     if pieces.len() < 6 {
         return None;
     }
@@ -495,7 +579,6 @@ fn dotted(pieces: &[(usize, usize)], touched: &[bool]) -> Option<(usize, usize)>
     }
     close(start, good.len());
     let (a, b) = best?;
-    let (first, last) = (pieces.get(a)?, pieces.get(b + 1)?);
     let in_time = good[a..=b].iter().filter(|g| **g).count();
     // The stems of a word can be as evenly apart as dots, but they go on
     // above or under the row.
@@ -503,8 +586,7 @@ fn dotted(pieces: &[(usize, usize)], touched: &[bool]) -> Option<(usize, usize)>
         .iter()
         .filter(|p| touched[p.0..p.1].iter().any(|t| *t))
         .count();
-    (b - a >= 4 && in_time * 10 >= (b - a + 1) * 7 && stems * 4 <= b - a + 2)
-        .then_some((first.0, last.1))
+    (b - a >= 4 && in_time * 10 >= (b - a + 1) * 7 && stems * 4 <= b - a + 2).then_some((a, b + 1))
 }
 
 /// The straight edge of a dark or shaded area, when that is what it is: the
@@ -576,6 +658,7 @@ fn joined(ink: &Ink, level: u8, mut strokes: Vec<Stroke>) -> Vec<Stroke> {
                 from: o.to as i32,
                 rows: vec![o.row(o.to); (s.from - o.to) as usize + 1],
                 lean: 0.0,
+                off: 0.0,
             };
             if between(ink, level, &gap, 0, gap.rows.len()) {
                 out.push(s);

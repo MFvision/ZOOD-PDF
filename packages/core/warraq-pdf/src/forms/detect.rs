@@ -108,6 +108,17 @@ impl Mark {
             index: usize::MAX,
         }
     }
+    /// The one mark a picture is read for: what stands between the parts of
+    /// a date.
+    pub(super) fn slash(rect: [f32; 4], size: f32) -> Mark {
+        Mark {
+            text: "/".into(),
+            ..Mark::unread(rect, size)
+        }
+    }
+    pub(super) fn is_slash(&self) -> bool {
+        self.text == "/"
+    }
     pub(super) fn cx(&self) -> f32 {
         (self.x0 + self.x1) / 2.0
     }
@@ -1188,8 +1199,17 @@ fn name(
         }
     }
     if f.kind != "checkbox" {
+        // The room under a label that stands in the same cell.
+        if let Some(cell) = f.cell.filter(|c| f.rect[1] > c[1] + 3.0) {
+            let own = [cell[0], cell[1], cell[2], f.rect[1] + 1.0];
+            let own = text_of(glyphs, &within(own, marks));
+            if has_letters(&own) {
+                label = Some((own, false));
+                origin = Origin::Table;
+            }
+        }
         // A cell of a table: the label cell beside it, or its column's heading.
-        if let Some(cell) = f.cell {
+        if let Some(cell) = f.cell.filter(|_| label.is_none()) {
             // A row's number is no label: its column's heading is.
             let text = |c: Option<[f32; 4]>| {
                 c.map(|c| text_of(glyphs, &within(c, marks)))

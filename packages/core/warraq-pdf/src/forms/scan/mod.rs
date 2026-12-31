@@ -38,6 +38,12 @@ const PATCH: usize = 4;
 /// How dark a box to write in can be tinted: darker is a bar, or what the
 /// sheet lies on.
 const TINTED: usize = 90;
+/// How much lighter than its ground a square is that holds a stroke of white.
+const WHITE: u8 = 36;
+/// How light ground has to be against the page's paper, of 255, for what is
+/// written on it to be read; and under which it is a shaded area.
+const READABLE: u8 = 107;
+const SHADED: u8 = 217;
 
 /// A page in shades of grey, 0 black to 255 white, row by row, at `DENSITY`.
 pub struct Grey<'a> {
@@ -86,9 +92,12 @@ pub struct Seen {
     /// letters it takes.
     pub combs: Vec<([f32; 4], usize)>,
     /// The boxes of what is written or printed: letters, words, pictures;
-    /// the dots of letters, and what dust lies among them, after the rest.
+    /// slashes first, and the dots of letters, with what dust lies among
+    /// them, after the rest.
     pub print: Vec<[f32; 4]>,
-    /// How many of `print` are more than a dot.
+    /// How many of `print` are slashes.
+    pub slashes: usize,
+    /// How many of `print` are more than a dot, the slashes too.
     pub solid: usize,
     /// The usual size of the print, in points.
     pub body: f32,
@@ -100,6 +109,9 @@ pub struct Seen {
 struct Patches {
     columns: usize,
     dark: Vec<u8>,
+    /// The ground's shade under each, and how much lighter it is than that
+    /// (`paper::Ground`).
+    ground: Vec<(u8, u8)>,
     /// Points from the page's left edge and top to the first square.
     left: f32,
     top: f32,
@@ -129,7 +141,29 @@ impl Seen {
             .filter(|(v, _)| v.abs_diff(usual) > near)
             .map(|(_, n)| n)
             .sum();
-        usual <= TINTED && other * 12 <= total
+        usual <= TINTED
+            && other * 12 <= total
+            && self.patches.shade(area) >= READABLE
+            && !self.light_letters(area)
+    }
+
+    /// Whether something is written in white, or in lighter ink than its
+    /// ground, on a dark or shaded area: a table's headings often are.
+    pub fn light_letters(&self, area: [f32; 4]) -> bool {
+        let (counts, total) = self.patches.counted(area);
+        let mut seen = 0;
+        let ground = counts
+            .iter()
+            .position(|n| {
+                seen += n;
+                seen * 2 >= total
+            })
+            .unwrap_or(0);
+        let near = (1.5 * self.patches.noise).max(13.0) as usize;
+        let lighter: u32 = counts[..ground.saturating_sub(near)].iter().sum();
+        let some = |n: u32| n * 60 >= total && n * 10 <= total * 6;
+        let on_shade = || self.patches.shade(area) <= SHADED && some(self.patches.white(area));
+        total > 0 && ((ground >= 2 * near && some(lighter)) || on_shade())
     }
 
     /// Whether an area is dark for the most part: what a sheet lies on.
@@ -141,32 +175,54 @@ impl Seen {
 }
 
 impl Patches {
-    /// How many squares of an area are how dark, and how many there are.
-    fn counted(&self, area: [f32; 4]) -> ([u32; 256], u32) {
+    /// The squares of an area, a row at a time.
+    fn rows<'a, T>(&self, of: &'a [T], area: [f32; 4]) -> impl Iterator<Item = &'a [T]> {
         let side = PATCH as f32 / DENSITY;
         let place = |v: f32, from: f32| ((v - from) / side).max(0.0);
+        let columns = self.columns;
         let (x0, x1) = (
-            place(area[0], self.left).ceil() as usize,
-            place(area[2], self.left).floor() as usize,
+            (place(area[0], self.left).ceil() as usize).min(columns),
+            (place(area[2], self.left).floor() as usize).min(columns),
         );
         let (y0, y1) = (
             place(area[1], self.top).ceil() as usize,
             place(area[3], self.top).floor() as usize,
         );
+        (y0..y1.min(of.len() / columns.max(1)))
+            .map(move |y| of.get(y * columns + x0..y * columns + x1).unwrap_or(&[]))
+    }
+
+    /// How many squares of an area are how dark, and how many there are.
+    fn counted(&self, area: [f32; 4]) -> ([u32; 256], u32) {
         let mut counts = [0u32; 256];
         let mut total = 0u32;
-        for y in y0..y1.min(self.dark.len() / self.columns.max(1)) {
-            let row = y * self.columns;
-            for v in self
-                .dark
-                .get(row + x0.min(self.columns)..row + x1.min(self.columns))
-                .unwrap_or(&[])
-            {
-                counts[*v as usize] += 1;
-                total += 1;
-            }
+        for v in self.rows(&self.dark, area).flatten() {
+            counts[*v as usize] += 1;
+            total += 1;
         }
         (counts, total)
+    }
+
+    /// How light the ground of an area is, for the most part.
+    fn shade(&self, area: [f32; 4]) -> u8 {
+        let mut counts = [0u32; 256];
+        let mut total = 0u32;
+        for (shade, _) in self.rows(&self.ground, area).flatten() {
+            counts[*shade as usize] += 1;
+            total += 1;
+        }
+        let mut seen = 0;
+        let half = |n: &u32| {
+            seen += n;
+            seen * 2 > total
+        };
+        counts.iter().position(half).unwrap_or(255) as u8
+    }
+
+    /// How many squares of an area have white on them.
+    fn white(&self, area: [f32; 4]) -> u32 {
+        let on = self.rows(&self.ground, area).flatten();
+        on.filter(|(_, white)| *white >= WHITE).count() as u32
     }
 }
 
@@ -182,6 +238,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
     // Under a sixteenth of a degree a line stays within a pixel over half
     // the page: turning would only blur it.
     let angle = if angle.abs() < 0.06 { 0.0 } else { angle };
+    let ground = std::mem::take(&mut ink.ground);
     if angle != 0.0 {
         ink = paper::straightened(&ink, angle);
     }
@@ -213,6 +270,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         true,
     );
     let left_over = shapes::blobs(&ink, level)?;
+    let slashes = shapes::slashes(&ink, level, &left_over);
 
     // Lines down the page were found in it turned over: their rows are its
     // columns. A pixel's middle is half a pixel from its start.
@@ -252,7 +310,11 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         .into_iter()
         .map(|(r, n)| ([x(r[0]), y(r[1]), x(r[2]), y(r[3])], n))
         .collect();
-    let print = print(&left_over, &rules, &combs, grey, &boxed);
+    let slashes: Vec<[f32; 4]> = slashes
+        .iter()
+        .map(|b| boxed(b.x0, b.y0, b.x1, b.y1))
+        .collect();
+    let print = print(&left_over, &slashes, &rules, &combs, grey, &boxed);
 
     let columns = ink.w / PATCH;
     let mut patches = Vec::with_capacity(columns * (ink.h / PATCH));
@@ -266,6 +328,23 @@ pub fn look(grey: &Grey) -> Option<Seen> {
             patches.push((sum / (PATCH * PATCH) as u32) as u8);
         }
     }
+    // The ground is of the page as it came: each square is looked up where
+    // its middle was.
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let half = PATCH as f32 / 2.0;
+    let middle = |i: usize, n: usize| (i * PATCH) as f32 + half - n as f32 / 2.0;
+    let ground = (0..patches.len())
+        .map(|i| {
+            let (dx, dy) = (
+                middle(i % columns.max(1), ink.w),
+                middle(i / columns.max(1), ink.h),
+            );
+            ground.at(
+                dx * cos + dy * sin + grey.width as f32 / 2.0,
+                dy * cos - dx * sin + grey.height as f32 / 2.0,
+            )
+        })
+        .collect();
     Some(Seen {
         angle,
         rules,
@@ -274,11 +353,13 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         ticks,
         combs,
         print: print.boxes,
+        slashes: slashes.len(),
         solid: print.solid,
         body: print.body,
         patches: Patches {
             columns,
             dark: patches,
+            ground,
             left: x(0.0),
             top: y(0.0),
             noise: ink.noise,
@@ -410,7 +491,7 @@ fn combs(ink: &paper::Ink, level: u8, across: &[Stroke]) -> Vec<([f32; 4], usize
 
 /// What `print` finds.
 struct Print {
-    /// Boxes in points, those of dots after the others.
+    /// Boxes in points: slashes, the others, those of dots.
     boxes: Vec<[f32; 4]>,
     solid: usize,
     /// The usual size of the letters.
@@ -421,17 +502,25 @@ struct Print {
 /// beside something larger, as the dots of letters are.
 fn print(
     blobs: &[shapes::Blob],
+    slashes: &[[f32; 4]],
     rules: &[Line],
     combs: &[([f32; 4], usize)],
     grey: &Grey,
     boxed: &dyn Fn(i32, i32, i32, i32) -> [f32; 4],
 ) -> Print {
     let (width, height) = (grey.width as f32 / DENSITY, grey.height as f32 / DENSITY);
-    let mut large: Vec<[f32; 4]> = Vec::new();
+    let mut large: Vec<[f32; 4]> = slashes.to_vec();
     let mut small: Vec<[f32; 4]> = Vec::new();
     for b in blobs {
         let r = boxed(b.x0, b.y0, b.x1, b.y1);
         let (w, h) = (r[2] - r[0], r[3] - r[1]);
+        // A slash is one mark, whatever pieces it came in.
+        let part = |s: &[f32; 4]| {
+            r[0] >= s[0] - 1.0 && r[2] <= s[2] + 1.0 && r[1] >= s[1] - 1.0 && r[3] <= s[3] + 1.0
+        };
+        if slashes.iter().any(part) {
+            continue;
+        }
         // The dark round a sheet that is smaller than the glass.
         let rim = r[0] < 3.0 || r[1] < 3.0 || r[2] > width - 3.0 || r[3] > height - 3.0;
         if rim && (w > 0.25 * width || h > 0.25 * height || w < 12.0 || h < 12.0) {
@@ -465,7 +554,25 @@ fn print(
                 && r[1] >= c[1]
                 && r[3] <= c[3] + 1.0
         };
-        if rules.iter().any(along) || combs.iter().any(divides) {
+        // A rounded corner: from the end of a line across to the end of one
+        // down the page.
+        let ends_at = |l: &Line| {
+            [l.from, l.to].iter().any(|end| {
+                let (x, y) = if l.horizontal {
+                    (*end, l.at)
+                } else {
+                    (l.at, *end)
+                };
+                x >= r[0] - 2.5 && x <= r[2] + 2.5 && y >= r[1] - 2.5 && y <= r[3] + 2.5
+            })
+        };
+        let turns = || {
+            w <= 9.0
+                && h <= 9.0
+                && rules.iter().any(|l| l.horizontal && ends_at(l))
+                && rules.iter().any(|l| !l.horizontal && ends_at(l))
+        };
+        if rules.iter().any(along) || combs.iter().any(divides) || turns() {
             continue;
         }
         large.push(r);

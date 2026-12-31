@@ -574,12 +574,6 @@ fn trim(l: &mut Candidate, print: &[Mark]) {
     }
 }
 
-/// A slash, as far as its outline tells.
-fn is_slash(m: &Mark) -> bool {
-    let (w, h) = (m.x1 - m.x0, m.bottom - m.top);
-    (5.0..=16.0).contains(&h) && (1.2..=8.0).contains(&w) && h >= 1.1 * w
-}
-
 /// Lines on one row with nothing but a slash between them are one date.
 fn dates(lines: Vec<Candidate>, print: &[Mark]) -> Vec<Candidate> {
     let parted = |a: &Candidate, b: &Candidate| {
@@ -594,7 +588,7 @@ fn dates(lines: Vec<Candidate>, print: &[Mark]) -> Vec<Candidate> {
                 && m.top < a.y + 3.0
         });
         let dash = |m: &Mark| m.bottom - m.top <= 2.5 && m.x1 - m.x0 <= 7.0;
-        matches!((between.next(), between.next()), (Some(m), None) if is_slash(m) || dash(m))
+        matches!((between.next(), between.next()), (Some(m), None) if m.is_slash() || dash(m))
     };
     let mut out: Vec<Candidate> = Vec::new();
     let mut parts: Vec<(usize, f32)> = Vec::new(); // how many, and where the last begins
@@ -628,7 +622,7 @@ fn bare_dates(sheet: &Sheet, usual: f32) -> Vec<Found> {
     let slim: Vec<&Mark> = sheet
         .solid()
         .iter()
-        .filter(|m| is_slash(m) && m.x1 - m.x0 >= 0.26 * (m.bottom - m.top))
+        .filter(|m| m.is_slash())
         .take(MAX_CANDIDATES)
         .collect();
     let mut out = Vec::new();
@@ -644,7 +638,7 @@ fn bare_dates(sheet: &Sheet, usual: f32) -> Vec<Found> {
             continue;
         };
         let apart = b.x0 - a.x1;
-        let alike = is_slash(b)
+        let alike = b.is_slash()
             && (b.bottom - b.top - tall).abs() <= 0.2 * tall
             && (a.cy() - b.cy()).abs() <= 1.5
             && ((b.x1 - b.x0) - (a.x1 - a.x0)).abs() <= 0.35 * (a.x1 - a.x0) + 0.5;
@@ -768,13 +762,13 @@ fn free(l: &mut Candidate, all: &[Candidate], sides: &[Rule], sheet: &Sheet, usu
             standing.clear();
         }
     }
-    let slashes = standing.iter().filter(|m| is_slash(m)).count();
+    let slashes = standing.iter().filter(|m| m.is_slash()).count();
     if slashes == 2 && standing.len() == 2 && (SHORTEST_DATE..=220.0).contains(&l.length()) {
         // One line under all three parts of a date.
         l.date = true;
     }
     if l.date {
-        standing.retain(|m| !is_slash(m));
+        standing.retain(|m| !m.is_slash());
     }
     let others = all.iter().map(|o| (o.y, o.from, o.to));
     for (y, from, to) in others.chain(sides.iter().map(|r| (r.at, r.from, r.to))) {

@@ -11,6 +11,7 @@ use warraq_text::{base_direction, Direction, PositionedGlyph};
 
 use super::Sheet;
 use crate::forms::detect::Mark;
+use crate::forms::scan::Seen;
 
 /// Rows still open to the next word at most.
 const MAX_OPEN: usize = 400;
@@ -165,6 +166,7 @@ fn gathered(glyphs: &[PositionedGlyph]) -> Vec<Word> {
 
 /// The page's print, looked up by place.
 struct Ink<'a> {
+    seen: &'a Seen,
     print: &'a [Mark],
     /// By row, from the left.
     rows: Vec<Vec<u32>>,
@@ -184,6 +186,7 @@ impl<'a> Ink<'a> {
             row.sort_by(|a, b| cx(a).total_cmp(&cx(b)));
         }
         Self {
+            seen: sheet.seen,
             print: &sheet.print,
             rows,
             visits: 0,
@@ -231,17 +234,7 @@ impl<'a> Ink<'a> {
             .all(|m| m.x1 - m.x0 < 2.4 && m.bottom - m.top < 2.4)
         {
             // White letters on a dark bar are its holes, not ink.
-            let (cx, cy) = ((x0 + x1) / 2.0, (top + bottom) / 2.0);
-            let on_dark = self.print.iter().any(|m| {
-                m.x0 <= cx
-                    && m.x1 >= cx
-                    && m.top <= cy
-                    && m.bottom >= cy
-                    && m.x1 - m.x0 >= 0.8 * (x1 - x0)
-                    && m.bottom - m.top >= 0.8 * (bottom - top)
-            });
-            self.visits += self.print.len() / 8;
-            if on_dark {
+            if self.seen.light_letters(w.rect) {
                 out.push(w);
             }
             return;

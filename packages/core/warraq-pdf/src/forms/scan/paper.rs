@@ -19,6 +19,42 @@ pub(super) struct Ink {
     pub dark: Vec<u8>,
     /// How much bare paper wavers, in the same measure (a standard deviation).
     pub noise: f32,
+    pub ground: Ground,
+}
+
+/// What lies under the ink, of the page as it came: a wide shaded area reads
+/// as paper, and this says that it is shaded, and where it has white on it.
+#[derive(Default)]
+pub(super) struct Ground {
+    w: usize,
+    h: usize,
+    /// How light the ground is against the page's paper (255), by `TILE`.
+    shade: Vec<u8>,
+    /// How much lighter than the ground it is, by `BLOCK`.
+    white: Vec<u8>,
+}
+
+/// The side of the squares `Ground::white` is kept in, in pixels.
+const BLOCK: usize = 4;
+
+impl Ground {
+    /// The shade of the ground at a point of the page as it came, and how
+    /// much lighter than it the page is there.
+    pub fn at(&self, x: f32, y: f32) -> (u8, u8) {
+        if !(x >= 0.0 && y >= 0.0 && x < self.w as f32 && y < self.h as f32) {
+            return (255, 0);
+        }
+        let (x, y) = (x as usize, y as usize);
+        let of = |plane: &[u8], side: usize| {
+            plane
+                .get(y / side * self.w.div_ceil(side) + x / side)
+                .copied()
+        };
+        (
+            of(&self.shade, TILE).unwrap_or(255),
+            of(&self.white, BLOCK).unwrap_or(0),
+        )
+    }
 }
 
 impl Ink {
@@ -38,13 +74,13 @@ impl Ink {
     pub fn turned_over(&self) -> Ink {
         let (w, h) = (self.w, self.h);
         let mut dark = vec![0u8; w * h];
-        // In blocks, or each step down a column leaves the cache.
-        const BLOCK: usize = 32;
-        for top in (0..h).step_by(BLOCK) {
-            for left in (0..w).step_by(BLOCK) {
-                for y in top..(top + BLOCK).min(h) {
+        // In pieces, or each step down a column leaves the cache.
+        const PIECE: usize = 32;
+        for top in (0..h).step_by(PIECE) {
+            for left in (0..w).step_by(PIECE) {
+                for y in top..(top + PIECE).min(h) {
                     let row = &self.dark[y * w..(y + 1) * w];
-                    for x in left..(left + BLOCK).min(w) {
+                    for x in left..(left + PIECE).min(w) {
                         dark[x * h + y] = row[x];
                     }
                 }
@@ -55,6 +91,7 @@ impl Ink {
             h: w,
             dark,
             noise: self.noise,
+            ground: Ground::default(),
         }
     }
 }
@@ -134,6 +171,10 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
     // black surround stays black, however far it goes.
     let floor = (0.45 * f32::from(paper)) as u8;
     let level = widen(&widen(&level, cols, rows, u8::max), cols, rows, u8::min);
+    let shade = level
+        .iter()
+        .map(|v| (u32::from(*v) * 255 / u32::from(paper)).min(255) as u8)
+        .collect();
     let level: Vec<u32> = level.iter().map(|v| u32::from((*v).max(floor))).collect();
     // Half the squares waver less than this between their 25th and 65th
     // hundredth: 1.06 standard deviations of an even grain.
@@ -152,6 +193,8 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
         *part = (255 << 16) / v as u32;
     }
     let mut dark = vec![0u8; w * h];
+    let across = w.div_ceil(BLOCK);
+    let mut over = vec![0u32; across * h.div_ceil(BLOCK)];
     let mut band = vec![0u32; cols];
     for (y, (row, out)) in grey
         .pixels
@@ -163,13 +206,26 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
         for (c, b) in band.iter_mut().enumerate() {
             *b = level[up * cols + c] * (256 - share) + level[down * cols + c] * share;
         }
-        for ((v, out), (left, right, share)) in row.iter().zip(out).zip(&columns) {
+        let over = &mut over[y / BLOCK * across..];
+        for (x, ((v, out), (left, right, share))) in row.iter().zip(out).zip(&columns).enumerate() {
             let paper = (band[*left] * (256 - share) + band[*right] * share) >> 16;
-            let under = paper.saturating_sub(u32::from(*v));
-            *out = ((under * parts[(paper & 255) as usize]) >> 16).min(255) as u8;
+            let v = u32::from(*v);
+            let part = parts[(paper & 255) as usize];
+            *out = ((paper.saturating_sub(v) * part) >> 16).min(255) as u8;
+            over[x / BLOCK] += (v.saturating_sub(paper) * part) >> 16;
         }
     }
-    Some(Ink { w, h, dark, noise })
+    let white = over
+        .iter()
+        .map(|sum| (sum / (BLOCK * BLOCK) as u32).min(255) as u8)
+        .collect();
+    Some(Ink {
+        w,
+        h,
+        dark,
+        noise,
+        ground: Ground { w, h, shade, white },
+    })
 }
 
 /// How dark a point must be to count as ink: half of what the page's print
@@ -298,5 +354,6 @@ pub(super) fn straightened(ink: &Ink, angle: f32) -> Ink {
         h: nh,
         dark,
         noise: ink.noise,
+        ground: Ground::default(),
     }
 }
