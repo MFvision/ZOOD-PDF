@@ -616,6 +616,13 @@ export function reachEmbedSearch(tries = 20): void {
   window.setTimeout(() => reachEmbedSearch(tries - 1), 50);
 }
 
+/** Opens the search when it is closed, with the cursor in its field either way: Find in a menu, as Ctrl+F. */
+export function openEmbedSearch(services: { viewCommandOn(command: 'find'): boolean; viewCommand(command: 'find'): void }): void {
+  if (!services.viewCommandOn('find')) services.viewCommand('find');
+  // A menu gives the keyboard back to its name in the bar as it closes: after that.
+  window.setTimeout(() => reachEmbedSearch(), 50);
+}
+
 export function focusEmbedSearch(): boolean {
   const field = embedSearchField();
   if (!field) return false;

@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "“%@” takes %lld characters at most. Nothing was filled in.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حقل «%@» يتسع لـ %lld حرفًا على الأكثر. لم يُعبَّأ شيء."
+          }
+        }
+      }
+    },
+    "“%@” is not a value “%@” takes. It was not kept.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "القيمة «%1$@» لا يقبلها حقل «%2$@»، فلم تُحفظ."
+          }
+        }
+      }
+    },
+    "“%@” takes %lld characters at most. It was not kept.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حقل «%1$@» لا يتسع لأكثر من %2$lld حرفًا، فلم تُحفظ القيمة."
+          }
+        }
+      }
+    },
+    "Could not keep what you filled in": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر حفظ ما كتبته"
+          }
+        }
+      }
+    },
+    "“%@” is not a value “%@” takes. Nothing was filled in.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "القيمة «%1$@» لا يقبلها حقل «%2$@». لم يُعبَّأ شيء."
+          }
+        }
+      }
+    },
+    "This box may be about somebody else. Turn it on if this is right.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد تخص هذه الخانة شخصًا آخر. فعّلها إن كانت القيمة صحيحة."
+          }
+        }
+      }
+    },
+    "This form does not take this value. Change it, or press Fill to leave it out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يقبل هذا النموذج هذه القيمة. غيّرها، أو اضغط تعبئة لتركها."
+          }
+        }
+      }
+    },
+    "Too long for this field, which takes %lld characters: it is not filled, so nothing is cut.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أطول مما يتسع له هذا الحقل (الحد %lld حرفًا): لن يُعبَّأ حتى لا تُقطع القيمة."
+          }
+        }
+      }
+    },
     "Autofill": {
       "localizations": {
         "ar": {
@@ -2897,16 +2977,6 @@
         }
       }
     },
-    "Deletes every document kept by the app, your signatures and details, and its settings.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يحذف كل مستند يحتفظ به التطبيق، وتواقيعك وبياناتك، وإعداداته."
-          }
-        }
-      }
-    },
     "Deleting…": {
       "localizations": {
         "ar": {
@@ -3163,16 +3233,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "إزالة الظلال والبقع"
-          }
-        }
-      }
-    },
-    "Every document in My documents, the copies of cloud files, your signatures, certificates and details, the recents and the settings will be deleted from this device, and you will be signed out of cloud drives. Files in the cloud and in your own folder are not touched.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سيُحذف من هذا الجهاز كل مستند في «مستنداتي»، ونُسخ ملفات السحابة، وتواقيعك وشهاداتك وبياناتك، والمستندات الأخيرة، والإعدادات، وسيُسجَّل خروجك من الخدمات السحابية. الملفات في السحابة وفي مجلدك الخاص لا تُمَس."
           }
         }
       }
@@ -13255,6 +13315,66 @@
         }
       }
     },
+    "This file was changed somewhere else": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر هذا الملف في مكان آخر"
+          }
+        }
+      }
+    },
+    "Save mine as a copy": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "احفظ عملي كنسخة"
+          }
+        }
+      }
+    },
+    "Replace the file": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استبدل الملف"
+          }
+        }
+      }
+    },
+    "Another app or another person saved it after you opened it here. Replacing it removes their changes.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظه تطبيق آخر أو شخص آخر بعد أن فتحته هنا. إذا استبدلته فستضيع تغييراتهم."
+          }
+        }
+      }
+    },
+    "The page could not take what you typed. It is copied, so you can paste it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم تقبل الصفحة ما كتبته. نُسخ لك النص، ويمكنك لصقه حيث تريد."
+          }
+        }
+      }
+    },
+    "The file was changed somewhere else, so yours was saved as a copy in My documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر الملف في مكان آخر، فحُفظ عملك كنسخة في مستنداتي"
+          }
+        }
+      }
+    },
     "Saved as a copy in My documents": {
       "localizations": {
         "ar": {
@@ -13275,7 +13395,7 @@
         }
       }
     },
-    "This needs ZOOD's AI on this iPhone. Fetch it once in the AI sheet or Settings › AI.": {
+    "This needs ZOOD's AI on this device. Fetch it once in the AI sheet or Settings › AI.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13285,7 +13405,7 @@
         }
       }
     },
-    "ZOOD's AI runs on this iPhone, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.": {
+    "ZOOD's AI runs on this device, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13295,7 +13415,7 @@
         }
       }
     },
-    "This iPhone has too little memory for ZOOD's AI. Quick summaries still work.": {
+    "This device has too little memory for ZOOD's AI. Quick summaries still work.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13315,7 +13435,7 @@
         }
       }
     },
-    "A quick summary: the document's key sentences, picked on this iPhone without an AI model.": {
+    "A quick summary: the document's key sentences, picked on this device without an AI model.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13325,7 +13445,7 @@
         }
       }
     },
-    "This iPhone has too little memory for ZOOD's AI.": {
+    "This device has too little memory for ZOOD's AI.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13375,7 +13495,7 @@
         }
       }
     },
-    "ZOOD's AI is ready on this iPhone.": {
+    "ZOOD's AI is ready on this device.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13405,7 +13525,7 @@
         }
       }
     },
-    "ZOOD writes the slides on this iPhone and builds a PowerPoint file you can open in PowerPoint or Keynote.": {
+    "ZOOD writes the slides on this device and builds a PowerPoint file you can open in PowerPoint or Keynote.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13435,7 +13555,7 @@
         }
       }
     },
-    "On this iPhone": {
+    "On this device": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13445,7 +13565,7 @@
         }
       }
     },
-    "Remove ZOOD's AI from this iPhone": {
+    "Remove ZOOD's AI from this device": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13455,7 +13575,7 @@
         }
       }
     },
-    "The model runs on this iPhone, in Arabic and English. Nothing leaves it.": {
+    "The model runs on this device, in Arabic and English. Nothing leaves it.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13465,7 +13585,7 @@
         }
       }
     },
-    "Making a presentation needs ZOOD's AI on this iPhone. Get it above, once.": {
+    "Making a presentation needs ZOOD's AI on this device. Get it above, once.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13525,7 +13645,7 @@
         }
       }
     },
-    "It runs on this iPhone, in Arabic and English. Nothing you type leaves it. Tap the microphone on the keyboard to speak.": {
+    "It runs on this device, in Arabic and English. Nothing you type leaves it. Tap the microphone on the keyboard to speak.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13555,7 +13675,7 @@
         }
       }
     },
-    "This iPhone has too little memory for ZOOD's AI, but every command still works: try “scan”, “open …”, “compress” or “convert to Word”.": {
+    "This device has too little memory for ZOOD's AI, but every command still works: try “scan”, “open …”, “compress” or “convert to Word”.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13565,7 +13685,7 @@
         }
       }
     },
-    "To answer questions, ZOOD's AI needs to be on this iPhone first. Get it above (once, 1.1 GB). Commands like “scan” or “convert to Word” work already.": {
+    "To answer questions, ZOOD's AI needs to be on this device first. Get it above (once, 1.1 GB). Commands like “scan” or “convert to Word” work already.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13655,7 +13775,7 @@
         }
       }
     },
-    "Ask ZOOD, on this iPhone": {
+    "Ask ZOOD, on this device": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13665,7 +13785,7 @@
         }
       }
     },
-    "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the iPhone itself: no internet, no account, nothing sent.": {
+    "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the device itself: no internet, no account, nothing sent.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14075,7 +14195,7 @@
         }
       }
     },
-    "This file could not be turned into a PDF on this iPhone.": {
+    "This file could not be turned into a PDF on this device.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14305,12 +14425,12 @@
         }
       }
     },
-    "%@ (from iPhone).pdf": {
+    "%@ (from %@).pdf": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ (من iPhone).pdf"
+            "value": "%1$@ (من %2$@).pdf"
           }
         }
       }
@@ -14365,7 +14485,7 @@
         }
       }
     },
-    "You sign in on Microsoft's or Google's own page. ZOOD keeps a sign-in key on this iPhone only, and talks to the drive directly. For Google Drive, ZOOD sees only the files you pick or save from ZOOD.": {
+    "You sign in on Microsoft's or Google's own page. ZOOD keeps a sign-in key on this device only, and talks to the drive directly. For Google Drive, ZOOD sees only the files you pick or save from ZOOD.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14685,7 +14805,7 @@
         }
       }
     },
-    "ZOOD reads their names and first pages on this iPhone and suggests how to sort them. Nothing changes until you apply.": {
+    "ZOOD reads their names and first pages on this device and suggests how to sort them. Nothing changes until you apply.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14895,7 +15015,7 @@
         }
       }
     },
-    "Hold the iPhone over the page. ZOOD finds its edges and takes it when it is steady.": {
+    "Hold the device over the page. ZOOD finds its edges and takes it when it is steady.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14905,7 +15025,7 @@
         }
       }
     },
-    "Tap Save. The words are read on the iPhone so the PDF can be searched.": {
+    "Tap Save. The words are read on this device so the PDF can be searched.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14985,7 +15105,7 @@
         }
       }
     },
-    "ZOOD writes the slides on the iPhone and gives you a PowerPoint file to share.": {
+    "ZOOD writes the slides on this device and gives you a PowerPoint file to share.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -15135,7 +15255,7 @@
         }
       }
     },
-    "On the iPhone, open Phone remote in the Library and scan the code.": {
+    "On this device, open Phone remote in the Library and scan the code.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -15425,6 +15545,234 @@
           "stringUnit": {
             "state": "translated",
             "value": "إنشاء PDF من ${files} باسم ${name}"
+          }
+        }
+      }
+    },
+    "Could not be read, so not added: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءته فلم يُضف: %@."
+          }
+        }
+      }
+    },
+    "Protected with a password, so not added: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محمي بكلمة مرور فلم يُضف: %@."
+          }
+        }
+      }
+    },
+    "Only some pages were added from: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أُضيفت بعض الصفحات فقط من: %@."
+          }
+        }
+      }
+    },
+    "%lld more": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld غيرها"
+          }
+        }
+      }
+    },
+    "None of these is a PDF or a picture that can be read.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس بين هذه الملفات ملف PDF أو صورة يمكن قراءتها."
+          }
+        }
+      }
+    },
+    "%@ is in My documents. %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ الآن في «مستنداتي». %2$@"
+          }
+        }
+      }
+    },
+    "Not everything was added": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُضف كل شيء"
+          }
+        }
+      }
+    },
+    "These pictures could not be read, so no page was added.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءة هذه الصور، فلم تُضف أي صفحة."
+          }
+        }
+      }
+    },
+    "%lld pictures could not be added.": {
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة صورة واحدة."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة صورتين."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صور."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صورة."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صورة."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "One picture could not be added."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pictures could not be added."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Could not be read, so not added: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُضف لتعذّر قراءته: %@"
+          }
+        }
+      }
+    },
+    "Not kept: %lld. The device may be full.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُحفظ: %lld. قد يكون الجهاز ممتلئًا."
+          }
+        }
+      }
+    },
+    "Leave it out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تخطّي هذا الملف"
+          }
+        }
+      }
+    },
+    "Sorted, except these, which are as they were: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم الترتيب، ما عدا هذه الملفات فبقيت كما كانت: %@"
+          }
+        }
+      }
+    },
+    "Pictures or charts left out, because they are on the internet, damaged, or in a format that cannot be drawn: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صور أو رسوم بيانية تُركت، لأنها على الإنترنت أو تالفة أو بصيغة لا يمكن رسمها: %lld."
+          }
+        }
+      }
+    },
+    "Characters with no shape in ZOOD PDF’s fonts, shown as empty boxes: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محارف ليس لها شكل في خطوط محرر زود PDF فظهرت مربعات فارغة: %lld."
+          }
+        }
+      }
+    },
+    "The file was too large to take whole: its last rows, slides or pages were left out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملف أكبر من أن يؤخذ كاملًا، فتُركت صفوفه أو شرائحه أو صفحاته الأخيرة."
+          }
+        }
+      }
+    },
+    "Deletes every document kept by the app, your signatures and details, and its settings.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحذف كل مستند يحتفظ به التطبيق، وتواقيعك وبياناتك، وإعداداته."
+          }
+        }
+      }
+    },
+    "Every document in My documents, the copies of cloud files, your signatures, certificates and details, the recents and the settings will be deleted from this device, and you will be signed out of cloud drives. Files in the cloud and in your own folder are not touched.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيُحذف من هذا الجهاز كل مستند في «مستنداتي»، ونُسخ ملفات السحابة، وتواقيعك وشهاداتك وبياناتك، والمستندات الأخيرة، والإعدادات، وسيُسجَّل خروجك من الخدمات السحابية. الملفات في السحابة وفي مجلدك الخاص لا تُمَس."
           }
         }
       }

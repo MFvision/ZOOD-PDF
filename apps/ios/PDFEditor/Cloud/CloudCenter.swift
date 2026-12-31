@@ -255,9 +255,9 @@ final class CloudCenter {
             status = .saved(String(localized: "Saved to \(title)"))
             return true
         } catch CloudError.conflict {
-            // Never over someone else's change: the iPhone's version goes beside it.
+            // Never over someone else's change: this device's version goes beside it.
             let base = link.saved.name.replacingOccurrences(of: ".pdf", with: "", options: [.caseInsensitive, .backwards])
-            let copyName = String(localized: "\(base) (from iPhone).pdf")
+            let copyName = String(localized: "\(base) (from \(UIDevice.current.model)).pdf")
             guard let saved = try? await cloud.saveNew(folder: link.saved.parentKey, name: copyName, bytes: bytes) else {
                 return failed(String(localized: "Someone changed this file in \(title), and your version could not be put beside it yet. It is kept on this device."))
             }

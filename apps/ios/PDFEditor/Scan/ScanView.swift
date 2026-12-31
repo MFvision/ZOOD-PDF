@@ -571,27 +571,40 @@ struct ScanView: View {
     }
 
     private func load(_ items: [PhotosPickerItem]) async {
-        var images: [CGImage] = []
+        var files: [Data?] = []
         for item in items.prefix(ScanSession.maxPages) {
-            if let data = try? await item.loadTransferable(type: Data.self), let image = ScanPipeline.loadImage(from: data) {
-                images.append(image)
-            }
+            files.append(try? await item.loadTransferable(type: Data.self))
         }
-        let tried = min(items.count, ScanSession.maxPages)
-        take(images, origin: .picture, beyond: items.count - tried, unreadable: tried - images.count)
+        take(files, beyond: items.count - files.count)
     }
 
     private func load(_ urls: [URL]) async {
-        var images: [CGImage] = []
+        var files: [Data?] = []
         for url in urls.prefix(ScanSession.maxPages) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let image = ScanPipeline.loadImage(from: url) {
-                images.append(image)
-            }
+            files.append(try? Data(contentsOf: url))
         }
-        let tried = min(urls.count, ScanSession.maxPages)
-        take(images, origin: .picture, beyond: urls.count - tried, unreadable: tried - images.count)
+        take(files, beyond: urls.count - files.count)
+    }
+
+    /// Picture files as pages of the scan, every page of a TIFF one. What
+    /// could not be read (nil: not even fetched) and what the scan has no
+    /// room for are counted, and the session says them.
+    private func take(_ files: [Data?], beyond: Int) {
+        var images: [CGImage] = []
+        var unreadable = 0
+        var beyond = beyond
+        for (index, file) in files.enumerated() {
+            guard images.count < ScanSession.maxPages else {
+                beyond += files.count - index
+                break
+            }
+            let read: (images: [CGImage], missing: Int) = file.map { ScanPipeline.loadImages(from: $0) } ?? ([], 1)
+            images += read.images
+            unreadable += read.missing
+        }
+        take(images, origin: .picture, beyond: beyond, unreadable: unreadable)
     }
 
     /// A UI test, or a run from the command line: `-warraqScan <path>[,<path>…]`

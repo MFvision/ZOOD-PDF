@@ -145,6 +145,53 @@ final class AnnotateUITests: XCTestCase {
         }
     }
 
+    /// With a tool in hand two fingers still zoom; the tool put away, the
+    /// page scrolls, zooms and selects its words as before. (A tool puts
+    /// PDFKit in its markup mode, and that must not stay behind.)
+    func testThePageScrollsZoomsAndSelectsAfterATool() throws {
+        let ui = try PartBApp.launch(fixture: PartBApp.threePages)
+        ui.waitForPage(containing: "الفصل")
+        func looks() -> Data {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+            return ui.page.screenshot().pngRepresentation
+        }
+        /// Whether two fingers zoom, said in the log for each state.
+        func zooms(_ when: String) -> Bool {
+            let seen = looks()
+            ui.page.pinch(withScale: 2, velocity: 1.5)
+            let changed = looks() != seen
+            print("TOUCH two fingers zoom \(when): \(changed), page \(ui.page.frame)")
+            ui.page.pinch(withScale: 0.4, velocity: -1.5)
+            return changed
+        }
+        let first = zooms("with no tool")
+        ui.app.buttons["document.markup"].tap()
+        ui.tapMarkup("markup.highlight")
+        let marking = zooms("with the highlighter")
+        ui.tapMarkup("markup.ink")
+        let drawing = zooms("with the pen")
+        ui.tapMarkup("markup.ink")
+        let resting = zooms("with the bar open and no tool")
+        XCTAssertTrue(first && marking && drawing && resting, "two fingers zoom: with no tool \(first), the highlighter \(marking), the pen \(drawing), the bar alone \(resting)")
+        ui.app.buttons["markup.done"].tap()
+        XCTAssertTrue(waitFor { !ui.app.buttons["markup.done"].exists }, "the tool is put away")
+
+        // A press on a word selects it: the menu over it says so.
+        var selected = false
+        for y in [0.2, 0.26, 0.32, 0.38, 0.44, 0.5] where !selected {
+            ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y)).press(forDuration: 1.2)
+            selected = ui.app.menuItems.firstMatch.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(selected, "a word is selected: \(ui.tree)")
+        ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
+
+        XCTAssertTrue(zooms("after the tool"), "and the page zooms")
+        // On a tall iPad the last page never comes to the middle, so page 2
+        // is enough.
+        for _ in 0..<6 where ui.status.label.contains("Page 1 of") { ui.page.swipeUp() }
+        XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
+    }
+
     private func waitFor(timeout: TimeInterval = 15, _ condition: () -> Bool) -> Bool {
         let deadline = Date(timeIntervalSinceNow: timeout)
         while Date() < deadline {

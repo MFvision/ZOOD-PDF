@@ -2,10 +2,14 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
-/// A PDF from a Word, Excel or PowerPoint file, a web page or plain text,
-/// as the desktop's "Make a PDF from Office" does: the system's own viewer
-/// lays the file out (on this iPhone, nothing sent), and its print
-/// formatter cuts it into A4 pages.
+/// A PDF from a Word, Excel or PowerPoint file, a web page or plain text, on
+/// this iPhone, nothing sent: by the computer's own readers
+/// (`OfficeConverter.pdf`), so its Arabic can be searched and copied.
+///
+/// Until 2026-12-31 the system's viewer drew the file and its print formatter
+/// cut it into pages. That looked right and read back wrong ("مرح*ٮا"), and a
+/// text file saved by Windows was refused. It still draws what the readers
+/// cannot read: the formats of before 2007, RTF, and a damaged file.
 @MainActor
 enum MakePDF {
     static let types: [UTType] = [
@@ -18,26 +22,42 @@ enum MakePDF {
     enum Failure: Error { case unreadable }
 
     static func pdf(from url: URL) async throws -> Data {
+        try await made(from: url).bytes
+    }
+
+    /// The PDF, and what of the file is not in it.
+    static func made(from url: URL) async throws -> OfficeConverter.Made {
+        let type = UTType(filenameExtension: url.pathExtension.lowercased())
+        let isText = type?.conforms(to: .plainText) == true && type?.conforms(to: .html) != true
+        let known = ["txt", "md", "markdown", "docx", "xlsx", "pptx", "html", "htm", "xhtml"]
+        if isText || known.contains(url.pathExtension.lowercased()) {
+            let bytes = try await Task.detached(priority: .userInitiated) { try Data(contentsOf: url) }.value
+            // Text of another ending (a log) is read as text.
+            let name = known.contains(url.pathExtension.lowercased()) ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent + ".txt"
+            do {
+                return try await OfficeConverter.pdf(of: bytes, name: name)
+            } catch let error as CancellationError {
+                throw error
+            } catch {
+                // Only an Office file is tried again: an empty text file is
+                // empty, and a web page would fetch its pictures from the internet.
+                guard ["docx", "xlsx", "pptx"].contains(url.pathExtension.lowercased()) else { throw Failure.unreadable }
+            }
+        }
+        return OfficeConverter.Made(bytes: try await drawn(url))
+    }
+
+    /// The file as the system's viewer draws it, cut into A4 pages.
+    private static func drawn(_ url: URL) async throws -> Data {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 794, height: 1123))
         let loader = Loader()
         web.navigationDelegate = loader
-        let type = UTType(filenameExtension: url.pathExtension.lowercased())
-        if type?.conforms(to: .plainText) == true, type?.conforms(to: .html) != true {
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else { throw Failure.unreadable }
-            let escaped = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            web.loadHTMLString("""
-            <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-            <style>body{font:14px -apple-system,"Geeza Pro",sans-serif;white-space:pre-wrap;unicode-bidi:plaintext}</style></head>
-            <body dir="auto">\(escaped)</body></html>
-            """, baseURL: nil)
-        } else {
-            // A copy the web view may read: the picked file can sit outside the sandbox.
-            let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
-            let file = copy.appending(path: url.lastPathComponent)
-            try FileManager.default.copyItem(at: url, to: file)
-            web.loadFileURL(file, allowingReadAccessTo: copy)
-        }
+        // A copy the web view may read: the picked file can sit outside the sandbox.
+        let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+        let file = copy.appending(path: url.lastPathComponent)
+        try FileManager.default.copyItem(at: url, to: file)
+        web.loadFileURL(file, allowingReadAccessTo: copy)
         try await loader.finished()
         // Office files are drawn a moment after the page says it has loaded.
         try await Task.sleep(for: .milliseconds(600))

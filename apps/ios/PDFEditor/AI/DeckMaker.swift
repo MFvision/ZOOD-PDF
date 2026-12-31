@@ -19,16 +19,27 @@ enum DeckMaker {
     /// turned into PowerPoint, which is the convert tool).
     static func asked(_ words: String) -> Bool {
         // As people write it: "اكتب عرضًا تقديميًا" has endings the plain words lack.
-        let said = CommandBook.normalize(words)
-        let make = ["make", "create", "build", "prepare", "write", "generate", "i need", "give me", "سو", "سوي", "اعمل", "صمم", "جهز", "ابي", "ابغى", "ابغي", "اكتب", "حضر", "انشئ", "انشاء"]
-        let deck = ["presentation", "slides", "deck", "powerpoint", "عرض تقديمي", "عرضا تقديميا", "بوربوينت", "باوربوينت", "شرائح", "سلايد"]
-        let convert = ["convert", "export", "صدر", "تحويل"]
-        // "حول" alone after the first word is "about": "عرض تقديمي حول المبيعات".
-        let turning = said.split(separator: " ").enumerated().contains { place, word in
-            word.contains("حول") && !(place > 0 && word == "حول")
+        let said = CommandBook.normalize(words).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        // What it is about comes after: "write an email about my presentation"
+        // asks for an email. "حول" as the first word is "turn into" instead.
+        let about: Set = ["about", "on", "for", "that", "says", "saying", "عن", "حول", "علي", "بخصوص"]
+        let end = said.indices.first { place in
+            place > 0 && about.contains(said[place]) && !(said[place] == "for" && said.indices.contains(place + 1) && ["me", "us"].contains(said[place + 1]))
         }
-        func has(_ words: [String]) -> Bool { words.contains { said.contains(CommandBook.normalize($0)) } }
-        return has(make) && has(deck) && !has(convert) && !turning
+        let asking = Array(said[..<(end ?? said.endIndex)])
+        func has(_ phrases: [String], endings: [String] = [""]) -> Bool {
+            phrases.contains { phrase in
+                let parts = CommandBook.normalize(phrase).split(separator: " ").map(String.init)
+                return asking.indices.contains { place in
+                    place + parts.count <= asking.count && parts.enumerated().allSatisfy { k, part in endings.contains { asking[place + k] == part + $0 } }
+                }
+            }
+        }
+        let make = ["make", "create", "build", "prepare", "write", "generate", "i need", "i want", "give me", "سو", "سوي", "اعمل", "صمم", "جهز", "ابي", "ابغى", "اريد", "احتاج", "اكتب", "حضر", "انشئ", "انشاء"]
+        let deck = ["presentation", "slide", "slideshow", "deck", "powerpoint", "عرض تقديمي", "عرضا تقديميا", "العرض التقديمي", "بوربوينت", "باوربوينت", "شرائح", "سلايد"]
+        // One there is already, or something else to do with one.
+        let other = ["convert", "export", "help", "this", "that", "my", "our", "your", "صدر", "تحويل", "هذا", "ساعدني"]
+        return has(make, endings: ["", "لي", "لنا"]) && has(deck, endings: ["", "s", "ات"]) && !has(other) && !asking.contains { $0.contains("حول") }
     }
 
     /// What it is about: "a presentation about our Q3 sales" → "our Q3 sales".

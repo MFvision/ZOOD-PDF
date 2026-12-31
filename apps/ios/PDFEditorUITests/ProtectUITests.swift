@@ -43,11 +43,15 @@ final class ProtectUITests: XCTestCase {
 
         // Off again.
         ui.more("document.protect", label: "Protect…")
-        XCTAssertTrue(ui.app.buttons["protect.remove"].waitForExistence(timeout: 10))
-        ui.app.buttons["protect.remove"].tap()
+        // The last row of the sheet, under the permissions: below the fold.
+        let remove = ui.app.buttons["protect.remove"]
+        XCTAssertTrue(ui.bringUp(remove), "the way to take the password off: \(ui.tree)")
+        remove.tap()
         ui.waitForEdited()
         ui.more("document.protect", label: "Protect…")
-        XCTAssertTrue(ui.app.buttons["protect.set"].waitForExistence(timeout: 10), "no longer protected")
+        XCTAssertTrue(ui.bringUp(ui.app.buttons["protect.set"]), "the sheet is there: \(ui.tree)")
+        XCTAssertFalse(ui.app.staticTexts["protect.status"].exists, "no longer protected")
+        XCTAssertFalse(ui.app.buttons["protect.remove"].exists, "nothing to take off")
         ui.app.buttons["sheet.done"].tap()
     }
 }

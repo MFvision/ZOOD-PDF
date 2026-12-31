@@ -28,7 +28,7 @@ struct CloudView: View {
                 Section {
                     EmptyView()
                 } footer: {
-                    Text("You sign in on Microsoft's or Google's own page. ZOOD keeps a sign-in key on this iPhone only, and talks to the drive directly. For Google Drive, ZOOD sees only the files you pick or save from ZOOD.")
+                    Text("You sign in on Microsoft's or Google's own page. ZOOD keeps a sign-in key on this device only, and talks to the drive directly. For Google Drive, ZOOD sees only the files you pick or save from ZOOD.")
                 }
             }
             .themedScrollBackground()

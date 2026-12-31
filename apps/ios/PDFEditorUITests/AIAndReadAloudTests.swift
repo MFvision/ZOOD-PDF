@@ -68,34 +68,41 @@ final class AIAndReadAloudTests: XCTestCase {
         ui.waitForPage(containing: "الاسم")
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
-        XCTAssertTrue(autofill.waitForExistence(timeout: 10))
+        XCTAssertTrue(ui.bringUp(autofill), "autofill is offered: \(ui.tree)")
         autofill.tap()
-        XCTAssertTrue(ui.app.buttons["autofill.fill"].waitForExistence(timeout: 30), "proposals are listed with a Fill button")
 
         // Three proposals, each read back exactly: the name and ID fields
         // already hold values, so they come switched off with what they
         // hold now; the email is empty, so it is on.
         let name = ui.app.textFields["autofill.value.الاسم الكامل"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(name.waitForExistence(timeout: 30), "the proposals are listed: \(ui.tree)")
         XCTAssertEqual(name.value as? String, "محمد الغماس")
         // The value is set apart from the sentence around it with Unicode's
         // isolates, so a Latin value reads right inside Arabic; they are not
         // part of what it says.
         let current = ui.app.staticTexts["autofill.current.الاسم الكامل"].label.filter { !"\u{2066}\u{2067}\u{2068}\u{2069}".contains($0) }
         XCTAssertEqual(current, "الآن: محمد عبد الله")
-        XCTAssertEqual(ui.app.textFields["autofill.value.رقم الهوية"].value as? String, "1234567890")
-        XCTAssertEqual(ui.app.textFields["autofill.value.البريد الإلكتروني"].value as? String, "m@example.com")
-        XCTAssertFalse(ui.app.textFields["autofill.value.الجنسية"].exists, "nothing answers nationality: no proposal")
+        // Each is looked at from the top of the list down: on a phone the
+        // last of them, and Fill under them, are below the fold.
         let nameSwitch = ui.app.switches["autofill.accept.الاسم الكامل"]
         let idSwitch = ui.app.switches["autofill.accept.رقم الهوية"]
         let emailSwitch = ui.app.switches["autofill.accept.البريد الإلكتروني"]
         XCTAssertEqual(nameSwitch.value as? String, "0")
-        XCTAssertEqual(idSwitch.value as? String, "0")
-        XCTAssertEqual(emailSwitch.value as? String, "1")
         // The person replaces the name, keeps the email, leaves the ID.
         if nameSwitch.switches.firstMatch.exists { nameSwitch.switches.firstMatch.tap() } else { nameSwitch.tap() }
         XCTAssertTrue(ui.poll(timeout: 5) { nameSwitch.value as? String == "1" })
-        ui.app.buttons["autofill.fill"].tap()
+        let id = ui.app.textFields["autofill.value.رقم الهوية"]
+        XCTAssertTrue(ui.bringUp(id), "the ID number is proposed: \(ui.tree)")
+        XCTAssertEqual(id.value as? String, "1234567890")
+        XCTAssertEqual(idSwitch.value as? String, "0")
+        let email = ui.app.textFields["autofill.value.البريد الإلكتروني"]
+        XCTAssertTrue(ui.bringUp(email), "the e-mail is proposed: \(ui.tree)")
+        XCTAssertEqual(email.value as? String, "m@example.com")
+        XCTAssertEqual(emailSwitch.value as? String, "1")
+        let fill = ui.app.buttons["autofill.fill"]
+        XCTAssertTrue(ui.bringUp(fill), "a Fill button under the proposals: \(ui.tree)")
+        XCTAssertFalse(ui.app.textFields["autofill.value.الجنسية"].exists, "nothing answers nationality: no proposal")
+        fill.tap()
         let done = ui.app.descendants(matching: .any)["autofill.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 30), "the fields are written")
         XCTAssertEqual(done.label, "عُبِّئ حقلان. راجعهما في الصفحة ثم احفظ.")
@@ -128,25 +135,21 @@ final class AIAndReadAloudTests: XCTestCase {
     // MARK: - Without the model
 
     /// What Settings must say on this device, from the framework itself
-    /// (asked in the runner, on the same simulator).
-    private func expectedAvailability() -> (status: String, reason: String) {
-        guard #available(iOS 26, *) else { return ("Not available", "On-device AI needs iOS 26 or later.") }
-        switch SystemLanguageModel.default.availability {
-        case .available:
-            return ("Available", "The system's on-device model answers here. Nothing leaves this device.")
-        case .unavailable(.deviceNotEligible):
-            return ("Not available", "This device cannot run Apple Intelligence, so on-device AI is not available.")
-        case .unavailable(.appleIntelligenceNotEnabled):
-            return ("Not available", "Turn on Apple Intelligence in the Settings app to use on-device AI.")
-        case .unavailable(.modelNotReady):
-            return ("Not available", "The on-device model is not ready yet — it may still be downloading. Try again later.")
-        case .unavailable:
-            return ("Not available", "On-device AI is not available on this device.")
+    /// (asked in the runner, on the same simulator). Since ZOOD's own model
+    /// can be fetched (25 October), a phone where Apple's does not answer is
+    /// offered that one; this build carries neither.
+    private func expectedAvailability() -> (status: String, reasons: [String]) {
+        if #available(iOS 26, *), SystemLanguageModel.default.isAvailable {
+            return ("Available", ["The model runs on this device, in Arabic and English. Nothing leaves it."])
         }
+        return ("Not available", [
+            "ZOOD's AI runs on this device, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.",
+            "This device has too little memory for ZOOD's AI. Quick summaries still work.",
+        ])
     }
 
-    /// Apple's model itself, no fake: the AI button exists exactly when the
-    /// framework says the model is there, and Settings says what it says.
+    /// Apple's model itself, no fake: the AI button is always there, and
+    /// Settings says whether a model answers, and why not.
     /// On these simulators the framework answers "available" but every
     /// request fails in its safety check ("Simulator is not supported"):
     /// the sheet says so in words, rather than pretending.
@@ -159,10 +162,8 @@ final class AIAndReadAloudTests: XCTestCase {
         // Asked again now: the answer can change while the app launches.
         let now = expectedAvailability()
         print("WARRAQ_AI_SETTINGS hasAIButton=\(hasAI), framework before/after: \(expected.status)/\(now.status)")
-        if expected.status == now.status {
-            XCTAssertEqual(hasAI, now.status == "Available", "the AI button exists exactly when the model does")
-        }
-        if hasAI {
+        XCTAssertTrue(hasAI, "the AI button is always offered")
+        if expected.status == "Available", now.status == "Available" {
             tapToolbar(ui, "document.ai")
             let run = ui.app.buttons["ai.run"]
             XCTAssertTrue(run.waitForExistence(timeout: 10))
@@ -195,7 +196,7 @@ final class AIAndReadAloudTests: XCTestCase {
         // Settings says, word for word, one of the framework's answers, and
         // the status beside it is that answer's.
         let answers = [expected, now, shown]
-        let match = answers.first { $0.reason == reason.label }
+        let match = answers.first { $0.reasons.contains(reason.label) }
         XCTAssertNotNil(match, "\(reason.label)")
         if let match {
             let statusText = ui.app.staticTexts.matching(NSPredicate(format: "label == %@", match.status)).firstMatch
@@ -219,9 +220,11 @@ final class AIAndReadAloudTests: XCTestCase {
         }
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
-        XCTAssertTrue(autofill.waitForExistence(timeout: 10))
+        XCTAssertTrue(ui.bringUp(autofill), "autofill is offered: \(ui.tree)")
         autofill.tap()
-        let fill = ui.app.buttons["autofill.fill"]
+        // The first proposal, not Fill: Fill is under them all, below the
+        // fold on a phone.
+        let fill = ui.app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH 'autofill.value.'")).firstMatch
         let other = ui.app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'autofill.nothing', 'autofill.error', 'autofill.noProfile'}")).firstMatch
         XCTAssertTrue(ui.poll(timeout: 180) { fill.exists || other.exists }, ui.tree)
         if other.exists {

@@ -11,6 +11,7 @@
   ],
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json",
+    "build:phone-converter": "node vite/phoneConverter.ts",
     "lint": "eslint . && stylelint \"src/**/*.css\"",
     "test": "vitest run"
   },

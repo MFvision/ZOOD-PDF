@@ -400,15 +400,16 @@ struct DocumentRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
-            HStack {
+            RowOrStack {
                 Text(title)
                     .themeFont(.title)
                     .foregroundStyle(Surface.label)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if !items.isEmpty {
                     NavigationLink(value: section) {
                         Text("See all")
                             .font(TextStyle.subheadline)
+                            .fixedSize()
                     }
                     .accessibilityIdentifier("home.seeAll.\(section.rawValue)")
                 }

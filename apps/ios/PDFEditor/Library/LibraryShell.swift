@@ -331,6 +331,12 @@ struct LibraryShell: View {
         } message: {
             Text(library.error ?? "")
         }
+        .alert("Not everything was added", isPresented: Binding(get: { library.leftOut != nil }, set: { if !$0 { library.leftOut = nil } }),
+               presenting: library.leftOut) { left in
+            Button("OK", role: .cancel) { library.open(url: left.url) }
+        } message: { left in
+            Text(verbatim: left.note)
+        }
         // A document left with changes not saved: asked about, not dropped.
         // It cannot be waved away, so nothing is lost to a stray tap; an
         // error on screen is read first.
@@ -374,8 +380,9 @@ struct LibraryShell: View {
             classicPath = []
             columnPath = NavigationPath()
         }
-        .onChange(of: library.opened?.id) {
-            // The scene remembers the open document by a bookmark.
+        .onChange(of: library.opened?.url) {
+            // The scene remembers the open document by a bookmark: another
+            // one when the work goes on in a copy.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
         }
         .task {

@@ -106,8 +106,9 @@ One engine, one interface, thin hosts:
   (llama.cpp), Ask ZOOD, the quick tools and ring, the phone remote, cloud drives.
   `apps/extension` is Chrome MV3. `apps/android` is a small Java shell around the web build.
   `apps/ios` is a separate native SwiftUI app that shares only the engine: what the interface
-  does in TypeScript (PDF to Word, Excel and PowerPoint; the cloud drives) is written again in
-  Swift there, so a fix to one of those is made in both places.
+  does in TypeScript is written again in Swift there (the cloud drives), so a fix is made in both
+  places. PDF to Word, Excel and PowerPoint is not: the app runs `packages/ui/src/export` itself,
+  as one built file (`pnpm --filter @warraq/ui build:phone-converter` after a change there).
 - **Ask ZOOD** (desktop): the assistant behind a key tap in any app. It answers by the cheapest
   sure route first: a fixed command from the command book (`ask/book.ts`) or the settings book
   (`ask/settingsBook.ts`), then a small decision model that ranks options without writing a
@@ -180,6 +181,7 @@ Python 3 and Google Chrome.
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:core                 # engine -> packages/ui/src/core-wasm (needs wasm-pack)
+pnpm --filter @warraq/ui build:phone-converter   # src/export -> the iPhone app; after any change there
 pnpm dev:web                    # the web app with hot reload, http://localhost:5173
 pnpm --filter @warraq/desktop dev   # the desktop app (a Mac or Windows only)
 ```
@@ -256,7 +258,9 @@ Building and shipping:
   `scripts/ios/build.sh` for tests, `scripts/ios/testflight.sh` to upload (team AWV883QWPU,
   bundle `app.warraq.ios`). A build reaches his phone only once it is assigned to a tester in
   App Store Connect. Without a Mac, the `iOS compile` workflow on the pull request is the proof
-  that it builds.
+  that it builds. Started by hand with `before` (a commit) and `before_tests`, it also shows that
+  a fix's tests fail without the fix. After a few failures, start it with `only` (those tests' names):
+  it runs them alone, without the twenty minutes of screens.
 - **Android:** only on GitHub (`android.yml`): on a push to `app`, or by hand for a branch. It
   is on Google Play as `sa.zood.pdf`.
 - **Website:** `node website/tools/serve.mjs 8080` to look at it; merging `website/**` into
@@ -561,7 +565,8 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
 | A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
-| A conversion or cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
+| A conversion fix made for the desktop and not the iPhone (H7, H8, the underlines: all three) | The iPhone runs the same converter; `export/phone/converter.test.ts` fails when its built file is older than `src/export` |
+| A cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
 | Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |
 | Claiming what was not run (rule 18), jargon (rule 24) | Nothing can: judgment |
 

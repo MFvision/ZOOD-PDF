@@ -74,7 +74,7 @@ struct AIPanel: View {
                             Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                         }
                     } footer: {
-                        Text("ZOOD writes the slides on this iPhone and builds a PowerPoint file you can open in PowerPoint or Keynote.")
+                        Text("ZOOD writes the slides on this device and builds a PowerPoint file you can open in PowerPoint or Keynote.")
                     }
                 }
 
@@ -144,7 +144,7 @@ struct AIPanel: View {
                     contextNote(context)
                 }
                 if assistant.pickedSentences {
-                    Text("A quick summary: the document's key sentences, picked on this iPhone without an AI model.")
+                    Text("A quick summary: the document's key sentences, picked on this device without an AI model.")
                         .font(TextStyle.caption)
                         .foregroundStyle(Surface.secondaryLabel)
                 }
@@ -206,7 +206,7 @@ struct ZoodModelSetupSection: View {
             switch download.state {
             case .idle, .failed:
                 if availability == .deviceTooSmall {
-                    Label("This iPhone has too little memory for ZOOD's AI.", systemImage: "memorychip")
+                    Label("This device has too little memory for ZOOD's AI.", systemImage: "memorychip")
                 } else {
                     Button {
                         download.start()
@@ -236,7 +236,7 @@ struct ZoodModelSetupSection: View {
                     Text("Checking the file…")
                 }
             case .ready:
-                Label("ZOOD's AI is ready on this iPhone.", systemImage: "checkmark.seal")
+                Label("ZOOD's AI is ready on this device.", systemImage: "checkmark.seal")
                     .accessibilityIdentifier("ai.model.ready")
             }
         } header: {
@@ -361,8 +361,24 @@ private struct ProposalRow: View {
             .accessibilityIdentifier("autofill.accept.\(proposal.field.name)")
             TextField("Value", text: $proposal.value)
                 .textFieldStyle(.roundedBorder)
-                .disabled(!proposal.accepted)
+                .disabled(!proposal.accepted && !proposal.tooLong)
                 .accessibilityIdentifier("autofill.value.\(proposal.field.name)")
+            if proposal.tooLong {
+                Text("Too long for this field, which takes \(proposal.field.box.maxLength) characters: it is not filled, so nothing is cut.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.tooLong.\(proposal.field.name)")
+            } else if proposal.isRefused {
+                Text("This form does not take this value. Change it, or press Fill to leave it out.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.refused.\(proposal.field.name)")
+            } else if proposal.needsALook {
+                Text("This box may be about somebody else. Turn it on if this is right.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.asked.\(proposal.field.name)")
+            }
         }
         .padding(.vertical, Space.x1)
     }
@@ -411,7 +427,7 @@ final class FormAutofillModel: Identifiable {
     }
 
     var acceptedCount: Int {
-        proposals.count { $0.accepted && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        proposals.count { $0.goesIn }
     }
 
     /// Back from adding details: asks again with them.
@@ -457,6 +473,12 @@ final class FormAutofillModel: Identifiable {
         do {
             let count = try await FormAutofill.write(proposals, into: model, undoManager: undoManager)
             state = .written(count)
+        } catch let refusal as FormValuesRefused {
+            // Back to the list, each marked: changed, or left out by pressing
+            // Fill again.
+            for index in proposals.indices where refusal.fields.contains(proposals[index].field.name) {
+                proposals[index].refused = proposals[index].value
+            }
         } catch {
             state = .failed(error.localizedDescription)
         }

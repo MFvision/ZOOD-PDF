@@ -119,10 +119,16 @@ struct SignatureSheet: View {
         dismiss()
     }
 
-    /// The strokes as a transparent picture, cut to their bounds.
+    /// The strokes as a transparent picture, cut to their bounds. In light
+    /// mode always: PencilKit turns black ink white in dark mode, and a white
+    /// signature on a white page is a page that looks unsigned.
     static func image(of drawing: PKDrawing) -> UIImage {
         let bounds = drawing.bounds.insetBy(dx: -8, dy: -8)
-        return drawing.image(from: bounds, scale: 3)
+        var image = UIImage()
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            image = drawing.image(from: bounds, scale: 3)
+        }
+        return image
     }
 }
 
@@ -132,6 +138,8 @@ struct SignatureCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
+        // The paper under it is white in dark mode too: so is the ink there.
+        canvas.overrideUserInterfaceStyle = .light
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.drawingPolicy = .anyInput

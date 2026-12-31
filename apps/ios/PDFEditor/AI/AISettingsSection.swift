@@ -21,7 +21,7 @@ struct AISettingsSection: View {
                 LabeledContent("Provider", value: engineName)
             }
             LabeledContent("ZOOD's AI") {
-                Text(ZoodModel.isPresent ? (ZoodModel.isBundled ? "Built in" : "On this iPhone") : "Not yet")
+                Text(ZoodModel.isPresent ? (ZoodModel.isBundled ? "Built in" : "On this device") : "Not yet")
             }
             .accessibilityIdentifier("settings.ai.zood")
             LabeledContent("Apple Intelligence") {
@@ -33,7 +33,7 @@ struct AISettingsSection: View {
                 }
             }
             if ZoodModel.isPresent, !ZoodModel.isBundled {
-                Button("Remove ZOOD's AI from this iPhone", systemImage: "trash", role: .destructive) {
+                Button("Remove ZOOD's AI from this device", systemImage: "trash", role: .destructive) {
                     download.remove()
                     refresh()
                 }
@@ -48,7 +48,7 @@ struct AISettingsSection: View {
             Text("AI on this device")
         } footer: {
             Text(availability.isAvailable
-                 ? "The model runs on this iPhone, in Arabic and English. Nothing leaves it."
+                 ? "The model runs on this device, in Arabic and English. Nothing leaves it."
                  : availability.message)
                 .accessibilityIdentifier("settings.ai.reason")
         }

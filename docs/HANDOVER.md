@@ -35,6 +35,31 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## iPhone and iPad: work that is not saved yet is never lost or written over (2026-12-31)
+
+The break-test of the iPhone app (#166) proved nine ways to lose or spoil work (P1, P3 to P8, P24
+and P25 in its list). All are fixed on one branch on top of #165, each with a test in
+`PDFEditorTests/UnsavedWorkTests.swift` or `PDFEditorUITests/UnsavedWorkUITests.swift`.
+
+- **Signing in dark mode** saved a white signature on a white page: PencilKit turns black ink white
+  there. The canvases and the picture made from them are light always, and a signature an earlier
+  version kept in white is given back in black (`SignatureStore.readable`).
+- **Save over a newer version.** `DocumentModel.save` looks at the file first (`FileStamp`, then the
+  bytes) and throws `DocumentSaveError.changedElsewhere`; the screen asks: save mine as a copy,
+  replace, or cancel. Saving on leaving never asks twice: it keeps both, and says so.
+- **What is in hand counts as work.** Words in Edit PDF's field make `isEdited` true, and
+  `DocumentModel.takeWorkInHand` puts them, the pen's strokes and a change on its way into the
+  document before a save, a share, another tool, or leaving. A new tool that holds something on the
+  pages joins `DocumentScreen.holdsWork` and `takeWorkInHand`, and nothing else.
+- **Safety copies are written while the person works** (`UnsavedCopies`, about two seconds after a
+  change), not only as the app leaves the screen, and go when the document is saved or let go of.
+- **A file with unsaved work, opened again,** is the same document again (`LibraryModel.held(at:)`).
+- **Undo after Save** goes back to the page as it was: a step holds its bytes, never "as the file is".
+- **Deleting a file** lets go of that file's documents only. **Moving several** carries each star and
+  tag even when one is refused. A file in a folder of My documents is known as kept.
+- **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
+  or the document is left; a file another app rewrites in place, without a new file, may not be
+  noticed while it is open. No real iPhone was tried.
 ## iPhone and iPad: cloud copies, "Delete everything" and the scanner (2026-12-31, draft pull request 157)
 
 Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on a Mac before.
@@ -204,10 +229,19 @@ committed before its fix, failing there and passing after.
   through typed words has its list of fields.
 - **"Remember these for next time?"** steps aside while a signature or mark is being put on the
   page (`e2e/learn-details.spec.ts`).
+- **The seven faults of the section below** (rows J1 to J7), same branch: ticks and chosen options
+  are in exported pictures and every page our own engine draws (`shown_appearance` in the patched
+  hayro); an Arabic field name is saved as typed (`embedPatches.ts`, `rebase.rs`); a radio button
+  given another's name joins it, unasked; a page asked for in a long file is reached though the
+  view is resized on the way (`embed/journeys.ts`); Edit › Find has the cursor in the search; the
+  shortcuts sheet shows the keys the person chose; a field's first button has a name in English.
+- **Four more, found on the way**, each with its own test: letters lost when a field's properties
+  are typed quickly; a page number being typed replaced by the page on screen; a mark lost for good
+  when Undo was pressed while its deletion was being written; a field's name already in use asked
+  about, or refused, in English in the Arabic app.
 - **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
-  next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
-  field there is as before.
+  next engine build; its ✓ came with PR 159 (below).
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
@@ -261,8 +295,8 @@ committed before its fix, failing there and passing after.
   phone. The share sheet itself is not driven by a test.
 - Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
   too: a box that names somebody else is never filled with the person's details, whichever model
-  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
-  asks (`fit.ts` on the desktop).
+  answers. A value too long for its box, and a date written as the box asks, came with PR 159
+  (below).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 ## Faults left over from earlier builds (2026-12-31)
 
@@ -286,6 +320,29 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
 
+## iPhone and iPad: page tools and making PDFs (2026-12-31, P12, P13, P16 to P20 and P27)
+
+The faults were shown on GitHub's Mac by `BreakTests` (pull request 166). `PDFEditorTests/PageToolsTests.swift`
+holds the test of each fix.
+
+- **Organize** runs one change after another (`PagesModel.perform`), and what is chosen or aimed at
+  follows its page through the changes before it (`PageChange`). Files brought in together keep
+  their order, a file with a password is asked about, one that cannot be read is named.
+- **Quick split** gives every page or says it failed; **Combine** (My files, Share, Shortcuts) names
+  every file it could not take: unreadable, or behind a password. **File names** are cut to
+  the 255 bytes a device takes (`Export/FileNames.swift`): 120 chosen pages listed in a name were refused.
+- **Sort with ZOOD**, found on the way: a long file was split into its first 40 pages and then put
+  aside. It now splits all of it, or leaves the file where it was and says so.
+- **A PDF from Word, Excel, PowerPoint, a web page or text** is made by the computer's own readers
+  (`packages/ui/src/create`, run by `Export/OfficeConverter.swift`), so its Arabic can be searched
+  and copied, and a text file in Windows-1256 opens. `Batch/MakePDF.swift` says what still goes the
+  old way, through the system's viewer: .doc, .xls, .ppt and .rtf. The Arabic in those looks right
+  and may still not read back.
+- **After a change under `src/create` or `src/export`** run
+  `pnpm --filter @warraq/ui build:phone-converter`: `converter.test.ts` fails when it was forgotten.
+- **Tried, and where:** the conversion itself on Linux with the real engine. The Swift was only read
+  and checked for syntax when this was written; the pull request says what a Mac has run since.
+
 ## The iPhone and iPad app in Arabic (2026-12-31, same branch)
 
 - About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
@@ -300,6 +357,100 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
 - Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
 - What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
   in English.
+
+## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
+
+- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
+  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
+  of its first page lost a real page, because the iPhone leaves such copies out by itself. Corrected; the run
+  started by hand after this commit is its proof.
+- Ask ZOOD on the iPhone took a tool's word anywhere for a command ("كم عدد سكان الرياض" opened the
+  scanner) and opened a file that shared any letters with what was said. A command must now be built
+  like one, and a file is opened only when every telling word of what was said is in its name
+  (`PDFEditor/AI/CommandBook.swift`, `CommandTests`). Rows P21 and P22 of the iPhone break-test.
+- With the largest letters, the words on small buttons broke in the middle and Arabic's joined
+  letters came apart (P28). Those rows now stand one under the other (`RowOrStack`).
+- On an iPad, 23 English texts called it an iPhone; they say "this device" now, and
+  `check-arabic.py` fails one that does not (P30). Redact and Prepare form had the keys of Reader
+  Mode and Pages; they are Command-Shift-R and Command-Shift-P now (P29).
+- The App Store pictures of 0.2.0 showed the old code name in the sample pages. They have papers of
+  their own now (`scripts/ios/store-samples.mjs`, `tests/fixtures/store/`), and the pictures of the
+  phone remote, sharing and Settings from PR 125 are in. Taking them is a run of the
+  `App Store screenshots` workflow; nothing goes to a store by itself.
+
+## Forms and marks on iPhone and iPad (2026-12-31, PR 159)
+
+Rows I1 to I5 and H11 of `docs/bugs/BUGS.md`, and two faults found on the way. Built on PR 154 and
+joined with PR 160. Each has a test committed before its fix.
+
+- **Autofill** (I1 to I5) follows the desktop's rules of PR 155: a box that names somebody else is
+  left empty (`AI/FormLabel.swift`), two boxes on one line each get their own label, a value too
+  long for its box is shown and not cut, and a date is written in the order the box asks
+  (`AI/FormBox.swift`). A date the form itself would refuse is not saved (`Forms/FormChecks.swift`).
+- **A box about somebody ZOOD does not know** (A33) takes nothing of the person's: beside a detail,
+  every word of the label must be known (`FormLabel.read`), as on the desktop. A box under another
+  person's heading ("Guarantor details") shows the person's detail turned off, with a line saying
+  why (`AI/FormSections.swift`). Arabic digits count as digits («المتقدم ٢» is the second applicant),
+  and so does a letter after a role ("Applicant B"). The rule and its words are the desktop's of
+  c4e02024 (PR 155): "Policy holder mobile", «جوال المقيم» and "WhatsApp number" are the person's,
+  a second or work number is not their first, and "Account holder mobile" asks for the mobile.
+  A page's title is not a heading: «تسجيل مراجع» and "Doctor visit form" say what the form is, but
+  "Clinic doctor" is the doctor (`FormLabel.title`, by the main word), and what stands under "For
+  clinic use" is the office's (`headsTheOffice`; the desktop's b553e625).
+- **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
+  already, being the web build (`e2e/phone-forms.spec.ts`).
+- **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app
+  too: PDFKit there keeps every touch for itself. While a tool is in hand the view is now in PDFKit's
+  markup mode (`PDFKitView.updateUIView`), and out of it when the tool is put away. Measured on GitHub's
+  simulators: iOS 26.2, 26.4.1 and 26.5 all have it (there is no older one there); no real phone tried.
+- **A drag on the page starts where the finger came down** (`PageDrag`): highlights, redactions, links and
+  new fields began up to 14 points late, so the first letters could be left out.
+- **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
+  write PDFKit's own copy of the whole file, after which the page's printed Arabic could not be
+  searched or copied. They now go in through the core's `file.annotate`, as an update. Never put
+  PDFKit's `dataRepresentation()` into the person's file.
+- **A ✓ in a field or text box** is drawn: the app passes the core more faces (`AppFonts.more`).
+- **What is filled in on the page itself** (a box typed in, a square ticked, a list chosen from) is
+  in the file (`Forms/PageTyping.swift`). PDFKit keeps it in its own copy of the document, and
+  nothing read it back: no Save was offered and the words were lost. Whatever reads or replaces the
+  file calls `model.typing.keep()` first, as it settles the pen's strokes.
+- **Tried, and where:** the engine's half on Linux, the app's half in a simulator on GitHub's Mac;
+  the pull request says which runs passed. Nothing was tried on a real iPhone or iPad.
+- A pull request's run on GitHub tests the branch joined with its base, so a fault in the base's
+  newest commit shows up there as this branch's.
+
+## Every feature that had no test now has one (2026-12-31, branch `claude/project-thread-cd0d5e`)
+
+The feature map listed features nothing had ever tested. Seven new browser specs do what a person
+does, save, reopen and look at the file, in Arabic and English where words matter:
+`comment-marks`, `stamp-and-signature-kinds`, `versions`, `form-field-kinds`, `large-file`
+(420 pages, 20 MB), `help-sheets`, `kept-settings`. The rest of the list was already covered by
+`settings-behaviour`, `signature-saved` and `tools`. 50 tests: when written, 40 passed and 10
+failed, each on a proven fault. All seven faults were fixed the same day (the section above), and
+the 50 pass there. What the 10 found:
+
+- An Arabic field name is saved garbled (text field, check box, drop-down).
+- Two radio buttons given one name both stay chosen (Arabic and English).
+- Ticked boxes and radio buttons are missing from pages ZOOD's own engine draws (Export to pictures).
+- In English, a chosen field's first button is named by a code, `annotation.widgetEdit`.
+- The Keyboard shortcuts sheet goes on teaching the old keys after a command is given new ones.
+- Edit › Find opens the search without the cursor in it; Ctrl+F and the toolbar do put it there.
+- Opening a tool within about a second of a jump to a far page stops the jump halfway, while the
+  toolbar still names the page asked for.
+
+Seen, not judged a fault: the stamps are in English only in the Arabic app. Run on Linux, web build
+only; not on Windows, macOS or a phone.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
@@ -334,6 +485,52 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
   whether N4 is about whole pages or about cutting out part of a page.
 
+## Charts on slides, and how fonts and tables come across (2026-12-31, rows H8 and H7)
+
+- **Charts were left out when PowerPoint became PDF**: the page had a gap where one was. They are
+  read now (`create/chart.ts`) and drawn as lines and shapes with real text (`create/chartDraw.ts`,
+  the engine's `drawing` block): columns, bars, lines, areas, pies, rings, points, bubbles, radar,
+  stock, stacks, a second axis, trend lines, error bars, labels, Arabic from right to left.
+  Compared by eye with LibreOffice's drawing of the same 27 charts, on Linux. PowerPoint's own
+  drawing was not at hand. Not drawn, and counted as left out: surface charts, the kinds of 2016
+  (waterfall, treemap, funnel…), charts whose numbers are only in their workbook, and every chart
+  in Word and Excel. 3D charts are drawn flat.
+- **PDF to Word and PowerPoint gave a paragraph one look**: a bold name, a red amount, a larger
+  word or the raised 2 of m² inside it came out plain, and flowing Word and the text-only slides
+  lost a table's shades, colours, bold and sides. The engine tells how each stretch of a line is
+  set (`export.lines`, `runs`; `warraq-core/src/line_looks.rs`, from what `warraq-render` draws),
+  and the exports write it (`export/looks.ts`). An Arabic word is never cut in two, and words are
+  never left in a colour that cannot be read on what is behind them.
+- **PowerPoint to PDF knew one table style.** The styles a file describes are read now
+  (`create/tableStyle.ts`), and the usual one in all six accents: colours, bold, and the lines
+  between cells, a cell's own over its style's. Shades were darker than PowerPoint's and are not
+  any more. A table's rows are as tall as on the slide, and a cell's words stand at its top,
+  middle or foot as they did; before, every table came out shorter than its place.
+- **Underlined and crossed-out words keep their line** in Word and PowerPoint text. A PDF draws
+  such a line beside the text, as it draws a table's rules and a form's lines, so it is known by
+  its place: it starts where a letter starts, ends where one ends, and is no side of a box. Over
+  the page's picture it is taken out of the picture (`export.picture`, `wordLines`), or it would
+  stay behind when the word is edited. Of the 189 PDFs in `tests/`, the website and the
+  break-tests, only words and links that are underlined on the page were called so.
+- **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
+  table in one of PowerPoint's other built-in styles that the file does not describe (files made
+  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
+- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
+  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
+  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
+  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
+  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
+  writing stay native. A fix to `src/export` reaches the iPhone with
+  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
+  that was forgotten, and compares the files part by part with the computer's. A file with no
+  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
+  own viewer and was not changed. On GitHub's Mac the app built with it and 79 of 82
+  tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
+  see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
+  tried on a real iPhone.
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
+
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
 "When you click on the scissors to cut things out, it does not open the document for you to cut
@@ -366,6 +563,13 @@ it." Not released.
 - **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
   only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
   in a small crate of its own with the rest of the app stood in for.
+- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
+  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
+  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
+  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
+  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
+  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
+  own Extract and Split, nor by Combine.
 - **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
 - **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
   the engine's page list loses that page while the renderer still counts and draws it, so a tool
@@ -1145,8 +1349,8 @@ and saved Arabic showed as separate letters in other readers. What changed:
   (`prepare-form.spec.ts`). The real HR forms were used for checking only and are not in the
   repository: they hold employees' evaluations.
 - **Still open**: redrawn fields use Amiri (a serif face), which looks different from a form
-  set in a sans face; iPhone and Android do not run a form's own scripts (no recalculation
-  there at all); Ask ZOOD has no command for Flatten form.
+  set in a sans face; iPhone and Android do not run a form's own scripts (wrong about
+  Android, and the iPhone does since PR 159, 2026-12-31); Ask ZOOD has no command for Flatten form.
 
 ## Drop-downs and lists in forms (2026-12-21)
 The owner, filling HR forms on Windows: tick boxes work, a drop-down "when you select it, it

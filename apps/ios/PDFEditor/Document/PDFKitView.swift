@@ -67,6 +67,8 @@ struct PDFKitView: UIViewRepresentable {
     @Binding var currentPage: Int
     /// Read-aloud draws its highlight in this view and turns its pages.
     var reader: ReadAloudController? = nil
+    /// Told what is filled in on the pages themselves.
+    var typing: PageTyping? = nil
 
     func makeUIView(context: Context) -> DocumentPDFView {
         let view = DocumentPDFView()
@@ -99,6 +101,7 @@ struct PDFKitView: UIViewRepresentable {
             name: .PDFViewPageChanged,
             object: view
         )
+        context.coordinator.watchTyping(in: view)
         host?.view = view
         context.coordinator.layout = layout
         context.coordinator.night = night
@@ -119,6 +122,14 @@ struct PDFKitView: UIViewRepresentable {
         host?.view = view
         view.locale = context.environment.locale
         reader?.attach(view)
+        // On iOS 26 PDFKit switches a page's view off for touches and answers
+        // every one itself, so nothing laid over the page was ever pressed:
+        // no highlight, no drawing, no field of Edit PDF (measured on 26.4.1,
+        // 2026-12-31). In its markup mode it lets them through. Only while a
+        // tool is in hand: with none, selecting, links and a form's boxes are
+        // PDFKit's own.
+        let marking = tool != nil || edit != nil || redact != nil || form != nil
+        if view.isInMarkupMode != marking { view.isInMarkupMode = marking }
         if view.document !== document {
             // The bytes changed (an edit): show the same place in the new
             // document, and keep the direction the document asks for.
@@ -275,7 +286,7 @@ struct PDFKitView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, @preconcurrency PDFPageOverlayViewProvider, @preconcurrency PDFViewDelegate {
+    final class Coordinator: NSObject, @preconcurrency PDFPageOverlayViewProvider, @preconcurrency PDFViewDelegate, UIGestureRecognizerDelegate {
         func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
             LinkGuard.ask(url, from: sender)
         }
@@ -298,6 +309,66 @@ struct PDFKitView: UIViewRepresentable {
 
         init(parent: PDFKitView) {
             self.parent = parent
+        }
+
+        // MARK: Filling in on the page
+
+        private weak var typedView: PDFView?
+
+        /// PDFKit says nothing of a box typed in or a square ticked: the
+        /// boxes are UIKit's own fields inside its pages, so those are
+        /// listened to, and a tap for the rest.
+        func watchTyping(in view: PDFView) {
+            typedView = view
+            let center = NotificationCenter.default
+            for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+                center.addObserver(self, selector: #selector(boxOpened(_:)), name: name, object: nil)
+            }
+            for name in [UITextField.textDidChangeNotification, UITextView.textDidChangeNotification] {
+                center.addObserver(self, selector: #selector(boxTyped(_:)), name: name, object: nil)
+            }
+            for name in [UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification] {
+                center.addObserver(self, selector: #selector(boxLeft(_:)), name: name, object: nil)
+            }
+            let tap = UITapGestureRecognizer(target: self, action: #selector(pageTapped(_:)))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            view.addGestureRecognizer(tap)
+        }
+
+        /// Only PDFKit's boxes: Edit PDF's own field lives in a page's overlay.
+        @objc private func boxOpened(_ notification: Notification) {
+            guard let field = notification.object as? UIView, let typedView, field.isDescendant(of: typedView) else { return }
+            var parent = field.superview
+            while let view = parent, view !== typedView {
+                if view is PageOverlayView { return }
+                parent = view.superview
+            }
+            self.parent.typing?.began(in: field)
+        }
+
+        @objc private func boxTyped(_ notification: Notification) {
+            guard let field = notification.object as? UIView else { return }
+            parent.typing?.typed(in: field)
+        }
+
+        @objc private func boxLeft(_ notification: Notification) {
+            guard let field = notification.object as? UIView else { return }
+            parent.typing?.ended(in: field)
+        }
+
+        @objc private func pageTapped(_ tap: UITapGestureRecognizer) {
+            guard parent.edit == nil, parent.redact == nil, parent.form == nil, tool == nil,
+                  let typedView, let page = typedView.page(for: tap.location(in: typedView), nearest: false) else { return }
+            let point = typedView.convert(tap.location(in: typedView), to: page)
+            guard let widget = page.annotations.first(where: { $0.type == "Widget" && $0.bounds.contains(point) }),
+                  widget.widgetFieldType != .text else { return }
+            parent.typing?.tapped(widget)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
         }
 
         @objc func pageChanged(_ notification: Notification) {
