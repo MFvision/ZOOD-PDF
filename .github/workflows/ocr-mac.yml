@@ -1,0 +1,38 @@
+# Temporary (2026-12-31): the scan whose invoice number is read doubled on the
+# owner's Apple-silicon Mac, read on GitHub's, before and after the fix.
+name: Scan reading on Apple silicon
+on:
+  pull_request:
+    paths: ['.github/workflows/ocr-mac.yml']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.100.1'
+jobs:
+  read:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: before, ref: 3ff0143bbf92cd3b823c03905b564bc4ef50b877 }
+          - { which: after, ref: '' }
+    name: ${{ matrix.which }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: matrix.ref != ''
+        run: git checkout ${{ matrix.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: 1.100.1, targets: wasm32-unknown-unknown }
+      - uses: taiki-e/install-action@v2
+        with: { tool: wasm-pack }
+      - run: uname -m && pnpm install --frozen-lockfile && pnpm build:core && pnpm --filter @warraq/web build
+      - run: pnpm --filter @warraq/web exec playwright test e2e/ocr.spec.ts --repeat-each=2
+        env:
+          WARRAQ_OCR_TRACE: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
