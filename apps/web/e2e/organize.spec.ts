@@ -192,6 +192,25 @@ test.describe('Organize pages changes the file, not just the grid', () => {
     expect(await pageStart(page, 5)).toBe(original[2]);
   });
 
+  // The second of two inserts in a row was refused as "could not be read as a
+  // PDF": it counted from the page count the file opened with.
+  test('a second and a third file go in after the first', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, THREE);
+    await chooseTool(page, 'Organize pages');
+    for (const count of [5, 7, 9]) {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        control(page, 'Insert pages from a file').click(),
+      ]);
+      await chooser.setFiles(WORD_EXPORT);
+      await expect(grid(page).getByRole('option')).toHaveCount(count);
+      await expect(page.locator('.pane-end').getByRole('alert')).toHaveCount(0);
+    }
+    await control(page, 'Done').click();
+    await expect(statusBar(page)).toContainText('Page 1 of 9');
+  });
+
   test('a protected file asks for its password before its pages go in', async ({
     page,
     stayLocal: _,

@@ -5,21 +5,25 @@ Connect API, so nobody has to drag 40 pictures into a browser:
   1. makes (or finds) the iOS version, e.g. 0.2.0,
   2. attaches the uploaded build once Apple has processed it,
   3. writes "What's new" (and fills an English page if there is none),
-  4. uploads the framed pictures into the iPhone 6.9", iPad 13" and iPhone
-     Duo slots of each language (only those slots: other sizes are left as
-     they are),
-  5. with --submit, sends the version to App Review.
+  4. gives the English store page its English name and subtitle, and adds
+     the search words in EXTRA_KEYWORDS (so "zood" in Latin letters finds
+     the app, whose Arabic store name is «محرر زود PDF»),
+  5. with --pictures, uploads the framed pictures into the iPhone 6.9",
+     iPad 13" and iPhone Duo slots of each language (only those slots: other
+     sizes are left as they are; without --pictures the new version keeps
+     the pictures of the one before),
+  6. with --submit, sends the version to App Review.
 
 The key comes from App Store Connect → Users and Access → Integrations →
 App Store Connect API (App Manager role): pass its .p8 file, Key ID and
 Issuer ID. Nothing is stored. Only Python 3 and the openssl command are needed.
 
   python3 scripts/ios/asc-release.py --key ~/Downloads/AuthKey_XXXX.p8 \
-      --key-id XXXX --issuer xxxxxxxx-... --version 0.2.0 --build 202611042038 \
-      --pictures ~/Desktop/zood-app-store-pictures-0.2.0 [--submit]
+      --key-id XXXX --issuer xxxxxxxx-... --version 0.3.0 --build 202611151005 \
+      [--pictures ~/Desktop/zood-app-store-pictures-0.2.0] [--submit]
 
---probe lists the version's languages, picture slots and the slot names
-Apple accepts, and changes nothing.
+--probe lists the versions, the store names, the search words, the picture
+slots and the slot names Apple accepts, and changes nothing.
 """
 import argparse
 import base64
@@ -42,18 +46,46 @@ SLOTS = {
     "iPad-Pro-13-inch-M5": "APP_IPAD_PRO_3GEN_129",
 }
 
+# "What's new" per version. A version that is not here is refused, so that an
+# old text never goes out under a new number.
 WHATS_NEW = {
-    "ar": "• الصفحة الرئيسية تجمع كل الأدوات، في شكل التبويبات والشكل الكلاسيكي.\n"
-          "• OneDrive وGoogle Drive على الرئيسية، مع اختيار حساب العمل أو الحساب الشخصي.\n"
-          "• «أضف إلى مستنداتي» لأي ملف فتحته من خارج التطبيق.\n"
-          "• صفحتان متجاورتان على الآيباد وعلى iPhone Duo المفتوح.\n"
-          "• مساعد ZOOD يعمل على جهازك، وتحسينات في الثبات والسرعة.",
-    "en": "• Home shows every tool, in both the Tabs and the Classic menu style.\n"
-          "• OneDrive and Google Drive on Home, with a choice of work or personal account.\n"
-          "• Add to My documents for any file you open from outside the app.\n"
-          "• Two pages side by side on iPad and on an unfolded iPhone Duo.\n"
-          "• Ask ZOOD runs on your device, plus steadier and faster everywhere.",
+    "0.2.0": {
+        "ar": "• الصفحة الرئيسية تجمع كل الأدوات، في شكل التبويبات والشكل الكلاسيكي.\n"
+              "• OneDrive وGoogle Drive على الرئيسية، مع اختيار حساب العمل أو الحساب الشخصي.\n"
+              "• «أضف إلى مستنداتي» لأي ملف فتحته من خارج التطبيق.\n"
+              "• صفحتان متجاورتان على الآيباد وعلى iPhone Duo المفتوح.\n"
+              "• مساعد ZOOD يعمل على جهازك، وتحسينات في الثبات والسرعة.",
+        "en": "• Home shows every tool, in both the Tabs and the Classic menu style.\n"
+              "• OneDrive and Google Drive on Home, with a choice of work or personal account.\n"
+              "• Add to My documents for any file you open from outside the app.\n"
+              "• Two pages side by side on iPad and on an unfolded iPhone Duo.\n"
+              "• Ask ZOOD runs on your device, plus steadier and faster everywhere.",
+    },
+    "0.3.0": {
+        "ar": "• رتّب ملفاتك: في «مستنداتي» مجلدات الآن. أعد التسمية وانقل وشارك ورتّب، أو حدّد عدة ملفات معًا.\n"
+              "• احذف مطمئنًا: الملفات تبقى في «المحذوفة مؤخرًا» 30 يومًا، وزر «تراجع» يعيدها.\n"
+              "• على الآيباد، مكتبتك تبقى بجانب المستند المفتوح. والمسح الضوئي يفتح الكاميرا فورًا.",
+        "en": "• Keep your files in order: My documents now has folders. Rename, move, share and sort files, "
+              "or pick several at once.\n"
+              "• Delete without worry: files wait in Recently deleted for 30 days, and Undo brings them back.\n"
+              "• On iPad, your library stays beside the open document. Scan opens the camera straight away.",
+    },
 }
+
+# The store's own name and subtitle, per language. Arabic is absent on purpose:
+# the owner chose «محرر زود PDF» for the Arabic store page (2026-10-20), and
+# the English page had been left carrying that Arabic name, so typing "ZOOD
+# PDF" found nothing. Each name is tried in turn, in case Apple says one is
+# taken. 30 characters at most, each.
+STORE_NAMES = {
+    "en": {"locale": "en-US", "names": ["ZOOD PDF: Arabic PDF Editor", "ZOOD PDF"],
+           "subtitle": "Edit and sign PDFs in Arabic"},
+}
+
+# Search words added to a language's keywords when there is room (100
+# characters in all). "zood" in Latin letters is in neither the Arabic name
+# nor the Arabic keywords otherwise.
+EXTRA_KEYWORDS = {"ar": ["zood"], "en": ["zood"]}
 
 EN_PAGE = {
     "description": (
@@ -168,26 +200,107 @@ def localizations(asc, version_id):
     return asc.all(f"/appStoreVersions/{version_id}/appStoreVersionLocalizations")
 
 
-def write_texts(asc, version_id, locs):
+def with_extra_keywords(current, extra):
+    """The keywords with each missing extra word added, while they fit in 100."""
+    words = [w.strip() for w in (current or "").split(",") if w.strip()]
+    for word in extra:
+        if word.lower() in (w.lower() for w in words):
+            continue
+        if len(",".join(words + [word])) > 100:
+            print(f"no room left for the search word {word!r}")
+            continue
+        words.append(word)
+    return ",".join(words)
+
+
+def write_texts(asc, version_id, locs, whats_new):
     langs = {lang_of(l["attributes"]["locale"]) for l in locs}
     if "en" not in langs:
         print("adding the English page")
         asc.call("POST", "/appStoreVersionLocalizations", {"data": {
             "type": "appStoreVersionLocalizations",
-            "attributes": {"locale": "en-US", "whatsNew": WHATS_NEW["en"], **EN_PAGE},
+            "attributes": {"locale": "en-US", "whatsNew": whats_new["en"], **EN_PAGE},
             "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": version_id}}}}})
         locs = localizations(asc, version_id)
     for l in locs:
-        lang = lang_of(l["attributes"]["locale"])
-        text = WHATS_NEW.get(lang, WHATS_NEW["en"])
+        locale = l["attributes"]["locale"]
+        lang = lang_of(locale)
+        text = whats_new.get(lang, whats_new["en"])
         try:
             asc.call("PATCH", f"/appStoreVersionLocalizations/{l['id']}", {"data": {
                 "type": "appStoreVersionLocalizations", "id": l["id"], "attributes": {"whatsNew": text}}})
-            print(f"what's new written for {l['attributes']['locale']}")
+            print(f"what's new written for {locale}")
         except SystemExit as e:
             # The first version of an app has no "What's new" field.
-            print(f"what's new not taken for {l['attributes']['locale']}: {str(e)[:200]}")
+            print(f"what's new not taken for {locale}: {str(e)[:200]}")
+        before = l["attributes"].get("keywords") or ""
+        after = with_extra_keywords(before, EXTRA_KEYWORDS.get(lang, []))
+        if after != before:
+            try:
+                asc.call("PATCH", f"/appStoreVersionLocalizations/{l['id']}", {"data": {
+                    "type": "appStoreVersionLocalizations", "id": l["id"], "attributes": {"keywords": after}}})
+                print(f"search words for {locale}: {after}")
+            except SystemExit as e:
+                print(f"search words not taken for {locale}: {str(e)[:300]}")
     return locs
+
+
+# The states in which Apple lets the store name and subtitle be edited.
+EDITABLE_INFO = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "DEVELOPER_REJECTED", "REJECTED",
+                 "METADATA_REJECTED", "INVALID_BINARY"}
+
+
+def info_state(info):
+    return info["attributes"].get("state") or info["attributes"].get("appStoreState")
+
+
+def write_names(asc):
+    """The store name and subtitle of each language in STORE_NAMES. They sit on
+    the app's information, not on the version, and Apple reviews them with the
+    version. A refusal is said and does not stop the release."""
+    infos = asc.all(f"/apps/{APP_ID}/appInfos")
+    info = next((i for i in infos if info_state(i) in EDITABLE_INFO), None)
+    if info is None:
+        print("store names left as they are: no editable app information",
+              [info_state(i) for i in infos])
+        return
+    for lang, want in STORE_NAMES.items():
+        if not any(set_name(asc, info["id"], lang, want, name) for name in want["names"]):
+            print(f"the {lang} store page keeps the name it had")
+
+
+def set_name(asc, info_id, lang, want, name):
+    """Writes one name (and the subtitle) for a language; False when Apple
+    refuses it. The language's entry is made when the editable information
+    has none yet, with the privacy links of the entry that is there. If
+    making it fails because Apple made one meanwhile, that one is changed."""
+    attributes = {"name": name, "subtitle": want["subtitle"]}
+    made = False
+    while True:
+        locs = asc.all(f"/appInfos/{info_id}/appInfoLocalizations")
+        mine = next((l for l in locs if lang_of(l["attributes"]["locale"]) == lang), None)
+        try:
+            if mine is None:
+                first = locs[0]["attributes"] if locs else {}
+                links = {k: first[k] for k in ("privacyPolicyUrl", "privacyChoicesUrl", "privacyPolicyText")
+                         if first.get(k)}
+                made = True
+                asc.call("POST", "/appInfoLocalizations", {"data": {
+                    "type": "appInfoLocalizations",
+                    "attributes": {"locale": want["locale"], **attributes, **links},
+                    "relationships": {"appInfo": {"data": {"type": "appInfos", "id": info_id}}}}})
+            elif (mine["attributes"].get("name"), mine["attributes"].get("subtitle")) != (name, want["subtitle"]):
+                asc.call("PATCH", f"/appInfoLocalizations/{mine['id']}", {"data": {
+                    "type": "appInfoLocalizations", "id": mine["id"], "attributes": attributes}})
+        except SystemExit as e:
+            if mine is None and made:
+                again = asc.all(f"/appInfos/{info_id}/appInfoLocalizations")
+                if any(lang_of(l["attributes"]["locale"]) == lang for l in again):
+                    continue
+            print(f"store name {name!r} not taken for {want['locale']}: {str(e)[:400]}")
+            return False
+        print(f"store name for {want['locale']}: {name} | {want['subtitle']}")
+        return True
 
 
 def duo_slot(asc, loc_id):
@@ -249,7 +362,7 @@ def main():
     p.add_argument("--key", required=True)
     p.add_argument("--key-id", required=True)
     p.add_argument("--issuer", required=True)
-    p.add_argument("--version", default="0.2.0")
+    p.add_argument("--version", default="0.3.0")
     p.add_argument("--build")
     p.add_argument("--pictures")
     p.add_argument("--probe", action="store_true")
@@ -265,15 +378,25 @@ def main():
         for l in locs:
             sets = asc.all(f"/appStoreVersionLocalizations/{l['id']}/appScreenshotSets")
             print(l["attributes"]["locale"], [s["attributes"]["screenshotDisplayType"] for s in sets])
+            print(l["attributes"]["locale"], "search words:", l["attributes"].get("keywords"))
+        for info in asc.all(f"/apps/{APP_ID}/appInfos"):
+            for l in asc.all(f"/appInfos/{info['id']}/appInfoLocalizations"):
+                print("store name", info_state(info), l["attributes"]["locale"],
+                      repr(l["attributes"].get("name")), repr(l["attributes"].get("subtitle")))
         duo_slot(asc, locs[0]["id"])
         return
+
+    whats_new = WHATS_NEW.get(a.version)
+    if whats_new is None:
+        raise SystemExit(f"write the \"What's new\" text for {a.version} in WHATS_NEW first")
 
     version = find_version(asc, a.version)
     vid = version["id"]
     print("version", a.version, version["attributes"].get("appStoreState"))
     if a.build:
         attach_build(asc, vid, a.build)
-    locs = write_texts(asc, vid, localizations(asc, vid))
+    locs = write_texts(asc, vid, localizations(asc, vid), whats_new)
+    write_names(asc)
     if a.pictures:
         root = os.path.expanduser(a.pictures)
         duo = duo_slot(asc, locs[0]["id"])

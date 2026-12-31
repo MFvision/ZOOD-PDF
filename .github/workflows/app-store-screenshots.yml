@@ -102,8 +102,11 @@ jobs:
           done
           find shots -name '*.png' | sort
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not turn a passing build red.
+        continue-on-error: true
         if: always()
         with:
+          retention-days: 7
           name: store-screenshots
           path: |
             shots
