@@ -174,3 +174,21 @@ test('words typed in an edit box that is still open are asked about, and not onc
   await expect(area).toHaveCount(0);
   expect((await quit(page)).unsaved).toBe(0);
 });
+
+test('words being typed on a page from Fill & sign are asked about, and not once they are given up', async ({ page, stayLocal: _ }) => {
+  // The window's own close button does not take the keyboard from the box, so nothing had put the words on the page.
+  await desktopApp(page);
+  await openPdf(page, THREE_PAGES);
+  await chooseTool(page, 'Fill & sign');
+  await useAction(page, 'Type on the page');
+  const sheet = await pageBox(page);
+  await page.mouse.click(sheet.x + sheet.width * 0.3, sheet.y + 40);
+  const box = page.locator('textarea.embed-text-input');
+  await expect(box).toBeFocused();
+  expect((await quit(page)).unsaved).toBe(0);
+  await page.keyboard.type('Nora');
+  expect((await quit(page)).unsaved).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  expect((await quit(page)).unsaved).toBe(0);
+});
