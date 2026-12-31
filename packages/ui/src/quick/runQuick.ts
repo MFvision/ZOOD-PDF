@@ -4,6 +4,7 @@ import { getSettings } from '../state/settings';
 import { outputFor } from './output';
 import type { Output } from './output';
 import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
+import type { CreateReport } from '../create/createPdf';
 import { appCreateEnvironment } from '../create/environment';
 import type { Lang, TKey, TParams } from '../i18n/messages';
 import { dictionaries } from '../i18n/messages';
@@ -180,8 +181,22 @@ async function splitAll({ files, options, client, password, signal, onState, onO
   }
 }
 
+/** What a file turned into a PDF went without, the worst of it: Create PDF's panel says the same (`CreatePanel.tsx`). */
+export function leftOutOf(report: CreateReport, lang: Lang): { key: TKey; params?: TParams } | undefined {
+  const names = (list: readonly string[]) => ({ names: [...new Set(list)].join(lang === 'ar' ? '، ' : ', ') });
+  if (report.unreadable.length > 0) return { key: 'create.unreadable', params: names(report.unreadable) };
+  if (report.tooLarge.length > 0) return { key: 'create.tooLarge', params: names(report.tooLarge) };
+  if (report.truncated) return { key: 'create.truncated' };
+  if (report.formulasLeftOut > 0) return { key: 'create.formulasLeftOut', params: { count: report.formulasLeftOut } };
+  if (report.picturesLeftOut > 0) return { key: 'create.picturesLeftOut', params: { count: report.picturesLeftOut } };
+  if (report.embeddedLeftOut > 0) return { key: 'create.embeddedLeftOut', params: { count: report.embeddedLeftOut } };
+  if (report.commentsLeftOut > 0) return { key: 'create.commentsLeftOut', params: { count: report.commentsLeftOut } };
+  if (report.missingGlyphs > 0) return { key: 'create.missingGlyphs', params: { count: report.missingGlyphs } };
+  return undefined;
+}
+
 /** A PDF of each picture or document beside it, or one of them all beside the first. */
-async function convertAll({ files, client, onePdf, signal, t, onState, onOutput }: QuickRun, out: Output) {
+async function convertAll({ files, client, onePdf, lang, signal, t, onState, onOutput }: QuickRun, out: Output) {
   const environment = appCreateEnvironment(client);
   const groups = onePdf ? [files.map((_, key) => key)] : files.map((_, key) => [key]);
   for (const group of groups) {
@@ -197,7 +212,8 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
       const fileName = out.name(first.name, group.length > 1 ? t('quick.suffix.together') : '', 'pdf');
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));
       onOutput(group[0]!, written);
-      group.forEach((key) => onState(key, { state: 'done', output: baseName(written) }));
+      const leftOut = leftOutOf(result.report, lang);
+      group.forEach((key, k) => onState(key, { state: 'done', output: baseName(written), ...(k === 0 && leftOut ? { leftOut } : {}) }));
     } catch (error) {
       group.forEach((key) => onState(key, failure(error)));
     }
