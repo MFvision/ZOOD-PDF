@@ -1,7 +1,7 @@
 //! What each glyph of a page is set in: its face's name, its size, its weight
 //! and its colour. Asked for by the exports, where a bold or a red word in the
 //! middle of a plain paragraph has to stay one.
-use hayro::vello_cpu::kurbo::{Affine, BezPath};
+use hayro::vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use hayro_interpret::font::Glyph;
 use hayro_interpret::{
     BlendMode, ClipPath, Device, GlyphDrawMode, Image, Paint, PathDrawMode, SoftMask,
@@ -9,6 +9,12 @@ use hayro_interpret::{
 
 /// The most glyphs of one page whose looks are kept.
 const MAX_LOOKS: usize = 1_000_000;
+/// A page with more lines than this is a drawing: none of them is looked at.
+const MAX_LINES: usize = 20_000;
+/// A filled box no taller than this is a line.
+const THIN: f64 = 3.0;
+/// Out of level by less than this still counts as level.
+const SLANT: f64 = 0.3;
 
 /// One glyph as it was drawn, in the space of `PositionedGlyph`.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,12 +32,28 @@ pub struct GlyphLook {
     pub color: Option<[u8; 3]>,
 }
 
+/// A level line the page draws, thin enough to be one under or through words.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LookLine {
+    pub from: f32,
+    pub to: f32,
+    /// Its middle.
+    pub y: f32,
+    pub thick: f32,
+    /// Red, green, blue; `None` for a pattern.
+    pub color: Option<[u8; 3]>,
+}
+
 /// The glyphs of a page, and the names of its fonts (`/BaseFont` without a
 /// subset's tag; empty for one that has none, as a Type 3 font).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Looks {
     pub glyphs: Vec<GlyphLook>,
     pub fonts: Vec<String>,
+    pub lines: Vec<LookLine>,
+    /// Its upright lines, each its x, top and bottom: a level one that ends
+    /// at one of them is the side of a box.
+    pub uprights: Vec<[f32; 3]>,
 }
 
 /// Which glyph, of which font, was drawn where: to know it drawn again.
@@ -43,6 +65,72 @@ pub(crate) struct LookDevice {
     /// The fonts met, by hayro's own key, in the order of `Looks::fonts`.
     keys: std::collections::HashMap<u128, u32>,
     last_fill: Option<Drawn>,
+    too_many: bool,
+}
+
+impl LookDevice {
+    pub fn finish(mut self) -> Looks {
+        if self.too_many {
+            self.looks.lines.clear();
+            self.looks.uprights.clear();
+        }
+        self.looks
+    }
+
+    /// The box of a filled shape's corners, when it is a line.
+    fn filled(&mut self, points: &[Point], color: Option<[u8; 3]>) {
+        let (Some(first), 4..=5) = (points.first(), points.len()) else {
+            return;
+        };
+        let level =
+            |p: &[Point]| (p[0].x - p[1].x).abs() < SLANT || (p[0].y - p[1].y).abs() < SLANT;
+        if !points.windows(2).all(level) {
+            return;
+        }
+        let r = points
+            .iter()
+            .fold(Rect::from_points(*first, *first), |r, p| r.union_pt(*p));
+        let c = r.center();
+        if r.height() <= THIN && r.width() > r.height() {
+            self.line(
+                Point::new(r.x0, c.y),
+                Point::new(r.x1, c.y),
+                r.height(),
+                color,
+            );
+        } else if r.width() <= THIN {
+            self.line(
+                Point::new(c.x, r.y0),
+                Point::new(c.x, r.y1),
+                r.width(),
+                color,
+            );
+        }
+    }
+
+    /// A line from `p` to `q`, `thick` across.
+    fn line(&mut self, p: Point, q: Point, thick: f64, color: Option<[u8; 3]>) {
+        let all = [p.x, p.y, q.x, q.y, thick];
+        if self.too_many || !all.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        if self.looks.lines.len() + self.looks.uprights.len() >= MAX_LINES {
+            self.too_many = true;
+        } else if (p.y - q.y).abs() < SLANT && (p.x - q.x).abs() > 1.0 && thick <= THIN {
+            self.looks.lines.push(LookLine {
+                from: p.x.min(q.x) as f32,
+                to: p.x.max(q.x) as f32,
+                y: ((p.y + q.y) / 2.0) as f32,
+                thick: thick as f32,
+                color,
+            });
+        } else if (p.x - q.x).abs() < SLANT && (p.y - q.y).abs() > 1.0 {
+            let x = ((p.x + q.x) / 2.0) as f32;
+            self.looks
+                .uprights
+                .push([x, p.y.min(q.y) as f32, p.y.max(q.y) as f32]);
+        }
+    }
 }
 
 fn color_of(paint: &Paint<'_>) -> Option<[u8; 3]> {
@@ -59,7 +147,56 @@ fn color_of(paint: &Paint<'_>) -> Option<[u8; 3]> {
 impl<'a> Device<'a> for LookDevice {
     fn set_soft_mask(&mut self, _: Option<SoftMask<'a>>) {}
     fn set_blend_mode(&mut self, _: BlendMode) {}
-    fn draw_path(&mut self, _: &BezPath, _: Affine, _: &Paint<'a>, _: &PathDrawMode) {}
+    fn draw_path(
+        &mut self,
+        path: &BezPath,
+        transform: Affine,
+        paint: &Paint<'a>,
+        mode: &PathDrawMode,
+    ) {
+        let color = color_of(paint);
+        if self.too_many || (color.is_none() && matches!(paint, Paint::Color(_))) {
+            return;
+        }
+        if let PathDrawMode::Stroke(stroke) = mode {
+            let c = transform.as_coeffs();
+            let scale = (c[0] * c[3] - c[1] * c[2]).abs().sqrt();
+            let thick = f64::from(stroke.line_width) * scale;
+            let (mut start, mut last) = (Point::ZERO, Point::ZERO);
+            for el in path.elements() {
+                match *el {
+                    PathEl::MoveTo(p) => (start, last) = (transform * p, transform * p),
+                    PathEl::LineTo(p) => {
+                        let p = transform * p;
+                        self.line(last, p, thick, color);
+                        last = p;
+                    }
+                    PathEl::ClosePath => {
+                        self.line(last, start, thick, color);
+                        last = start;
+                    }
+                    PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p) => last = transform * p,
+                }
+            }
+            return;
+        }
+        // Filled: one box to a subpath, or no line at all.
+        let mut points: Vec<Point> = Vec::new();
+        for el in path.elements() {
+            match *el {
+                PathEl::MoveTo(p) => {
+                    self.filled(&points, color);
+                    points.clear();
+                    points.push(transform * p);
+                }
+                // Past a box's corners it is no box, whatever comes after.
+                PathEl::LineTo(p) if points.len() < 7 => points.push(transform * p),
+                PathEl::LineTo(_) | PathEl::ClosePath => {}
+                PathEl::QuadTo(..) | PathEl::CurveTo(..) => return,
+            }
+        }
+        self.filled(&points, color);
+    }
     fn push_clip_path(&mut self, _: &ClipPath) {}
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
     fn draw_glyph(

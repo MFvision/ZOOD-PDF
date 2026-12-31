@@ -120,11 +120,13 @@ interface RunLook {
   color: string;
   direction: SlideText['direction'];
   raised?: OwnLook['raised'];
+  underline?: OwnLook['underline'];
+  strike?: OwnLook['strike'];
 }
 
 /**
- * A run's properties, in the schema's order (rFonts, b, bCs, i, iCs, color,
- * sz, szCs, fitText, vertAlign, rtl, then w14). `fit`: twips the run's text is set
+ * A run's properties, in the schema's order (rFonts, b, bCs, i, iCs, strike,
+ * color, sz, szCs, u, fitText, vertAlign, rtl, then w14). `fit`: twips the run's text is set
  * into exactly, as wide as the page had it.
  */
 function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { width: number; id: number }): string {
@@ -138,8 +140,10 @@ function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { wi
     `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:eastAsia="${face}" w:cs="${face}"/>` +
     (bold ? '<w:b/><w:bCs/>' : '') +
     (italic ? '<w:i/><w:iCs/>' : '') +
+    (text.strike ? '<w:strike/>' : '') +
     `<w:color w:val="${colour}"/>` +
     `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>` +
+    (text.underline ? '<w:u w:val="single"/>' : '') +
     (fit ? `<w:fitText w:val="${fit.width}" w:id="${fit.id}"/>` : '') +
     (text.raised ? `<w:vertAlign w:val="${text.raised > 0 ? 'superscript' : 'subscript'}"/>` : '') +
     (text.direction === 'rtl' ? '<w:rtl/>' : '') +

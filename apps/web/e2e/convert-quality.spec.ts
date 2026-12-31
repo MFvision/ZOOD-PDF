@@ -178,5 +178,19 @@ test.describe('Fonts and tables survive a conversion', () => {
       // With the page's picture behind the table, the picture has the shades.
       if (choice !== 'Keep the layout') expect(table).toMatch(word ? /<w:shd w:val="clear" w:color="auto" w:fill="1F4E7[89]"\/>/ : /<a:solidFill><a:srgbClr val="1F4E7[89]"\/><\/a:solidFill><\/a:tcPr>/);
     });
+
+    test(`a PDF to ${format}, “${choice}”: underlined and crossed-out words keep their line, and a line to write on is none`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fixture('lined-words.pdf'));
+      const files = await exportAs(page, format, choice);
+      expect(validate(strFromU8(files[part]!), schema)).toEqual([]);
+      const xml = strFromU8(files[part]!);
+      const word = schema === WORDPROCESSING;
+      const run = (words: string) => new RegExp(word ? `<w:r><w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>(?:<w:br/>)?<w:t[^>]*>\\s?${words}` : `(<a:rPr (?:(?!</a:rPr>).)*)</a:rPr><a:t>\\s?${words}`).exec(xml)?.[1] ?? '';
+      const [under, through] = word ? ['<w:u w:val="single"/>', '<w:strike/>'] : [' u="sng"', ' strike="sngStrike"'];
+      for (const words of ['Terms of the visit', 'Thursday noon', 'الخميس ظهرا', '750']) expect(run(words), words).toContain(under);
+      for (const words of ['Friday', 'الجمعة', '900']) expect(run(words), words).toContain(through);
+      for (const words of ['Name: Ahmed', 'Old fee']) expect(run(words), words).not.toContain(under);
+    });
   }
 });

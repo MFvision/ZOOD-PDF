@@ -154,14 +154,16 @@ function paragraphXml(p: DocxParagraph, links?: DocxLinks): string {
     const points = own?.size ?? p.fontSize;
     const color = own?.color ?? p.color;
     const face = font ? xmlAttribute(wordFamily(font.family)) : '';
-    // The schema's order: rFonts, b, i, color, sz, vertAlign, rtl.
+    // The schema's order: rFonts, b, i, strike, color, sz, u, vertAlign, rtl.
     return [
       face && face !== DOCX_FONT ? `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:eastAsia="${face}" w:cs="${face}"/>` : '',
       (font?.weight ?? 400) >= 600 ? '<w:b/><w:bCs/>' : '',
       font?.italic ? '<w:i/><w:iCs/>' : '',
+      own?.strike ? '<w:strike/>' : '',
       // White words whose dark ground did not come along would be there and not be seen.
       color && !/^0{6}$/.test(color) && readable(color, p.paper) ? `<w:color w:val="${color}"/>` : '',
       points === null ? '' : `<w:sz w:val="${halfPoints(points)}"/><w:szCs w:val="${halfPoints(points)}"/>`,
+      own?.underline ? '<w:u w:val="single"/>' : '',
       own?.raised ? `<w:vertAlign w:val="${own.raised > 0 ? 'superscript' : 'subscript'}"/>` : '',
       p.rtl ? '<w:rtl/>' : '',
     ].join('');
