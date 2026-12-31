@@ -1325,8 +1325,23 @@ impl PdfDocument {
     /// Runs every calculation over the values the fields hold and stores
     /// what changed in their `/V`. Returns the fields changed.
     pub fn recalculate_values(&mut self) -> std::result::Result<Vec<String>, ActionsError> {
+        self.recalculate_filled(&BTreeSet::new())
+    }
+
+    /// `recalculate_values` after the fields named `filled` were written: a
+    /// list or drop-down among them first runs its own keystroke script, as
+    /// when it is chosen from by hand — forms use it to fill other fields in.
+    /// What such a script writes never replaces a value just given.
+    ///
+    /// The document's own functions go along: without them an HR review
+    /// form filled on the iPhone kept its labels, scores and total empty
+    /// (2026-12-31).
+    pub(crate) fn recalculate_filled(
+        &mut self,
+        filled: &BTreeSet<String>,
+    ) -> std::result::Result<Vec<String>, ActionsError> {
         let report = self.form();
-        let states: Vec<super::run::FieldState> = report
+        let mut states: Vec<super::run::FieldState> = report
             .fields
             .iter()
             .map(|f| super::run::FieldState {
@@ -1339,9 +1354,42 @@ impl PdfDocument {
                 chosen: None,
             })
             .collect();
-        let outcome = super::run::recalculate(&states, &report.order, None);
+        let mut values: BTreeMap<String, String> = BTreeMap::new();
+        let chosen = report.fields.iter().enumerate().filter(|(_, f)| {
+            f.kind == FieldKind::Choice && f.keystroke.is_some() && filled.contains(&f.name)
+        });
+        // Each runs over the whole form: a file with thousands of such lists
+        // is calculated once, at the end, for those past the limit.
+        for (at, field) in chosen.take(MAX_CHOSEN) {
+            let shown = field
+                .options
+                .iter()
+                .position(|o| *o == field.value)
+                .and_then(|i| field.labels.get(i))
+                .unwrap_or(&field.value);
+            states[at].chosen = Some(shown.clone());
+            let outcome = super::run::recalculate_with(
+                &states,
+                &report.order,
+                Some(&field.name),
+                &report.document_scripts,
+            );
+            states[at].chosen = None;
+            for (name, value) in outcome.values {
+                if filled.contains(&name) {
+                    continue;
+                }
+                if let Some(state) = states.iter_mut().find(|s| s.name == name) {
+                    state.value.clone_from(&value);
+                }
+                values.insert(name, value);
+            }
+        }
+        let outcome =
+            super::run::recalculate_with(&states, &report.order, None, &report.document_scripts);
+        values.extend(outcome.values);
         let mut changed = Vec::new();
-        for (name, value) in outcome.values {
+        for (name, value) in values {
             if let Some(id) = self.field_id(&name) {
                 if let Ok(dict) = self.doc.get_dictionary_mut(id) {
                     dict.set("V", text_string(&value));
@@ -1387,6 +1435,9 @@ impl PdfDocument {
         Ok(true)
     }
 }
+
+/// Lists whose own keystroke script is run in one filling, at most.
+const MAX_CHOSEN: usize = 50;
 
 /// Field attributes that pass from a field to the fields below it.
 #[derive(Debug, Clone, Default)]

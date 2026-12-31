@@ -126,6 +126,50 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(FormAutofill.labelFor(rect: CGRect(x: 100, y: 500, width: 180, height: 16), lines: englishLines), "")
     }
 
+    /// The desktop's cases for lines cut at their boxes (`extras.test.ts`).
+    func testEachBoxOfALineTakesItsOwnWords() {
+        /// A line as drawn: each run at its x, 6 points a char.
+        func drawn(_ runs: [(String, Float)], rtl: Bool = false, y: Float = 100) -> TextLine {
+            var spans: [[Float]] = []
+            for (n, run) in runs.enumerated() {
+                if n > 0, let last = spans.last { spans.append([last[1], last[1]]) }
+                for i in 0..<run.0.unicodeScalars.count {
+                    let left = rtl ? run.1 - Float(i) * 6 - 6 : run.1 + Float(i) * 6
+                    spans.append([left, left + 6])
+                }
+            }
+            let x = spans.map { $0[0] }.min()!, right = spans.map { $0[1] }.max()!
+            return TextLine(text: runs.map { $0.0 }.joined(separator: " "), x: x, y: y, width: right - x, height: 14,
+                            direction: rtl ? "rtl" : "ltr", spans: spans)
+        }
+        func box(_ x0: CGFloat, _ top: CGFloat, _ x1: CGFloat, _ bottom: CGFloat) -> CGRect {
+            CGRect(x: x0, y: top, width: x1 - x0, height: bottom - top)
+        }
+        func labels(_ boxes: [CGRect], _ lines: TextLine..., holding: [String] = []) -> [String] {
+            let pieces = FormAutofill.pieces(of: lines, at: boxes)
+            return boxes.indices.map { at in
+                FormAutofill.labelFor(rect: boxes[at], lines: pieces, others: boxes.indices.filter { $0 != at }.map { boxes[$0] },
+                                      current: at < holding.count ? holding[at] : "")
+            }
+        }
+        let three = [box(110, 98, 220, 116), box(270, 98, 380, 116), box(440, 98, 560, 116)]
+        XCTAssertEqual(labels(three, drawn([("Date of birth:", 20), ("Phone:", 230), ("Email:", 400)])), ["Date of birth:", "Phone:", "Email:"])
+        // What one box holds is no label of the next.
+        XCTAssertEqual(labels(Array(three.prefix(2)), drawn([("Date of birth:", 20), ("Riyadh", 120), ("Phone:", 230), ("________", 280)]),
+                              holding: ["Riyadh"]), ["Date of birth:", "Phone:"])
+        XCTAssertEqual(labels([box(340, 98, 520, 116), box(80, 98, 255, 116)], drawn([("الاسم", 560), ("الجوال", 300)], rtl: true)), ["الاسم", "الجوال"])
+        // Not the label of the line above.
+        XCTAssertEqual(labels([box(242, 133, 346, 149), box(198, 168, 551, 198)], drawn([("Phone:", 200)], y: 134), drawn([("Email", 49)], y: 175)),
+                       ["Phone:", "Email"])
+        // Across a wide column, before a title or another box's words above.
+        XCTAssertEqual(labels([box(44, 96, 397, 124), box(44, 131, 397, 159)],
+                              drawn([("نموذج طلب", 420)], rtl: true, y: 73), drawn([("الاسم:", 547), ("محمد", 390)], rtl: true, y: 100),
+                              drawn([("الهوية:", 547), ("1098", 390)], rtl: true, y: 135), holding: ["محمد", "1098"]), ["الاسم:", "الهوية:"])
+        // A second box after one label has none; headings are read by column.
+        XCTAssertEqual(labels([box(60, 98, 90, 116), box(95, 98, 200, 116)], drawn([("Phone:", 20)])), ["Phone:", ""])
+        XCTAssertEqual(labels([box(20, 120, 180, 138), box(220, 120, 380, 138)], drawn([("Phone", 20), ("Email", 220)])), ["Phone", "Email"])
+    }
+
     func testAFieldsBoxIsComparedWithTheLinesInTheCoresSpace() {
         // A crop box away from the origin: a widget's user-space bounds,
         // into the core's stored space and back through PageSpace.
@@ -208,5 +252,324 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(saved.annotations.first { $0.fieldName == "البريد الإلكتروني" }?.widgetStringValue, "m@example.com")
         XCTAssertEqual(saved.annotations.first { $0.fieldName == "رقم الهوية" }?.widgetStringValue, "1098765432")
         model.close()
+    }
+
+    // MARK: - The break-test of 2026-12-31 (docs/bugs/BUGS.md, I1 to I5)
+
+    /// The form's values as the core reads them off `bytes`.
+    private func values(in bytes: Data) async throws -> [String: String] {
+        struct Answer: Decodable { let fields: [FormModel.Field] }
+        let reply = try await Core.callStatic(op: "forms.inspect", args: PasswordArgs(password: nil), blobs: [bytes])
+        return Dictionary(try reply.decode(Answer.self).fields.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private func labelled(_ label: String, name: String = "Text1") -> FillableField {
+        FillableField(name: name, label: label, tooltip: "", current: "", page: 0, rect: .zero)
+    }
+
+    private var everyDetail: Profile {
+        var profile = profile
+        profile.employer = "ZOOD"
+        profile.address = "Riyadh"
+        profile.dateOfBirth = "1990-03-07"
+        profile.iban = "SA0380000000608010167519"
+        return profile
+    }
+
+    /// I1: whatever the model answers, and by the word list, another
+    /// person's box is never offered the person's own details.
+    func testAnotherPersonsFieldIsNeverOfferedMyDetails() async throws {
+        let others: [(String, ProfileKey)] = [
+            ("Emergency contact name", .nameEnglish), ("Emergency contact number", .phone), ("رقم جوال شخص للطوارئ", .phone),
+            ("Manager name", .nameEnglish), ("اسم المدير المباشر", .nameArabic), ("Manager email", .email),
+            ("Father name", .nameEnglish), ("اسم الأب", .nameArabic), ("Spouse name", .nameEnglish), ("اسم الزوجة", .nameArabic),
+            ("رقم هوية الزوجة", .nationalID), ("اسم الكفيل", .nameArabic), ("رقم هوية الكفيل", .nationalID),
+            ("Witness name", .nameEnglish), ("اسم الشاهد", .nameArabic), ("Next of kin phone", .phone),
+            ("Project name", .nameEnglish), ("مكان الميلاد", .dateOfBirth), ("Iqama expiry date", .nationalID),
+            ("Company address", .address), ("هاتف الشركة", .phone),
+        ]
+        for (label, key) in others {
+            let field = labelled(label)
+            let picked = FormAutofill.check([FieldAssignment(field: "Text1", profileKey: key, documentQuote: nil)],
+                                            fields: [field], profile: everyDetail, documentText: "")
+            XCTAssertEqual(picked.map(\.value), [], "a model's pick for “\(label)”")
+            let listed = try await FormAutofill.propose(fields: [field], profile: everyDetail, documentText: "", engine: WordListEngine())
+            XCTAssertEqual(listed.map(\.value), [], "the word list for “\(label)”")
+        }
+        // The box's own name can say whose it is, too.
+        XCTAssertEqual(FormAutofill.check([FieldAssignment(field: "emergency_phone", profileKey: .phone, documentQuote: nil)],
+                                          fields: [labelled("Phone", name: "emergency_phone")], profile: everyDetail, documentText: ""), [])
+    }
+
+    /// Beside I1: the person's own boxes are still filled.
+    func testMyOwnFieldsAreStillOffered() async throws {
+        let mine: [(String, String)] = [
+            ("Full name", "Mohammed Alghammas"), ("Employee name", "Mohammed Alghammas"), ("اسم الموظف", "محمد الغماس"),
+            ("الاسم الرباعي", "محمد الغماس"), ("رقم الهوية / الإقامة", "1234567890"), ("Mobile number", "0500000000"),
+            ("رقم جوال الموظف", "0500000000"), ("Email address", "m@example.com"), ("جهة العمل", "ZOOD"),
+            ("Date of birth", "1990-03-07"), ("تاريخ الميلاد", "1990-03-07"), ("Home address", "Riyadh"),
+        ]
+        for (label, value) in mine {
+            let listed = try await FormAutofill.propose(fields: [labelled(label)], profile: everyDetail, documentText: "", engine: WordListEngine())
+            XCTAssertEqual(listed.map(\.value), [value], label)
+            XCTAssertEqual(listed.map(\.accepted), [true], label)
+        }
+    }
+
+    /// I2: "Phone ____ Email ____" is one line of text and two boxes.
+    func testFieldsOnOneLineEachTakeTheirOwnDetail() async throws {
+        let model = try await PartB.loadedModel("en-form", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        await form.detect()
+        await form.create()
+        XCTAssertNil(form.error)
+        let fields = await FormAutofill.fields(in: model)
+        let labels = Dictionary(fields.map { ($0.name, $0.label) }, uniquingKeysWith: { a, _ in a })
+        for (name, other) in [("Phone", "Email"), ("Email", "Phone")] {
+            let label = try XCTUnwrap(labels[name], "\(labels)")
+            XCTAssertTrue(label.contains(name), "\(name) is labelled “\(label)”")
+            XCTAssertFalse(label.contains(other) || label.contains("birth"), "\(name) is labelled “\(label)”")
+        }
+        let proposals = try await FormAutofill.propose(fields: fields, profile: everyDetail, documentText: "", engine: WordListEngine())
+        let values = Dictionary(proposals.map { ($0.field.name, $0.value) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(values["Phone"], "0500000000")
+        XCTAssertEqual(values["Email"], "m@example.com")
+        model.close()
+    }
+
+    /// Fills `break-hr.pdf` with `picks` as a model would, and answers what
+    /// the file then holds.
+    private func filled(_ picks: [String: ProfileKey], from profile: Profile) async throws -> [String: String] {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        defer {
+            model.close()
+            try? FileManager.default.removeItem(at: folder.appending(path: "break-hr.pdf"))
+        }
+        let fields = await FormAutofill.fields(in: model)
+        let proposals = FormAutofill.check(picks.map { FieldAssignment(field: $0.key, profileKey: $0.value, documentQuote: nil) },
+                                           fields: fields, profile: profile, documentText: "")
+        _ = try await FormAutofill.write(proposals, into: model, undoManager: nil)
+        return try await values(in: model.bytes)
+    }
+
+    /// I3: `t3` takes ten characters.
+    func testANumberLongerThanItsFieldIsNeverCutNorOverflows() async throws {
+        var mine = Profile()
+        mine.phone = "+966 50 123 4567"
+        // The same number, written the short way.
+        let short = try await filled(["t3": .phone], from: mine)
+        XCTAssertEqual(short["t3"], "0501234567")
+        // Another country's has no shorter way: left empty, not cut.
+        mine.phone = "+971 50 123 4567"
+        let long = try await filled(["t3": .phone], from: mine)
+        XCTAssertEqual(long["t3"], "")
+    }
+
+    /// I4: `t2` asks for dd/mm/yyyy, `t11` for mm/dd/yyyy, `t5` says nothing.
+    func testABirthDateIsWrittenAsTheFieldAsks() async throws {
+        let values = try await filled(["t2": .dateOfBirth, "t11": .dateOfBirth, "t5": .dateOfBirth], from: everyDetail)
+        XCTAssertEqual(values["t2"], "07/03/1990")
+        XCTAssertEqual(values["t11"], "03/07/1990")
+        XCTAssertEqual(values["t5"], "1990-03-07")
+    }
+
+    /// I5, Fill form: `d1` is a dd/mm/yyyy date box.
+    func testFillFormDoesNotSaveADateTheFormRefuses() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        let wrong = await form.fill(["d1": "31/02/2026"])
+        XCTAssertFalse(wrong)
+        XCTAssertNotNil(form.error, "the person is told")
+        var held = try await values(in: model.bytes)
+        XCTAssertEqual(held["d1"], "")
+        form.clearError()
+        let right = await form.fill(["d1": "28/02/2026"])
+        XCTAssertTrue(right)
+        held = try await values(in: model.bytes)
+        XCTAssertEqual(held["d1"], "28/02/2026")
+        model.close()
+    }
+
+    /// I5, Autofill: a value changed by hand on the review sheet.
+    func testAutofillDoesNotWriteADateTheFormRefuses() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        let fields = await FormAutofill.fields(in: model)
+        let box = try XCTUnwrap(fields.first { $0.name == "d1" })
+        let typed = FillProposal(field: box, value: "31/02/2026", source: .profile(.dateOfBirth), accepted: true)
+        _ = try? await FormAutofill.write([typed], into: model, undoManager: nil)
+        let held = try await values(in: model.bytes)
+        XCTAssertEqual(held["d1"], "")
+        model.close()
+    }
+
+    /// The review sheet after such a value: nothing written, the box marked,
+    /// and the rest filled on the next press.
+    func testARefusedValueIsMarkedOnTheReviewSheet() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        let fields = await FormAutofill.fields(in: model)
+        let date = try XCTUnwrap(fields.first { $0.name == "d1" }), name = try XCTUnwrap(fields.first { $0.name == "t1" })
+        let autofill = FormAutofillModel(model: model, engine: WordListEngine(), profile: everyDetail)
+        autofill.proposals = [
+            FillProposal(field: date, value: "31/02/2026", source: .profile(.dateOfBirth), accepted: true),
+            FillProposal(field: name, value: "Sara", source: .profile(.nameEnglish), accepted: true),
+        ]
+        await autofill.write(undoManager: nil)
+        XCTAssertNil(autofill.writtenCount)
+        XCTAssertEqual(autofill.proposals.map(\.isRefused), [true, false])
+        XCTAssertFalse(model.isEdited, "nothing was written")
+        XCTAssertEqual(autofill.acceptedCount, 1)
+        await autofill.write(undoManager: nil)
+        XCTAssertEqual(autofill.writtenCount, 1)
+        let held = try await values(in: model.bytes)
+        XCTAssertEqual([held["d1"], held["t1"]], ["", "Sara"])
+        model.close()
+    }
+
+    // MARK: - Somebody ZOOD does not know (docs/bugs/BUGS.md, A33)
+
+    /// A one-page English form in `folder`: each line's words and, where it
+    /// has a name, an empty text field beside them.
+    private func form(_ lines: [(words: String, field: String?)]) throws -> URL {
+        func top(_ at: Int) -> Int { 700 - at * 40 }
+        let content = lines.enumerated().map { "BT /F1 12 Tf 50 \(top($0.offset)) Td (\($0.element.words)) Tj ET\n" }.joined()
+        let named = lines.enumerated().filter { $0.element.field != nil }
+        let kids = named.indices.map { "\($0 + 6) 0 R" }.joined(separator: " ")
+        var objects = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [\(kids)] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [\(kids)] >>",
+            "<< /Length \(content.utf8.count) >>\nstream\n\(content)endstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        ]
+        for line in named {
+            objects.append("<< /Type /Annot /Subtype /Widget /FT /Tx /T (\(line.element.field ?? "")) /Rect [200 \(top(line.offset) - 5) 420 \(top(line.offset) + 15)] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) >>")
+        }
+        var pdf = "%PDF-1.7\n"
+        var offsets: [Int] = []
+        for (at, body) in objects.enumerated() {
+            offsets.append(pdf.utf8.count)
+            pdf += "\(at + 1) 0 obj\n\(body)\nendobj\n"
+        }
+        let xref = pdf.utf8.count
+        pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + offsets.map { String(format: "%010d 00000 n \n", $0) }.joined()
+        pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+        let url = folder.appending(path: "form-\(UUID().uuidString).pdf")
+        try Data(pdf.utf8).write(to: url)
+        return url
+    }
+
+    /// The form as Autofill reviews it: what is offered in each box, and
+    /// whether it is turned on.
+    private func review(_ lines: [(words: String, field: String?)], engine: any AIEngine = WordListEngine()) async throws -> [String: Bool] {
+        let model = try DocumentModel(url: try form(lines))
+        await model.load()
+        XCTAssertEqual(model.state, .ready)
+        let fields = await FormAutofill.fields(in: model)
+        XCTAssertEqual(fields.map(\.name), lines.compactMap { $0.field })
+        let proposals = try await FormAutofill.propose(fields: fields, profile: everyDetail, documentText: "", engine: engine)
+        model.close()
+        return Dictionary(proposals.map { ($0.field.name, $0.accepted) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Beside "Uncle mobile" nothing is offered; under a heading about a
+    /// guarantor the person's number is shown and not turned on; after the
+    /// next heading the boxes are the person's again.
+    func testAnotherPersonsNumberIsNeverThePersonsOwn() async throws {
+        let offered = try await review([
+            ("Email address:", "a"), ("Uncle mobile:", "b"), ("Guarantor details", nil), ("Mobile:", "c"), ("Contact details", nil), ("Phone:", "d"),
+        ])
+        XCTAssertEqual(offered, ["a": true, "c": false, "d": true])
+    }
+
+    /// The same under a heading that names nobody ZOOD knows, and for one of
+    /// several applicants.
+    func testUnderAHeadingThatIsNotKnownItIsAsked() async throws {
+        let nanny = try await review([("Full name:", "a"), ("Nanny details", nil), ("Mobile:", "b"), ("Zorgle details", nil), ("Email:", "c")])
+        XCTAssertEqual(nanny, ["a": true, "b": false, "c": false])
+        let second = try await review([("First applicant", nil), ("Mobile:", "a"), ("Second applicant", nil), ("Mobile no.:", "b")])
+        XCTAssertEqual(second, ["a": true, "b": false])
+    }
+
+    /// Whatever the model answers for such a box.
+    func testAModelsPickForSomebodyNotKnownIsDropped() async throws {
+        for (label, key) in [("Uncle mobile", ProfileKey.phone), ("جوال العم", .phone), ("Colleague date of birth", .dateOfBirth), ("Friend address", .address), ("هوية الكفيل", .nationalID)] {
+            let picked = FormAutofill.check([FieldAssignment(field: "Text1", profileKey: key, documentQuote: nil)],
+                                            fields: [labelled(label)], profile: everyDetail, documentText: "")
+            XCTAssertEqual(picked.map(\.value), [], label)
+        }
+    }
+
+    /// The desktop's cases for headings (`blankOffers.test.ts`), in both
+    /// languages: which boxes are asked about.
+    func testWhichBoxesAreAboutSomebodyElse() {
+        XCTAssertEqual(asked([["استمارة تسجيل"], ["الاسم الكامل:"], ["رقم الجوال:", "تاريخ الميلاد:"]]), [])
+        XCTAssertEqual(asked([["Email:"], ["In an emergency we call"], ["Name:", "Relationship:", "Telephone:"], ["About you"], ["ID number:"]]), ["2.0", "2.1", "2.2"])
+        XCTAssertEqual(asked([["الاسم:"], ["بيانات ولي الأمر"], ["الاسم الكامل:"], ["رقم الجوال:"]]), ["2.0", "3.0"])
+        XCTAssertEqual(asked([["اسم المدير المباشر:", "رقم الجوال:"], ["البريد الإلكتروني:"]]), ["0.1", "1.0"])
+        XCTAssertEqual(asked([["Student name:"], ["Signed by a parent or guardian"]]), ["0.0"])
+        XCTAssertEqual(asked([["اسم الطالب:"], ["رقم الجوال:"]]), [])
+        for heading in ["بيانات القرطاس", "Zorgle details", "Second applicant", "بيانات الكفيل", "Guarantor details", "Details of uncle", "بيانات المتقدم الثاني", "بيانات المتقدم ٢"] {
+            XCTAssertEqual(asked([[heading], ["Mobile:"]]), ["1.0"], heading)
+        }
+        for heading in ["Contact details", "البيانات الشخصية", "Applicant details", "First applicant", "بيانات الموظف", "Employment details", "Section 2", "القسم 2"] {
+            XCTAssertEqual(asked([[heading], ["Mobile:"]]), [], heading)
+        }
+    }
+
+    /// The title of a page says what the form is, not whose details it asks
+    /// for: a clinic's sheet, «تسجيل مراجع», was offered nothing.
+    func testATitleIsNotAHeading() {
+        for title in ["تسجيل مراجع", "نموذج زيارة الطبيب", "مجمع الطبيب الحديث", "سجل مراجعة العيادة", "طلب إجازة - المدير المباشر", "نموذج معلومات القرطاس"] {
+            XCTAssertEqual(asked([[title], ["اسم المريض:"], ["رقم الجوال:"]]), [], title)
+        }
+        for title in ["Doctor visit form", "Manager training registration", "Supplier information form"] {
+            XCTAssertEqual(asked([[title], ["Full name:"], ["Mobile:"]]), [], title)
+        }
+        XCTAssertEqual(asked([["الرقم:"], ["التاريخ:"], ["تسجيل مراجع"], ["اسم المريض:"], ["رقم الجوال:"]]), [])
+        XCTAssertEqual(asked([["مجمع الطبيب الحديث"], ["فرع الرياض"], ["تسجيل مراجع"], ["اسم المريض:"], ["رقم الجوال:"]]), [])
+    }
+
+    func testATitleAboutSomebodyElseAsksButForThePersonsOwn() {
+        for title in ["Emergency contact form", "Guarantor form"] {
+            XCTAssertEqual(asked([[title], ["Employee name:"], ["Mobile:"]]), ["2.0"], title)
+        }
+        XCTAssertEqual(asked([["نموذج الكفيل"], ["الاسم:"], ["رقم الجوال:"]]), ["1.0", "2.0"])
+        XCTAssertEqual(asked([["Emergency contact form"], ["Employee details"], ["Name:"], ["Emergency contact"], ["Telephone:"]]), ["4.0"])
+    }
+
+    func testAHeadingThatIsNoTitleStillCounts() {
+        for heading in ["Guarantor", "Doctor", "Witness details", "Second applicant"] {
+            XCTAssertEqual(asked([[heading], ["Name:"], ["Mobile:"]]), ["1.0", "2.0"], heading)
+        }
+        for heading in ["الكفيل", "موافقة المدير", "مندوب مقدم الطلب", "المدير المباشر"] {
+            XCTAssertEqual(asked([[heading], ["الاسم:"], ["رقم الجوال:"]]), ["1.0", "2.0"], heading)
+        }
+        // Further down, a form's word makes no title of it.
+        XCTAssertEqual(asked([["Full name:"], ["Email:"], ["ID number:"], ["Doctor report"], ["Name:"], ["Mobile:"]]), ["4.0", "5.0"])
+        XCTAssertEqual(asked([["Guarantor"], ["Personal information"], ["Mobile:"]]), ["2.0"])
+        // After a doctor's name, the patient's own name is the person's, and
+        // so is what follows it.
+        XCTAssertEqual(asked([["العيادة"], ["اسم الطبيب:"], ["اسم المريض:"], ["رقم الجوال:"]]), [])
+    }
+
+    /// The ids of the boxes asked about. A row is what stands on one line,
+    /// from the right in Arabic; a word with a colon has a box.
+    private func asked(_ rows: [[String]]) -> [String] {
+        var places: [FormSections.Placed] = []
+        var lines: [TextLine] = []
+        for (row, cells) in rows.enumerated() {
+            let top = CGFloat(40 + row * 30)
+            for (column, text) in cells.enumerated() {
+                let rtl = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+                let left = CGFloat(rtl ? 400 - column * 180 : 40 + column * 180), wide = CGFloat(text.count * 5)
+                lines.append(TestLines.line(text, x: Float(rtl ? left + 170 - wide : left), y: Float(top), width: Float(wide), height: 12, rtl: rtl))
+                guard text.hasSuffix(":") else { continue }
+                let box = rtl ? CGRect(x: left, y: top, width: 166 - wide, height: 15) : CGRect(x: left + wide + 4, y: top, width: 166 - wide, height: 15)
+                places.append(FormSections.Placed(id: "\(row).\(column)", label: text, rect: box))
+            }
+        }
+        return FormSections.aboutOthers(places, lines: lines).sorted()
     }
 }

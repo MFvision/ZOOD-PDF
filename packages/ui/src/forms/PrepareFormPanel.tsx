@@ -275,6 +275,7 @@ export function PrepareFormPanel() {
           />
         ))}
       </div>
+      <p className="tool-panel-note">{t('forms.byHand.radios')}</p>
 
       <CalculationEditor ready={ready} />
     </div>

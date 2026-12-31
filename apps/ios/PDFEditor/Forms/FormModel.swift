@@ -99,10 +99,27 @@ final class FormModel {
         let readOnly: Bool
         let widgets: [Widget]
         let options: [String]?
+        /// What each of a list's options shows, where the form stores
+        /// another value for it.
+        let optionLabels: [String]?
         let states: [String]?
         let editable: Bool?
+        /// The most characters a text field takes, where it says.
+        let maxLength: Int?
+        let format: Format?
 
         var id: String { name }
+
+        /// What the field's format script does (`forms.inspect`).
+        struct Format: Decodable, Equatable, Sendable {
+            let kind: String
+            let pattern: String?
+        }
+
+        /// What its box takes.
+        var box: FormBox {
+            FormBox(maxLength: maxLength ?? 0, datePattern: format?.kind == "date" ? format?.pattern : nil, hijri: format?.kind == "hijri")
+        }
 
         struct Widget: Decodable, Equatable, Sendable {
             let page: Int
@@ -159,6 +176,7 @@ final class FormModel {
 
     /// The fields the file already has, read again after every change.
     func readFields() async {
+        await model.typing.keep()
         guard fieldsRevision != model.revision else { return }
         let revision = model.revision
         struct Answer: Decodable { let fields: [Field] }
@@ -331,7 +349,16 @@ final class FormModel {
         working = true
         defer { working = false }
         do {
-            let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font])
+            // Nothing is written while one of them is not what the form takes.
+            if let refusal = try await FormChecks.refused(values, in: model).first {
+                if let limit = refusal.limit {
+                    error = "“\(refusal.title)” takes \(limit) characters at most. Nothing was filled in."
+                } else {
+                    error = "“\(refusal.value)” is not a value “\(refusal.title)” takes. Nothing was filled in."
+                }
+                return false
+            }
+            let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font] + AppFonts.more)
             guard let bytes = reply.blobs.first else { throw CoreError.badReply("no file") }
             try await model.replace(bytes: bytes, undoManager: undoManager)
             changes += 1

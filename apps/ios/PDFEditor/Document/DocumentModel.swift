@@ -60,7 +60,9 @@ final class DocumentModel: Identifiable, Hashable {
 
     /// The bytes as they stand: edited, or the original.
     var bytes: Data { edited ?? original }
-    var isEdited: Bool { edited != nil }
+    var isEdited: Bool { edited != nil || typing.waiting }
+    /// What is filled in on the pages themselves, on its way into the file.
+    @ObservationIgnored private(set) lazy var typing = PageTyping(model: self)
     var isReady: Bool { state == .ready }
 
     /// What the document's screen has open (`DocumentScreen`), shared by
@@ -243,6 +245,7 @@ final class DocumentModel: Identifiable, Hashable {
     /// `apply` with the arguments already as JSON (empty for none).
     @discardableResult
     func apply(_ op: String, json: String = "", blobs: [Data] = [], undoManager: UndoManager? = nil) async throws -> Reply {
+        await typing.keep()
         guard let core = await readyEngine() else { throw CoreError.closed }
         let before = edited
         let reply = try await core.call(op: op, args: json, blobs: blobs)
@@ -262,6 +265,7 @@ final class DocumentModel: Identifiable, Hashable {
     /// of undo (a paragraph replaced and a line added under it).
     @discardableResult
     func applyEdit<R: Sendable>(undoManager: UndoManager? = nil, _ body: @Sendable (Core) async throws -> R) async throws -> R {
+        await typing.keep()
         guard let core = await readyEngine() else { throw CoreError.closed }
         let before = edited
         let result = try await body(core)
@@ -294,29 +298,53 @@ final class DocumentModel: Identifiable, Hashable {
         registerUndo(to: before, passwordBefore: passwordBefore, with: undoManager)
     }
 
-    /// Hands PDFKit's whole rewrite of the document — after annotations it
-    /// added — to the core, which keeps only what changed as an incremental
-    /// update on the bytes as they stand. When the core cannot (the
-    /// protection differs), the rewrite is taken as it is.
-    ///
-    /// With `arabicFont`, the core then redraws text boxes and fields whose
-    /// words PDFKit wrote with a font that has no Arabic — shaped, in that
-    /// face, with a ToUnicode that reads back (`forms.fix_appearances`) —
-    /// before the bytes are taken, so the two are one step of undo.
-    func commitPDFKitChanges(undoManager: UndoManager? = nil, arabicFont: Data? = nil) async throws {
-        guard let pdf, let rewritten = pdf.dataRepresentation() else { throw CoreError.closed }
-        struct Args: Encodable { let password: String? }
-        let reply = try await Core.callStatic(op: "file.rebase", args: Args(password: password), blobs: [bytes, rewritten])
-        let rebased = reply.object["rebased"] as? Bool ?? false
-        var result = rebased ? (reply.blobs.first ?? rewritten) : rewritten
+    /// Marks on their way into the file, or off it.
+    struct MarkChange: Sendable {
+        /// The page the marks of each page of `marks` go on.
+        var pages: [Int] = []
+        /// A small PDF of blank pages holding the new marks alone.
+        var marks = Data()
+        var removed: [RemovedMark] = []
+    }
+
+    struct RemovedMark: Encodable, Sendable {
+        let page: Int
+        let subtype: String
+        /// `[x0, y0, x1, y1]` in the page's user space.
+        let rect: [Double]
+    }
+
+    /// Puts marks on the pages, or takes them off, through the core
+    /// (`file.annotate`): an incremental update of the bytes as they stand,
+    /// and one step of undo. PDFKit's own rewrite of the document never goes
+    /// into the file: it writes the pages' fonts again without what their
+    /// letters mean, and after one highlight a page's printed Arabic could
+    /// not be searched or copied (2026-12-31).
+    func annotate(_ change: MarkChange, undoManager: UndoManager? = nil, arabicFont: Data? = nil) async throws {
+        struct Args: Encodable { let password: String?; let pages: [Int]; let remove: [RemovedMark] }
+        // The pages are read again from the file after this: what was filled
+        // in on them goes in first.
+        await typing.keep()
+        let reply = try await Core.callStatic(op: "file.annotate",
+                                              args: Args(password: password, pages: change.pages, remove: change.removed),
+                                              blobs: change.pages.isEmpty ? [bytes] : [bytes, change.marks])
+        guard var result = reply.blobs.first else { throw CoreError.badReply("no file") }
         if let arabicFont {
-            let fixed = try await Core.callStatic(op: "forms.fix_appearances", args: Args(password: password), blobs: [result, arabicFont])
+            let fixed = try await Core.callStatic(op: "forms.fix_appearances", args: PasswordArgs(password: password), 
+                                                  // With the file as it stood, only what was just written is drawn.
+                                                  blobs: [result, arabicFont, bytes] + AppFonts.more)
             let redrawn = (fixed.object["comments"] as? Int ?? 0) + (fixed.object["fields"] as? Int ?? 0)
             if redrawn > 0, let bytes = fixed.blobs.first {
                 result = bytes
             }
         }
         try await replace(bytes: result, undoManager: undoManager)
+    }
+
+    /// Shows the file as it stands again, when what PDFKit holds is not in it.
+    func showAgain() {
+        loadPDFKit()
+        revision += 1
     }
 
     private func take(bytes: Data) {
@@ -374,6 +402,7 @@ final class DocumentModel: Identifiable, Hashable {
     /// Writes the edited bytes over the file, coordinated with anything else
     /// reading it. Only then do the original bytes change.
     func save() async throws {
+        await typing.keep()
         guard let url, let edited else { return }
         var writeError: NSError?
         var innerError: (any Error)?

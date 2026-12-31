@@ -99,12 +99,14 @@ struct DocumentWindow: View {
             case .background:
                 guard let model else { break }
                 // Pen strokes still on the canvas are part of it first.
-                if let editor = model.screen.editor, editor.hasUncommittedInk {
+                if model.screen.editor?.hasUncommittedInk == true || model.typing.mayHaveTyped {
+                    let editor = model.screen.editor
                     let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
                     let keeper = self.recovery
-                    editor.commitInk()
+                    editor?.commitInk()
                     Task {
-                        await editor.settle()
+                        await editor?.settle()
+                        await model.typing.keep()
                         if model.isEdited { keeper.keep(model.bytes, name: model.name) }
                         UIApplication.shared.endBackgroundTask(background)
                     }

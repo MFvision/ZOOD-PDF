@@ -109,7 +109,11 @@ struct DocumentView: View {
     }
 
     private func addToLibrary() {
-        library?.addToLibrary(model)
+        Task {
+            // The copy has what was just filled in on the page.
+            await model.typing.keep()
+            library?.addToLibrary(model)
+        }
         screen.libraryOfferClosed = true
     }
 
@@ -346,6 +350,11 @@ struct DocumentView: View {
             .onChange(of: search.current) {
                 if let hit = search.currentHit { model.currentPage = hit.page }
             }
+            // A tool or a sheet opens on the file as it is: what was filled in
+            // on the page goes into it first.
+            .onChange(of: screen.isBusy) { _, busy in
+                if busy { Task { await model.typing.keep() } }
+            }
             // Read aloud's bar, under the pages while it reads.
             .safeAreaInset(edge: .bottom) {
                 if reader.isActive {
@@ -476,6 +485,11 @@ struct DocumentView: View {
             } message: {
                 Text(editor?.error ?? "")
             }
+            .alert("Could not keep what you filled in", isPresented: Binding(get: { model.typing.refusal != nil }, set: { if !$0 { model.typing.refusal = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(model.typing.refusal ?? "")
+            }
             .alert("Could not make that change", isPresented: Binding(get: { edit?.error != nil }, set: { if !$0 { edit?.clearError() } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -555,7 +569,7 @@ struct DocumentView: View {
                            formSignature: tools?.preparing == true ? (tools?.form.signature ?? "") : "",
                            host: host,
                            highlights: search.highlighted, currentHighlight: showingSearch ? search.currentSelection : nil,
-                           currentPage: $model.currentPage, reader: reader)
+                           currentPage: $model.currentPage, reader: reader, typing: model.typing)
                     // Night mode: the pages inverted, hues turned back so a
                     // blue heading stays blue (the system's own smart invert).
                     .colorInvert(if: night)
@@ -742,7 +756,13 @@ struct DocumentView: View {
             Button("Protect…", systemImage: model.password != nil || model.metadata?.encrypted == true ? "lock.fill" : "lock") { showingProtect = true }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.protect")
-            Button("Compare…", systemImage: "square.split.2x1") { showingCompare = true }
+            Button("Compare…", systemImage: "square.split.2x1") {
+                // It takes the file as it is when it opens.
+                Task {
+                    await model.typing.keep()
+                    showingCompare = true
+                }
+            }
                 .accessibilityIdentifier("document.compare")
             Button("Signatures…", systemImage: "signature") { showingSignatures = true }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
@@ -901,6 +921,7 @@ struct SharedPDF: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .pdf) { shared in
+            await shared.model.typing.keep()
             let (bytes, name) = await MainActor.run { (shared.model.bytes, shared.model.name) }
             let folder = FileManager.default.temporaryDirectory.appending(path: "share-\(UUID().uuidString)", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

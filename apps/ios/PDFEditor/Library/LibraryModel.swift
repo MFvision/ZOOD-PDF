@@ -126,10 +126,13 @@ final class LibraryModel {
             // Pen strokes still on the canvas (the pen was not put down with
             // Done) become part of the document first, so they are asked
             // about with the rest instead of vanishing.
-            if let editor = left.screen.editor, editor.hasUncommittedInk {
-                editor.commitInk()
+            // Words typed on the page and not yet in the file likewise.
+            let editor = left.screen.editor
+            if editor?.hasUncommittedInk == true || left.typing.mayHaveTyped {
+                editor?.commitInk()
                 Task {
-                    await editor.settle()
+                    await editor?.settle()
+                    await left.typing.keep()
                     letGo(left)
                 }
             } else {
@@ -859,11 +862,13 @@ final class LibraryModel {
     /// for a long while without putting the pen down would lose all of it.
     func keepUnsavedCopies() {
         outOfSight = true
-        if let editor = opened?.screen.editor, editor.hasUncommittedInk {
+        if let opened, opened.screen.editor?.hasUncommittedInk == true || opened.typing.mayHaveTyped {
             let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
-            editor.commitInk()
+            let editor = opened.screen.editor
+            editor?.commitInk()
             Task {
-                await editor.settle()
+                await editor?.settle()
+                await opened.typing.keep()
                 if outOfSight { writeUnsavedCopies() }
                 UIApplication.shared.endBackgroundTask(background)
             }
