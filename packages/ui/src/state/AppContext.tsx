@@ -952,8 +952,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // disk, "already open" was answered, and the recovered copy was then
         // thrown away unread (launch review, 2026-11-15).
         const recovered = options?.recovered;
-        // Unless that tab has work of its own not saved yet, done since the
-        // start: it was replaced without a word (break-test, 2026-12-31).
+        // Without a path a name and a size are all there is to go by, and two
+        // files can share both: a form filled by two people, the second never
+        // opened (break-test, 2026-12-31). So what is in them is compared too.
+        if (open && !recovered && !nativePathOf(file)) {
+          const alike = tabsRef.current.filter((tab) => tabOf([tab], { name: file.name, size: file.size }));
+          const bytes = await file.arrayBuffer();
+          open = undefined;
+          for (const tab of alike) if (!open && (await holds(tab, bytes))) open = tab;
+        }
+        // Work brought back takes its file's tab, unless that has newer work of
+        // its own, not saved yet: it was replaced without a word (break-test, 2026-12-31).
         // Both stay then, the older beside the newer, under a name that says
         // which it is. It is no longer the file at that path.
         if (open && recovered && (await unsavedIn(open.key))) {
