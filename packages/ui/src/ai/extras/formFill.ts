@@ -100,10 +100,12 @@ export function linePieces(lines: readonly SpannedLine[], boxes: readonly PageRe
  */
 export function labelFor(rect: PageRect, lines: readonly TextLineData[], others: readonly PageRect[] = [], current = ''): string {
   const [x0, top, x1] = rect;
+  // Inside another field: what that one holds.
+  const held = (line: TextLineData) => others.some((box) => inBand(box, line) && line.x >= box[0] - 4 && line.x + line.width <= box[2] + 4);
   let best: { line: TextLineData; distance: number } | null = null;
   for (const line of lines) {
     const text = line.text.trim();
-    if (!text) continue;
+    if (!text || held(line)) continue;
     const lineBottom = line.y + line.height;
     const right = line.x + line.width;
     const above = lineBottom <= top + 2 && top - lineBottom < 40 && line.x < x1 && right > x0;
@@ -121,13 +123,12 @@ export function labelFor(rect: PageRect, lines: readonly TextLineData[], others:
         const taken = others.some((box) => {
           if (!inBand(box, line)) return false;
           const middle = (box[0] + box[2]) / 2;
-          // Inside another field: what that one holds.
-          if (line.x >= box[0] - 4 && right <= box[2] + 4) return true;
           if (line.x >= x1 - 4 ? middle > x1 && middle < line.x : middle < x0 && middle > right) return true;
           return !before && (rtl ? middle < line.x : middle > right);
         });
-        if (taken) continue;
-        distance = gap + (before ? 0 : NEAR / 2);
+        if (taken || gap > NEAR) continue;
+        // Before the box on its own line: nearer than anything above it, however wide the column.
+        distance = before ? gap / 4 : gap + NEAR / 2;
       }
     } else if (above) {
       const rtl = line.direction === 'rtl';
@@ -143,7 +144,10 @@ export function labelFor(rect: PageRect, lines: readonly TextLineData[], others:
 /** The form's fields a model may fill: text fields a person can type into. */
 export function fillableFields(model: FormModel, linesOf: (page: number) => readonly SpannedLine[]): FillField[] {
   const boxes = new Map<number, PageRect[]>();
-  for (const field of model.fields) for (const { page, rect } of field.widgets) boxes.set(page, [...(boxes.get(page) ?? []), rect]);
+  // Not the tick boxes: they stand among the words of a line, and one drawn a
+  // little high was taken for a box between the line above and its label.
+  const written = model.fields.filter((field) => field.type === 'text' || field.type === 'choice' || field.type === 'signature');
+  for (const field of written) for (const { page, rect } of field.widgets) boxes.set(page, [...(boxes.get(page) ?? []), rect]);
   const pieces = new Map<number, TextLineData[]>();
   for (const [page, on] of boxes) pieces.set(page, linePieces(linesOf(page), on));
   return model.fields

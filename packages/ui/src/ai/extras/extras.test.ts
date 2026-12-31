@@ -106,6 +106,20 @@ describe('smart form fill', () => {
     expect(labels([field('phone', [242, 133, 346, 149]), field('email', [198, 168, 551, 198])], above, own)).toEqual(['Phone:', 'Email']);
   });
 
+  it('is not put off by a tick box standing in the line', () => {
+    const line = drawn([['الجنسية:', 547]], 'rtl');
+    const tick = { ...field('male', [480, 98, 495, 112]), type: 'checkbox' } as FormModel['fields'][number];
+    expect(labels([field('a', [44, 96, 397, 120]), tick], line)).toEqual(['الجنسية:']);
+  });
+
+  it('prefers the label across a wide column to a title, or another field’s words, just above', () => {
+    const title = drawn([['نموذج طلب', 420]], 'rtl', 73);
+    const name = drawn([['الاسم:', 547], ['محمد', 390]], 'rtl', 100);
+    const id = drawn([['الهوية:', 547], ['1098', 390]], 'rtl', 135);
+    const boxes = [field('a', [44, 96, 397, 124], 'محمد'), field('b', [44, 131, 397, 159], '1098')];
+    expect(labels(boxes, title, name, id)).toEqual(['الاسم:', 'الهوية:']);
+  });
+
   it('leaves a second box after one label without it, and reads headings column by column', () => {
     const line = drawn([['Phone:', 20]]);
     expect(labels([field('code', [60, 98, 90, 116]), field('rest', [95, 98, 200, 116])], line)).toEqual(['Phone:', '']);
