@@ -124,3 +124,37 @@ web build at cb244a63 exit 0
 === B. L18: 'a signature turned twice in the same breath', 40 times with four at once
   40 passed (2.8m)
 === done 21:39
+
+=== D. scanned forms at cb244a63 (22:15 to 22:45 UTC), the second judge's 16 sheets and the builder's 8
+The second judge's sheets (/mnt/project-files/judge-finds/scan-fill/, e2e/j-d1.spec.ts), count to beat:
+19 ticks at 84bbb986, none on somebody else's blank.
+  At cb244a63: 19 ticks, none on somebody else's blank. By sheet, Arabic and English:
+    school trip 0 and 0 (the student's name is shown, not ticked)
+    visitor     3 and 4 (name, mobile, ID; the company in English; «جوال الموظف» shown, not ticked)
+    transfer    0 and 0
+    leave       2 and 2 (employee name, mobile)
+    clinic      3 and 3 (patient name, birth date, mobile)
+    other asks  1 and 1 (full name; home phone shown, not ticked)
+  The same sheet by sheet as at 84bbb986 (evidence/D1-scan-fill-judge2.txt). 12 to 17 s a sheet.
+  The four turned sheets: that test waits for a state the turned-page notice never gives, so it ran
+  out of time on each (4 "failed" of 16, the test's doing). Run again with a test of my own that
+  reads the pane every second: "Page 1 was scanned on its side or upside down. Turn it upright in
+  Organize pages first" after 8 to 9 s on all four, at 84bbb986 (two tried) and at cb244a63 (four).
+The builder's heading scans (/mnt/project-files/judge-finds/heading-scans/, 8 sheets): 11 ticks.
+    Personal details (ID, e-mail) then Notary / «القاضي» (name, mobile): ID and e-mail ticked,
+      the notary's name and mobile shown, not ticked
+    Contact details (e-mail) then Committee members / «أمين الصندوق»: e-mail ticked, the rest not
+    Owner / «المالك» alone: name and mobile ticked (3 in Arabic, with the e-mail)
+    Tenant and Owner on one sheet: nothing ticked, all four shown to choose
+  All as the rule says. No sheet has a tick under a heading about somebody else.
+
+=== Verdict: PASS at cb244a63 (first judge, 12-31 22:46 UTC)
+Before and after, case by case: 75 of the builder's tests fail on the old code and pass with the fix
+(3bb25b31 then b7b62d5e); blankOffers' 2 fail with wallet.ts and blankOffers.ts as at 3f73c084 and
+pass at cb244a63. My own headings: of 104 about another person 40 ticked the person's own before,
+0 now. 90 two-person forms: nothing ticked before or after. All 4,131 unit tests pass but my 7 OWN
+lines; 46 browser tests of My details, forms and scan fill pass; the scans above.
+Left over, small, written as row A36: of 85 headings that name the filler, 7 no longer tick both
+values. Five show the values to choose (Declarant, «النزيل», «المشتكي», «المقر», «الحاضر»): cautious,
+not wrong. Two offer nothing at all ("Signatory details", «مقدم الطلب الرئيسي»), as before the fix.
+Linux, web build and unit tests. Not run: Windows, a Mac, the iPhone's copy of the rule.
