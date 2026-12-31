@@ -249,6 +249,27 @@ fn alone(ink: &Ink, level: u8, r: [i32; 4], share: f32) -> bool {
     inked <= 2
 }
 
+/// Whether letters stand on both sides of a small box, as near as those of a
+/// word: looked at twice as faint, an o and an n of a title are closed boxes.
+/// The sides of a cell it stands in are no letters.
+pub(super) fn in_a_word(ink: &Ink, level: u8, t: &Tick) -> bool {
+    let (w, h) = (t.x1 - t.x0, t.y1 - t.y0);
+    let inked = |x: i32, from: i32, to: i32| {
+        let column = (from..to).filter(|y| ink.at(x, *y) >= level);
+        column.count() as i32
+    };
+    let near = |way: i32, share: f32| {
+        let edge = if way < 0 { t.x0 } else { t.x1 - 1 };
+        let reach = (w as f32 * share).round() as i32;
+        let first = (2..=reach)
+            .map(|k| edge + way * k)
+            .find(|x| inked(*x, t.y0, t.y1) > 2);
+        let rule = |x: i32| inked(x, t.y0 - h, t.y1 + h) * 10 >= 3 * h * 7;
+        first.is_some_and(|x| !rule(x) && !rule(x + way))
+    };
+    (near(-1, 0.4) && near(1, 0.75)) || (near(1, 0.4) && near(-1, 0.75))
+}
+
 /// Sides of a tick box, in pixels: 6 to 26 points.
 const SMALLEST: i32 = 12;
 const LARGEST: i32 = 55;
@@ -279,7 +300,7 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
             let side = b.w().min(b.h()) as f32;
             let alone = |share| alone(ink, level, [b.x0, b.y0, b.x1, b.y1], share);
             if l.inside.min(l.inside_round) <= 0.05 && alone(NEAR_BOX) {
-                if l.inside <= 0.05 && least >= 0.7 && mean >= 0.85 && l.corners >= 3 {
+                if l.inside <= 0.05 && least >= 0.8 && mean >= 0.85 && l.corners >= 3 {
                     found.push(Tick {
                         x0: b.x0,
                         y0: b.y0,
@@ -377,6 +398,9 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
 /// A box or a circle that lost some of its outline, and how much is there.
 /// Of a size the page is known to have, less will do.
 fn mended(ink: &Ink, level: u8, r: [i32; 4], round: bool, known: bool) -> Option<(f32, Tick)> {
+    /// At the size of letters, two of them side by side close nearly a box: a
+    /// 1 and a 2 do. More of it has to be there than of a larger one.
+    const LETTERS: i32 = 18;
     let l = look(ink, level, r);
     let inside = if round { l.inside_round } else { l.inside };
     if inside > 0.05 || !alone(ink, level, r, NEAR_PIECES) {
@@ -389,7 +413,9 @@ fn mended(ink: &Ink, level: u8, r: [i32; 4], round: bool, known: bool) -> Option
     } else if known {
         (least >= 0.35 && mean >= 0.66 && l.corners >= 2, mean)
     } else {
-        (least >= 0.6 && mean >= 0.78 && l.corners >= 2, mean)
+        let small = (r[2] - r[0]).min(r[3] - r[1]) < LETTERS;
+        let most = if small { 0.84 } else { 0.78 };
+        (least >= 0.6 && mean >= most && l.corners >= 2, mean)
     };
     enough.then_some((
         score,

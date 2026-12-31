@@ -21,6 +21,8 @@ pub(super) struct Ink {
     pub noise: f32,
     /// How light most of the page is, as it came.
     pub paper: u8,
+    /// How dark the light part of each small square is, as the page came.
+    ground: Vec<u8>,
 }
 
 impl Ink {
@@ -42,6 +44,7 @@ impl Ink {
             w: self.h,
             h: self.w,
             dark: turned_over(self.w, self.h, &self.dark),
+            ground: Vec::new(),
             ..*self
         }
     }
@@ -52,6 +55,7 @@ impl Ink {
             w,
             h,
             dark,
+            ground: Vec::new(),
             ..*self
         }
     }
@@ -149,8 +153,14 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
     // A square full of ink takes its paper from its neighbours; a page's
     // black surround stays black, however far it goes.
     let floor = (0.45 * f32::from(paper)) as u8;
+    let own = level.clone();
     let level = widen(&widen(&level, cols, rows, u8::max), cols, rows, u8::min);
     let level: Vec<u32> = level.iter().map(|v| u32::from((*v).max(floor))).collect();
+    let ground = level
+        .iter()
+        .zip(own)
+        .map(|(paper, own)| (paper.saturating_sub(u32::from(own)) * 255 / (*paper).max(1)) as u8)
+        .collect();
     // Half the squares waver less than this between their 25th and 65th
     // hundredth: 1.06 standard deviations of an even grain.
     let noise = f32::from(quantile(&spread, tiles, 0.5)) / 1.06 * 255.0 / f32::from(paper);
@@ -191,19 +201,30 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
         dark,
         noise,
         paper,
+        ground,
     })
 }
 
 /// How dark a point must be to count as ink: half of what the page's print
-/// usually is, and well clear of the paper's grain.
+/// usually is, and well clear of the paper's grain. Print is dark on a lighter
+/// ground: the table a sheet was photographed on, a bar of colour and a tint
+/// are as wide as their squares, and none of it.
 pub(super) fn ink_level(ink: &Ink) -> u8 {
     let mut counts = [0u32; 256];
-    for v in ink.dark.iter().step_by(3) {
-        counts[*v as usize] += 1;
-    }
-    let from = (6.0 * ink.noise).max(46.0) as usize;
-    for n in counts.iter_mut().take(from.min(250)) {
-        *n = 0;
+    let from = (6.0 * ink.noise).max(46.0) as u8;
+    let columns = ink.w.div_ceil(TILE);
+    for (row, grounds) in ink
+        .dark
+        .chunks(ink.w * TILE)
+        .zip(ink.ground.chunks(columns))
+        .flat_map(|(rows, grounds)| rows.chunks_exact(ink.w).map(move |row| (row, grounds)))
+    {
+        for (part, ground) in row.chunks(TILE).zip(grounds) {
+            let least = ground.saturating_add(from);
+            for v in part.iter().step_by(3).filter(|v| **v >= least) {
+                counts[*v as usize] += 1;
+            }
+        }
     }
     let total: u32 = counts.iter().sum();
     if total == 0 {

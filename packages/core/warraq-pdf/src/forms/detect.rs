@@ -823,6 +823,18 @@ pub(super) fn further(
     others: &[[f32; 4]],
     cells: &[[f32; 4]],
 ) -> Option<[f32; 4]> {
+    further_within(LABEL_REACH, region, rightwards, marks, others, cells)
+}
+
+/// The same with a reach of its own.
+pub(super) fn further_within(
+    reach: f32,
+    region: [f32; 4],
+    rightwards: bool,
+    marks: &[Mark],
+    others: &[[f32; 4]],
+    cells: &[[f32; 4]],
+) -> Option<[f32; 4]> {
     let gap = marks
         .iter()
         .filter(|m| {
@@ -837,7 +849,7 @@ pub(super) fn further(
             }
         })
         .fold(f32::MAX, f32::min);
-    if gap > LABEL_REACH {
+    if gap > reach {
         return None;
     }
     let gap = (gap - 1.0).max(0.0);

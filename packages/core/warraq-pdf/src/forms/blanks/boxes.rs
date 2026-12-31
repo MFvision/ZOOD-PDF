@@ -236,8 +236,15 @@ fn carried(lines: &mut Vec<Line>, others: &[Line]) {
             .filter(|o| spans(o, l.at, reach(o)))
             .map(|o| (o.at, reach_to(l, o)))
             .collect();
-        let meets = |end: f32| crossing.iter().any(|(at, _)| (at - end).abs() <= MEET);
-        if !meets(l.from) {
+        // Those it meets already, a hair off: of two at nearly one place the
+        // further, or its cell would stay open by that hair.
+        let met = |end: f32| {
+            let near = crossing.iter().map(|(at, _)| *at);
+            near.filter(move |at| (at - end).abs() <= MEET)
+        };
+        if let Some(at) = met(l.from).min_by(f32::total_cmp) {
+            l.from = l.from.min(at);
+        } else {
             let before = crossing.iter().filter(|(at, _)| *at < l.from);
             if let Some((at, reach)) = before.max_by(|a, b| a.0.total_cmp(&b.0)) {
                 if l.from - at <= *reach {
@@ -245,7 +252,9 @@ fn carried(lines: &mut Vec<Line>, others: &[Line]) {
                 }
             }
         }
-        if !meets(l.to) {
+        if let Some(at) = met(l.to).max_by(f32::total_cmp) {
+            l.to = l.to.max(at);
+        } else {
             let after = crossing.iter().filter(|(at, _)| *at > l.to);
             if let Some((at, reach)) = after.min_by(|a, b| a.0.total_cmp(&b.0)) {
                 if at - l.to <= *reach {
@@ -667,13 +676,17 @@ pub(super) fn under_captions(sheet: &Sheet) -> Vec<Found> {
             && cell_above(cell, cells)
                 .is_some_and(|c| sheet.is_written(c) && caption(&c).is_none());
         let heads = !row.is_empty() && cells.iter().filter(below).any(|c| !sheet.is_written(*c));
-        // A box on its own with its label over it: what is in it is an answer.
+        // A box on its own with its label over it: what is in it is an answer,
+        // unless it is written a good deal smaller than what is over it. Then
+        // that is a heading, and this the label.
         let answered = || {
             let beside = |right| neighbour(cell, cells, right);
+            let over = above(cell, print, 12.0);
             beside(true).or(beside(false)).is_none()
                 && !cells.iter().any(|c| below(&c))
                 && cell_above(cell, cells).is_none()
-                && !above(cell, print, 12.0).is_empty()
+                && middle(over.iter().map(|m| m.bottom - m.top))
+                    .is_some_and(|tall| own.tall >= 0.8 * tall)
         };
         let rect = [cell[0] + 1.5, own.foot + 1.0, cell[2] - 1.5, cell[3] - 1.5];
         if full || headed || heads || answered() || !sheet.seen.even(rect) {

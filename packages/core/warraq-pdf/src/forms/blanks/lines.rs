@@ -897,6 +897,9 @@ fn dotted_under(l: &Candidate, sheet: &Sheet) -> bool {
 
 /// Finds how high one can write on a line, and whether one still can.
 fn free(l: &mut Candidate, all: &[Candidate], sides: &[Rule], sheet: &Sheet, usual: f32) -> bool {
+    if l.dotted && sheet.seen.dusty([l.from, l.y - 13.0, l.to, l.y - 3.0]) {
+        return false;
+    }
     // What stands on it, and what hangs over it.
     let mut standing: Vec<&Mark> = Vec::new();
     let mut over: Vec<(f32, f32)> = Vec::new(); // how far up, how wide

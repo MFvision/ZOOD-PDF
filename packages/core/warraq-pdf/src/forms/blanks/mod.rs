@@ -122,7 +122,7 @@ impl<'a> Sheet<'a> {
         let letters = seen
             .rules
             .iter()
-            .filter(|l| lines::is_a_letters(l) && !closes(l, &cells))
+            .filter(|l| !l.edge && lines::is_a_letters(l) && !closes(l, &cells))
             .map(|l| {
                 let half = (l.thick / 2.0).max(0.4);
                 if l.horizontal {
@@ -140,11 +140,24 @@ impl<'a> Sheet<'a> {
                     .any(|(c, _)| inside([c[0] - 2.0, c[1], c[2] + 2.0, c[3] + 1.0], x, y))
             });
         let (slashes, solid) = solid.split_at(seen.slashes.min(solid.len()));
-        let mut print: Vec<Mark> = solid.iter().map(mark).collect();
+        // A speck that ran into the side of a cell is a clot of that side, and
+        // writes nothing in it.
+        let clot = |r: &&[f32; 4]| {
+            let (x, y) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+            let on = |at: f32, a: f32, b: f32| (at - a).abs().min((at - b).abs()) <= 1.6;
+            r[2] - r[0] <= 5.0
+                && r[3] - r[1] <= 4.0
+                && cells.iter().any(|c| {
+                    (on(y, c[1], c[3]) && x > c[0] - 1.0 && x < c[2] + 1.0)
+                        || (on(x, c[0], c[2]) && y > c[1] - 1.0 && y < c[3] + 1.0)
+                })
+        };
+        let (clots, solid): (Vec<&[f32; 4]>, Vec<&[f32; 4]>) = solid.iter().partition(clot);
+        let mut print: Vec<Mark> = solid.into_iter().map(mark).collect();
         print.extend(slashes.iter().map(|r| Mark::slash(*r, seen.body)));
         print.extend(letters.map(|r| mark(&r)));
         let solid = print.len();
-        print.extend(dots.iter().map(mark));
+        print.extend(clots.into_iter().chain(dots).map(mark));
         // Something is written in a cell when it holds letters: a cell that is
         // only filled with colour, as a bar of a chart is, holds none.
         let fills = |c: &[f32; 4], m: &Mark| {
@@ -306,7 +319,10 @@ impl Label {
 pub(super) fn captioned(rect: [f32; 4], print: &[Mark]) -> Option<[f32; 2]> {
     /// Room over a line for a name to be signed, in points.
     const TO_SIGN: f32 = 22.0;
-    let under = row_under(rect, print);
+    // Dust, and the dots of letters, are no words.
+    let small = |m: &Mark| m.bottom - m.top <= 2.0 && m.x1 - m.x0 <= 2.0;
+    let mut under = row_under(rect, print);
+    under.retain(|m| !small(m));
     if under.is_empty() {
         return None;
     }
@@ -316,7 +332,7 @@ pub(super) fn captioned(rect: [f32; 4], print: &[Mark]) -> Option<[f32; 2]> {
     let to = under.iter().map(|m| m.x1).fold(f32::MIN, f32::max);
     // The same row of print past the ends of the line: a paragraph that
     // happens to run under it.
-    let runs_on = print.iter().any(|m| {
+    let runs_on = print.iter().filter(|m| !small(m)).any(|m| {
         m.cy() > head - 1.0
             && m.cy() < foot + 1.0
             && ((m.x1 > rect[2] + 3.0 && m.x0 < to + 2.0 * m.size && m.x0 > rect[0])
@@ -329,7 +345,7 @@ pub(super) fn captioned(rect: [f32; 4], print: &[Mark]) -> Option<[f32; 2]> {
         let over = [rect[0] + 2.0, rect[1] - TO_SIGN, rect[2] - 2.0, rect[1]];
         ((from - rect[0]).abs() <= 4.0 || (rect[2] - to).abs() <= 4.0)
             && to - from <= 0.6 * length
-            && !print.iter().any(|m| {
+            && !print.iter().filter(|m| !small(m)).any(|m| {
                 let (more, near) = (foot + 1.3 * m.size, m.x1 > from && m.x0 < to);
                 (near && m.top > foot && m.top < more)
                     || (m.x1 > over[0] && m.x0 < over[2] && m.bottom > over[1] && m.top < over[3])
@@ -383,7 +399,15 @@ fn ends_in_a_colon<'m>(
     let (Some(a), Some(b), None) = (last.next(), last.next(), last.next()) else {
         return false;
     };
+    // Two specks can lie so by chance: a dot of print is larger than a speck
+    // of dust, and its fellow right under it.
     let small = 0.32 * body.max(9.0);
-    let dot = |m: &Mark| m.x1 - m.x0 <= small && m.bottom - m.top <= small;
-    dot(a) && dot(b) && (0.2 * body..=0.75 * body).contains(&(a.cy() - b.cy()).abs())
+    let dot = |m: &Mark| {
+        let (w, h) = (m.x1 - m.x0, m.bottom - m.top);
+        w <= small && h <= small && w + h >= 0.145 * body
+    };
+    dot(a)
+        && dot(b)
+        && (a.cx() - b.cx()).abs() <= 0.8
+        && (0.2 * body..=0.75 * body).contains(&(a.cy() - b.cy()).abs())
 }

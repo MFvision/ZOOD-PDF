@@ -51,6 +51,7 @@ pub(super) fn boxes(ink: &Ink, level: u8, across: &[Stroke]) -> (Vec<[f32; 4]>, 
             lean: -top.lean,
             thick: 2.0,
             tied: [false; 2],
+            nicked: false,
         }));
         let wide = columns.windows(2).filter(|x| x[1] - x[0] >= LEAST);
         out.extend(wide.map(|x| [x[0] + 0.5, y0 + 0.5, x[1] + 0.5, y1 + 0.5]));

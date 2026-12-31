@@ -12,6 +12,11 @@ use super::paper::Ink;
 const REACH: usize = 9;
 /// The thickest line, in pixels: thicker is a bar, which has edges instead.
 const THICKEST: usize = 7;
+/// From where on a line has to be ink all through, in pixels.
+const THICK: f32 = 4.0;
+/// The largest dot of a line to write on, in pixels: the letters of small
+/// print are larger, and in step too.
+const THICKEST_DOT: f32 = 5.5;
 /// Points on lines read on one page at most, and lines followed. A page of
 /// print has a twentieth of this; past it the picture is a hatching or a
 /// weave, and nobody fills those in.
@@ -46,6 +51,9 @@ pub(super) struct Stroke {
     pub thick: f32,
     /// Whether ink goes on right from its start, and from its end.
     pub tied: [bool; 2],
+    /// A dotted one that could be a ruled one full of nicks: a hair line that
+    /// a copier made black and white can keep step like dashes.
+    pub nicked: bool,
 }
 
 impl Stroke {
@@ -237,6 +245,15 @@ pub(super) struct Course {
     pub off: f32,
 }
 
+impl Course {
+    /// Whether a piece of the line, as (start, end) from its first column, is
+    /// a part of a stroke found on it.
+    fn lies_in(&self, piece: &(usize, usize), s: &Stroke) -> bool {
+        let at = |i: usize| (self.from + i as i32) as f32;
+        at(piece.0) >= s.from - 0.5 && at(piece.1) <= s.to + 0.5
+    }
+}
+
 pub(super) fn course(line: &[Point]) -> Option<Course> {
     let n = line.len() as f32;
     let (first, last) = (line.first()?, line.last()?);
@@ -303,7 +320,7 @@ pub(super) fn middle(values: &mut [f32]) -> f32 {
 
 /// What a followed line is on the page itself: one ruled line or more, a row
 /// of dots, or nothing (the foot of a line of print, most often).
-fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> {
+fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32, dashes: bool) -> Vec<Stroke> {
     let Some(course) = course(line) else {
         return Vec::new();
     };
@@ -334,6 +351,7 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
             lean: course.lean,
             thick,
             tied,
+            nicked: false,
         }
     };
     // A hair line that a copier made black and white is a row of specks, and
@@ -350,22 +368,32 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
     }
     let enough = (0.45 * f32::from(usual)).max(3.0 * ink.noise).max(12.0) as u8;
     let on: Vec<bool> = dark.iter().map(|v| *v >= enough).collect();
-    let pieces = runs(&on);
-    let dots = dotted(&pieces, &touched);
+    let mut pieces = runs(&on);
+    let dots = if dashes && thick <= THICKEST_DOT {
+        dotted(&pieces, &touched)
+    } else {
+        Vec::new()
+    };
+    let mut out: Vec<Stroke> = Vec::new();
     if dots.iter().any(|(a, b)| (b - a) as f32 >= shortest) {
         if !most_of(dots.iter().map(|(a, b)| b - a).sum()) {
             return whole().into_iter().collect();
         }
-        return dots
-            .into_iter()
-            .map(|dots| run_together(dots, &pieces, &touched))
-            .filter(|(a, b)| (b - a) as f32 >= shortest)
-            .map(|(a, b)| stroke(Kind::Dotted, a, b, [false; 2]))
-            .collect();
+        for (a, b) in dots {
+            let (a, b) = run_together((a, b), &pieces, &touched);
+            if (b - a) as f32 >= shortest {
+                out.push(Stroke {
+                    nicked: nicked(&pieces, a, b),
+                    ..stroke(Kind::Dotted, a, b, [false; 2])
+                });
+            }
+        }
+        // The rest of its row: of `____/____` one part can have come through
+        // whole, and another as dashes.
+        pieces.retain(|p| !out.iter().any(|s| course.lies_in(p, s)));
     }
     // Pieces with a small, clean gap between them are one line, broken on
     // the scan; a slash or a word in the gap, or a wide one, parts two.
-    let mut out: Vec<Stroke> = Vec::new();
     let mut joined: Vec<(usize, usize)> = Vec::new();
     for (a, b) in pieces {
         match joined.last_mut() {
@@ -379,9 +407,23 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
         }
     }
     let least = SHORTEST.max(4.0 * thick);
+    // A thick line is ink all through; a word in small print, seen as one, is
+    // letters with paper between them.
+    let solid = |a: usize, b: usize| {
+        let reach = (half - 1.0).max(0.0) as i32;
+        let (mut inked, mut all) = (0, 0);
+        for (x, row) in (course.from..).zip(&course.rows).take(b).skip(a) {
+            let y = row.round() as i32;
+            inked += (-reach..=reach)
+                .filter(|by| ink.at(x, y + by) >= enough)
+                .count();
+            all += 2 * reach as usize + 1;
+        }
+        inked * 5 >= all * 4
+    };
     for (a, b) in joined {
         let length = (b - a) as f32;
-        if length < least {
+        if length < least || (thick >= THICK && !solid(a, b)) {
             continue;
         }
         // Something beside it all along is no letter: the other line of a
@@ -483,6 +525,18 @@ fn without_feet(on: &[bool], touched: &[bool], start: usize, end: usize) -> (usi
         to = *a;
     }
     (from, to)
+}
+
+/// Whether all that a row of pieces lacks for a line are nicks: gaps of a
+/// pixel or three, with most of the line there.
+fn nicked(pieces: &[(usize, usize)], from: usize, to: usize) -> bool {
+    let within: Vec<_> = pieces.iter().filter(|p| p.0 >= from && p.1 <= to).collect();
+    let mut gaps: Vec<f32> = within
+        .windows(2)
+        .map(|p| (p[1].0 - p[0].1) as f32)
+        .collect();
+    let inked: usize = within.iter().map(|p| p.1 - p.0).sum();
+    middle(&mut gaps) <= 3.0 && inked * 10 >= to.saturating_sub(from) * 6
 }
 
 /// Where a line begins and ends that is long, dead straight and has nothing
@@ -723,9 +777,11 @@ fn joined(ink: &Ink, level: u8, mut strokes: Vec<Stroke>) -> Vec<Stroke> {
     out
 }
 
-/// The lines along the picture's rows, `shortest` pixels long or more.
-/// `None` when it has more of them than any form.
-pub(super) fn across(ink: &Ink, level: u8, shortest: f32) -> Option<Vec<Stroke>> {
+/// The lines along the picture's rows, `shortest` pixels long or more, and
+/// with `dashes` the rows of dots and dashes too: nobody writes on those that
+/// run down a page, and a hair line that a copier left in pieces looks like
+/// them. `None` when it has more lines than any form.
+pub(super) fn across(ink: &Ink, level: u8, shortest: f32, dashes: bool) -> Option<Vec<Stroke>> {
     if ink.w < 4 * REACH || ink.h < 4 * THICKEST {
         return Some(Vec::new());
     }
@@ -733,7 +789,7 @@ pub(super) fn across(ink: &Ink, level: u8, shortest: f32) -> Option<Vec<Stroke>>
     let points = points(ink, &soft)?;
     let mut out = Vec::new();
     for line in followed(points, ink.w, ink.h, SHORTEST, 2) {
-        out.extend(measured(ink, level, &line, shortest));
+        out.extend(measured(ink, level, &line, shortest, dashes));
     }
     // A page of print has loose pieces by the hundred, and they are the first
     // to go; lines past the limit are a hatching.

@@ -199,6 +199,13 @@ impl Seen {
         shade.total > 0 && shade.from(SHADED as usize) * 4 >= shade.total * 3
     }
 
+    /// Whether an area is strewn with specks: a tint that a copier made black
+    /// and white, where some always lie in a row.
+    pub fn dusty(&self, area: [f32; 4]) -> bool {
+        let dark = self.patches.counted(&self.patches.dark, area);
+        dark.from(10) * 3 > dark.total
+    }
+
     /// Whether an area is dark for the most part: what a sheet lies on.
     pub fn dark(&self, area: [f32; 4]) -> bool {
         let dark = self.patches.counted(&self.patches.dark, area);
@@ -261,14 +268,11 @@ pub fn look(grey: &Grey) -> Option<Seen> {
     let x = |px: f32| (px + left) / DENSITY;
     let y = |px: f32| (px + top) / DENSITY;
 
-    let mut across = strokes::across(&ink, level, SHORTEST_ACROSS * DENSITY)?;
-    let mut down = strokes::across(&ink.turned_over(), level, SHORTEST_DOWN * DENSITY)?;
+    let mut across = strokes::across(&ink, level, SHORTEST_ACROSS * DENSITY, true)?;
+    let mut down = strokes::across(&ink.turned_over(), level, SHORTEST_DOWN * DENSITY, false)?;
+    nicked(&mut across, &down);
     across.retain(|s| shades.drawn(s, [ink.w, ink.h], ink.noise, false));
-    down.retain(|s| {
-        s.kind != Kind::Dotted
-            && !shapes::is_slash(s)
-            && shades.drawn(s, [ink.h, ink.w], ink.noise, true)
-    });
+    down.retain(|s| !shapes::is_slash(s) && shades.drawn(s, [ink.h, ink.w], ink.noise, true));
     claimed(&mut across, true);
     claimed(&mut down, false);
     let edges = shades.edges(ink.noise, SHORTEST_ACROSS, SHORTEST_DOWN);
@@ -285,6 +289,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         let apart: Vec<shapes::Tick> = more
             .into_iter()
             .filter(|t| !ticks.iter().any(|o| o.meets(t)))
+            .filter(|t| !shapes::in_a_word(&ink, faint, t))
             .collect();
         ticks.extend(apart);
     }
@@ -382,6 +387,24 @@ pub fn look(grey: &Grey) -> Option<Seen> {
             noise: ink.noise,
         },
     })
+}
+
+/// The hair lines of a table that a copier left in pieces, some of them as
+/// even as dashes: lines down the page meet them, and none meet the dashes one
+/// writes on.
+fn nicked(across: &mut [Stroke], down: &[Stroke]) {
+    const MEET: f32 = 4.0 * DENSITY;
+    for s in across.iter_mut().filter(|s| s.nicked) {
+        let meets = |d: &&Stroke| {
+            let x = d.row(s.at);
+            d.kind == Kind::Ruled
+                && (s.from - MEET..=s.to + MEET).contains(&x)
+                && (d.from - MEET..=d.to + MEET).contains(&s.row(x))
+        };
+        if down.iter().filter(meets).nth(1).is_some() {
+            s.kind = Kind::Ruled;
+        }
+    }
 }
 
 /// Leaves out the short pieces that are no line's: a piece goes on from a

@@ -17,8 +17,8 @@ use warraq_text::PositionedGlyph;
 
 use super::captioned;
 use crate::forms::detect::{
-    above, along, arabic, below, beside, cell_above, either_side, further, has_letters, inside,
-    neighbour, text_of, within, word_count, Found, Mark, Origin, Proposal,
+    above, along, arabic, below, beside, cell_above, either_side, further, further_within,
+    has_letters, inside, neighbour, text_of, within, word_count, Found, Mark, Origin, Proposal,
 };
 
 /// Cells looked at along a row or up a column at most.
@@ -223,12 +223,22 @@ impl Page<'_> {
             .unwrap_or_default()
     }
 
+    /// The question a row of ticks answers: as long as it is, and as far off
+    /// as the page is wide.
+    fn question(&self, rect: [f32; 4], right: bool) -> String {
+        const WIDTH: f32 = 600.0;
+        further_within(WIDTH, rect, right, self.marks, self.regions, self.cells)
+            .map(|nearer| self.near(nearer, right))
+            .unwrap_or_default()
+    }
+
     fn over(&self, rect: [f32; 4], reach: f32) -> Option<String> {
         self.text(&along(above(rect, self.marks, reach), self.marks))
     }
 
     fn under(&self, rect: [f32; 4]) -> Option<String> {
-        captioned(rect, self.marks)?;
+        // The line one writes on, and not the room over it.
+        captioned([rect[0], rect[3] - 1.0, rect[2], rect[3]], self.marks)?;
         self.text(&below(rect, self.marks, 14.0))
     }
 }
@@ -371,7 +381,7 @@ pub(in crate::forms) fn in_columns(proposals: &mut [Proposal], page: &Page) {
             };
             let near = page.near(*rect, right);
             if near.is_empty() {
-                page.far(*rect, right)
+                page.question(*rect, right)
             } else {
                 near
             }
