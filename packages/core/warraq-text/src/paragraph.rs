@@ -447,24 +447,15 @@ pub fn layout_paragraph(
     let mut raw_lines: Vec<(String, usize, bool)> = vec![];
     let mut row = 0;
     for typed in typed_lines(text) {
-        // greedy first-fit on space boundaries
-        let mut cur = String::new();
-        for w in typed.split(BLANKS).filter(|w| !w.is_empty()) {
-            let candidate = if cur.is_empty() {
-                w.to_string()
-            } else {
-                format!("{cur} {w}")
-            };
-            if !cur.is_empty() && width_of(&candidate).1 > max_width {
-                raw_lines.push((std::mem::take(&mut cur), row, false));
-                row += 1;
-                cur = w.to_string();
-            } else {
-                cur = candidate;
-            }
-        }
-        if !cur.is_empty() {
-            raw_lines.push((cur, row, true));
+        let words: Vec<&str> = typed.split(BLANKS).filter(|w| !w.is_empty()).collect();
+        let mut rest = words.as_slice();
+        while !rest.is_empty() {
+            let fit = most_that_fit(rest, |line| width_of(line).1 <= max_width);
+            let (line, after) = rest.split_at(fit);
+            raw_lines.push((line.join(" "), row, after.is_empty()));
+            // The text's own end of the line is counted below.
+            row += usize::from(!after.is_empty());
+            rest = after;
         }
         row += 1;
     }
@@ -506,6 +497,30 @@ pub fn layout_paragraph(
             }
         })
         .collect()
+}
+
+/// How many of `words` stand on one line that `fits`: the first always does,
+/// however wide it is.
+///
+/// Measured in steps that double and then halve. A line that was measured
+/// again with each word it took, all of it every time, took fifteen seconds
+/// when it was ten thousand letters long.
+fn most_that_fit(words: &[&str], fits: impl Fn(&str) -> bool) -> usize {
+    // So many fit, and so many do not.
+    let (mut fit, mut over) = (1, words.len() + 1);
+    while fit + 1 < over {
+        let tried = if over > words.len() {
+            (2 * fit).min(words.len())
+        } else {
+            (fit + over) / 2
+        };
+        if fits(&words[..tried].join(" ")) {
+            fit = tried;
+        } else {
+            over = tried;
+        }
+    }
+    fit
 }
 
 /// What stands between two words of a line and may be broken at. A
@@ -716,6 +731,41 @@ mod tests {
                 .join(" "),
             text
         );
+    }
+
+    #[test]
+    fn a_line_takes_the_words_it_would_take_one_at_a_time() {
+        let s = Shaper::new(AMIRI).unwrap();
+        let text =
+            "Invoice 42 فاتورة رقم ١٢٣ for شركة المثال، شارع الملك فهد and more words to wrap";
+        let words: Vec<&str> = text.split(' ').collect();
+        for from in 0..words.len() {
+            let rest = &words[from..];
+            // How wide the line is with its first one, two, three words.
+            let widths: Vec<f32> = (1..=rest.len())
+                .map(|n| s.shape_line(&rest[..n].join(" ")))
+                .map(|line| line.iter().map(|g| g.x_advance).sum())
+                .collect();
+            let width = |line: &str| widths[line.split(' ').count() - 1];
+            for most in (0..80).map(|k| k as f32 * 400.0) {
+                let one_at_a_time = widths.iter().skip(1).take_while(|w| **w <= most).count() + 1;
+                let fit = most_that_fit(rest, |line| width(line) <= most);
+                assert_eq!(fit, one_at_a_time, "{most} from {from}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_line_is_not_measured_again_for_each_of_its_words() {
+        let words = vec!["a"; 10_000];
+        let measured = std::cell::Cell::new(0);
+        let fit = most_that_fit(&words, |line| {
+            measured.set(measured.get() + line.len());
+            true
+        });
+        assert_eq!(fit, 10_000);
+        // Its 20 000 letters and spaces, two or three times over.
+        assert!(measured.get() < 60_000, "{}", measured.get());
     }
 
     #[test]
