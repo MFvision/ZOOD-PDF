@@ -105,7 +105,7 @@ import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksTo
 import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
 import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
-import { leftToThePerson, takesAway } from './losing';
+import { asksToSee, leftToThePerson, takesAway } from './losing';
 import { getSettings } from '../state/settings';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
@@ -118,7 +118,7 @@ import type { Shortcut } from './shortcuts';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
-import { PLANNER_PROMPT, arrange, asksToBeReminded, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
+import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
 import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
@@ -2254,7 +2254,7 @@ function Island() {
     // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
     const setting = named && !about && !asksSomethingElse(words) && !asksOfAnother(words);
     // "Ping me in ten minutes", «حط منبه»: kept as a note, and said that it is only that; never left for a model to write as if it were done.
-    if (named && !about && asksToBeReminded(words)) return await remember(words, spoken);
+    if (!chosen && !past && (startsAsAReminder(words) || (named && !about && asksToBeReminded(words)))) return await remember(words, spoken);
     // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
     const shortcut = named && !moment.ours ? shortcutAsked(words) : null;
     if (shortcut) return await shortcutLane(words, shortcut, spoken);
@@ -2537,6 +2537,11 @@ function Island() {
       if (empties) {
         verdict.current = answered(translate(language, 'ask.setting.yoursNote'));
         return (sayOnly(words, translate(language, 'ask.setting.yours', { name: named.name, what: translate(language, empties) }), spoken), true);
+      }
+      // "Fewer undo steps" names no number: the setting is shown, nothing is changed, and no tick says it was.
+      if (asked && done.ran && mode === 'do' && asked.value === null && !asksToSee(words)) {
+        verdict.current = answered('');
+        return (sayOnly(words, translate(language, 'ask.setting.choose', vars), spoken), true);
       }
       const say = unknown
         ? translate(language, 'ask.setting.unknown')

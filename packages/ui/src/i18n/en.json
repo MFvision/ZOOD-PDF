@@ -3626,6 +3626,7 @@
   "ask.setting.done": "Done. {name}: {choice}.",
   "ask.setting.same": "{name} is already {choice}.",
   "ask.setting.here": "Here's {name}, lit in Settings.",
+  "ask.setting.choose": "Here's {name}, lit in Settings. Nothing has changed yet: choose what you want there.",
   "ask.setting.yours": "Nothing has changed yet. “{name}” is lit in Settings. What it does: {what} Press its button there if you want it, and ZOOD asks you once more.",
   "ask.setting.yoursNote": "Not done: the button is yours to press.",
   "ask.away.versions": "ZOOD will keep only the last {n} earlier versions of each file. Older ones are deleted the next time you save that file.",

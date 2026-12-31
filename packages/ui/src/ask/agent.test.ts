@@ -5,6 +5,7 @@ import {
   arrange,
   asksHow,
   asksToBeReminded,
+  startsAsAReminder,
   asksToRemember,
   factOf,
   fileNamed,
@@ -192,6 +193,16 @@ describe("Ask ZOOD's planner", () => {
     expect(factOf('remember that my manager is Khalid')).toBe('my manager is Khalid');
     expect(factOf('تذكر إن مديري اسمه خالد')).toBe('مديري اسمه خالد');
     expect(factOf('remind me to call the bank tomorrow at ten')).toBe('remind me to call the bank tomorrow at ten');
+  });
+
+  it('keeps a reminder with a moment or a matter in it: when I get home, about the rent', () => {
+    for (const words of ['remind me when I get home to water the plants', 'remind me when we land', 'remind me if it rains to take the umbrella', 'remind me when the meeting ends to call Sara', 'ذكرني إذا وصلت البيت أسقي الزرع', 'ذكرني إذا جا أحمد'])
+      expect([words, asksToBeReminded(words)]).toEqual([words, true]);
+    for (const words of ['can you remind me on Sunday about the rent', 'please remind me about the summary tomorrow', 'remind me when I get home to water the plants', 'ممكن تذكرني بكرة عن الإيجار'])
+      expect([words, startsAsAReminder(words)]).toEqual([words, true]);
+    for (const words of ['remind me when the contract ends', 'remind me when I was hired', 'remind me if the lease is still valid', 'remind me what the rent is', 'ذكرني إذا كان العقد ساري', 'ذكرني متى ينتهي العقد'])
+      expect([words, asksToBeReminded(words)]).toEqual([words, false]);
+    for (const words of ['summarise this and remind me to send it', 'write a reminder about the rent', 'لخص هذا وذكرني أرسله']) expect([words, startsAsAReminder(words)]).toEqual([words, false]);
   });
 
   it('knows a reminder, which nothing in ZOOD gives, from a fact to keep', () => {

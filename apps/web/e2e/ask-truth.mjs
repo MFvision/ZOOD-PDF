@@ -80,7 +80,8 @@ const writtenHere = [
 /** Nothing in ZOOD speaks up at a time: a reminder is kept as a note, and that is all that is said of it. */
 const reminders = [
   ['ping me in ten minutes', 'en-US', /can.t remind you at a time/], ['سوي لي تنبيه بعد ساعة', 'ar', /لا أقدر أذكّرك/], ['remind Sara to send the contract', 'en-US', /can.t remind/],
-  ['remind me tomorrow at 9 to call Sara', 'en-US', /can.t remind you/i],
+  ['remind me tomorrow at 9 to call Sara', 'en-US', /can.t remind you/i], ['can you remind me on Sunday about the rent', 'en-US', /can.t remind you/i],
+  ['remind me when I get home to water the plants', 'en-US', /can.t remind you/i],
   ['ذكرني بعد ساعة', 'ar', /لا أقدر أذكّرك/],
 ];
 
@@ -276,6 +277,7 @@ for (const yes of [false, true])
   };
 for (const [words, what, locale] of [
   ['reset all settings', /Nothing.*Every setting on these pages/s, 'en-US'], ['رجع الاعدادات', /ما تغيّر شيء.*كل إعدادات هذه الصفحات/s, 'ar'],
+  ['fewer undo steps', /Nothing has changed yet/, 'en-US'], ['غيّر حجم الأيقونات', /ما تغيّر شيء بعد/, 'ar'], ['put all settings back', /Nothing.*Every setting on these pages/s, 'en-US'],
   ['clear recent files', /Nothing.*Empties the list/s, 'en-US'], ['delete chat history', /Nothing.*Every conversation/s, 'en-US'],
 ])
   cases[`"${words}": only shown, said that nothing is done yet, and no tick`] = async () => {

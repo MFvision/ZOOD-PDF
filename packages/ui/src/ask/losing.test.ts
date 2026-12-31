@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { translate } from '../i18n/messages';
 import { asksFirst } from './book';
 import { risky } from './guide';
-import { leftToThePerson, takesAway } from './losing';
+import { asksToSee, leftToThePerson, takesAway } from './losing';
 import { SETTINGS_BOOK, applySetting, settingAsked } from './settingsBook';
 import type { SettingSetters } from './settingsBook';
 
@@ -52,5 +52,12 @@ describe('what takes something away', () => {
       expect([words, settingAsked(words, true)?.entry.id]).toEqual([words, 'resetAll']);
     for (const words of ['take me back to the settings', 'open the settings', 'change the ring settings', 'افتح الإعدادات'])
       expect([words, settingAsked(words, true)?.entry.id === 'resetAll']).toEqual([words, false]);
+  });
+});
+
+describe('a setting asked to be shown, and one asked to be changed', () => {
+  it('knows them apart, since only the first is done once it is shown', () => {
+    for (const words of ['show me the undo steps setting', 'open the theme setting', 'please open language', 'where is dark mode', 'وين إعداد اللغة', 'افتح إعداد المظهر']) expect([words, asksToSee(words)]).toEqual([words, true]);
+    for (const words of ['fewer undo steps', 'change the menu', 'make the icons another size', 'غيّر حجم الأيقونات', 'خطوات تراجع أقل']) expect([words, asksToSee(words)]).toEqual([words, false]);
   });
 });

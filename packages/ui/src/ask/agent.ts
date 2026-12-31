@@ -322,7 +322,10 @@ const TO_REMEMBER =
   /\b(?:remember|remind|don ?t forget|do not forget|note (?:that|down)|keep in mind|make a note)\b|(?:^|\s)و?(?:ذكرني|ذكريني|تذكر|تذكري|اذكر|لا تنس|لا تنسي|لاتنس|سجل عندك|احفظ عندك|خل في بالك|خلي في بالك|(?:احفظ|سجل)(?: لي| عندك)? ان(?:ه|ي|ها|هم|نا)?(?= ))/u;
 // "remind me what…", «ذكرني وش…»: asks to be told, not to be reminded later.
 const ASKS_TO_BE_TOLD =
-  /\b(?:remind me|remember) (?:what|when|where|who|which|why|how|if|whether)\b|(?:ذكرني|ذكريني|تذكر) (?:وش|ايش|متي|وين|مين|كيف|كم|ليش|هل|اذا)(?=\s|$)/u;
+  /\b(?:remind me|remember) (?:what|when|where|who|which|why|how|if|whether)\b|(?:ذكرني|ذكريني|تذكر) (?:وش|ايش|متي|وين|مين|كيف|كم|ليش|هل|اذا (?:كان|كانت|في|فيه))(?=\s|$)/u;
+// "Remind me when I get home to water the plants", "if it rains": the moment to speak up, not something to be told.
+const WHEN_IT_COMES =
+  /\bremind me (?:when|if|once|after|before) (?:.* to (?!be\b)[a-z]+|(?:i|we|you|he|she|they|it|someone|somebody|nobody|anyone) (?:am |is |are |do not |don ?t |does not |doesn ?t )?(?!was|were|had|did|got|went|came)[a-z]+(?<!ed)\b)/u;
 const STARTS_REMEMBER =
   /^(?:remember|remind me|wake me|alert me|(?:set|give me|send me) (?:an? |the )?(?:reminder|alarm|alert)|don ?t let me forget|don ?t forget|do not forget|note that|note down|keep in mind|make a note)(?= |$)|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني انس[يى]?|تذكر|تذكري|لا تنس|لا تنسي|لاتنس|سجل عندك|احفظ عندك|خل في بالك|خلي في بالك|(?:احفظ|سجل)(?: لي| عندك)? ان(?:ه|ي|ها|هم|نا)?)(?= |$)/;
 
@@ -357,7 +360,13 @@ const REMINDED_TOO = new RegExp(
  */
 export function asksToBeReminded(words: string): boolean {
   const said = normalize(words);
-  return (TO_BE_REMINDED.test(said) || REMINDED_TOO.test(said)) && !ASKS_TO_BE_TOLD.test(said);
+  return (TO_BE_REMINDED.test(said) || REMINDED_TOO.test(said)) && (!ASKS_TO_BE_TOLD.test(said) || WHEN_IT_COMES.test(said));
+}
+
+/** The same, and it is what the sentence begins with: "about the rent" and "the summary" in it are only what to be reminded of. */
+export function startsAsAReminder(words: string): boolean {
+  const said = normalize(words).replace(/^(?:(?:please|can you|could you|will you|would you|hey|zood|لو سمحت|ممكن|يا زود|زود) )+/u, '').replace(/^ت(?=ذكرني|نبهني|صحيني)/u, '');
+  return asksToBeReminded(words) && (STARTS_REMEMBER.test(said) || REMINDED_TOO.test(said));
 }
 
 /** Whether the words ask for something to be kept for later. */

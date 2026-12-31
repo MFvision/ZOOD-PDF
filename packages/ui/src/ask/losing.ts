@@ -1,3 +1,4 @@
+import { normalize } from '../ai/chat/commands';
 import type { TKey } from '../i18n/messages';
 import type { BookStep } from './book';
 import { settingEntry } from './settingsBook';
@@ -45,4 +46,9 @@ export function takesAway(step: BookStep, now: KeptNow): { key: TKey; vars: { n:
 /** What Settings' button does that only the person presses, as Settings says it; null for every other setting. */
 export function leftToThePerson(setting: string): TKey | null {
   return settingEntry(setting)?.empties ?? null;
+}
+
+/** Whether a setting is asked to be shown ("open the theme setting", «وين إعداد اللغة»), and not to be changed. */
+export function asksToSee(words: string): boolean {
+  return /^(?:(?:please|can you|could you|لو سمحت|ممكن) )*(?:show|open|where|find|see|view|go to|take me|bring up|what|which|how|و?(?:اعرض|افتح|وين|فين|اين|ورني|وريني|ودني|وديني|اظهر|كيف|وش|ايش|ما هو|ما هي))(?= |$)/u.test(normalize(words));
 }

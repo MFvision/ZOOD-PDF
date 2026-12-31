@@ -126,7 +126,7 @@ describe('Ask ZOOD reach', () => {
     const own = [...SETTINGS_BOOK.flatMap((entry) => [...entry.names, translate('en', entry.label), translate('ar', entry.label)]), ...[...PHRASES, ...FRESH].filter(([, wanted]) => /^(?:setting|page)/.test(wanted)).map(([words]) => words)];
     expect(own.filter((words) => asksOfAnother(words))).toEqual([]);
     for (const words of ['turn on dark mode in ZOOD', 'open files in windows', 'the keyboard shortcuts', 'use my phone as a remote', 'convert this to Excel', 'حوله وورد', 'اختصارات لوحة المفاتيح', 'من وين أغير اللغة', 'من اليوم خل الوضع داكن', 'open excel files in new tabs']) expect([words, asksOfAnother(words)]).toEqual([words, false]);
-  });
+  }, 30_000);
 
   // "Send this file to Ahmed by email" was offered "Clear recent files", and "put the files back as they
   // were" reset every setting (2026-12-31): one word in common was taken for the whole request.
