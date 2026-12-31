@@ -127,7 +127,8 @@ final class BreakUITests: XCTestCase {
             let saved = ui.poll(timeout: 20) { self.darkPixels(url) != before }
             let after = darkPixels(url)
             say("dark-signature-app", "\(appearance) mode: dark dots on the page before \(before), after signing and saving \(after), changed \(saved)")
-            XCTAssertGreaterThan(after, before + 100, "a signature made in \(appearance) mode shows on the page")
+            // A thin line, smaller on an iPad's page: 57 dots there (12-31).
+            XCTAssertGreaterThan(after, before + 25, "a signature made in \(appearance) mode shows on the page")
             ui.app.terminate()
         }
     }
@@ -230,6 +231,14 @@ final class BreakUITests: XCTestCase {
         for id in ["tools.\(tool)", "tool.\(tool)"] {
             let row = element(app, id)
             if row.exists, row.isHittable { row.tap(); return true }
+        }
+        // An iPad has no Tools tab: the tools are on Home, and in the
+        // sidebar where there is room for it.
+        if device == "iPad" {
+            let card = app.homeCard("home.\(tool)")
+            guard card.exists else { return false }
+            card.tap()
+            return true
         }
         let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["Tools", "الأدوات", "أدوات"])).firstMatch
         if tab.waitForExistence(timeout: 5) { tab.tap() }

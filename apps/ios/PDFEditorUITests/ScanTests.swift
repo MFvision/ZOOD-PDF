@@ -167,7 +167,17 @@ final class ScanTests: XCTestCase {
         // the scanner's own Photos button carries a symbol, not a photo.
         let images = app.images.matching(NSPredicate(format: "(label BEGINSWITH[c] 'photo,' OR label BEGINSWITH 'صورة' OR identifier CONTAINS 'PXG') AND NOT (identifier CONTAINS 'rectangle') AND NOT (label CONTAINS 'rectangle')"))
         XCTAssertTrue(images.firstMatch.waitForExistence(timeout: 45), "the photo library shows its photos")
-        images.firstMatch.tap()
+        // The picker is another program's window: it can call a photo in
+        // plain sight "not hittable", and a tap by element is then refused.
+        // The spot itself is tapped once the grid has stopped moving.
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let now = images.firstMatch.frame
+            if now == last, !now.isEmpty { break }
+            last = now
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        }
+        images.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label BEGINSWITH 'إضافة' OR label == 'Done' OR label == 'تم'")).firstMatch
         if add.waitForExistence(timeout: 5) {
             add.tap()
