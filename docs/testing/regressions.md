@@ -62,6 +62,7 @@ The check by hand below is what confirms it on the owner's PC.
 | --- | --- |
 | `apps/desktop/src-tauri/src/geometry.rs` (unit tests; `cargo test --lib geometry`) | A conversion wrong at 100%, 125%, 150%, 200% or 300%, with Windows real pixels or macOS points; screens left of or above the main one; screens of mixed scales; a window sized before the move only. |
 | `apps/desktop/src-tauri/tests/desktop_contract.rs`, `the_drop_windows_convert_positions_in_one_place_only` | A drop window that converts, sizes or places by itself instead of calling `geometry.rs`, or a position sent without its scale. |
+| `apps/desktop/src-tauri/tests/one_way.rs`, `positions_are_converted_in_geometry_only` | The same in any file of the host, also one written tomorrow (the test above names the windows of today). |
 | `packages/ui/src/core/hostPoint.test.ts` | The page's conversion at ratios 1 and 2; the tile under the pointer left to right and right to left; the ring's tool; a listener of a host position that does not go through `pagePoint`. |
 | `apps/web/e2e/drop-panel-pointer.spec.ts` | The real panel in a real browser at 200%, Arabic and English: the pointer over each target lights that target and no other, and files let go on a target go to it, as Windows says it, as a Mac says it, and when the host took the wrong scale. |
 

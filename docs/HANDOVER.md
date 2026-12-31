@@ -9,6 +9,29 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
+
+The owner ran pstack's "correct": find the mistakes that happened twice or more, and make each one
+fail a check rather than add another rule. The table of every rule and what stops it is in
+`CLAUDE.md`, "What stops each mistake". Built on top of the pull request below (#149).
+
+- **Settings that could be lost.** The scan found six places the clean-up of 2026-12-21 had
+  missed: the quick tools ring with the drop panel and "Keep the quick tools ready", Put away, the
+  bubble, "ask before Quit", the Store copy's menu, and Ask ZOOD's list of what it made. Each
+  overwrote its file in place, so the app stopped halfway left it empty and the setting back at
+  its default. They now go through `save::keep`. The bubble's failed write was also hidden; it is
+  now said. A dragged bubble's place is written once it has been still for 0.3 s.
+- **New checks:** `src-tauri/tests/one_way.rs` (settings, positions), `apps/web/e2e/freshBuild.ts`
+  (browser tests refuse an old build or the stand-in engine), `scripts/ci/release-base.sh` (a
+  release lacking merged work is not built), `apps/web/src/workflows.test.ts` (artifact uploads,
+  one Rust version). Each was run on the commits where its mistake was made, and failed there.
+- **Not done, with the reason in the table:** browser tests that act too early, fixes made on the
+  desktop and not on the iPhone, a tool's result kept without its document.
+- **Not tried:** nothing here has run on Windows or a Mac. The lines for the Store copy's menu
+  (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
+  their first proof. The bubble's delayed write was compiled, not watched on a screen. The
+  release's new first job runs at the next release.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
