@@ -180,13 +180,15 @@ class Sheet:
 
     # ---- blanks: what is drawn, and what is true
 
-    def blank(self, shape, rect, label, kind="text", comb=None):
+    def blank(self, shape, rect, label, kind="text", comb=None, also=None):
+        """`also` is the same label in the form's other language."""
         self.blanks.append(
             {
                 "shape": shape,
                 "kind": kind,
                 "rect": [round(v, 1) for v in rect],
                 "label": label,
+                **({"also": also} if also else {}),
                 **({"comb": comb} if comb else {}),
             }
         )
@@ -214,7 +216,7 @@ class Sheet:
         self.ring(cx, cy, r, width)
         self.blank("circle", [cx - r, cy - r, cx + r, cy + r], label, "checkbox")
 
-    def comb(self, x, y, n, w, h, label, width=0.6, gap=0.0, dividers=1.0, kind="text"):
+    def comb(self, x, y, n, w, h, label, width=0.6, gap=0.0, dividers=1.0, kind="text", also=None):
         """A row of n letter boxes: joined, apart by `gap`, or with short dividers."""
         end = x + n * w + (n - 1) * gap
         if gap:
@@ -226,7 +228,7 @@ class Sheet:
                 self.rule(x, y, end, y, width)
             for i in range(n + 1):
                 self.rule(x + i * w, y + h * (1 - dividers), x + i * w, y + h, width)
-        self.blank("comb", [x, y, end, y + h], label, kind, comb=n)
+        self.blank("comb", [x, y, end, y + h], label, kind, comb=n, also=also)
 
 
 # ------------------------------------------------------------------ first set
@@ -576,9 +578,9 @@ def bi_form(s):
         s.text(62, y + 17, en, 9.5)
         s.text(534, y + 18, ar, 12, "amiri")
         if kind == "comb":
-            s.comb(208, y + 4, 10, 17, 18, "ID number")
+            s.comb(208, y + 4, 10, 17, 18, en, also=ar)
         else:
-            s.blank("cell", [xs[1], y, xs[2], y + h], en, kind)
+            s.blank("cell", [xs[1], y, xs[2], y + h], en, kind, also=ar)
     for i in range(len(rows) + 1):
         s.rule(xs[0], y0 + i * h, xs[3], y0 + i * h, 1.0)
     for x in xs:
@@ -600,7 +602,7 @@ def bi_form(s):
     for i, (en, ar) in enumerate(rows):
         s.text(62, y + i * h + 17, en, 9.5)
         s.text(534, y + i * h + 18, ar, 12, "amiri")
-        s.blank("cell", [xs[1], y + i * h, xs[2], y + i * h + h], en)
+        s.blank("cell", [xs[1], y + i * h, xs[2], y + i * h + h], en, also=ar)
     for i in range(3):
         s.rule(xs[0], y + i * h, xs[3], y + i * h, 1.0)
     for x in xs:
