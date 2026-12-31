@@ -112,6 +112,25 @@ describe('what My details offers for the places of a scanned form', () => {
     'Application details', 'Visit details', 'To be completed by the applicant', 'Application submitted by', 'Applications received by 5 March are considered', 'Form to be completed by hand', 'Please return this form to your manager',
     'طلب إجازة', 'نموذج تسجيل مريض', 'تسجيل مراجع', 'نموذج زيارة الطبيب', 'مجمع الطبيب الحديث', 'بيانات الطلب', 'تفاصيل الزيارة', 'خاص بالمتقدم', 'خاص بمقدم الطلب', 'For use in Saudi Arabia', 'Payment received by cheque', 'يعبأ من قبل المتقدم', 'بيانات الموظف', 'Visit form نموذج زيارة الطبيب',
   ])('under "%s" the person\'s own are ticked', (top) => expect([under(top).length, under(top).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  // A35: a heading counted only when it named somebody on the list (2026-12-31).
+  it.each([
+    'School principal', 'Hospital pharmacist', 'Visit host', 'Application assessor', 'Interviewer', 'Site engineer', 'Course instructor', 'Head teacher', 'Contractor', 'Bank teller', 'Technician', 'The translator', 'Employer', 'Company', 'Company information', 'Organisation details', 'Your employer',
+    'مستقبل الطلب', 'مقيم الطلب', 'محرر النموذج', 'جهة العمل', 'بيانات جهة العمل', 'الشركة', 'بيانات المنشأة', 'صيدلي المستشفى', 'مضيف الزيارة', 'ناظر المدرسة', 'عميد الكلية', 'المهندس', 'المترجم', 'المستشار',
+  ])('under the heading "%s" nothing is ticked, at the top or further down', (heading) => {
+    expect(under(heading).filter((value) => !value.endsWith('?'))).toEqual([]);
+    const arabic = /[؀-ۿ]/.test(heading);
+    expect(offered(arabic ? [[['البريد الإلكتروني:']], [heading], [['رقم الجوال:']]] : [[['Email:']], [heading], [['Mobile:']]])).not.toHaveProperty(arabic ? 'رقم الجوال:' : 'Mobile:', '0501234567');
+  });
+  it.each([
+    'Section B', 'Preferences', 'Gender', 'Cover letter', 'Purchase order', 'Career', 'Disclaimer', 'Waiver', 'Other', 'Register', 'Money transfer', 'Horizon Trading Company', 'Employment', 'Customer', 'New member', 'Membership number', 'Please use capital letters', 'Medical history', 'Engineer registration form', 'Trainer application', 'Company visit request', 'October',
+    'موعد الزيارة', 'موضوع الطلب', 'سبب الزيارة', 'مدة التصريح', 'مرفقات الطلب', 'ملخص الطلب', 'مريض العيادة', 'شركة الأفق للتجارة', 'القسم الأول', 'الحالة الاجتماعية', 'معلومات العمل', 'مقدمة', 'ملاحظات', 'نموذج تسجيل مهندس', 'المتقدم',
+  ])('under "%s" the person\'s own stay ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  it('under the heading of the company its own numbers and the job stay the ones My details holds', () => {
+    const work = withValue(withValue(withValue(me, 'employer', 'Horizon Trading'), 'crNumber', '1010101010'), 'jobTitle', 'Engineer');
+    const { places, words } = page([['Company information'], [['Company name:']], [['CR number:']], [['Job title:']], [['Employee name:']], [['Email:']]]);
+    const offers = offersFor(places, () => [words], work, {});
+    expect(places.map((place) => offers.get(place.id)?.sure)).toEqual([true, true, true, true, false]);
+  });
   it('a box for the office beside the title does not empty the form', () => {
     expect(offered([['For office use only'], ['Doctor visit form'], [['Name:']], [['Mobile:']]])).toEqual({ 'Name:': 'Sara Alotaibi', 'Mobile:': '0501234567' });
     expect(offered([['For office use only'], ['Personal details'], [['Mobile:']]])).toEqual({ 'Mobile:': '0501234567' });
