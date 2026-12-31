@@ -85,7 +85,9 @@ final class ArabicScreensUITests: XCTestCase {
         for _ in 0..<5 {
             pause(1)
             if tap() { return true }
-            app.swipeUp()
+            // On the iPad the middle of the window can be the document's
+            // column: a swipe there leaves Home where it was.
+            if phone { app.swipeUp() } else { element(app, "library.home").swipeUp() }
         }
         return false
     }
