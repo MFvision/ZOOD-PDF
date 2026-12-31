@@ -7,7 +7,7 @@ import { useI18n } from '../i18n/useT';
 import { hasUnsavedEdits } from '../state/appReducer';
 import { useAppState, useServices } from '../state/AppContext';
 import { useSettings } from '../state/settings';
-import { clearRecovery, dropRecovery, isSaved, keepRecovery, pendingRecoveries, recoveryKey, RUN } from './versions';
+import { dropRecovery, isSaved, keepRecovery, pendingRecoveries, recoveryKey, RUN } from './versions';
 import type { Recovery } from './versions';
 
 /**
@@ -129,9 +129,12 @@ export function HistoryEffects() {
     });
     if (shown) await dropRecovery(first.tab);
   };
+  // Only what was offered. The store also holds the copies of the documents
+  // open now: they went with it, and a crash after that left nothing of
+  // today's work to bring back (break-test, 2026-12-31).
   const discard = async () => {
     setOffers([]);
-    await clearRecovery();
+    for (const offer of offers) await dropRecovery(offer.tab);
   };
   return (
     <div className="banner banner-recovery" role="alert">
