@@ -86,8 +86,8 @@ const downloadButton = (page: Page) => ai(page).getByRole('button', { name: /^Do
 const stopButton = (page: Page) => ai(page).getByRole('button', { name: 'Stop the download' });
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __model: Model }).__model.calls);
 const end = (page: Page, failure?: string) => page.evaluate((error) => (window as unknown as { __model: Model }).__model.end(error), failure);
-/** The host says how much of the file has come. */
-const comes = (page: Page, received: number) => onDesk(page, (desk, got) => desk.emit('warraq://ai-download', got), { id: 'qwen2.5-1.5b', received, total: TOTAL });
+/** The host says how much of the file has come: of the model the AI tool asks for on a computer with 8 GB (`defaultBrainFor`). */
+const comes = (page: Page, received: number) => onDesk(page, (desk, got) => desk.emit('warraq://ai-download', got), { id: 'qwen3.5-2b', received, total: TOTAL });
 async function elsewhereAndBack(page: Page): Promise<void> {
   await chooseTool(page, 'Compress');
   await expect(downloadButton(page).or(stopButton(page))).toHaveCount(0);

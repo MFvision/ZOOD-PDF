@@ -801,25 +801,37 @@ fn small_lines_apart<'a>(
                 _ => apart.push((from, to)),
             }
         }
-        // How much of a stretch along the line the large letters cover.
-        let covered = |from: f32, to: f32| -> f32 {
-            let first = apart.partition_point(|c| c.1 <= from);
-            apart[first..]
-                .iter()
-                .take_while(|c| c.0 < to)
-                .map(|c| c.1.min(to) - c.0.max(from))
-                .sum()
+        // How much of the line they cover up to the start of each, and so of
+        // any stretch of it: adding them up for each letter took a page of
+        // very many letters a minute.
+        let mut sum = 0.0;
+        let before: Vec<f32> = std::iter::once(0.0)
+            .chain(apart.iter().map(|c| {
+                sum += c.1 - c.0;
+                sum
+            }))
+            .collect();
+        let up_to = |x: f32| -> f32 {
+            let at = apart.partition_point(|c| c.0 < x);
+            match at.checked_sub(1) {
+                Some(last) => before[last] + x.min(apart[last].1) - apart[last].0,
+                None => 0.0,
+            }
         };
+        let covered = |from: f32, to: f32| up_to(to) - up_to(from);
         let (mut stay, mut small): (LineGlyphs, LineGlyphs) = glyphs
             .into_iter()
             .partition(|(_, g)| is_large(g) || (frame(g).1 - level).abs() <= 0.1 * large);
         small.sort_by(|a, b| frame(a.1).1.total_cmp(&frame(b.1).1));
         let mut split = false;
-        while !small.is_empty() {
+        let mut rest = &small[..];
+        while let Some((_, first)) = rest.first() {
             // The small letters of one baseline, along it.
-            let (top, height) = (frame(small[0].1).1, small[0].1.size);
-            let end = small.partition_point(|(_, g)| frame(g).1 - top <= 0.3 * height);
-            let mut level: LineGlyphs = small.drain(..end.max(1)).collect();
+            let (top, height) = (frame(first).1, first.size);
+            let end = rest.partition_point(|(_, g)| frame(g).1 - top <= 0.3 * height);
+            let (one_level, below) = rest.split_at(end.max(1));
+            rest = below;
+            let mut level: LineGlyphs = one_level.to_vec();
             level.sort_by(|a, b| frame(a.1).0.total_cmp(&frame(b.1).0));
             let ends = |g: &PositionedGlyph| {
                 let x = frame(g).0;
@@ -855,7 +867,7 @@ fn small_lines_apart<'a>(
                     .iter()
                     .map(|(_, g)| ends(g).1)
                     .fold(f32::MIN, f32::max);
-                covered(from - 0.15 * large, to + 0.15 * large) > 0.0
+                covered(from - 0.15 * large, to + 0.15 * large) > 1e-3 * large
             };
             if !stretches.iter().any(stands_under) {
                 stay.extend(stretches.into_iter().flatten());
@@ -1542,6 +1554,41 @@ mod tests {
             line.extend(word);
         }
         assert_eq!(reconstruct_lines(&line)[0].text, "1,250 of SAR per month");
+    }
+
+    /// A file made to be slow: very many tiny letters round one large word,
+    /// each at its own height, or each as wide as all the large ones.
+    #[test]
+    fn many_small_letters_round_a_large_one_are_read_in_good_time() {
+        let many = 60_000;
+        let one = |x: f32, y: f32, size: f32, advance: f32| PositionedGlyph {
+            x,
+            y,
+            angle: 0.0,
+            size,
+            advance,
+            text: Some("a".into()),
+            gid: 0,
+            font: 0,
+        };
+        let heights: Vec<_> = (0..many)
+            .map(|i| one(50.0, 60.0 + i as f32 * 5e-4, 1e-3, 1e-3))
+            .chain([one(50.0, 100.0, 100.0, 50.0)])
+            .collect();
+        let widths: Vec<_> = (0..many)
+            .flat_map(|i| {
+                let x = i as f32 * 2.0;
+                [
+                    one(x, 100.0, 10.0, 1.0),
+                    one(x, 104.0, 5.0, 2.0 * many as f32),
+                ]
+            })
+            .collect();
+        for glyphs in [heights, widths] {
+            let start = std::time::Instant::now();
+            reconstruct_lines(&glyphs);
+            assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+        }
     }
 
     /// Small print under a word is a line of its own: it is not lowered by

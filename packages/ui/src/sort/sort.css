@@ -273,8 +273,15 @@ body:has(.sort) {
 
 .sort-skip:disabled,
 .sort-do:disabled {
-  opacity: 0.5;
+  opacity: 0.65;
   cursor: default;
+}
+
+/* Off, the main one is plain: its words were lost on the faded accent. */
+.sort-do:disabled {
+  color: var(--secondary-label);
+  background: var(--control-background);
+  opacity: 1;
 }
 
 .sort-skip:focus-visible,

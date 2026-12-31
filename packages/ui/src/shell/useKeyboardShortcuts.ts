@@ -9,7 +9,7 @@ import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { selectAllIn } from '../embed/selectAll';
 import { linkJumpsIn } from '../embed/linkJumps';
-import { deleteSelectedMarks, embedLayerOpen, putToolAway } from '../embed/markKeys';
+import { deleteSelectedMarks, embedLayerOpen, formToolInHand, putToolAway } from '../embed/markKeys';
 import { remoteView } from '../remote/store';
 import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
@@ -107,8 +107,15 @@ export function useKeyboardShortcuts(): void {
         const target = event.composedPath()[0] as HTMLElement | undefined;
         const registry = services.embedRegistry;
         if (!hasDocument || !registry || event.defaultPrevented || layerOpenRef.current || !services.embedShowing || warraqOwnsDocument(current)) return;
-        const onPage = target?.isContentEditable === true && target.getRootNode() instanceof ShadowRoot;
-        if (isEditable(target) && !onPage) return;
+        const inView = target?.getRootNode() instanceof ShadowRoot;
+        const onPage = target?.isContentEditable === true && inView;
+        if (isEditable(target) && !onPage) {
+          // The boxes of a field's properties, open beside the page while the
+          // tool that made it is still in the hand: left first, which keeps
+          // what was typed (row J25, 2026-12-31). Any other box is its own.
+          if (!inView || !formToolInHand(registry)) return;
+          target?.blur();
+        }
         if (!putToolAway(registry)) return;
         event.preventDefault();
         if (onPage) target.blur();

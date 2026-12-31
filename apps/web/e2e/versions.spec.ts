@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, activeMode, test } from './helpers';
+import { INVOICE, activeMode, showWholePage, test } from './helpers';
 import { ENGLISH, changed, drag, draw, marksOn, press, save, start, tool, words } from './markProof';
 import type { Lang } from './markProof';
 
@@ -38,6 +38,7 @@ for (const lang of ['en', 'ar'] as const) {
 
   test(`${lang === 'ar' ? 'Arabic' : 'English'}: after two saves, each earlier version opens as it was, and one put back is what the next save writes`, async ({ page, stayLocal: _ }) => {
     await start(page, lang, file);
+    await showWholePage(page);
     // Nothing saved yet: it says so.
     await openVersions(page, lang);
     await expect(sheet(page)).toContainText(words(lang, 'versions.none'));
