@@ -1711,6 +1711,29 @@ mod tests {
         assert_eq!(heard[1]["message"]["page"], 3);
     }
 
+    /// More than a second's worth at once waits, and all of it comes: the end
+    /// of the laser was dropped, and its dot stayed on the slide.
+    #[test]
+    fn a_burst_loses_nothing() {
+        let (_shared, url, told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            for n in 1..=300u64 {
+                let laser = serde_json::json!({ "t": "laser", "at": [0.5, 0.5] });
+                say(&mut socket, &session, n, laser).await;
+            }
+            let end = serde_json::json!({ "t": "laser", "at": null });
+            say(&mut socket, &session, 301, end).await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+        });
+        let laser: Vec<Value> = told
+            .try_iter()
+            .filter(|e| e["message"]["t"] == "laser")
+            .collect();
+        assert_eq!(laser.len(), 301);
+        assert!(laser[300]["message"]["at"].is_null());
+    }
+
     /// PC control for real: a paired phone's trackpad moves this machine's
     /// pointer. Moves the pointer, so not in the everyday run; the Windows
     /// build runs it (`.github/workflows/desktop-windows.yml`).

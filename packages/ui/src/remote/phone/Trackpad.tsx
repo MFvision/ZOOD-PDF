@@ -27,6 +27,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { PcControl } from '../protocol';
+import { Pad } from './pad';
 import { ps } from './strings';
 import { change, units } from './typing';
 import type { TypingQueue, TypingState } from './typing';
@@ -35,13 +36,6 @@ type Send = (message: PcControl) => boolean;
 type Mode = 'pad' | 'keys' | 'media';
 type ShortcutName = Extract<PcControl, { k: 'shortcut' }>['key'];
 
-/** How long a touch may last and how far it may move and still be a tap. */
-const TAP_MS = 220;
-const TAP_SLOP = 8;
-/** Held this long without moving, a touch picks up for a drag. */
-const HOLD_MS = 420;
-/** Pixels of finger per scroll step. */
-const SCROLL_STEP = 14;
 /** The typing field is emptied past this length: it only shows what was just typed. */
 const FIELD_KEEPS = 2000;
 
@@ -49,12 +43,6 @@ const FIELD_KEEPS = 2000;
 function shorten(text: string): string {
   const all = units(text.trim());
   return all.length > 120 ? `…${all.slice(-120).join('')}` : all.join('');
-}
-
-/** Pointer speed: slow moves stay precise, fast ones cross the screen. */
-function accelerate(d: number): number {
-  const speed = Math.abs(d);
-  return d * (1.6 + Math.min(2.4, speed / 10));
 }
 
 /**
@@ -100,7 +88,6 @@ export function Trackpad({
   }, [lost]);
 
   // The dots: drawn once per size, the glow follows the fingers.
-  const fingers = useRef(new Map<number, { x: number; y: number; startX: number; startY: number; at: number }>());
   const glow = useRef<{ x: number; y: number }[]>([]);
   const frame = useRef(0);
 
@@ -145,102 +132,50 @@ export function Trackpad({
     };
   }, [enabled, mode]);
 
-  const gesture = useRef({ moved: false, two: false, dragging: false, holdTimer: 0, scrollX: 0, scrollY: 0, lastX: 0, lastY: 0 });
-
-  const redraw = () => {
-    const element = surface.current as (HTMLDivElement & { redraw?: () => void }) | null;
-    glow.current = [...fingers.current.values()].map((f) => ({ x: f.x, y: f.y }));
-    element?.redraw?.();
-  };
-
   const click = (b: 'left' | 'right') => {
     send({ t: 'pc', k: 'click', b });
     startAfresh();
   };
 
-  const local = (event: React.PointerEvent) => {
-    const box = surface.current!.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
-  };
+  const [pad] = useState(() => ({ current: null as Pad | null }));
+  useEffect(() => {
+    // Leaving the trackpad, or the page, in the middle of a drag: the PC's
+    // button was left held down.
+    const leave = () => {
+      if (document.visibilityState === 'hidden') pad.current?.stop();
+    };
+    document.addEventListener('visibilitychange', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', leave);
+      pad.current?.stop();
+      pad.current = null;
+    };
+  }, [enabled, mode, pad]);
 
+  /** One touch event, at its place on the pad; then the dots under the fingers light up. */
+  const touch = (event: React.PointerEvent<HTMLDivElement>, act: (on: Pad, x: number, y: number) => void) => {
+    const element = surface.current as (HTMLDivElement & { redraw?: () => void }) | null;
+    if (!element) return;
+    const on = (pad.current ??= new Pad(
+      send,
+      (button) => {
+        buzz(6);
+        click(button);
+      },
+      () => buzz(20),
+    ));
+    const box = element.getBoundingClientRect();
+    act(on, event.clientX - box.left, event.clientY - box.top);
+    glow.current = [...on.fingers.values()].map((f) => ({ x: f.x, y: f.y }));
+    element.redraw?.();
+  };
   const down = (event: React.PointerEvent<HTMLDivElement>) => {
     surface.current?.setPointerCapture(event.pointerId);
-    const { x, y } = local(event);
-    fingers.current.set(event.pointerId, { x, y, startX: x, startY: y, at: Date.now() });
-    const g = gesture.current;
-    if (fingers.current.size === 1) {
-      g.moved = false;
-      g.two = false;
-      g.lastX = x;
-      g.lastY = y;
-      window.clearTimeout(g.holdTimer);
-      g.holdTimer = window.setTimeout(() => {
-        if (!g.moved && fingers.current.size === 1) {
-          g.dragging = true;
-          buzz(20);
-          send({ t: 'pc', k: 'press' });
-        }
-      }, HOLD_MS);
-    } else if (fingers.current.size === 2) {
-      g.two = true;
-      window.clearTimeout(g.holdTimer);
-      g.scrollX = 0;
-      g.scrollY = 0;
-    }
-    redraw();
+    touch(event, (on, x, y) => on.down(event.pointerId, x, y));
   };
-
-  const move = (event: React.PointerEvent<HTMLDivElement>) => {
-    const finger = fingers.current.get(event.pointerId);
-    if (!finger) return;
-    const { x, y } = local(event);
-    const dx = x - finger.x;
-    const dy = y - finger.y;
-    finger.x = x;
-    finger.y = y;
-    const g = gesture.current;
-    if (Math.hypot(x - finger.startX, y - finger.startY) > TAP_SLOP) {
-      g.moved = true;
-      window.clearTimeout(g.holdTimer);
-    }
-    if (fingers.current.size === 1 && !g.two) {
-      const mx = accelerate(dx);
-      const my = accelerate(dy);
-      if (Math.abs(mx) >= 0.5 || Math.abs(my) >= 0.5) send({ t: 'pc', k: 'move', dx: Math.round(mx), dy: Math.round(my) });
-    } else if (fingers.current.size === 2) {
-      // Both fingers move it; half each.
-      g.scrollX += dx / 2;
-      g.scrollY += dy / 2;
-      const stepsY = Math.trunc(g.scrollY / SCROLL_STEP);
-      const stepsX = Math.trunc(g.scrollX / SCROLL_STEP);
-      if (stepsY !== 0 || stepsX !== 0) {
-        g.scrollY -= stepsY * SCROLL_STEP;
-        g.scrollX -= stepsX * SCROLL_STEP;
-        // Natural scrolling: the page follows the fingers.
-        send({ t: 'pc', k: 'scroll', dx: -stepsX, dy: -stepsY });
-      }
-    }
-    redraw();
-  };
-
-  const up = (event: React.PointerEvent<HTMLDivElement>) => {
-    const finger = fingers.current.get(event.pointerId);
-    fingers.current.delete(event.pointerId);
-    const g = gesture.current;
-    window.clearTimeout(g.holdTimer);
-    if (finger && fingers.current.size === 0) {
-      const quick = Date.now() - finger.at < TAP_MS;
-      if (g.dragging) {
-        send({ t: 'pc', k: 'release' });
-        g.dragging = false;
-      } else if (!g.moved && quick) {
-        buzz(6);
-        click(g.two ? 'right' : 'left');
-      }
-      g.two = false;
-    }
-    redraw();
-  };
+  const move = (event: React.PointerEvent<HTMLDivElement>) => touch(event, (on, x, y) => on.move(event.pointerId, x, y));
+  const up = (event: React.PointerEvent<HTMLDivElement>) => touch(event, (on) => on.up(event.pointerId));
+  const cancel = (event: React.PointerEvent<HTMLDivElement>) => touch(event, (on) => on.stop());
 
   if (!enabled) return <p className="phone-empty">{ps('pcOff')}</p>;
 
@@ -385,7 +320,7 @@ export function Trackpad({
       </div>
       {mode === 'pad' && (
         <>
-          <div className="phone-pad" ref={surface} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <div className="phone-pad" ref={surface} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
             <canvas ref={canvas} aria-hidden="true" />
             <p className="phone-pad-hint">{ps('trackpadHint')}</p>
           </div>

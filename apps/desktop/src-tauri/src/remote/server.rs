@@ -36,7 +36,8 @@ pub const MAX_FILE: usize = 40 * 1024 * 1024;
 const MAX_HEAD: usize = 8 * 1024;
 /// How long a phone has to say hello.
 const HELLO_WAIT: Duration = Duration::from_secs(15);
-/// The most messages a phone may send in a second; more are dropped.
+/// The most messages of a phone taken in a second; the rest wait their turn.
+/// They were dropped once, and with them the laser's end, or a mouse button's.
 const MAX_PER_SECOND: u32 = 240;
 /// The most a connection may send before its hello is admitted: the upgrade
 /// request and a hello, nowhere near a full message.
@@ -833,7 +834,7 @@ async fn connect<H: Host>(
         super::give_waiting(&shared);
     }
 
-    let mut window = Instant::now();
+    let mut window = tokio::time::Instant::now();
     let mut count = 0u32;
     // Pinged now and then: a phone that stops answering (its Wi-Fi gone, the
     // page asleep) is let go instead of staying in the list.
@@ -858,7 +859,11 @@ async fn connect<H: Host>(
                     break;
                 }
             }
-            incoming = source.next() => {
+            _ = tokio::time::sleep_until(window + Duration::from_secs(1)), if count >= MAX_PER_SECOND => {
+                window = tokio::time::Instant::now();
+                count = 0;
+            }
+            incoming = source.next(), if count < MAX_PER_SECOND => {
                 let Some(Ok(frame)) = incoming else { break };
                 missed = 0;
                 let bytes = match frame {
@@ -867,13 +872,10 @@ async fn connect<H: Host>(
                     _ => continue,
                 };
                 if window.elapsed() >= Duration::from_secs(1) {
-                    window = Instant::now();
+                    window = tokio::time::Instant::now();
                     count = 0;
                 }
                 count += 1;
-                if count > MAX_PER_SECOND {
-                    continue;
-                }
                 let Some(message) = opened_in(&session, &mut in_seq, &bytes) else {
                     // Not from this phone: a connection that sends one is dropped.
                     break;
