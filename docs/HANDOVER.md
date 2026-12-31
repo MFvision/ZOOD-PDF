@@ -231,8 +231,18 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   break-tests, only words and links that are underlined on the page were called so.
 - **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
   table in one of PowerPoint's other built-in styles that the file does not describe (files made
-  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for; the
-  iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
+  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
+- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
+  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
+  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
+  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
+  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
+  writing stay native. A fix to `src/export` reaches the iPhone with
+  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
+  that was forgotten, and compares the files part by part with the computer's. A file with no
+  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
+  own viewer and was not changed. Proof is GitHub's Mac (`ExportTests.swift`): see the pull
+  request for whether it has passed. Not tried on a real iPhone.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 

@@ -245,7 +245,8 @@ In priority order. Each is evidenced in the code and tied to bugs the owner or t
   (about 3,900 lines) and Swift in `apps/ios/PDFEditor/Export` (1,663 lines:
   `DocxWriter.swift`, `DocxLayout.swift`, `PptxWriter.swift`, `OfficeExport.swift`…). Cloud
   drives likewise (`packages/ui/src/cloud`, `apps/ios/PDFEditor/Cloud`). `CLAUDE.md` says it
-  plainly: "a fix to one of those is made in both places".
+  plainly: "a fix to one of those is made in both places". (Since 2026-12-31 the iPhone runs
+  the TypeScript converter itself, `Export/OfficeConverter.swift`; the cloud drives remain.)
 - **Defects it has caused.** The owner's report on conversion (tables, fonts, "PDF to
   PowerPoint is not configuring the font") was fixed in the TypeScript (merge `5a555e2f`,
   which touches no file under `apps/ios`); the Swift copy is a separate piece of work with

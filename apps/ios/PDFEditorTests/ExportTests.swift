@@ -3,8 +3,8 @@ import PDFKit
 import WarraqCore
 import XCTest
 
-/// Exporting: the zip and Word writers, the text and pictures, and the
-/// core's compressed and PDF/A copies.
+/// Exporting: Word, Excel and PowerPoint by the computer's own converter,
+/// the text and pictures, and the core's compressed and PDF/A copies.
 @MainActor
 final class ExportTests: XCTestCase {
     private var folder: URL!
@@ -166,31 +166,44 @@ final class ExportTests: XCTestCase {
         XCTAssertGreaterThan(coloured, 8 * 500, "coloured dots on \(made.pageCount) pages")
     }
 
-    func testLayoutGroupsLinesIntoParagraphs() throws {
-        func line(_ text: String, y: Float, width: Float = 200) throws -> TextLine {
-            let json = "{\"text\":\"\(text)\",\"x\":\(300 - width),\"y\":\(y),\"width\":\(width),\"height\":12,\"direction\":\"rtl\"}"
-            return try JSONDecoder().decode(TextLine.self, from: Data(json.utf8))
-        }
-        // Two lines that wrap, a gap, then a short line of its own.
-        let lines = [try line("السطر الأول من الفقرة يمتد", y: 100), try line("حتى السطر الثاني", y: 114, width: 90),
-                     try line("فقرة أخرى", y: 160, width: 60)]
-        let groups = DocxLayout.group(lines, blocks: [])
-        XCTAssertEqual(groups.map(\.lines.count), [2, 1])
-        XCTAssertTrue(groups.allSatisfy(\.rightToLeft))
-        let box = DocxLayout.layout(groups[0])
-        XCTAssertEqual(box.pitch, 14)
-        XCTAssertEqual(box.lines, ["السطر الأول من الفقرة يمتد", "حتى السطر الثاني"])
-        // A right-to-left box widens to its left, where its lines run to.
-        let place = DocxLayout.place(box, scale: 1)
-        XCTAssertLessThan(place.x, box.x)
-        XCTAssertEqual(place.x + place.width, box.x + box.width, accuracy: 0.01)
+    func testExcelKeepsNumbersAndMergedCells() async throws {
+        let xml = try await part("xl/worksheets/sheet1.xml", of: "doc-tables") { try await Exporter.excel($0) }
+        XCTAssertTrue(xml.contains("<v>1250000.5</v>"), "a number to calculate with, not words")
+        XCTAssertNotNil(xml.range(of: "<mergeCell ref=\"A[0-9]+:C[0-9]+\"/>", options: .regularExpression), "a cell over three columns")
     }
 
-    func testParagraphXMLKeepsTheSchemaOrder() {
-        let p = DocxWriter.Paragraph(text: "نص\tمع تبويب & <", rightToLeft: true, alignment: "end", fontSize: 13.4, pageBreakBefore: true)
-        let xml = DocxWriter.paragraphXML(p)
-        XCTAssertEqual(xml, "<w:p><w:pPr><w:pageBreakBefore/><w:bidi/><w:jc w:val=\"right\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/><w:rtl/></w:rPr><w:t xml:space=\"preserve\">نص</w:t><w:tab/><w:t xml:space=\"preserve\">مع تبويب &amp; &lt;</w:t></w:r></w:p>")
-        XCTAssertEqual(DocxWriter.clean("a\u{0}b\u{1F}c\td"), "abc\td")
+    /// Quick tools and batch make the same files as Export does.
+    func testQuickToolsAndBatchConvertAlike() async throws {
+        let bytes = try PartB.fixture("mixed-looks")
+        let quick = try await QuickRunner.run(.word, QuickRunner.Input(name: "mixed-looks", bytes: bytes))
+        let file = try Data(contentsOf: try XCTUnwrap(quick.files.first))
+        let word = try XCTUnwrap(ZipReader.entry(named: "word/document.xml", in: file).flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertTrue(try look("heavy words", in: word).contains("<w:b/>"))
+
+        let context = BatchContext(name: "mixed-looks", openPassword: nil, ownerPassword: nil, languages: PageOCR.languages, now: .now, locale: .current)
+        let batch = try await BatchEngine.export(BatchDoc(bytes: bytes, password: nil), format: .word, context: context)
+        let text = try XCTUnwrap(ZipReader.entry(named: "word/document.xml", in: batch.bytes).flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertTrue(try look("كلام عريض", in: text).contains("<w:b/>"))
+    }
+
+    /// A scan has no words: said, where an empty file was handed over before.
+    func testAScanWithNoWordsIsSaidToHaveNone() async throws {
+        let model = try await PartB.loadedModel("scan-arial-200dpi-bilevel", in: folder)
+        defer { model.close() }
+        do {
+            _ = try await Exporter.word(model, layout: false)
+            XCTFail("an empty file was made")
+        } catch {
+            XCTAssertTrue(error is OfficeConverter.NoText, "\(error)")
+        }
+        // As it looks, it is still a Word file: its picture.
+        let url = try await Exporter.word(model)
+        let picture = ZipReader.entry(named: "word/media/page1.png", in: try Data(contentsOf: url))
+        XCTAssertEqual(picture?.prefix(4), Data([0x89, 0x50, 0x4E, 0x47]))
+    }
+
+    func testControlCharactersAreLeftOutOfText() {
+        XCTAssertEqual(PlainText.clean("a\u{0}b\u{1F}c\td"), "abc\td")
     }
 
     func testTextAndPictures() async throws {

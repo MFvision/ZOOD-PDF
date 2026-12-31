@@ -56,7 +56,7 @@ licence text (`scripts/rust-licenses.mjs`).
 | Compact-ICC-Profiles by Clinton Ingram: `sRGB-v2-magic.icc`, `CGATS001Compat-v2-micro.icc` (`packages/core/warraq-pdf/assets/icc/`, copied from krilla and hayro-interpret, which ship the same files) | CC0-1.0 | Standards: the sRGB output intent of PDF/A copies, and what device RGB and CMYK mean in PDF/A and PDF/X copies |
 | Lucide (`lucide-react`) | ISC | icons |
 | The Umm al-Qura month lengths for 1356–1500 AH (`warraq-pdf/src/forms/hijri.rs` and `js/hijri-*.js`), read from ICU's Islamic Umm al-Qura calendar through Node's `Intl` (`tests/fixtures/forms/umalqura.mjs`) | Unicode License v3 (ICU data) | Hijri dates in Prepare form |
-| fflate | MIT | zip and deflate for Export (the Word, Excel and PowerPoint files, page images, PNG compression) and for reading the Office files Create PDF takes |
+| fflate | MIT | zip and deflate for Export (the Word, Excel and PowerPoint files, page images, PNG compression) and for reading the Office files Create PDF takes; in the iPhone and iPad app inside `converter.js`, which carries its licence text |
 | React, Vite, Tauri | MIT / MIT / Apache-2.0 OR MIT | UI and app shells |
 | `tauri-plugin-single-instance` 2 (desktop only; on Linux with `zbus` 5, `zvariant` 5 and their own crates) | MIT OR Apache-2.0; `zbus`, `zvariant`: MIT | One window for the app: a second launch (another PDF double-clicked) hands its file to the window already open |
 | `tauri-plugin-global-shortcut` 2.3 (desktop; with `global-hotkey` 0.7, and on Linux `x11rb` 0.13, `gethostname` 1) | MIT OR Apache-2.0; `gethostname`: Apache-2.0 | The quick tools ring's keyboard shortcut, Ctrl+Alt+Z (Command+Option+Z), from any app |
