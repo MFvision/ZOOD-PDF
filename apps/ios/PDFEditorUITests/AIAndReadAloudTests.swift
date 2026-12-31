@@ -128,25 +128,21 @@ final class AIAndReadAloudTests: XCTestCase {
     // MARK: - Without the model
 
     /// What Settings must say on this device, from the framework itself
-    /// (asked in the runner, on the same simulator).
-    private func expectedAvailability() -> (status: String, reason: String) {
-        guard #available(iOS 26, *) else { return ("Not available", "On-device AI needs iOS 26 or later.") }
-        switch SystemLanguageModel.default.availability {
-        case .available:
-            return ("Available", "The system's on-device model answers here. Nothing leaves this device.")
-        case .unavailable(.deviceNotEligible):
-            return ("Not available", "This device cannot run Apple Intelligence, so on-device AI is not available.")
-        case .unavailable(.appleIntelligenceNotEnabled):
-            return ("Not available", "Turn on Apple Intelligence in the Settings app to use on-device AI.")
-        case .unavailable(.modelNotReady):
-            return ("Not available", "The on-device model is not ready yet — it may still be downloading. Try again later.")
-        case .unavailable:
-            return ("Not available", "On-device AI is not available on this device.")
+    /// (asked in the runner, on the same simulator). Since ZOOD's own model
+    /// can be fetched (25 October), a phone where Apple's does not answer is
+    /// offered that one; this build carries neither.
+    private func expectedAvailability() -> (status: String, reasons: [String]) {
+        if #available(iOS 26, *), SystemLanguageModel.default.isAvailable {
+            return ("Available", ["The model runs on this iPhone, in Arabic and English. Nothing leaves it."])
         }
+        return ("Not available", [
+            "ZOOD's AI runs on this iPhone, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.",
+            "This iPhone has too little memory for ZOOD's AI. Quick summaries still work.",
+        ])
     }
 
-    /// Apple's model itself, no fake: the AI button exists exactly when the
-    /// framework says the model is there, and Settings says what it says.
+    /// Apple's model itself, no fake: the AI button is always there, and
+    /// Settings says whether a model answers, and why not.
     /// On these simulators the framework answers "available" but every
     /// request fails in its safety check ("Simulator is not supported"):
     /// the sheet says so in words, rather than pretending.
@@ -159,10 +155,8 @@ final class AIAndReadAloudTests: XCTestCase {
         // Asked again now: the answer can change while the app launches.
         let now = expectedAvailability()
         print("WARRAQ_AI_SETTINGS hasAIButton=\(hasAI), framework before/after: \(expected.status)/\(now.status)")
-        if expected.status == now.status {
-            XCTAssertEqual(hasAI, now.status == "Available", "the AI button exists exactly when the model does")
-        }
-        if hasAI {
+        XCTAssertTrue(hasAI, "the AI button is always offered")
+        if expected.status == "Available", now.status == "Available" {
             tapToolbar(ui, "document.ai")
             let run = ui.app.buttons["ai.run"]
             XCTAssertTrue(run.waitForExistence(timeout: 10))
@@ -195,7 +189,7 @@ final class AIAndReadAloudTests: XCTestCase {
         // Settings says, word for word, one of the framework's answers, and
         // the status beside it is that answer's.
         let answers = [expected, now, shown]
-        let match = answers.first { $0.reason == reason.label }
+        let match = answers.first { $0.reasons.contains(reason.label) }
         XCTAssertNotNil(match, "\(reason.label)")
         if let match {
             let statusText = ui.app.staticTexts.matching(NSPredicate(format: "label == %@", match.status)).firstMatch

@@ -86,12 +86,15 @@ struct DocumentWindow: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .background, let model else { return }
-            // Pen strokes still on the canvas are part of it first.
-            if let editor = model.screen.editor, editor.hasUncommittedInk {
+            // Pen strokes still on the canvas, and words typed on the page,
+            // are part of it first.
+            if model.screen.editor?.hasUncommittedInk == true || model.typing.mayHaveTyped {
+                let editor = model.screen.editor
                 let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
-                editor.commitInk()
+                editor?.commitInk()
                 Task {
-                    await editor.settle()
+                    await editor?.settle()
+                    await model.typing.keep()
                     copies?.writeNow()
                     UIApplication.shared.endBackgroundTask(background)
                 }

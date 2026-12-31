@@ -71,6 +71,9 @@ targets:
         buildPhase: resources
       - path: ../../tests/fonts/Inter-Variable.ttf
         buildPhase: resources
+      # ☐ ☑ ✓ and other signs, typed in a form or a text box (SIL OFL).
+      - path: ../../packages/ui/public/fonts/NotoSansSymbols2-Subset.ttf
+        buildPhase: resources
       # ZOOD's body face, Arabic and Latin, for the Zood theme (SIL OFL;
       # THIRD-PARTY-NOTICES.md). Its licensed headline face, ITF Huwiya
       # Arabic, is NOT in the repository: drop its .ttf files into
@@ -434,6 +437,17 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/forms/ar-invoice.pdf
         buildPhase: resources
+      # My details' break-test (docs/bugs/BUGS.md, I1 to I5): a made-up form
+      # with dates and short boxes, and one with several blanks on a line.
+      - path: ../../tests/fixtures/forms/break-hr.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/en-form.pdf
+        buildPhase: resources
+      # Forms that work themselves out, by their own functions and by lists.
+      - path: ../../tests/fixtures/forms/rating-own-scripts.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/choices-calc.pdf
+        buildPhase: resources
     dependencies:
       - target: PDFEditor
       # The wrapper's code is already inside the host app; the tests need only
@@ -482,6 +496,19 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/scan/whiteboard.jpg
         buildPhase: resources
+      # The papers in the App Store's pictures (scripts/ios/store-samples.mjs).
+      - path: ../../tests/fixtures/store/store-guide.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-invoice.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-leave.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-poem.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-quote.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-report.pdf
+        buildPhase: resources
       # The signing test signs a corpus file with this before it launches the
       # app on it, so the interface is shown a real signature to report on.
       # Compare's other version: the three-page file with one line added
@@ -494,6 +521,8 @@ targets:
       - path: ../../tests/fixtures/redact/contract.pdf
         buildPhase: resources
       - path: ../../tests/fixtures/forms/ar-invoice.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/break-hr.pdf
         buildPhase: resources
     dependencies:
       - target: PDFEditor

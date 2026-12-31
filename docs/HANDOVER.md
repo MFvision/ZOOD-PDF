@@ -265,8 +265,8 @@ committed before its fix, failing there and passing after.
   phone. The share sheet itself is not driven by a test.
 - Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
   too: a box that names somebody else is never filled with the person's details, whichever model
-  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
-  asks (`fit.ts` on the desktop).
+  answers. A value too long for its box, and a date written as the box asks, came with PR 159
+  (below).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 ## Faults left over from earlier builds (2026-12-31)
 
@@ -304,6 +304,78 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
 - Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
 - What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
   in English.
+
+## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
+
+- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- The App Store pictures of 0.2.0 showed the old code name in the sample pages. They have papers of
+  their own now (`scripts/ios/store-samples.mjs`, `tests/fixtures/store/`), and the pictures of the
+  phone remote, sharing and Settings from PR 125 are in. Taking them is a run of the
+  `App Store screenshots` workflow; nothing goes to a store by itself.
+
+## Forms and marks on iPhone and iPad (2026-12-31, PR 159)
+
+Rows I1 to I5 and H11 of `docs/bugs/BUGS.md`, and two faults found on the way. Built on PR 154 and
+joined with PR 160. Each has a test committed before its fix.
+
+- **Autofill** (I1 to I5) follows the desktop's rules of PR 155: a box that names somebody else is
+  left empty (`AI/FormLabel.swift`), two boxes on one line each get their own label, a value too
+  long for its box is shown and not cut, and a date is written in the order the box asks
+  (`AI/FormBox.swift`). A date the form itself would refuse is not saved (`Forms/FormChecks.swift`).
+- **A box about somebody ZOOD does not know** (A33) takes nothing of the person's: beside a detail,
+  every word of the label must be known (`FormLabel.read`), as on the desktop. A box under another
+  person's heading ("Guarantor details") shows the person's detail turned off, with a line saying
+  why (`AI/FormSections.swift`). Arabic digits count as digits («المتقدم ٢» is the second applicant),
+  and so does a letter after a role ("Applicant B"). The rule and its words are the desktop's of
+  c4e02024 (PR 155): "Policy holder mobile", «جوال المقيم» and "WhatsApp number" are the person's,
+  a second or work number is not their first, and "Account holder mobile" asks for the mobile.
+- **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
+  already, being the web build (`e2e/phone-forms.spec.ts`).
+- **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
+  write PDFKit's own copy of the whole file, after which the page's printed Arabic could not be
+  searched or copied. They now go in through the core's `file.annotate`, as an update. Never put
+  PDFKit's `dataRepresentation()` into the person's file.
+- **A ✓ in a field or text box** is drawn: the app passes the core more faces (`AppFonts.more`).
+- **What is filled in on the page itself** (a box typed in, a square ticked, a list chosen from) is
+  in the file (`Forms/PageTyping.swift`). PDFKit keeps it in its own copy of the document, and
+  nothing read it back: no Save was offered and the words were lost. Whatever reads or replaces the
+  file calls `model.typing.keep()` first, as it settles the pen's strokes.
+- **Tried, and where:** the engine's half on Linux, the app's half in a simulator on GitHub's Mac;
+  the pull request says which runs passed. Nothing was tried on a real iPhone or iPad.
+- A pull request's run on GitHub tests the branch joined with its base, so a fault in the base's
+  newest commit shows up there as this branch's.
+
+## Keys on marks, signatures and filled forms (2026-12-31, branch `claude/project-thread-v2rmua`)
+
+Rows G1, G2, G4 and G5 of the bug list (`docs/bugs/BUGS.md`), for version 1.0. Each has a test
+committed before its fix, failing there and passing after.
+
+- **Delete and Backspace** remove the selected mark, text box or signature; **Escape** puts the
+  drawing tool away (`embed/markKeys.ts`, `e2e/mark-keys.spec.ts`).
+- **A drawn signature** is upright on a turned page (`vite/embedPatches.ts`), as a typed or
+  picture one was already (`e2e/signature-saved.spec.ts`).
+- **Filled forms in the saved file** (`e2e/form-written.spec.ts`): Arabic digits stand one in each
+  box; ✓ and letters the form's own font lacks are drawn; Flatten takes in the signature, stamps
+  and words typed on the page, and leaves comments; radio buttons drawn one after another are one
+  question (a new one starts when the tool is put away and taken again); a file that gains a form
+  through typed words has its list of fields.
+- **"Remember these for next time?"** steps aside while a signature or mark is being put on the
+  page (`e2e/learn-details.spec.ts`).
+- **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
+  Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
+  next engine build; its ✓ came with PR 159 (above).
+- **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
+  `--fully-parallel`: its tests write to the same file names and read each other's files.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
@@ -1149,8 +1221,8 @@ and saved Arabic showed as separate letters in other readers. What changed:
   (`prepare-form.spec.ts`). The real HR forms were used for checking only and are not in the
   repository: they hold employees' evaluations.
 - **Still open**: redrawn fields use Amiri (a serif face), which looks different from a form
-  set in a sans face; iPhone and Android do not run a form's own scripts (no recalculation
-  there at all); Ask ZOOD has no command for Flatten form.
+  set in a sans face; iPhone and Android do not run a form's own scripts (wrong about
+  Android, and the iPhone does since PR 159, 2026-12-31); Ask ZOOD has no command for Flatten form.
 
 ## Drop-downs and lists in forms (2026-12-21)
 The owner, filling HR forms on Windows: tick boxes work, a drop-down "when you select it, it
