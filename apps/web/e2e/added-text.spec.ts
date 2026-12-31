@@ -555,6 +555,60 @@ test.describe('typing on the page', () => {
     expect(await pdfiumFinds(page, 'with rather more in it')).toHaveLength(1);
   });
 
+  test('a long new line starts where the page was clicked, and wraps at the edge of the page', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await page.getByRole('button', { name: 'Add text' }).click();
+    const target = first.locator('.edit-place-target');
+    const sheet = await boxOf(target);
+    // Past the middle: the whole of it has no room to the right of the click.
+    await target.click({ position: { x: sheet.width * 0.55, y: sheet.height * 0.79 } });
+    const words = 'the goods were counted twice at the gate and both counts agree with this list';
+    await page.keyboard.type(words);
+    const typed = (await first.locator('.typing-words').boundingBox())!;
+    expect(Math.abs(typed.x - sheet.x - sheet.width * 0.55)).toBeLessThan(1.5);
+    await page.keyboard.press('Enter');
+
+    const added = block(first, words);
+    await expect(added).toHaveCount(1);
+    const drawn = await onPage(first, added);
+    const point = await pointPx(first);
+    expect(Math.abs(drawn.x - sheet.width * 0.55)).toBeLessThan(1.5);
+    expect(drawn.x + drawn.width).toBeLessThanOrEqual(sheet.width - 3 * point);
+    // More than one line of them, each as high as a line of 14 points.
+    const lines = drawn.height / (14 * 1.2 * point);
+    expect(lines).toBeGreaterThan(1.9);
+    expect(Math.abs(lines - Math.round(lines))).toBeLessThan(0.1);
+  });
+
+  test('a narrow text at the foot of the page takes a longer correction in letters of the same size', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    const words = 'one two three four five six';
+    // Its last lines will stand in the page's bottom margin, with nothing printed there.
+    await addLine(page, first, words, { x: 0.1, y: 0.86 });
+    const line = await onPage(first, block(first, words));
+    await openText(first, words);
+    await dragBy(page, centre((await first.getByRole('slider', { name: 'Width of the lines' }).boundingBox())!), { x: -line.width * 0.55, y: 0 });
+    const apply = first.locator('.paragraph-editor').getByRole('button', { name: 'Apply' });
+    await apply.click();
+    /** How high a text is, in lines of the size it was typed in: not a whole number of them when its letters are smaller. */
+    const linesOf = async (text: string) => Number(((await onPage(first, block(first, text))).height / line.height).toFixed(1));
+    await expect.poll(() => linesOf(words)).toBe(3);
+
+    const area = await openText(first, words);
+    await area.press('ControlOrMeta+End');
+    await page.keyboard.type(' seven eight nine ten');
+    const typed = (await first.locator('.typing-words').boundingBox())!;
+    await apply.click();
+    const longer = `${words} seven eight nine ten`;
+    await expect.poll(() => linesOf(longer)).toBe(Number((typed.height / line.height).toFixed(1)));
+    expect(await linesOf(longer)).toBeGreaterThan(3);
+    await expect(page.getByText('made smaller')).toHaveCount(0);
+  });
+
   test('Add text pressed while a text is open makes that change first, and then asks where', async ({ page, stayLocal: _stayLocal }) => {
     await page.goto('/');
     await openPdf(page, INVOICE);
