@@ -89,11 +89,18 @@ pub struct Drawing {
     pub rules: Vec<Rule>,
     /// `[x0, top, x1, bottom]`, page space.
     pub pictures: Vec<[f32; 4]>,
+    /// Where the letters one can see stand, the first `MAX_LETTERS` of them:
+    /// not a scan's invisible text layer, nor text under a picture.
+    pub letters: Vec<(f32, f32)>,
 }
 
 /// No page yields more rules than this: past it the page is a drawing (a map,
 /// a chart), not a form, and its rules are not read at all.
 pub const MAX_RULES: usize = 4000;
+
+/// Letters whose places a `Drawing` keeps at most: some ten pages' worth of
+/// print, and only to tell a page of text from a scan.
+pub const MAX_LETTERS: usize = 20_000;
 
 pub trait RenderDoc {
     fn page_count(&self) -> usize;
