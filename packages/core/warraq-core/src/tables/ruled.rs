@@ -7,6 +7,7 @@
 use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Stretch};
+use super::wraps::{broken_number, mended, starts_by_spacing};
 use super::{direction_of_all, find, grow, regions, union, FoundTable, Grid, TableCell};
 
 /// Text set this near a rule, in points, is set against it.
@@ -437,6 +438,25 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
     if rows.len() < 3 {
         return Vec::new();
     }
+    let part = |begins: &[usize]| -> Vec<f32> {
+        begins
+            .iter()
+            .skip(1)
+            .filter_map(|k| {
+                let (above, below) = (&rows[k - 1], &rows[*k]);
+                let at = (above.0 + 0.2 * above.1 + below.0 - 0.8 * below.1) / 2.0;
+                (at > grid.ys[r] && at < grid.ys[r + 1]).then_some(at)
+            })
+            .collect()
+    };
+    let steps: Vec<f32> = rows
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0) / w[0].1.max(w[1].1).max(0.1))
+        .collect();
+    let texts: Vec<usize> = rows.iter().map(|r| r.2.iter().flatten().count()).collect();
+    if let Some(begins) = starts_by_spacing(&steps, &texts) {
+        return part(&begins);
+    }
     let figures = |c: usize| {
         let filled: Vec<(usize, bool)> = rows.iter().filter_map(|(_, _, cells)| cells[c]).collect();
         let with = filled
@@ -470,15 +490,7 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
     if begins.len() < 3 || beside * 5 < begins.len() * 4 || !most {
         return Vec::new();
     }
-    begins
-        .iter()
-        .skip(1)
-        .filter_map(|k| {
-            let (above, below) = (&rows[k - 1], &rows[*k]);
-            let at = (above.0 + 0.2 * above.1 + below.0 - 0.8 * below.1) / 2.0;
-            (at > grid.ys[r] && at < grid.ys[r + 1]).then_some(at)
-        })
-        .collect()
+    part(&begins)
 }
 
 /// The rows of `grid` its rules down do not reach, as far as their text
@@ -530,6 +542,101 @@ fn grow_down(grid: &mut Grid, stretches: &[Stretch], taken: &[bool]) {
         grid.ys.push(*y);
     }
     grid.measure();
+}
+
+/// `grid`, a heading boxed or shaded cell by cell with nothing drawn under
+/// it, and the text below that keeps to its columns; `None` when there is
+/// none, or when it does not show its rows.
+pub(super) fn hung(grid: &Grid, stretches: &[Stretch], taken: &[bool], end: f32) -> Option<Grid> {
+    let cols = grid.columns();
+    if cols < 3 || grid.rows() > 2 || grid.irregular || grid.open || !grid.below.is_empty() {
+        return None;
+    }
+    let foot = grid.ys[grid.rows()];
+    let mut under: Vec<&Stretch> = stretches
+        .iter()
+        .filter(|s| s.height() > foot && s.height() < end)
+        .filter(|s| s.x1 > grid.xs[0] && s.x0 < grid.xs[cols])
+        .filter(|s| !s.marks.iter().any(|m| taken[m.index]))
+        .collect();
+    under.sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
+    // Line by line, down to a wide gap or a text that keeps to no column.
+    let mut lines: Vec<Line> = Vec::new();
+    let mut before = foot;
+    for line in under.chunk_by(|a, b| b.baseline - a.baseline <= 0.2 * a.size) {
+        let size = line.iter().map(|s| s.size).fold(0.0, f32::max);
+        let baseline = line[0].baseline;
+        if baseline - before > 3.5 * size || lines.len() >= super::MAX_GRID.1 {
+            break;
+        }
+        let mut parts = Vec::new();
+        for part in line.iter().flat_map(|s| parted(s, grid.xs.iter().copied())) {
+            let whole = !grid.xs.iter().any(|x| part.cut_at(*x));
+            let place = band(&grid.xs, part.middle()).filter(|_| whole);
+            parts.push(place.map(|c| (c, part)));
+        }
+        let Some(parts) = parts.into_iter().collect::<Option<Vec<_>>>() else {
+            break;
+        };
+        lines.push((baseline, size, parts));
+        before = baseline;
+    }
+    // A line of its own under the table stands against none of its columns.
+    while let Some((_, size, parts)) = lines.last() {
+        let alike = |s: &Stretch| (s.size - size).abs() <= 0.1 * size;
+        let set = |(c, part): &(usize, Stretch)| {
+            lines[..lines.len() - 1].iter().any(|(_, _, above)| {
+                above.iter().any(|(k, a)| {
+                    k == c
+                        && alike(a)
+                        && ((a.x0 - part.x0).abs() <= 1.0
+                            || (a.x1 - part.x1).abs() <= 1.0
+                            || (a.middle() - part.middle()).abs() <= 1.0)
+                })
+            })
+        };
+        if parts.len() > 1 || parts.iter().all(set) {
+            break;
+        }
+        lines.pop();
+    }
+    let found = hung_on(grid, &under, &lines)?;
+    // One text alone in the last row is a note under the table.
+    let alone = lines.len() > 3 && lines[lines.len() - 1].2.len() == 1;
+    let above = lines
+        .get(lines.len().saturating_sub(2))
+        .map_or(0.0, |l| l.0);
+    if alone && found.ys[found.rows() - 1] > above {
+        lines.pop();
+        return hung_on(grid, &under, &lines);
+    }
+    Some(found)
+}
+
+/// A line of text: its baseline, its size, and its parts by column.
+type Line = (f32, f32, Vec<(usize, Stretch)>);
+
+/// `grid` with the rows that `lines`, of the text `under` it, show.
+fn hung_on(grid: &Grid, under: &[&Stretch], lines: &[Line]) -> Option<Grid> {
+    let cols = grid.columns();
+    let (baseline, size, _) = lines.last()?;
+    let mut grid = grid.clone();
+    let row = grid.rows();
+    let from = grid.owner.len();
+    grid.owner.extend(from..from + cols);
+    grid.ys.push(baseline + 0.4 * size);
+    grid.measure();
+    let under: Vec<&Stretch> = under
+        .iter()
+        .copied()
+        .filter(|s| s.baseline <= *baseline + 0.1 * size)
+        .collect();
+    let at = row_starts(&grid, row, &under);
+    if at.is_empty() || grid.rows() + at.len() > super::MAX_GRID.1 {
+        return None;
+    }
+    grid.cut_row(row, &at);
+    Some(grid)
 }
 
 /// `grid` as the page's text shows it, with the text in it; `None` when it
@@ -734,14 +841,26 @@ pub(super) fn fill(
             if own.is_empty() {
                 return String::new();
             }
-            let text: Vec<String> = ink::read(glyphs, own.into_iter())
-                .into_iter()
-                .map(|l| l.text)
+            let read = ink::read(glyphs, own.into_iter());
+            let columns = grid.spans.get(&cell).map_or(1, |s| s.1);
+            let first = cell % cols;
+            let room = grid.xs[(first + columns).min(cols)] - grid.xs[first];
+            // Broken where its cell ended: not a letter more had room.
+            let broken: Vec<[String; 3]> = read
+                .windows(2)
+                .filter_map(|w| {
+                    let full = room - w[0].width <= 2.0 * PADDING + 0.6 * w[0].height;
+                    let whole = broken_number(&w[0].text, &w[1].text, full)?;
+                    let [upper, lower] = [&w[0], &w[1]].map(|l| l.text.trim().to_string());
+                    Some([upper, lower, whole])
+                })
                 .collect();
-            better(
+            let text: Vec<String> = read.into_iter().map(|l| l.text).collect();
+            let text = better(
                 text.join(" "),
                 std::mem::take(&mut in_lines[cell]).join(" "),
-            )
+            );
+            mended(text, &broken)
         })
         .collect();
     for (k, cell) in &inside.turned {
