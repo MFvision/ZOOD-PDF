@@ -96,6 +96,8 @@ joined with PR 160. Each has a test committed before its fix.
   and so does a letter after a role ("Applicant B"). The rule and its words are the desktop's of
   c4e02024 (PR 155): "Policy holder mobile", «جوال المقيم» and "WhatsApp number" are the person's,
   a second or work number is not their first, and "Account holder mobile" asks for the mobile.
+  A page's title is not a heading: «تسجيل مراجع» and "Doctor visit form" say what the form is
+  (`FormLabel.title`, from the desktop's bd170186).
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to

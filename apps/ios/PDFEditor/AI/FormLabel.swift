@@ -68,7 +68,7 @@ enum FormLabel {
     static func read(_ label: String) -> Reading {
         let key = labelKey(label)
         if key.isEmpty { return .unknown }
-        if matches(key, oneOfSeveral) { return .other }
+        if matches(key, oneOfSeveral) || matches(key, contactPerson) { return .other }
         let asksName = key.split(separator: " ").contains { bare(String($0)).contains(where: nameWords.contains) }
         var said = key.replacingOccurrences(of: asides, with: "$1", options: .regularExpression)
         if !asksName { said = said.replacingOccurrences(of: holder, with: "$1", options: .regularExpression) }
@@ -142,8 +142,30 @@ enum FormLabel {
     /// in: a heading that does says whose the boxes under it are.
     static func namesAnotherPerson(_ text: String) -> Bool {
         let key = labelKey(text)
-        return matches(key, oneOfSeveral) || otherPhrases.contains { " \(key) ".contains(" \($0) ") }
+        return matches(key, oneOfSeveral) || matches(key, contactPerson) || otherPhrases.contains { " \(key) ".contains(" \($0) ") }
             || key.split(separator: " ").contains { !needsThe.contains(String($0)) && bare(String($0)).contains(where: people.contains) }
+    }
+
+    /// Whose details the title of a page is about: a title says what the form
+    /// is, so "Doctor visit form" says nothing, and "Emergency contact form"
+    /// that they may be another person's. `notATitle` for words that are none:
+    /// "Guarantor" at the top of a page heads what is under it.
+    enum Title { case notATitle, says, maybeAnother }
+
+    static func title(_ text: String) -> Title {
+        // «مندوب مقدم الطلب» is a person, not a request.
+        let words = labelKey(text)
+            .replacingOccurrences(of: "(مقدمه?|صاحبه?) الطلب", with: "$1", options: .regularExpression)
+            .split(separator: " ").map(String.init)
+        guard words.contains(where: { bare($0).contains(where: formWords.contains) }) else { return .notATitle }
+        let others = words.filter { !bare($0).contains(where: ofTheOffice.contains) }.joined(separator: " ")
+        return namesAnotherPerson(others) ? .maybeAnother : .says
+    }
+
+    /// Whether these words say they are about the person who fills the form
+    /// in: "Employee name", «اسم المريض», "Your details".
+    static func namesTheFiller(_ text: String) -> Bool {
+        labelKey(text).split(separator: " ").contains { bare(String($0)).contains(where: filler.contains) } && !namesAnotherPerson(text)
     }
 
     /// Whether a heading says whose or what details follow and names something
@@ -332,6 +354,21 @@ enum FormLabel {
         let numbered = "(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])"
         return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|(?:no |number |رقم )?\(numbered))|contact (?:[2-9]|[bc]))(?: |$)"
     }()
+    /// The one to call about something: «شخص الاتصال», "Billing contact".
+    private static let contactPerson = "(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)"
+    /// People a form is named after without being about them: "Doctor visit
+    /// form", «طلب إجازة - المدير المباشر», «تسجيل مراجع» (a clinic's word for
+    /// who comes to it).
+    private static let ofTheOffice = list("""
+        manager supervisor director doctor physician nurse teacher مدير مشرف طبيب ممرض معلم مدرس مراجع
+        """)
+    /// Words of a form's own name, or of the place it comes from. Not
+    /// "approval": «موافقة المدير» heads the manager's own part.
+    private static let formWords = list("""
+        form application request registration enrolment enrollment visit questionnaire survey permit clinic hospital
+        centre center نموذج استماره طلب تسجيل زياره استبيان تصريح سجل عياده مستشفي مجمع مركز مستوصف
+        """)
+    private static let filler = selves.union(["your", "my", "personal", "شخصي", "شخصيه"])
     /// What may stand beside "name", or a bare "ID number", and leave it the
     /// person's own. Those words name anything at all — a project, a file,
     /// an order — so there it is not enough that no other person is named.

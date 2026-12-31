@@ -502,25 +502,8 @@ final class FormAutofillTests: XCTestCase {
     }
 
     /// The desktop's cases for headings (`blankOffers.test.ts`), in both
-    /// languages: which boxes are asked about. A row is what stands on one
-    /// line, from the right in Arabic; a word with a colon has a box.
+    /// languages: which boxes are asked about.
     func testWhichBoxesAreAboutSomebodyElse() {
-        func asked(_ rows: [[String]]) -> [String] {
-            var places: [FormSections.Placed] = []
-            var lines: [TextLine] = []
-            for (row, cells) in rows.enumerated() {
-                let top = CGFloat(40 + row * 30)
-                for (column, text) in cells.enumerated() {
-                    let rtl = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
-                    let left = CGFloat(rtl ? 400 - column * 180 : 40 + column * 180), wide = CGFloat(text.count * 5)
-                    lines.append(TestLines.line(text, x: Float(rtl ? left + 170 - wide : left), y: Float(top), width: Float(wide), height: 12, rtl: rtl))
-                    guard text.hasSuffix(":") else { continue }
-                    let box = rtl ? CGRect(x: left, y: top, width: 166 - wide, height: 15) : CGRect(x: left + wide + 4, y: top, width: 166 - wide, height: 15)
-                    places.append(FormSections.Placed(id: "\(row).\(column)", label: text, rect: box))
-                }
-            }
-            return FormSections.aboutOthers(places, lines: lines).sorted()
-        }
         XCTAssertEqual(asked([["استمارة تسجيل"], ["الاسم الكامل:"], ["رقم الجوال:", "تاريخ الميلاد:"]]), [])
         XCTAssertEqual(asked([["Email:"], ["In an emergency we call"], ["Name:", "Relationship:", "Telephone:"], ["About you"], ["ID number:"]]), ["2.0", "2.1", "2.2"])
         XCTAssertEqual(asked([["الاسم:"], ["بيانات ولي الأمر"], ["الاسم الكامل:"], ["رقم الجوال:"]]), ["2.0", "3.0"])
@@ -533,5 +516,60 @@ final class FormAutofillTests: XCTestCase {
         for heading in ["Contact details", "البيانات الشخصية", "Applicant details", "First applicant", "بيانات الموظف", "Employment details", "Section 2", "القسم 2"] {
             XCTAssertEqual(asked([[heading], ["Mobile:"]]), [], heading)
         }
+    }
+
+    /// The title of a page says what the form is, not whose details it asks
+    /// for: a clinic's sheet, «تسجيل مراجع», was offered nothing.
+    func testATitleIsNotAHeading() {
+        for title in ["تسجيل مراجع", "نموذج زيارة الطبيب", "مجمع الطبيب الحديث", "سجل مراجعة العيادة", "طلب إجازة - المدير المباشر", "نموذج معلومات القرطاس"] {
+            XCTAssertEqual(asked([[title], ["اسم المريض:"], ["رقم الجوال:"]]), [], title)
+        }
+        for title in ["Doctor visit form", "Manager training registration", "Supplier information form"] {
+            XCTAssertEqual(asked([[title], ["Full name:"], ["Mobile:"]]), [], title)
+        }
+        XCTAssertEqual(asked([["الرقم:"], ["التاريخ:"], ["تسجيل مراجع"], ["اسم المريض:"], ["رقم الجوال:"]]), [])
+        XCTAssertEqual(asked([["مجمع الطبيب الحديث"], ["فرع الرياض"], ["تسجيل مراجع"], ["اسم المريض:"], ["رقم الجوال:"]]), [])
+    }
+
+    func testATitleAboutSomebodyElseAsksButForThePersonsOwn() {
+        for title in ["Emergency contact form", "Guarantor form"] {
+            XCTAssertEqual(asked([[title], ["Employee name:"], ["Mobile:"]]), ["2.0"], title)
+        }
+        XCTAssertEqual(asked([["نموذج الكفيل"], ["الاسم:"], ["رقم الجوال:"]]), ["1.0", "2.0"])
+        XCTAssertEqual(asked([["Emergency contact form"], ["Employee details"], ["Name:"], ["Emergency contact"], ["Telephone:"]]), ["4.0"])
+    }
+
+    func testAHeadingThatIsNoTitleStillCounts() {
+        for heading in ["Guarantor", "Doctor", "Witness details", "Second applicant"] {
+            XCTAssertEqual(asked([[heading], ["Name:"], ["Mobile:"]]), ["1.0", "2.0"], heading)
+        }
+        for heading in ["الكفيل", "موافقة المدير", "مندوب مقدم الطلب", "المدير المباشر"] {
+            XCTAssertEqual(asked([[heading], ["الاسم:"], ["رقم الجوال:"]]), ["1.0", "2.0"], heading)
+        }
+        // Further down, a form's word makes no title of it.
+        XCTAssertEqual(asked([["Full name:"], ["Email:"], ["ID number:"], ["Doctor report"], ["Name:"], ["Mobile:"]]), ["4.0", "5.0"])
+        XCTAssertEqual(asked([["Guarantor"], ["Personal information"], ["Mobile:"]]), ["2.0"])
+        // After a doctor's name, the patient's own name is the person's, and
+        // so is what follows it.
+        XCTAssertEqual(asked([["العيادة"], ["اسم الطبيب:"], ["اسم المريض:"], ["رقم الجوال:"]]), [])
+    }
+
+    /// The ids of the boxes asked about. A row is what stands on one line,
+    /// from the right in Arabic; a word with a colon has a box.
+    private func asked(_ rows: [[String]]) -> [String] {
+        var places: [FormSections.Placed] = []
+        var lines: [TextLine] = []
+        for (row, cells) in rows.enumerated() {
+            let top = CGFloat(40 + row * 30)
+            for (column, text) in cells.enumerated() {
+                let rtl = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+                let left = CGFloat(rtl ? 400 - column * 180 : 40 + column * 180), wide = CGFloat(text.count * 5)
+                lines.append(TestLines.line(text, x: Float(rtl ? left + 170 - wide : left), y: Float(top), width: Float(wide), height: 12, rtl: rtl))
+                guard text.hasSuffix(":") else { continue }
+                let box = rtl ? CGRect(x: left, y: top, width: 166 - wide, height: 15) : CGRect(x: left + wide + 4, y: top, width: 166 - wide, height: 15)
+                places.append(FormSections.Placed(id: "\(row).\(column)", label: text, rect: box))
+            }
+        }
+        return FormSections.aboutOthers(places, lines: lines).sorted()
     }
 }
