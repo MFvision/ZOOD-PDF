@@ -1,0 +1,82 @@
+J17, a scan file damaged in its middle is made into a PDF with nothing said. PR 162, tests first 570116e1, fix
+8af3ddd5 (picture.rs and tiff.rs of the engine). Third judge, 2026-12-31, 19:05 to 20:10 UTC. Linux only: the
+engine built natively (release) and to WebAssembly, headless Chrome on the web build. Everything below was
+measured here unless it says "read".
+
+The fixer's tests, cargo test --release -p warraq-core --test tool_create
+  570116e1 (before)   3 failed, 32 passed
+      a_scan_damaged_in_its_middle_is_named                  fax3, damaged: {"cutShort":[],"pages":2}
+      a_scan_reads_the_same_however_its_bytes_are_laid_out   "fax3-filled is drawn as fax3 is"
+      a_photo_that_came_half_way_is_named_and_a_whole_one_is_not   30%: {"cutShort":[]}
+  8af3ddd5 (the fix)  35 passed, 0 failed
+
+My own files (judge3/j17/make.py): 39 scanner-style files, 4 pages of A4 at 150 dpi each unless said, written by
+Pillow with libtiff and by ImageMagick: fax Group 3 (plain, with filled line ends, two-dimensional, both, one
+page, 60 pages), Group 4 (also 60 pages), the older fax kind (compression 2), LZW (1-bit, grey, with predictor,
+RGB, RGBA, palette, 16-bit, 16-row strips, one strip a page, tiled, big-endian, planes apart, bits backwards),
+PackBits (1-bit, grey, RGB, bits backwards), deflate (3 kinds), JPEG-in-TIFF (3), uncompressed. And 16 photos:
+plain, progressive (2 writers), optimised, restart marks (2), quality 100, grey, CMYK, with EXIF, a small copy of
+the picture inside its own data, a comment that holds an end mark, a phone's data after the end, a second
+picture after the end, padding before a mark, 4:2:0.
+My table (judge3/j17/judge_scans.rs, tables in /mnt/project-files/judge3/j17/): every file whole, then with 600
+bytes written over at 20, 40, 60 and 80% of the file, four ways (0x5A, zeros, 0xFF, random); photos also cut at
+30, 60, 90, 99% and with the last 2 bytes gone. 1,015 tries on each commit. "A page is wrong" = more than 0.05%
+of a page's pixels differ from the whole file's page.
+
+  Whole files                      570116e1                 8af3ddd5
+    called damaged                 0 of 55                  0 of 55  (no false alarm)
+    refused                        0                        0
+    drawn as Pillow reads them     81 of 93 pages           93 of 93 pages
+        Before the fix 6 of the 39 whole scan files came out as noise or blank: Group 3 fax with filled line
+        ends (which is how ImageMagick writes a fax by default), and LZW and PackBits with bits backwards.
+  Scans damaged in the middle (624 tries)
+    named                          60                       570
+    NOT named, a page is wrong     444                      35
+    not named, no page looks wrong 120                      19
+  By kind, 8af3ddd5, "not named and a page is wrong":
+    fax Group 3 (8 files)          0 of 128   (64 before; the other 64 were noise already, whole or not)
+    LZW (13 files)                 0 of 208   (182 before)
+    PackBits (5 files)             0 of 80    (72 before)
+    deflate (4 files)              0 of 64    (7 before)
+    fax Group 4 (4 files)          6 of 64    (64 before)
+    older fax kind, compression 2  5 of 16    (16 before)
+    JPEG-in-TIFF (3 files)         20 of 48   (35 before)   <- the row names this kind; see below
+    uncompressed                   4 of 16    (4 before; nothing in such a file can tell)
+  Photos (336 tries)
+    cut at 30 to 99%               54 of 64 missed before;  0 missed now (63 named, 1 looks whole)
+    last 2 bytes gone              not named before;        14 of 16 named now though no page looks wrong
+                                                            (the picture's end mark is missing: a caution, harmless)
+    600 bytes 0xFF or random       115 of 128 missed;       21 of 128 missed
+    600 bytes 0x5A or zeros        116 of 128 missed;       116 of 128 missed (all that show)
+
+What is left (measured): a JPEG says nothing when bytes of its picture are wrong unless the damage happens to
+hold an FF byte that no encoder writes. So a scan stored as JPEG-in-TIFF, or a photo, with a run of its middle
+written over by anything else (0x5A and zeros are the second judge's own two fillings in the row) is still made
+into a PDF with nothing said: 20 of 48 scan tries, all 8 of the 0x5A and zero tries on ImageMagick's file; 116
+of 128 photo tries. The wrong part is a band: 0.05% to 9.6% of the page in the scans. Group 4 fax (6 of 64) and
+the older fax kind (5 of 16) can also still pass unseen.
+
+Other kinds of picture, 8af3ddd5 only (7 files, each cut at 30, 60, 90, 99% and with 600 bytes written over at
+30 and 60%): a PNG, a GIF and a lossless WebP that is cut off or written over is refused, so the app leaves it out
+and names it; a BMP cut off is refused. A lossy WebP written over in its middle is made into a page that is wrong
+(8% to 53% of it) with nothing said, 4 of 6 tries; the other 2 are refused. Not made by this fix (read: it
+changes only JPEG and TIFF).
+
+In the app (headless Chrome, web build of 8af3ddd5 with the engine built from that tree), Create PDF with my
+files, judge3/j17/judge-scan-damage.spec.ts: 7 passed, 1 failed.
+  passed  ten whole scans of different kinds: 40 pages and no warning
+  passed  fax3, im-fax3, fax3-2d, lzw-1bit, packbits-1bit, im-fax3-backwards: a whole file, the same file with
+          600 bytes of 0x5A at 40% and with 600 zeros at 60%: 12 pages, "Some pages could not be read..." names
+          the two damaged files and not the whole one
+  FAILED  jpeg-grey with 600 bytes of 0x5A at 60%: 8 pages and no warning at all   <- what is left of the row
+
+Neighbours on 8af3ddd5
+  cargo test --release --manifest-path packages/core/Cargo.toml (every suite of the engine's five crates, with my
+    own table test among them): 33 result lines, 740 passed, 0 failed
+  click-through create.spec, quick-convert.spec, quick-split.spec: 23 passed
+  Not run: cargo fmt, clippy and the wasm32 check as separate steps (the engine did build to WebAssembly for the
+    app tries above); the golden renders passed inside the full run.
+
+Verdict: PASS in part. Named now: fax Group 3, LZW, PackBits and deflate scans damaged in the middle, and photos
+that came half way; drawn right now: fax with filled line ends and files with bits backwards; no whole file is
+called damaged. Still open: JPEG-in-TIFF (and photos, and lossy WebP) damaged in the middle, and some Group 4.

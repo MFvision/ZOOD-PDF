@@ -1,0 +1,31 @@
+K24, a short spoken yes or no to Ask ZOOD's own question. PR 168 at dd2cbac8 (PR 170 joined in it).
+Third judge, 2026-12-31, 19:45 to 20:10 UTC. Linux, no microphone: recordings given to the app's own hearing code.
+
+How (measured)
+  The real hearing model the app downloads, Qwen3-ASR 1.7B with its projector, from the addresses pinned in
+  packages/ui/src/ai/device/models.json; both files' sha256 are the pinned ones.
+  The desktop host's own example at dd2cbac8, apps/desktop/src-tauri/examples/hear_check.rs (debug build), with
+  HEAR_ONLY=ready and HEAR_GRAMMAR set to exactly what ask::talk::spoken_in(["ar"]) gives:
+      root ::= "language Arabic<asr_text>" [^<]* | "language None<asr_text>"
+  Then, as words_in does for a lone «نعم», each one read once more held to English; where that reading is "no",
+  nothing was heard and the person is asked again (the rule applied by hand to the example's output).
+  Recordings: the public Hugging Face set Abdelkareem/arabic_commands_detection, test part, classes "yes" («نعم»)
+  and "no" («لا»): 6 speakers, the first 3 takes of each word from each, 36 recordings of one second.
+
+Result, after an Arabic question (36 recordings)
+  spoken «لا», 18:   17 heard «لا».  1 heard «نعم.» (speaker 10, take 1); its second reading is "No.", so the
+                     app hears nothing and asks again.
+  spoken «نعم», 18:  16 heard «نعم.», 2 heard «نام.» (not a yes: asked again). Of the 16, the second reading is
+                     "No." for 3 (asked again) and "Now.", "Nam.", "Name." or «نعم» for 13 (the yes stands).
+  In all: 30 of 36 right at once, 6 asked again, 0 taken for the opposite.
+  The break-tester's own run the same evening, 80 recordings: 73 right, 7 asked again, none taken for the
+  opposite (its word, not rerun by me).
+  The one «لا» heard as «نعم» shows that the second reading is what keeps a no from being taken for a yes.
+
+Also run before (4c3aa09f's evidence): the unit test and the island script that the question's language is
+sent with the recording (pass). The fixer's own 37 of 38 was on other recordings.
+
+Not checked: a microphone, a noisy room, the smaller 0.6B model, Windows, Mac. After an English question an
+Arabic answer is often not understood and 2 «نعم» were heard as "No" (the tester's 16 of 40; not rerun by me):
+the safe direction, since a no does nothing.
+Raw: /mnt/project-files/judge3/ask-evidence/third-batch/held-ar.tsv, held-en-second.tsv.
