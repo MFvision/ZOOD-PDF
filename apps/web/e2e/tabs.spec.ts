@@ -226,11 +226,17 @@ test('a page number selected to be typed over stays selected while the view pass
     const documentId = (registry.getPlugin('document-manager').provides() as { getActiveDocumentId(): string }).getActiveDocumentId();
     registry.getPlugin('scroll').pageChange$.emit({ documentId, pageNumber: 4, totalPages: 100 });
   });
-  await expect(box).toHaveValue('4');
+  await page.waitForTimeout(300);
+  await expect(box).toHaveValue('40');
   await page.keyboard.type('7');
   await expect(box).toHaveValue('7');
   await page.keyboard.press('Enter');
   await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(7);
+  // Selected and left at that: the box says the page on screen again once the pages have stopped.
+  await page.waitForTimeout(1000);
+  await box.selectText();
+  await page.getByRole('button', { name: 'Next page', exact: true }).evaluate((button: HTMLElement) => button.click());
+  await expect(box).toHaveValue('8');
 });
 
 test('a page asked for in a file left at once is kept for its tab, and the other file is not moved', async ({ page, stayLocal: _ }) => {

@@ -2,10 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useAppState, useServices } from '../state/AppContext';
 import { useT } from '../i18n/useT';
+import { headedPage } from '../home/pendingPage';
 import { readPageNumber } from './pageNumber';
 
 /** How long the valid range stays under the box after a page that is not there. */
 const RANGE_HINT_MS = 3000;
+/** How long a number selected in the box is left as it is, once the pages have stopped passing. */
+const SELECTED_MS = 1000;
 
 /**
  * Editable current-page box, "3 of 12": commits on Enter or blur and re-syncs
@@ -21,21 +24,32 @@ export function PageInput() {
   // back there on Enter (break-test, 2026-12-31).
   const [typing, setTyping] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const late = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reselect = useRef(false);
-  // The page passing by is written in before anything is drawn. A number
-  // selected to be typed over stays selected: a new value drops the selection,
-  // and the 7 typed next landed after the old number, as 47 (2026-12-31).
+  // The page passing by is written in before anything is drawn, but not over a
+  // number selected to be typed over: that drops the selection, and the 7
+  // typed next made 47 of it, or was lost if it came at that instant
+  // (break-test, 2026-12-31). Then it waits until the pages have stopped.
   useLayoutEffect(() => {
-    const box = input.current;
-    if (typing || !box || box.value === String(currentPage)) return;
-    reselect.current = box.value !== '' && box.selectionStart === 0 && box.selectionEnd === box.value.length;
-    setValue(String(currentPage));
+    const selected = () => {
+      const box = input.current;
+      return box !== null && box === globalThis.document.activeElement && box.value !== '' && box.selectionStart === 0 && box.selectionEnd === box.value.length;
+    };
+    if (typing) return undefined;
+    if (!selected()) {
+      setValue(String(currentPage));
+      return undefined;
+    }
+    late.current = setTimeout(() => {
+      reselect.current = selected();
+      setValue(String(currentPage));
+    }, SELECTED_MS);
+    return () => clearTimeout(late.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new page writes over the box, not the end of typing
   }, [currentPage]);
   useLayoutEffect(() => {
-    if (!reselect.current) return;
+    if (reselect.current) input.current?.select();
     reselect.current = false;
-    if (input.current === globalThis.document.activeElement) input.current?.select();
   }, [value]);
   const total = document?.pageCount ?? 0;
 
@@ -50,8 +64,10 @@ export function PageInput() {
   }, [rangeHint]);
 
   const commit = () => {
+    clearTimeout(late.current);
     setTyping(false);
-    const page = readPageNumber(value, total);
+    // Enter with nothing typed: the page the view is on its way to, not the one it is passing.
+    const page = readPageNumber(typing ? value : String(headedPage() ?? value), total);
     if (typeof page === 'number') {
       setRangeHint(0);
       goToPage(page);
@@ -83,6 +99,7 @@ export function PageInput() {
         aria-invalid={rangeHint > 0 || undefined}
         value={value}
         onChange={(event) => {
+          clearTimeout(late.current);
           setTyping(true);
           setValue(event.target.value);
           // Typing again: the hint has been read.
