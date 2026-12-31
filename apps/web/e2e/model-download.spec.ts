@@ -24,7 +24,7 @@ interface Model {
 }
 
 /** The host's half of the model: a download waits until the test ends it. */
-async function open(page: Page, state: Model['state'] = 'missing', failure = ''): Promise<void> {
+async function open(page: Page, state: Model['state'] = 'missing', failure = '', tool = true): Promise<void> {
   await page.addInitScript(
     ({ state, failure, total }) => {
       let settle: { ok: (value: null) => void; no: (error: string) => void } | null = null;
@@ -42,6 +42,19 @@ async function open(page: Page, state: Model['state'] = 'missing', failure = '')
       Object.assign(window, {
         __model: model,
         __plays: {
+          speech_engine: () => 'neural',
+          speech_list_voices: () => [],
+          speech_neural_voices: () => [{ id: 'supertonic-3', name: 'Supertonic 3', bytes: total, state: model.state, received: model.received, voices: [] }],
+          speech_neural_download: () => {
+            model.calls.push('download');
+            model.state = 'downloading';
+            return new Promise((ok, no) => (settle = { ok, no }));
+          },
+          speech_neural_cancel_download: () => {
+            model.calls.push('stop');
+            model.end('E_CANCELLED: the download was stopped');
+            return null;
+          },
           ai_memory_bytes: () => 8 * 1024 ** 3,
           ai_runtime: () => 'cpu',
           ai_struck: () => [],
@@ -65,7 +78,7 @@ async function open(page: Page, state: Model['state'] = 'missing', failure = '')
   );
   await desktop(page, { files: { [PATH]: base64(sheets(1)) }, waiting: [PATH] });
   await expect(page.getByRole('textbox', { name: 'Current page' })).toBeVisible();
-  await chooseTool(page, 'AI');
+  if (tool) await chooseTool(page, 'AI');
 }
 
 const ai = (page: Page) => page.locator('.pane-end');
@@ -168,3 +181,35 @@ for (const [what, failure, said] of [
     expect(await alert.innerText()).not.toMatch(/E_[A-Z]+|sha256|os error|lookup|0x|C:/);
     await expect(downloadButton(page)).toBeVisible();
   });
+
+test("a natural voice's bar goes on, ends and stops after Settings was closed and opened again", async ({ page }) => {
+  await open(page, 'missing', '', false);
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const voices = settings.locator('.natural-voices');
+  const show = async () => {
+    await page.keyboard.press('Control+,');
+    await settings.getByRole('tab', { name: 'AI', exact: true }).or(settings.getByRole('button', { name: 'AI', exact: true })).first().click();
+    await expect(voices.last()).toBeVisible();
+  };
+  const bar = voices.last().getByRole('progressbar');
+  const voiceComes = (received: number) => onDesk(page, (desk, got) => desk.emit('warraq://speech-download', got), { id: 'supertonic-3', received, total: TOTAL });
+  await show();
+  await voices.last().getByRole('button', { name: /^Download \(/ }).click();
+  await voiceComes(TOTAL * 0.3);
+  await expect(bar).toHaveAttribute('value', '0.3');
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await show();
+  await voiceComes(TOTAL * 0.7);
+  await expect(bar).toHaveAttribute('value', '0.7');
+  await voices.last().getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(voices.last().getByRole('button', { name: /^Download \(/ })).toBeVisible();
+  // Once more, to the end.
+  await voices.last().getByRole('button', { name: /^Download \(/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await show();
+  await end(page);
+  await expect(voices.last().getByRole('button', { name: 'Delete' })).toBeVisible();
+  expect(await calls(page)).toEqual(['download', 'stop', 'download']);
+});
