@@ -42,7 +42,7 @@ export async function serveDist() {
  * notch, as on a MacBook that has one, `scenario.struck` the models this computer could not carry
  * (the list of one host for every window of the script, where `oneHost` made it so),
  * `scenario.answers` what a host command answers, by its name, `scenario.ours` that ZOOD PDF itself
- * was in front. `scenario.pauseAt` holds the host call of that number, counted from the first one
+ * was in front, `scenario.screen` that a picture of the screen was taken. `scenario.pauseAt` holds the host call of that number, counted from the first one
  * after `__arm()`, until `__resume()`: what a slow computer would do there (`ask-stop.mjs`).
  */
 export function host(scenario) {
@@ -178,7 +178,7 @@ export function host(scenario) {
         case 'ask_moment':
           return {
             files: scenario.files ?? [],
-            screen: false,
+            screen: scenario.screen === true,
             app: scenario.window?.app ?? '',
             title: scenario.window?.title ?? '',
             readable: Boolean(scenario.window),

@@ -28,6 +28,11 @@ const draft = JSON.stringify({ kind: 'reply', say: 'Replying to Sara.', text: wr
 
 const decided = (more) => JSON.stringify({ say: 'Doing it.', act: 'answer', tool: 'none', query: '', fields: [], profile: 'Me', text: '', ...more });
 
+const longer = 'Muscat is the capital of Oman.\nIt lies on the Gulf of Oman and has about 1.4 million people.';
+const slides = JSON.stringify({ title: 'Solar energy', subtitle: 'In short', slides: Array.from({ length: 8 }, (_, k) => ({ title: `Part ${k + 1}`, points: ['One', 'Two', 'Three'] })) });
+const book = { entries: [{ id: 'rotate', label: 'Rotate page', menu: 'Page', enabled: true }, { id: 'protect', label: 'Protect with a password…', menu: 'Tools', enabled: true }] };
+const buttons = ['Insert', 'Home', 'Draw', 'Design', 'Layout', 'References', 'Mailings', 'Review', 'View'].map((name, k) => ({ name, role: 'button', x: 100 + k * 50, y: 60 }));
+
 const speak = () => {
   globalThis.__emit('ask://listen', { screen: false });
   globalThis.__emit('ask://heard', { seconds: 1.8, short: false });
@@ -36,7 +41,7 @@ const tapTwice = () => globalThis.__emit('ask://tap', { kind: 'draft', screen: t
 
 /**
  * `scenario`: the host (`askHost.mjs`). `begins`: how the person asks, `words` typed unless said.
- * `replies`: what the model answers, by the end of the call's id. `presses`: the button the person
+ * `replies`: what the model answers, by a part of the call's id. `presses`: the button the person
  * presses when it is there. `does`: the host call the request is for: the run up to it is swept.
  */
 const requests = {
@@ -49,13 +54,54 @@ const requests = {
     presses: '.ask-do',
     does: 'ask_step_tool',
   },
+  'a web site': { words: 'go to amazon.sa', does: 'open_url' },
+  'a search of the web': {
+    scenario: { hits: [{ title: 'Lamps', url: 'https://example.com/lamps', snippet: 'Desk lamps' }] },
+    words: 'search the internet for a good desk lamp',
+    does: 'ask_think',
+  },
+  'an answer kept as Word': { words: 'what is the capital of Oman?', replies: { '-answer': longer }, presses: '.ask-keep button:nth-of-type(2)', does: 'ask_save_deck' },
+  'a presentation': { words: 'make me a presentation about solar energy', replies: { 'ask-deck': slides }, presses: '.ask-deck .ask-do', does: 'ask_save_deck' },
+  'a reply written where the cursor is': {
+    scenario: { window: { app: 'WhatsApp', title: 'Ali', lines: [] }, answers: unread },
+    words: 'reply that I am free on Thursday',
+    replies: { '-plan': plan([{ words: 'reply that I am free on Thursday', kind: 'do' }]), '-think': decided({ act: 'write', text: 'I am free on Thursday.' }) },
+    does: 'ask_paste',
+  },
+  'saved details typed': {
+    scenario: { details: { nationalId: '1012345678', phone: '0500000000' } },
+    words: 'put my ID and phone in here',
+    replies: { '-plan': plan([{ words: 'put my ID and phone in here', kind: 'do' }]), '-think': decided({ act: 'fill', fields: ['nationalId', 'phone'] }) },
+    presses: '.ask-do',
+    does: 'ask_type',
+  },
+  "one of ZOOD PDF's own commands": { scenario: { ours: true, answers: { ask_book: book } }, words: 'rotate the page', does: 'ask_command' },
+  'a command named by its words only': { scenario: { ours: true, answers: { ask_book: book } }, words: 'lock it with a password', does: 'ask_command' },
+  "another app's shortcut": { scenario: { window: { app: 'Chrome', title: 'News', lines: [] } }, words: 'refresh the page', does: 'ask_shortcut' },
+  "another app's button": {
+    scenario: { window: { app: 'Word', title: 'Letter', lines: [] }, answers: { ask_controls: buttons, ask_point: { x: 0.4, y: 0.4 } } },
+    words: 'click Insert',
+    presses: '.ask-guide-card .ask-do',
+    does: 'ask_click',
+  },
+  'steps clicked in ZOOD PDF': {
+    scenario: { ours: true, screen: true, answers: { ask_point: { x: 0.4, y: 0.4 } } },
+    words: 'do it for me: make this page look nicer',
+    replies: { '-plan': plan([{ words: 'do it for me: make this page look nicer', kind: 'do' }]), '-think': decided({ act: 'do', say: 'Open the page tools', x: 400, y: 400 }) },
+    does: 'ask_click',
+  },
+  'two things in one message': {
+    words: 'turn on dark mode and then write a haiku about rain',
+    replies: { '-plan': plan([{ words: 'turn on dark mode', kind: 'do' }, { words: 'write a haiku about rain', kind: 'answer' }]) },
+    does: 'ask_command',
+  },
 };
 
 /** Presses the buttons and gives the model's replies as they are waited for, from inside the page. */
 const drive = ({ replies, presses }) => {
   globalThis.setInterval(() => {
     for (const id of globalThis.__pending()) {
-      const end = Object.keys(replies ?? {}).find((one) => id.endsWith(one));
+      const end = Object.keys(replies ?? {}).find((one) => id.includes(one));
       if (end) globalThis.__reply(id, replies[end]);
     }
     if (presses) for (const button of globalThis.document.querySelectorAll(presses)) if (!button.disabled) button.click();
@@ -130,6 +176,22 @@ const moments = {
     const done = (await page.evaluate(() => globalThis.__calls.map((one) => one.cmd))).filter((cmd) => cmd === 'ask_transcribe' || cmd === 'ask_command');
     if (done.length) throw new Error(`what was said was still taken: ${done.join(', ')}`);
     if (await page.locator('.ask-island').isVisible()) throw new Error('the card came back');
+    await page.close();
+  },
+  'Esc right after "Keep it as Word" was pressed: nothing is saved or opened': async () => {
+    const page = await openIsland(browser, base, {});
+    await page.evaluate(drive, { replies: { '-answer': longer } });
+    await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'type', screen: false }));
+    await page.locator('.ask-type textarea').fill('what is the capital of Oman?');
+    await page.locator('.ask-type textarea').press('Enter');
+    await page.locator('.ask-keep').waitFor();
+    await page.evaluate(() => {
+      globalThis.document.querySelector('.ask-keep button:nth-of-type(2)').click();
+      globalThis.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    await page.waitForTimeout(2500);
+    const saved = await page.evaluate(() => globalThis.__saved.map((one) => `${one.name}.${one.kind}`));
+    if (saved.length) throw new Error(`saved and opened after Esc: ${saved.join(', ')}`);
     await page.close();
   },
   'the keys again while the first words are being worked out: it listens, and says so': async () => {
