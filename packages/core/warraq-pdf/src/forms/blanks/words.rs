@@ -227,16 +227,18 @@ impl<'a> Ink<'a> {
             out.push(w);
             return;
         }
+        // White letters on a dark bar are its holes, not ink: the word stays
+        // where the reader put it.
+        if self.seen.shaded(w.rect) {
+            out.push(w);
+            return;
+        }
         let [x0, top, x1, bottom] = w.rect;
         let marks = self.inside([x0 - 1.0, top, x1 + 1.0, bottom]);
         if marks
             .iter()
             .all(|m| m.x1 - m.x0 < 2.4 && m.bottom - m.top < 2.4)
         {
-            // White letters on a dark bar are its holes, not ink.
-            if self.seen.light_letters(w.rect) {
-                out.push(w);
-            }
             return;
         }
         let of = |marks: &[&Mark]| {

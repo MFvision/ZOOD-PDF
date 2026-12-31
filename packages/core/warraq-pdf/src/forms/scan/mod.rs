@@ -166,6 +166,21 @@ impl Seen {
         total > 0 && ((ground >= 2 * near && some(lighter)) || on_shade())
     }
 
+    /// Whether an area is a good deal darker than the page's paper nearly all
+    /// over: a bar of colour, or a shaded heading. Between letters there is
+    /// paper.
+    pub fn shaded(&self, area: [f32; 4]) -> bool {
+        let ground = self.patches.rows(&self.patches.ground, area);
+        let dark = self.patches.rows(&self.patches.dark, area);
+        let (mut shaded, mut total) = (0u32, 0u32);
+        for (ground, dark) in ground.flatten().zip(dark.flatten()) {
+            let light = u32::from(ground.0) * (255 - u32::from(*dark)) / 255;
+            shaded += u32::from(light <= u32::from(SHADED));
+            total += 1;
+        }
+        total > 0 && shaded * 4 >= total * 3
+    }
+
     /// Whether an area is dark for the most part: what a sheet lies on.
     pub fn dark(&self, area: [f32; 4]) -> bool {
         let (counts, total) = self.patches.counted(area);

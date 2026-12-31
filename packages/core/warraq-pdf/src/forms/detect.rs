@@ -23,7 +23,7 @@
 //! search for table cells stops after a fixed number of steps.
 use warraq_text::{base_direction, reconstruct_lines, Direction, PositionedGlyph};
 
-use super::blanks::captioned;
+use super::blanks::names;
 
 /// Glyphs read on one page at most.
 const MAX_GLYPHS: usize = 20_000;
@@ -118,6 +118,9 @@ impl Mark {
     }
     pub(super) fn is_slash(&self) -> bool {
         self.text == "/"
+    }
+    pub(super) fn is_blank(&self) -> bool {
+        is_blank(&self.text)
     }
     pub(super) fn cx(&self) -> f32 {
         (self.x0 + self.x1) / 2.0
@@ -307,6 +310,16 @@ pub(super) fn settled(
         })
         .collect();
     let (mut proposals, origins): (Vec<Proposal>, Vec<Origin>) = named.into_iter().unzip();
+    if in_picture {
+        let page = names::Page {
+            marks,
+            glyphs,
+            regions: &regions,
+            cells,
+        };
+        names::in_columns(&mut proposals, &page);
+        names::in_parts(&mut proposals, &page);
+    }
     label_checkboxes(&mut proposals, marks, glyphs, &regions);
     // What only looks like a field on a page that is no form: a frame at
     // the page's edge, a rule under a heading, a page number's line.
@@ -718,7 +731,7 @@ fn write_on_lines(lines: &Lines, cells: &[[f32; 4]], marks: &[Mark], body: f32) 
 }
 
 /// The logical text of some glyphs, through Warraq's own reader.
-fn text_of(glyphs: &[PositionedGlyph], marks: &[&Mark]) -> String {
+pub(super) fn text_of(glyphs: &[PositionedGlyph], marks: &[&Mark]) -> String {
     let chosen: Vec<PositionedGlyph> = marks
         .iter()
         .filter_map(|m| glyphs.get(m.index).cloned())
@@ -847,7 +860,7 @@ pub(super) fn further(
 
 /// The rest of the words that `row` is cut from: a label over a box may be
 /// wider than it.
-fn along<'a>(row: Vec<&'a Mark>, marks: &'a [Mark]) -> Vec<&'a Mark> {
+pub(super) fn along<'a>(row: Vec<&'a Mark>, marks: &'a [Mark]) -> Vec<&'a Mark> {
     let Some(first) = row.iter().find(|m| !is_blank(&m.text)).copied() else {
         return row;
     };
@@ -998,7 +1011,7 @@ fn is_hijri(label: &str) -> bool {
 }
 
 /// Glyphs whose middle is inside a rectangle.
-fn within(r: [f32; 4], marks: &[Mark]) -> Vec<&Mark> {
+pub(super) fn within(r: [f32; 4], marks: &[Mark]) -> Vec<&Mark> {
     marks.iter().filter(|m| inside(r, m.cx(), m.cy())).collect()
 }
 
@@ -1030,13 +1043,13 @@ pub(super) fn cell_above(cell: [f32; 4], cells: &[[f32; 4]]) -> Option<[f32; 4]>
     })
 }
 
-fn arabic(text: &str) -> bool {
+pub(super) fn arabic(text: &str) -> bool {
     base_direction(text) == Direction::Rtl
 }
 
 /// Of the words on either side, the label: Arabic reads towards the field
 /// from its right, English from its left.
-fn either_side(right: String, left: String) -> Option<(String, bool)> {
+pub(super) fn either_side(right: String, left: String) -> Option<(String, bool)> {
     if arabic(&right) {
         Some((right, true))
     } else if !left.is_empty() && !arabic(&left) {
@@ -1051,21 +1064,22 @@ fn either_side(right: String, left: String) -> Option<(String, bool)> {
 }
 
 /// Where a proposal's label was found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Origin {
     /// The cell beside it in a table, or its column's heading.
     Table,
     Beside,
     Above,
     Below,
+    #[default]
     None,
 }
 
-fn words(text: &str) -> usize {
+pub(super) fn word_count(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-fn has_letters(text: &str) -> bool {
+pub(super) fn has_letters(text: &str) -> bool {
     text.chars().any(char::is_alphabetic)
 }
 
@@ -1088,7 +1102,7 @@ fn plausible(p: &Proposal, origin: Origin, f: &Found, page: &PageInput) -> bool 
     let colon = label.contains([':', '：']);
     let keyword = p.kind == "signature" || p.kind == "date" || p.kind == "hijri";
     // A sentence is not a box's label.
-    if words(label) > 7 && !colon {
+    if word_count(label) > 7 && !colon {
         return false;
     }
     match f.source {
@@ -1100,7 +1114,7 @@ fn plausible(p: &Proposal, origin: Origin, f: &Found, page: &PageInput) -> bool 
             has_letters(label)
                 && (colon
                     || keyword
-                    || (origin == Origin::Below && words(label) <= 3)
+                    || (origin == Origin::Below && word_count(label) <= 3)
                     || (origin == Origin::Beside && length >= 80.0))
         }
         _ => {
@@ -1136,6 +1150,7 @@ fn name(
     let mut label: Option<(String, bool)> = None;
     let mut origin = Origin::None;
     let mut column = None;
+    let mut of_two = None;
     // A box drawn in a table's cell answers its row's question under its
     // column's heading: "سرعة الخدمة/ممتاز".
     if let (Some(boxed), "checkbox") = (f.cell, f.kind) {
@@ -1198,18 +1213,19 @@ fn name(
             }
         }
     }
-    if f.kind != "checkbox" {
-        // The room under a label that stands in the same cell.
-        if let Some(cell) = f.cell.filter(|c| f.rect[1] > c[1] + 3.0) {
-            let own = [cell[0], cell[1], cell[2], f.rect[1] + 1.0];
-            let own = text_of(glyphs, &within(own, marks));
-            if has_letters(&own) {
-                label = Some((own, false));
-                origin = Origin::Table;
-            }
-        }
+    if f.kind != "checkbox" && in_picture {
+        let page = names::Page {
+            marks,
+            glyphs,
+            regions,
+            cells,
+        };
+        let called = names::called(f, &page);
+        label = Some((called.label, called.nearest_at_end));
+        (origin, column, of_two) = (called.origin, called.row, called.name);
+    } else if f.kind != "checkbox" {
         // A cell of a table: the label cell beside it, or its column's heading.
-        if let Some(cell) = f.cell.filter(|_| label.is_none()) {
+        if let Some(cell) = f.cell {
             // A row's number is no label: its column's heading is.
             let text = |c: Option<[f32; 4]>| {
                 c.map(|c| text_of(glyphs, &within(c, marks)))
@@ -1251,9 +1267,7 @@ fn name(
                 origin = Origin::Beside;
             }
         }
-        if label.is_none() && in_picture {
-            (label, origin) = around(f, marks, glyphs, regions, cells);
-        } else if label.is_none() {
+        if label.is_none() {
             // A label over a box or a line to write on sits a line above it.
             let up = text_of(glyphs, &above(f.rect, marks, 36.0));
             let down = text_of(glyphs, &below(f.rect, marks, 18.0));
@@ -1266,7 +1280,11 @@ fn name(
         }
     }
     let (raw, nearest_at_end) = label.unwrap_or_default();
-    let tooltip = clean(&raw, nearest_at_end);
+    let tooltip = match (of_two, in_picture) {
+        (Some(name), _) => name,
+        (None, true) => clean(names::unnumbered(&raw), nearest_at_end),
+        (None, false) => clean(&raw, nearest_at_end),
+    };
     // What the field is for is said by its label — or, in running text, by
     // the words right beside it: "جرى التوقيع في مدينة ____" is a city.
     let running = !raw.contains([':', '：']) && tooltip.split_whitespace().count() > 3;
@@ -1287,7 +1305,7 @@ fn name(
         if is_signature(&deciding) {
             kind = "signature";
             pattern = None;
-        } else if is_date(&deciding) || kind == "date" {
+        } else if kind == "date" || (is_date(&deciding) && f.comb.is_none_or(|n| n >= 6)) {
             // `14هـ` printed after the blank says it as well.
             let after = |right| text_of(glyphs, &beside(f.rect, right, marks, regions));
             if is_hijri(&raw) || (in_picture && (is_hijri(&after(true)) || is_hijri(&after(false))))
@@ -1325,44 +1343,6 @@ fn name(
         in_picture: false,
     };
     (proposal, origin)
-}
-
-/// The label of a place in a picture that has none right beside it. A scan's
-/// form says where its labels are by how close they stand: a caption centred
-/// under a line, words right over a box, words further along the row.
-fn around(
-    f: &Found,
-    marks: &[Mark],
-    glyphs: &[PositionedGlyph],
-    regions: &[[f32; 4]],
-    cells: &[[f32; 4]],
-) -> (Option<(String, bool)>, Origin) {
-    let text = |marks: &[&Mark]| Some(text_of(glyphs, marks)).filter(|t| has_letters(t));
-    let over = |reach| text(&along(above(f.rect, marks, reach), marks));
-    let under = || captioned(f.rect, marks).and_then(|_| text(&below(f.rect, marks, 14.0)));
-    let to_write_on = matches!(f.source, "line" | "dots");
-    if let Some(label) = to_write_on.then(under).flatten() {
-        return (Some((label, false)), Origin::Below);
-    }
-    if let Some(label) = (!to_write_on).then(|| over(12.0)).flatten() {
-        return (Some((label, false)), Origin::Above);
-    }
-    let along_the_row = |right| {
-        further(f.rect, right, marks, regions, cells)
-            .map(|nearer| text_of(glyphs, &beside(nearer, right, marks, regions)))
-            .filter(|t| words(t) <= 7)
-            .unwrap_or_default()
-    };
-    if let Some(label) = either_side(along_the_row(true), along_the_row(false)) {
-        return (Some(label), Origin::Beside);
-    }
-    if let Some(label) = over(36.0) {
-        return (Some((label, false)), Origin::Above);
-    }
-    match under() {
-        Some(label) => (Some((label, false)), Origin::Below),
-        None => (None, Origin::None),
-    }
 }
 
 /// A question and its answer: `الجنس: ذكر` → (الجنس, ذكر); `Gender:` →
@@ -1449,7 +1429,7 @@ fn label_checkboxes(
         let answers = if rightwards { &words[1..] } else { &words[..k] };
         let asked = open
             && k >= 2
-            && self::words(before) <= 4
+            && word_count(before) <= 4
             && has_letters(before)
             && answers
                 .iter()

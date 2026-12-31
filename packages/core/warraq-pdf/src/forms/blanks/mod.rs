@@ -15,8 +15,10 @@
 //! * `boxes`: cells of tables, boxes, letter boxes, boxes to tick.
 //! * `lines`: ruled and dotted lines, and dates in three parts.
 //! * `words`: the words of a reading, set on the ink they were read from.
+//! * `names`: which of them each place is named after.
 mod boxes;
 mod lines;
+pub(super) mod names;
 mod words;
 
 use std::collections::HashSet;
