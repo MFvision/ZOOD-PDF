@@ -155,3 +155,12 @@ Unit tests: 1,948 pass, 11 skipped, 1 failed in the full run
 (src/ask/coverage.test.ts, 5 s time limit, with three other runs on the
 machine); alone it passes 6 of 6, and this PR does not touch src/ask. Types
 clean.
+
+ADDED 21:42 UTC: THE SAME MEASUREMENT ON THE RELEASED BRANCH (app, 2dd90d54)
+  hundred pages (A4), 1400x1000: page can scroll 5 px; six slow Spaces (page@top): 2@5 3@5 4@5 5@5 6@5 7@5
+  hundred pages (A4), 1280x720:  page can scroll 5 px; six slow Spaces: 2@5 3@5 4@5 5@5 6@5 7@5
+  hundred pages (A4), 1920x1080: page can scroll 5 px; six slow Spaces: 3@5 4@5 5@5 6@5 7@5 8@5
+  three pages, 1400x1000 and 1280x720: 2@5 3@5 3@5 3@5 3@5 3@5
+Every Space turns a page there. G13 (2@0 2@5 3@0 3@5 4@0 4@5 on 876f0088 and 2ca0a6df) is
+new with the 1.0 work. (Four of the nine cases stop on a line of my file that reads the
+status bar, which the released branch words differently; their Spaces were not measured.)
