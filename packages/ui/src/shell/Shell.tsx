@@ -12,6 +12,8 @@ import { PendingPage } from '../home/pendingPage';
 import { LinkConfirmDialog } from '../links/LinkConfirmDialog';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { QuickOptionsBar } from '../arrivals/QuickOptionsBar';
+import { useArrivals } from '../arrivals/useArrivals';
 import { LearnCard } from '../ai/profile/LearnCard';
 import { EmbedViewer } from '../embed/EmbedViewer';
 import { EmbedPageMenu } from '../embed/EmbedPageMenu';
@@ -49,7 +51,6 @@ import { RightPane } from './RightPane';
 import { Toolbar } from './Toolbar';
 import { intentAt, intentOfDrop } from './dropIntent';
 import { useFileDrop } from './useFileDrop';
-import { onAndroidFiles } from '../core/host-android';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { useReadingKeys } from './useReadingKeys';
 import { useNativeMenu } from './useNativeMenu';
@@ -118,8 +119,8 @@ export function Shell() {
     [services],
   );
   const { dragging, at } = useFileDrop(onFiles);
-  // Android: a PDF opened with or shared to ZOOD PDF opens as a document.
-  useEffect(() => onAndroidFiles((files) => services.dropFiles(files, 'open')), [services]);
+  // Android: a PDF opened with or shared to ZOOD PDF opens as a document, with quick options over it.
+  const { arrived, putAway } = useArrivals();
   const split = state.document !== null && !services.dropClaimed;
   const intent = intentAt(at, openZone);
   useEffect(() => {
@@ -198,6 +199,7 @@ export function Shell() {
         <FontNotice />
         <UpdateBanner />
         <SignatureBanner />
+        {isViewer && arrived && !warraqView && services.embedRegistry && <QuickOptionsBar onClose={putAway} />}
         {state.loadingName && (
           <div className="banner" role="status">
             <Icon of={Loader} className="spin" />

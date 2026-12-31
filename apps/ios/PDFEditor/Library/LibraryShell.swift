@@ -149,6 +149,13 @@ struct LibraryShell: View {
     @AppStorage(SettingsKey.onboardingSeen) private var onboardingSeen = false
     @State private var showingOnboarding = false
 
+    /// Something is in front of the Library: a shared file waits on Home
+    /// instead of opening unseen behind it.
+    private var covered: Bool {
+        showingRemote || showingBatch || screen != nil || library.scanRequested || showingSettings || showingOnboarding
+            || showingCreate || showingImporter || showingCombiner
+    }
+
     init() {
         #if DEBUG
         // A UI test keeps the app's documents in a folder of its own:
@@ -341,7 +348,7 @@ struct LibraryShell: View {
             switch phase {
             case .active:
                 library.takeUnsavedCopies()
-                library.takeInbox()
+                library.takeInbox(mayOpen: !covered)
                 library.refresh()
                 library.takePendingRoute()
                 Task {
@@ -359,6 +366,13 @@ struct LibraryShell: View {
             default:
                 break
             }
+        }
+        // Several files shared at once: Home, where they are listed.
+        .onChange(of: library.homeRequests) {
+            tabID = AppTab.home.rawValue
+            sectionID = LibrarySection.home.rawValue
+            classicPath = []
+            columnPath = NavigationPath()
         }
         .onChange(of: library.opened?.id) {
             // The scene remembers the open document by a bookmark.
@@ -728,8 +742,10 @@ struct LibraryShell: View {
             try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
             try? library.store.clear()
             try? library.stars.clear()
+            library.clearArrivals()
             library.refresh()
-            if UserDefaults.standard.string(forKey: "warraqOpen") == nil, UserDefaults.standard.string(forKey: "warraqImport") == nil {
+            if UserDefaults.standard.string(forKey: "warraqOpen") == nil, UserDefaults.standard.string(forKey: "warraqImport") == nil,
+               UserDefaults.standard.string(forKey: "warraqShare") == nil {
                 return
             }
         }
@@ -745,6 +761,17 @@ struct LibraryShell: View {
             library.refresh()
             library.indexNow()
         }
+        // `-warraqShare <folder>`: its PDFs arrive as the share extension
+        // leaves them, in the Inbox.
+        if let folder = UserDefaults.standard.string(forKey: "warraqShare"), !folder.isEmpty {
+            let inbox = AppGroup.ensure(library.inboxURL)
+            let files = (try? FileManager.default.contentsOfDirectory(at: URL(filePath: folder, directoryHint: .isDirectory), includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.pathExtension.lowercased() == "pdf" {
+                _ = try? ShareInbox.put(file, named: file.lastPathComponent, in: inbox)
+            }
+            library.takeInbox(mayOpen: !covered)
+            return
+        }
         if let path = UserDefaults.standard.string(forKey: "warraqOpen"), !path.isEmpty {
             library.open(url: URL(filePath: path))
             return
@@ -754,6 +781,11 @@ struct LibraryShell: View {
             return
         }
         #endif
+        // A file shared to the app comes before the last document and the
+        // start screen: it is what the person opened the app for. Taken here
+        // too, since the scene may be put back before it is active.
+        library.takeInbox(mayOpen: !covered)
+        if library.tookArrivals { return }
         switch startScreen {
         case .lastPlace:
             if let restoredBookmark, let data = Data(base64Encoded: restoredBookmark) {

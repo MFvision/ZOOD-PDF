@@ -121,6 +121,30 @@ committed before its fix, failing there and passing after.
   79 MB scan, because the engine starts anew.
 - **Not tried:** any number on Windows, a Mac or a phone. Export to Word of 2,000 pages, which
   did not finish in 10 minutes on 2026-12-21, was not tried again.
+## Files shared to ZOOD (2026-12-31)
+
+- The owner's report: a file shared on the iPhone showed a check mark, then was found low in the
+  list when he opened the app. Cause: the share extension and `takeInbox()` kept the file's own
+  modification date, and My documents sorts newest first by that date. A shared file is now
+  stamped with the time it arrived (`Shared/Arrivals.swift`).
+- iPhone and iPad: one new file opens by itself when ZOOD is opened, unless the person is busy in
+  another; several stand first on Home under "Just added", each marked New until opened. The check
+  mark says to open ZOOD. Apple gives a share extension no supported way to open its app, so it
+  offers an optional notification instead (asked once, off until allowed, also in Settings).
+- Over a file that just came in, on iPhone, iPad and Android: Sign, Autofill, Summarize, Ask AI.
+  Nothing is summarized until the person presses it. On the iPhone, Autofill works with no AI
+  model too (`WordListEngine`, the desktop's word list); before, its button did nothing.
+- Android: several PDFs shared at once each open in a tab; they used to go to Combine
+  (`packages/ui/src/arrivals/`). There is no "Just added" list there: the tabs are that list.
+- Proven in a phone-sized Chromium by `e2e/shared-files.spec.ts`, with a stand-in for the Android
+  host. The iPhone side is checked by `ArrivalsTests` and `ArrivalsUITests` in the `iOS compile`
+  workflow; see the pull request for its result. Not tried on a real iPhone, iPad or Android
+  phone. The share sheet itself is not driven by a test.
+- Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
+  too: a box that names somebody else is never filled with the person's details, whichever model
+  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
+  asks (`fit.ts` on the desktop).
+- Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 

@@ -13,11 +13,9 @@ struct AIPanel: View {
     var body: some View {
         AppSheet(title: "AI on this device") {
             List {
-                if assistant.engine == nil {
-                    ZoodModelSetupSection(availability: assistant.availability) {
-                        assistant.refreshEngine()
-                    }
-                }
+                // Above the task until there is an answer; then below it, or a
+                // summary asked for with one tap is written out of sight.
+                if assistant.state == .idle { modelSetup }
                 Section {
                     Picker("Task", selection: $assistant.task) {
                         ForEach(AITask.allCases) { task in
@@ -51,6 +49,7 @@ struct AIPanel: View {
                 }
 
                 answerSection
+                if assistant.state != .idle { modelSetup }
 
                 if assistant.engine != nil {
                     Section {
@@ -95,6 +94,15 @@ struct AIPanel: View {
         .sensoryFeedback(.success, trigger: isAnswered)
     }
 
+    @ViewBuilder
+    private var modelSetup: some View {
+        if assistant.engine == nil {
+            ZoodModelSetupSection(availability: assistant.availability) {
+                assistant.refreshEngine()
+            }
+        }
+    }
+
     /// Autofill is offered only for a document with text fields to fill.
     private var hasTextFields: Bool {
         guard let pdf = assistant.model.pdf else { return false }
@@ -135,7 +143,7 @@ struct AIPanel: View {
                 if let context = assistant.context {
                     contextNote(context)
                 }
-                if assistant.engine == nil {
+                if assistant.pickedSentences {
                     Text("A quick summary: the document's key sentences, picked on this iPhone without an AI model.")
                         .font(TextStyle.caption)
                         .foregroundStyle(Surface.secondaryLabel)
@@ -264,8 +272,10 @@ struct AutofillReviewSheet: View {
                     }
                 case .noProfile:
                     Section {
-                        Label("Your profile is empty. Add your details in Settings first.", systemImage: "person.crop.circle.badge.questionmark")
+                        Label("Your profile is empty. Add your details, and forms fill themselves from them.", systemImage: "person.crop.circle.badge.questionmark")
                             .accessibilityIdentifier("autofill.noProfile")
+                        NavigationLink("Add my details") { ProfileEditorView() }
+                            .accessibilityIdentifier("autofill.addDetails")
                     }
                 case .noFields:
                     Section {
@@ -314,6 +324,10 @@ struct AutofillReviewSheet: View {
                 }
             }
             .accessibilityIdentifier("autofill.list")
+            .onAppear {
+                // Also when coming back from "Add my details".
+                Task { await autofill.detailsChanged(ProfileStore().load()) }
+            }
         }
         .task { await autofill.start() }
         .sensoryFeedback(.success, trigger: autofill.writtenCount)
@@ -385,7 +399,7 @@ final class FormAutofillModel: Identifiable {
     let id = UUID()
     let model: DocumentModel
     let engine: any AIEngine
-    let profile: Profile
+    private(set) var profile: Profile
     private(set) var state: State = .idle
     var proposals: [FillProposal] = []
     private(set) var isWriting = false
@@ -398,6 +412,14 @@ final class FormAutofillModel: Identifiable {
 
     var acceptedCount: Int {
         proposals.count { $0.accepted && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// Back from adding details: asks again with them.
+    func detailsChanged(_ profile: Profile) async {
+        guard state == .noProfile || state == .nothingFound, profile != self.profile else { return }
+        self.profile = profile
+        state = .idle
+        await start()
     }
 
     func start() async {

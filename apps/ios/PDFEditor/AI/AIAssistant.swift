@@ -160,6 +160,8 @@ final class AIAssistant: Identifiable {
     var question = ""
     /// What the model read for the last answer, for the note under it.
     private(set) var context: AIContext?
+    /// The answer is the document's own key sentences: no model wrote it.
+    private(set) var pickedSentences = false
     private(set) var availability: AIAvailability
     private(set) var engineName: String?
     private(set) var engine: (any AIEngine)?
@@ -212,6 +214,8 @@ final class AIAssistant: Identifiable {
             return
         }
         state = .working
+        pickedSentences = false
+        context = nil
         do {
             let context = try await gather(for: question)
             self.context = context
@@ -220,11 +224,7 @@ final class AIAssistant: Identifiable {
                 return
             }
             guard let engine else {
-                let sentences = KeySentences.pick(from: context.text, count: task == .keyPoints ? 6 : 4)
-                let answer = task == .keyPoints
-                    ? sentences.map { "• " + $0 }.joined(separator: "\n")
-                    : sentences.joined(separator: " ")
-                state = answer.isEmpty ? .failed(String(localized: "No text could be read on these pages, even from their pictures.")) : .answered(answer)
+                pickSentences(from: context.text)
                 return
             }
             let prompt = "<document>\n\(context.text)\n</document>\n\n\(task.request(question: question))"
@@ -236,9 +236,24 @@ final class AIAssistant: Identifiable {
                 }
             }
             state = .answered(answer.trimmingCharacters(in: .whitespacesAndNewlines))
+        } catch let error as AIEngineError where error.noModelAnswers && canRunWithoutModel {
+            // Apple's model is there but not for this: an Arabic document it
+            // does not read, or its safety check cannot run. The phone with no
+            // model at all gave a quick summary where this one gave an error.
+            pickSentences(from: context?.text ?? "")
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+
+    /// The summary, or the key points, without a model.
+    private func pickSentences(from text: String) {
+        let sentences = KeySentences.pick(from: text, count: task == .keyPoints ? 6 : 4)
+        let answer = task == .keyPoints
+            ? sentences.map { "• " + $0 }.joined(separator: "\n")
+            : sentences.joined(separator: " ")
+        pickedSentences = !answer.isEmpty
+        state = answer.isEmpty ? .failed(String(localized: "No text could be read on these pages, even from their pictures.")) : .answered(answer)
     }
 
     /// The text for this task: from the start for a summary; for a
