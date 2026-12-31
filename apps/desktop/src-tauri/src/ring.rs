@@ -459,6 +459,15 @@ impl From<PagePoint> for PointPayload {
     }
 }
 
+/// The files let go on the ring, a Windows shortcut as the file it points at.
+fn let_go(paths: &[PathBuf]) -> Vec<PathBuf> {
+    paths
+        .iter()
+        .filter_map(|p| crate::lnk::file_of(p))
+        .take(500)
+        .collect()
+}
+
 /// The ring window's own drag and drop (`lib.rs` passes it here).
 pub fn on_drag<R: Runtime>(
     window: &tauri::Window<R>,
@@ -488,11 +497,7 @@ pub fn on_drag<R: Runtime>(
             let _ = window.emit_to(LABEL, OVER_EVENT, None::<PointPayload>);
         }
         tauri::DragDropEvent::Drop { paths, .. } => {
-            let files: Vec<PathBuf> = paths
-                .iter()
-                .filter_map(|p| crate::lnk::file_of(p))
-                .take(500)
-                .collect();
+            let files = let_go(paths);
             log(&format!("{} files let go on the ring", files.len()));
             if let Ok(mut dropped) = DROPPED.lock() {
                 *dropped = Some(files);
@@ -1280,6 +1285,25 @@ mod shortcut {
                 std::env::temp_dir().display()
             );
             assert_eq!(super::parse(&output), vec![here]);
+        }
+
+        /// Of 620 files, 120 were left out of what the ring made, unsaid.
+        #[test]
+        fn every_file_is_taken_however_many() {
+            let dir = std::env::temp_dir().join(format!("warraq-ring-many-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let files: Vec<_> = (0..620).map(|n| dir.join(format!("{n}.pdf"))).collect();
+            for file in &files {
+                std::fs::write(file, b"%PDF").unwrap();
+            }
+            let output: String = files.iter().map(|f| format!("{}\n", f.display())).collect();
+            let (selected, dropped) = (super::parse(&output), super::super::let_go(&files));
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(
+                (selected.len(), dropped.len()),
+                (620, 620),
+                "selected, dropped"
+            );
         }
     }
 }

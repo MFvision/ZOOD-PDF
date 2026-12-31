@@ -166,6 +166,15 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
     Some(QuickRequest { tool, files })
 }
 
+/// Adds a request's files to those gathered for its tool, each once.
+fn gather(gathered: &mut Vec<PathBuf>, files: Vec<PathBuf>) {
+    for file in files {
+        if gathered.len() < MAX_FILES && !gathered.contains(&file) {
+            gathered.push(file);
+        }
+    }
+}
+
 /// Takes a request: its files go in the file scope, and a window opens once
 /// requests for the same tool stop arriving.
 pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
@@ -197,12 +206,7 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
             return;
         };
         let first = !gathering.contains_key(&key);
-        let files = gathering.entry(key.clone()).or_default();
-        for file in request.files {
-            if files.len() < MAX_FILES && !files.contains(&file) {
-                files.push(file);
-            }
-        }
+        gather(gathering.entry(key.clone()).or_default(), request.files);
         first
     };
     if !first {
@@ -617,6 +621,34 @@ mod tests {
         .unwrap();
         assert_eq!(request.tool.as_deref(), Some("compress"));
         assert_eq!(request.files, vec![dir.join("أ.pdf"), dir.join("b.pdf")]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 620 files chosen and "Combine": 120 of them were in no file, and the
+    /// window said "All done".
+    #[test]
+    fn every_chosen_file_is_taken_however_many() {
+        let dir = scratch("many");
+        let files: Vec<PathBuf> = (0..620).map(|n| dir.join(format!("{n}.pdf"))).collect();
+        for file in &files {
+            std::fs::write(file, b"%PDF").unwrap();
+        }
+        let names: Vec<String> = ["--quick".to_string(), "--tool=combine".to_string()]
+            .into_iter()
+            .chain(files.iter().map(|f| f.to_string_lossy().into_owned()))
+            .collect();
+        let launched = args(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(
+            parse(&launched, None).unwrap().files.len(),
+            620,
+            "in one launch"
+        );
+        // Windows may start the app once for each file: they are gathered.
+        let mut gathered = Vec::new();
+        for file in files.iter().chain(&files) {
+            gather(&mut gathered, vec![file.clone()]);
+        }
+        assert_eq!(gathered, files, "in many launches, each once");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

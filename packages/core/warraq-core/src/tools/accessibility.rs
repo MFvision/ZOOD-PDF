@@ -1158,6 +1158,58 @@ mod tests {
         assert_eq!(read(bytes), read(pdf));
     }
 
+    /// A file of `count` pages, each with a line of text.
+    fn long_file(count: usize) -> Vec<u8> {
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            String::new(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        ];
+        let mut kids = String::new();
+        for page in 1..=count {
+            let text = format!("BT /F1 12 Tf 40 150 Td (What page {page} says) Tj ET");
+            let at = objects.len() + 1;
+            kids += &format!("{at} 0 R ");
+            objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>", at + 1));
+            objects.push(format!(
+                "<< /Length {} >>\nstream\n{text}\nendstream",
+                text.len()
+            ));
+        }
+        objects[1] = format!("<< /Type /Pages /Count {count} /Kids [{kids}] >>");
+        let mut out = "%PDF-1.7\n".to_string();
+        let mut xref = String::new();
+        for (k, body) in objects.iter().enumerate() {
+            xref += &format!("{:010} 00000 n \n", out.len());
+            out += &format!("{} 0 obj\n{body}\nendobj\n", k + 1);
+        }
+        let start = out.len();
+        let size = objects.len() + 1;
+        out += &format!("xref\n0 {size}\n0000000000 65535 f \n{xref}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n");
+        out.into_bytes()
+    }
+
+    /// Pages past the 2,000th were in no plan, so a file said to be tagged
+    /// had pages a screen reader found nothing on.
+    #[test]
+    fn every_page_of_a_long_file_is_planned_and_tagged() {
+        let pdf = long_file(2_003);
+        let blocks = |v: &Value| -> Vec<usize> {
+            let pages = v["plan"]["pages"].as_array().unwrap();
+            pages
+                .iter()
+                .map(|p| p["blocks"].as_array().unwrap().len())
+                .collect()
+        };
+        let plan = answer(&call_static("plan", "{}", vec![pdf.clone()]).unwrap());
+        assert_eq!(blocks(&plan), vec![1; 2_003]);
+        let json = json!({ "plan": plan["plan"] }).to_string();
+        let tagged = call_static("tag", &json, vec![pdf]).unwrap();
+        let again = answer(&call_static("plan", "{}", tagged.blobs).unwrap());
+        assert_eq!(again["source"], "structure");
+        assert_eq!(blocks(&again), vec![1; 2_003]);
+    }
+
     /// Tagging adds marks to the content and draws nothing differently:
     /// every page renders to the same pixels.
     #[test]
