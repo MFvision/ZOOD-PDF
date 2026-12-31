@@ -558,6 +558,10 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   },
 ];
 
+/** `name`, an expression of the engine's own code, with the mark that says UTF-8 when it is more than ASCII. */
+const utf8Named = (name: string) =>
+  `(Array.from(${name}).some((c) => c.codePointAt(0) > 127) ? String.fromCharCode(65279) + ${name}.trim() : ${name})`;
+
 /**
  * The same for EmbedPDF's engine, the code that drives PDFium. It runs in a
  * worker (`worker: true` in `src/embed/EmbedViewer.tsx`, for every host)
@@ -567,6 +571,31 @@ export const EMBED_PATCHES: EmbedPatch[] = [
  * put in may hold a quote mark `'` or a line's end of its own.
  */
 export const ENGINE_PATCHES: EmbedPatch[] = [
+  // The name of a form field. This PDFium writes it as bare UTF-8, which every
+  // reader takes for Latin letters: an Arabic name was garbled in the file,
+  // and garbled once more each time the field was written again (2026-12-31).
+  // With the mark U+FEFF before it, the bytes say that they are UTF-8 (PDF
+  // 2.0); saving then writes the name the way older readers know too
+  // (`rebase.rs`). The three places are: made, renamed, changed.
+  {
+    why: 'an Arabic name given to a new form field was saved garbled',
+    find: 'const fieldName = ((_a = widget.field) == null ? void 0 : _a.name) ?? "";',
+    replace: `const fieldName = ${utf8Named('(widget.field?.name ?? "")')};`,
+  },
+  {
+    why: 'an Arabic name was garbled when a form field was renamed',
+    find: 'try {\\n          const ok = this.withWString(\\n            name,\\n',
+    replace: `try {\\n          name = ${utf8Named('name')};\\n          const ok = this.withWString(\\n            name,\\n`,
+  },
+  {
+    why: 'an Arabic name was garbled when anything else about its form field changed',
+    find: 'if (annotation.field.name) {\\n      this.withWString(\\n',
+    replace:
+      'if (annotation.field.name) {\\n' +
+      `      annotation = { ...annotation, field: { ...annotation.field, name: ${utf8Named('annotation.field.name')} } };\\n` +
+      '      this.withWString(\\n',
+    count: 3,
+  },
   {
     // Words of the person's own in a drop-down that takes them. The engine
     // sets a drop-down by the number of the option chosen and did nothing
