@@ -30,14 +30,14 @@ The list comes from the product itself, not from older documents: the tool regis
 
 | | Count |
 |---|---|
-| Features listed | 203 |
-| Proven by a real click in a browser spec | 113 |
+| Features listed | 204 |
+| Proven by a real click in a browser spec | 114 |
 | Clicked, but against a faked desktop host | 8 |
 | Unit tests only | 49 |
 | Nothing | 33 |
 | Desktop-only (cannot run in a browser test) | 50 |
 | Desktop-only with no click proof of any kind | 42 |
-| Rated high risk | 27 |
+| Rated high risk | 25 |
 
 The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
 the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
@@ -142,7 +142,8 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8) | none found | low |
-| Add text where you click | Edit tool | **click spec**: editor.spec:66 | Only adding is tested. The line cannot be moved, has no delete, and shrinks when its words grow (owner, 2026-12-31: `docs/backlog/owner-notes-2026-12-31.md` N2) | high |
+| Add text where you click | Edit tool | **click spec**: editor.spec:66; added-text.spec (typed on the page, wraps at its edge, stays chosen) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
+| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, 200%, touch) | An underline or a link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
@@ -177,7 +178,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | Only the button is tested. Moving, changing and deleting the text are not; the Delete key does nothing on it (owner's notes of 2026-12-31, N2) | high |
+| Type on the page | Fill & sign | **click spec**: typed-on-page.spec (no letter lost, moved, changed, deleted, a form filled place after place, Arabic, a turned page, touch) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
 | Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (10: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |

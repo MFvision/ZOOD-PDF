@@ -1,7 +1,8 @@
 # The owner's notes from using the app (2026-12-31)
 
-Four problems he met while filling in and signing a scanned form on Windows (0.4.45). He said
-more notes are coming, so this file is a list: **no fix work has started on any of them.**
+Four problems he met while filling in and signing a scanned form on Windows (0.4.45). This is
+the list as it was written that morning, before any of them was worked on. What was built since
+is at the end of each, under **Built the same day**.
 
 Each was checked on 2026-12-31 against 0.4.45 and against the second reliability wave (pull
 request 149). **None of the four is fixed by either.**
@@ -101,6 +102,11 @@ name, click elsewhere, then try to handle it.
 - A try on his own PC at 200% scaling: pointer positions have been wrong there before (the drop
   panel), and if that is part of this, no Linux run will show it.
 
+**Built the same day**, both (a) and (b), with N3 (branch `fix/text-screen`; `docs/HANDOVER.md`,
+"Text on a page is moved, changed and deleted"). *Measured:* the first seven checks of
+`apps/web/e2e/added-text.spec.ts` all fail on the app as it was and pass on this. *Proven in a
+browser on Linux only*, at 100% and 200%: his PC is still to be tried.
+
 ## N3. Edit text does not feel like Acrobat
 
 **What he said.** "Even edit wasn't really similar to Acrobat. It's not perfect." No details
@@ -114,6 +120,10 @@ on the page with the lines re-flowing as they do in Acrobat.
 **What a fix needs.** His details first. The likely scope is the same engine work as N2 (move,
 resize and remove a block of text) plus typing straight on the page. This is a design job, not
 a repair: plan it with him before building.
+
+**Built the same day** with N2, to that likely scope: any text of a page is moved, made larger or
+smaller and deleted, and is typed in where it stands. *A guess, not something he said:* that this
+is what "like Acrobat" meant. What he misses after trying it comes next.
 
 ## N4. The ring's scissors opens choices, not the pages to pick from
 
