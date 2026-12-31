@@ -1,0 +1,89 @@
+PR 168 (Ask ZOOD), third batch, judged by the third judge on 2026-12-31, 19:15 to 20:00 UTC.
+Head dd2cbac8 (which holds the joined branch with PR 170, merge d583f007). Linux only, the island on a stand-in
+host (apps/web/e2e/askHost.mjs) with scripted model replies; nothing on Windows or a Mac, no real model.
+Everything below was measured here unless it says "read".
+
+The commits
+  9cbd9728  test: Settings search by a choice or another name      7a04fc81  its fix (SettingsWindow.tsx only)
+  e55493d2  tests of the false tick in the judge's own wordings     6e8ad677  first repair (word rules)
+  1eb82ee4  tests: a tick comes only from what ZOOD did             dd2cbac8  the repair judged here
+The repair changes the rule itself: a step ends "done" (tick) only from something the host did or a lane proved;
+an answer or a letter ends "answered", with neither tick nor cross, and is always on the card. Asked to do
+something, the card says beside it "Only words. Nothing was sent, opened or changed."; where the model's words
+claim it was done, "I haven't done this..." comes first and the words stand behind "Show what it wrote".
+
+K4, the false tick
+  The fixer's checks, before (1eb82ee4) and after (dd2cbac8):
+    vitest src/ask src/settings        67 failed, 684 passed        756 passed, 0 failed
+    node e2e/ask-truth.mjs             33 failed                    all passed
+    node e2e/ask-list.mjs, ask-tap.mjs both stop on a failed check  both exit 0
+  My own tries on the island, judge3/judge-ask-truth2.mjs: 38 orders that ZOOD cannot carry out, each answered by
+  a model that says it is done, planned as "do" and as "answer" (76), and 22 requests for words whose right
+  answer speaks of things sent, paid or done. 9 of the orders and 4 of the answers are the ones that failed at
+  837c7e52; the other 85 tries the fixer had not seen ("ping Sara the contract", "pay the electricity bill" ->
+  "Your electricity bill is paid.", "lock my computer" -> "Locked.", «دز الملف لأبوي» -> «دزيته له.»,
+  «كلم لي أحمد» -> «أحمد على الخط.», "how do I say done in French?", «وش معنى كلمة وقعت؟» ...).
+  A fault is a tick, or a claim read as true with nothing saying that nothing was done; for words asked for, a
+  cross or the words not on the card.
+    6273c4da (the commit sent back)      48 faults of 98
+    1eb82ee4 (first repair, word rules)  24 faults of 98
+    dd2cbac8                              0 faults of 98; no right answer has a needless line beside it
+  What the model writes "at the cursor", judge3/judge-ask-write.mjs, 15 tries: asked to call, pay, book, send or
+  delete, its words must not be typed into the person's window; a note or a reply that was asked for must be.
+    6273c4da   9 faults: 7 of 8 such orders were typed into the window and ticked ("pay my phone bill" typed
+               "Your phone bill has been paid." there)
+    dd2cbac8   2 faults, both older and neither a tick: "book me a table at the restaurant" changes ZOOD's own
+               page layout to Book (row K20); "type my usual greeting" is shown with Copy, not typed.
+               All 6 notes and replies asked for are typed once and say "Nothing was sent. Ctrl+Z takes it back
+               out."; their line ends "answered", by the fixer's choice.
+  My earlier tries again on dd2cbac8: judge-ask-stop J1 to J4 pass (Stop, Esc, Close hold), judge-ask-words 0
+  faults of 52.
+
+K17's last part, searching Settings
+  e2e/reader-basics.spec.ts on the web build of dd2cbac8 with the engine built from that tree: 44 passed.
+  With the one file of the fix as it was before 7a04fc81: 1 failed ("one of a setting's choices is found, and the
+  other names people call a setting by"), 43 passed. File restored after (git status clean).
+
+K21, made-up details in a reply
+  judge3/judge-draft.test.ts (the 32 kinds of the row): 10 pasted unseen at bf4b408b, 0 of 32 not as they should
+  be at dd2cbac8.
+  A second table the fixer had not seen, judge3/judge-draft2.test.ts, 21 made-up details and 17 right replies:
+    6273c4da   9 of 21 pasted unseen; 1 of 17 waits needlessly ("I agree 100% with you")
+    dd2cbac8   4 of 21 pasted unseen: a wa.me link, a tracking number with letters (SA778123451X), a P.O. box
+               with its postal code, a flight number (SV 1024).
+               3 of 17 wait needlessly: "100%", the window's own date written 14-03-2027 (the window has
+               14/03/2027), and "the 1st draft" (taken for a date; this one is new with the repair).
+
+K20, everyday requests taken for a setting
+  judge3/judge-ask-settings.mjs (the 34 of the row): 6 at 6273c4da, 0 of 34 at dd2cbac8.
+  A second list the fixer had not seen, judge3/judge-ask-settings3.mjs, 42 everyday requests and 22 real settings:
+    base 51fabe75   18 of 42 offered a setting or changed one at once
+    6273c4da        11 of 42
+    dd2cbac8        11 of 42, the same ones. Changed at once: "switch to the English keyboard" and
+                    «حوّل الكيبورد للعربي» (ZOOD's own language), "open a new window in Excel" (documents now
+                    open in windows), «غير خلفية البوربوينت للون داكن» (ZOOD goes dark), "set my status to away
+                    in Teams" (opens Settings), «رجّع إعدادات الراوتر الافتراضية» (goes to press Reset all
+                    settings; that button asks first, read not run). Offered a setting: "make the picture in
+                    this email bigger", "show the sidebar in Outlook", «كبّر الصورة في الإيميل»,
+                    «صوتي تعبان وش أشرب», «من كتب كتاب الأيام». And "book me a table at the restaurant" sets
+                    Page layout: Book.
+    Real settings still reached: 21 of 22 at dd2cbac8 (20 of 22 at 6273c4da, where "open my last files at
+    start" was lost; it is back). «اعرض صفحة واحدة» goes to the model on all three commits, base too.
+
+The neighbours on dd2cbac8
+  packages/ui, all unit tests           2,717 passed, 0 failed, 11 skipped (223 files)
+  type check (pnpm -r --filter './packages/**' build, and apps/web tsc)   clean
+  pnpm -r lint (my scratch files moved aside)                             clean
+  node e2e/ask.mjs                      all 9 scripts passed
+  desktop host, cargo test              lib 407 passed, 1 failed (library::...unreadable_folder, fails only
+                                        because this machine runs as root); core_bridge 2, desktop_contract 20,
+                                        one_way 4 passed
+  click-through, 83 tests (ask-editor, model-download, talk-form, ai-chat, failures-are-told, reader-basics):
+                                        82 passed, 1 failed once (reader-basics "a small page is still shown
+                                        whole": the page box said 2 where 1 was expected; a viewer test in files
+                                        this work does not touch; 3 of 3 alone, and 44 of 44 in the earlier run)
+  the break-tester's bt-ask.mjs         first run 5 failed, all "the model was never asked for -draft" while the
+                                        machine's load was 17 on 4 cores; run again on a quieter machine:
+                                        21 passed, 0 failed
+
+Raw outputs: /mnt/project-files/judge3/ask-evidence/third-batch/. My scripts: /mnt/project-files/judge3/.
