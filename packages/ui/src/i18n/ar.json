@@ -232,7 +232,7 @@
   "create.paperA4": "A4",
   "create.paperAuto": "كما يحدده كل ملف",
   "create.paperLetter": "Letter",
-  "create.picturesLeftOut": "صور تُركت — لأنها على الإنترنت، أو بصيغة لا يستطيع محرر زود PDF رسمها، أو تالفة: {count}.",
+  "create.picturesLeftOut": "صور أو رسوم بيانية تُركت — لأنها على الإنترنت، أو بصيغة لا يستطيع محرر زود PDF رسمها، أو تالفة: {count}.",
   "create.portrait": "عمودي",
   "create.remove": "إزالة {name}",
   "create.truncated": "كان أحد الملفات أكبر من أن يؤخذ كاملًا، فتُركت صفوفه البعيدة أو شرائحه الأخيرة.",

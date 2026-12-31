@@ -1,4 +1,4 @@
-import { dominantDirection } from './blocks';
+import { dominantDirection, mapInside } from './blocks';
 import type { Block, ReadDocument, SourcePicture } from './blocks';
 import { readCsv } from './csv';
 import { documentFaces } from './faces';
@@ -253,11 +253,9 @@ async function readablePictures(
 
 /** Image blocks whose picture could not be made readable point at nothing. */
 function dropMissing(blocks: Block[], missing: Set<number>): Block[] {
-  return blocks.flatMap((block): Block[] => {
-    if (block.type === 'image' && missing.has(block.index)) return [];
-    if (block.type === 'frame') return [{ ...block, blocks: dropMissing(block.blocks, missing) }];
-    return [block];
-  });
+  if (missing.size === 0) return blocks;
+  const left = blocks.filter((block) => block.type !== 'image' || !missing.has(block.index));
+  return mapInside(left, (inside) => dropMissing(inside, missing));
 }
 
 async function createDocument(
@@ -269,7 +267,12 @@ async function createDocument(
 ): Promise<{ bytes: ArrayBuffer; report: PartReport }> {
   const { bytes: pictures, leftOut } = await readablePictures(read.pictures, env);
   const missing = new Set(pictures.flatMap((p, k) => (p ? [] : [k])));
-  const faces = await documentFaces(env, dropMissing(read.blocks, missing), read.header ?? [], read.footer ?? []);
+  const faces = await documentFaces(
+    env,
+    dropMissing(read.blocks, missing),
+    dropMissing(read.header ?? [], missing),
+    dropMissing(read.footer ?? [], missing),
+  );
   const fonts = faces.fonts;
   // The document's own page, or the paper asked for, turned as asked.
   const own = read.page;

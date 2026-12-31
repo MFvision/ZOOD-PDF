@@ -67,6 +67,14 @@ export interface TableCell {
   color?: string;
   font?: string;
   face?: number;
+  /**
+   * What the cell holds when one text cannot say it (a picture, a list's
+   * markers, a link, a table inside it): drawn in place of `text`, which
+   * still says its words. Text, pictures, rules and tables only.
+   */
+  blocks?: Block[];
+  /** Room a row leaves before or after its cells: no box is drawn. */
+  bare?: boolean;
 }
 
 export interface TableBlock {
@@ -124,7 +132,22 @@ export interface PageBlock {
   background?: string;
 }
 
-export type Block = TextBlock | TableBlock | ImageBlock | FrameBlock | PageBlock | { type: 'pageBreak' } | { type: 'rule' };
+/** A header and a footer. */
+export interface Furniture {
+  header?: Block[];
+  footer?: Block[];
+}
+
+/** Other headers and footers from this page on (a section of a Word file). */
+export interface SectionBlock extends Furniture {
+  type: 'section';
+  /** In place of the others on its first page, even where it is empty. */
+  first?: Furniture;
+  /** In place of the others on pages of an even number. */
+  even?: Furniture;
+}
+
+export type Block = TextBlock | TableBlock | ImageBlock | FrameBlock | PageBlock | SectionBlock | { type: 'pageBreak' } | { type: 'rule' };
 
 /** In a header or footer's text: the page's number, and the number of pages. */
 export const PAGE_NUMBER = '\uE000';
@@ -165,6 +188,24 @@ export interface ReadDocument {
 /** The text of a text block, runs or not. */
 export function blockText(block: TextBlock): string {
   return block.runs ? block.runs.map((run) => run.text).join('') : block.text;
+}
+
+/** `blocks` with `change` made to each list of blocks they hold: a cell's, a frame's, a section's headers and footers. */
+export function mapInside(blocks: readonly Block[], change: (list: Block[]) => Block[]): Block[] {
+  const pair = (f: Furniture): Furniture => ({
+    ...(f.header ? { header: change(f.header) } : {}),
+    ...(f.footer ? { footer: change(f.footer) } : {}),
+  });
+  return blocks.map((block): Block => {
+    if (block.type === 'frame') return { ...block, blocks: change(block.blocks) };
+    if (block.type === 'section') {
+      return { ...block, ...pair(block), ...(block.first ? { first: pair(block.first) } : {}), ...(block.even ? { even: pair(block.even) } : {}) };
+    }
+    if (block.type === 'table' && block.rows.some((row) => row.some((cell) => cell.blocks))) {
+      return { ...block, rows: block.rows.map((row) => row.map((cell) => (cell.blocks ? { ...cell, blocks: change(cell.blocks) } : cell))) };
+    }
+    return block;
+  });
 }
 
 /** The direction most of the blocks' letters run in. */
