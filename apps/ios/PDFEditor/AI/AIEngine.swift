@@ -49,8 +49,8 @@ enum AIAvailability: Equatable, Sendable {
         case .appleIntelligenceOff: "Turn on Apple Intelligence in the Settings app to use on-device AI."
         case .modelNotReady: "The on-device model is not ready yet — it may still be downloading. Try again later."
         case .unavailable: "On-device AI is not available on this device."
-        case .needsModel: "ZOOD's AI runs on this iPhone, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on."
-        case .deviceTooSmall: "This iPhone has too little memory for ZOOD's AI. Quick summaries still work."
+        case .needsModel: "ZOOD's AI runs on this device, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on."
+        case .deviceTooSmall: "This device has too little memory for ZOOD's AI. Quick summaries still work."
         }
     }
 
@@ -177,7 +177,7 @@ enum AIEngineError: Error, LocalizedError, Equatable {
         switch self {
         case let .unavailable(reason):
             reason == .needsModel
-                ? String(localized: "This needs ZOOD's AI on this iPhone. Fetch it once in the AI sheet or Settings › AI.")
+                ? String(localized: "This needs ZOOD's AI on this device. Fetch it once in the AI sheet or Settings › AI.")
                 : String(localized: "On-device AI is not available.")
         case .refused: String(localized: "The on-device model declined this request.")
         case .tooLong: String(localized: "This is too much text for the on-device model. Ask about a part of the document.")

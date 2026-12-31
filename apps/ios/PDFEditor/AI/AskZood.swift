@@ -36,7 +36,7 @@ final class AskZoodChat {
     }
 
     static let instructions = """
-    You are ZOOD, the assistant inside ZOOD PDF, a PDF editor, running entirely on this iPhone. Answer briefly and \
+    You are ZOOD, the assistant inside ZOOD PDF, a PDF editor, running entirely on this device. Answer briefly and \
     helpfully, in the language the person writes in (Arabic gets an Arabic answer, English an English one). You can \
     explain how to do things in ZOOD PDF: scan paper, edit text, sign, fill forms, combine, compress, convert to \
     Word, Excel, PowerPoint, JPG or WebP, protect with a password, summarize a PDF (open it and tap AI), sort files, \
@@ -95,8 +95,8 @@ final class AskZoodChat {
     private func answer(_ text: String) async {
         guard let engine else {
             say(availability == .deviceTooSmall
-                ? String(localized: "This iPhone has too little memory for ZOOD's AI, but every command still works: try “scan”, “open …”, “compress” or “convert to Word”.")
-                : String(localized: "To answer questions, ZOOD's AI needs to be on this iPhone first. Get it above (once, 1.1 GB). Commands like “scan” or “convert to Word” work already."))
+                ? String(localized: "This device has too little memory for ZOOD's AI, but every command still works: try “scan”, “open …”, “compress” or “convert to Word”.")
+                : String(localized: "To answer questions, ZOOD's AI needs to be on this device first. Get it above (once, 1.1 GB). Commands like “scan” or “convert to Word” work already."))
             return
         }
         working = true
@@ -121,7 +121,7 @@ final class AskZoodChat {
 
     private func makeDeck(topic: String) async {
         guard let engine else {
-            say(String(localized: "Making a presentation needs ZOOD's AI on this iPhone. Get it above, once."))
+            say(String(localized: "Making a presentation needs ZOOD's AI on this device. Get it above, once."))
             return
         }
         working = true
@@ -222,7 +222,7 @@ struct AskZoodView: View {
                 .foregroundStyle(Color.accentColor)
             Text("Ask ZOOD anything, or tell it what to do.")
                 .themeFont(.title)
-            Text("It runs on this iPhone, in Arabic and English. Nothing you type leaves it. Tap the microphone on the keyboard to speak.")
+            Text("It runs on this device, in Arabic and English. Nothing you type leaves it. Tap the microphone on the keyboard to speak.")
                 .foregroundStyle(Surface.secondaryLabel)
             ForEach(suggestions, id: \.self) { suggestion in
                 Button {

@@ -707,11 +707,13 @@ struct DocumentView: View {
                 .accessibilityIdentifier("document.marks")
             Button("Page marks…", systemImage: "signature") { showingMarksSheet = true }
                 .accessibilityIdentifier("document.pageMarks")
+            // ⌘⌥R and ⌘⌥P are the menu bar's Reader Mode and Pages (DocumentCommands):
+            // these two had them as well until 2026-12-31.
             Button("Redact", systemImage: "rectangle.dashed.badge.record") { startRedact() }
-                .keyboardShortcut("r", modifiers: [.command, .option])
+                .keyboardShortcut("r", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.redact")
             Button("Prepare form", systemImage: "rectangle.and.pencil.and.ellipsis") { startPrepare() }
-                .keyboardShortcut("p", modifiers: [.command, .option])
+                .keyboardShortcut("p", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.prepareForm")
             Button("Fill form…", systemImage: "character.textbox") { tools?.showingFill = true }
                 .accessibilityIdentifier("document.fillForm")

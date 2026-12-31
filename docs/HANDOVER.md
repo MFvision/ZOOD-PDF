@@ -72,6 +72,9 @@ are of those days.
   (`PDFEditor/AI/CommandBook.swift`, `CommandTests`). Rows P21 and P22 of the iPhone break-test.
 - With the largest letters, the words on small buttons broke in the middle and Arabic's joined
   letters came apart (P28). Those rows now stand one under the other (`RowOrStack`).
+- On an iPad, 23 English texts called it an iPhone; they say "this device" now, and
+  `check-arabic.py` fails one that does not (P30). Redact and Prepare form had the keys of Reader
+  Mode and Pages; they are Command-Shift-R and Command-Shift-P now (P29).
 - The App Store pictures of 0.2.0 showed the old code name in the sample pages. They have papers of
   their own now (`scripts/ios/store-samples.mjs`, `tests/fixtures/store/`), and the pictures of the
   phone remote, sharing and Settings from PR 125 are in. Taking them is a run of the

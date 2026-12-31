@@ -358,7 +358,7 @@ struct QuickToolsView: View {
             try data.write(to: target)
             made = target
         } catch {
-            self.error = "This file could not be turned into a PDF on this iPhone."
+            self.error = "This file could not be turned into a PDF on this device."
         }
     }
 
