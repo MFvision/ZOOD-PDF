@@ -74,6 +74,23 @@ async function scrolled(page: Page): Promise<{ top: number; left: number; maxTop
   });
 }
 
+/** The drawn pages with any part of them in the view: how far each one's middle is from the view's, in pixels. */
+async function pagesSeen(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+    let view = new DOMRect();
+    for (const element of root.querySelectorAll<HTMLElement>('div')) {
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      if (/(auto|scroll)/.test(style.overflowY + style.overflowX) && box.width * box.height > view.width * view.height) view = box;
+    }
+    const drawn = [...root.querySelectorAll('img')].map((image) => image.getBoundingClientRect()).filter((box) => box.width > 0 && box.right > view.left + 1 && box.left < view.right - 1);
+    // A page is one picture, with sharper pieces of it laid over: the pieces are inside the page.
+    const pages = drawn.filter((box, at) => !drawn.some((other, index) => index !== at && other.left <= box.left + 1 && other.right >= box.right - 1 && other.width > box.width + 1));
+    return [...new Set(pages.map((box) => Math.round(box.x + box.width / 2 - (view.x + view.width / 2))))];
+  });
+}
+
 /** Where the pages are once they have stopped moving (a key scrolls smoothly). */
 async function settled(page: Page): Promise<{ top: number; left: number; maxTop: number; maxLeft: number }> {
   let before = await scrolled(page);
@@ -260,6 +277,84 @@ test.describe('viewing: one page at a time', () => {
       await page.waitForTimeout(500);
       expect(await embedPage(page), `after ${key}`).toBe(then);
     }
+  });
+
+  /**
+   * On a wide screen two whole pages stood side by side, the page box said 2
+   * as the file opened, and Space went on by two (G14, 2026-12-31).
+   */
+  for (const [width, height] of [[1920, 1080], [1280, 720]] as const) {
+    test(`one page is in the window and no other, in its middle, ${width} wide`, async ({ page, stayLocal: _ }) => {
+      await page.setViewportSize({ width, height });
+      await withSettings(page, { pageLayout: 'single' });
+      await page.goto('/');
+      await openSettled(page, HUNDRED_PAGES);
+      const alone = async (what: string) => {
+        await expect.poll(async () => (await pagesSeen(page)).length, `${what}: one page`).toBe(1);
+        await expect.poll(async () => Math.abs((await pagesSeen(page))[0] ?? 999), `${what}: in the middle`).toBeLessThanOrEqual(8);
+      };
+      expect(await embedPage(page), 'opened at its first page').toBe(1);
+      await alone('opened');
+      for (const [key, then] of [['Space', 2], ['PageDown', 3], ['ArrowRight', 4], ['End', 100], ['PageUp', 99], ['Home', 1], ['ArrowRight', 2]] as const) {
+        await page.keyboard.press(key);
+        await expect.poll(() => embedPage(page), `after ${key}`).toBe(then);
+        await alone(`after ${key}`);
+      }
+      // The window made smaller, in the breath of that turn, and larger again: still that page, still alone.
+      await page.setViewportSize({ width: width - 200, height: height - 60 });
+      await page.waitForTimeout(700);
+      expect(await embedPage(page), 'in a smaller window').toBe(2);
+      await alone('in a smaller window');
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(700);
+      expect(await embedPage(page), 'in the first window').toBe(2);
+      await alone('in the first window');
+      // Nearer and back: the page stays in the middle.
+      await page.keyboard.press('ControlOrMeta+Equal');
+      await page.waitForTimeout(500);
+      expect(await embedPage(page), 'nearer').toBe(2);
+      await alone('nearer');
+    });
+  }
+
+  test('pages of different sizes, and a view turned a quarter, are one to a window too', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, READER);
+    for (let at = 1; at <= 6; at += 1) {
+      expect(await embedPage(page)).toBe(at);
+      await expect.poll(async () => (await pagesSeen(page)).length, `page ${at}: alone`).toBe(1);
+      await expect.poll(async () => Math.abs((await pagesSeen(page))[0] ?? 999), `page ${at}: in the middle`).toBeLessThanOrEqual(8);
+      await page.keyboard.press('PageDown');
+      await page.waitForTimeout(400);
+    }
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(400);
+    expect(await embedPage(page)).toBe(5);
+    await page.evaluate(async () => {
+      const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+      registry.getPlugin('rotate').provides().rotateForward();
+    });
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'turned: the same page').toBe(5);
+    await expect.poll(async () => (await pagesSeen(page)).length, 'turned: alone').toBe(1);
+  });
+
+  test('a layout chosen while reading keeps the page', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    await page.evaluate(async () => {
+      const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+      registry.getPlugin('scroll').provides().scrollToPage({ pageNumber: 40, behavior: 'instant' });
+    });
+    await expect.poll(() => embedPage(page)).toBe(40);
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'View', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Page layout: One page at a time' }).click();
+    await page.waitForTimeout(900);
+    expect(await embedPage(page)).toBe(40);
+    await expect.poll(async () => (await pagesSeen(page)).length).toBe(1);
   });
 
   test('the wheel, Page Down and Up, Space, Home and End turn the page', async ({ page, stayLocal: _ }) => {
