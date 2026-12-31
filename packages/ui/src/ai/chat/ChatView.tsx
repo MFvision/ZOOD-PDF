@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowUp, BookOpen, Check, Copy, FolderOpen, ScanText, Sparkles, Square, Volume2, VolumeX } from 'lucide-react';
+import { ArrowUp, AudioLines, BookOpen, Check, ClipboardPen, Copy, FolderOpen, Mic, ScanText, Sparkles, Square, Volume2, VolumeX } from 'lucide-react';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
 import { useI18n } from '../../i18n/useT';
@@ -33,6 +33,10 @@ import { addFact, isTarget, rememberRequest, targetWords, valueOf } from '../pro
 import { loadWallet, saveWallet, useWallet } from '../profile/walletState';
 import { fileKey } from '../../history/versions';
 import type { Env, Note, Turn } from './store';
+import { asksToFill } from '../talk/converse';
+import { canTalk } from '../talk/host';
+import { FormTalkPanel, TalkStatus } from '../talk/TalkPanel';
+import { useChatTalk } from '../talk/useChatTalk';
 
 /** What Copy and Listen take: an answer, or a guide put in the chat. */
 interface Said {
@@ -199,6 +203,28 @@ export function ChatView(props: ChatViewProps) {
     return t(note.key, note.params).trim();
   };
 
+  // Talking, in the desktop app: what is said goes the way typed words go.
+  const talks = canTalk();
+  const offersForm = talks && hasDocument && (scope === 'document' || scope === 'open');
+  const talk = useChatTalk({
+    conversationId: documentId,
+    conversation,
+    documentId: hasDocument ? props.documentId : null,
+    client: services.client,
+    registry: services.embedRegistry,
+    password: services.documentPassword,
+    bytes: services.currentFileBytes,
+    lang,
+    t,
+    say,
+    send: (words) => sendTyped(words),
+    hush: () => {
+      stopReading();
+      startedReading.current = false;
+    },
+  });
+  const { talking, voice } = talk;
+
   /** Does what a command says, in the app; what was done, said in the chat. */
   const perform = (command: Command): Note => {
     const pageCount = hasDocument ? (state.document?.pageCount ?? 0) : 0;
@@ -282,9 +308,15 @@ export function ChatView(props: ChatViewProps) {
     else void askAcross(documentId, request.text, env, scope);
     return true;
   };
-  const sendTyped = () => {
-    const text = draft.trim();
+  const sendTyped = (words = draft) => {
+    const text = words.trim();
     if (text.length === 0) return;
+    // "Help me fill in this form": asked one question at a time, where it can be.
+    if (offersForm && asksToFill(text)) {
+      if (documentId !== null) setDraft(documentId, '');
+      talk.fill();
+      return;
+    }
     // "What is my IBAN?", «كم رقم جوالي؟»: read from My details on this device; no model is asked, so none can misremember it.
     const asked = askedDetail(text);
     const me = wallet?.profiles[0];
@@ -872,6 +904,15 @@ export function ChatView(props: ChatViewProps) {
           </li>
         ))}
       </ul>
+      {talking === 'form' && <FormTalkPanel form={talk.form} voice={voice} registry={services.embedRegistry} silent={talk.silent} />}
+      {(talking === 'converse' || talking === 'dictate') && (
+        <section className="talk-chat" aria-label={t(talking === 'converse' ? 'talk.title' : 'talk.dictate')}>
+          <TalkStatus voice={voice} onSpeak={() => (talking === 'converse' ? talk.converse() : void talk.dictate())}>
+            <IconButton label={t('talk.end')} icon={<Icon of={Square} size={12} />} onClick={talk.end} />
+          </TalkStatus>
+          {talk.silent && talking === 'converse' && <p className="talk-note">{t('talk.noVoice')}</p>}
+        </section>
+      )}
       <form
         className="ai-composer"
         onSubmit={(event) => {
@@ -902,6 +943,13 @@ export function ChatView(props: ChatViewProps) {
             }
           }}
         />
+        {talks && talking === null && (
+          <>
+            {offersForm && <IconButton className="ai-talk" label={t('talk.fillForm')} icon={<Icon of={ClipboardPen} size={16} />} onClick={talk.fill} />}
+            <IconButton className="ai-talk" label={t('talk.dictate')} icon={<Icon of={Mic} size={16} />} disabled={!ready} onClick={() => void talk.dictate()} />
+            <IconButton className="ai-talk" label={t('talk.converse')} icon={<Icon of={AudioLines} size={16} />} disabled={!canSend} onClick={talk.converse} />
+          </>
+        )}
         {busy && documentId !== null ? (
           <IconButton
             className="ai-send ai-send-stop"

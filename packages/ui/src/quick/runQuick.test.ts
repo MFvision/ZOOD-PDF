@@ -13,7 +13,7 @@ vi.mock('../core/host-tauri', () => ({
 vi.mock('../create/environment', () => ({ appCreateEnvironment: () => ({}) }));
 vi.mock('../create/createPdf', () => ({ DEFAULT_CREATE_OPTIONS: {}, createPdf: vi.fn() }));
 
-const WHOLE: CreateReport = { pages: 1, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
+const WHOLE: CreateReport = { pages: 1, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [], cutShort: [] };
 
 /** Convert to PDF on `paths`, with what making the PDF reports; each file's last state. */
 async function convert(paths: string[], onePdf: boolean, report: (names: string[]) => Partial<CreateReport>): Promise<FileState[]> {
@@ -59,5 +59,11 @@ describe('the quick tools, Convert to PDF', () => {
       expect((await convert(['/a.docx'], false, () => ({ [what]: 4 })))[0]).toMatchObject({ state: 'done', leftOut: [{ key, params: { count: 4 } }] });
     }
     expect((await convert(['/a.csv'], false, () => ({})))[0]).toEqual({ state: 'done', output: 'a.pdf' });
+  });
+
+  it('says which scan has pages missing, on that scan', async () => {
+    const states = await convert(['/x/a.tif', '/y/a.tif'], true, (names) => ({ cutShort: [names[1]!] }));
+    expect(states[0]).toEqual({ state: 'done', output: expect.any(String) as string });
+    expect(states[1]).toMatchObject({ state: 'done', leftOut: [{ key: 'create.cutShort', params: { names: 'a.tif' }, pages: true }] });
   });
 });

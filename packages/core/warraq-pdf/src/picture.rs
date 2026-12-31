@@ -434,6 +434,7 @@ pub fn add_picture(doc: &mut Document, bytes: &[u8]) -> Result<Picture> {
         Some(PictureKind::Png) => flate_image(doc, decode(bytes, image::ImageFormat::Png)?),
         // The first page; `add_picture_pages` takes them all.
         Some(PictureKind::Tiff) => crate::tiff::add_tiff_pages(doc, bytes)?
+            .pages
             .into_iter()
             .next()
             .map(|(p, _)| p)
@@ -449,9 +450,16 @@ pub fn add_picture(doc: &mut Document, bytes: &[u8]) -> Result<Picture> {
     }
 }
 
+/// The pages of one picture file.
+pub struct PicturePages {
+    pub pages: Vec<(Picture, PictureInfo)>,
+    /// False when the file has pages, or parts of them, that could not be read.
+    pub whole: bool,
+}
+
 /// Every page of a picture — one, or each of a TIFF's — as image XObjects
 /// added to `doc`, with how each is to be shown.
-pub fn add_picture_pages(doc: &mut Document, bytes: &[u8]) -> Result<Vec<(Picture, PictureInfo)>> {
+pub fn add_picture_pages(doc: &mut Document, bytes: &[u8]) -> Result<PicturePages> {
     if bytes.len() > MAX_BYTES {
         return Err(refuse("the picture is too large"));
     }
@@ -460,7 +468,10 @@ pub fn add_picture_pages(doc: &mut Document, bytes: &[u8]) -> Result<Vec<(Pictur
     }
     let info = picture_info(bytes).ok_or_else(|| refuse("the picture could not be read"))?;
     let picture = add_picture(doc, bytes)?;
-    Ok(vec![(picture, info)])
+    Ok(PicturePages {
+        pages: vec![(picture, info)],
+        whole: true,
+    })
 }
 
 #[cfg(test)]

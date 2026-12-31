@@ -11,8 +11,14 @@
 
 use std::hash::{Hash, Hasher};
 
-/// The longest text sent either way, in characters.
-pub const MAX_TEXT: usize = 100_000;
+/// The longest text sent either way, in characters: about a thousand pages,
+/// and well under what one message may weigh (`server::MAX_MESSAGE`). A longer
+/// one is not sent at all; it used to be cut at 100,000 without a word.
+pub const MAX_TEXT: usize = 2_000_000;
+
+pub fn too_long(text: &str) -> bool {
+    text.chars().nth(MAX_TEXT).is_some()
+}
 /// The largest picture sent from the PC, in pixels.
 const MAX_PIXELS: usize = 4096 * 4096;
 
@@ -67,10 +73,7 @@ impl Settle {
 pub fn from_phone(message: &serde_json::Value) -> Option<Clip> {
     use base64::Engine;
     if let Some(text) = message.get("text").and_then(|t| t.as_str()) {
-        if text.is_empty() {
-            return None;
-        }
-        return Some(Clip::Text(text.chars().take(MAX_TEXT).collect()));
+        return (!text.is_empty() && !too_long(text)).then(|| Clip::Text(text.to_string()));
     }
     let png = message.get("png").and_then(|p| p.as_str())?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(png).ok()?;
@@ -145,7 +148,7 @@ pub fn decode_png(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod system {
-    use super::{decode_png, encode_png, Clip, MAX_TEXT};
+    use super::{decode_png, encode_png, too_long, Clip};
 
     /// What is on the PC's clipboard now, unless its app marked it private.
     pub fn read() -> Option<Clip> {
@@ -155,7 +158,7 @@ mod system {
         let mut board = arboard::Clipboard::new().ok()?;
         if let Ok(text) = board.get_text() {
             if !text.is_empty() {
-                return Some(Clip::Text(text.chars().take(MAX_TEXT).collect()));
+                return (!too_long(&text)).then_some(Clip::Text(text));
             }
         }
         let image = board.get_image().ok()?;

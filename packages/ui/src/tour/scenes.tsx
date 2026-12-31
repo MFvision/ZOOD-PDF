@@ -7,6 +7,7 @@ import {
   Folder,
   Languages,
   MessageCircle,
+  Mic,
   MousePointer2,
   PenLine,
   RotateCcw,
@@ -19,6 +20,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { canTalk } from '../ai/talk/host';
 import { Icon } from '../components/Icon';
 import { ZoodMark } from '../components/ZoodMark';
 import { useReducedMotion } from '../components/useReducedMotion';
@@ -915,21 +917,23 @@ function AiChatPart() {
 
 function AiDocumentPart() {
   const { t } = useI18n();
-  const { phase, pick, playing, replay } = usePhases(4, 2000);
+  const [talks] = useState(canTalk);
+  const { phase, pick, playing, replay } = usePhases(talks ? 5 : 4, 2000);
   const steps: { icon: LucideIcon; text: TKey }[] = [
     { icon: Sparkles, text: 'tour.ai.p1' },
     { icon: Volume2, text: 'tour.ai.p2' },
+    ...(talks ? [{ icon: Mic, text: 'tour.ai.p5' } as const] : []),
   ];
   const words = t('tour.ai.answer').split(' ');
   return (
     <div className="tour-split">
       <div>
-        <Steps steps={steps} phase={phase >= 3 ? 1 : 0} onPick={(n) => pick(n === 0 ? 2 : 3)} />
+        <Steps steps={steps} phase={phase >= 4 ? 2 : phase >= 3 ? 1 : 0} onPick={(n) => pick(n === 0 ? 2 : n === 1 ? 3 : 4)} />
         {!playing && <Replay onClick={replay} />}
       </div>
       <div className="tour-stage">
         <Glow />
-        <div className="chat-mock" data-phase={phase} aria-hidden="true">
+        <div className="chat-mock" data-phase={Math.min(phase, 3)} aria-hidden="true">
           <span className="chat-q">{t('tour.ai.question')}</span>
           <span className="chat-typing">
             <i />

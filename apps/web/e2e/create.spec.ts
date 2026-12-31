@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { chooseTool, documentStatus, test } from './helpers';
+import { damagedScan } from './quickHost';
 import { openQuick } from './quickWindow';
 
 /** A file of `tests/fixtures/create`, Arabic files written by `make_fixtures.py`. */
@@ -99,6 +100,21 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     await panel(page).getByRole('button', { name: 'Create PDF', exact: true }).click();
     await expect(status(page)).toHaveText('Made “scan-2pages + 4.pdf”.', { timeout: 60_000 });
     expect(await pageCount(page)).toBe(6);
+  });
+
+  test('a scan with a damaged page is made into a PDF of the rest, and named', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openCreate(page);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), panel(page).getByRole('button', { name: 'Add files…' }).click()]);
+    await chooser.setFiles([
+      { name: 'whole.gif', mimeType: 'image/gif', buffer: readFileSync(fixture('picture.gif')) },
+      { name: 'scan.tiff', mimeType: 'image/tiff', buffer: damagedScan() },
+    ]);
+    await panel(page).getByRole('button', { name: 'Create PDF', exact: true }).click();
+    await expect(status(page)).toHaveText('Made “whole + 1.pdf”.', { timeout: 60_000 });
+    expect(await pageCount(page)).toBe(2);
+    await expect(panel(page).getByRole('alert')).toContainText('Some pages could not be read');
+    await expect(panel(page).getByRole('alert')).toContainText('scan.tiff');
   });
 
   test('a scan made into a PDF is then read with Scan & OCR', async ({ page, stayLocal: _ }) => {

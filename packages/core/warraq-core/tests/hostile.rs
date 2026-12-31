@@ -1284,6 +1284,68 @@ fn weird_arabic_text_never_panics_or_hangs() {
     );
 }
 
+/// A TIFF is a chain of pages, each saying where the next one is, so a small
+/// file can claim far more of them than it could hold.
+#[test]
+fn a_tiff_cannot_claim_pages_without_end() {
+    if !optimised_or_asked("a_tiff_cannot_claim_pages_without_end") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // Directories laid over one another: each starts 18 bytes after the last
+    // and says it has 4 000 tags, most of them the later directories' bytes.
+    let overlapping = {
+        let mut out = b"II*\0\x08\0\0\0".to_vec();
+        out.resize(8 << 20, 0);
+        let after = 2 + 12 * 4_000;
+        for at in (8..out.len() - after - 4).step_by(18) {
+            out[at..at + 2].copy_from_slice(&4_000u16.to_le_bytes());
+        }
+        for at in (8..out.len() - after - 22).step_by(18) {
+            out[at + after..at + after + 4].copy_from_slice(&(at as u32 + 18).to_le_bytes());
+        }
+        out
+    };
+    // `count` pages of `side` × `side`, one bit a pixel, that all share one
+    // byte of picture data.
+    let sharing = |count: usize, side: u32| {
+        let mut out = b"II*\0\x0a\0\0\0\x55\0".to_vec();
+        for k in 0..count {
+            out.extend(3u16.to_le_bytes());
+            for (tag, v) in [(256u16, side), (257, side), (273, 8)] {
+                out.extend(tag.to_le_bytes());
+                out.extend(4u16.to_le_bytes());
+                out.extend(1u32.to_le_bytes());
+                out.extend(v.to_le_bytes());
+            }
+            let next = if k + 1 < count {
+                out.len() as u32 + 4
+            } else {
+                0
+            };
+            out.extend(next.to_le_bytes());
+        }
+        out
+    };
+    let mut failures = vec![];
+    for (label, file) in [
+        ("tiff: overlapping directories", overlapping),
+        ("tiff: 400 000 pages of one pixel", sharing(400_000, 1)),
+    ] {
+        let len = file.len();
+        let outcome = measured(label, move || {
+            // Refused, or made with the picture named: never made in silence.
+            if let Ok(made) = call_static("create.images", r#"{"paper":"own"}"#, vec![file]) {
+                let v: serde_json::Value = serde_json::from_str(&made.json).unwrap();
+                assert_eq!(v["cutShort"], json!([0]), "{v}");
+            }
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(label, len, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Create PDF's arguments for one text block, as the UI sends them.
 fn create_args(text: &str) -> String {
     json!({

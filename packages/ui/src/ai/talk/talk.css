@@ -1,0 +1,107 @@
+/* Talking in the AI chat: the line that says who is speaking, and a form's questions one at a time. */
+
+.talk-panel,
+.talk-chat {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-block-size: 60%;
+  padding: var(--space-4) var(--space-5);
+  margin-block-start: var(--space-3);
+  margin-inline: var(--space-5);
+  overflow: auto;
+  background: var(--control-background);
+  border-radius: 14px;
+  box-shadow: var(--shadow-control);
+}
+
+.talk-head,
+.talk-status,
+.talk-answers,
+.talk-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.talk-head h4 {
+  flex: 1;
+  margin: 0;
+  font-size: inherit;
+}
+
+.talk-count,
+.talk-said,
+.talk-note {
+  margin: 0;
+  color: var(--secondary-label);
+}
+
+.talk-line {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.talk-phase {
+  color: var(--secondary-label);
+}
+
+.talk-bars {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  align-items: center;
+  min-inline-size: 48px;
+  block-size: 22px;
+}
+
+.talk-bars i {
+  flex: 1;
+  max-inline-size: 4px;
+  background: var(--tertiary-label);
+  border-radius: 2px;
+}
+
+.talk-status[data-phase='listening'] .talk-bars i {
+  background: var(--accent);
+}
+
+.talk-needs p {
+  margin-block: 0 var(--space-3);
+}
+
+.talk-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-block-size: 160px;
+  padding: 0;
+  margin: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.talk-type {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.talk-type .text-input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+/* The form's questions offer the same details one by one: two offers to write the same thing would leave the person guessing. */
+:root:has(.talk-panel) .learn-card-fill {
+  display: none;
+}
+
+/* The message box stays in the window on a small screen: the suggestions wait while a form is filled in. */
+:has(> .talk-panel) > .ai-chips {
+  display: none;
+}

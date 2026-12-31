@@ -359,7 +359,7 @@ export function LearnCard() {
         </ul>
       )}
       {showOffer && (
-        <section className="learn-card" role="region" aria-label={t('learn.fill.title')}>
+        <section className="learn-card learn-card-fill" role="region" aria-label={t('learn.fill.title')}>
           <header>
             <Icon of={Sparkles} size={16} />
             <h4>{t('learn.fill.offer', { count: offerCount })}</h4>
@@ -464,8 +464,8 @@ function suggestPlace(box: DOMRect, host: HTMLElement): { top: number; left: num
   return { top: box.bottom - origin.top + 2, left: Math.max(0, box.left - origin.left), minWidth: Math.max(120, box.width) };
 }
 
-/** The fields just filled, outlined on the page until the person carries on. */
-function FilledMarks({ registry, model, names }: { registry: PluginRegistry; model: FormModel; names: readonly string[] }) {
+/** The fields just filled, or being asked about, outlined on the page until the person carries on. */
+export function FilledMarks({ registry, model, names }: { registry: PluginRegistry; model: FormModel; names: readonly string[] }) {
   const [, setTick] = useState(0);
   useEffect(() => watchView(registry, () => setTick((n) => n + 1)), [registry]);
   const boxes = useMemo(() => model.fields.filter((field) => names.includes(field.name)).flatMap((field) => field.widgets.map((widget) => ({ name: field.name, ...widget }))), [model, names]);
