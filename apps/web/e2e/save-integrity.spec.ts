@@ -53,7 +53,8 @@ let counter = 0;
 async function taken(download: Download): Promise<Saved> {
   counter += 1;
   const name = download.suggestedFilename();
-  const path = `test-results/integrity-${counter}-${name}`;
+  // The worker's own: two side by side wrote over each other's file, and one opened the other's (2026-12-31).
+  const path = `test-results/integrity-${process.pid}-${counter}-${name}`;
   await download.saveAs(path);
   const bytes = readFileSync(path);
   // `readSaved` refuses a file that is not a sound PDF before it says what is in it.
