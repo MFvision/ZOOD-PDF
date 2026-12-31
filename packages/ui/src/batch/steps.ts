@@ -16,7 +16,7 @@ import type { LucideIcon } from 'lucide-react';
 import { COMPRESS_LEVELS } from '../compress/levels';
 import type { CompressLevel } from '../compress/levels';
 import type { CoreClient } from '../core/client';
-import { loadEditFont } from '../edit/editFont';
+import { loadEditFont, loadFieldFaces } from '../edit/editFont';
 import { EXPORT_FORMATS, RESOLUTIONS, DEFAULT_RESOLUTION } from '../export/formats';
 import type { ExportFormat } from '../export/formats';
 import { exportDocument } from '../export/runExport';
@@ -450,8 +450,8 @@ const flatten: StepDefinition<Record<string, never>> = {
     if (encrypted) throw new StepError('batch.error.flattenProtected');
     // Arabic typed into a field is drawn by Warraq first: PDFium's own
     // appearance of it is empty, and flattening would keep the emptiness.
-    const font = await loadEditFont('amiri');
-    const fixed = await context.client.callStatic('forms.fix_appearances', { password: null }, [doc.bytes.slice(0), font.slice().buffer]);
+    const { arabic, more } = await loadFieldFaces();
+    const fixed = await context.client.callStatic('forms.fix_appearances', { password: null }, [doc.bytes.slice(0), arabic, new ArrayBuffer(0), ...more]);
     const pdfium = await context.pdfium();
     const { bytes } = await pdfium.flatten(fixed.blobs[0] ?? doc.bytes, undefined);
     return { ...doc, bytes };

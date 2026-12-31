@@ -218,6 +218,7 @@ const SHORTCUT_ROWS: ReadonlyArray<{ keys: string; labelKey: TKey; only?: 'apple
   { keys: 'F10', labelKey: 'shortcuts.menuBar', only: 'other' },
   { keys: 'F4', labelKey: 'shortcuts.leftPane' },
   { keys: 'Shift+F4', labelKey: 'shortcuts.rightPane' },
+  { keys: 'Delete', labelKey: 'shortcuts.deleteMark' },
   { keys: 'Esc', labelKey: 'shortcuts.escape' },
 ];
 

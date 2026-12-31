@@ -1,4 +1,4 @@
-import { loadEditFont } from '../edit/editFont';
+import { loadEditFont, loadSignsFont } from '../edit/editFont';
 import { invokeHost, isTauriHost } from '../core/host-tauri';
 import type { CreateEnvironment } from './createPdf';
 import { MAX_DECODED_PIXELS, tooManyPixels } from './pictureSize';
@@ -45,23 +45,6 @@ export async function decodeInBrowser(bytes: Uint8Array, mime: string): Promise<
   }
 }
 
-/** Signs no text face has (☐ ☑ ✓ ➢ ✉), from Noto Sans Symbols 2 (OFL), cut to those blocks. */
-const SYMBOLS_URL = new URL('../../public/fonts/NotoSansSymbols2-Subset.ttf', import.meta.url).href;
-let symbols: Promise<Uint8Array> | null = null;
-function loadSymbols(): Promise<Uint8Array> {
-  symbols ??= fetch(SYMBOLS_URL)
-    .then((response) => {
-      if (!response.ok) throw new Error(`E_NOT_FOUND: symbols (${response.status})`);
-      return response.arrayBuffer();
-    })
-    .then((buffer) => new Uint8Array(buffer))
-    .catch((err: unknown) => {
-      symbols = null;
-      throw err;
-    });
-  return symbols;
-}
-
 /** An installed face of `family` with `text`'s letters, from the desktop host (`fonts.rs`). */
 async function installedFont(family: string, text: string): Promise<ArrayBuffer | null> {
   const body = (await invokeHost('font_installed', { family, weight: 400, italic: false, text })) as ArrayBuffer;
@@ -84,7 +67,7 @@ export function appCreateEnvironment(client: Pick<CreateEnvironment, 'callStatic
         loadEditFont('amiri'),
         loadEditFont('cairo'),
         loadEditFont('inter'),
-        loadSymbols().catch(() => null),
+        loadSignsFont().catch(() => null),
       ]);
       return [
         { name: 'Amiri', bytes: amiri.slice().buffer as ArrayBuffer },
