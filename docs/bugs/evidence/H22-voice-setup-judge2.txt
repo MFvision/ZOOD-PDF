@@ -1,0 +1,53 @@
+Voice setup (row H22), second judge. 2026-12-31 about 16:20 UTC, Linux.
+Commits fc8f7e2c, 2fa8a6f5, 42202085 on claude/project-thread-na1uwc; before = 51fabe75.
+Each address of packages/ui/src/ai/device/models.json was asked (HEAD) for what it serves now: x-linked-etag is the file's SHA-256, x-linked-size its size.
+The connection here is signed in to the model host; the nine repositories answer private: false, gated: false.
+
+before OK   302 qwen2.5-1.5b-instruct-q4_k_m.gguf | pinned 6a1a2eb6d156 1117320736 | served 6a1a2eb6d156 1117320736 | commit 91cad51170
+before OK   302 qwen2.5-0.5b-instruct-q4_k_m.gguf | pinned 74a4da8c9fdb 491400032 | served 74a4da8c9fdb 491400032 | commit 9217f5db79
+before BAD  302 Qwen3-ASR-0.6B-Q8_0.gguf | pinned bca259818b50 804749248 | served 05c9e10cecb3 804749536 | commit b98bf4381d
+before BAD  302 mmproj-Qwen3-ASR-0.6B-Q8_0.gguf | pinned 41a342b5e4c5 214392480 | served 3b5e371a03e7 214392544 | commit b98bf4381d
+before BAD  302 Qwen3-ASR-1.7B-Q8_0.gguf | pinned 58e22d0532d4 2165034944 | served cd5f5ce9d7c9 2165035232 | commit 3b2c29585c
+before BAD  302 mmproj-Qwen3-ASR-1.7B-Q8_0.gguf | pinned 46c1d533af3f 355709344 | served 24eaf9a96fa9 355709376 | commit 3b2c29585c
+before OK   302 Jev-Style-0.8B-Decision-v3-Q4_K_M.gguf | pinned 0a19bc29bacc 529296864 | served 0a19bc29bacc 529296864 | commit 0afb4d7b29
+before OK   302 Qwen3VL-4B-Instruct-Q4_K_M.gguf | pinned 66358cb18bb6 2497281664 | served 66358cb18bb6 2497281664 | commit 1cd86afb9a
+before OK   302 mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf | pinned 30ba2c7dd312 453974304 | served 30ba2c7dd312 453974304 | commit 1cd86afb9a
+before OK   302 Qwen3.5-4B-Q4_K_M.gguf | pinned 217002fa8008 3032091584 | served 217002fa8008 3032091584 | commit 8d43d974ef
+before OK   302 mmproj-Qwen3.5-4B-Q8_0.gguf | pinned 5a5ba634d46f 366894560 | served 5a5ba634d46f 366894560 | commit 8d43d974ef
+before OK   302 Qwen3.5-2B-Q4_K_M.gguf | pinned aaf42c8b7c3c 1280835840 | served aaf42c8b7c3c 1280835840 | commit f6d5376be1
+before OK   302 mmproj-Qwen3.5-2B-F16.gguf | pinned 7035e9cb8d7c 668227264 | served 7035e9cb8d7c 668227264 | commit f6d5376be1
+before BAD  302 Qwen3.5-0.8B-Q8_0.gguf | pinned 37ae482d3361 833592096 | served 49738991d8d1 833590240 | commit 1c0b5292de
+before 9 of 14 match the pinned size and SHA-256
+after OK   302 qwen2.5-1.5b-instruct-q4_k_m.gguf | pinned 6a1a2eb6d156 1117320736 | served 6a1a2eb6d156 1117320736 | commit 91cad51170
+after OK   302 qwen2.5-0.5b-instruct-q4_k_m.gguf | pinned 74a4da8c9fdb 491400032 | served 74a4da8c9fdb 491400032 | commit 9217f5db79
+after OK   302 Qwen3-ASR-0.6B-Q8_0.gguf | pinned bca259818b50 804749248 | served bca259818b50 804749248 | commit 9f1a9063c8
+after OK   302 mmproj-Qwen3-ASR-0.6B-Q8_0.gguf | pinned 41a342b5e4c5 214392480 | served 41a342b5e4c5 214392480 | commit 9f1a9063c8
+after OK   302 Qwen3-ASR-1.7B-Q8_0.gguf | pinned 58e22d0532d4 2165034944 | served 58e22d0532d4 2165034944 | commit 92d45d7fd8
+after OK   302 mmproj-Qwen3-ASR-1.7B-Q8_0.gguf | pinned 46c1d533af3f 355709344 | served 46c1d533af3f 355709344 | commit 92d45d7fd8
+after OK   302 Jev-Style-0.8B-Decision-v3-Q4_K_M.gguf | pinned 0a19bc29bacc 529296864 | served 0a19bc29bacc 529296864 | commit 0afb4d7b29
+after OK   302 Qwen3VL-4B-Instruct-Q4_K_M.gguf | pinned 66358cb18bb6 2497281664 | served 66358cb18bb6 2497281664 | commit 1cd86afb9a
+after OK   302 mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf | pinned 30ba2c7dd312 453974304 | served 30ba2c7dd312 453974304 | commit 1cd86afb9a
+after OK   302 Qwen3.5-4B-Q4_K_M.gguf | pinned 217002fa8008 3032091584 | served 217002fa8008 3032091584 | commit 8d43d974ef
+after OK   302 mmproj-Qwen3.5-4B-Q8_0.gguf | pinned 5a5ba634d46f 366894560 | served 5a5ba634d46f 366894560 | commit 8d43d974ef
+after OK   302 Qwen3.5-2B-Q4_K_M.gguf | pinned aaf42c8b7c3c 1280835840 | served aaf42c8b7c3c 1280835840 | commit f6d5376be1
+after OK   302 mmproj-Qwen3.5-2B-F16.gguf | pinned 7035e9cb8d7c 668227264 | served 7035e9cb8d7c 668227264 | commit f6d5376be1
+after OK   302 Qwen3.5-0.8B-Q8_0.gguf | pinned 37ae482d3361 833592096 | served 37ae482d3361 833592096 | commit 004fd086ec
+after 14 of 14 match the pinned size and SHA-256
+
+Real files fetched whole from the new addresses and fingerprinted here (sha256sum):
+Qwen3-ASR-0.6B-Q8_0.gguf MATCH bca259818b50ca7c4c05e9bdb35a5dc04fa039653a6d6f3f0f331f96f6aa1971 804749248
+mmproj-Qwen3-ASR-0.6B-Q8_0.gguf MATCH 41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d 214392480
+Qwen3-ASR-1.7B-Q8_0.gguf MATCH 58e22d0532d4eacaf034cfac17a6fed159f37c41390c710186783be439d1fc57 2165034944
+mmproj-Qwen3-ASR-1.7B-Q8_0.gguf MATCH 46c1d533af3f354ceb37ce855dbceff7da7fa7cf1e6a523df3b13440bd164c0d 355709344
+Qwen3.5-0.8B-Q8_0.gguf MATCH 37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f 833592096
+
+The fixer's test (packages/ui/src/ai/device/models.test.ts of 42202085) run on each commit's models.json and ZoodModelEngine.swift:
+51fabe75: 14 failed, 1 passed (every address on main)
+fc8f7e2c: 1 failed, 14 passed (the iPhone address is a licence page: .../blob/main/LICENSE)
+2fa8a6f5: 1 failed, 14 passed (same)
+42202085: 15 passed
+
+Neighbours on 42202085: packages/ui vitest src/ai 336 passed, 3 skipped; apps/web src/csp.test.ts 17 passed.
+No other address in the code still points at 'main' (grep for resolve/main over rs, ts, json, swift, java, mjs, yml: none); the voices in neural/voices.json were already fixed versions.
+Every new address is sent on to us.aws.cdn.hf.co, which the desktop host's allowed_host accepts (read, not run).
+Not run: the desktop host's Rust tests (cannot be compiled here) and the app's own download on Windows, Mac or iPhone.
