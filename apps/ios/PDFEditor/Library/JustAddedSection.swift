@@ -12,19 +12,20 @@ struct JustAddedSection: View {
     var body: some View {
         let files = library.justAdded
         VStack(alignment: .leading, spacing: Space.x3) {
-            HStack(spacing: Space.x5) {
+            RowOrStack(spacing: Space.x5) {
                 Text("Just added")
                     .themeFont(.title)
                     .foregroundStyle(Surface.label)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Clear") { library.clearArrivals() }
                     .font(TextStyle.subheadline)
+                    .fixedSize()
                     .frame(minHeight: 44)
                     .accessibilityHint(Text("The files stay in My documents"))
                     .accessibilityIdentifier("justAdded.clear")
                 if files.count > Self.shown {
                     NavigationLink(value: LibrarySection.documents) {
-                        Text("See all").font(TextStyle.subheadline).frame(minHeight: 44)
+                        Text("See all").font(TextStyle.subheadline).fixedSize().frame(minHeight: 44)
                     }
                     .accessibilityIdentifier("justAdded.seeAll")
                 }

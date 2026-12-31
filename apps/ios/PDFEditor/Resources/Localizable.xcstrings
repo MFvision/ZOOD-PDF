@@ -13415,7 +13415,7 @@
         }
       }
     },
-    "This needs ZOOD's AI on this iPhone. Fetch it once in the AI sheet or Settings › AI.": {
+    "This needs ZOOD's AI on this device. Fetch it once in the AI sheet or Settings › AI.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13425,7 +13425,7 @@
         }
       }
     },
-    "ZOOD's AI runs on this iPhone, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.": {
+    "ZOOD's AI runs on this device, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13435,7 +13435,7 @@
         }
       }
     },
-    "This iPhone has too little memory for ZOOD's AI. Quick summaries still work.": {
+    "This device has too little memory for ZOOD's AI. Quick summaries still work.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13455,7 +13455,7 @@
         }
       }
     },
-    "A quick summary: the document's key sentences, picked on this iPhone without an AI model.": {
+    "A quick summary: the document's key sentences, picked on this device without an AI model.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13465,7 +13465,7 @@
         }
       }
     },
-    "This iPhone has too little memory for ZOOD's AI.": {
+    "This device has too little memory for ZOOD's AI.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13515,7 +13515,7 @@
         }
       }
     },
-    "ZOOD's AI is ready on this iPhone.": {
+    "ZOOD's AI is ready on this device.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13545,7 +13545,7 @@
         }
       }
     },
-    "ZOOD writes the slides on this iPhone and builds a PowerPoint file you can open in PowerPoint or Keynote.": {
+    "ZOOD writes the slides on this device and builds a PowerPoint file you can open in PowerPoint or Keynote.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13575,7 +13575,7 @@
         }
       }
     },
-    "On this iPhone": {
+    "On this device": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13585,7 +13585,7 @@
         }
       }
     },
-    "Remove ZOOD's AI from this iPhone": {
+    "Remove ZOOD's AI from this device": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13595,7 +13595,7 @@
         }
       }
     },
-    "The model runs on this iPhone, in Arabic and English. Nothing leaves it.": {
+    "The model runs on this device, in Arabic and English. Nothing leaves it.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13605,7 +13605,7 @@
         }
       }
     },
-    "Making a presentation needs ZOOD's AI on this iPhone. Get it above, once.": {
+    "Making a presentation needs ZOOD's AI on this device. Get it above, once.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13665,7 +13665,7 @@
         }
       }
     },
-    "It runs on this iPhone, in Arabic and English. Nothing you type leaves it. Tap the microphone on the keyboard to speak.": {
+    "It runs on this device, in Arabic and English. Nothing you type leaves it. Tap the microphone on the keyboard to speak.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13695,7 +13695,7 @@
         }
       }
     },
-    "This iPhone has too little memory for ZOOD's AI, but every command still works: try “scan”, “open …”, “compress” or “convert to Word”.": {
+    "This device has too little memory for ZOOD's AI, but every command still works: try “scan”, “open …”, “compress” or “convert to Word”.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13705,7 +13705,7 @@
         }
       }
     },
-    "To answer questions, ZOOD's AI needs to be on this iPhone first. Get it above (once, 1.1 GB). Commands like “scan” or “convert to Word” work already.": {
+    "To answer questions, ZOOD's AI needs to be on this device first. Get it above (once, 1.1 GB). Commands like “scan” or “convert to Word” work already.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13795,7 +13795,7 @@
         }
       }
     },
-    "Ask ZOOD, on this iPhone": {
+    "Ask ZOOD, on this device": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -13805,7 +13805,7 @@
         }
       }
     },
-    "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the iPhone itself: no internet, no account, nothing sent.": {
+    "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the device itself: no internet, no account, nothing sent.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14215,7 +14215,7 @@
         }
       }
     },
-    "This file could not be turned into a PDF on this iPhone.": {
+    "This file could not be turned into a PDF on this device.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14445,12 +14445,12 @@
         }
       }
     },
-    "%@ (from iPhone).pdf": {
+    "%@ (from %@).pdf": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ (من iPhone).pdf"
+            "value": "%1$@ (من %2$@).pdf"
           }
         }
       }
@@ -14505,7 +14505,7 @@
         }
       }
     },
-    "You sign in on Microsoft's or Google's own page. ZOOD keeps a sign-in key on this iPhone only, and talks to the drive directly. For Google Drive, ZOOD sees only the files you pick or save from ZOOD.": {
+    "You sign in on Microsoft's or Google's own page. ZOOD keeps a sign-in key on this device only, and talks to the drive directly. For Google Drive, ZOOD sees only the files you pick or save from ZOOD.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -14825,7 +14825,7 @@
         }
       }
     },
-    "ZOOD reads their names and first pages on this iPhone and suggests how to sort them. Nothing changes until you apply.": {
+    "ZOOD reads their names and first pages on this device and suggests how to sort them. Nothing changes until you apply.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -15035,7 +15035,7 @@
         }
       }
     },
-    "Hold the iPhone over the page. ZOOD finds its edges and takes it when it is steady.": {
+    "Hold the device over the page. ZOOD finds its edges and takes it when it is steady.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -15045,7 +15045,7 @@
         }
       }
     },
-    "Tap Save. The words are read on the iPhone so the PDF can be searched.": {
+    "Tap Save. The words are read on this device so the PDF can be searched.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -15125,7 +15125,7 @@
         }
       }
     },
-    "ZOOD writes the slides on the iPhone and gives you a PowerPoint file to share.": {
+    "ZOOD writes the slides on this device and gives you a PowerPoint file to share.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -15275,7 +15275,7 @@
         }
       }
     },
-    "On the iPhone, open Phone remote in the Library and scan the code.": {
+    "On this device, open Phone remote in the Library and scan the code.": {
       "localizations": {
         "ar": {
           "stringUnit": {

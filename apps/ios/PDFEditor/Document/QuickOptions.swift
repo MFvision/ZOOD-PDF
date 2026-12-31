@@ -114,28 +114,34 @@ struct ArrivalNoticeOffer: View {
     let done: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.x3) {
-            Image(systemName: "bell")
-                .foregroundStyle(Color.accentColor)
-            Text("Get a notification to tap when you share a file here?")
-                .themeFont(.callout)
-                .foregroundStyle(Surface.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Turn on") {
-                Task {
-                    _ = await ArrivalNotice.turnOn()
-                    done()
-                }
+        RowOrStack(spacing: Space.x3) {
+            HStack(spacing: Space.x3) {
+                Image(systemName: "bell")
+                    .foregroundStyle(Color.accentColor)
+                Text("Get a notification to tap when you share a file here?")
+                    .themeFont(.callout)
+                    .foregroundStyle(Surface.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("arrival.notice.on")
-            Button("Not now", action: done)
-                .font(TextStyle.callout)
+            RowOrStack(spacing: Space.x3) {
+                Button("Turn on") {
+                    Task {
+                        _ = await ArrivalNotice.turnOn()
+                        done()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .fixedSize()
                 .frame(minHeight: 44)
-                .accessibilityIdentifier("arrival.notice.later")
+                .accessibilityIdentifier("arrival.notice.on")
+                Button("Not now", action: done)
+                    .font(TextStyle.callout)
+                    .fixedSize()
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("arrival.notice.later")
+            }
         }
         .padding(.horizontal, Space.x5)
         .background(.bar)

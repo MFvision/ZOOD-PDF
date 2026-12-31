@@ -18,7 +18,9 @@ It reads every string literal in the Swift source, not a list of files:
   * a literal anywhere else that reads like a sentence must be too, unless
     NOT_SHOWN below says why nobody sees it;
   * an Arabic text must carry the same values as the English (`%@`, `%lld`):
-    a missing or swapped one shows the wrong thing, or stops the app.
+    a missing or swapped one shows the wrong thing, or stops the app;
+  * a text does not call the device an iPhone: on an iPad that is wrong
+    (23 did, 2026-12-31). "This device" is right on both.
 
 The source does not say whether `\\(x)` is a number or words, so a key's values
 are compared loosely here. The Mac build then runs the check again over what
@@ -75,7 +77,7 @@ NOT_SHOWN = [
     (r"AI/AskZood", r"^Person: ", "what the model is told"),
     (r"Edit/PageMarksSheet", r"^I, II, III$", "an example of the numbering itself"),
     (r"Library/LibraryFiles", r"^\.Recently Deleted$", "a folder's name on disk"),
-    (r"Settings/HelpCenterView", r"^ZOOD PDF \(iPhone\): |^\s*ZOOD PDF \0, core", "the subject and facts of the e-mail to ZOOD"),
+    (r"Settings/HelpCenterView", r"^ZOOD PDF \(\0\): |^\s*ZOOD PDF \0, core", "the subject and facts of the e-mail to ZOOD"),
 ]
 # Calls whose words go to the log, a file or another program.
 NOT_SHOWN_CALLS = re.compile(
@@ -352,7 +354,8 @@ def why_not_shown(lit):
     return None
 
 
-def missing_in(sources, have):
+def missing_in(sources, have, misnamed=None):
+    misnamed = [] if misnamed is None else misnamed
     calls, names = own_views(sources)
     loosely = {loose(k) for k in have}
     # A shortcut's summary keeps its values' names, so "Open %@" is no translation of it.
@@ -370,6 +373,8 @@ def missing_in(sources, have):
             if not shown:
                 continue
             count += 1
+            if "iPhone" in lit.key and "iPad" not in lit.key:
+                misnamed.append(f"{path}:{lit.line}: {lit.key.replace(HOLE, '…')!r} says iPhone, also on an iPad: say \"this device\"")
             named = lit.callee == "Summary" and HOLE in lit.key
             if lit.key.replace("%%", "%") not in (of_shortcuts if named else loosely):
                 out.append((path, lit.line, lit.key))
@@ -441,6 +446,9 @@ def self_test():
     assert got == want, f"missed {want - got}, wrongly reported {got - want}"
     left = missing_in({"apps/ios/T.swift": 'Text("Shown \\(count) of \\(all)")'}, {"Shown %lld of %@"})[0]
     assert not left, left
+    said = []
+    missing_in({"apps/ios/T.swift": 'Text("Kept on this iPhone"); Text("On iPhone and iPad")'}, set(), said)
+    assert len(said) == 1, said
     assert specs("%1$@ in %2$lld") == specs("%@ in %lld") != specs("%2$@ in %1$lld")
     assert loose("Find ${text}") == f"Find {HOLE}" and specs("${a} in ${b}") == specs("${b}: ${a}") != specs("${a}")
     print("The check catches what it should.")
@@ -459,7 +467,7 @@ def main():
     problems, have, lost = [], {}, []
     for target, (folders, path) in TARGETS.items():
         have[target] = catalogue(f"{APP}/{path}", problems)
-        out, count = missing_in(sources_of(folders), have[target])
+        out, count = missing_in(sources_of(folders), have[target], problems)
         print(f"{target}: {count} texts in the source, {len(have[target])} in its catalogue.")
         lost += [f"{p}:{n}: {k.replace(HOLE, '…')!r} has no Arabic in {target}" for p, n, k in out]
     for path in OTHER_CATALOGUES:

@@ -739,11 +739,13 @@ struct DocumentView: View {
                 .accessibilityIdentifier("document.marks")
             Button("Page marks…", systemImage: "signature") { showingMarksSheet = true }
                 .accessibilityIdentifier("document.pageMarks")
+            // ⌘⌥R and ⌘⌥P are the menu bar's Reader Mode and Pages (DocumentCommands):
+            // these two had them as well until 2026-12-31.
             Button("Redact", systemImage: "rectangle.dashed.badge.record") { startRedact() }
-                .keyboardShortcut("r", modifiers: [.command, .option])
+                .keyboardShortcut("r", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.redact")
             Button("Prepare form", systemImage: "rectangle.and.pencil.and.ellipsis") { startPrepare() }
-                .keyboardShortcut("p", modifiers: [.command, .option])
+                .keyboardShortcut("p", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.prepareForm")
             Button("Fill form…", systemImage: "character.textbox") { tools?.showingFill = true }
                 .accessibilityIdentifier("document.fillForm")
@@ -1120,28 +1122,33 @@ struct AddToLibraryStrip: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.x3) {
-            Image(systemName: "tray.and.arrow.down")
-                .foregroundStyle(Color.accentColor)
-            Text("This file is not in your library.")
-                .themeFont(.callout)
-                .foregroundStyle(Surface.label)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Add", action: add)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .accessibilityIdentifier("document.addToLibrary.strip")
-            Button {
-                close()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(TextStyle.caption)
-                    .foregroundStyle(Surface.secondaryLabel)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+        RowOrStack(spacing: Space.x3) {
+            HStack(spacing: Space.x3) {
+                Image(systemName: "tray.and.arrow.down")
+                    .foregroundStyle(Color.accentColor)
+                Text("This file is not in your library.")
+                    .themeFont(.callout)
+                    .foregroundStyle(Surface.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .accessibilityLabel(Text("Close"))
+            HStack(spacing: Space.x3) {
+                Button("Add", action: add)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .accessibilityIdentifier("document.addToLibrary.strip")
+                Button {
+                    close()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(TextStyle.caption)
+                        .foregroundStyle(Surface.secondaryLabel)
+                        .frame(minWidth: 28, minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Close"))
+            }
         }
         .padding(.horizontal, Space.x5)
         .padding(.vertical, Space.x3)

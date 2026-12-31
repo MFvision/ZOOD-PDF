@@ -133,11 +133,11 @@ final class AIAndReadAloudTests: XCTestCase {
     /// offered that one; this build carries neither.
     private func expectedAvailability() -> (status: String, reasons: [String]) {
         if #available(iOS 26, *), SystemLanguageModel.default.isAvailable {
-            return ("Available", ["The model runs on this iPhone, in Arabic and English. Nothing leaves it."])
+            return ("Available", ["The model runs on this device, in Arabic and English. Nothing leaves it."])
         }
         return ("Not available", [
-            "ZOOD's AI runs on this iPhone, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.",
-            "This iPhone has too little memory for ZOOD's AI. Quick summaries still work.",
+            "ZOOD's AI runs on this device, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.",
+            "This device has too little memory for ZOOD's AI. Quick summaries still work.",
         ])
     }
 

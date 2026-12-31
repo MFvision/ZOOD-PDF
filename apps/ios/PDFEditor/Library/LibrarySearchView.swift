@@ -96,13 +96,13 @@ struct LibrarySearchResults: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: Space.x3) {
+        RowOrStack(spacing: Space.x3) {
             Text("\(result.total) matches")
                 .font(TextStyle.caption)
                 .foregroundStyle(Surface.secondaryLabel)
                 .tabularNumbers()
                 .accessibilityIdentifier("search.total")
-            Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 showingFilters = true
             } label: {
@@ -117,6 +117,7 @@ struct LibrarySearchResults: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .fixedSize()
             .accessibilityIdentifier("search.filters")
         }
         .padding(.vertical, Space.x2)

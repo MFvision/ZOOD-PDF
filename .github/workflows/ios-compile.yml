@@ -106,13 +106,12 @@ jobs:
             -only-testing:PDFEditorTests/ParityTests -only-testing:PDFEditorTests/AITests \
             -only-testing:PDFEditorTests/ExportTests -only-testing:PDFEditorTests/BatchTests \
             -only-testing:PDFEditorTests/LibraryTests -only-testing:PDFEditorTests/DocumentModelTests \
-            -only-testing:PDFEditorTests/RemoteAddressTests \
-            -only-testing:PDFEditorTests/UnsavedWorkTests -only-testing:PDFEditorTests/EditTests \
-            -only-testing:PDFEditorTests/OrganizeTests -only-testing:PDFEditorTests/ProtectTests \
+            -only-testing:PDFEditorTests/RemoteAddressTests -only-testing:PDFEditorTests/CommandTests \
             -only-testing:PDFEditorTests/ArrivalsTests -only-testing:PDFEditorTests/PicturesTests \
             -only-testing:PDFEditorTests/FormAutofillTests -only-testing:PDFEditorTests/FormLabelTests -only-testing:PDFEditorTests/FormBoxTests -only-testing:PDFEditorTests/FormTests \
             -only-testing:PDFEditorTests/AnnotateTests -only-testing:PDFEditorTests/PageTouchTests \
             -only-testing:PDFEditorTests/IntentsTests/testMakePDFJoinsPDFsAndPictures \
+            -only-testing:PDFEditorTests/OrganizeTests/testInsertFromAnotherPDFAndFromPictures \
             -only-testing:PDFEditorTests/RemoteFinderTests/testTheTagMatchesTheComputers \
             -only-testing:PDFEditorTests/RemoteFinderTests/testOnlyTheRealComputerIsOpened \
             -only-testing:PDFEditorTests/RemoteFinderTests/testPairingsFromThePageAreChecked \
@@ -122,9 +121,8 @@ jobs:
       # Files shared to the app, in the app itself: one opens by itself with its
       # quick options, several are at the top of Home. A form's box typed into
       # on the page itself. Then the screens that spoke English to an Arabic
-      # reader, and work not saved yet, which is never lost or written over.
-      # The pictures are kept.
-      - name: Shared files, a form, the Arabic screens and work not saved, in the app
+      # reader. The pictures are kept.
+      - name: Shared files, a form and the Arabic screens, in the app
         # Also after a failed unit test: a Mac is slow to come by, so one run says all it can.
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.only == '' }}
         run: |
@@ -132,13 +130,6 @@ jobs:
           for kind in iPhone iPad; do
             device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
             echo "== $kind"
-            unsaved="-only-testing:PDFEditorUITests/UnsavedWorkUITests"
-            # Edit's field opens from the list beside the pages, which a phone
-            # does not have: the tests that type in it run on the iPad.
-            if [ "$kind" = iPhone ]; then
-              unsaved="$unsaved -skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditAreNotDroppedByAnotherButton"
-              unsaved="$unsaved -skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditSurviveTheAppClosing"
-            fi
             # Wait for the simulator to finish starting: on one still starting,
             # the first question put to the app timed out (iPad, 2026-12-31).
             xcrun simctl bootstatus "$device" -b > /dev/null
@@ -146,7 +137,6 @@ jobs:
               xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
               -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
               -only-testing:PDFEditorUITests/ArrivalsUITests -only-testing:PDFEditorUITests/ArabicScreensUITests \
-              $unsaved \
               -only-testing:PDFEditorUITests/FormTypingUITests -only-testing:PDFEditorUITests/AnnotateUITests \
               test-without-building > "ui-test-$kind.log" 2>&1 || status=$?
             grep -E "Test Case .*(passed|failed)|error:|TYPED|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true

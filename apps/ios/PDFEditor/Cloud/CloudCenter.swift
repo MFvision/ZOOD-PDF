@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 extension Notification.Name {
     /// A document was written over its file (`DocumentModel.save`); the
@@ -119,9 +120,9 @@ final class CloudCenter {
             persist()
             status = .saved(String(localized: "Saved to \(link.provider.title)"))
         } catch CloudError.conflict {
-            // Never over someone else's change: the iPhone's version goes beside it.
+            // Never over someone else's change: this device's version goes beside it.
             let base = link.saved.name.replacingOccurrences(of: ".pdf", with: "", options: [.caseInsensitive, .backwards])
-            let copyName = String(localized: "\(base) (from iPhone).pdf")
+            let copyName = String(localized: "\(base) (from \(UIDevice.current.model)).pdf")
             if let saved = try? await drive.saveNew(folder: link.saved.parentKey, name: copyName, bytes: bytes) {
                 links[url.standardizedFileURL.path] = Link(provider: link.provider, saved: saved)
                 persist()
