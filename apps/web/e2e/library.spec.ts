@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { corpus, documentStatus, embedTiles, test } from './helpers';
 
@@ -20,6 +21,8 @@ const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 /** Two invoices in different fonts: "فاتورة" is in both, so one search crosses files. */
 const INVOICE_A = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const INVOICE_B = corpus('generated/raw-amiri-cid-identity-tounicode.pdf');
+/** Letters whose hamza or madda is a character of its own (tests/fixtures/search/make_two_part_letters.py). */
+const TWO_PARTS = fileURLToPath(new URL('../../../tests/fixtures/search/two-part-letters.pdf', import.meta.url));
 /** Not a PDF at all: read by the same readers Create PDF uses. */
 const WORD = fileURLToPath(new URL('../../../tests/fixtures/create/report-ar.docx', import.meta.url));
 const MARKDOWN = fileURLToPath(new URL('../../../tests/fixtures/create/notes-ar.md', import.meta.url));
@@ -99,6 +102,20 @@ test.describe('The Library searches across every document that was added', () =>
     await expect(invoices.locator('li').first()).toBeVisible();
     const named = await invoices.locator('.library-hit-name').allInnerTexts();
     expect(new Set(named).size).toBeGreaterThan(1);
+  });
+
+  test('finds a word whose hamza a PDF and a Markdown file store as a character of its own', async ({ page, stayLocal: _ }) => {
+    const library = await openLibrary(page);
+    await needsEngine(library);
+    const notes = test.info().outputPath('notes.md');
+    writeFileSync(notes, '# مى\u0654ة صفحة\n\nشاطى\u0654 البحر، شو\u0654ون الموظفين\n');
+    await addFiles(library, [TWO_PARTS, notes]);
+    await expect(summary(library)).toContainText('Added: 2.', { timeout: 60_000 });
+    for (const word of ['شاطئ', 'شؤون', 'شو\u0654ون']) {
+      const results = await search(library, word);
+      await expect(results.getByText('two-part-letters.pdf').first(), word).toBeVisible();
+      await expect(results.getByText('notes.md').first(), word).toBeVisible();
+    }
   });
 
   test('opens a hit at the page the match is on, and reads a file only once', async ({ page, stayLocal: _ }) => {
