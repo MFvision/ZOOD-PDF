@@ -44,7 +44,8 @@ describes a bug list as such; the list's shape is this project's own.
 - Fixers: **R** = thread "Make ZOOD reliable without a rebuild" (his four problems, opening and
   saving, the combined installer). **C** = thread "Fix wrong conversions and blank scans"
   (pull request 152). **P** = thread "Open shared files ready to use" (phone apps).
-  **none** = no builder yet.
+  **M** = thread "Fix My details filling wrong information". **U** = thread "Make Undo work
+  everywhere". **K** = thread "Fix black screen when presenting". **none** = no builder yet.
 
 ## A. Work lost or wrong data written
 
@@ -55,12 +56,12 @@ describes a bug list as such; the list's shape is this project's own.
 | A3 | Quick Split by ranges past the end ("1-2, 9-12" on 5 pages): one file, "All done", the empty part never mentioned | E `Q4` (prints, does not assert: needs a real assertion) | same | with A2: the quick window reports success without comparing pages out with pages asked | none | reported: `Q4` passes because it asserts nothing; needs a real assertion before it can be proven |
 | A4 | Edit › Add text: words typed but not applied are dropped when Save, a paragraph, another tool or Add text is pressed | E `A1` | web, Linux | not known | R (part of N2) | reported |
 | A5 | Type on the page: click the words again and a second box "Insert text" lands on top and is saved into the file | E `S1`, `M4` | web, Linux | the tool stays on after typing | R (part of N2) | reported |
-| A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | none | proven 12-31 on `3ff0143b`: 32 of 32 cases fail (`evidence/A6-A7-before.txt`) |
-| A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | none | proven 12-31 on `3ff0143b`, same run |
-| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | none | proven 12-31 on `3ff0143b`: Phone got "1990-03-07" (`evidence/forms-e2e-before.txt`) |
-| A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | none | proven 12-31 on `3ff0143b`: "31/02/2026" in the saved file, Save button and Ctrl+S |
-| A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | none | proven 12-31 on `3ff0143b`: saved as "+966 50 12", nothing said |
-| A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | none | proven 12-31 on `3ff0143b` |
+| A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | M | proven 12-31 on `3ff0143b`: 32 of 32 cases fail (`evidence/A6-A7-before.txt`) |
+| A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | M | proven 12-31 on `3ff0143b`, same run |
+| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | M | proven 12-31 on `3ff0143b`: Phone got "1990-03-07" (`evidence/forms-e2e-before.txt`) |
+| A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | M | proven 12-31 on `3ff0143b`: "31/02/2026" in the saved file, Save button and Ctrl+S |
+| A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | M | proven 12-31 on `3ff0143b`: saved as "+966 50 12", nothing said |
+| A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | M | proven 12-31 on `3ff0143b` |
 | A11 | Pages dragged onto a password-protected document: saving removes the password, no warning | S `T12` | web, Linux | not known | R | reported |
 | A12 | "Discard" on the recovery banner also deletes the safety copy of today's unsaved background tab | S `T9` | web, Linux | not known | R | reported |
 | A13 | Work restored after a crash is lost if the app crashes again within about a minute | S `T4` | web, Linux | not known | R | reported |
@@ -83,6 +84,7 @@ describes a bug list as such; the list's shape is this project's own.
 | B3 | Desktop: 14 documents open last time, 12 come back, no word | S `T11` | stand-in | not known | R | reported |
 | B4 | Web: a second file with the same name and size as an open one does not open | S `T1` | web, Linux | files told apart by name and size only | R | reported |
 | B5 | Windows: a plain double-click on a PDF opening in the installed app is **not proven** (GitHub's machine gives PDFs to Edge; "Open with" passes) | `scripts/ci/open-check.ps1` step 7 | GitHub Windows machine | the check cannot take the file type from Edge | R, then the owner's PC | reported (owner's fault of 21 December) |
+| B6 | **Serious.** PDFs made with AI tools (Claude and others) show a black screen in Present, on the computer and from the phone; turning the phone's black-page option off does not bring the page back | the owner, 12-31; K is reproducing it; no test yet | his PC and phone | not known | K | reported |
 
 ## C. Scans read wrong
 
@@ -109,11 +111,11 @@ describes a bug list as such; the list's shape is this project's own.
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| E1 | Leaving Edit or Organize drops the undo history | E `D2`, `D3` | web, Linux | history kept per tool, not per document (reported) | none | proven 12-31 on `3ff0143b`: `D2`, `D3` fail in English and Arabic (`evidence/undo-before.txt`) |
-| E2 | Page panel menu in the reading view: Rotate, Add page (and Delete, read in code), then Ctrl+Z does nothing | E `N1` | web, Linux | these commands skip the undo list | none | proven 12-31 on `3ff0143b`: `N1` rotate and add page fail in both languages; split (control) passes |
-| E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | none | proven 12-31 on `3ff0143b`: Undo stays off after Flatten (`evidence/forms-e2e-before.txt`) |
-| E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | none | proven 12-31 on `3ff0143b` in Edit (`A2`). **Not reproduced on marks**: `M6` passed for me at 200% in both languages, so that half is dropped unless shown again |
-| E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | none | proven 12-31 on `3ff0143b`: `O4` fails in both languages |
+| E1 | Leaving Edit or Organize drops the undo history | E `D2`, `D3` | web, Linux | history kept per tool, not per document (reported) | U | proven 12-31 on `3ff0143b`: `D2`, `D3` fail in English and Arabic (`evidence/undo-before.txt`) |
+| E2 | Page panel menu in the reading view: Rotate, Add page (and Delete, read in code), then Ctrl+Z does nothing | E `N1` | web, Linux | these commands skip the undo list | U | proven 12-31 on `3ff0143b`: `N1` rotate and add page fail in both languages; split (control) passes |
+| E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | U | proven 12-31 on `3ff0143b`: Undo stays off after Flatten (`evidence/forms-e2e-before.txt`) |
+| E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | U | proven 12-31 on `3ff0143b` in Edit (`A2`). **Not reproduced on marks**: `M6` passed for me at 200% in both languages, so that half is dropped unless shown again |
+| E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | U | proven 12-31 on `3ff0143b`: `O4` fails in both languages |
 
 ## F. Keys and smaller faults
 
@@ -124,6 +126,47 @@ describes a bug list as such; the list's shape is this project's own.
 | G3 | Quick Split "Pages in each file": Backspace then 3 gives 13 | E `Q3` | desktop interface, stand-in | the box snaps back to 1 when emptied | none | proven 12-31 on `3ff0143b`: "13" in both languages |
 | G4 | A drawn signature lands sideways on a turned page (a typed one is upright) | F `F6` | web, Linux | page rotation not applied to drawn signatures | none | proven 12-31 on `3ff0143b`: drawn signature at 90 degrees; the typed one (control) passes |
 | G5 | Seen, no test yet: Arabic digits not spread in one-box-per-digit fields; ✓ lost; signature stays loose after Flatten; hand-made radio buttons not grouped; the "Remember these" card covers the signing corner; an AcroForm without `/Fields` after Type on the page | break-test notes | web, Linux | not known | none | reported, each needs a test before it gets its own row |
+
+## H. From earlier builds: reported or promised before, not confirmed fixed
+
+Version 1.0 does not go out with any of these open unless the owner has seen it and agreed.
+"Not confirmed" means a fix was shipped or written but nobody has shown it working where he met
+the problem. None of these has been rerun by the checker yet, so all are `reported`.
+
+| Id | Fault or gap | Source | What is known | Fixer | State |
+|---|---|---|---|---|---|
+| H1 | Typing on the phone does not reach the PC | owner, October; project notes | never fixed; a diagnostic log has shipped since 0.4.24 | none | reported; needs his phone and PC to see |
+| H2 | Mac: a file sent with Finder's "Open With" is ignored | project notes, November | PR 149's Mac check opened every test PDF in front on GitHub's Mac (builder's report) | R | reported; not confirmed on his Mac |
+| H3 | Autofill and Ask ZOOD "do not know who I am"; should learn from his files | owner, 12-21 | My details learning shipped in 0.4.45; A6 and A7 show it learns and fills wrongly | M | reported; not confirmed by him |
+| H4 | His signature is not remembered; no way to tilt it | owner, 12-21 | saved signatures and tilt shipped in 0.4.45; the feature map still lists "create" and "place signature" as having no test | none | reported; not confirmed |
+| H5 | Shortcut and drag settings show confusing up and down lines | owner, 12-21 | settings layout redone in 0.4.45; the drag boards are never clicked by a test | none | reported; not confirmed |
+| H6 | Drop panel: the tile that lights is not the one under the pointer, at 200% scaling (came back once) | owner, twice; `docs/testing/regressions.md` no. 1 | fixed from reading the code; never reproduced or proven on a Windows PC | R | reported; real-PC check |
+| H7 | PDF to PowerPoint and Word: fonts and table look | owner, 12-21; feature map | tables are in A19; fonts not measured since | C | reported |
+| H8 | PowerPoint to PDF leaves charts out (it says so) | break-test, passed list | a stated gap, not a silent one; counts as a missing part for 1.0 | none | reported; owner to say if 1.0 needs it |
+| H9 | AI summary: unsure on a real PC | owner, 12-21; feature map | tests use a scripted model, not the real one | none | reported |
+| H10 | Form drop-down that also takes typed text can only be chosen from; an Arabic list's rows show empty in other readers after Save; two options clicked fast can lose the first; redrawn fields use a different-looking face | `docs/HANDOVER.md`, "Still open" (December) | never fixed | none | reported |
+| H11 | iPhone and Android do not run a form's own calculations; Ask ZOOD has no command for Flatten form | `docs/HANDOVER.md`, "Still open" | never built | none | reported |
+| H12 | Quit pressed in the same breath as a change may not ask about unsaved work | `docs/HANDOVER.md`, "Open, not fixed" | read in code, never reproduced | R | reported |
+| H13 | "Fit width" shows the whole page in windows about 1195 to 1440 px wide, the desktop app's first window among them | `docs/testing/settings-proof.md`, "Known, not fixed" (five items there) | the cure is one line; waits on a full test run and his yes | none | reported |
+| H14 | A session that fails to save its tabs says nothing | feature map, line "Reopen last session's tabs" | with B2 and B3 | R | reported |
+| H15 | Windows: the installer registers the open command with an unquoted path | `docs/HANDOVER.md` | harmless unless a `ZOOD.exe` sits beside the folder | none | reported |
+| H16 | 12 click-through tests fail on his Mac: 3 are C7, 9 "look like tests written for Linux" | the pstack run on his Mac, 12-31 | the 9 are not explained one by one | none | reported; each needs a verdict: test fault or app fault |
+| H17 | iPhone and iPad store pictures show the old code name in the sample documents | project notes | not redone | none | reported |
+| H18 | Convert failed once on Windows (October), never reproduced; his own fonts and the font library never tried by him | `docs/backlog/owner-windows-notes-2026-10-14.md` | unknown file and format | none | reported |
+| H19 | Promised, not released: Quick View on Windows (PR 150, draft, checks passing); more kinds of file on the phone apps (thread P) | owner, 12-21 | built, not checked by the checker, not in a release | their threads | fix pushed (PR 150), check pending |
+| H20 | Features with no test at all: 33 in the feature map (highlight, underline, strike out, sticky note, rectangle, arrow, create and place a signature, stamp, redact an area, Versions, large file, form check box, radio, drop-down and list box, and settings); 50 more with unit tests only | `docs/testing/feature-map.md` | not faults, but for 1.0 each "nothing" needs one click-through test or it is unknown, not working | none | reported |
+| H21 | Speed and memory | owner, 12-31 | thread "Make ZOOD fast and light"; the rule is the committed benchmark run before and after | that thread | measured rows are added when it names them |
+
+## Z. Only his own PC, Mac or phone can settle these (left for the end, his word of 12-31)
+
+| What | Why a machine here cannot |
+|---|---|
+| A plain double-click on a PDF opens it in ZOOD on Windows (B5), and the PDF icon | GitHub's Windows machine keeps PDFs for Edge |
+| Everything at 200% scaling: the drop panel pointer (H6), added text (D2), the tabs side bar | no cloud machine has his screen |
+| Phone to PC: typing (H1), Present from the phone (B6), remote, logins | needs his phone and his network |
+| His real company files: HR forms, scans, the bank document | private, never in the repository |
+| Mac download without the warning; Windows without the unknown-publisher warning | waits on Apple and on his Microsoft Store account, not on code |
+| Each fix above marked `checked`, tried once in the installed app | the last state, `proven in the real app` |
 
 ## Phone apps
 
@@ -142,13 +185,15 @@ been written down as tests yet; rows are added when it names them.
 | Scissors and quick split | D4, A2, A3, G3 | the quick window's page picking and its "All done" | R has D4; A2, A3, G3 collide with it and should go to the same builder |
 | Recovery and versions | A12 to A16 | the safety copies | R |
 | Opening and saving on desktop | A11, A17, B1 to B5 | the desktop host's file handling | R |
-| My details | A6 to A10 | how a field is matched to a detail | **none** |
-| Undo | E1 to E5 | one shared undo list | **none** |
+| My details | A6 to A10, A23 | how a field is matched to a detail | M (started 12-31) |
+| Undo | E1 to E5 | one shared undo list | U (started 12-31) |
+| Present | B6 | | K (started 12-31) |
 | Keys on marks | G1 (the rest), G2 | key handling on selected marks | **none**; touches the same files as "Added text", so after it |
 | Signatures | G4, G5 | | **none** |
 
 ## Log
 
+- 2026-12-31 13:45 UTC: the owner made this list the gate for version 1.0 (every known fault, big and small, no new features). Added B6 (black screen in Present), section H (earlier builds and promises not confirmed fixed, from the project notes, the handover, the backlog and the feature map) and section Z (his own devices, last). Builders started for My details (M), Undo (U) and Present (K).
 - 2026-12-31 13:25 UTC: checker's first runs, all on Linux (web build, engine, and the desktop interface on a stand-in host). Proven: A2, A6 to A10, A23, E1 to E5 (E4 in Edit only), G1 (signature), G3, G4. Checked in the engine: A1. Not reproduced: Ctrl+Y on marks. The break-test files are still outside the repository; each builder commits the failing test of its group before its fix.
 - 2026-12-31 12:40 UTC: list opened from the three break-tests, the owner's notes and the
   pstack run on his Mac. Nothing rerun by the checker yet, so no row is above `reported` except
