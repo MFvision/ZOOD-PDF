@@ -274,7 +274,7 @@ final class EditModel {
         await settled()
         guard hasDraft else { return nil }
         let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let (editing, placing, text, automatic, size, hex) = (editing, placing, draft, automaticFont, size, color.hex)
+        let (editing, placing, text, automatic, size, hex) = (self.editing, self.placing, draft, automaticFont, self.size, color.hex)
         let drawn = editing == nil ? lineFace(for: line) : (automatic ? closestFace : font)
         guard let face = drawn.bytes,
               let core = try? await Core.open(bytes: model.bytes, password: model.password) else { return nil }
