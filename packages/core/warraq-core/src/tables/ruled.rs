@@ -84,8 +84,8 @@ impl Grid {
         // Row `k` of the old grid begins at this row of the new one.
         let moved = |k: usize| if k > r { k + more } else { k };
         let mut parent: Vec<usize> = (0..(rows + more) * cols).collect();
-        for k in 0..rows * cols {
-            let (o, row, col) = (self.owner[k], k / cols, k % cols);
+        for (k, o) in self.owner.iter().enumerate() {
+            let (o, row, col) = (*o, k / cols, k % cols);
             if row != r {
                 union(
                     &mut parent,
@@ -362,8 +362,8 @@ fn unmerge(grid: &mut Grid, stretches: &[&Stretch]) {
     }
     for owner in apart {
         let (_, columns) = grid.spans.get(&owner).copied().unwrap_or((1, 1));
-        for k in owner..owner + columns {
-            grid.owner[k] = k;
+        for (k, own) in grid.owner.iter_mut().enumerate().skip(owner).take(columns) {
+            *own = k;
         }
     }
     grid.measure();
@@ -410,7 +410,8 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
     own.sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
     // Its lines: baseline, size, and for each column what it holds there —
     // how many characters, and whether a digit is among them.
-    let mut rows: Vec<(f32, f32, Vec<Option<(usize, bool)>>)> = Vec::new();
+    type Held = Vec<Option<(usize, bool)>>;
+    let mut rows: Vec<(f32, f32, Held)> = Vec::new();
     for s in own {
         let Some(c) = band(&grid.xs, s.middle()) else {
             continue;

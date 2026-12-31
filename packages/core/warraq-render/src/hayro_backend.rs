@@ -1013,4 +1013,53 @@ mod tests {
         let d = HayroDoc::open(corpus("raw-amiri-cid-identity-tounicode.pdf"), None).unwrap();
         assert!(d.drawing(0).unwrap().rules.len() < 10);
     }
+
+    /// A page that draws `content` and nothing else.
+    fn page_of(content: &str) -> HayroDoc {
+        let objects = [
+            "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+            "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R>>"
+                .to_string(),
+            format!("<</Length {}>>stream\n{content}\nendstream", content.len()),
+        ];
+        let mut pdf = "%PDF-1.4\n".to_string();
+        let mut at = Vec::new();
+        for (k, object) in objects.iter().enumerate() {
+            at.push(pdf.len());
+            pdf += &format!("{} 0 obj\n{object}\nendobj\n", k + 1);
+        }
+        let xref = pdf.len();
+        pdf += "xref\n0 5\n0000000000 65535 f \n";
+        for a in at {
+            pdf += &format!("{a:010} 00000 n \n");
+        }
+        pdf += &format!("trailer<</Size 5/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF");
+        HayroDoc::open(pdf.into_bytes(), None).unwrap()
+    }
+
+    #[test]
+    fn dotted_and_dashed_borders_are_rules_both_ways() {
+        // As Chrome fills them: each dot and each dash a shape of its own.
+        for (long, step) in [(1.0, 2.0), (3.0, 5.0)] {
+            let mut content = String::new();
+            for k in 0..30 {
+                let along = 50.0 + k as f32 * step;
+                content += &format!("{along} 200 {long} 1 re f\n");
+                content += &format!("50 {along} 1 {long} re f\n");
+            }
+            let rules = page_of(&content).drawing(0).unwrap().rules;
+            let end = 50.0 + 29.0 * step + long;
+            let found = |horizontal: bool| -> Vec<(f32, f32)> {
+                rules
+                    .iter()
+                    .filter(|r| r.horizontal == horizontal && r.to - r.from > 20.0)
+                    .map(|r| (r.from, r.to))
+                    .collect()
+            };
+            assert_eq!(found(true), [(50.0, end)], "across, dashes of {long}");
+            // Down, from the top of a page 300 high.
+            assert_eq!(found(false), [(300.0 - end, 250.0)], "down, {long}");
+        }
+    }
 }

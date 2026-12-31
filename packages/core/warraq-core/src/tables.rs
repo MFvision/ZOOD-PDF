@@ -704,6 +704,9 @@ fn level_items(lines: &[TextLine], glyphs: &[PositionedGlyph], drawn: &[Drawn]) 
 }
 
 #[cfg(test)]
+mod drawn;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
