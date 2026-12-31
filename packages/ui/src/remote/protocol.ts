@@ -32,16 +32,24 @@ export type PhoneMessage =
   | { t: 'black'; on: boolean }
   /** Zoom on the PC: 1 is the whole page; `at` is the spot kept in place. */
   | { t: 'zoom'; scale: number; at: PagePoint }
-  /** A picture of a page, `width` pixels wide. */
-  | { t: 'picture'; page: number; width: number }
+  /** A picture of a page, `width` pixels wide; `of` comes back with it, so an old file's page is never shown as the new one's. */
+  | { t: 'picture'; page: number; width: number; of?: string }
   /** The open PDF itself, to keep on the phone. */
   | { t: 'wantFile' }
   /** A file for the PC: a PDF to open, or a photographed page to make one of. */
   | { t: 'file'; name: string; mime: string; data: string }
-  /** A signature drawn on a page: a PNG with a clear background, and where it goes. */
-  | { t: 'sign'; page: number; at: PagePoint; size: [width: number, height: number]; png: string };
+  /**
+   * A signature drawn on a page: a PNG with a clear background, and where it
+   * goes. `doc` is the file the phone was showing (`RemoteDocumentState.id`):
+   * the PC may show another by the time it is placed.
+   */
+  | { t: 'sign'; doc?: string; page: number; at: PagePoint; size: [width: number, height: number]; png: string };
 
 export interface RemoteDocumentState {
+  /** This file, whichever window or tab it is in: another file never has the same. */
+  id: string;
+  /** Goes up when the file's own pages may look different (signed, rotated, a tool's result). */
+  version: number;
   name: string;
   pages: number;
   /** Each page's width over its height, so the phone can lay pictures out before they come. */
@@ -62,10 +70,10 @@ export type PcMessage =
       /** Arabic documents turn the other way: the phone's "next" points left. */
       rtl: boolean;
     }
-  | { t: 'picture'; page: number; width: number; url: string }
+  | { t: 'picture'; page: number; width: number; url: string; of?: string }
   | { t: 'file'; name: string; data: string }
   /** Something the phone asked for happened, or could not. */
-  | { t: 'done'; what: 'sign' | 'file' | 'scan'; ok: boolean };
+  | { t: 'done'; what: 'sign' | 'file' | 'scan'; ok: boolean; why?: 'otherDocument' };
 
 /** What only the host sends: the hello's answer, PC control switched on or off. */
 export type HostMessage =
@@ -186,6 +194,8 @@ function point(value: unknown): PagePoint | null {
 
 const MAX_POINTS = 4000;
 
+const isName = (value: unknown): value is string => typeof value === 'string' && value.length <= 80;
+
 /**
  * A phone's message as the interface may act on it, or `null`. The host has
  * already checked it came from a paired phone; this checks it is one of
@@ -223,7 +233,7 @@ export function readPhoneMessage(raw: unknown): PhoneMessage | null {
     }
     case 'picture':
       return Number.isInteger(m.page) && typeof m.width === 'number'
-        ? { t: 'picture', page: m.page as number, width: Math.min(1600, Math.max(64, Math.round(m.width))) }
+        ? { t: 'picture', page: m.page as number, width: Math.min(1600, Math.max(64, Math.round(m.width))), ...(isName(m.of) ? { of: m.of } : {}) }
         : null;
     case 'file':
       return typeof m.name === 'string' && typeof m.mime === 'string' && typeof m.data === 'string' && m.data.length <= (MAX_FILE_BYTES * 4) / 3 + 8
@@ -234,7 +244,7 @@ export function readPhoneMessage(raw: unknown): PhoneMessage | null {
       const size = point(m.size);
       if (!at || !size || !Number.isInteger(m.page) || typeof m.png !== 'string' || m.png.length > 8_000_000) return null;
       if (size[0] <= 0.01 || size[1] <= 0.005) return null;
-      return { t: 'sign', page: m.page as number, at, size, png: m.png };
+      return { t: 'sign', page: m.page as number, at, size, png: m.png, ...(isName(m.doc) ? { doc: m.doc } : {}) };
     }
     default:
       return null;

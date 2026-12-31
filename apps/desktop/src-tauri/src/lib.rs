@@ -811,8 +811,14 @@ pub fn run() {
                 quit::close_asking(window, api);
                 return;
             }
+            // The phone remote looks at the document window used last.
+            if let WindowEvent::Focused(true) = event {
+                remote::desk::focused(window.app_handle(), window.label());
+                return;
+            }
             if let WindowEvent::Destroyed = event {
                 let app = window.app_handle();
+                remote::desk::gone(app, window.label());
                 if let Some(bridge) = app.try_state::<core_bridge::CoreBridge>() {
                     bridge.window_closed(window.label());
                 }

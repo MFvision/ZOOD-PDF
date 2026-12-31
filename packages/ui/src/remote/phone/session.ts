@@ -130,16 +130,21 @@ export class PhoneSession {
             return;
           }
           case 'state': {
-            const key = message.doc ? `${message.doc.name}:${message.doc.pages}` : '';
-            if (key !== this.docKey) {
-              // Another document, or the same one changed: its old pictures go.
-              this.docKey = key;
-              this.asked.clear();
-              this.update({ state: message, pictures: new Map() });
-            } else this.update({ state: message });
+            const key = message.doc ? `${message.doc.id}:${message.doc.version}` : '';
+            if (key === this.docKey) {
+              this.update({ state: message });
+              return;
+            }
+            // The same file changed: its pages are asked for again, and the
+            // old pictures stay until the new ones come. Another file's go now.
+            const sameFile = message.doc !== null && message.doc.id === this.snapshot.state?.doc?.id;
+            this.docKey = key;
+            this.asked.clear();
+            this.update({ state: message, pictures: sameFile ? new Map(this.snapshot.pictures) : new Map() });
             return;
           }
           case 'picture':
+            if (message.of !== undefined && message.of !== this.docKey) return;
             this.update({ pictures: new Map(this.snapshot.pictures).set(`${message.page}:${message.width}`, message.url) });
             return;
           case 'file':
@@ -300,10 +305,11 @@ export class PhoneSession {
   readonly picture = (page: number, width: number): string | undefined => {
     const key = `${page}:${width}`;
     const have = this.snapshot.pictures.get(key);
-    if (!have && !this.asked.has(key) && this.link.state === 'open') {
+    if (!this.asked.has(key) && this.link.state === 'open') {
       this.asked.add(key);
       // After this render: asking is a side effect.
-      queueMicrotask(() => this.link.send({ t: 'picture', page, width }));
+      const of = this.docKey;
+      queueMicrotask(() => this.link.send({ t: 'picture', page, width, of }));
     }
     return have;
   };

@@ -12,6 +12,7 @@
 pub mod announce;
 pub mod capture;
 pub mod clip;
+pub mod desk;
 pub mod devices;
 pub mod input;
 pub mod keys;
@@ -118,7 +119,12 @@ pub trait Host: Send + Sync + 'static {
 
 impl<R: Runtime> Host for AppHandle<R> {
     fn tell(&self, event: &str, payload: Value) {
-        let _ = self.emit(event, payload);
+        // A phone's message is for one window: two would each do it (desk.rs).
+        if event == MESSAGE_EVENT {
+            desk::tell(self, payload);
+        } else {
+            let _ = self.emit(event, payload);
+        }
     }
 
     fn front_is_ours(&self) -> bool {
@@ -165,8 +171,9 @@ fn ask_pairing<R: Runtime>(
         PAIR_ASK_EVENT,
         serde_json::json!({ "id": id, "name": devices::tidy_name(name), "digits": digits }),
     );
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    if let Some(window) = desk::phones_window(app).and_then(|label| app.get_webview_window(&label))
+    {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
     }
     let app = app.clone();
     Box::pin(async move {
@@ -1155,11 +1162,20 @@ pub fn remote_forget(
 
 /// Sends `message` to one phone, or to every connected phone.
 #[tauri::command]
-pub fn remote_send(state: State<'_, RemoteState>, message: Value, peer: Option<u64>) -> bool {
+pub fn remote_send(
+    window: tauri::WebviewWindow<Wry>,
+    state: State<'_, RemoteState>,
+    message: Value,
+    peer: Option<u64>,
+) -> bool {
     let Some(shared) = running(&state) else {
         return false;
     };
     if !message.is_object() {
+        return false;
+    }
+    let phones = desk::phones_window(window.app_handle());
+    if !desk::may_send(&message, window.label(), phones.as_deref()) {
         return false;
     }
     let Ok(peers) = shared.peers.lock() else {
@@ -1177,6 +1193,7 @@ pub fn remote_send(state: State<'_, RemoteState>, message: Value, peer: Option<u
 /// Present mode fills the screen: the window goes full screen and back.
 #[tauri::command]
 pub fn remote_fullscreen(window: tauri::WebviewWindow<Wry>, on: bool) -> bool {
+    desk::presents(window.app_handle(), window.label(), on);
     window.set_fullscreen(on).is_ok()
 }
 
