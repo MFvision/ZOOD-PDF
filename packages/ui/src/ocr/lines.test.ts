@@ -161,6 +161,7 @@ describe('English where Arabic failed', () => {
     // "Salary certificate" as the Arabic model read it, and a word it was 67 % sure of.
     expect(asksEnglish([w('1111636', 0, 40, 61), w('661111165', 50, 90, 67)])).toBe(true);
     expect(asksEnglish([w('مرحبا', 0, 40, 95), w('0017', 50, 90, 70)])).toBe(true);
+    expect(asksEnglish([w('01-2026-0457', 0, 40, 93)])).toBe(true);
     expect(asksEnglish([])).toBe(true);
   });
 
@@ -172,7 +173,7 @@ describe('English where Arabic failed', () => {
   });
 
   it('keeps an Arabic label before an English name, and the name in its own order', () => {
-    const arabic = [w('المورد', 200, 250, 91), w('10111087177', 110, 190, 46), w('11801175', 60, 108, 61), w('نطازق1', 30, 58, 38), w('لظ', 0, 28, 54)];
+    const arabic = [w('المورد', 200, 250, 91), w('10111087177', 110, 190, 46), w('11801175', 60, 108, 61), w('نطازق1', 30, 58, 38), w('لظ', 0, 28, 81)];
     const english = [w('Al', 0, 28, 86), w('Rajhi', 30, 58, 86), w('Trading', 60, 108, 95), w('Company', 110, 190, 92), w('sygall', 200, 250, 0)];
     expect(texts(mergeEnglish(arabic, english))).toEqual(['المورد', 'Al', 'Rajhi', 'Trading', 'Company']);
   });
@@ -191,6 +192,8 @@ describe('English where Arabic failed', () => {
     const arabic = [w('رقم', 200, 230, 95), w('الفاتورة:', 140, 198, 91), w('2026-0042', 40, 130, 94), w('-/ال/|', 0, 38, 10)];
     const english = [w('INV-2026-0042', 0, 130, 91)];
     expect(texts(mergeEnglish(arabic, english))).toEqual(['رقم', 'الفاتورة:', 'INV-2026-0042']);
+    // The same number with its letters taken for figures, surer or not.
+    expect(texts(mergeEnglish([w('01-2026-0457', 0, 130, 95)], [w('CN-2026-0457', 0, 130, 89)]))).toEqual(['CN-2026-0457']);
     // Told apart from it, the number the Arabic model was surer of stands alone.
     const other = mergeEnglish(arabic, [w('INV-2028-0042', 0, 130, 91)]);
     for (const [k, a] of other.entries()) for (const b of other.slice(k + 1)) expect(Math.min(a.box[2], b.box[2]) - Math.max(a.box[0], b.box[0])).toBeLessThanOrEqual(0);

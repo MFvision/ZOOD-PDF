@@ -67,14 +67,18 @@ Words read right, before and after, on the same pages:
 |---|---|---|
 | English pages, Arabic ticked too (4) | 89 of 204 | 204 of 204 |
 | Arabic and English on one page | 26 of 29 | 29 of 29 |
-| Clean scans (8), office copies (8) | 1054 and 1036 | the same, page by page |
-| Phone photos (8) | 997 | 1017 (the contrast step below) |
+| Clean scans (8, of 1098) | 1054 | 1070 (the second look below) |
+| Office copies (8, of 1098) | 1036 | 1037 |
+| Phone photos (8, of 1098) | 997 | 1030 (the second look below) |
 | Invoice; crooked scan | 61 of 72; 168 of 179 | 64; 173 |
-| Old book, 1977 decree | 142 of 223, 68 of 181 | the same |
+| Old book, 1977 decree | 142 of 223, 68 of 181 | 141, 66 |
 
-A page read less than 75 % surely is read again with each line's contrast
-stretched, the surer reading kept: two pages of faint grey print went from
-nothing to every word. Done to every page it loses about as often as it gains.
+A line read less than 75 % surely is read again with its contrast stretched,
+and once more cut a fifth of its height wider, the surest reading kept: two
+pages of faint grey print went from nothing to every word, eight phone photos
+from 997 words to 1030. Every line cut wider from the start loses 23 words on
+the office copies; every line stretched from the start loses words on clean
+scans.
 
 Direction: 45 pages read both ways up were 53 to 95 % sure upright and 20 to
 43 % upside down; a page is turned only for a reading of 60 % or more that

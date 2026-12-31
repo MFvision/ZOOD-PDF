@@ -259,6 +259,21 @@ export interface Placement {
   width: number;
 }
 
+/** A line's box with a fifth of its height more on every side, for a second look at it. */
+export function looser([x0, y0, x1, y1]: Box): Box {
+  const more = 0.2 * (y1 - y0);
+  return [x0 - more, y0 - more, x1 + more, y1 + more];
+}
+
+/** `box` in whole pixels within `page`, or `null` when nothing of it is left to cut out. */
+export function cutOf(page: GreyLine, box: Box): Box | null {
+  const x0 = Math.max(0, Math.floor(box[0]));
+  const y0 = Math.max(0, Math.floor(box[1]));
+  const x1 = Math.min(page.width, Math.ceil(box[2]));
+  const y1 = Math.min(page.height, Math.ceil(box[3]));
+  return x1 - x0 < 2 || y1 - y0 < 2 ? null : [x0, y0, x1, y1];
+}
+
 /**
  * The lines of `page` (grey, in page pixels) cut out, each evened out
  * (`flattenLine`), scaled to one height and stacked right-aligned with white
@@ -268,13 +283,11 @@ export interface Placement {
 export function buildSheet(page: GreyLine, boxes: readonly Box[], strengthen = false): { sheet: GreyLine; placements: Placement[] } {
   const cuts: { box: Box; line: GreyLine; scale: number; width: number }[] = [];
   for (const raw of boxes) {
-    const x0 = Math.max(0, Math.floor(raw[0]));
-    const y0 = Math.max(0, Math.floor(raw[1]));
-    const x1 = Math.min(page.width, Math.ceil(raw[2]));
-    const y1 = Math.min(page.height, Math.ceil(raw[3]));
+    const cut = cutOf(page, raw);
+    if (!cut) continue;
+    const [x0, y0, x1, y1] = cut;
     const w = x1 - x0;
     const h = y1 - y0;
-    if (w < 2 || h < 2) continue;
     const data = new Uint8Array(w * h);
     for (let y = 0; y < h; y += 1) data.set(page.data.subarray((y0 + y) * page.width + x0, (y0 + y) * page.width + x1), y * w);
     const line = { width: w, height: h, data };
@@ -382,9 +395,11 @@ function sureArabic(word: LineWord): boolean {
  * "the" as "106" at 66). What it cannot do is turn it into Arabic words. So
  * a line is asked about when anything on it is neither an Arabic word it was
  * sure of nor a number it was very sure of, and when it read nothing at all.
+ * A number with a hyphen is asked about too: it may be a code that has lost
+ * its letters («CN-2026-0457» came back as «01-2026-0457»).
  */
 export function asksEnglish(line: readonly LineWord[]): boolean {
-  return line.length === 0 || line.some((word) => doubtful(word) || !(sureArabic(word) || (word.confidence >= 88 && NUMBER.test(word.text)) || !/[\p{L}\p{N}]/u.test(word.text)));
+  return line.length === 0 || line.some((word) => doubtful(word) || !(sureArabic(word) || (word.confidence >= 88 && NUMBER.test(word.text) && !word.text.includes('-')) || !/[\p{L}\p{N}]/u.test(word.text)));
 }
 
 const wide = (words: readonly LineWord[]) => words.reduce((sum, word) => sum + word.box[2] - word.box[0], 0);
@@ -428,6 +443,12 @@ export function mergeEnglish(arabic: readonly LineWord[], english: readonly Line
     .flatMap(([, both]) => (englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
 }
 
+/** Whether the other word is the figures of this one, its Latin letters lost: «CN-2026-0457» read as «01-2026-0457» or «2026-0457». */
+function sameNumber(english: LineWord, other: LineWord): boolean {
+  const figures = english.text.replace(/^[A-Za-z]+[^A-Za-z0-9]*|[^A-Za-z0-9]*[A-Za-z]+$/g, '');
+  return /\d{3}/.test(figures) && other.text.includes(figures);
+}
+
 function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): LineWord[] {
   /** The English words that take the place of others, by the first of those they cover. */
   const placed = new Map<LineWord, LineWord[]>();
@@ -442,14 +463,16 @@ function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): L
   const taken = new Set<number>();
   english.forEach((word, k) => {
     // A letter or two is what a stroke of Arabic is taken for: the English model must be very sure of it.
-    if (word.confidence < (/[A-Za-z].*[A-Za-z].*[A-Za-z]/.test(word.text) ? 70 : 90) || !LATIN.test(word.text)) return;
-    take(k, (w) => doubtful(w) || (!hasArabicWord(w) && (w.confidence < word.confidence || word.text.includes(w.text))));
+    const long = /[A-Za-z].*[A-Za-z]/.test(word.text) && (word.text.match(/[A-Za-z0-9]/g) ?? []).length >= 3;
+    if (word.confidence < (long ? 70 : 90) || !LATIN.test(word.text)) return;
+    take(k, (w) => doubtful(w) || (!hasArabicWord(w) && (w.confidence < word.confidence || sameNumber(word, w))));
   });
-  // English comes in runs («Al Rajhi Trading Company»): beside a word of it, less is asked of the next.
+  // English comes in runs («Al Rajhi Trading Company»): beside a word of it, less is asked of
+  // the next, and two letters the Arabic model made of "Al" do not stand against it.
   const beside = (k: number, next: number) => {
     const word = english[k]!;
     if (!taken.has(next) || taken.has(k) || word.confidence < 80 || !LATIN.test(word.text)) return;
-    take(k, (w) => !sureArabic(w) && w.confidence < word.confidence);
+    take(k, (w) => (!sureArabic(w) || w.text.replace(MARKS, '').length <= 2) && w.confidence < word.confidence);
   };
   for (let k = 1; k < english.length; k += 1) beside(k, k - 1);
   for (let k = english.length - 2; k >= 0; k -= 1) beside(k, k + 1);

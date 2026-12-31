@@ -9,7 +9,9 @@ import {
   asksEnglish,
   betterTurned,
   buildSheet,
+  cutOf,
   detectSize,
+  looser,
   mergeEnglish,
   readingOrder,
   sampleLines,
@@ -256,15 +258,17 @@ function sheetWords(data: TessPage, placements: readonly Placement[], lines: rea
 const DOUBTFUL_PAGE = 60;
 
 /**
- * Read this surely or less, a page is read again with stronger contrast. Not
- * done to every page: a page read well gains as often as it loses by it
- * (`models/README.md`, 2026-12-31).
+ * Read less surely than this, a line is read again with stronger contrast,
+ * and once more cut wider.
+ * Not done to every line: one read well gains nothing by it, and clean pages
+ * lost words (`models/README.md`, 2026-12-31).
  */
-const UNSURE_PAGE = 75;
+const UNSURE_LINE = 75;
 
 /**
  * TEMPORARY (2026-12-31), until a run on an Apple-silicon Mac confirms that
- * its doubled invoice number came of two readings laid on each other: where a
+ * its doubled invoice number came of two readings laid on each other (seen
+ * here for 267 of 2304 cuts of the line, a few pixels apart): where a
  * number stands in an English word, both readings of its line and what was
  * kept go to the debug log — as shapes ("L" a Latin letter, "ع" an Arabic
  * one, "9" a digit), never the document's words. With `warraq.ocr.trace` set
@@ -276,7 +280,7 @@ function traceNumbers(arabic: readonly LineWord[], english: readonly LineWord[],
       .filter((word) => word.line === line)
       .map((word) => `${word.text.replace(/\p{Script=Arabic}/gu, (c) => (/\p{N}/u.test(c) ? '9' : 'ع')).replace(/[A-Za-z]/g, 'L').replace(/\p{N}/gu, '9')}·${Math.round(word.confidence)}@${Math.round(word.box[0])}-${Math.round(word.box[2])}`)
       .join(' ');
-  for (const line of new Set(kept.filter((word) => /[A-Za-z]/.test(word.text) && /\d{4}/.test(word.text)).map((word) => word.line))) {
+  for (const line of new Set([...kept, ...english].filter((word) => /[A-Za-z]/.test(word.text) && /\d{4}/.test(word.text)).map((word) => word.line))) {
     const said = `ocr: number in English, line ${line}: arabic [${shape(arabic, line)}] english [${shape(english, line)}] kept [${shape(kept, line)}]`;
     uiLog(said);
     try {
@@ -371,15 +375,17 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
   };
   const readPage = async (image: HTMLCanvasElement, anyWay: boolean): Promise<{ words: ReadWord[]; turn: Turn }> => {
     const upright = async (words: Promise<ReadWord[]> | ReadWord[]) => ({ words: await words, turn: 0 as Turn });
-    const boxes = await findLines(image, rightToLeft).catch(() => null);
-    if (!boxes || boxes.length === 0) return upright(readWhole(image));
-    if (boxes.length > PAGE_MAX_LINES) {
-      uiLog(`ocr: ${boxes.length} lines found, too many to be text; read whole`);
+    const found = await findLines(image, rightToLeft).catch(() => null);
+    if (!found || found.length === 0) return upright(readWhole(image));
+    if (found.length > PAGE_MAX_LINES) {
+      uiLog(`ocr: ${found.length} lines found, too many to be text; read whole`);
       return upright(readWhole(image));
     }
     try {
       const grey = greyOfCanvas(image);
       if (!grey) return upright(readWhole(image));
+      // Every box kept is cut out, so a word's line is its place in `boxes`.
+      const boxes = found.filter((box) => cutOf(grey, box) !== null);
       if (anyWay && standsOnEnd(boxes)) {
         const [left, right, here] = [await surenessFrom(grey, boxes, 90), await surenessFrom(grey, boxes, 270), await surenessFrom(grey, boxes, 0)];
         const [turn, best, other]: [Turn, number, number] = left >= right ? [90, left, right] : [270, right, left];
@@ -389,20 +395,32 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       let words = await readByLines(grey, boxes);
       if (!words) return upright(readWhole(image));
       uiLog(`ocr: read line by line (${boxes.length} lines)`);
-      let sure = sureness(words);
+      const sure = sureness(words);
       if (anyWay && sure < UPRIGHT) {
         const over = await surenessFrom(grey, boxes, 180);
         uiLog(`ocr: ${Math.round(sure)} % sure as it is, ${Math.round(over)} % upside down`);
         if (betterTurned(sure, over)) return { words: [], turn: 180 };
       }
-      if (sure < UNSURE_PAGE) {
-        // Print too faint for Tesseract, or a photo's: read again with the
-        // contrast of each line strengthened, and the surer reading kept.
-        const strong = (await readByLines(grey, boxes, true)) ?? [];
-        const now = sureness(strong);
-        uiLog(`ocr: ${Math.round(sure)} % sure, ${Math.round(now)} % with stronger contrast`);
-        if (now > sure) [words, sure] = [strong, now];
+      // Print too faint for Tesseract, a photo's, or a line it lost its way
+      // in (a cut a pixel too tight is enough): read again with its contrast
+      // strengthened, then cut wider too, and the surest reading of each kept.
+      const byLine: LineWord[][] = boxes.map(() => []);
+      for (const word of words) byLine[word.line]?.push(word);
+      for (const wide of [false, true]) {
+        const unsure = byLine.flatMap((line, k) => (sureness(line) < UNSURE_LINE ? [k] : []));
+        if (unsure.length === 0) break;
+        const again = (await readByLines(grey, unsure.map((k) => (wide ? looser(boxes[k]!) : boxes[k]!)), true)) ?? [];
+        let better = 0;
+        for (const [n, k] of unsure.entries()) {
+          const strong = again.filter((word) => word.line === n);
+          if (sureness(strong) <= sureness(byLine[k]!)) continue;
+          const [, top, , bottom] = cutOf(grey, boxes[k]!)!;
+          byLine[k] = strong.map((word) => ({ ...word, line: k, box: [word.box[0], top, word.box[2], bottom] }));
+          better += 1;
+        }
+        uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${wide ? ', cut wider' : ''}; ${better} of them better`);
       }
+      words = byLine.flat();
       // A page the lines did not suit (its lines turned, say, where the
       // straightening could not measure it) reads with little confidence:
       // it is read the old way too, and the better reading kept.
