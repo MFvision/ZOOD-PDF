@@ -1,0 +1,193 @@
+//! `create.mendText`: letters Apple's PDF writer left without a name are
+//! named by the text of the file (row P33). The files are real ones of that
+//! writer (`gen_coretext.swift`), with names taken out of their fonts' maps
+//! the way it leaves them out on the iPhone.
+use std::path::PathBuf;
+
+use lopdf::{Dictionary, Object, Stream};
+use serde_json::{json, Value};
+use warraq_core::{call_static, Document};
+use warraq_pdf::PdfDocument;
+
+fn corpus(part: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/corpus/arabic")
+        .join(part)
+}
+
+fn file(name: &str) -> Vec<u8> {
+    std::fs::read(corpus(&format!("generated/{name}.pdf"))).unwrap()
+}
+
+fn truth(name: &str) -> String {
+    std::fs::read_to_string(corpus(&format!("truth/{name}.txt"))).unwrap()
+}
+
+fn text(pdf: &[u8]) -> String {
+    let doc = Document::open(pdf.to_vec(), None).unwrap();
+    (0..doc.page_count())
+        .map(|i| doc.extract_text(i).unwrap() + "\n")
+        .collect()
+}
+
+/// The file without the names of every glyph `gone` says yes to.
+fn without(pdf: &[u8], gone: impl Fn(&str) -> bool) -> (Vec<u8>, usize) {
+    let mut doc = PdfDocument::open(pdf.to_vec(), None).unwrap();
+    let maps: Vec<_> = doc
+        .doc_ref()
+        .objects
+        .values()
+        .filter_map(|o| o.as_dict().ok())
+        .filter_map(|d| d.get(b"ToUnicode").ok()?.as_reference().ok())
+        .collect();
+    let mut taken = 0;
+    for id in maps {
+        let stream = doc.doc_ref().get_object(id).unwrap().as_stream().unwrap();
+        let map = warraq_pdf::tounicode::parse(&stream.decompressed_content().unwrap());
+        let mut cmap =
+            String::from("begincmap\n1 begincodespacerange\n<00><FF>\nendcodespacerange\n");
+        for (code, name) in map {
+            if gone(&name) {
+                taken += 1;
+                continue;
+            }
+            let to: String = name.encode_utf16().map(|u| format!("{u:04x}")).collect();
+            cmap.push_str(&format!("1 beginbfchar\n<{code:02x}> <{to}>\nendbfchar\n"));
+        }
+        cmap.push_str("endcmap\n");
+        doc.doc_mut().objects.insert(
+            id,
+            Object::Stream(Stream::new(Dictionary::new(), cmap.into_bytes())),
+        );
+        doc.mark_touched(id);
+    }
+    (doc.save_to_vec().unwrap(), taken)
+}
+
+fn mend(pdf: Vec<u8>, text: &str) -> (Vec<u8>, Value) {
+    let reply = call_static(
+        "create.mendText",
+        &json!({ "text": text }).to_string(),
+        vec![pdf],
+    )
+    .unwrap();
+    (
+        reply.blobs.into_iter().next().unwrap(),
+        serde_json::from_str(&reply.json).unwrap(),
+    )
+}
+
+#[test]
+fn joined_letters_are_named_by_the_files_own_words() {
+    for name in [
+        "coretext-geezapro-paragraphs",
+        "coretext-sfarabic-mixed-invoice",
+    ] {
+        let whole = file(name);
+        let (broken, taken) = without(&whole, |s| s.chars().count() > 1);
+        assert!(taken >= 2, "{name}: {taken}");
+        assert_ne!(
+            text(&broken),
+            text(&whole),
+            "{name}: the words are broken first"
+        );
+        let (mended, said) = mend(broken, &truth(name));
+        assert_eq!(text(&mended), text(&whole), "{name}: {said}");
+        assert_eq!(said, json!({ "named": taken, "unread": 0 }), "{name}");
+    }
+}
+
+#[test]
+fn single_letters_too() {
+    let name = "coretext-geezapro-paragraphs";
+    let whole = file(name);
+    let (broken, taken) = without(&whole, |s| matches!(s, "م" | "ل" | "ك" | "لا" | "لم"));
+    let (mended, said) = mend(broken, &truth(name));
+    assert_eq!(text(&mended), text(&whole), "{taken} taken, {said}");
+}
+
+#[test]
+fn what_the_words_do_not_settle_is_left_and_counted() {
+    let whole = file("coretext-geezapro-paragraphs");
+    let (broken, _) = without(&whole, |s| s.chars().count() > 1);
+    let before = text(&broken);
+    // The text of another file: nothing in it says what these letters are.
+    let (mended, said) = mend(broken, "Nothing here is a word of that file");
+    assert_eq!(said["named"], 0);
+    assert!(said["unread"].as_u64().unwrap() > 5, "{said}");
+    assert_eq!(text(&mended), before, "and nothing is made up");
+}
+
+#[test]
+fn a_file_with_every_letter_named_is_handed_back_as_it_was() {
+    let whole = file("coretext-geezapro-paragraphs");
+    let (mended, said) = mend(whole.clone(), "أي نص");
+    assert_eq!(said, json!({ "named": 0, "unread": 0 }));
+    assert_eq!(mended, whole);
+}
+
+#[test]
+fn a_damaged_file_and_no_file_are_errors() {
+    assert!(call_static("create.mendText", r#"{"text":""}"#, vec![]).is_err());
+    assert!(call_static(
+        "create.mendText",
+        r#"{"text":"x"}"#,
+        vec![b"%PDF-1.4 no".to_vec()]
+    )
+    .is_err());
+    assert!(call_static(
+        "create.mendText",
+        "{}",
+        vec![file("coretext-geezapro-paragraphs")]
+    )
+    .is_err());
+}
+
+/// Every page's content drawn twice, the second time `beside` points off.
+fn twice(pdf: &[u8], beside: f32) -> Vec<u8> {
+    let mut doc = PdfDocument::open(pdf.to_vec(), None).unwrap();
+    let pages: Vec<_> = doc.doc_ref().get_pages().into_values().collect();
+    for page in pages {
+        let content = doc.doc_ref().get_page_content(page);
+        let mut both = b"q\n".to_vec();
+        both.extend_from_slice(&content);
+        both.extend_from_slice(format!("\nQ\nq 1 0 0 1 {beside} 0 cm\n").as_bytes());
+        both.extend_from_slice(&content);
+        both.extend_from_slice(b"\nQ\n");
+        let id = doc
+            .doc_mut()
+            .add_object(Stream::new(Dictionary::new(), both));
+        doc.doc_mut()
+            .get_dictionary_mut(page)
+            .unwrap()
+            .set("Contents", id);
+        doc.mark_touched(id);
+        doc.mark_touched(page);
+    }
+    doc.save_to_vec().unwrap()
+}
+
+#[test]
+fn a_word_drawn_a_second_time_on_itself_is_read_once() {
+    let whole = file("coretext-geezapro-paragraphs");
+    for beside in [0.0, 0.3] {
+        assert_eq!(text(&twice(&whole, beside)), text(&whole), "{beside}");
+    }
+}
+
+/// Words made to be tried in every way there is: the work has an end.
+#[test]
+fn a_text_made_to_be_slow_is_not() {
+    let (broken, _) = without(&file("coretext-geezapro-paragraphs"), |_| true);
+    let mut words = String::new();
+    for n in 0..60_000u32 {
+        for k in 0..20 {
+            words.push(char::from_u32(0x628 + (n >> (k % 16)) % 2).unwrap());
+        }
+        words.push(' ');
+    }
+    let start = std::time::Instant::now();
+    let (_, said) = mend(broken, &words);
+    let took = start.elapsed().as_secs();
+    assert!(took < 90, "{took} seconds, unoptimised: {said}");
+}

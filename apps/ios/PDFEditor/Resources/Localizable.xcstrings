@@ -15747,6 +15747,36 @@
         }
       }
     },
+    "Some words of this file look right, but a search will not find them and they cannot be copied.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعض كلمات هذا الملف تظهر صحيحة، لكن البحث لا يجدها ولا يمكن نسخها."
+          }
+        }
+      }
+    },
+    "This is an older Excel file: every sheet is in the PDF, without its colors.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا ملف إكسل قديم: كل أوراقه موجودة في ملف PDF لكن دون ألوانها."
+          }
+        }
+      }
+    },
+    "Only the first sheet of this file is in the PDF.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الورقة الأولى فقط من هذا الملف موجودة في ملف PDF."
+          }
+        }
+      }
+    },
     "The file was too large to take whole: its last rows, slides or pages were left out.": {
       "localizations": {
         "ar": {

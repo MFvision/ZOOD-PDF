@@ -53,6 +53,12 @@ enum OfficeConverter {
         var letters = 0
         /// The file was too large to take whole.
         var truncated = false
+        /// Words that look right and cannot be searched or copied.
+        var unread = 0
+        /// An Excel file of before 2007 with its cells alone, no colours.
+        var plain = false
+        /// The system's viewer drew a workbook: it draws one sheet.
+        var firstSheetOnly = false
     }
 
     /// The other way: a PDF of the file `bytes`, by the computer's readers.

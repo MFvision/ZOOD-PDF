@@ -1,6 +1,7 @@
 import { DEFAULT_CREATE_OPTIONS, createPdf } from '../../create/createPdf';
 import type { CreateEnvironment } from '../../create/createPdf';
 import type { ParagraphData } from '../../core/types';
+import { legacyWorkbook } from '../../peek/legacy';
 import { exportDocument } from '../runExport';
 import type { ExportableDocument, ExportRequest } from '../runExport';
 import { fillIn } from './decode';
@@ -20,7 +21,8 @@ import { fillIn } from './decode';
  * The other way too: `startCreate()` makes a PDF of a Word, Excel, PowerPoint,
  * web or text file with Create's own readers. The system's viewer drew them
  * well, but the Arabic in what it wrote could not be searched or copied, and a
- * text file saved by Windows was refused.
+ * text file saved by Windows was refused. An .xls comes here too, for its
+ * other sheets; the viewer still draws the .doc, .ppt and .rtf.
  *
  * Built into one file by `pnpm --filter @warraq/ui build:phone-converter`;
  * `converter.test.ts` fails when that file is older than this source.
@@ -133,10 +135,28 @@ function begin(): Step[] {
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** The source for Create, and what is already known to be missing from it. */
+async function sourceOf(name: string, bytes: ArrayBuffer) {
+  const book = legacyWorkbook(new Uint8Array(bytes));
+  if (!book) return { file: { name, bytes }, pictures: 0, truncated: false };
+  // UTF-16: this engine has no TextEncoder, and Create reads either.
+  const page = Uint16Array.from({ length: book.page.length + 1 }, (_, k) => (k === 0 ? 0xfeff : book.page.charCodeAt(k - 1)));
+  return { file: { name: `${name}.html`, bytes: page.buffer }, pictures: book.pictures, truncated: book.truncated };
+}
+
+async function created(name: string, bytes: ArrayBuffer) {
+  const source = await sourceOf(name, bytes);
+  const { bytes: made, report } = await createPdf([source.file], DEFAULT_CREATE_OPTIONS, environment);
+  return {
+    bytes: made,
+    report: { ...report, picturesLeftOut: report.picturesLeftOut + source.pictures, truncated: report.truncated || source.truncated },
+  };
+}
+
 /** Starts a PDF of the file `bytes`; its name tells text from Markdown and a web page. */
 export function startCreate(name: string, bytes: ArrayBuffer): void {
   const mine = begin();
-  void createPdf([{ name, bytes }], DEFAULT_CREATE_OPTIONS, environment).then(
+  void created(name, bytes).then(
     ({ bytes: made, report }) =>
       mine.push({
         kind: 'done',

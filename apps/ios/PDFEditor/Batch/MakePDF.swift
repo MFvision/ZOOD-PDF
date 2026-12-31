@@ -1,5 +1,6 @@
 import UIKit
 import UniformTypeIdentifiers
+import WarraqCore
 import WebKit
 
 /// A PDF from a Word, Excel or PowerPoint file, a web page or plain text, on
@@ -9,7 +10,9 @@ import WebKit
 /// Until 2026-12-31 the system's viewer drew the file and its print formatter
 /// cut it into pages. That looked right and read back wrong ("مرح*ٮا"), and a
 /// text file saved by Windows was refused. It still draws what the readers
-/// cannot read: the formats of before 2007, RTF, and a damaged file.
+/// cannot read: .doc, .ppt, RTF, and a damaged file. Apple leaves some joined
+/// Arabic letters of those pages without a name, and the engine names them by
+/// the words of the page (`create.mendText`); what stays unnamed is told.
 @MainActor
 enum MakePDF {
     static let types: [UTType] = [
@@ -29,26 +32,28 @@ enum MakePDF {
     static func made(from url: URL) async throws -> OfficeConverter.Made {
         let type = UTType(filenameExtension: url.pathExtension.lowercased())
         let isText = type?.conforms(to: .plainText) == true && type?.conforms(to: .html) != true
-        let known = ["txt", "md", "markdown", "docx", "xlsx", "pptx", "html", "htm", "xhtml"]
+        let known = ["txt", "md", "markdown", "docx", "xlsx", "pptx", "html", "htm", "xhtml", "xls"]
         if isText || known.contains(url.pathExtension.lowercased()) {
             let bytes = try await Task.detached(priority: .userInitiated) { try Data(contentsOf: url) }.value
             // Text of another ending (a log) is read as text.
             let name = known.contains(url.pathExtension.lowercased()) ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent + ".txt"
             do {
-                return try await OfficeConverter.pdf(of: bytes, name: name)
+                var made = try await OfficeConverter.pdf(of: bytes, name: name)
+                made.plain = url.pathExtension.lowercased() == "xls"
+                return made
             } catch let error as CancellationError {
                 throw error
             } catch {
                 // Only an Office file is tried again: an empty text file is
                 // empty, and a web page would fetch its pictures from the internet.
-                guard ["docx", "xlsx", "pptx"].contains(url.pathExtension.lowercased()) else { throw Failure.unreadable }
+                guard ["docx", "xlsx", "pptx", "xls"].contains(url.pathExtension.lowercased()) else { throw Failure.unreadable }
             }
         }
-        return OfficeConverter.Made(bytes: try await drawn(url))
+        return try await drawn(url)
     }
 
     /// The file as the system's viewer draws it, cut into A4 pages.
-    private static func drawn(_ url: URL) async throws -> Data {
+    private static func drawn(_ url: URL) async throws -> OfficeConverter.Made {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 794, height: 1123))
         let loader = Loader()
         web.navigationDelegate = loader
@@ -61,6 +66,7 @@ enum MakePDF {
         try await loader.finished()
         // Office files are drawn a moment after the page says it has loaded.
         try await Task.sleep(for: .milliseconds(600))
+        let page = try await prepare(web)
 
         let renderer = UIPrintPageRenderer()
         renderer.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
@@ -77,7 +83,46 @@ enum MakePDF {
             renderer.drawPage(at: page, in: UIGraphicsGetPDFContextBounds())
         }
         UIGraphicsEndPDFContext()
-        return data as Data
+        let (bytes, unread) = await named(data as Data, by: page.text)
+        return OfficeConverter.Made(bytes: bytes, unread: unread, firstSheetOnly: page.sheets > 1)
+    }
+
+    private struct Page: Decodable {
+        let text: String
+        let sheets: Int
+    }
+
+    /// The page made ready to be drawn, and its words.
+    ///
+    /// A face this device lacks (Sakkal Majalla, Calibri) is followed by one it
+    /// has with Arabic letters. Left to itself the system takes its own face,
+    /// which draws a letter and its dots apart, and "مرحبا" reads back "مرح*ٮا".
+    private static func prepare(_ web: WKWebView) async throws -> Page {
+        let script = """
+        (() => {
+          const elements = [...document.querySelectorAll('body, body *')].slice(0, 50000);
+          const faces = elements.map((one) => getComputedStyle(one).fontFamily);
+          elements.forEach((one, k) => one.style && one.style.setProperty('font-family', faces[k] + ', "Times New Roman", Arial', 'important'));
+          return JSON.stringify({ text: document.body ? document.body.innerText : '', sheets: document.querySelectorAll('.TabView').length });
+        })()
+        """
+        guard let said = try await web.evaluateJavaScript(script) as? String else { throw Failure.unreadable }
+        return try JSONDecoder().decode(Page.self, from: Data(said.utf8))
+    }
+
+    /// The PDF with the letters Apple left unnamed named, and how many of its
+    /// words still cannot be searched. A PDF the engine cannot mend looks as
+    /// it should, so it is kept, and counted as one that cannot.
+    private static func named(_ pdf: Data, by text: String) async -> (Data, Int) {
+        struct Said: Decodable { let unread: Int }
+        do {
+            let args = String(decoding: try JSONEncoder().encode(["text": text]), as: UTF8.self)
+            let reply = try await Core.callStatic(op: "create.mendText", args: args, blobs: [pdf])
+            guard let mended = reply.blobs.first else { return (pdf, 1) }
+            return (mended, try JSONDecoder().decode(Said.self, from: Data(reply.json.utf8)).unread)
+        } catch {
+            return (pdf, 1)
+        }
     }
 
     @MainActor

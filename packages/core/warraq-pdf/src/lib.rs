@@ -20,6 +20,7 @@ pub mod links;
 pub mod looks;
 pub mod marked;
 pub mod marks;
+mod mend;
 pub mod ocr;
 pub mod ops;
 pub mod outline;
@@ -57,6 +58,7 @@ pub use marks::{
     Anchor, Digits, HAlign, MarkContent, MarkInfo, MarkKind, NumberFormat, PageMark, SlotDirection,
     VAlign,
 };
+pub use mend::Gap;
 pub use ocr::{OcrPage, OcrReport, OcrWord};
 pub use ops::{append_line, append_line_in_color, erase_area, replace_paragraph, replace_word};
 pub use outline::Bookmark;

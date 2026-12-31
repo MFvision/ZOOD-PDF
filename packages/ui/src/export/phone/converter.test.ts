@@ -6,6 +6,7 @@ import { PHONE_CONVERTER, phoneConverter } from '../../../vite/phoneConverter';
 import { createRuntime, handleRequest } from '../../core/handlers';
 import type { CoreRequest } from '../../core/protocol';
 import type { CoreModule } from '../../core/types';
+import { legacyOfficePage } from '../../peek/legacy';
 import { encodePng } from '../png';
 import { exportDocument } from '../runExport';
 import type { ExportableDocument } from '../runExport';
@@ -209,6 +210,15 @@ describe('the iPhone’s converter', () => {
         expect(left).toEqual({ pictures: 0, letters: 0, truncated: false });
       });
     }
+
+    it('makes a PDF of every sheet of an .xls, in the words the sheets have', { timeout: 120_000 }, async () => {
+      const { text, left } = await created('budget-ar.xls', new Uint8Array(readFileSync(root + 'tests/fixtures/legacy/budget-ar.xls')));
+      const page = legacyOfficePage(new Uint8Array(readFileSync(root + 'tests/fixtures/legacy/budget-ar.xls')));
+      const sheets = [...page.matchAll(/<h2[^>]*>([^<]+)</g)].map((found) => found[1]!);
+      expect(sheets.length).toBeGreaterThan(1);
+      for (const part of [...sheets, 'الرواتب']) expect(text).toContain(part);
+      expect(left).toEqual({ pictures: 0, letters: 0, truncated: false });
+    });
 
     it('says when a file is not one it can read', async () => {
       await expect(created('note.txt', Uint8Array.from([0, 1, 2, 3]))).rejects.toThrow('E_CREATE');

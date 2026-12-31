@@ -3,7 +3,6 @@ import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
 import WarraqCore
-import WebKit
 import XCTest
 
 /// The faults found in the page tools on 2026-12-31: pages, files or an order
@@ -271,34 +270,48 @@ extension BatchTests {
         print("BREAK word-to-pdf: \(PDFDocument(data: made.bytes)?.pageCount ?? 0) pages: \(read.prefix(120))")
     }
 
-    /// Office's formats of before 2007, and RTF, are still drawn by the
-    /// system's viewer: they look right, and their Arabic may not read back.
-    /// The faults it has are expected here and printed; the day one of these
-    /// reads back, this test says so.
+    /// Office's formats of before 2007, and RTF. Until 2026-12-31 they looked
+    /// right and read back wrong ("ا6وقع" for "الموقع", "ووتتححتتهه" for
+    /// "وتحته"), and an .xls gave its first sheet alone.
     func testOldOfficeFilesMadePDFsReadBack() async throws {
-        for (name, ending, says) in [("report-ar", "doc", "مقدمة"), ("report-ar", "rtf", "مقدمة"), ("budget-ar", "xls", "الرواتب"), ("slides-ar", "ppt", "أرقام الربع")] {
-            let source = try XCTUnwrap(Bundle(for: BatchTests.self).url(forResource: name, withExtension: ending), "\(name).\(ending)")
-            let made = try await MakePDF.pdf(from: source)
-            let read = try await words(of: made)
-            print("BREAK old-office \(ending): \(PDFDocument(data: made)?.pageCount ?? 0) pages, read back: \(read.prefix(500))")
-            let page = try await Self.viewerPage(of: source)
-            print("BREAK old-office-page \(ending): \(page.prefix(6000))")
-            if !read.contains(says) {
-                XCTExpectFailure("\(ending): its Arabic does not read back") { XCTAssertTrue(read.contains(says), "\(ending): \(read.prefix(200))") }
-            }
+        let cases: [(name: String, ending: String, says: [String])] = [
+            ("report-ar", "doc", ["التقرير السنوي", "مكتبة", "مقدمة", "وتحته خط", "وملوّن", "الموقع", "البند الأول", "المبيعات", "المجموع", "لأن قسمها"]),
+            ("report-ar", "rtf", ["التقرير السنوي", "مكتبة", "مقدمة", "وتحته خط", "وملوّن", "الموقع", "البند الأول", "المبيعات", "المجموع", "لأن قسمها"]),
+            ("budget-ar", "xls", ["الميزانية", "الرواتب", "125,000.50", "المجموع", "Summary"]),
+            ("slides-ar", "ppt", ["أرقام الربع", "المبيعات", "المدينة", "ملاحظة مهمة"]),
+        ]
+        for one in cases {
+            let source = try XCTUnwrap(Bundle(for: BatchTests.self).url(forResource: one.name, withExtension: one.ending), "\(one.name).\(one.ending)")
+            try await assertReadsBack(source, says: one.says)
         }
     }
 
-    /// The page the system's viewer makes of a file, as it is written.
-    private static func viewerPage(of file: URL) async throws -> String {
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 794, height: 1123))
-        web.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
-        for _ in 0..<100 {
-            try await Task.sleep(for: .milliseconds(100))
-            if !web.isLoading { break }
+    /// Sakkal Majalla is in half the letters written on Windows here, and on no iPhone.
+    func testAnOldFileInAFaceThisDeviceLacksReadsBack() async throws {
+        let source = try XCTUnwrap(Bundle(for: BatchTests.self).url(forResource: "report-ar", withExtension: "rtf"))
+        let words = try String(contentsOf: source, encoding: .isoLatin1)
+        XCTAssertTrue(words.contains("Times New Roman"))
+        let file = try place().appending(path: "majalla.rtf")
+        try words.replacingOccurrences(of: "Times New Roman", with: "Sakkal Majalla").write(to: file, atomically: true, encoding: .isoLatin1)
+        try await assertReadsBack(file, says: ["التقرير السنوي", "مكتبة", "مقدمة", "الموقع", "البند الأول"])
+    }
+
+    private func assertReadsBack(_ source: URL, says: [String]) async throws {
+        let made = try await MakePDF.made(from: source)
+        let read = try await words(of: made.bytes)
+        let name = source.lastPathComponent
+        print("BREAK old-office \(name): \(PDFDocument(data: made.bytes)?.pageCount ?? 0) pages, unread \(made.unread), first sheet only \(made.firstSheetOnly): \(read.prefix(700))")
+        let missing = says.filter { !read.contains($0) }
+        XCTAssertEqual(missing, [], name)
+        XCTAssertEqual(made.unread, 0, name)
+        XCTAssertFalse(made.firstSheetOnly, name)
+        if !missing.isEmpty || made.unread > 0 {
+            // The file itself, to be looked into where there is no Mac: a line of the log holds a thousand letters.
+            let all = Array(made.bytes.base64EncodedString().utf8)
+            for from in stride(from: 0, to: min(all.count, 400_000), by: 900) {
+                print("BREAK old-office-file \(name) \(from / 900): \(String(decoding: all[from..<min(from + 900, all.count)], as: UTF8.self))")
+            }
         }
-        let page = try await web.evaluateJavaScript("document.documentElement.outerHTML") as? String ?? "none"
-        return page.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 
     /// The face a document names, where this device has it.

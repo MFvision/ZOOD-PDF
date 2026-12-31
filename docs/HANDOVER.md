@@ -371,8 +371,14 @@ holds the test of each fix.
 - **A PDF from Word, Excel, PowerPoint, a web page or text** is made by the computer's own readers
   (`packages/ui/src/create`, run by `Export/OfficeConverter.swift`), so its Arabic can be searched
   and copied, and a text file in Windows-1256 opens. `Batch/MakePDF.swift` says what still goes the
-  old way, through the system's viewer: .doc, .xls, .ppt and .rtf. The Arabic in those looks right
-  and may still not read back.
+  old way, through the system's viewer: .doc, .ppt and .rtf. Their Arabic looked right and read back
+  wrong ("ا6وقع" for "الموقع", GitHub's simulator, row P33): Apple's writer leaves joined letters
+  without a name. The engine now names them by the file's own words (`create.mendText`), reads Apple's
+  way of writing a font's map, and reads a word drawn twice on itself once; a word that still cannot
+  be searched is told on the card. A face the iPhone lacks is followed by one it has. An .xls is made
+  by ZOOD's own reader with every sheet (the viewer gave the first alone), without its colours, which
+  the card says. **Tried:** the engine and the reader on Linux, with real PDFs of Apple's writer
+  whose names were taken out; the app's half is written and waits for a run on GitHub's Mac.
 - **After a change under `src/create` or `src/export`** run
   `pnpm --filter @warraq/ui build:phone-converter`: `converter.test.ts` fails when it was forgotten.
 - **Tried, and where:** the conversion itself on Linux with the real engine. The Swift was only read

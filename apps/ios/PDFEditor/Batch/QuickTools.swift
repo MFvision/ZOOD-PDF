@@ -377,6 +377,9 @@ struct QuickToolsView: View {
             if file.pictures > 0 { madeWithout.append("Pictures or charts left out, because they are on the internet, damaged, or in a format that cannot be drawn: \(file.pictures).") }
             if file.letters > 0 { madeWithout.append("Characters with no shape in ZOOD PDF’s fonts, shown as empty boxes: \(file.letters).") }
             if file.truncated { madeWithout.append("The file was too large to take whole: its last rows, slides or pages were left out.") }
+            if file.unread > 0 { madeWithout.append("Some words of this file look right, but a search will not find them and they cannot be copied.") }
+            if file.plain { madeWithout.append("This is an older Excel file: every sheet is in the PDF, without its colors.") }
+            if file.firstSheetOnly { madeWithout.append("Only the first sheet of this file is in the PDF.") }
         } catch {
             self.error = "This file could not be turned into a PDF on this device."
         }
