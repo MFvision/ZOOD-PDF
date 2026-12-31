@@ -100,6 +100,8 @@ describe('the quick tools', () => {
     expect(splitGroups({ how: 'every', every: 2, ranges: '' }, 5)).toEqual([[0, 1], [2, 3], [4]]);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '1-2, 4-' }, 6)).toEqual([[0, 1], [3, 4, 5]]);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '١-٢، ٣' }, 3)).toEqual([[0, 1], [2]]);
+    // A part ends where a number ends, whatever stands between the two.
+    for (const ranges of ['1 - 2 4 -', '1-2; 4-', '1-2؛ 4-']) expect(splitGroups({ how: 'ranges', every: 1, ranges }, 6), ranges).toEqual([[0, 1], [3, 4, 5]]);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '9-' }, 3)).toBeNull();
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '' })).toBe('quick.problem.split');
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '1-x' })).toBe('quick.problem.split');

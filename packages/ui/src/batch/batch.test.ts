@@ -20,10 +20,26 @@ describe('which pages a step works on', () => {
     expect(choosePages({ which: 'all', list: '' }, 3)).toEqual([0, 1, 2]);
   });
 
+  it('takes a space between two numbers for what parts them, and nothing beside a hyphen', () => {
+    // "2 4" was page 2, and page 4 was left out without a word.
+    expect(parseList('2 4')).toEqual([[2, 2], [4, 4]]);
+    expect(parseList('٢ ٤')).toEqual([[2, 2], [4, 4]]);
+    expect(parseList(' 1 - 3  7 9 - ')).toEqual([[1, 3], [7, 7], [9, Infinity]]);
+    expect(parseList('- 3; 5\n6')).toEqual([[1, 3], [5, 5], [6, 6]]);
+  });
+
   it('refuses what does not read as pages', () => {
-    for (const bad of ['', 'abc', '0', '5-2', '1-2-3', '-']) expect(parseList(bad), bad).toBeNull();
+    for (const bad of ['', 'abc', '0', '5-2', '1-2-3', '1 - 2 - 3', '-', '1.5', '2 0', '9'.repeat(21)]) expect(parseList(bad), bad).toBeNull();
     expect(choosePages({ which: 'list', list: 'x' }, 3)).toBeNull();
     expect(sanitizeChoice({ which: 'nonsense', list: 42 })).toEqual({ which: 'all', list: '' });
+  });
+});
+
+describe('a list of pages kept with a saved action', () => {
+  it('is kept whole, however long', () => {
+    // It was cut at 200 characters: pages lost, and a cut "123" became page 12.
+    const list = Array.from({ length: 150 }, (_, k) => k + 1).join(', ');
+    expect(sanitizeChoice({ which: 'list', list })).toEqual({ which: 'list', list });
   });
 });
 
@@ -145,7 +161,7 @@ function fakeCore(log: string[]): StepContext['client'] {
         info: { pages: 3, encrypted: first === 2 },
         call: async (op: string, args: unknown) => {
           log.push(`${op} ${JSON.stringify(args)}`);
-          return { result: {}, blobs: [] };
+          return { result: {}, blobs: op === 'pages.extract' ? [new Uint8Array([1, 5]).buffer] : [] };
         },
         save: async () => new Uint8Array([first!, 9]),
         free: async () => undefined,
@@ -212,6 +228,43 @@ describe('running a batch', () => {
     expect(summary.failed).toBe(1);
     // Compress leaves a protected file alone rather than strip its protection.
     expect(states.get(1)).toEqual({ state: 'failed', step: 1, key: 'batch.error.compressProtected', params: undefined });
+  });
+
+  // Every file here has three pages.
+  const extract = (list: string): SequenceStep => ({ key: 1, id: 'extractPages', options: { pages: { which: 'list', list } } });
+  const runOne = async (first: number, given: SequenceStep[], more: object = {}) => {
+    const states = new Map<number, FileState>();
+    await runBatch({
+      inputs: [input(1, first, 'short.pdf')],
+      steps: given,
+      password: 'pw',
+      context: { ...context([]), ...more },
+      signal: new AbortController().signal,
+      onState: (key, state) => states.set(key, state),
+      deliver: async (file) => file.name,
+    });
+    return states.get(1);
+  };
+
+  it('says which of the pages asked for a shorter file does not have', async () => {
+    const lost = (pages: string) => ({ state: 'done', output: 'short.pdf', leftOut: [{ key: 'batch.leftOut.pages', params: { name: 'short.pdf', count: 3, pages: `\u2066${pages}\u2069` }, pages: true }] });
+    expect(await runOne(1, [extract('2, 7')])).toEqual(lost('7'));
+    expect(await runOne(1, [extract('2-6, 9-')])).toEqual(lost('4-6, 9-'));
+    // To its end, wherever that is; and every page it asks for is there.
+    expect(await runOne(1, [extract('2-')])).toEqual({ state: 'done', output: 'short.pdf' });
+    expect(await runOne(1, [extract('1, 3')])).toEqual({ state: 'done', output: 'short.pdf' });
+    // Pages to leave out that are not there are left out already.
+    expect(await runOne(1, [{ key: 1, id: 'deletePages', options: { pages: { which: 'list', list: '2, 7' } } }])).toEqual({ state: 'done', output: 'short.pdf' });
+  });
+
+  it('says that what was taken from a protected file opens without its password, unless a step protects it again', async () => {
+    const open = { state: 'done', output: 'short.pdf', leftOut: [{ key: 'batch.leftOut.password', params: { name: 'short.pdf' } }] };
+    expect(await runOne(2, [extract('2')])).toEqual(open);
+    expect(await runOne(1, [extract('2')])).toEqual({ state: 'done', output: 'short.pdf' });
+    const protect: SequenceStep = { key: 2, id: 'protect', options: { openPassword: 'new', ownerPassword: '', allowPrint: true, allowCopy: false, allowChange: false } };
+    expect(await runOne(2, [extract('2'), protect], { pdfium: async () => ({ protect: async () => new Uint8Array([2]).buffer }) })).toEqual({ state: 'done', output: 'short.pdf' });
+    // The person asked for exactly that.
+    expect(await runOne(2, [{ key: 1, id: 'unlock', options: {} }])).toEqual({ state: 'done', output: 'short.pdf' });
   });
 
   it('stops after the step under way; what is left is marked as not done', async () => {

@@ -340,7 +340,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 | homeSections order and hidden sections (drag board) | Home screen | **unit tests only**: settings/LayoutBoard.test | No click test of the drag board; owner-reported layout breakage (fixed on another branch) | high |
 | recentLimit, keepRecent | Home screen, History | **nothing** | keepRecent driven by hand today | medium |
 | sidebarTools (all / grouped) | Home screen | **unit tests only**: state/sidebarTools.test | none found | low |
-| shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7, shell-ext/menu.rs 8, quick.rs 7 tests | Very many files at once: tried on Linux with the real app, not from Explorer | medium |
+| shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7, shell-ext/menu.rs 8, quick.rs 8 tests | Very many files at once: tried on Linux with the real app, not from Explorer | medium |
 | ringTools, ringShortcut, ringSize *(desktop only)* | Quick tools | **unit tests only**: quick/plan.test, ring.rs 5 tests | none found | medium |
 | Drop panel layout: dropBig, dropSmall, dropPills, dropAuto *(desktop only)* | Quick tools | **unit tests only**: state/dropRows.test | Drag board never clicked; owner-reported | high |
 | output, outputFolder, outputPattern *(desktop only)* | General | **unit tests only**: quick/output.test | none found | medium |
@@ -474,7 +474,7 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | places | 2: library_places_remember, library_places_forget | 4 | 2 of 2 | none |
 | updates | 4: update_check, update_install, unsaved_report, unsaved_total | 1 | 4 of 4 | none |
 | quit | 5: open_report, quit_ask_get, quit_ask_set, close_words, unsaved_answer | 4 | 5 of 5 | 1 (quit-unsaved.spec.ts) |
-| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 7 | 5 of 5 | 1 (scissors.spec.ts, through quickWindow.ts: quick_job, quick_close) |
+| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 8 | 5 of 5 | 1 (scissors.spec.ts, through quickWindow.ts: quick_job, quick_close) |
 | shell_menu | 2: shell_menu_set, shell_menu_state | 7 | 2 of 2 | none |
 | ring | 6: ring_pick, ring_phone, ring_take, ring_done, ring_configure, ring_settings | 5 | 6 of 6 | none |
 | sort | 16: sort_job, sort_look, sort_made, sort_apply, sort_undo, sort_close, sort_listen, sort_voice, zone_keep, zone_took, zone_act, zone_note, zone_made, zone_undo_made, zone_show_made, zone_print_made | 7 | 16 of 16 | none |

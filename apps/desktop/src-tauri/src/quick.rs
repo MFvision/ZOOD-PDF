@@ -72,8 +72,6 @@ pub const PAGE_TOOLS: &[&str] = &[
     "protect",
     "unlock",
 ];
-/// More than anyone selects by hand; a bound on what one request holds.
-const MAX_FILES: usize = 500;
 /// The window opens once no request for the same tool has come for this long.
 const GATHER: Duration = Duration::from_millis(450);
 /// The most waits of [`GATHER`] for one window: a minute and a half.
@@ -165,7 +163,7 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
             tool = TOOLS.iter().find(|t| **t == id).map(|t| t.to_string());
             continue;
         }
-        if arg.starts_with("--") || files.len() >= MAX_FILES {
+        if arg.starts_with("--") {
             continue;
         }
         let path = PathBuf::from(arg);
@@ -173,11 +171,25 @@ pub fn parse(args: &[String], cwd: Option<&Path>) -> Option<QuickRequest> {
             Some(cwd) if path.is_relative() => cwd.join(path),
             _ => path,
         };
-        if path.is_file() && !files.contains(&path) {
+        if path.is_file() {
             files.push(path);
         }
     }
-    Some(QuickRequest { tool, files })
+    let mut once = Vec::new();
+    gather(&mut once, files);
+    Some(QuickRequest { tool, files: once })
+}
+
+/// Adds a request's files to those gathered for its tool, each once. All of
+/// them: a file dropped here would be missing from what the tool makes, with
+/// nobody told.
+fn gather(gathered: &mut Vec<PathBuf>, files: Vec<PathBuf>) {
+    let mut seen: HashSet<PathBuf> = gathered.iter().cloned().collect();
+    for file in files {
+        if seen.insert(file.clone()) {
+            gathered.push(file);
+        }
+    }
 }
 
 /// Waits for the requests of one tool to stop arriving. `count` is how many
@@ -226,12 +238,7 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
             return;
         };
         let first = !gathering.contains_key(&key);
-        let files = gathering.entry(key.clone()).or_default();
-        for file in request.files {
-            if files.len() < MAX_FILES && !files.contains(&file) {
-                files.push(file);
-            }
-        }
+        gather(gathering.entry(key.clone()).or_default(), request.files);
         first
     };
     if !first {
@@ -519,7 +526,6 @@ pub fn quick_outcome<R: Runtime>(
         .iter()
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && p.is_file() && scope.is_allowed(p))
-        .take(MAX_FILES)
         .collect();
     if let Ok(mut kept) = state.made.lock() {
         if kept.len() + files.len() > MAX_MADE {
@@ -691,6 +697,34 @@ mod tests {
                 assert!(passed.get() < Duration::from_secs(120));
             },
         );
+    }
+
+    /// 620 files chosen and "Combine": 120 of them were in no file, and the
+    /// window said "All done".
+    #[test]
+    fn every_chosen_file_is_taken_however_many() {
+        let dir = scratch("many");
+        let files: Vec<PathBuf> = (0..620).map(|n| dir.join(format!("{n}.pdf"))).collect();
+        for file in &files {
+            std::fs::write(file, b"%PDF").unwrap();
+        }
+        let names: Vec<String> = ["--quick".to_string(), "--tool=combine".to_string()]
+            .into_iter()
+            .chain(files.iter().map(|f| f.to_string_lossy().into_owned()))
+            .collect();
+        let launched = args(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(
+            parse(&launched, None).unwrap().files.len(),
+            620,
+            "in one launch"
+        );
+        // Windows may start the app once for each file: they are gathered.
+        let mut gathered = Vec::new();
+        for file in files.iter().chain(&files) {
+            gather(&mut gathered, vec![file.clone()]);
+        }
+        assert_eq!(gathered, files, "in many launches, each once");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

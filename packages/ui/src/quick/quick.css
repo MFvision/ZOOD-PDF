@@ -199,7 +199,11 @@ body:has(.quick) {
 
 .quick-summary {
   flex: 1;
+
+  /* Forty short files are forty sentences: they scroll here, and the files and the button stay in the window. */
+  max-block-size: min(30vh, 160px);
   margin: 0;
+  overflow-y: auto;
   color: var(--secondary-label);
 }
 
