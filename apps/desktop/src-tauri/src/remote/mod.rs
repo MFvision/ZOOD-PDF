@@ -229,6 +229,8 @@ pub struct Shared<H: Host> {
     /// Until when another computer may ask to pair (`twin.rs`): only for a
     /// few minutes after the person here says so, like Bluetooth pairing.
     pc_pairing: Mutex<Option<Instant>>,
+    /// The questions "Allow this phone?" open now (`server::Asking`).
+    asking: Mutex<Vec<server::Asking>>,
     /// A phone paired with the last QR code (so the panel says so, rather
     /// than "used" when no code was ever made, as at launch).
     code_used: AtomicBool,
@@ -593,6 +595,7 @@ async fn start(app: &AppHandle<Wry>, code: bool) -> Result<Status, String> {
         last_clip: AtomicU64::new(0),
         keep_ready: AtomicBool::new(ready_wanted(app)),
         streams: Mutex::new(Default::default()),
+        asking: Mutex::new(Vec::new()),
         typed: Mutex::new(Default::default()),
         announced: Mutex::new(None),
         waiting: Mutex::new(Vec::new()),
@@ -1239,6 +1242,10 @@ mod tests {
         /// What the phone's hands did here, one JSON line each, for a test
         /// (and the page's own script) to read back.
         typed: std::path::PathBuf,
+        /// The person's answer to a phone called "Later", once they give it.
+        later: watch::Sender<Option<bool>>,
+        /// How many times "Allow this phone?" was asked.
+        asked: std::sync::atomic::AtomicU32,
     }
 
     impl TestHost {
@@ -1310,8 +1317,18 @@ mod tests {
 
         /// The person allows every phone but one called "Stranger".
         fn allow_new_phone(&self, name: &str) -> Pin<Box<dyn Future<Output = bool> + Send>> {
+            self.asked.fetch_add(1, Ordering::Relaxed);
             let allowed = name != "Stranger";
-            Box::pin(async move { allowed })
+            if name != "Later" {
+                return Box::pin(async move { allowed });
+            }
+            let mut later = self.later.subscribe();
+            Box::pin(async move {
+                later
+                    .wait_for(|answer| answer.is_some())
+                    .await
+                    .is_ok_and(|answer| *answer == Some(true))
+            })
         }
 
         /// The same for computers; the digits are kept for the test to see.
@@ -1348,6 +1365,8 @@ mod tests {
                 told: Mutex::new(told),
                 landing: std::env::temp_dir().join(format!("zood-landing-{}", seal::random_id())),
                 typed: std::env::temp_dir().join(format!("zood-typed-{}", seal::random_id())),
+                later: watch::channel(None).0,
+                asked: Default::default(),
             },
             port: listener.local_addr().unwrap().port(),
             addresses: Mutex::new(vec![Ipv4Addr::LOCALHOST]),
@@ -1361,6 +1380,7 @@ mod tests {
             keep_ready: AtomicBool::new(false),
             streams: Mutex::new(Default::default()),
             typed: Mutex::new(Default::default()),
+            asking: Mutex::new(Vec::new()),
             announced: Mutex::new(None),
             waiting: Mutex::new(Vec::new()),
             pc_pairing: Mutex::new(None),
@@ -1423,6 +1443,148 @@ mod tests {
             first.push(serde_json::from_slice(&plain).unwrap());
         }
         (socket, session, first)
+    }
+
+    /// A phone at the door: its hello is sent with the code in `url` and
+    /// `says` beside its name, and nothing is read back yet.
+    async fn knock(url: &str, says: Value) -> (Socket, SealKey) {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message;
+        let (address, code) = url.split_once("/#k=").unwrap();
+        let code: SealKey =
+            base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, code)
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let host = address.trim_start_matches("http://");
+        // Every test's phone comes from this one address, and the PC lets only
+        // two at a time wait at its door: one turned away knocks again.
+        let mut tries = 0;
+        let (mut socket, challenge) = loop {
+            let stream = tokio::net::TcpStream::connect(host).await.unwrap();
+            if let Ok((mut socket, _)) =
+                tokio_tungstenite::client_async(format!("ws://{host}/"), stream).await
+            {
+                if let Message::Text(challenge) = next(&mut socket).await {
+                    break (socket, challenge);
+                }
+            }
+            tries += 1;
+            assert!(tries < 100, "the PC never answered");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        let challenge: Value = serde_json::from_str(challenge.as_str()).unwrap();
+        let challenge = challenge["c"].as_str().unwrap().to_string();
+        let mut inside = says;
+        inside["c"] = challenge.clone().into();
+        let hello = serde_json::json!({ "t": "hello", "device": null, "box": seal::to_base64(&seal::seal(&code, inside.to_string().as_bytes())) });
+        socket
+            .send(Message::Text(hello.to_string().into()))
+            .await
+            .unwrap();
+        (socket, seal::session_key(&code, &challenge))
+    }
+
+    /// What the PC says next to a phone at the door: `waiting`, `refused`, `welcome`.
+    async fn door(socket: &mut Socket, session: &SealKey) -> Value {
+        use tokio_tungstenite::tungstenite::Message;
+        match next(socket).await {
+            Message::Text(text) => serde_json::from_str(text.as_str()).unwrap(),
+            Message::Binary(sealed) => {
+                serde_json::from_slice(&seal::open(session, &sealed).unwrap()).unwrap()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn remembered(shared: &Shared<TestHost>) -> Vec<String> {
+        let phones = shared.phones.lock().unwrap();
+        phones.list().iter().map(|p| p.id.clone()).collect()
+    }
+
+    /// The Wi-Fi blinks while "Allow this phone?" is on the PC's screen: the
+    /// phone comes back to the same question. It was told the code was used.
+    #[test]
+    fn a_phone_back_while_the_question_is_open_waits_for_the_same_answer() {
+        let (shared, url, _told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let me = serde_json::json!({ "name": "Later", "id": "try-1" });
+            let (mut socket, session) = knock(&url, me.clone()).await;
+            assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+            drop(socket);
+            // Another phone with a picture of the code is not let into the question.
+            let other = serde_json::json!({ "name": "Later", "id": "try-2" });
+            let (mut stranger, key) = knock(&url, other).await;
+            assert_eq!(door(&mut stranger, &key).await["t"], "refused");
+            let nameless = serde_json::json!({ "name": "Later" });
+            let (mut stranger, key) = knock(&url, nameless).await;
+            assert_eq!(door(&mut stranger, &key).await["t"], "refused");
+
+            let (mut socket, session) = knock(&url, me).await;
+            assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+            shared.host.later.send_replace(Some(true));
+            assert_eq!(door(&mut socket, &session).await["t"], "welcome");
+        });
+        assert_eq!(shared.host.asked.load(Ordering::Relaxed), 1);
+        assert_eq!(remembered(&shared).len(), 1);
+    }
+
+    /// Allowed while the phone was away: it is not remembered with a key it
+    /// never got, and it is let in when it is back.
+    #[test]
+    fn a_phone_that_left_before_allow_is_remembered_only_once_it_is_back() {
+        let (shared, url, _told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let me = serde_json::json!({ "name": "Later", "id": "try-1" });
+            let (mut socket, session) = knock(&url, me.clone()).await;
+            assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+            drop(socket);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            shared.host.later.send_replace(Some(true));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(remembered(&shared).is_empty());
+
+            // Back, and the link goes again before it has read its key.
+            let (socket, _) = knock(&url, me.clone()).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(socket);
+            let first = remembered(&shared);
+            let (mut socket, session) = knock(&url, me).await;
+            let mut said = door(&mut socket, &session).await;
+            if said["t"] == "waiting" {
+                said = door(&mut socket, &session).await;
+            }
+            assert_eq!(said["t"], "welcome");
+            assert_eq!(remembered(&shared), [said["device"].as_str().unwrap()]);
+            assert_ne!(remembered(&shared), first);
+        });
+    }
+
+    /// The same phone scanning a code again takes its own old place. Eight
+    /// scans of one phone used to push every other phone out.
+    #[test]
+    fn a_phone_paired_again_takes_its_own_place() {
+        let (shared, url, _told, _stop) = serve(false);
+        shared
+            .phones
+            .lock()
+            .unwrap()
+            .add("other".into(), "Other phone", &[7u8; 32])
+            .unwrap();
+        tauri::async_runtime::block_on(async {
+            let mut url = url;
+            let mut was = Value::Null;
+            for round in 0..10 {
+                let me = serde_json::json!({ "name": "iPhone", "id": format!("try-{round}"), "was": was });
+                let (mut socket, session) = knock(&url, me).await;
+                assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+                was = door(&mut socket, &session).await["device"].clone();
+                shared.new_code();
+                url = shared.status().url.unwrap();
+            }
+        });
+        assert_eq!(remembered(&shared).len(), 2);
+        assert_eq!(remembered(&shared)[0], "other");
     }
 
     async fn next(socket: &mut Socket) -> tokio_tungstenite::tungstenite::Message {
