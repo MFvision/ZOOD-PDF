@@ -17,6 +17,8 @@
  * device without a click" rule intact.
  */
 
+import { onlyLogged } from '../core/failures';
+
 export type EditFontId = 'amiri' | 'cairo' | 'inter';
 
 export interface EditFont {
@@ -124,9 +126,9 @@ export function loadSignsFont(): Promise<Uint8Array> {
 export async function loadFieldFaces(): Promise<{ arabic: ArrayBuffer; more: ArrayBuffer[] }> {
   const [arabic, ...more] = await Promise.all([
     loadEditFont('amiri'),
-    loadEditFont('inter').catch(() => null),
-    loadSignsFont().catch(() => null),
+    loadEditFont('inter').catch(onlyLogged('the face for other letters in a field')),
+    loadSignsFont().catch(onlyLogged('the face for signs in a field')),
   ]);
   const copy = (bytes: Uint8Array) => bytes.slice().buffer as ArrayBuffer;
-  return { arabic: copy(arabic), more: more.filter((bytes) => bytes !== null).map(copy) };
+  return { arabic: copy(arabic), more: more.filter((bytes) => bytes !== undefined).map(copy) };
 }

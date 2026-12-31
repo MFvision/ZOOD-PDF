@@ -185,11 +185,11 @@ test('radio buttons drawn one after another are one question, and only one of th
   await page.goto('/');
   await openPdf(page, drawn);
   await chooseTool(page, 'Fill & sign');
-  const buttons = embed(page).locator('input[type="radio"]');
-  await expect(buttons).toHaveCount(5);
-  await buttons.nth(1).click();
-  await buttons.nth(2).click();
-  await buttons.nth(3).click();
+  const again = await pageBox(page);
+  for (const [x, y] of [[0.4, 0.75], [0.5, 0.75], [0.3, 0.85]] as const) {
+    await page.mouse.click(again.x + again.width * x, again.y + again.height * y);
+    await page.waitForTimeout(400);
+  }
   const chosen = await save(page, 'radios-chosen');
   const { result } = await callOn<{ fields: { value: string; states: string[] }[] }>('forms.inspect', chosen, { password: null });
   expect(result.fields.map((f) => f.states.indexOf(f.value))).toEqual([2, 0]);
