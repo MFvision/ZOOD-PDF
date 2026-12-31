@@ -72,6 +72,47 @@ describe('smart form fill', () => {
     expect(labelFor([44, 500, 397, 520], lines)).toBe('');
   });
 
+  /** A line as drawn: each run at its x, 6 points a char, the gaps between them read as one space. */
+  const drawn = (runs: [string, number][], direction: 'ltr' | 'rtl' = 'ltr', y = 100) => {
+    const text = runs.map(([words]) => words).join(' ');
+    const spans = runs.flatMap(([words, x], i): [number, number][] => {
+      const chars = [...words].map((_, n): [number, number] =>
+        direction === 'ltr' ? [x + n * 6, x + n * 6 + 6] : [x - n * 6 - 6, x - n * 6],
+      );
+      return i < runs.length - 1 ? [...chars, [chars.at(-1)![1], chars.at(-1)![1]]] : chars;
+    });
+    const xs = spans.flat();
+    return { text, x: Math.min(...xs), y, width: Math.max(...xs) - Math.min(...xs), height: 14, direction, spans };
+  };
+  const field = (name: string, rect: [number, number, number, number], value = '') =>
+    ({ name, type: 'text', value, tooltip: null, readOnly: false, widgets: [{ page: 0, rect }] }) as unknown as FormModel['fields'][number];
+  const labels = (fields: FormModel['fields'], ...on: ReturnType<typeof drawn>[]) =>
+    fillableFields({ fields } as FormModel, () => on).map((one) => one.label);
+
+  it('gives each field of a line its own words, in both directions (A8)', () => {
+    const line = drawn([['Date of birth:', 20], ['Phone:', 230], ['Email:', 400]]);
+    const boxes = [field('a', [110, 98, 220, 116]), field('b', [270, 98, 380, 116]), field('c', [440, 98, 560, 116])];
+    expect(labels(boxes, line)).toEqual(['Date of birth:', 'Phone:', 'Email:']);
+    // The blanks to write on are part of the line, and what one field holds is no label of the next.
+    const filled = drawn([['Date of birth:', 20], ['Riyadh', 120], ['Phone:', 230], ['________', 280]]);
+    expect(labels([field('a', [110, 98, 220, 116], 'Riyadh'), boxes[1]!], filled)).toEqual(['Date of birth:', 'Phone:']);
+    const arabic = drawn([['الاسم', 560], ['الجوال', 300]], 'rtl');
+    expect(labels([field('a', [340, 98, 520, 116]), field('b', [80, 98, 255, 116])], arabic)).toEqual(['الاسم', 'الجوال']);
+  });
+
+  it('does not take the label of the line above for its own (A8: E-mail was filled with the phone)', () => {
+    const above = drawn([['Phone:', 200]], 'ltr', 134);
+    const own = drawn([['Email', 49]], 'ltr', 175);
+    expect(labels([field('phone', [242, 133, 346, 149]), field('email', [198, 168, 551, 198])], above, own)).toEqual(['Phone:', 'Email']);
+  });
+
+  it('leaves a second box after one label without it, and reads headings column by column', () => {
+    const line = drawn([['Phone:', 20]]);
+    expect(labels([field('code', [60, 98, 90, 116]), field('rest', [95, 98, 200, 116])], line)).toEqual(['Phone:', '']);
+    const heads = drawn([['Phone', 20], ['Email', 220]]);
+    expect(labels([field('a', [20, 120, 180, 138]), field('b', [220, 120, 380, 138])], heads)).toEqual(['Phone', 'Email']);
+  });
+
   it('sends only the fields a person can type into, and the details', () => {
     const model = {
       xfa: 'none',
