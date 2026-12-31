@@ -34,6 +34,7 @@ interface History {
 
 interface DocumentManager {
   onActiveDocumentChanged: Hook<unknown>;
+  onDocumentOpened: Hook<{ id: string } | undefined>;
   getActiveDocumentId(): string | null;
 }
 
@@ -139,9 +140,22 @@ export function watchCommand(registry: PluginRegistry, id: string, onActive: (ac
   return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
-/** Calls back each time another file becomes the one on screen; returns the unsubscribe. */
+/**
+ * Calls back each time another file becomes the one on screen, and again once
+ * it has loaded; returns the unsubscribe. EmbedPDF names a file it opens as
+ * the active one before its toolbars are set up for it, so a toolbar shown at
+ * the first call was wiped: a page turned from the page panel, or another tab,
+ * closed the marking toolbar while Comment stayed open (2026-12-31).
+ */
 export function watchActiveDocument(registry: PluginRegistry, onChange: () => void): Unsubscribe {
-  return capability<DocumentManager>(registry, 'document-manager')?.onActiveDocumentChanged(() => onChange()) ?? (() => {});
+  const manager = capability<DocumentManager>(registry, 'document-manager');
+  const subscriptions = [
+    manager?.onActiveDocumentChanged(() => onChange()),
+    manager?.onDocumentOpened((opened) => {
+      if (opened && opened.id === manager.getActiveDocumentId()) onChange();
+    }),
+  ];
+  return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
 /** Whether a toggle — fit width, fit page, the sidebar — is on. */
