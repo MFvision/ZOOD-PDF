@@ -89,12 +89,14 @@ export function useKeyboardShortcuts(): void {
       }
       // Delete and Backspace remove the mark selected on the page, as its bin
       // button does (embed/markKeys.ts). While words are typed they are the
-      // typing's, and nothing goes from behind a dialog or the slides.
+      // typing's, and nothing goes from behind a dialog, the slides or one of
+      // EmbedPDF's own windows: Delete with its Print window open took away
+      // the mark that was selected behind it (2026-12-31).
       if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey && !event.shiftKey) {
         const target = event.composedPath()[0] as Element | undefined;
         const registry = services.embedRegistry;
         if (!hasDocument || !registry || event.defaultPrevented || !services.embedShowing || warraqOwnsDocument(current)) return;
-        if (isEditable(target) || target?.closest?.('select') || document.querySelector('dialog[open]') || remoteView().presenting) return;
+        if (isEditable(target) || target?.closest?.('select') || document.querySelector('dialog[open]') || remoteView().presenting || embedLayerOpen(registry)) return;
         if (deleteSelectedMarks(registry)) event.preventDefault();
         return;
       }
