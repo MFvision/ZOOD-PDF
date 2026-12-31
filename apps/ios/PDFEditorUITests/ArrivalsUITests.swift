@@ -18,6 +18,7 @@ final class ArrivalsUITests: XCTestCase {
             let source = try XCTUnwrap(Bundle(for: ArrivalsUITests.self).url(forResource: file.fixture, withExtension: "pdf"))
             try FileManager.default.copyItem(at: source, to: folder.appending(path: "\(file.name).pdf"))
         }
+        let holdups = folder.appending(path: "holdups.txt")
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(\(language))",
@@ -28,7 +29,13 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqFresh", "1",
             "-arrivalNoticeOffered", language == "ar" ? "NO" : "YES",
             "-warraqShare", folder.path,
+            "-warraqHoldups", holdups.path,
         ]
+        // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
+        addTeardownBlock {
+            let held = (try? String(contentsOf: holdups, encoding: .utf8)) ?? "none"
+            print("HOLDUPS \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
+        }
         app.launch()
         return app
     }

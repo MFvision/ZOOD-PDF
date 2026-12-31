@@ -93,8 +93,6 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          echo "simulator $device"
           status=0
           tests=(
             -only-testing:PDFEditorTests/ParityTests -only-testing:PDFEditorTests/AITests
@@ -115,10 +113,17 @@ jobs:
             tests=()
             for test in $ONLY; do tests+=("-only-testing:$test"); done
           fi
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${tests[@]}" \
-            test-without-building > test.log 2>&1 || status=$?
-          grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST" test.log | sort -u | head -150 || true
+          # Screens asked for alone are pressed on both devices.
+          kinds=(iPhone)
+          case "$ONLY" in *UITests/*) kinds=(iPhone iPad) ;; esac
+          for kind in "${kinds[@]}"; do
+            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            echo "== $kind, simulator $device"
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${tests[@]}" \
+              test-without-building > "test-$kind.log" 2>&1 || status=$?
+            grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST|HOLDUPS" "test-$kind.log" | sort -u | head -150 || true
+          done
           exit $status
       # Files shared to the app, in the app itself: one opens by itself with its
       # quick options, several are at the top of Home. Then the screens that
@@ -139,7 +144,7 @@ jobs:
               -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
               -only-testing:PDFEditorUITests/ArrivalsUITests -only-testing:PDFEditorUITests/ArabicScreensUITests \
               test-without-building > "ui-test-$kind.log" 2>&1 || status=$?
-            grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
+            grep -E "Test Case .*(passed|failed)|error:|\*\* TEST|HOLDUPS" "ui-test-$kind.log" | sort -u | head -60 || true
             xcrun simctl shutdown "$device" || true
           done
           # The app died: what it was doing, from the simulator's own report.
@@ -215,7 +220,7 @@ jobs:
           name: ios-build-log
           path: |
             build.log
-            test.log
+            test-*.log
             ui-test-iPhone.log
             ui-test-iPad.log
             shots

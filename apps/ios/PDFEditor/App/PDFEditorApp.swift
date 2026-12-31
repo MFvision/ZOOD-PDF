@@ -13,6 +13,7 @@ struct PDFEditorApp: App {
     init() {
         // ZOOD's faces, before the first scene draws (Design/Brand.swift).
         BrandType.register()
+        DebugLaunch.watchHoldups()
     }
 
     var body: some Scene {

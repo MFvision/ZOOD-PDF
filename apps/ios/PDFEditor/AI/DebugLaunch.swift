@@ -24,4 +24,40 @@ enum DebugLaunch {
         }
         #endif
     }
+
+    /// `-warraqHoldups <file>` writes down each time the screen's own thread
+    /// did not answer for a quarter of a second or more: when, for how long,
+    /// and how much the app computed meanwhile. A test on a slow Mac timed out
+    /// while a shared file opened (iPad, 2026-12-31), and nothing told a busy
+    /// app from a busy Mac: a held thread with little computed is the Mac.
+    static func watchHoldups() {
+        #if DEBUG
+        guard let path = UserDefaults.standard.string(forKey: "warraqHoldups"), !path.isEmpty else { return }
+        Thread.detachNewThread {
+            func computed() -> Double {
+                var usage = rusage()
+                getrusage(RUSAGE_SELF, &usage)
+                return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+            }
+            let begun = Date()
+            var lines: [String] = []
+            func write(_ line: String) {
+                lines.append(line)
+                try? lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+            }
+            while lines.count < 500 {
+                let asked = Date()
+                let before = computed()
+                let answered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { answered.signal() }
+                func said(_ word: String) -> String {
+                    String(format: "at %.1f s %@ %.2f s, computed %.2f s", asked.timeIntervalSince(begun), word, Date().timeIntervalSince(asked), computed() - before)
+                }
+                while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after")) }
+                if Date().timeIntervalSince(asked) >= 0.25 { write(said("held")) }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
+        #endif
+    }
 }
