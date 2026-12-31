@@ -58,6 +58,7 @@ import {
   lookupWords,
   readDraft,
   speaksAsAssistant,
+  unprovenDetails,
   unprovenMoney,
   todayWords,
 } from './draft';
@@ -447,7 +448,7 @@ type Phase =
       say: string;
       text: string;
       app: string;
-      held?: 'library' | 'terminal' | 'figures' | 'assistant';
+      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant';
       unsure?: string;
     }
   | { kind: 'ideas'; draft: Draft }
@@ -1109,26 +1110,27 @@ function Island() {
   const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
     if (TERMINAL.test(app)) return setPhase({ kind: 'placed', words, say, text, app, held: 'terminal' });
     if (quotes) return setPhase({ kind: 'placed', words, say, text, app, held: 'library' });
-    if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: 'figures', unsure: unsure.join(' · ') });
+    if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
     if (reply && speaksAsAssistant(text)) return setPhase({ kind: 'placed', words, say, text, app, held: 'assistant' });
     await act(mine, 'ask_paste', { text });
     setPhase({ kind: 'placed', words, say, text, app });
   };
 
   /**
-   * The amounts of money a written reply names that are in nothing the model
-   * was given (`draft.ts`, `unprovenMoney`): `given` is the window's words when
+   * The amounts of money, phone numbers, addresses and dates a written reply
+   * names that are in nothing the model was given (`draft.ts`): `given` is the window's words when
    * they were read, the person's notes and documents, and what they asked for.
    * A model that was shown the window as a picture never had its words, so
-   * they are read now, and only when the reply names an amount at all.
+   * they are read now, and only when the reply names one at all.
    */
-  const unsureAmounts = async (reply: string, given: readonly string[], moment: HostMoment, sawPicture: boolean): Promise<string[]> => {
+  const unsureParts = async (reply: string, given: readonly string[], moment: HostMoment, sawPicture: boolean): Promise<string[]> => {
     const style = readStyle();
     const known = [...given, style.about, style.examples].join('\n');
-    if (unprovenMoney(reply, known).length === 0) return [];
-    if (!sawPicture || !moment.readable) return unprovenMoney(reply, known);
+    const unproven = (from: string) => [...unprovenMoney(reply, from), ...unprovenDetails(reply, from)];
+    const unsure = unproven(known);
+    if (unsure.length === 0 || !sawPicture || !moment.readable) return unsure;
     windowText.current ??= readWindow().catch(() => '');
-    return unprovenMoney(reply, `${known}\n${await windowText.current}`);
+    return unproven(`${known}\n${await windowText.current}`);
   };
 
   /** Double tap: read the window, then draft the reply or suggest. `previous`: the draft before, when another is asked for. */
@@ -1183,7 +1185,7 @@ function Island() {
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
-        const unsure = await still(mine, unsureAmounts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
+        const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
         return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true);
       }
       // The ideas are said with the question, so someone listening can answer one.
@@ -2243,7 +2245,7 @@ function Island() {
     if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
     else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
     if (decision.act === 'write') {
-      const unsure = await still(mine, unsureAmounts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen));
+      const unsure = await still(mine, unsureParts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen));
       return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true);
     }
     if (decision.act === 'tool')
@@ -3693,6 +3695,8 @@ function Island() {
               <p className="ask-detail">
                 {phase.held === 'figures'
                   ? t('ask.heldFigures', { figures: phase.unsure ?? '' })
+                  : phase.held === 'details'
+                  ? t('ask.heldDetails', { details: phase.unsure ?? '' })
                   : t(phase.held === 'terminal' ? 'ask.heldTerminal' : phase.held === 'assistant' ? 'ask.heldAssistant' : 'ask.heldLibrary')}
               </p>
             </>

@@ -339,6 +339,89 @@ export function unprovenMoney(reply: string, known: string): string[] {
   return amounts.slice(0, 4);
 }
 
+const MONTHS: readonly (readonly string[])[] = [
+  ['january', 'jan', 'يناير', 'كانون الثاني'],
+  ['february', 'feb', 'فبراير', 'شباط'],
+  ['march', 'mar', 'مارس', 'اذار'],
+  ['april', 'apr', 'ابريل', 'نيسان'],
+  ['may', 'مايو', 'ايار'],
+  ['june', 'jun', 'يونيو', 'حزيران'],
+  ['july', 'jul', 'يوليو', 'تموز'],
+  ['august', 'aug', 'اغسطس', 'اب'],
+  ['september', 'sept', 'sep', 'سبتمبر', 'ايلول'],
+  ['october', 'oct', 'اكتوبر', 'تشرين الاول'],
+  ['november', 'nov', 'نوفمبر', 'تشرين الثاني'],
+  ['december', 'dec', 'ديسمبر', 'كانون الاول'],
+];
+const MONTH = MONTHS.flat().sort((a, b) => b.length - a.length).join('|');
+/** The end of a word, in Arabic too, where `\b` knows no letters. */
+const END = String.raw`(?![\p{L}\p{N}])`;
+const START = String.raw`(?<![\p{L}\p{N}])`;
+// "14 March", "14th of March", «١٤ مارس»; "March 14"; 14/03/2027; 2027-03-14.
+const DATE = new RegExp(
+  String.raw`${START}(?<d1>\d{1,2})(?:st|nd|rd|th)?(?: of)? (?<m1>${MONTH})${END}|${START}(?<m2>${MONTH})\.? (?<d2>\d{1,2})(?:st|nd|rd|th)?(?!\d|:\d)${END}|${START}(?<a>\d{1,2})[/.-](?<b>\d{1,2})[/.-](?:20)?\d{2}${END}|${START}20\d{2}[/-](?<m3>\d{1,2})[/-](?<d3>\d{1,2})${END}`,
+  'giu',
+);
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu;
+const LINK = /(?:https?:\/\/|www\.)[^\s<>"'«»،]+/giu;
+const ACCOUNT = /(?<![a-z\d])[a-z]{2}\d{2}(?: ?[a-z\d]{4}){3,7}(?: ?[a-z\d]{1,3})?(?![a-z\d])/giu;
+/** Written as a phone number is: a + or a 0 first, then at least eight more digits, in groups or not. */
+const PHONE = /(?<![\p{L}\p{N}.,/-])(?:\+|00?)\d(?:[ ()-]{0,2}\d){7,13}(?![\p{L}\p{N}])/giu;
+
+/** Western digits, one alef, no marks: letter for letter as long as what was written, so a place in one is the same place in the other. */
+function comparable(text: string): string {
+  return text
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/[أإآ]/g, 'ا')
+    .toLowerCase();
+}
+
+/** The days a date may be, as "month-day": 03/04 is read both ways. */
+function daysOf(found: RegExpMatchArray): string[] {
+  const { d1, m1, d2, m2, a, b, m3, d3 } = found.groups ?? {};
+  const month = (name: string) => MONTHS.findIndex((names) => names.includes(name)) + 1;
+  const pairs: [number, number][] = m1 ? [[month(m1), Number(d1)]] : m2 ? [[month(m2), Number(d2)]] : m3 ? [[Number(m3), Number(d3)]] : [[Number(b), Number(a)], [Number(a), Number(b)]];
+  return pairs.filter(([of, day]) => of >= 1 && of <= 12 && day >= 1 && day <= 31).map(([of, day]) => `${of}-${day}`);
+}
+
+/**
+ * The phone numbers, email and web addresses, bank accounts and calendar
+ * dates a reply names that nothing the model was given holds: made up, like
+ * the amounts above, and worse to send unseen. A day of the week or a time is
+ * an answer, not a detail to look up, and is not among them.
+ */
+export function unprovenDetails(reply: string, known: string): string[] {
+  const bare = (text: string) => text.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
+  const written = bare(reply);
+  const said = comparable(written);
+  const have = comparable(bare(known));
+  const digits = (text: string) => text.replace(/\D/g, '');
+  const close = (text: string) => text.replace(/[^a-z\d]/g, '');
+  // The last eight digits: one number is written with 0, +966 or 00966 before them.
+  const haveDigits = have.replace(/[ ()+-]/g, '');
+  const haveClose = close(have);
+  const haveDays = new Set([...have.matchAll(DATE)].flatMap(daysOf));
+  const out: { at: number; text: string }[] = [];
+  const look = (what: RegExp, given: (text: string, found: RegExpMatchArray) => boolean) => {
+    for (const found of said.matchAll(what)) {
+      const at = found.index;
+      const text = written.slice(at, at + found[0].length).replace(/[.,;:!?)]+$/, '');
+      if (out.some((one) => at < one.at + one.text.length && one.at < at + text.length)) continue;
+      if (!given(comparable(text), found)) out.push({ at, text });
+    }
+  };
+  look(LINK, (text) => have.includes(text.replace(/^https?:\/\//, '').replace(/\/$/, '')));
+  look(EMAIL, (text) => have.includes(text));
+  look(ACCOUNT, (text) => haveClose.includes(close(text)));
+  look(PHONE, (text) => haveDigits.includes(digits(text).slice(-8)));
+  look(DATE, (_, found) => {
+    const days = daysOf(found);
+    return days.length === 0 || days.some((day) => haveDays.has(day));
+  });
+  return [...new Set(out.sort((one, other) => one.at - other.at).map((one) => one.text))].slice(0, 4);
+}
+
 const STOP = new Set(
   [
     // English

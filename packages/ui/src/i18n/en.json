@@ -3275,6 +3275,7 @@
   "ask.heldLibrary": "It quotes your own documents, so it waits for you. Nothing was pasted or sent.",
   "ask.heldTerminal": "This is a terminal, where a pasted line runs as a command, so I won't paste it. Copy it if you want it.",
   "ask.heldFigures": "It names an amount that is not in the window ({figures}), so it waits for you. Check it before you paste it. Nothing was pasted or sent.",
+  "ask.heldDetails": "It gives a detail that is not in the window ({details}), so it waits for you. Check it before you paste it. Nothing was pasted or sent.",
   "ask.heldAssistant": "This reads like a note to you, not a message to send, so it waits for you. Read it before you paste it, or ask for another.",
   "ask.heldPaste": "Paste it",
   "ask.typeTitle": "What should I do?",
