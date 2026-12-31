@@ -175,13 +175,14 @@ for (const how of ['another number typed', 'Previous page'] as const) {
         async ({ pageNumber, press }) => {
           type Scroll = { getPageChangeState(): { isChanging: boolean } };
           const container = document.querySelector('embedpdf-container') as unknown as {
-            registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; provides(): unknown } }>;
+            registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; completePageChange(documentId: string): void; provides(): unknown } }>;
           };
           const registry = await container.registry;
           const documentId = (registry.getPlugin('document-manager').provides() as { getActiveDocumentId(): string }).getActiveDocumentId();
           const scroll = registry.getPlugin('scroll');
           const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-          while ((scroll.provides() as Scroll).getPageChangeState().isChanging) await pause(5);
+          // Said here rather than waited for: on a busy computer the view was at rest by the time it was.
+          if ((scroll.provides() as Scroll).getPageChangeState().isChanging) scroll.completePageChange(documentId);
           scroll.pageChange$.emit({ documentId, pageNumber, totalPages: 100 });
           await pause(30);
           if (press) document.querySelector<HTMLElement>('.toolbar-pages button')!.click();
