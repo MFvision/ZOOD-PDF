@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { deleteSelectedMarks, embedLayerOpen, putToolAway } from './markKeys';
+import { deleteSelectedMarks, embedLayerOpen, putToolAway, watchHandOnPage } from './markKeys';
 
 /** EmbedPDF's plugins, as far as the keys use them. */
 function viewer({ selected = [] as string[], locked = [] as string[], pending = false, documentOpen = true, tool = null as string | null, mode = 'pointerMode', menus = 0, modal = false } = {}) {
@@ -81,5 +81,31 @@ describe('Escape on the page', () => {
     expect(embedLayerOpen(viewer().registry)).toBe(false);
     expect(embedLayerOpen(viewer({ menus: 1 }).registry)).toBe(true);
     expect(embedLayerOpen(viewer({ modal: true }).registry)).toBe(true);
+  });
+});
+
+describe('the hand on the page', () => {
+  it('is told when a tool is taken or a mark chosen, and when neither is left', () => {
+    let tool: string | null = null;
+    let selected: string[] = [];
+    let changed = () => {};
+    const annotation = {
+      forDocument: () => ({ getActiveTool: () => (tool ? { id: tool } : null), getSelectedAnnotations: () => selected }),
+      onStateChange: (listener: () => void) => ((changed = listener), () => (changed = () => {})),
+    };
+    const plugins: Record<string, unknown> = { annotation, 'document-manager': { getActiveDocumentId: () => 'doc-1' } };
+    const registry = { getPlugin: (id: string) => (plugins[id] ? { provides: () => plugins[id] } : null) } as unknown as PluginRegistry;
+    const told: boolean[] = [];
+    const stop = watchHandOnPage(registry, (busy) => told.push(busy));
+    tool = 'signatureStamp';
+    changed();
+    [tool, selected] = [null, ['a']];
+    changed();
+    selected = [];
+    changed();
+    stop();
+    tool = 'square';
+    changed();
+    expect(told).toEqual([false, true, false]);
   });
 });
