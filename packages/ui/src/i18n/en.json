@@ -2898,6 +2898,8 @@
   "versions.open": "Open",
   "versions.restore": "Restore",
   "versions.restored": "The earlier version is back. Save to keep it.",
+  "versions.unsaved": "“{name}” has changes that are not saved. The version from {when} would take their place. To keep them, cancel and save first.",
+  "versions.restoreAnyway": "Restore this version",
   "versions.deleteOne": "Delete the version from {when}",
   "versions.done": "Done",
   "versions.turnOn": "Turn on in Settings",

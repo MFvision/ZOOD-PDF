@@ -2898,6 +2898,8 @@
   "versions.open": "فتح",
   "versions.restore": "استرجاع",
   "versions.restored": "عادت النسخة السابقة. احفظ لتثبيتها.",
+  "versions.unsaved": "في «{name}» تغييرات لم تُحفظ، وستحل محلها نسخة {when}. لتبقى التغييرات، ألغِ واحفظ أولًا.",
+  "versions.restoreAnyway": "استرجاع هذه النسخة",
   "versions.deleteOne": "حذف نسخة {when}",
   "versions.done": "تم",
   "versions.turnOn": "تشغيلها من الإعدادات",
