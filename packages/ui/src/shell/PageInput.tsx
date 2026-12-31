@@ -17,9 +17,13 @@ export function PageInput() {
   const t = useT();
   const [value, setValue] = useState(String(currentPage));
   const [syncedPage, setSyncedPage] = useState(currentPage);
+  // Being typed, and not asked for yet. The view may still be on its way to the
+  // page before: its number written over the one being typed sent the person
+  // back there on Enter (break-test, 2026-12-31).
+  const [typing, setTyping] = useState(false);
   if (syncedPage !== currentPage) {
     setSyncedPage(currentPage);
-    setValue(String(currentPage));
+    if (!typing) setValue(String(currentPage));
   }
   const total = document?.pageCount ?? 0;
 
@@ -34,6 +38,7 @@ export function PageInput() {
   }, [rangeHint]);
 
   const commit = () => {
+    setTyping(false);
     const page = readPageNumber(value, total);
     if (typeof page === 'number') {
       setRangeHint(0);
@@ -49,6 +54,7 @@ export function PageInput() {
       event.preventDefault();
       commit();
     } else if (event.key === 'Escape') {
+      setTyping(false);
       setValue(String(currentPage));
     }
   };
@@ -64,11 +70,13 @@ export function PageInput() {
         aria-invalid={rangeHint > 0 || undefined}
         value={value}
         onChange={(event) => {
+          setTyping(true);
           setValue(event.target.value);
           // Typing again: the hint has been read.
           setRangeHint(0);
         }}
-        onBlur={commit}
+        // Only a number typed: the page it happened to show is not asked for.
+        onBlur={() => typing && commit()}
         onKeyDown={onKeyDown}
       />
       <span className="page-total" aria-hidden="true">

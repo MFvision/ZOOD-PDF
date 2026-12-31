@@ -1,4 +1,5 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
+import { headFor } from '../home/pendingPage';
 import { capability } from './embedControl';
 
 /**
@@ -48,6 +49,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
   let rest: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
     going = null;
+    headFor(null);
     clearTimeout(rest);
   };
   const restIn = (wait: number) => {
@@ -59,6 +61,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
   const travelling = (to: Destination, documentId?: string) => {
     const id = documentId ?? documents?.getActiveDocumentId();
     going = id ? { to, documentId: id } : null;
+    headFor(going?.to.pageNumber ?? null);
     restIn(START_MS);
     original.call(plugin, to, documentId);
   };

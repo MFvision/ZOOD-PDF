@@ -159,6 +159,56 @@ for (const how of ['the page box', 'Next page, twice'] as const) {
   });
 }
 
+/**
+ * The next page asked for before the view has settled on the first: the number being typed was
+ * written over by the page the view was passing, and Next and Previous page counted from it.
+ */
+for (const how of ['another number typed', 'Previous page'] as const) {
+  test(`a second page asked for while the first is still on its way is the one gone to: ${how}`, async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+    const box = page.getByRole('textbox', { name: 'Current page' });
+    // The page the view measures on its way, once EmbedPDF says that the jump is over and before the view is
+    // at rest, then a press of Previous page: the worst moment, which a busy computer comes to by itself.
+    const passing = (n: number, press: boolean) =>
+      page.evaluate(
+        async ({ pageNumber, press }) => {
+          type Scroll = { getPageChangeState(): { isChanging: boolean } };
+          const container = document.querySelector('embedpdf-container') as unknown as {
+            registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; provides(): unknown } }>;
+          };
+          const registry = await container.registry;
+          const documentId = (registry.getPlugin('document-manager').provides() as { getActiveDocumentId(): string }).getActiveDocumentId();
+          const scroll = registry.getPlugin('scroll');
+          const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+          while ((scroll.provides() as Scroll).getPageChangeState().isChanging) await pause(5);
+          scroll.pageChange$.emit({ documentId, pageNumber, totalPages: 100 });
+          await pause(30);
+          if (press) document.querySelector<HTMLElement>('.toolbar-pages button')!.click();
+        },
+        { pageNumber: n, press },
+      );
+    await box.fill('40');
+    await box.press('Enter');
+    await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(40);
+    if (how === 'another number typed') {
+      await box.fill('7');
+      await passing(12, false);
+      await box.press('Enter');
+    } else {
+      // Asked for again, so that it is on its way.
+      await box.fill('60');
+      await box.press('Enter');
+      await passing(12, true);
+    }
+    const wanted = how === 'another number typed' ? 7 : 59;
+    await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(wanted);
+    await page.waitForTimeout(1500);
+    expect(await pageOnScreen(page, 100)).toBe(wanted);
+    await expect(box).toHaveValue(String(wanted));
+  });
+}
+
 test('a page asked for in a file left at once is kept for its tab, and the other file is not moved', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
