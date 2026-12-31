@@ -522,6 +522,9 @@ const TYPING_WAITS_MS = 60000;
 
 let asked = 0;
 
+/** A lane's request has gone: closed, or a new one begun. It ends there, and says nothing. */
+class Gone extends Error {}
+
 function errorKey(error: unknown): { message: TKey; detail: string } {
   const text = error instanceof Error ? error.message : String(error);
   if (text.includes('E_MODEL_MISSING')) return { message: 'ask.problem.models', detail: '' };
@@ -701,6 +704,27 @@ function Island() {
     );
   };
   const closeLater = useEffectEvent(close);
+
+  /**
+   * Every wait of a lane goes through here. `mine` is the request it works
+   * for (`era`, read before its first wait): once that request has gone,
+   * closed with Esc or replaced by a new one, the lane goes no further, and
+   * a step that was told to stop goes no further either. A lane that waited
+   * without asking pasted its reply into the email after Esc.
+   */
+  const still = async <T,>(mine: number, work: Promise<T> | T): Promise<T> => {
+    const got = await work;
+    if (era.current !== mine) throw new Gone();
+    stopIfSkipped();
+    return got;
+  };
+
+  /** A lane's error, said on its card; nothing for a request that has gone: whatever card is up is not its own. */
+  const failed = (mine: number, error: unknown) => {
+    if (era.current !== mine || error instanceof Gone) return;
+    request.current = null;
+    setPhase(problemOf(error));
+  };
 
   /** A lane's error as the card says it. A step stopped at its limit says that, not only that it stopped. */
   const problemOf = (error: unknown): Phase => {
@@ -1009,12 +1033,13 @@ function Island() {
    * the amount is the model's own. So is a reply (`reply`) that speaks to
    * the person as an assistant: it is not a message to send.
    */
-  const place = async (words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
+  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
     if (TERMINAL.test(app)) return setPhase({ kind: 'placed', words, say, text, app, held: 'terminal' });
     if (quotes) return setPhase({ kind: 'placed', words, say, text, app, held: 'library' });
     if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: 'figures', unsure: unsure.join(' · ') });
     if (reply && speaksAsAssistant(text)) return setPhase({ kind: 'placed', words, say, text, app, held: 'assistant' });
-    await invokeHost('ask_paste', { text });
+    await still(mine, null);
+    await still(mine, invokeHost('ask_paste', { text }));
     setPhase({ kind: 'placed', words, say, text, app });
   };
 
@@ -1036,20 +1061,24 @@ function Island() {
 
   /** Double tap: read the window, then draft the reply or suggest. `previous`: the draft before, when another is asked for. */
   const draft = async (previous = '') => {
+    const mine = era.current;
+    // On the screen from the first moment, with its Close: until now there was nothing to press while it began.
+    setPhase({ kind: 'drafting', app: '' });
     const prefs = readAskPreferences();
-    // A reply is read by someone: written by the best model there is.
-    const brain = await writerFor(chosenBrain(prefs, await machineMemoryGiB()), await machineMemoryGiB());
     asked += 1;
-    const id = `ask-${Date.now()}-${asked}`;
+    const id = `ask-${Date.now()}-${asked}-draft`;
     try {
-      const moment = momentOf(await invokeHost('ask_moment'));
+      const memory = await still(mine, machineMemoryGiB());
+      // A reply is read by someone: written by the best model there is.
+      const brain = await still(mine, writerFor(chosenBrain(prefs, memory), memory));
+      const moment = momentOf(await still(mine, invokeHost('ask_moment')));
       const sees = Boolean(brain.sees) && moment.screen;
       if (!sees && !moment.readable)
         return setPhase({ kind: 'problem', message: 'ask.problem.screen' });
       if (!sees) setPhase({ kind: 'reading' });
-      const text = await wordsOfWindow(moment, brain);
+      const text = await still(mine, wordsOfWindow(moment, brain));
       setPhase({ kind: 'drafting', app: moment.app });
-      const documents = await lookUp(moment.title, text);
+      const documents = await still(mine, lookUp(moment.title, text));
       const context = {
         app: moment.app,
         title: moment.title,
@@ -1060,29 +1089,30 @@ function Island() {
         today: todayWords(),
         language: uiLang === 'ar' ? ('ar' as const) : ('en' as const),
       };
-      request.current = `${id}-draft`;
-      const done = (await invokeHost('ask_think', {
-        request: {
-          id: `${id}-draft`,
-          model: brain.id,
-          messages: [
-            { role: 'system', content: draftSystemPrompt(context) },
-            { role: 'user', content: draftUserMessage(context, previous) },
-          ],
-          grammar: draftGrammar(),
-          maxTokens: 700,
-          contextTokens: 8192,
-          screen: sees,
-          maxMs: DECISION_MS,
-        },
-      })) as { text: string };
-      request.current = null;
+      const done = await still(
+        mine,
+        think(
+          id,
+          {
+            model: brain.id,
+            messages: [
+              { role: 'system', content: draftSystemPrompt(context) },
+              { role: 'user', content: draftUserMessage(context, previous) },
+            ],
+            grammar: draftGrammar(),
+            maxTokens: 700,
+            contextTokens: 8192,
+            screen: sees,
+          },
+          DECISION_MS,
+        ),
+      );
       const result = readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
-        const unsure = await unsureAmounts(result.text, [text, ...documents.map((line) => line.text)], moment, sees);
-        return await place('', result.say, result.text, moment.app, documents.length > 0, unsure, true);
+        const unsure = await still(mine, unsureAmounts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
+        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true);
       }
       // The ideas are said with the question, so someone listening can answer one.
       if (shouldTalk(prefs.talkBack, false)) {
@@ -1091,8 +1121,7 @@ function Island() {
       }
       setPhase({ kind: 'ideas', draft: result });
     } catch (error) {
-      request.current = null;
-      setPhase(problemOf(error));
+      failed(mine, error);
     }
   };
 
@@ -2111,7 +2140,7 @@ function Island() {
       if (decision.act === 'write') {
         const unsure = await unsureAmounts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen);
         if (era.current !== mine) return;
-        return await place(words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true);
+        return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true);
       }
       if (decision.act === 'tool')
         return setPhase({
@@ -2840,7 +2869,7 @@ function Island() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const fail = (error: unknown) => setPhase(problemOf(error));
+  const fail = (error: unknown) => failed(era.current, error);
 
   /** While listening: the person would rather type. */
   const typeInstead = () => {
@@ -3503,7 +3532,7 @@ function Island() {
               type="button"
               className="ask-do"
               onClick={() =>
-                void place(phase.words, phase.decision.say, phase.decision.text, '').catch(fail)
+                void place(era.current, phase.words, phase.decision.say, phase.decision.text, '').catch(fail)
               }
             >
               <ClipboardPaste /> {t('ask.putAtCursor')}
