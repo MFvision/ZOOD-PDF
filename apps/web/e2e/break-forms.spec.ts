@@ -53,3 +53,10 @@ test('F3 a phone number longer than its field is not cut without a word', async 
   await openPdf(page, fixture('break-hr.pdf')); await chooseTool(page, 'Fill & sign'); await fillFromDetails(page);
   expect((await saved(await save(page, 'phone'))).t3).not.toBe('+966 50 12');
 });
+test('A25 a birth date is written the way the date field asks', async ({ page, stayLocal: _ }) => {
+  await page.goto('/'); await details(page, { 'Date of birth': '1990-03-07' });
+  await openPdf(page, fixture('break-hr.pdf')); await chooseTool(page, 'Fill & sign'); await fillFromDetails(page);
+  const v = await saved(await save(page, 'birth'));
+  // t2 asks for dd/mm/yyyy, t11 for mm/dd/yyyy; t5 says nothing.
+  expect([v.t2, v.t11, v.t5]).toEqual(['07/03/1990', '03/07/1990', '1990-03-07']);
+});
