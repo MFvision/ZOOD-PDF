@@ -8,9 +8,12 @@
 //!
 //! The reader here is the plain one those programs have in common, with
 //! Poppler's limits: characters are taken in the order they are drawn, a gap,
-//! an overlap or a step off the line starts a new word, `/ActualText` stands
+//! an overlap or a step off the line starts a new word, a letter drawn again
+//! in its own place is dropped, `/ActualText` stands
 //! where its first glyph began, and a right-to-left word is turned around
-//! character by character. `tests/readers/score.py` asks the real programs.
+//! character by character. `tests/readers/score.py` asks the real programs:
+//! run these tests with `WARRAQ_READERS_OUT` naming a folder, then it on the
+//! files they leave there.
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document as Pdf, Object};
 use serde_json::{json, Value};
@@ -32,7 +35,7 @@ const FONTS: [&str; 10] = [
 /// The judge's word, the ligatures every letter pair of which was turned
 /// round, letters whose dots are glyphs of their own, kerned rā' and wāw,
 /// and words with harakat.
-const WORDS: &str = "الشركة السلام ثلاثة لا الأحد لإدارة الآن علاقة إملاء خلال \
+const WORDS: &str = "الشركة السلام ثلاثة لا الأحد لإدارة الآن علاقة إملاء خلال للأسف \
     شريك زيارة سر صر ضر نشر تقرير الرشد مشروع وزارة أوراق في لكن بني الخير \
     محمد لمحة نجم يحيى مُحَمَّد السَّلامُ عَلَيْكُمْ إلَّا اللّٰه بِسْمِ";
 
@@ -205,7 +208,17 @@ fn words(pdf: &[u8]) -> Vec<String> {
     for (content, fonts) in streams {
         let mut word = String::new();
         let mut last: Option<(f32, f32)> = None;
+        let mut before: Option<(f32, String)> = None;
         for g in shown(&doc, &content, &fonts) {
+            // A letter drawn twice in one place is taken for bold. Poppler
+            // keeps two that stand a twenty-fifth of an em apart (Nastaliq's).
+            let again = before
+                .as_ref()
+                .is_some_and(|(x, text)| (g.x - x).abs() < 0.03 * g.size && *text == g.text);
+            before = Some((g.x, g.text.clone()));
+            if again {
+                continue;
+            }
             let broken = last.is_some_and(|(end, y)| {
                 let gap = g.x - end;
                 (g.y - y).abs() > 0.5 || gap > 0.1 * g.size || gap < -0.2 * g.size
@@ -256,24 +269,84 @@ fn page(text: &str, face: &str) -> Vec<u8> {
 }
 
 /// Each font's missed words, for the fonts that have any.
-fn in_every_font(write: impl Fn(&str) -> Vec<u8>, text: &str) -> Vec<(String, Vec<String>)> {
+fn in_every_font(
+    place: &str,
+    write: impl Fn(&str) -> Vec<u8>,
+    text: &str,
+) -> Vec<(String, Vec<String>)> {
+    let keep = |face: &str, pdf: &[u8]| {
+        if let Ok(folder) = std::env::var("WARRAQ_READERS_OUT") {
+            std::fs::write(format!("{folder}/{place}-{face}.pdf"), pdf).unwrap();
+            std::fs::write(format!("{folder}/{place}-{face}.txt"), text).unwrap();
+        }
+    };
     FONTS
         .iter()
-        .map(|face| (face.to_string(), missed(&write(face), text)))
+        .map(|face| {
+            let pdf = write(face);
+            keep(face, &pdf);
+            let mut wrong = missed(&pdf, text);
+            // ZOOD's own reader, which had these right all along.
+            let own = Document::open(pdf, None).unwrap();
+            let own: String = (0..own.page_count())
+                .flat_map(|page| own.all_lines(page).unwrap())
+                .map(|l| l.text + " ")
+                .collect();
+            let own: Vec<&str> = own.split_whitespace().collect();
+            let missing = text.split_whitespace().filter(|w| !own.contains(w));
+            if !["form", "signature"].contains(&place) {
+                wrong.extend(missing.map(|w| format!("ZOOD: {w}")));
+            }
+            (face.to_string(), wrong)
+        })
         .filter(|(_, missed)| !missed.is_empty())
         .collect()
 }
 
 #[test]
 fn a_page_made_in_any_font_is_read_by_others() {
-    let wrong = in_every_font(|face| page(WORDS, face), WORDS);
+    let wrong = in_every_font("made", |face| page(WORDS, face), WORDS);
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Which pairs a font pulls together is its own affair: Amiri's rā' stands
+/// wholly under a kāf, and "يتركّز" was read "يرتكّز" by ZOOD itself.
+#[test]
+fn every_pair_of_letters_is_read_in_its_order() {
+    let letters = "ابتثجحخدذرزسشصضطظعغفقكلمنهويةىأإآؤئء";
+    let mut text = String::new();
+    for a in letters.chars() {
+        for b in letters.chars() {
+            text.push_str(&format!("ت{a}{b}ن "));
+        }
+        // With a haraka on the second, as in the word above.
+        text.push_str(&format!("ت{a}\u{64e}ر\u{651}ن "));
+        text.push_str(&format!("تر{a}\u{651}ن "));
+    }
+    let wrong = in_every_font(
+        "pairs",
+        |face| {
+            let args = json!({
+                "page": { "width": 595, "height": 842, "margins": [40, 40, 40, 40] },
+                "blocks": [{ "type": "text", "text": text, "size": 14, "dir": "rtl" }],
+                "fonts": [0], "fontNames": [face],
+            });
+            made("create.document", &args, vec![font(face)])
+        },
+        &text,
+    );
+    let short: Vec<_> = wrong
+        .iter()
+        .map(|(f, w)| (f, w.len(), &w[..w.len().min(12)]))
+        .collect();
+    assert!(wrong.is_empty(), "{short:?}");
 }
 
 #[test]
 fn added_and_edited_text_is_read_by_others() {
     let text = "الشركة السلام ثلاثة الأحد شريك مُحَمَّد";
     let added = in_every_font(
+        "added",
         |face| {
             let mut doc = Document::open(page("Page", "Inter-Variable"), None).unwrap();
             doc.add_text(0, 550.0, 300.0, 16.0, text, &font(face))
@@ -284,6 +357,7 @@ fn added_and_edited_text_is_read_by_others() {
     );
     assert!(added.is_empty(), "added: {added:#?}");
     let edited = in_every_font(
+        "edited",
         |face| {
             let mut doc = Document::open(page("كلمة", "Amiri-Regular"), None).unwrap();
             doc.replace_paragraph(0, 0, text, &font(face)).unwrap();
@@ -301,6 +375,7 @@ fn headers_and_stamps_are_read_by_others() {
         json!({ "kind": "watermark", "text": "الشركة السلام ثلاثة", "size": 40, "rotation": 0 }),
     ] {
         let wrong = in_every_font(
+            mark["kind"].as_str().unwrap(),
             |face| {
                 let args = json!({ "mark": mark, "pages": [], "fontBlob": 1 });
                 let blank = page("Page", "Inter-Variable");
@@ -324,6 +399,7 @@ fn a_filled_form_is_read_by_others() {
         vec![page("Page", "Inter-Variable")],
     );
     let wrong = in_every_font(
+        "form",
         |face| {
             let args = json!({ "values": [{ "name": "a", "value": text }] });
             made("forms.fill", &args, vec![form.clone(), font(face)])
@@ -337,6 +413,7 @@ fn a_filled_form_is_read_by_others() {
 fn a_scans_text_layer_and_a_signature_are_read_by_others() {
     let text = "الشركة السلام ثلاثة الأحد شريك";
     let layer = in_every_font(
+        "scan",
         |face| {
             let words: Vec<Value> = text
                 .split_whitespace()
@@ -354,6 +431,7 @@ fn a_scans_text_layer_and_a_signature_are_read_by_others() {
     );
     assert!(layer.is_empty(), "scan: {layer:#?}");
     let signed = in_every_font(
+        "signature",
         |face| {
             let args = json!({
                 "p12Password": "warraq-test", "page": 0,

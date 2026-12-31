@@ -22,6 +22,12 @@ pub struct VisualRun {
     pub level: u8,
 }
 
+/// A letter of a script written from right to left (not a digit or a mark).
+pub fn is_rtl_char(c: char) -> bool {
+    use unicode_bidi::{bidi_class, BidiClass};
+    matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
+}
+
 /// Base direction of a paragraph: first strong character wins, LTR when none (UAX #9 P3).
 pub fn base_direction(text: &str) -> Direction {
     let info = BidiInfo::new(text, None);
