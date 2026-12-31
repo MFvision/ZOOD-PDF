@@ -136,7 +136,9 @@ fn spans(l: &Line, at: f32, by: f32) -> bool {
 }
 
 /// Lines with their lost pieces put back. The space between two boxes side by
-/// side is no lost piece: a corner stands at either end of it.
+/// side is no lost piece: a corner stands at either end of it. On a page that
+/// was photographed a line is not level, and its pieces are each at their own
+/// height: they meet where one ends and the next begins.
 fn mended(lines: &[Line], others: &[Line]) -> Vec<Line> {
     let mut lines = lines.to_vec();
     lines.sort_by(|a, b| a.from.total_cmp(&b.from));
@@ -145,16 +147,22 @@ fn mended(lines: &[Line], others: &[Line]) -> Vec<Line> {
             .iter()
             .any(|o| (o.at - along).abs() <= 2.0 && spans(o, at, 2.0))
     };
+    let row = |l: &Line, along: f32| l.at + l.lean * (along - (l.from + l.to) / 2.0);
     let mut out: Vec<Line> = Vec::new();
     for l in lines {
         let before = out.iter_mut().rev().take(300).find(|w| {
-            (w.at - l.at).abs() <= 1.2
+            ((w.at - l.at).abs() <= 1.2 || (row(w, l.from) - row(&l, l.from)).abs() <= 1.0)
                 && l.from - w.to <= BROKEN
                 && (l.from - w.to <= MEET || !(corner(w.at, w.to) && corner(l.at, l.from)))
         });
         match before {
             Some(w) => {
-                w.to = w.to.max(l.to);
+                if l.to > w.to {
+                    let (first, last) = (row(w, w.from), row(&l, l.to));
+                    w.to = l.to;
+                    w.at = (first + last) / 2.0;
+                    w.lean = (last - first) / (w.to - w.from).max(1.0);
+                }
                 w.edge &= l.edge;
             }
             None => out.push(l),

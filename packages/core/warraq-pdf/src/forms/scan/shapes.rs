@@ -393,8 +393,10 @@ fn mended(ink: &Ink, level: u8, r: [i32; 4], round: bool, known: bool) -> Option
     ))
 }
 
-/// Height of a slash, in pixels: 4 to 17 points.
-const SLASH: std::ops::RangeInclusive<i32> = 8..=35;
+/// Height of a slash, in pixels: 5 to 17 points; and of the piece of a worn
+/// one that it is known by.
+const SLASH: std::ops::RangeInclusive<i32> = 10..=35;
+const PIECE: std::ops::RangeInclusive<i32> = 6..=35;
 
 /// The slashes among the pieces of print: a thin straight stroke that leans
 /// to the right going up. Told by its shape, because a J or a 1 fills as
@@ -405,7 +407,7 @@ pub(super) fn slashes(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Blob> {
     let mut out: Vec<Blob> = Vec::new();
     let mut tries = 0;
     for b in blobs {
-        if !SLASH.contains(&b.h()) || !(2..=20).contains(&b.w()) || b.w() > b.h() {
+        if !PIECE.contains(&b.h()) || !(2..=20).contains(&b.w()) || b.w() > b.h() {
             continue;
         }
         tries += 1;
@@ -462,7 +464,7 @@ pub(super) fn slashes(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Blob> {
                 }
             }
         }
-        if (10..=*SLASH.end()).contains(&whole.h()) {
+        if SLASH.contains(&whole.h()) {
             out.push(whole);
         }
     }
