@@ -33,7 +33,7 @@ final class ArabicScreensUITests: XCTestCase {
     /// Two words or more in Latin letters with no Arabic among them, other than a name.
     private func isEnglish(_ text: String) -> Bool {
         guard !["ZOOD PDF", "Google Drive", "Apple Intelligence"].contains(text), text.contains(" ") else { return false }
-        return text.range(of: "[\\u0600-\\u06FF]", options: .regularExpression) == nil
+        return !text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
             && text.range(of: "[a-z]{2,}", options: .regularExpression) != nil
     }
 

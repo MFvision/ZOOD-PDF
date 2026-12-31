@@ -23,7 +23,11 @@ final class ParityTests: XCTestCase {
     /// What Ask ZOOD offers to try, in Arabic, does what it says.
     func testTheSuggestionsWorkInArabic() throws {
         let arabic = try arabicWords()
-        func said(_ key: String) -> String { arabic.localizedString(forKey: key, value: nil, table: nil) }
+        func said(_ key: String) -> String {
+            let words = arabic.localizedString(forKey: key, value: nil, table: nil)
+            XCTAssertTrue(hasArabic(words), "no Arabic for: \(key) (\(words))")
+            return words
+        }
         XCTAssertEqual(CommandBook.match(said("Summarize my last document")), .summarizeLast)
         XCTAssertEqual(CommandBook.match(said("Make a presentation about saving energy at home")), .presentation)
         XCTAssertEqual(CommandBook.match(said("Compress a PDF")), .tool(.quickTools))
@@ -45,8 +49,12 @@ final class ParityTests: XCTestCase {
             XCTAssertFalse(words.contains("E_"), words)
             XCTAssertFalse(words.contains("CoreError"), words)
             let said = arabic.localizedString(forKey: words, value: nil, table: nil)
-            XCTAssertNotNil(said.range(of: "[\u{0600}-\u{06FF}]", options: .regularExpression), "no Arabic for: \(words)")
+            XCTAssertTrue(hasArabic(said), "no Arabic for: \(words) (\(said))")
         }
+    }
+
+    private func hasArabic(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
     }
 
     private func arabicWords() throws -> Bundle {

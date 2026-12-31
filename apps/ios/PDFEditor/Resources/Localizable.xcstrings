@@ -15398,6 +15398,36 @@
           }
         }
       }
+    },
+    "Open ${document}": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح ${document}"
+          }
+        }
+      }
+    },
+    "Search my documents for ${text}": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "البحث في مستنداتي عن ${text}"
+          }
+        }
+      }
+    },
+    "Make a PDF from ${files} named ${name}": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنشاء PDF من ${files} باسم ${name}"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
