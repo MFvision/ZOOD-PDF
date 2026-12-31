@@ -541,3 +541,287 @@ fn places_no_page_has_do_no_harm() {
         }
     }
 }
+
+/// Rows whose cells hold several lines, parted by a newline: twelve points
+/// from line to line and `apart` more between rows, each cell's lines at the
+/// top of its row or at its middle. What comes back is where each row ends.
+fn write_lines(
+    page: &mut Page,
+    (xs, top): (&[f32], f32),
+    rows: &[&[&str]],
+    (apart, middle): (f32, bool),
+    aligns: &[Align],
+) -> Vec<f32> {
+    let mut ys = vec![top];
+    for row in rows {
+        let from = ys[ys.len() - 1];
+        let most = row.iter().map(|c| c.split('\n').count()).max().unwrap_or(1);
+        for (c, text) in row.iter().enumerate() {
+            let own = text.split('\n').count();
+            let down = if middle {
+                (most - own) as f32 * 6.0
+            } else {
+                0.0
+            };
+            for (k, line) in text.split('\n').enumerate() {
+                let y = from + 9.0 + apart / 2.0 + down + 12.0 * k as f32;
+                page.cell(line, (xs[c], xs[c + 1]), y, aligns[c]);
+            }
+        }
+        ys.push(from + 12.0 * most as f32 + apart);
+    }
+    ys
+}
+
+/// `rows` with each cell's lines in one.
+fn whole(rows: &[&[&str]]) -> Vec<Vec<String>> {
+    let cell = |c: &&str| c.replace("-\n", "-").replace('\n', " ");
+    rows.iter()
+        .map(|row| row.iter().map(cell).collect())
+        .collect()
+}
+
+const ORDERS: [&[&str]; 6] = [
+    &["Ref", "Supplier", "Service", "Due"],
+    &["P-1", "Green Valley\nFoods", "Hosting", "120.50"],
+    &["P-2", "Orbit", "Design of the\nsummer\nbooklet", "75.00"],
+    &["P-3", "Delta Print\nHouse", "Desk lamps", "9.25"],
+    &["P-4", "Orbit", "Fuel", "310.00"],
+    &["P-5", "Falcon Cargo", "Yearly check\nof lifts", "42.00"],
+];
+const ORDER_WIDTHS: [f32; 4] = [40.0, 90.0, 90.0, 50.0];
+const ORDER_SET: [Align; 4] = [Align::Left, Align::Left, Align::Centre, Align::Right];
+
+/// No rules at all: the lines of one cell stand closer than two rows do,
+/// and a title and a note close by are of neither.
+#[test]
+fn cells_of_several_lines_without_rules_stay_in_their_rows() {
+    for middle in [false, true] {
+        let mut page = Page::default();
+        page.text("Orders of the month", 50.0, 95.0);
+        let at = (&edges(&ORDER_WIDTHS)[..], 110.0);
+        let ys = write_lines(&mut page, at, &ORDERS, (8.0, middle), &ORDER_SET);
+        page.text("Figures are in riyals", 50.0, ys[ys.len() - 1] + 12.0);
+        let items = page.items();
+        let [PageItem::Line { .. }, PageItem::Table(table), PageItem::Line { .. }] = &items[..]
+        else {
+            panic!("a title, one table and a note, middle {middle}: {items:#?}");
+        };
+        assert_eq!(read(table), whole(&ORDERS), "middle {middle}");
+    }
+}
+
+/// Rows set as close as the lines in them: each short line goes on the cell
+/// it was broken in.
+#[test]
+fn rows_no_further_apart_than_lines_are_told_by_their_broken_cells() {
+    let mut page = Page::default();
+    let widths = [40.0, 70.0, 75.0, 50.0];
+    let at = (&edges(&widths)[..], 110.0);
+    let set = [Align::Left, Align::Left, Align::Left, Align::Right];
+    write_lines(&mut page, at, &ORDERS, (0.0, false), &set);
+    assert_eq!(read(&page.table()), whole(&ORDERS));
+}
+
+/// A number too long for its column is one number again; two numbers one
+/// over the other are two.
+#[test]
+fn a_number_broken_in_a_narrow_column_is_whole_again() {
+    let rows: [&[&str]; 5] = [
+        &["No", "Hours", "Amount"],
+        &["PO-\n2041", "435", "7,077,532.9\n7"],
+        &["PO-\n2042", "763", "1,016,954.\n75"],
+        &["R-7", "709", "48,389.25"],
+        &["R-8", "12", "2,370,739.\n25"],
+    ];
+    let mut want = whole(&rows);
+    want[1][2] = "7,077,532.97".into();
+    want[2][2] = "1,016,954.75".into();
+    want[4][2] = "2,370,739.25".into();
+    let set = [Align::Left, Align::Left, Align::Right];
+    let xs = edges(&[40.0, 40.0, 68.0]);
+    for ruled in [false, true] {
+        let mut page = Page::default();
+        let ys = write_lines(&mut page, (&xs, 110.0), &rows, (8.0, false), &set);
+        if ruled {
+            page.grid(&xs, &ys);
+        }
+        assert_eq!(read(&page.table()), want, "ruled {ruled}");
+    }
+}
+
+/// A heading shaded on its own, the rows under it plain, with a frame round
+/// the whole table or without one.
+#[test]
+fn plain_rows_of_several_lines_go_on_under_a_shaded_heading() {
+    let xs = edges(&ORDER_WIDTHS);
+    let set = [Align::Left, Align::Left, Align::Left, Align::Right];
+    for framed in [false, true] {
+        let mut page = Page::default();
+        let ys = write_lines(&mut page, (&xs, 110.0), &ORDERS, (8.0, false), &set);
+        page.grid(&xs, &ys[..2]);
+        if framed {
+            page.grid(&[xs[0], xs[4]], &[ys[0], ys[6]]);
+        }
+        assert_eq!(read(&page.table()), whole(&ORDERS), "framed {framed}");
+    }
+}
+
+/// Only rules down, a row with no figure in its last column: it is not
+/// joined to the row above it.
+#[test]
+fn a_row_with_a_blank_cell_between_rules_down_stays_a_row() {
+    let rows: [&[&str]; 6] = [
+        &["No", "Hours", "Rate", "Amount"],
+        &["INV-\n41", "435", "15.25", "6,633.75"],
+        &["R-42", "763", "47.25", ""],
+        &["PO-43", "220", "49.25", "10,835.00"],
+        &["INV-\n44", "709", "68.25", "48,389.25"],
+        &["R-45", "", "62.25", "47,621.25"],
+    ];
+    let xs = edges(&[30.0, 40.0, 40.0, 60.0]);
+    let mut page = Page::default();
+    let ys = write_lines(
+        &mut page,
+        (&xs, 110.0),
+        &rows,
+        (2.0, false),
+        &[Align::Right; 4],
+    );
+    for x in &xs {
+        page.rule(false, *x, ys[0], ys[6]);
+    }
+    assert_eq!(read(&page.table()), whole(&rows));
+}
+
+/// Columns set to different sides, some headings to the other one: numbers
+/// end where the next column's words begin, and stand under no heading.
+/// Every column keeps its own, with no blank one and no two in one.
+#[test]
+fn columns_set_to_different_sides_keep_their_own_headings() {
+    let rows: [&[&str]; 7] = [
+        &["No", "Item", "Qty", "Price", "Total", "Notes"],
+        &["1", "Lamp", "70", "20,100.50", "211,055.25", ""],
+        &[
+            "2",
+            "Bookshelf for files",
+            "239",
+            "29,745.50",
+            "66,376.18",
+            "OK",
+        ],
+        &["3", "Ink", "316", "62.50", "2,962.50", "(12.50)"],
+        &["4", "Printer 4020", "266", "19,033.50", "759,436.65", ""],
+        &["5", "Desk", "72", "56.50", "610.20", "(12.50)"],
+        &["6", "Paper", "327", "7.50", "367.88", "-5%"],
+    ];
+    // Where each column's heading begins, and its texts begin or end.
+    let headings = [50.0, 132.0, 240.0, 292.0, 372.0, 490.0];
+    let texts = [(115.0, true), (132.0, false), (281.0, true)];
+    let texts = [&texts[..], &[(362.0, true), (440.0, true), (451.0, false)]].concat();
+    let mut page = Page::default();
+    for (r, row) in rows.iter().enumerate() {
+        for (c, text) in row.iter().enumerate() {
+            let x = match texts[c] {
+                _ if r == 0 => headings[c],
+                (end, true) => end - width(text),
+                (start, _) => start,
+            };
+            page.text(text, x, 119.0 + 21.0 * r as f32);
+        }
+    }
+    // The page draws the spaces of its text.
+    page.text("Stock of the month", 50.0, 60.0);
+    let items = page.items();
+    let Some(PageItem::Table(table)) = items.last() else {
+        panic!("a table: {items:#?}");
+    };
+    assert_eq!(read(table), rows);
+}
+
+/// Two long texts that come close to the numbers beside them do not make
+/// one column of two that every other row holds apart.
+#[test]
+fn two_long_texts_do_not_glue_their_column_to_the_next() {
+    let rows: [&[&str]; 11] = [
+        &["ID", "Item", "Days", "Net"],
+        &["234", "Loan", "30", "189.22"],
+        &["241", "End of service award for staff", "27", "44,803.31"],
+        &["248", "Basic salary", "2", "4,792.11"],
+        &["255", "Overtime", "28", "1,376.85"],
+        &["262", "Housing", "25", "26,140.61"],
+        &["269", "End of service award for staff", "15", "12,192.87"],
+        &["276", "Transport", "1", "25,526.66"],
+        &["283", "Insurance", "22", "54,879.45"],
+        &["290", "Overtime", "19", "53,572.69"],
+        &["297", "Transport", "30", "9,120.05"],
+    ];
+    let long = 80.0 + width(rows[2][1]);
+    let mut page = Page::default();
+    for (r, row) in rows.iter().enumerate() {
+        let y = 119.0 + 17.0 * r as f32;
+        page.text(row[0], 50.0, y);
+        page.text(row[1], 80.0, y);
+        page.text(row[2], long + 8.0 + 10.0 - width(row[2]), y);
+        page.text(row[3], long + 80.0 - width(row[3]), y);
+    }
+    assert_eq!(read(&page.table()), rows);
+}
+
+/// Every second row shaded, and the plain ones at both ends of the table:
+/// the heading over the first stripe is of it too.
+#[test]
+fn a_plain_heading_over_the_first_stripe_is_of_its_table() {
+    let xs = edges(&[70.0, 60.0, 50.0]);
+    let rows: [&[&str]; 7] = [
+        &["Item", "City", "Count"],
+        &["Lamp", "Medina", "4"],
+        &["Chair", "Taif", "12"],
+        &["Desk", "Abha", "7"],
+        &["Rug", "Medina", "31"],
+        &["Shelf", "Taif", "5"],
+        &["Board", "Abha", "9"],
+    ];
+    let mut page = Page::default();
+    write(&mut page, &xs, 100.0, &rows);
+    for r in [1.0, 3.0, 5.0] {
+        page.grid(&xs, &[100.0 + 15.0 * r, 115.0 + 15.0 * r]);
+    }
+    assert_eq!(read(&page.table()), rows);
+}
+
+/// A cell of the first row with room between its words, in a table with a
+/// row of more texts: put together again it reads as its line does, right to left.
+#[test]
+fn an_arabic_cell_keeps_the_order_of_its_words() {
+    let rows: [[&str; 3]; 6] = [
+        ["10", "", "1"],
+        ["20", "عبدالله", "2"],
+        ["30", "عبدالعزيز", "3"],
+        ["40", "عبدالرحمن", "4"],
+        ["50", "ابوبكر", "5"],
+        ["60", "عبدالكريم", "6"],
+    ];
+    let mut page = Page::default();
+    page.text("Names of the staff", 50.0, 60.0);
+    for (r, [pay, name, no]) in rows.iter().enumerate() {
+        let y = 111.0 + 15.0 * r as f32;
+        page.text(no, 250.0, y);
+        if r == 0 {
+            page.text("محمد", 199.0, y);
+            page.text("سعد", 177.0, y);
+        } else {
+            page.text(name, 219.0 - width(name), y);
+        }
+        page.text(pay, 60.0, y);
+        if r == 3 {
+            page.text("5", 82.0, y);
+        }
+    }
+    let items = page.items();
+    let Some(PageItem::Table(table)) = items.last() else {
+        panic!("a table: {items:#?}");
+    };
+    let first = read(table)[0].join(" ");
+    assert!(first.contains("محمد سعد"), "{first}");
+}
