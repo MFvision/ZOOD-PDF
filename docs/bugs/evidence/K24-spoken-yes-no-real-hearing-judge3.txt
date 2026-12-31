@@ -1,5 +1,5 @@
 K24, a short spoken yes or no to Ask ZOOD's own question. PR 168 at dd2cbac8 (PR 170 joined in it).
-Third judge, 2026-12-31, 19:45 to 20:10 UTC. Linux, no microphone: recordings given to the app's own hearing code.
+Third judge, 2026-12-31, 19:45 to 20:07 UTC. Linux, no microphone: recordings given to the app's own hearing code.
 
 How (measured)
   The real hearing model the app downloads, Qwen3-ASR 1.7B with its projector, from the addresses pinned in

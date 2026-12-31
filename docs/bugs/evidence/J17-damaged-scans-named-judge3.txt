@@ -1,5 +1,5 @@
 J17, a scan file damaged in its middle is made into a PDF with nothing said. PR 162, tests first 570116e1, fix
-8af3ddd5 (picture.rs and tiff.rs of the engine). Third judge, 2026-12-31, 19:05 to 20:10 UTC. Linux only: the
+8af3ddd5 (picture.rs and tiff.rs of the engine). Third judge, 2026-12-31, 19:05 to 20:07 UTC. Linux only: the
 engine built natively (release) and to WebAssembly, headless Chrome on the web build. Everything below was
 measured here unless it says "read".
 
