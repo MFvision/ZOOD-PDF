@@ -41,19 +41,19 @@ struct QuickStrip: View {
     let close: () -> Void
     /// Autofill is offered only where there are fields to type in.
     @State private var fillable = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var options: [QuickOption] { QuickOption.allCases.filter { $0 != .autofill || fillable } }
 
     var body: some View {
         HStack(spacing: 0) {
-            // All of them in sight: on an iPhone the pictures give way first.
-            // Only what still does not fit is scrolled to.
-            ViewThatFits(in: .horizontal) {
-                row(icons: true)
-                row(icons: false)
-                ScrollView(.horizontal, showsIndicators: false) { row(icons: false) }
+            // All four in sight on an iPhone, where the pictures give way to
+            // the words. What still does not fit (large text) is scrolled to.
+            // Not `ViewThatFits`: with it the app stopped answering as a
+            // shared file opened, on the iPhone and iPad simulators.
+            ScrollView(.horizontal, showsIndicators: false) {
+                row(icons: sizeClass != .compact)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(TextStyle.caption)
