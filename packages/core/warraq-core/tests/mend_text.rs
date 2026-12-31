@@ -191,3 +191,33 @@ fn a_text_made_to_be_slow_is_not() {
     let took = start.elapsed().as_secs();
     assert!(took < 90, "{took} seconds, unoptimised: {said}");
 }
+
+/// Word stretches a line with strokes that lie on each other: each is a
+/// letter of the file, and none is the one before it drawn again.
+#[test]
+fn letters_in_a_row_that_overlap_are_all_read() {
+    let mut doc = PdfDocument::open(file("coretext-geezapro-paragraphs"), None).unwrap();
+    let page = *doc.doc_ref().get_pages().values().next().unwrap();
+    let content = Stream::new(
+        Dictionary::new(),
+        b"BT /Plain 12 Tf -2.4 Tc 100 500 Td (Billl) Tj ET".to_vec(),
+    );
+    let font =
+        lopdf::dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" };
+    let model = doc.doc_mut();
+    let (content, font) = (model.add_object(content), model.add_object(font));
+    let dict = model.get_dictionary_mut(page).unwrap();
+    dict.set("Contents", content);
+    dict.set(
+        "Resources",
+        lopdf::dictionary! { "Font" => lopdf::dictionary! { "Plain" => font } },
+    );
+    for id in [content, font, page] {
+        doc.mark_touched(id);
+    }
+    let read = Document::open(doc.save_to_vec().unwrap(), None)
+        .unwrap()
+        .extract_text(0)
+        .unwrap();
+    assert_eq!(read.matches('l').count(), 3, "{read}");
+}
