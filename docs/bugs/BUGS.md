@@ -8,7 +8,7 @@ own work checked.
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 102 | 4 (C3, C6, K4, H26) | 13 | 65 | -4 | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
+| 102 | 4 (C3, C6, K4, H26) | 13 | 61 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
