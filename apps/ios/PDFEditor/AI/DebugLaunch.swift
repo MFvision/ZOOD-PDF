@@ -33,7 +33,18 @@ enum DebugLaunch {
         #endif
     }
 
+    /// `-warraqTry <name>`: one thing done differently, to see which of them
+    /// lets the iPad's screen settle.
+    static func trying(_ name: String) -> Bool {
+        #if DEBUG
+        tried == name
+        #else
+        false
+        #endif
+    }
+
     #if DEBUG
+    private static let tried = UserDefaults.standard.string(forKey: "warraqTry") ?? ""
     static let drawn = Drawn()
 
     final class Drawn: @unchecked Sendable {
@@ -87,7 +98,7 @@ enum DebugLaunch {
                     String(format: "at %.1f s %@ %.2f s, computed %.2f s", asked.timeIntervalSince(begun), word, Date().timeIntervalSince(asked), computed() - before)
                 }
                 if answered.wait(timeout: .now() + 2) == .timedOut {
-                    func ask() { try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8) }
+                    func ask() { if tried.isEmpty { try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8) } }
                     ask()
                     while answered.wait(timeout: .now() + 5) == .timedOut {
                         write(said("still held after") + drawn.summary())

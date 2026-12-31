@@ -11,7 +11,7 @@ final class ArrivalsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(sharing files: [(fixture: String, name: String)], language: String) throws -> XCUIApplication {
+    private func launch(sharing files: [(fixture: String, name: String)], language: String, trying: String = "") throws -> XCUIApplication {
         let folder = FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in files {
@@ -31,12 +31,11 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqShare", folder.path,
             "-warraqHoldups", holdups.path,
         ]
-        // UIKit names the view that never settles.
-        app.launchArguments += ["-UIViewLayoutFeedbackLoopDebuggingThreshold", "100"]
+        if !trying.isEmpty { app.launchArguments += ["-warraqTry", trying] }
         // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
         addTeardownBlock {
             let held = (try? String(contentsOf: holdups, encoding: .utf8)) ?? "none"
-            print("HOLDUPS \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
+            print("HOLDUPS \(trying) \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
         }
         app.launch()
         return app
@@ -84,6 +83,20 @@ final class ArrivalsUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars.element(boundBy: 0).waitForExistence(timeout: 10))
             shot("shared-sign-\(language)")
             app.terminate()
+        }
+    }
+
+    /// Which one change lets the iPad's screen settle as a shared file opens.
+    func testWhatKeepsTheScreenBusy() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "seen on the iPad alone")
+        continueAfterFailure = true
+        for language in ["ar", "en"] {
+            for change in ["none", "late", "openlate", "steady", "pane", "stay", "strip", "nopath"] {
+                let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: language, trying: change)
+                // Nothing is asked of the app: a question to it takes its time too.
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 22))
+                app.terminate()
+            }
         }
     }
 

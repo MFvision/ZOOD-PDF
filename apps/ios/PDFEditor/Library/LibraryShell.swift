@@ -389,6 +389,7 @@ struct LibraryShell: View {
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
             lock.lock()
+            if DebugLaunch.trying("openlate") { try? await Task.sleep(for: .seconds(1)) }
             restoreScene()
         }
     }
@@ -440,7 +441,7 @@ struct LibraryShell: View {
             // deleted and "See all" open in this column, with a way back,
             // and the column beside it stays the document's. (Without the
             // stack they took the document's column and hid what was opened.)
-            NavigationStack(path: $columnPath) {
+            NavigationStack(path: DebugLaunch.trying("nopath") ? .constant(NavigationPath()) : $columnPath) {
                 // The actions sit with the content, where the design target
                 // puts them, and where they are in portrait too (the sidebar
                 // is then an overlay).
@@ -509,7 +510,17 @@ struct LibraryShell: View {
     /// the Library comes back when it is closed. Wider screens keep their
     /// columns as the person left them.
     private func arrangeBook() {
+        if DebugLaunch.trying("late") {
+            Task { @MainActor in arrange() }
+        } else {
+            arrange()
+        }
+    }
+
+    private func arrange() {
         guard bookWidth else { return }
+        if DebugLaunch.trying("stay"), library.opened != nil { return }
+        DebugLaunch.count("arranged, open \(library.opened != nil)")
         if library.opened != nil {
             columnVisibility = .detailOnly
         } else {
@@ -1079,7 +1090,13 @@ private struct LibraryColumn: ViewModifier {
     func body(content: Content) -> some View {
         let width = half.map { max($0, 280) }
         let _ = DebugLaunch.count("LibraryColumn \(half ?? 0)")
-        return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
+        return Group {
+            if DebugLaunch.trying("pane") {
+                content
+            } else {
+                content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
+            }
+        }
     }
 }
 
