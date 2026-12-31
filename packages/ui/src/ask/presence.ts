@@ -1,3 +1,4 @@
+import { onlyLogged, orReport } from '../core/failures';
 import { invokeHost, isTauriHost } from '../core/host-tauri';
 
 /**
@@ -15,8 +16,14 @@ export async function presenceSettings(): Promise<Presence | null> {
   return ((await invokeHost('presence_settings').catch(() => null)) as Presence | null) ?? null;
 }
 
-/** Turns the bubble on or off, or tells the tray the app's language. */
+/**
+ * Turns the bubble on or off, or tells the tray the app's language. A bubble
+ * that could not be kept for the next start is said in words; the language is
+ * the app's own to keep, and the tray is told it again at the next start.
+ */
 export async function configurePresence(change: { bubble?: boolean; lang?: string }): Promise<Presence | null> {
   if (!isTauriHost()) return null;
-  return ((await invokeHost('presence_configure', change).catch(() => null)) as Presence | null) ?? null;
+  const work = () => invokeHost('presence_configure', change);
+  const answer = change.bubble === undefined ? await work().catch(onlyLogged('telling the tray the language')) : await orReport('settingKept', work);
+  return (answer as Presence | null | undefined) ?? null;
 }

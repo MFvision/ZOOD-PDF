@@ -57,9 +57,8 @@ fn load<R: Runtime>(app: &AppHandle<R>) -> QuitSettings {
 
 fn store<R: Runtime>(app: &AppHandle<R>, settings: QuitSettings) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("E_IO: {e}"))?;
     let text = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(FILE), text).map_err(|e| format!("E_IO: {e}"))
+    crate::save::keep(&dir.join(FILE), text.as_bytes())
 }
 
 /// Settings › General: whether Quit asks while documents are open.
@@ -102,12 +101,13 @@ fn what_to_ask(open: u32, unsaved: u32, ask_when_open: bool) -> Ask {
 }
 
 fn turn_asking_off<R: Runtime>(app: &AppHandle<R>) {
-    let _ = store(
-        app,
-        QuitSettings {
-            ask_when_open: false,
-        },
-    );
+    let off = QuitSettings {
+        ask_when_open: false,
+    };
+    // The app is on its way out: nobody is left to read a notice.
+    if let Err(e) = store(app, off) {
+        crate::core_bridge::debug_log(format!("quit: {e}"));
+    }
 }
 
 /// Quit from the menu or Cmd+Q.

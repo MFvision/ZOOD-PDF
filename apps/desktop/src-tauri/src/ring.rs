@@ -640,7 +640,7 @@ pub fn ring_configure<R: Runtime>(
     BACKGROUND.store(background, Ordering::Relaxed);
     if let Some(path) = settings_path(&app) {
         let bytes = serde_json::to_vec(&settings).map_err(|e| format!("E_IO: {e}"))?;
-        std::fs::write(&path, bytes).map_err(|e| format!("E_IO: {}: {e}", path.display()))?;
+        crate::save::keep(&path, &bytes)?;
     }
     autostart(background)?;
     show_tray(&app, background);
@@ -690,11 +690,7 @@ fn autostart(on: bool) -> Result<(), String> {
         let path =
             PathBuf::from(home).join("Library/LaunchAgents/app.warraq.desktop.background.plist");
         if on {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| format!("E_IO: {e}"))?;
-            }
-            std::fs::write(&path, launch_agent(&exe.to_string_lossy()))
-                .map_err(|e| format!("E_IO: {e}"))
+            crate::save::keep(&path, launch_agent(&exe.to_string_lossy()).as_bytes())
         } else {
             match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("E_IO: {e}")),
