@@ -516,24 +516,9 @@ The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows ro
   too, and fails when they pass, so a fix and its proof share one wait for a Mac.
 - Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
   before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
-  of its first page lost a real page, because the iPhone leaves such copies out by itself. Corrected; the run
-  started by hand after this commit is its proof.
   of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
   copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
   places. Each page of such a file is now read by itself; the test gives every page its own width.
-- Ask ZOOD on the iPhone took a tool's word anywhere for a command ("كم عدد سكان الرياض" opened the
-  scanner) and opened a file that shared any letters with what was said. A command must now be built
-  like one, and a file is opened only when every telling word of what was said is in its name
-  (`PDFEditor/AI/CommandBook.swift`, `CommandTests`). Rows P21 and P22 of the iPhone break-test.
-- With the largest letters, the words on small buttons broke in the middle and Arabic's joined
-  letters came apart (P28). Those rows now stand one under the other (`RowOrStack`).
-- On an iPad, 23 English texts called it an iPhone; they say "this device" now, and
-  `check-arabic.py` fails one that does not (P30). Redact and Prepare form had the keys of Reader
-  Mode and Pages; they are Command-Shift-R and Command-Shift-P now (P29).
-- The App Store pictures of 0.2.0 showed the old code name in the sample pages. They have papers of
-  their own now (`scripts/ios/store-samples.mjs`, `tests/fixtures/store/`), and the pictures of the
-  phone remote, sharing and Settings from PR 125 are in. Taking them is a run of the
-  `App Store screenshots` workflow; nothing goes to a store by itself.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
