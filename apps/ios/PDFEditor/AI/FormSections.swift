@@ -8,14 +8,20 @@ import WarraqCore
 /// say so (docs/bugs/BUGS.md, A33 and A35). The desktop's rules, `aboutOthers` in
 /// `packages/ui/src/forms/blankOffers.ts`; a change there belongs here too.
 enum FormSections {
-    /// A box and its label, in the space the page's lines are in (y down).
+    /// A box, by its name in the file, and its label, in the space the page's lines are in (y down).
     struct Placed: Equatable, Sendable {
         let id: String
         let label: String
         let rect: CGRect
+        /// Its hint in the file.
+        var tooltip = ""
 
         fileprivate var key: String { FormLabel.labelKey(label) }
         fileprivate var isRightToLeft: Bool { label.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
+        fileprivate var detail: FormDetail? {
+            guard case .mine(let detail) = FormLabel.reading(label: label, tooltip: tooltip, name: id) else { return nil }
+            return detail
+        }
         fileprivate var asksForWork: Bool {
             guard case .mine(let detail) = FormLabel.read(label) else { return false }
             return ofWork.contains(detail)
@@ -65,7 +71,24 @@ enum FormSections {
     /// may be on one page and the tenant on the next.
     static func aboutOthers(_ pages: [Page]) -> Set<String> {
         let roles = pages.reduce(into: Set<FormLabel.Role>()) { $0.formUnion(self.roles(on: $1)) }
-        return pages.reduce(into: []) { $0.formUnion(aboutOthers(on: $1, roles: roles)) }
+        var asked: Set<String> = []
+        var ticked: [(id: String, asks: FormDetail, called: Set<String>)] = []
+        for page in pages {
+            let read = aboutOthers(on: page, roles: roles)
+            asked.formUnion(read.asked)
+            for place in page.places where !read.asked.contains(place.id) {
+                guard let called = read.called[place.id], let detail = place.detail else { continue }
+                // One name, in either language.
+                ticked.append((place.id, detail == .nameArabic ? .nameEnglish : detail, called))
+            }
+        }
+        // "Patient" and "Insured" are each the person on a form that has one
+        // of them. Where both are asked for the same, they may be two people,
+        // and nothing here says which one is the person (A37, 2026-12-31).
+        for one in ticked where !one.called.contains(FormLabel.you) {
+            if ticked.contains(where: { $0.asks == one.asks && $0.called.isDisjoint(with: one.called) }) { asked.insert(one.id) }
+        }
+        return asked
     }
 
     /// The same for a form of one page.
@@ -113,8 +136,12 @@ enum FormSections {
             && !FormLabel.headsAnUnknown(text)
     }
 
-    private static func aboutOthers(on page: Page, roles: Set<FormLabel.Role>) -> Set<String> {
+    /// The boxes of one page that are asked about, and what the others are
+    /// said to be: what each box's label calls the person, or the one before
+    /// it under the same heading, or the heading.
+    private static func aboutOthers(on page: Page, roles: Set<FormLabel.Role>) -> (asked: Set<String>, called: [String: Set<String>]) {
         var out: Set<String> = []
+        var called: [String: Set<String>] = [:]
         let places = page.places
         let pieces = joined(page.lines)
         let headings = Self.headings(of: places, among: pieces)
@@ -129,7 +156,7 @@ enum FormSections {
 
         // From the top down: the short lines since the last box are the
         // heading of those that follow.
-        var sections: [(aboutAnother: Bool, ofTheCompany: Bool, maybeByTitle: Bool, places: [Placed])] = []
+        var sections: [(aboutAnother: Bool, ofTheCompany: Bool, maybeByTitle: Bool, called: Set<String>, places: [Placed])] = []
         var next = 0
         var last: CGRect?
         for (at, place) in written.enumerated() {
@@ -165,11 +192,15 @@ enum FormSections {
                     aboutAnother: another || unknown || parties.compactMap { $0 }.contains { !alone($0) },
                     ofTheCompany: heads.contains(where: FormLabel.headsTheCompany),
                     maybeByTitle: titles.contains(.maybeAnother) && !heads.contains(where: FormLabel.namesTheFiller),
+                    called: heads.reduce(into: []) { $0.formUnion(FormLabel.called(in: $1)) },
                     places: []
                 ))
             }
             sections[sections.count - 1].places.append(place)
+            let itself = FormLabel.called(in: place.label)
+            if !itself.isEmpty { sections[sections.count - 1].called = itself }
             let section = sections[sections.count - 1]
+            if !section.called.isEmpty { called[place.id] = section.called }
             if section.aboutAnother {
                 out.insert(place.id)
             } else if section.maybeByTitle || section.ofTheCompany, !FormLabel.namesTheFiller(place.label),
@@ -209,7 +240,7 @@ enum FormSections {
                 }
             }
         }
-        return out
+        return (out, called)
     }
 
     /// The words in the pieces a person sees: side by side with no wide gap,

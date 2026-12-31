@@ -127,7 +127,8 @@ enum FormAutofill {
                                            box: FormBox.coreName(of: name, among: known).flatMap { takes[$0] } ?? FormBox(maxLength: widget.maximumLength)))
             }
             pages.append(FormSections.Page(
-                places: found[first...].map { FormSections.Placed(id: $0.name, label: $0.label, rect: $0.rect) }, lines: lines,
+                places: found[first...].map { FormSections.Placed(id: $0.name, label: $0.label, rect: $0.rect, tooltip: $0.tooltip) },
+                lines: lines,
                 ticks: all.filter { $0.widgetFieldType == .button }.map { storedRect(fromUser: $0.bounds, in: frame) }))
         }
         // "Mobile" under "Guarantor details" is the guarantor's. Away from the

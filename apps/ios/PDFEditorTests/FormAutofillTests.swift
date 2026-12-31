@@ -792,6 +792,55 @@ final class FormAutofillTests: XCTestCase {
         }
     }
 
+    /// More of what a form calls the person who fills it in, and «الرئيسي»,
+    /// which is "main" and not somebody's head (A36).
+    func testMoreNamesForThePersonAndTheMainOne() {
+        for heading in [
+            "Signatory details", "Signatory", "Declarant", "مقدم الطلب الرئيسي", "العنوان الرئيسي", "المتقدم الرئيسي", "النزيل",
+            "بيانات النزيل", "المشتكي", "بيانات المشتكي", "الحاضر",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
+        for (first, second) in [
+            ("Employee", "Signatory"), ("Company", "Signatory"), ("Owner", "Signatory"), ("Declarant", "Importer"), ("Applicant", "Declarant"),
+        ] {
+            XCTAssertTrue(asked([[first], ["Name:"], [second], ["Mobile:"]]).contains("3.0"), "\(first), \(second)")
+        }
+        for (first, second) in [("الزائر", "النزيل"), ("الشركة", "المشتكي"), ("الموظف", "المشتكي")] {
+            XCTAssertTrue(asked([[first], ["الاسم:"], [second], ["رقم الجوال:"]]).contains("3.0"), "\(first), \(second)")
+        }
+        for heading in [
+            "Authorised signatory", "Bank signatory", "Bank owner", "مالك البنك", "المشتكى عليه", "رئيس القسم", "الرئيس المباشر", "رئيسه",
+            "المقر الرئيسي", "المحاضر",
+        ] { XCTAssertEqual(asked(under(heading)), ["1.0", "2.0"], heading) }
+    }
+
+    /// "Patient" and "Insured" are each what a form calls the person, and
+    /// both had their details turned on (A37).
+    func testWhereTwoPartsAskForTheSameNeitherIsTurnedOn() {
+        let all = ["1.0", "2.0", "4.0", "5.0"]
+        for (first, second) in [
+            ("Policy holder", "Insured"), ("Patient", "Insured"), ("Student", "Employee"), ("Card holder", "Passenger"), ("المريض", "المؤمن له"),
+            ("المريض", "الموظف"), ("صاحب الوثيقة", "المؤمن له"),
+        ] { XCTAssertEqual(asked(under(first) + under(second)), all, "\(first), \(second)") }
+        // The owner is asked where somebody is insured, or holds the account.
+        for other in ["المؤمن له", "صاحب الحساب", "صاحب الوثيقة"] {
+            XCTAssertTrue(asked(under("المالك") + under(other)).contains("1.0"), other)
+            XCTAssertTrue(asked(under(other) + under("المالك")).contains("4.0"), other)
+        }
+        // "You" is nobody else, and the other part is asked.
+        XCTAssertEqual(asked(under("Your details") + under("Patient")), ["4.0", "5.0"])
+        XCTAssertEqual(asked([["المستفيد من الخدمة"], ["بيانات المريض"], ["الاسم:"], ["رقم الجوال:"], ["مقدم الطلب"], ["الاسم:"], ["رقم الجوال:"]]), ["2.0", "3.0"])
+        // Only what both ask for.
+        XCTAssertEqual(asked([["Patient"], ["Name:"], ["Email:"], ["Insured"], ["Name:"], ["Mobile:"]]), ["1.0", "4.0"])
+        // The labels say it as headings do.
+        XCTAssertEqual(asked([["Patient name:"], ["Mobile:"], ["Employee name:"], ["Mobile:"], ["Email:"]]), ["0.0", "1.0", "2.0", "3.0"])
+        XCTAssertEqual(asked([["اسم المريض:"], ["اسم الموظف:"]]), ["0.0", "1.0"])
+        // The same person named twice, or signing at the end.
+        XCTAssertEqual(asked(under("Employee details") + under("Employee contact information")), [])
+        XCTAssertEqual(asked([["Personal details"], ["Name:"], ["Mobile:"], ["Employee declaration"], ["Name:"]]), [])
+        XCTAssertEqual(asked(under("Patient") + under("Contact details")), [])
+        XCTAssertEqual(asked(under("الموظف") + under("بيانات الموظفة")), [])
+    }
+
     private func isArabic(_ text: String) -> Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
 
     private func under(_ heading: String) -> [[String]] {
