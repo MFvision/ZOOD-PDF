@@ -95,7 +95,11 @@ struct EditBar: View {
         divider
         ForEach(EditModel.Mode.allCases) { mode in
             barButton(mode.title, mode.symbol, id: "edit.mode.\(mode.rawValue)", selected: edit.mode == mode) {
-                withAnimation(Motion.travel(reduceMotion: reduceMotion)) { edit.mode = mode }
+                guard edit.hasDraft else {
+                    withAnimation(Motion.travel(reduceMotion: reduceMotion)) { edit.mode = mode }
+                    return
+                }
+                Task { await edit.choose(mode) }
             }
         }
         divider
