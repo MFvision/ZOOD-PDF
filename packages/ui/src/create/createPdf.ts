@@ -183,9 +183,11 @@ export interface CreateReport {
   unreadable: string[];
   /** Files too large to read here once uncompressed (a zip bomb, or near enough). */
   tooLarge: string[];
+  /** Scans (TIFF) with pages, or parts of pages, that could not be read. */
+  cutShort: string[];
 }
 
-type PartReport = Omit<CreateReport, 'unreadable' | 'tooLarge'>;
+type PartReport = Omit<CreateReport, 'unreadable' | 'tooLarge' | 'cutShort'>;
 
 /** Nothing could be made: which files could not be read, and which were too large to. */
 export class CreateError extends Error {
@@ -328,7 +330,7 @@ async function createFromPictures(
   files: readonly CreateFile[],
   options: CreateOptions,
   env: CreateEnvironment,
-): Promise<{ bytes: ArrayBuffer; report: PartReport; unreadable: string[] } | null> {
+): Promise<{ bytes: ArrayBuffer; report: PartReport; unreadable: string[]; cutShort: string[] } | null> {
   const unreadable: string[] = [];
   const blobs: ArrayBuffer[] = [];
   const kept: string[] = [];
@@ -342,7 +344,7 @@ async function createFromPictures(
   }
   if (blobs.length === 0) return null;
   const paper = options.paper === 'auto' ? 'own' : { width: PAPER[options.paper][0], height: PAPER[options.paper][1] };
-  const { result, blobs: out } = await env.callStatic<{ pages: number; leftOut: number[] }>(
+  const { result, blobs: out } = await env.callStatic<{ pages: number; leftOut: number[]; cutShort?: number[] }>(
     'create.images',
     {
       paper,
@@ -354,9 +356,10 @@ async function createFromPictures(
     blobs,
   );
   for (const k of result.leftOut) if (kept[k]) unreadable.push(kept[k]);
+  const cutShort = (result.cutShort ?? []).flatMap((k) => kept[k] ?? []);
   const bytes = out[0];
   if (!bytes) return null;
-  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false }, unreadable };
+  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false }, unreadable, cutShort };
 }
 
 function mimeOf(name: string): string {
@@ -374,7 +377,7 @@ function mimeOf(name: string): string {
  */
 export async function createPdf(files: readonly CreateFile[], options: CreateOptions, env: CreateEnvironment): Promise<CreateResult> {
   const parts: ArrayBuffer[] = [];
-  const report: CreateReport = { pages: 0, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
+  const report: CreateReport = { pages: 0, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [], cutShort: [] };
   let pictures: CreateFile[] = [];
   const add = (made: { bytes: ArrayBuffer; report: PartReport }) => {
     parts.push(made.bytes);
@@ -394,6 +397,7 @@ export async function createPdf(files: readonly CreateFile[], options: CreateOpt
     if (made) {
       add(made);
       report.unreadable.push(...made.unreadable);
+      report.cutShort.push(...made.cutShort);
     } else report.unreadable.push(...pictures.map((p) => p.name));
     pictures = [];
   };
