@@ -359,6 +359,10 @@ describe('a small quantity alone in a cell', () => {
     expect(read([w('4م', 91)], [w('p4', 84)])).toEqual(['4م']);
     expect(read([w('من', 91)], [w('OK', 95)])).toEqual(['من']);
   });
+  it('is the surer of two that differ in a digit, a range too', () => {
+    expect(read([w('3-7', 77)], [w('5-7', 96)])).toEqual(['5-7']);
+    expect(read([w('3-7', 92)], [w('5-7', 91)])).toEqual(['3-7']);
+  });
   it('is not given up for one without its sign on a second look', () => {
     expect(betterReading([w('12', 95)], [w('1/2', 93)])).toBe(false);
     expect(betterReading([w('7.5', 93)], [w('75', 95)])).toBe(true);

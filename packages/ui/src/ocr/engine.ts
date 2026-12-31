@@ -419,8 +419,9 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     if (cells.length === 0) return { byLine, unclear: 0 };
     const reader = others.length === 0 ? primary : await (english ??= tesseract(['eng']));
     const again: LineWord[][][] = [];
-    // Cut as it was, and a little closer: a code one cut makes something else of, the other mostly reads.
-    for (const cuts of [cells.map((k) => boxes[k]!), cells.map((k) => closer(boxes[k]!))]) {
+    // Cut as it was, a little closer and a little wider: a code one cut makes something else of, another mostly reads.
+    for (const cut of [(box: Box) => box, closer, looser]) {
+      const cuts = cells.map((k) => cut(boxes[k]!));
       const read: LineWord[][] = cells.map(() => []);
       for (const chunk of sheetChunks(cuts)) {
         const { sheet, placements } = buildSheet(grey, cuts.slice(chunk.start, chunk.start + chunk.count));

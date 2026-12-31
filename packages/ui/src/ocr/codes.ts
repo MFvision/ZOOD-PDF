@@ -15,8 +15,8 @@ import { piecesIn } from './signs';
 /** All that a code is made of: the only characters these readings may give. */
 export const CODE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
-/** What a code may have been read as; the Arabic model makes «4م» of A4 and «كم» of A5. */
-const LIKE_CODE = /^(?:[A-Za-z0-9]{1,5}|\d{0,3}[\u0621-\u064A]{1,3})$/;
+/** What a code may have been read as; the Arabic model makes «4م» of A4, «كم» of A5 and «6م/م» of M6. */
+const LIKE_CODE = /^(?:[A-Za-z0-9]{1,5}|[\u0621-\u064A]{1,3}|(?=.*\d)(?=.*[\u0621-\u064A])[\d\u0621-\u064A/|."]{2,5})$/;
 const ARABIC = /[\u0621-\u064A]/;
 /** These fill cells of their own, among codes too. */
 const ANSWER = /^(?:لا|نعم)$/;
@@ -37,15 +37,17 @@ export function codeCells(byLine: readonly LineWord[][]): number[] {
   });
 }
 
+/** «4م» and A4: two readings that saw the same digit, each from its own end. On a Mac the second was sure of it at less than 40. */
+const hasDigitOf = (word: LineWord, again: LineWord) => word.text.length === 2 && again.text.length === 2 && /\d/.test(again.text[1]!) && word.text[0] === again.text[1];
+
 /** Whether `again`, held to capitals and digits, tells better than `word` what stands in the cell. */
 function better(word: LineWord, again: LineWord): boolean {
   if (ANSWER.test(word.text)) return false;
   // An Arabic word this short, alone among codes, is seldom one: a fair reading of a code will do («كم» for A5, «الا»
-  // for VI), and a poorer one where it has the 4 of «4م».
-  if (ARABIC.test(word.text) && CODE.test(again.text))
-    return again.confidence >= (word.text.length === 2 && word.text[0] === again.text[1] ? 40 : word.confidence < 95 ? 60 : 90);
+  // for VI), and any, however poor, where it has the 4 of «4م».
+  if (ARABIC.test(word.text) && CODE.test(again.text)) return hasDigitOf(word, again) || again.confidence >= (word.confidence < 95 ? 60 : 90);
   // «Vi» is VI.
-  if (/^[VIX][vix]+$/.test(word.text) && again.text === word.text.toUpperCase()) return again.confidence >= 40;
+  if (/^[VIX][vix]+$/.test(word.text) && again.text === word.text.toUpperCase()) return true;
   if (!CODE.test(again.text) || !/\d/.test(again.text) || again.text.length !== word.text.length) return false;
   // Digits alone may be a number after all: only a sure reading makes a letter of one, and of one read surely only
   // where it began with a 0, as a C does.

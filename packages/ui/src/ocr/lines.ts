@@ -424,7 +424,7 @@ function turnedRound(one: string, other: string): boolean {
  * A small quantity, as a cell of a table holds. The English model was sure of
  * those it read («75» at 97) where the Arabic one made «7/75» or nothing.
  */
-const SMALL = /^\d(?:[.,/]?\d){1,3}$/;
+const SMALL = /^\d(?:[.,/-]?\d){1,3}$/;
 
 /**
  * Whether `bare` is `whole` with the sign between its digits dropped: «7.5»

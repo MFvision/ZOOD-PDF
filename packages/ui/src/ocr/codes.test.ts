@@ -34,9 +34,9 @@ it('a code that reads as none, or as fewer characters than stand there, is told 
 });
 
 it('an Arabic word made of a code is the code, and an answer among codes stays', () => {
-  const byLine = [[cell('4م', 0, 92)], [cell('كم', 1, 82)], [cell('لا', 2, 80)], [cell('كم', 3, 95)], [cell('Vi', 4, 90)]];
-  const again = [[cell('A4', 0, 47)], [cell('A5', 1, 72)], [cell('U4', 2, 80)], [cell('A5', 3, 60)], [cell('VI', 4, 48)]];
-  const { byLine: out, unclear } = settleCodes(pageOf(2, 2, 2, 2, 2), byLine, [0, 1, 2, 3, 4], [again]);
-  expect(out.map(([word]) => word!.text)).toEqual(['A4', 'A5', 'لا', 'كم', 'VI']);
+  const byLine = [[cell('4م', 0, 92)], [cell('كم', 1, 82)], [cell('لا', 2, 80)], [cell('كم', 3, 95)], [cell('Vi', 4, 90)], [cell('6م/م', 5, 30)]];
+  const again = [[cell('A4', 0, 0)], [cell('A5', 1, 72)], [cell('U4', 2, 80)], [cell('A5', 3, 60)], [cell('VI', 4, 8)], [cell('M6', 5, 87)]];
+  const { byLine: out, unclear } = settleCodes(pageOf(2, 2, 2, 2, 2, 2), byLine, [0, 1, 2, 3, 4, 5], [again]);
+  expect(out.map(([word]) => word!.text)).toEqual(['A4', 'A5', 'لا', 'كم', 'VI', 'M6']);
   expect(unclear).toBe(0);
 });
