@@ -42,6 +42,18 @@ export function pdfOf(count: number): Buffer {
   return Buffer.from(`${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1');
 }
 
+/** The two-page scan of the fixtures, its second page in a compression nothing reads: a damaged page. */
+export function damagedScan(): Buffer {
+  const file = readFileSync(new URL('../../../tests/fixtures/create/scan-2pages.tiff', import.meta.url));
+  const first = file.readUInt32LE(4);
+  const second = file.readUInt32LE(first + 2 + 12 * file.readUInt16LE(first));
+  for (let k = 0; k < file.readUInt16LE(second); k += 1) {
+    const tag = second + 2 + 12 * k;
+    if (file.readUInt16LE(tag) === 259) file.writeUInt16LE(9_999, tag + 8);
+  }
+  return file;
+}
+
 interface Doc {
   page_count(): number;
   page_size(index: number): ArrayLike<number>;

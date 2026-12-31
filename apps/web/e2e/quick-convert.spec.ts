@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './helpers';
-import { closed, openQuick, runButton, say, summary } from './quickHost';
+import { closed, damagedScan, openQuick, runButton, say, summary } from './quickHost';
 
 /**
  * The quick window's "Convert to PDF" with all the files in one PDF: a file
@@ -22,6 +22,18 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(summary(page)).toHaveText(say(lang, 'quick.summary', { done: 2, failed: 1 }));
     await expect(page.locator('.quick-file-failed')).toHaveCount(1);
     await expect(page.locator('.quick-file-failed')).toContainText('damaged.png');
+    await page.waitForTimeout(2_000);
+    expect(await closed(page), 'the window stays to be read').toBe(0);
+  });
+
+  test(`a scan with a damaged page, in ${lang === 'ar' ? 'Arabic' : 'English'}: the PDF is made, and the scan is named, not "All done"`, async ({ page, stayLocal: _ }) => {
+    const quick = await openQuick(page, lang, 'topdf', { 'one.png': PICTURE, 'scan.tiff': damagedScan() });
+    await page.getByRole('checkbox', { name: say(lang, 'quick.onePdf') }).check();
+    await runButton(page, lang, 2).click();
+    await expect(summary(page)).toBeVisible();
+    expect(quick.written.map((pages) => pages.length), 'the picture and the page that reads').toEqual([2]);
+    await expect(summary(page)).toContainText(say(lang, 'create.cutShort', { names: 'scan.tiff' }));
+    await expect(summary(page)).not.toContainText(say(lang, 'quick.allDone'));
     await page.waitForTimeout(2_000);
     expect(await closed(page), 'the window stays to be read').toBe(0);
   });
