@@ -5,7 +5,7 @@ import WarraqCore
 /// Which boxes of a page are, or may be, about somebody other than the
 /// person filling it in, by what stands over them and before them: "Mobile"
 /// under "Guarantor details" is the guarantor's, though its own words do not
-/// say so (docs/bugs/BUGS.md, A33). The desktop's rules, `aboutOthers` in
+/// say so (docs/bugs/BUGS.md, A33 and A35). The desktop's rules, `aboutOthers` in
 /// `packages/ui/src/forms/blankOffers.ts`; a change there belongs here too.
 enum FormSections {
     /// A box and its label, in the space the page's lines are in (y down).
@@ -16,6 +16,10 @@ enum FormSections {
 
         fileprivate var key: String { FormLabel.labelKey(label) }
         fileprivate var isRightToLeft: Bool { label.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
+        fileprivate var asksForWork: Bool {
+            guard case .mine(let detail) = FormLabel.read(label) else { return false }
+            return ofWork.contains(detail)
+        }
         /// It names somebody else itself: "Manager's name".
         fileprivate var namesAnother: Bool { FormLabel.read(label) == .other && FormLabel.namesAnotherPerson(label) }
     }
@@ -36,29 +40,91 @@ enum FormSections {
     /// name and the guardian's signature.
     private static let carer = #"(^| )(guardian|parent|parents|(و|ل|ال|لل)?ولي (ال)?امر\p{L}*)( |$)"#
 
+    /// "Name and signature of the approving authority" holds the label "Name"
+    /// and says whose.
+    private static let moreThanALabel = 4
+    /// What a company's part of a form asks that is known of the person: where
+    /// they work, and as what.
+    private static let ofWork: Set<FormDetail> = [.employer, .crNumber, .vatNumber, .jobTitle, .employeeNo]
+
+    /// A page of a form. `lines` are its words, cut where its boxes stand
+    /// (`FormAutofill.pieces`), and `ticks` where its tick boxes are, whose
+    /// words are no headings.
+    struct Page: Sendable {
+        var places: [Placed]
+        var lines: [TextLine]
+        var ticks: [CGRect] = []
+    }
+
     private struct Piece {
         var text: String
         var box: CGRect
     }
 
-    /// The ids of those boxes. `lines` are the page's words, cut where its
-    /// boxes stand (`FormAutofill.pieces`).
-    static func aboutOthers(_ places: [Placed], lines: [TextLine]) -> Set<String> {
-        var out: Set<String> = []
-        let labels = places.map(\.key).filter { !$0.isEmpty }.map { " \($0) " }
-        let pieces = joined(lines)
-        let headings = pieces
+    /// The ids of those boxes, on all the pages of a form together: the owner
+    /// may be on one page and the tenant on the next.
+    static func aboutOthers(_ pages: [Page]) -> Set<String> {
+        let roles = pages.reduce(into: Set<FormLabel.Role>()) { $0.formUnion(self.roles(on: $1)) }
+        return pages.reduce(into: []) { $0.formUnion(aboutOthers(on: $1, roles: roles)) }
+    }
+
+    /// Everybody a page names who might be the person filling it in.
+    private static func roles(on page: Page) -> Set<FormLabel.Role> {
+        var said: Set<FormLabel.Role> = []
+        for piece in headings(of: page.places, among: joined(page.lines)) where !FormLabel.isLetterhead(piece.text) {
+            said.formUnion(FormLabel.roles(in: piece.text))
+        }
+        for place in page.places {
+            let reads = FormLabel.read(place.label)
+            // "Employer" asks the tenant where they work; "Seller name" says
+            // there is a seller. «المستفيد» with an account is whoever is paid.
+            if reads == .other || FormLabel.namesTheFiller(place.label) {
+                said.formUnion(FormLabel.roles(in: place.label))
+            } else if case .mine(let detail) = reads, detail.isOfABank {
+                said.insert(.paid)
+            }
+        }
+        return said
+    }
+
+    /// The short lines of a page that are no box's label, from the top down.
+    private static func headings(of places: [Placed], among pieces: [Piece]) -> [Piece] {
+        let labels = places.map(\.key).filter { !$0.isEmpty }.map { (text: " \($0) ", words: $0.split(separator: " ").count) }
+        return pieces
             .filter { piece in
-                let said = FormLabel.labelKey(piece.text)
                 guard piece.text.split(whereSeparator: \.isWhitespace).count <= headingWords, matches(piece.text, #"\p{L}{2}"#) else { return false }
-                return !labels.contains { $0.contains(" \(said) ") || " \(said) ".contains($0) }
+                let said = FormLabel.labelKey(piece.text), words = said.split(separator: " ").count
+                return said.isEmpty || !labels.contains {
+                    $0.text.contains(" \(said) ") || (" \(said) ".contains($0.text) && words - $0.words < moreThanALabel)
+                }
             }
             .sorted { $0.box.minY < $1.box.minY }
+    }
+
+    /// Whether what follows a heading is the person's whatever stands above
+    /// it: "Personal details".
+    private static func settles(_ text: String) -> Bool {
+        FormLabel.title(text) == .notATitle && FormLabel.namesTheFiller(text) && !FormLabel.headsTheOffice(text)
+            && !FormLabel.headsAnUnknown(text)
+    }
+
+    private static func aboutOthers(on page: Page, roles: Set<FormLabel.Role>) -> Set<String> {
+        var out: Set<String> = []
+        let places = page.places
+        let pieces = joined(page.lines)
+        let headings = Self.headings(of: places, among: pieces)
+        // "Owner" is the person where nobody else on the form could be.
+        func alone(_ party: Int) -> Bool {
+            roles.allSatisfy { $0 == .party(party) || ($0 == .paid && !FormLabel.isPaid(party)) }
+        }
+        func standsBeside(_ piece: Piece, _ rect: CGRect) -> Bool {
+            abs(piece.box.midY - rect.midY) < max(rect.height, piece.box.height) * 0.7
+        }
         let written = places.sorted { $0.rect.maxY < $1.rect.maxY }
 
         // From the top down: the short lines since the last box are the
         // heading of those that follow.
-        var sections: [(aboutAnother: Bool, maybeByTitle: Bool, places: [Placed])] = []
+        var sections: [(aboutAnother: Bool, ofTheCompany: Bool, maybeByTitle: Bool, places: [Placed])] = []
         var next = 0
         var last: CGRect?
         for (at, place) in written.enumerated() {
@@ -67,8 +133,7 @@ enum FormSections {
                 let piece = headings[next]
                 next += 1
                 // On the line of a box it stands with that box, and heads nothing.
-                let beside = written.contains { abs(piece.box.midY - $0.rect.midY) < max($0.rect.height, piece.box.height) * 0.7 }
-                if !beside { group.append(piece) }
+                if !written.contains(where: { standsBeside(piece, $0.rect) }) { group.append(piece) }
             }
             let onTheSameLine = last.map { sameRow($0, place.rect) } ?? false
             if sections.isEmpty || (!group.isEmpty && !onTheSameLine) {
@@ -79,19 +144,33 @@ enum FormSections {
                 let heads = zip(group, titles).filter { $0.1 == .notATitle }.map { $0.0.text }
                 // "For office use only" beside a title is a box of its own:
                 // what is under the title, or "Personal details", is not in it.
-                let own = group.indices.last {
-                    titles[$0] != .notATitle || (FormLabel.namesTheFiller(group[$0].text) && !FormLabel.headsTheOffice(group[$0].text))
-                } ?? -1
-                let ofTheOffice = group.indices.contains { $0 > own && titles[$0] == .notATitle && FormLabel.headsTheOffice(group[$0].text) }
+                let own = group.indices.last { titles[$0] != .notATitle || settles(group[$0].text) } ?? -1
+                // Only what comes after those counts. The name over the first
+                // part is that of whoever made the form.
+                let after = group.indices
+                    .filter { $0 > own && titles[$0] == .notATitle && !(sections.isEmpty && FormLabel.isLetterhead(group[$0].text)) }
+                    .map { group[$0] }
+                let parties = heads.map(FormLabel.headsAParty)
+                let another = zip(heads, parties).contains { $0.1 == nil && FormLabel.namesAnotherPerson($0.0) }
+                    || after.contains { FormLabel.headsTheOffice($0.text) }
+                let unknown = after.contains { piece in
+                    FormLabel.headsAnUnknown(piece.text) && !page.ticks.contains { standsBeside(piece, $0) }
+                }
                 sections.append((
-                    aboutAnother: ofTheOffice || heads.contains { FormLabel.namesAnotherPerson($0) || FormLabel.headsAnUnknown($0) },
+                    aboutAnother: another || unknown || parties.compactMap { $0 }.contains { !alone($0) },
+                    ofTheCompany: heads.contains(where: FormLabel.headsTheCompany),
                     maybeByTitle: titles.contains(.maybeAnother) && !heads.contains(where: FormLabel.namesTheFiller),
                     places: []
                 ))
             }
             sections[sections.count - 1].places.append(place)
             let section = sections[sections.count - 1]
-            if section.aboutAnother || (section.maybeByTitle && !FormLabel.namesTheFiller(place.label)) { out.insert(place.id) }
+            if section.aboutAnother {
+                out.insert(place.id)
+            } else if section.maybeByTitle || section.ofTheCompany, !FormLabel.namesTheFiller(place.label),
+                      !(section.ofTheCompany && place.asksForWork) {
+                out.insert(place.id)
+            }
             last = place.rect
         }
 

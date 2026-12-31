@@ -591,9 +591,194 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(asked([["العيادة"], ["اسم الطبيب:"], ["اسم المريض:"], ["رقم الجوال:"]]), [])
     }
 
-    /// The ids of the boxes asked about. A row is what stands on one line,
-    /// from the right in Arabic; a word with a colon has a box.
-    private func asked(_ rows: [[String]]) -> [String] {
+    // MARK: A heading of words that are not known
+
+    // Every trade there is cannot be listed: under "Notary" or «أمين الصندوق»
+    // the boxes were filled with the person's own details, ticked. Now only
+    // under a heading of ordinary words are they (A35, 2026-12-31).
+    func testUnderSomebodyByTheirTradeOrTheCompanyTheBoxesAreAsked() {
+        for heading in [
+            "School principal", "Hospital pharmacist", "Visit host", "Application assessor", "Interviewer",
+            "Site engineer", "Course instructor", "Head teacher", "Contractor", "Bank teller", "Technician",
+            "The translator", "Employer", "Company", "Company information", "Organisation details", "Your employer",
+            "مستقبل الطلب", "مقيم الطلب", "محرر النموذج", "جهة العمل", "بيانات جهة العمل", "الشركة",
+            "بيانات المنشأة", "صيدلي المستشفى", "مضيف الزيارة", "ناظر المدرسة", "عميد الكلية", "المهندس", "المترجم",
+            "المستشار",
+        ] {
+            XCTAssertEqual(asked(under(heading)), ["1.0", "2.0"], heading)
+            let arabic = isArabic(heading)
+            XCTAssertEqual(asked([[arabic ? "البريد الإلكتروني:" : "Email:"], [heading], [arabic ? "رقم الجوال:" : "Mobile:"]]), ["2.0"], heading)
+        }
+    }
+
+    func testUnderAHeadingOfOrdinaryWordsNothingIsAsked() {
+        for heading in [
+            "Section B", "Preferences", "Gender", "Cover letter", "Purchase order", "Career", "Disclaimer",
+            "Waiver", "Other", "Register", "Money transfer", "Horizon Trading Company", "Employment", "Customer",
+            "New member", "Membership number", "Please use capital letters", "Medical history",
+            "Engineer registration form", "Trainer application", "Company visit request", "October", "موعد الزيارة",
+            "موضوع الطلب", "سبب الزيارة", "مدة التصريح", "مرفقات الطلب", "ملخص الطلب", "مريض العيادة",
+            "شركة الأفق للتجارة", "القسم الأول", "الحالة الاجتماعية", "معلومات العمل", "مقدمة", "ملاحظات",
+            "نموذج تسجيل مهندس", "المتقدم",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
+        for heading in [
+            "Contact details", "Personal data", "Section 2: contact information", "Part two", "Step 1",
+            "Terms and conditions", "Declaration", "Marital status", "Work experience", "Education", "Skills",
+            "Languages", "Payment method", "Annual leave", "Leave type", "Loan amount", "Rental agreement",
+            "Employment contract", "Salary certificate", "Reason for leave", "Travel details", "Order details",
+            "Subscription type", "Date and time", "Notes", "Additional information", "Home address", "Bank details",
+            "Required documents", "Please complete all fields", "Fields marked with * are required", "January 2027",
+            "Ref no 1204", "Kingdom of Saudi Arabia", "Riyadh University", "Ministry of Health",
+            "We are happy to help you", "Customer satisfaction survey", "Main contact", "Leave dates",
+            "End of service", "Confidential", "HR-FM-01", "www.example.sa", "بيانات التواصل", "البيانات الأساسية",
+            "القسم الثاني", "الجزء الثالث: بيانات الاتصال", "الشروط والأحكام", "إقرار وتعهد", "المؤهلات العلمية",
+            "الخبرات العملية", "اللغات", "طريقة الدفع", "نوع الإجازة", "إجازة سنوية", "مبلغ القرض", "عقد إيجار",
+            "عقد عمل", "شهادة راتب", "المستندات المطلوبة", "معلومات إضافية", "عنوان السكن", "البيانات البنكية",
+            "يرجى تعبئة جميع الحقول", "المملكة العربية السعودية", "وزارة الصحة", "جامعة الملك سعود",
+            "بسم الله الرحمن الرحيم", "يناير 2027", "أولاً: البيانات الشخصية", "الدورات التدريبية", "الحساب البنكي",
+            "إخلاء طرف", "سري للغاية",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
+    }
+
+    func testUnderAHeadingNobodyListedTheBoxesAreAsked() {
+        for heading in [
+            "Notary", "Approving authority", "Midwife", "Paramedic", "Chef", "Judge", "Sheikh", "Committee members",
+            "Interview panel", "References", "Family", "Ahmed Saleh",
+            "Name and signature of the approving authority", "Insurance company", "Other contact",
+            "Property holder", "Approval", "Notary public details", "Bank staff", "Employee of the bank", "Pay to",
+            "Work contact", "The bank", "Social worker", "Previous owner", "Buyer 2", "كاتب العدل", "المراقب",
+            "أمين الصندوق", "رائد الصف", "الباحث الاجتماعي", "المرشد الطلابي", "القاضي", "العمدة", "لجنة المقابلة",
+            "أعضاء اللجنة", "صاحب الصلاحية", "أمين السر", "شيخ القبيلة", "المعرف", "المزكي", "صاحب المنزل",
+            "مقدم الخدمة", "شركة التأمين", "أحمد صالح", "جهة الاعتماد", "موظف البنك", "موظف الاستلام",
+            "المراجع الداخلي", "القسم المالي", "المالك أو الوكيل",
+        ] {
+            XCTAssertEqual(asked(under(heading)), ["1.0", "2.0"], heading)
+            // A title over it does not make it the person's.
+            let arabic = isArabic(heading)
+            XCTAssertEqual(asked([[arabic ? "نموذج طلب" : "Application form"], [heading], [arabic ? "رقم الجوال:" : "Mobile:"]]), ["2.0"], heading)
+        }
+    }
+
+    func testTheOwnerOrTheTenantIsThePersonWhereNobodyElseCouldBe() {
+        for heading in [
+            "Owner", "Owner details", "Buyer", "Purchaser", "Tenant", "Tenant information", "Lessee", "Donor",
+            "Jobseeker", "Job seeker", "Taxpayer", "Tourist", "Consumer", "Depositor", "Exhibitor", "Competitor",
+            "Contributor", "Petitioner", "Worker", "Pensioner", "Shareholder", "Farmer", "Fisher", "Pilgrim",
+            "Investor", "Account holder", "Card holder", "المستفيد", "المراجع", "المالك", "بيانات المالك",
+            "المشتري", "المستأجر", "المتبرع", "المكلف", "المودع", "المتقاعد", "المزارع", "الحاج", "المعتمر",
+            "المساهم", "المتسابق", "المستثمر", "العامل", "الباحث عن عمل", "صاحب الطلب", "صاحب الحساب",
+            "Tenant المستأجر",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
+    }
+
+    func testOfTwoPeopleWhoAgreeNeitherIsTakenForThePerson() {
+        func two(_ first: String, _ second: String) -> [String] { asked([[first], ["Name:"], [second], ["Mobile:"]]) }
+        for (first, second) in [
+            ("Owner", "Tenant"), ("Buyer", "Seller"), ("Tenant", "Landlord"), ("Worker", "Sponsor"), ("Donor", "Patient"),
+            ("Shareholder", "Company"),
+        ] {
+            XCTAssertTrue(two(first, second).contains("1.0"), "\(first), \(second)")
+            XCTAssertTrue(two(second, first).contains("3.0"), "\(second), \(first)")
+        }
+        XCTAssertEqual(two("Applicant", "Owner"), ["3.0"])
+        XCTAssertEqual(asked([["المالك"], ["الاسم:"], ["المستأجر"], ["رقم الجوال:"]]), ["1.0", "3.0"])
+        // Said by a label.
+        XCTAssertTrue(asked([["Buyer"], ["Mobile:"], ["Seller name:"]]).contains("1.0"))
+        // A witness, a manager or whom to call signs beside them, and is
+        // nobody's other half.
+        XCTAssertEqual(two("Tenant", "Emergency contact"), ["3.0"])
+        XCTAssertEqual(two("Owner", "Witness"), ["3.0"])
+        // «المستفيد» of a transfer is whoever is paid.
+        XCTAssertTrue(asked([["المستفيد"], ["الاسم:"], ["رقم الآيبان:"]]).contains("1.0"))
+        // The owner on one page and the tenant on the next.
+        XCTAssertEqual(FormSections.aboutOthers([page([["Owner"], ["Name:"]], "a"), page([["Tenant"], ["Mobile:"]], "b")]), ["a1.0", "b1.0"])
+        XCTAssertEqual(FormSections.aboutOthers([page([["Owner"], ["Name:"]], "a"), page([["Section B"], ["Mobile:"]], "b")]), [])
+    }
+
+    func testUnderTheCompanysHeadingItsOwnNumbersAndTheJobAreNotAsked() {
+        let rows = [["Company information"], ["Company name:"], ["CR number:"], ["Job title:"], ["Employee name:"], ["Email:"]]
+        XCTAssertEqual(asked(rows), ["5.0"])
+    }
+
+    func testALineToReadAQuestionAndTheWordsOfATickBoxAreNoHeading() {
+        for line in ["One letter in each box, capital letters only", "Which berth?", "About the course", "ما الدورة التي ترغب بها؟", "عن الدورة"] {
+            XCTAssertEqual(asked(under(line)), [], line)
+        }
+        var ticked = page([["Interview"], ["Mobile:"]])
+        XCTAssertEqual(FormSections.aboutOthers([ticked]), ["1.0"])
+        ticked.ticks = [CGRect(x: 10, y: 40, width: 12, height: 12)]
+        XCTAssertEqual(FormSections.aboutOthers([ticked]), [])
+    }
+
+    func testALetterheadOverTheTitleSaysNothing() {
+        XCTAssertEqual(asked([["نادي المرفأ للإبحار"], ["الرصيف الشمالي"], ["استمارة تسجيل في دورة"], ["رقم الجوال:"]]), [])
+        // A title with a letter misread in the text laid under a scan.
+        for title in ["نوذج تصرخ", "أطلب اشتراك", "اسقارة تسجيل في دورة"] {
+            XCTAssertEqual(asked([["نادي المرفأ للإبحار"], [title], ["رقم الجوال:"]]), [], title)
+        }
+        XCTAssertEqual(asked([["مسجل المرفأ"], ["رقم الجوال:"]]), ["1.0"])
+    }
+
+    /// The checker's own headings, which nobody had seen while the rule was
+    /// made, with the answers the desktop gives.
+    func testTheCheckersHeadings() {
+        for heading in [
+            "Recipient", "Addressee", "Consignee", "Payee", "Next of kin", "Referee", "Reference", "Co-applicant",
+            "Joint applicant", "Second applicant", "Spouse details", "Landlord", "Agent", "Broker",
+            "Representative", "Attorney", "Proxy", "Supervisor", "Interviewer", "Recruiter", "Physician", "Surgeon",
+            "Dentist", "Nurse", "Therapist", "Counsellor", "Coach", "Trainer", "Instructor", "Courier",
+            "Technician", "Contractor", "Supplier", "Vendor", "Lessor", "Trustee", "Executor", "Heir",
+            "Previous employer", "Bank officer", "Customs officer", "Verified by", "Checked by", "Approved by",
+            "Received by", "Witnessed by", "For office use only", "To be completed by the employer",
+            "To be filled in by the doctor", "Department head", "HR use", "Dependent", "Child", "Father", "Mother",
+            "Friend to notify", "Site engineer", "Delivery driver", "Security guard", "Translator", "المستلم",
+            "المرسل إليه", "الكفيل", "الضامن", "الوكيل", "المفوض", "الوسيط", "المندوب", "الشاهد", "الطبيب",
+            "الطبيب المعالج", "الممرض", "الصيدلي", "المدرب", "المشرف", "الفني", "المقاول", "المورد", "البائع",
+            "المؤجر", "الوصي", "الوريث", "الزوج", "الزوجة", "الأب", "الأم", "الابن", "المعرف", "صاحب العمل السابق",
+            "موظف البنك", "للاستخدام الرسمي", "يعبأ من قبل صاحب العمل", "يعبأ من قبل الطبيب", "اعتمده", "راجعه",
+            "استلمه", "رئيس القسم", "شؤون الموظفين", "التابع", "المرافق", "المترجم", "حارس الأمن", "مهندس الموقع",
+            "سائق التوصيل",
+        ] { XCTAssertEqual(asked(under(heading)), ["1.0", "2.0"], heading) }
+        for heading in [
+            "Applicant", "Applicant details", "Personal details", "Personal information", "Your details",
+            "Your information", "About you", "My details", "Employee", "Employee details", "Employee information",
+            "Staff member", "Member", "Member details", "Patient", "Patient details", "Student",
+            "Student information", "Guest", "Guest details", "Participant", "Candidate", "Claimant", "Insured",
+            "Tenant", "Resident", "Requester", "Complainant", "Trainee", "Citizen", "User details",
+            "Contact details", "Contact information", "Personal data", "Basic information", "General information",
+            "Section 1", "Part A", "Registration form", "Details", "Client", "Client details", "Depositor",
+            "Attendee", "Registrant", "Main applicant", "First applicant", "Primary contact", "مقدم الطلب",
+            "بيانات مقدم الطلب", "البيانات الشخصية", "المعلومات الشخصية", "بياناتك", "معلوماتك", "بيانات الموظف",
+            "معلومات الموظف", "العضو", "بيانات العضو", "بيانات المريض", "بيانات الطالب", "الضيف", "المشارك",
+            "المؤمن له", "المستأجر", "المقيم", "صاحب الطلب", "المواطن", "بيانات الاتصال", "معلومات الاتصال",
+            "البيانات الأساسية", "معلومات عامة", "القسم الأول", "نموذج تسجيل", "البيانات", "المودع", "المسجل",
+            "بيانات صاحب الطلب", "معلومات المتقدم",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
+        for (first, second) in [
+            ("Owner", "Agent"), ("Owner", "Lessee"), ("Owner", "Representative"), ("Buyer", "Vendor"),
+            ("Buyer", "Supplier"), ("Buyer", "Recipient"), ("Property owner", "Occupier"),
+            ("Vehicle owner", "Driver"), ("Account owner", "Authorised user"), ("Pet owner", "Veterinarian"),
+            ("المالك", "الوكيل"), ("المالك", "المفوض"), ("المشتري", "المورد"), ("المشتري", "المستلم"),
+            ("مالك العقار", "الساكن"), ("مالك المركبة", "السائق"), ("مالك العقار", "المستأجر"),
+            ("المالك", "المستأجر"),
+        ] {
+            XCTAssertEqual(asked(under(first) + under(second)), ["1.0", "2.0", "4.0", "5.0"], "\(first), \(second)")
+            XCTAssertEqual(asked(under(second) + under(first)), ["1.0", "2.0", "4.0", "5.0"], "\(second), \(first)")
+        }
+    }
+
+    private func isArabic(_ text: String) -> Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
+
+    private func under(_ heading: String) -> [[String]] {
+        isArabic(heading) ? [[heading], ["الاسم:"], ["رقم الجوال:"]] : [[heading], ["Name:"], ["Mobile:"]]
+    }
+
+    /// The ids of the boxes asked about.
+    private func asked(_ rows: [[String]]) -> [String] { FormSections.aboutOthers([page(rows)]).sorted() }
+
+    /// A page: a row is what stands on one line, from the right in Arabic; a
+    /// word with a colon has a box, named by its row and place in it.
+    private func page(_ rows: [[String]], _ name: String = "") -> FormSections.Page {
         var places: [FormSections.Placed] = []
         var lines: [TextLine] = []
         for (row, cells) in rows.enumerated() {
@@ -604,9 +789,9 @@ final class FormAutofillTests: XCTestCase {
                 lines.append(TestLines.line(text, x: Float(rtl ? left + 170 - wide : left), y: Float(top), width: Float(wide), height: 12, rtl: rtl))
                 guard text.hasSuffix(":") else { continue }
                 let box = rtl ? CGRect(x: left, y: top, width: 166 - wide, height: 15) : CGRect(x: left + wide + 4, y: top, width: 166 - wide, height: 15)
-                places.append(FormSections.Placed(id: "\(row).\(column)", label: text, rect: box))
+                places.append(FormSections.Placed(id: "\(name)\(row).\(column)", label: text, rect: box))
             }
         }
-        return FormSections.aboutOthers(places, lines: lines).sorted()
+        return FormSections.Page(places: places, lines: lines)
     }
 }
