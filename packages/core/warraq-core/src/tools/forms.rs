@@ -90,6 +90,9 @@ struct CreateField {
     /// A list's options; a radio button's first entry is what it stands for.
     #[serde(default)]
     options: Vec<String>,
+    /// A row of so many letter boxes.
+    #[serde(default)]
+    comb: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -613,6 +616,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                     rtl: f.rtl,
                     pattern: f.pattern,
                     options: f.options,
+                    comb: f.comb,
                 })
                 .collect();
             let created = doc.create_fields(&fields)?;

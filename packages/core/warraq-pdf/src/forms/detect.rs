@@ -68,7 +68,7 @@ pub struct Proposal {
     pub rect: [f32; 4],
     pub rtl: bool,
     /// What it was found from: `underscores`, `dots`, `cell`, `box`, `line`,
-    /// `glyph`, and in a picture also `circle` and `comb`.
+    /// `glyph`, and in a picture also `circle`, `comb` and `date`.
     pub source: &'static str,
     /// A date field's pattern.
     pub pattern: Option<String>,

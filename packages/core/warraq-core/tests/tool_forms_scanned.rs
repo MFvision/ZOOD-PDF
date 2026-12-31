@@ -312,6 +312,129 @@ fn a_row_of_letter_boxes_is_one_field_that_takes_one_letter_a_box() {
     assert_ne!(flags & (1 << 24), 0, "one letter to a box");
 }
 
+/// What is written in a row of letter boxes stands one letter to a box: from
+/// the left in English and for a number, from the right in Arabic, and each
+/// Arabic letter as it is written alone.
+#[test]
+fn what_is_filled_into_letter_boxes_stands_one_letter_to_a_box() {
+    let page = detect(scan("en-comb.pdf"), json!({}));
+    let rows: Vec<Value> = fields(&page)
+        .into_iter()
+        .filter(|f| f["source"] == "comb")
+        .collect();
+    let amiri =
+        std::fs::read(format!("{}/tests/fonts/Amiri-Regular.ttf", scanned::repo())).unwrap();
+    let make = |name: &str, row: &Value, rtl: bool| {
+        json!({ "page": 0, "kind": row["kind"], "name": name, "rect": row["rect"],
+                "comb": row["comb"], "rtl": rtl, "pattern": row["pattern"] })
+    };
+    let made = call_static(
+        "forms.create",
+        &json!({ "fields": [
+            make("family", &rows[0], false),
+            make("first", &rows[1], true),
+            make("number", &rows[2], true),
+            make("day", &rows[4], false),
+        ]})
+        .to_string(),
+        vec![scan("en-comb.pdf")],
+    )
+    .unwrap();
+    let filled = call_static(
+        "forms.fill",
+        &json!({ "values": [
+            { "name": "family", "value": "WARD" },
+            { "name": "first", "value": "محمد علي" },
+            { "name": "number", "value": "70412" },
+            { "name": "day", "value": "03122026" },
+        ]})
+        .to_string(),
+        vec![made.blobs[0].clone(), amiri.clone()],
+    )
+    .unwrap();
+    let flat = call_static("forms.flatten", "{}", vec![filled.blobs[0].clone(), amiri]).unwrap();
+    let doc = Document::open(flat.blobs[0].clone(), None).unwrap();
+    let glyphs = doc.glyphs(0).unwrap();
+    // The letter in each box of a row, from the left.
+    let boxes = |row: &Value| -> Vec<String> {
+        let r: Vec<f32> = (0..4)
+            .map(|i| row["rect"][i].as_f64().unwrap() as f32)
+            .collect();
+        let n = row["comb"].as_u64().unwrap() as usize;
+        let step = (r[2] - r[0]) / n as f32;
+        let mut out = vec![String::new(); n];
+        for g in &glyphs {
+            let (x, text) = (g.x + g.advance / 2.0, g.text.clone().unwrap_or_default());
+            if g.y > r[1] && g.y < r[3] && x > r[0] && x < r[2] && !text.trim().is_empty() {
+                let at = ((x - r[0]) / step) as usize;
+                // In the middle of its box, and clear of its sides.
+                let (left, right) = (r[0] + at as f32 * step, r[0] + (at + 1) as f32 * step);
+                assert!(
+                    g.x > left + 0.5 && g.x + g.advance < right - 0.5,
+                    "{text} {g:?}"
+                );
+                assert!((x - (left + right) / 2.0).abs() < 1.0, "{text} {g:?}");
+                out[at].push_str(&text);
+            }
+        }
+        out
+    };
+    let joined = |row: &Value| {
+        let letters = boxes(row);
+        assert!(
+            letters.iter().all(|l| l.chars().count() <= 1),
+            "{letters:?}"
+        );
+        letters
+            .iter()
+            .map(|l| if l.is_empty() { "." } else { l })
+            .collect::<String>()
+    };
+    assert_eq!(joined(&rows[0]), format!("WARD{}", ".".repeat(16)));
+    // From the right: the first letter is in the last box, and the space
+    // between two words is a box of its own.
+    assert_eq!(joined(&rows[1]), format!("{}يلع.دمحم", ".".repeat(12)));
+    assert_eq!(joined(&rows[2]), ".....70412");
+    // A date in eight boxes has no room for slashes: it is kept as typed.
+    assert_eq!(joined(&rows[4]), "03122026");
+    let form = Document::open(filled.blobs[0].clone(), None)
+        .unwrap()
+        .form();
+    let day = form.fields.iter().find(|f| f.name == "day").unwrap();
+    assert_eq!(day.value, "03122026");
+}
+
+/// A value with more letters than there are boxes loses none of them.
+#[test]
+fn a_value_longer_than_its_letter_boxes_is_drawn_whole() {
+    let amiri =
+        std::fs::read(format!("{}/tests/fonts/Amiri-Regular.ttf", scanned::repo())).unwrap();
+    let made = call_static(
+        "forms.create",
+        &json!({ "fields": [{ "page": 0, "kind": "text", "name": "code", "comb": 4,
+                              "rect": [150.0, 300.0, 230.0, 320.0] }]})
+        .to_string(),
+        vec![scan("en-lines.pdf")],
+    )
+    .unwrap();
+    let values = json!({ "values": [{ "name": "code", "value": "ABCDEFG" }] });
+    let filled = call_static(
+        "forms.fill",
+        &values.to_string(),
+        vec![made.blobs[0].clone(), amiri.clone()],
+    )
+    .unwrap();
+    let flat = call_static("forms.flatten", "{}", vec![filled.blobs[0].clone(), amiri]).unwrap();
+    let text: String = Document::open(flat.blobs[0].clone(), None)
+        .unwrap()
+        .glyphs(0)
+        .unwrap()
+        .iter()
+        .filter_map(|g| g.text.clone())
+        .collect();
+    assert!(text.contains("ABCDEFG"), "{text}");
+}
+
 #[test]
 fn asked_page_by_page_no_name_comes_twice() {
     let whole = call_static(
