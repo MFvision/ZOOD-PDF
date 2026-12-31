@@ -18,6 +18,12 @@ export type Shift = readonly [dx: number, dy: number];
 
 export const NO_SHIFT: Shift = [0, 0];
 
+/**
+ * What two ways of adding up the same letters can differ by, in points. The
+ * most the engine was off by was a tenth of it, on the largest page there is.
+ */
+export const HAIR = 0.01;
+
 export interface Extent {
   width: number;
   height: number;
@@ -30,11 +36,20 @@ const plain = (value: number) => (value === 0 ? 0 : value);
  * How far one edge pair may travel. A block that is on the page stays on it.
  * One that already sticks out may stay as it is and come back in, and one
  * larger than the page may slide until either edge meets the page's.
+ *
+ * It stops a hair inside the edge, not on it. A file keeps a place in shorter
+ * numbers than the screen does, and on the very edge of a page that is stored
+ * turned a line came out 0.0001 pt past it: whole to look at, but a reader
+ * that leaves out what is off the page (poppler) read "age" for "Page". With
+ * no more than that hair left, on either side of where it stopped, there is
+ * nowhere to go: else each push against the edge is a change to the file that
+ * nobody can see, and an Undo that seems to do nothing (row D5, 2026-12-31).
  */
 function travel(start: number, size: number, room: number): [low: number, high: number] {
-  const toStart = -start;
-  const toEnd = room - start - size;
-  return [Math.min(0, toStart, toEnd), Math.max(0, toStart, toEnd)];
+  const toStart = HAIR - start;
+  const toEnd = room - HAIR - start - size;
+  const worthGoing = (far: number) => (Math.abs(far) < 2 * HAIR ? 0 : far);
+  return [worthGoing(Math.min(0, toStart, toEnd)), worthGoing(Math.max(0, toStart, toEnd))];
 }
 
 /** `by`, cut short where it would take `box` off a page of `page`'s size. */
@@ -127,10 +142,9 @@ export function nextSize(size: number, way: 1 | -1): number | null {
  * would run off the edge.
  */
 export function growsOnPage(box: ParagraphBox, direction: TextDirection, factor: number, page: Extent): boolean {
-  const slack = 0.5;
   const wide = box.width * factor;
-  const across = direction === 'rtl' ? box.x + box.width - wide >= -slack : box.x + wide <= page.width + slack;
-  return across && box.y + box.height * factor <= page.height + slack;
+  const across = direction === 'rtl' ? box.x + box.width - wide >= HAIR : box.x + wide <= page.width - HAIR;
+  return across && box.y + box.height * factor <= page.height - HAIR;
 }
 
 /* ----------------------------------------------------------------- width */
@@ -156,9 +170,6 @@ const EDGE = 4;
 
 /** A line is not made shorter than this for the edge being near, in sizes of its letters: a name or a date stands on one. */
 const SHORT_LINE = 12;
-
-/** What two ways of adding up the same letters can differ by, in points. */
-export const HAIR = 0.01;
 
 /** What the words of a new line take by now: the longest line of them, the longest word, and the size of the letters. */
 export interface WordsTake {

@@ -626,6 +626,15 @@ released.
     browser the 37 specs of text, keys, Undo, saving, forms, signatures and comments, 355 tests. The
     faults those runs found were in tests: pages open larger in version 1.0, so a press low on a
     page needs the whole page shown first.
+- **At the edge of the page** (row D5, fixed after the check): a text stops a hundredth of a point
+  inside it. It used to stop on the edge itself, and the file rounded it to 0.0001 pt past: whole to
+  look at, but programs that leave out what is off the page read "age" for "Page". Measured with the
+  engine and poppler, every text of 25 pages (made-up and real, upright and turned) dragged three
+  times to each edge: a letter was lost in 96 of 826 saved files before and in 6 of 605 after. Those
+  six are two fully vowelled Arabic lines whose last mark the font draws from a point 1 pt off the
+  page, its ink on the page: another cause, there before too, and left as it is. Pushing on against
+  the edge no longer changes the file, so Undo has nothing invisible to take back. Larger is not
+  offered where the letters would end past the edge by however little.
 - **Limits.** An underline or a link box drawn with the words stays where it was when they are
   moved. Two spaces in a row become one in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
