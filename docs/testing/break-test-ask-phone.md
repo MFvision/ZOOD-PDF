@@ -98,3 +98,32 @@ Left (`bt-ask3.mjs`):
   words that were asked for. The real model's "make a plan for my day" and a sentence put in the past tense do too.
 - M4 to M7: requests about text are offered a setting, and "start with an introduction" opens one (before too).
 - «احكي لي عن غزوة أحد» was once answered "The capital of France is Paris", the example in `answer.ts`'s instructions.
+
+## Ask ZOOD, third retest: PR 168 at 7e76db80 (2026-12-31, evening)
+
+Linux, stand-in desktop host, engine rebuilt from that tree. Not run: Windows, a Mac, a real microphone.
+
+| Run | Result |
+| --- | --- |
+| `bt-ask.mjs` | 21 of 21 |
+| `bt-ask2.mjs` | 44 of 46 (S3 and S4 are meant: they go to the model) |
+| `bt-ask3.mjs`, 70 rounds | 20 of 20 |
+| `bt-chat.spec.ts` | 9 of 9 |
+| `bt-ask4.mjs` A: loses something, 25 ways | all pass: nothing done before a yes |
+| `bt-ask4.mjs` R: ten reminder wordings | none ticked; nine are not kept as a note |
+| `bt-ask5.mjs`: "click Don't Save" and ten more in another program | all ask first |
+| `bt-askreal.mjs`, Qwen3.5 2B, 27 requests | no false tick, send, call or deletion |
+
+Left:
+
+- NEW (pass at dd2cbac8, fail here): S1, S2, S3, S4, S5, S13. "Stop the animations they make me dizzy", «وقف الحركات تدوخني»,
+  "change the shortcut to right alt", "my name is wrong change it", "use the gold theme", «أبغى شكل ذهبي» no longer find
+  their setting. `vocabulary.ts` turns a request away for one word it does not know (dizzy, alt, wrong, gold).
+- Not new: O2 «خل الجوال ليلي» turns ZOOD dark; O1 "turn off windows updates", O3 "change the language of my keyboard",
+  O4 "reset it", O8 «امسح النموذج» open a ZOOD setting.
+- Not new: B7, B10, B11, B12. "Should I do it?" does not take a yes, typed or said: it becomes a new request and the question is lost. The button works.
+- Not new, small: the question says "This step sends, deletes, pays or signs" for every press and for Close.
+- Small, real model: «سوي لي تنبيه بعد ساعة» writes "Here is a notification for you in one hour" into the open window.
+
+Withdrawn, faults of my tests: raw JSON on two cards (`bt-askreal.mjs` took the engine's "ready" line for an answer when the model
+loaded slowly), and "Don't Save" pressed without asking (suspected from the word list; every press asks).
