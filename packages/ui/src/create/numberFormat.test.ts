@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { TableBlock } from './blocks';
 import { writeText } from './numberFormat';
@@ -152,6 +152,35 @@ describe('a hostile number format', () => {
     const cells = Array.from({ length: 20 }, (_, r) => `<row r="${r + 1}">${`<c s="1" t="inlineStr"><is><t>${long}</t></is></c>`.repeat(20)}</row>`).join('');
     const letters = rowsOf(workbook(cells, ['@'.repeat(200)])).flat().reduce((sum, c) => sum + c.text.length, 0);
     expect(letters).toBeLessThanOrEqual(400 * 32_000);
+  });
+});
+
+describe('which side a cell stands on', () => {
+  const amount = (style: string, value: string) => `<c r="A1" s="${style}"><v>${value}</v></c>`;
+  const cells = `<row r="1">${amount('1', '1500')}</row><row r="2">${amount('1', '-1500').replace('A1', 'A2')}</row><row r="3">${amount('0', '-1500').replace('A1', 'A3')}</row>`;
+  const sheet = (rtl: boolean) => {
+    const file = unzipSync(workbook(cells, ['#,##0.00 "ر.س"']));
+    const path = 'xl/worksheets/sheet1.xml';
+    if (rtl) file[path] = strToU8(strFromU8(file[path]!).replace('<sheetData>', '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><sheetData>'));
+    return rowsOf(zipSync(file)).map((row) => row[0]!);
+  };
+
+  it('is the side of the other numbers for an amount in ر.س, its minus on the left', () => {
+    expect(sheet(false)).toMatchObject([{ text: '1,500.00 ر.س', align: 'end', dir: 'ltr' }, { text: '-1,500.00 ر.س', align: 'end', dir: 'ltr' }, { text: '-1500', align: 'end' }]);
+    // On a right-to-left sheet a mark keeps the minus from going to the right of its number.
+    expect(sheet(true)).toMatchObject([{ text: '1,500.00 ر.س', align: 'end', dir: 'rtl' }, { text: '\u200E-1,500.00 ر.س', align: 'end', dir: 'rtl' }, { text: '\u200E-1500', align: 'end' }]);
+  });
+
+  it('is the side of the page the file says, for Arabic words too', () => {
+    const file = unzipSync(workbook('<row r="1"><c r="A1" s="1" t="inlineStr"><is><t>يمين</t></is></c><c r="B1" s="2" t="inlineStr"><is><t>يسار</t></is></c><c r="C1" s="2"><v>5</v></c></row>', ['0', '0']));
+    const styles = strFromU8(file['xl/styles.xml']!);
+    let n = 0;
+    file['xl/styles.xml'] = strToU8(styles.replace(/<xf numFmtId="1\d\d"[^>]*\/>/g, (xf) => xf.replace('/>', `><alignment horizontal="${n++ === 0 ? 'right' : 'left'}"/></xf>`)));
+    expect(n).toBe(2);
+    const [right, left, number] = rowsOf(zipSync(file))[0]!;
+    expect([right!.dir, right!.align ?? 'start']).toEqual(['rtl', 'start']);
+    expect([left!.dir, left!.align]).toEqual(['rtl', 'end']);
+    expect(number!.align ?? 'start').toBe('start');
   });
 });
 
