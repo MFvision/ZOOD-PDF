@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 19:32 UTC, 12-31; 196 rows)
+## Count (updated 19:47 UTC, 12-31; 196 rows)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 104 | 3 (C3, C6, K4) | 12 | 65 | 1 (L10, until it is measured) | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
+| 105 | 3 (C3, C6, K4) | 12 | 64 | 1 (L10, until it is measured) | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -272,7 +272,7 @@ phone need his devices (section Z).
 | L2 | **Wrong data.** A page object holding a whole number too long for 64 bits drops out of the engine's page list, so later pages are off by one; the page count hides it | the main fixing thread, met while building the text tools | engine, measured once | `page_count` in `warraq-core/src/lib.rs` (reported) | thread "Fix Split leaving out pages" | reported 12-31; no kept failing test yet |
 | L3 | Standards and Accessibility take about 6 s on one page of 100,000 nested marks | the main fixing thread, met while building the text tools | engine, measured once | not known | thread "Fix signature and mark shortcut faults" | reported 12-31; no kept failing test yet |
 | L4 | Main buttons that are switched off are hard to read across the app (Apply before anything is typed) | the main fixing thread, met while building the text tools | seen | contrast of the disabled state | thread "Fix signature and mark shortcut faults" | reported 12-31; no kept failing test yet |
-| L5 | Search does not find ؤ and ئ where the file stores each as two characters | the main fixing thread, met while building the text tools | seen | search does not join the two forms | thread "Make Undo work everywhere" | reported 12-31; no kept failing test yet |
+| L5 | Search does not find ؤ, ئ, أ, إ and آ where the file stores each as two characters (the letter and a hamza or madda after it). Its builder's correction: in a PDF ؤ was already found, what a PDF missed was ئ on the yaa without dots or the Persian yaa; ؤ was missed in text from Word and Markdown, in the Library, and when the typed word itself was in two parts | `two_part_letters.rs` (5), `warraq-text` `letters_stored…` (1), two Library unit tests, `i18n/arabicLetters.test.ts` (8), and one new case each in `view-text`, `redact-search` and `library.spec.ts`; all in `36ef71f0` | web and engine, Linux | the hamza was dropped as a mark, so شؤون was looked for as شوون | thread "Make Undo work everywhere" | **checked, PASS** 12-31 19:47 UTC at `2000fbc1` (PR 156, on PR 165 at `aeb50610`), rerun by the checker (`evidence/L5-two-part-letters.txt`): at `36ef71f0` the 16 engine and unit tests and the 3 browser tests fail; on the fix all pass. Around it: 247 engine tests (warraq-text, warraq-core's library and lib suites, `tool_library`), the wasm check, 959 unit tests (i18n, compare, ai, ask, settings, shell, support) and 36 browser tests (view-text, redact-search, library, compare, wallet, support). The checker's own try at `rejoin_letters`: a Library **really written by the engine of `36ef71f0`** (three Word texts) shows the fault there, and opened by the fixed engine finds every word on its right line, again after being saved and reopened and after another file is added, and answers exactly as a Library read afresh (`/mnt/project-files/judge-finds/old-library/`). Not run: the iPhone's copy of the rule (`WordListEngine.swift`, `ParityTests`), Windows, Mac |
 | L6 | 54 help guide PDFs name the website's old address in their last line; two guides (phone-send, two-computers) had no PDF | the main fixing thread, met while building the text tools | read | the guides were made before the address changed; one run of `scripts/support/make-guides.mjs` after 1.0 is joined corrects them | R for the two missing; the rerun belongs to the joining thread | reported 12-31; no kept failing test yet |
 | L7 | Arabic interface: a number typed alone on a page (an ID number, a date) runs right of the click, over the Arabic label | the main fixing thread, met while building the text tools | seen | direction of a lone number | R | reported 12-31; no kept failing test yet |
 | L8 | Fill & sign shows "Fill form fields" as on while "Type on the page" is the tool in the hand; nothing says which one is. Same on `3ff0143b` | the main fixing thread, met while building the text tools | seen | two states shown as one | thread "Fix signature and mark shortcut faults" | reported 12-31; no kept failing test yet |
@@ -377,6 +377,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2026-12-31 19:47 UTC: PASS for L5 (search and Arabic letters stored as two characters, PR 156 at `2000fbc1`), with a Library written by the older engine opened by the new one. A33's newest repair `84bbb986` passes all the checker's unit tries; its browser run is under way. PR 152's head moved to `fc6ba9c0` (dirt on a scan read as words).
 
 - 2026-12-31 19:32 UTC: PASS on GitHub's simulators for J12 (words typed on a form on iPhone and iPad), read from the logs. J8 still held for its builder's finger run. P34 added: a shared file on the iPad hangs its screen test on PR 159's branch only.
 

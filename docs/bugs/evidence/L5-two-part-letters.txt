@@ -1,0 +1,163 @@
+== L5 (PR 156): tests 36ef71f0, fix 2000fbc1, on PR 165 at aeb50610. The judge's run, Linux
+=== BEFORE: 36ef71f0 (tests only)
+-- cargo test -p warraq-core --test two_part_letters
+test a_word_typed_in_two_parts_is_found_too ... FAILED
+test the_find_panel_finds_them ... FAILED
+test the_library_finds_them_in_a_pdf ... FAILED
+test the_library_finds_them_in_text_handed_to_it ... FAILED
+test redact_by_word_finds_them ... FAILED
+thread 'a_word_typed_in_two_parts_is_found_too' (26717) panicked at warraq-core/tests/two_part_letters.rs:69:13:
+thread 'the_find_panel_finds_them' (26719) panicked at warraq-core/tests/two_part_letters.rs:48:5:
+thread 'the_library_finds_them_in_a_pdf' (26720) panicked at warraq-core/tests/two_part_letters.rs:111:5:
+thread 'the_library_finds_them_in_text_handed_to_it' (26721) panicked at warraq-core/tests/two_part_letters.rs:124:5:
+thread 'redact_by_word_finds_them' (26718) panicked at warraq-core/tests/two_part_letters.rs:53:5:
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p warraq-core --test two_part_letters`
+-- cargo test -p warraq-text letters_stored
+test search::tests::letters_stored_as_two_characters_are_found_as_one ... FAILED
+thread 'search::tests::letters_stored_as_two_characters_are_found_as_one' (26927) panicked at warraq-text/src/search.rs:110:13:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 56 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p warraq-text --lib`
+-- cargo test -p warraq-core --lib library
+test tools::library::format::tests::a_word_an_older_build_stored_without_its_hamza_is_found ... FAILED
+test tools::library::tokens::tests::a_letter_stored_as_two_characters_makes_the_same_word ... FAILED
+thread 'tools::library::format::tests::a_word_an_older_build_stored_without_its_hamza_is_found' (28055) panicked at warraq-core/src/tools/library/format.rs:588:49:
+thread 'tools::library::tokens::tests::a_letter_stored_as_two_characters_makes_the_same_word' (28095) panicked at warraq-core/src/tools/library/tokens.rs:96:9:
+test result: FAILED. 56 passed; 2 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.02s
+error: test failed, to rerun pass `-p warraq-core --lib`
+-- vitest arabicLetters
+     × is the same letter in My details labels 8ms
+     × is the same letter in commands 1ms
+     × is the same letter in the Settings search 1ms
+     × is the same letter in the tools search 1ms
+     × is the same letter in the Help search 2ms
+     × is the same letter in Compare 1ms
+     × is the same letter to Compare with no option on, where the vowels count 0ms
+     × is the same name when a file is chosen by its name 3ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed (1)
+      Tests  8 failed | 1 passed (9)
+--- browser, before: web build of 36ef71f0 with the engine of aeb50610 (its product code is the same)
+web build exit 0
+  ✘   2 e2e/library.spec.ts:107:3 › The Library searches across every document that was added › finds a word whose hamza a PDF and a Markdown file store as a character of its own (31.7s)
+  ✘   9 e2e/redact-search.spec.ts:110:3 › Redact: find and redact › a word whose hamza the file stores apart is found, redacted and gone (32.2s)
+  ✘  17 e2e/view-text.spec.ts:113:3 › Search in the page view uses Warraq's Arabic-aware engine › a letter the file stores as two characters is found, and so is one typed as two (31.6s)
+    expect(locator).toBeVisible() failed
+    Error: expect(locator).toHaveCount(expected) failed
+  3 failed
+  18 passed (3.2m)
+=== AFTER: 2000fbc1
+-- cargo test -p warraq-core --test two_part_letters
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+-- cargo test -p warraq-text letters_stored
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 56 filtered out; finished in 0.00s
+-- cargo test -p warraq-core --lib library
+test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.02s
+-- vitest arabicLetters
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+-- the whole of warraq-text, and warraq-core's library, compare and search suites
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 174 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.80s
+-- --test tool_library
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.57s
+    Finished `release` profile [optimized] target(s) in 42.73s
+--- engine for the web at 2000fbc1
+engine exit 0
+web build exit 0
+-- unit tests: i18n, compare, ai, ask, settings, shell, support
+ Test Files  80 passed | 1 skipped (81)
+      Tests  959 passed | 6 skipped (965)
+-- browser, after
+  36 passed (3.3m)
+=== done 19:33
+
+== A Library written by the engine before the fix (judge_old_library.rs, /mnt/project-files/judge-finds/old-library/)
+=== a Library written by the engine BEFORE the fix (36ef71f0)
+JUDGE as the engine that wrote it finds them (WRONG lines are the fault itself)
+JUDGE   WRONG شؤون: found [("c.docx", 0)], wanted [("a.docx", 0), ("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   WRONG رئيس: found [("c.docx", 0)], wanted [("a.docx", 1), ("c.docx", 0)]
+JUDGE   ok    أحمد: found [("a.docx", 2), ("c.docx", 0)]
+JUDGE   WRONG إدارة: found [("c.docx", 0)], wanted [("a.docx", 2), ("c.docx", 0)]
+JUDGE   WRONG آخر: found [("a.docx", 1), ("b.docx", 1), ("c.docx", 0)], wanted [("b.docx", 1), ("c.docx", 0)]
+JUDGE   WRONG المسؤول: found [], wanted [("b.docx", 0)]
+JUDGE   WRONG الشاطئ: found [], wanted [("b.docx", 0)]
+JUDGE   WRONG مبادئ: found [], wanted [("b.docx", 0)]
+JUDGE   WRONG شوون: found [("a.docx", 0), ("a.docx", 1), ("a.docx", 3), ("b.docx", 1)], wanted [("a.docx", 3)]
+JUDGE   WRONG سوال: found [], wanted [("a.docx", 3)]
+JUDGE   ok    الموظفين: found [("a.docx", 0)]
+JUDGE   ok    الموارد: found [("a.docx", 2)]
+JUDGE   ok    السنوي: found [("a.docx", 0)]
+JUDGE   stats: documents 3 words 41
+JUDGE wrote 1161 bytes to /tmp/ev/judge-old.lib
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+(first try's expectations for إدارة, آخر and سوال were the judge's own mistakes: وإدارة and وسوال are words of their own, and آخر also starts أخرى)
+
+=== the old Library (written at 36ef71f0) opened by the engine with the fix (2000fbc1), expectations corrected: وإدارة and وسوال are words of their own, آخر also starts أخرى
+JUDGE the old Library, opened by this engine
+JUDGE   ok    شؤون: found [("a.docx", 0), ("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    رئيس: found [("a.docx", 1), ("c.docx", 0)]
+JUDGE   ok    أحمد: found [("a.docx", 2), ("c.docx", 0)]
+JUDGE   ok    إدارة: found [("c.docx", 0)]
+JUDGE   ok    وإدارة: found [("a.docx", 2)]
+JUDGE   ok    آخر: found [("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    المسؤول: found [("b.docx", 0)]
+JUDGE   ok    الشاطئ: found [("b.docx", 0)]
+JUDGE   ok    مبادئ: found [("b.docx", 0)]
+JUDGE   ok    شوون: found [("a.docx", 3)]
+JUDGE   ok    وسوال: found [("a.docx", 3)]
+JUDGE   ok    الموظفين: found [("a.docx", 0)]
+JUDGE   ok    الموارد: found [("a.docx", 2)]
+JUDGE   ok    السنوي: found [("a.docx", 0)]
+JUDGE   stats: documents 3 words 41
+JUDGE saved by this engine and opened again
+JUDGE   ok    شؤون: found [("a.docx", 0), ("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    رئيس: found [("a.docx", 1), ("c.docx", 0)]
+JUDGE   ok    أحمد: found [("a.docx", 2), ("c.docx", 0)]
+JUDGE   ok    إدارة: found [("c.docx", 0)]
+JUDGE   ok    وإدارة: found [("a.docx", 2)]
+JUDGE   ok    آخر: found [("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    المسؤول: found [("b.docx", 0)]
+JUDGE   ok    الشاطئ: found [("b.docx", 0)]
+JUDGE   ok    مبادئ: found [("b.docx", 0)]
+JUDGE   ok    شوون: found [("a.docx", 3)]
+JUDGE   ok    وسوال: found [("a.docx", 3)]
+JUDGE   ok    الموظفين: found [("a.docx", 0)]
+JUDGE   ok    الموارد: found [("a.docx", 2)]
+JUDGE   ok    السنوي: found [("a.docx", 0)]
+JUDGE   stats: documents 3 words 41
+JUDGE after one more file is added
+JUDGE   ok    شؤون: found [("a.docx", 0), ("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    رئيس: found [("a.docx", 1), ("c.docx", 0)]
+JUDGE   ok    أحمد: found [("a.docx", 2), ("c.docx", 0)]
+JUDGE   ok    إدارة: found [("c.docx", 0)]
+JUDGE   ok    وإدارة: found [("a.docx", 2)]
+JUDGE   ok    آخر: found [("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    المسؤول: found [("b.docx", 0)]
+JUDGE   ok    الشاطئ: found [("b.docx", 0)]
+JUDGE   ok    مبادئ: found [("b.docx", 0)]
+JUDGE   ok    شوون: found [("a.docx", 3)]
+JUDGE   ok    وسوال: found [("a.docx", 3)]
+JUDGE   ok    الموظفين: found [("a.docx", 0)]
+JUDGE   ok    الموارد: found [("a.docx", 2)]
+JUDGE   ok    السنوي: found [("a.docx", 0)]
+JUDGE   stats: documents 4 words 43
+JUDGE the same texts read afresh by this engine
+JUDGE   ok    شؤون: found [("a.docx", 0), ("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    رئيس: found [("a.docx", 1), ("c.docx", 0)]
+JUDGE   ok    أحمد: found [("a.docx", 2), ("c.docx", 0)]
+JUDGE   ok    إدارة: found [("c.docx", 0)]
+JUDGE   ok    وإدارة: found [("a.docx", 2)]
+JUDGE   ok    آخر: found [("a.docx", 1), ("b.docx", 1), ("c.docx", 0)]
+JUDGE   ok    المسؤول: found [("b.docx", 0)]
+JUDGE   ok    الشاطئ: found [("b.docx", 0)]
+JUDGE   ok    مبادئ: found [("b.docx", 0)]
+JUDGE   ok    شوون: found [("a.docx", 3)]
+JUDGE   ok    وسوال: found [("a.docx", 3)]
+JUDGE   ok    الموظفين: found [("a.docx", 0)]
+JUDGE   ok    الموارد: found [("a.docx", 2)]
+JUDGE   ok    السنوي: found [("a.docx", 0)]
+JUDGE   stats: documents 3 words 41
+JUDGE the old Library answers as a fresh one does: true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
