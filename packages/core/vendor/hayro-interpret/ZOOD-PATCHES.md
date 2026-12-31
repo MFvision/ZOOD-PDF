@@ -30,5 +30,12 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    words up by the operators that drew them. Told by where they start, a line
    set close under another took that one along, and one that began with spaces
    left its words behind (2026-12-31). Drawing is unchanged.
+6. **A form as large as the page is not cut to its box.** `W n` already left out
+   a cut to a rectangle that covers all there is to draw on; the box of a form
+   (`draw_form_xobject`) was always cut to, at the cost of all the page's pixels
+   for each form. `Context::covers_bbox` asks for both. A page of eight thousand
+   such forms, one inside the other, takes 0.13 s in place of 2.0 at two pixels
+   to a point, which is how Edit looks at a page (2026-12-31). Drawing is
+   unchanged: 222 pictures of the 49 corpus files are the same, pixel for pixel.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`.
