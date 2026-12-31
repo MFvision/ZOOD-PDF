@@ -14,6 +14,9 @@ const NEAR: usize = 12;
 const SAME_LINE: f32 = 0.55;
 /// Letters larger than this are not looked for under a smaller line's box.
 const MOST_SIZE: f32 = 100.0;
+/// The widest blank a line under words runs on over, in their size: a few
+/// spaces. Past that it is there to be written on.
+const MOST_BLANK: f32 = 1.5;
 /// The most lines beside one line of text asked whether they are its own.
 const MAX_WORD_LINES: usize = 200;
 
@@ -95,7 +98,7 @@ impl PageLooks {
     /// its text, as it draws a table's rules and the lines of a form: what
     /// tells them apart is that they start where a letter starts and end
     /// where one ends, and meet no upright line.
-    fn word_lines(&self, own: &[&GlyphLook]) -> Vec<WordLine> {
+    fn word_lines(&self, own: &[&GlyphLook], line: &TextLine) -> Vec<WordLine> {
         let bounds = own.iter().fold((f32::MAX, f32::MIN), |(top, foot), g| {
             (top.min(g.y - g.size), foot.max(g.y + g.size))
         });
@@ -126,7 +129,13 @@ impl PageLooks {
                     && off(end.x + end.advance, l.to) <= slack
                     && l.thick <= 0.2 * size
                     && (!light(l.color) || light(start.color));
-                fits.then_some(WordLine {
+                // Under nothing but blanks it is a line to write on.
+                let letters = || {
+                    let on = |s: &(f32, f32)| (l.from..=l.to).contains(&((s.0 + s.1) / 2.0));
+                    let mut letters = line.text.chars().zip(&line.spans);
+                    letters.any(|(c, span)| !c.is_whitespace() && on(span))
+                };
+                (fits && letters()).then_some(WordLine {
                     line: *l,
                     through: down < 0.0,
                 })
@@ -134,12 +143,59 @@ impl PageLooks {
             .collect()
     }
 
+    /// Whether `runs`, what is said of `line`, make the whole of the drawn
+    /// `word`: a line under each of its letters, and it reaches no further. Made
+    /// of tabs it is one to write on ("Signature:    "), and half under an
+    /// Arabic word it is said of none of it or all.
+    fn is_said(&self, word: &WordLine, line: &TextLine, runs: &[LineRun]) -> bool {
+        let WordLine { line: l, through } = word;
+        let size = line.height / 1.2;
+        let (mut at, mut reach) = (0, l.from);
+        let mut under: Vec<(f32, f32)> = vec![];
+        let mut arabic: Option<bool> = None;
+        for (c, &(x0, x1)) in line.text.chars().zip(&line.spans) {
+            let from = at;
+            at += c.len_utf16();
+            if c.is_whitespace() {
+                arabic = None;
+                continue;
+            }
+            let covered = (l.from..=l.to).contains(&((x0 + x1) / 2.0));
+            if !in_arabic_word(c) {
+                arabic = None;
+            } else if *arabic.get_or_insert(covered) != covered {
+                return false;
+            }
+            if !covered {
+                continue;
+            }
+            let run = runs.iter().find(|r| (r.from..r.to).contains(&from));
+            if !run.is_some_and(|r| if *through { r.through } else { r.under }) {
+                return false;
+            }
+            under.push((x0, x1));
+        }
+        under.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let near = under.iter().all(|(x0, x1)| {
+            let near = x0 - reach <= MOST_BLANK * size;
+            reach = reach.max(*x1);
+            near
+        });
+        !under.is_empty() && near && l.to - reach <= MOST_BLANK * size
+    }
+
     /// Takes the lines under and through the words of `lines` out of a
-    /// picture of the page `width` wide, for text that has its own.
+    /// picture of the page `width` wide, for text that has its own. One the
+    /// text does not say stays: out of both, it would be lost.
     pub fn without_word_lines(&self, lines: &[TextLine], bitmap: &mut Bitmap, width: f32) {
         let scale = bitmap.width as f32 / width.max(1.0);
         for line in lines {
-            for WordLine { line: l, .. } in self.word_lines(&self.own(line)) {
+            let runs = self.runs(line);
+            for word in self.word_lines(&self.own(line), line) {
+                if !self.is_said(&word, line, &runs) {
+                    continue;
+                }
+                let l = word.line;
                 let half = l.thick / 2.0;
                 let (x0, x1) = ((l.from * scale).floor() - 1.0, (l.to * scale).ceil() + 1.0);
                 let (y0, y1) = (
@@ -158,7 +214,7 @@ impl PageLooks {
         let Some(base) = most_of(&own) else {
             return vec![];
         };
-        let drawn = self.word_lines(&own);
+        let drawn = self.word_lines(&own, line);
         let at = |k: usize| -> Option<&GlyphLook> {
             let (x0, x1) = *line.spans.get(k)?;
             let cx = (x0 + x1) / 2.0;
@@ -255,6 +311,17 @@ impl PageLooks {
             through: has(true),
         }
     }
+}
+
+/// A letter or a mark of an Arabic word, which the interface sets in one look.
+fn in_arabic_word(c: char) -> bool {
+    let block = matches!(c, '\u{600}'..='\u{6FF}' | '\u{750}'..='\u{77F}' | '\u{8A0}'..='\u{8FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}');
+    block
+        && !c.is_numeric()
+        && !matches!(
+            c,
+            '\u{60C}' | '\u{61B}' | '\u{61F}' | '\u{66A}'..='\u{66C}' | '\u{6D4}'
+        )
 }
 
 /// What most of a line's letters are set in, the raised ones aside.
@@ -505,6 +572,51 @@ mod tests {
         plain([20.0, 40.0, 101.5, 2.8], &[]);
         // A box drawn close around the word.
         plain([20.0, 40.0, 101.2, 0.6], &[[20.0, 90.0, 101.2]]);
+    }
+
+    /// Whether a line under "a bc d" (each letter 10 wide, from 0), or under
+    /// Arabic letters, is out of the picture once the text has it.
+    fn taken(text: &str, from: f32, to: f32) -> bool {
+        let letters = text.chars().enumerate().filter(|(_, c)| *c != ' ');
+        let looks = Looks {
+            glyphs: letters
+                .map(|(k, _)| glyph(k as f32 * 10.0, 20.0, 10.0, 0))
+                .collect(),
+            fonts: vec!["Arial".into()],
+            lines: vec![LookLine {
+                from,
+                to,
+                y: 22.0,
+                thick: 1.0,
+                color: Some([0, 0, 0]),
+            }],
+            uprights: vec![],
+        };
+        let mut own = line(text, 10.0);
+        own.y = 10.0;
+        let mut picture = Bitmap {
+            width: 100,
+            height: 40,
+            rgba: vec![255; 100 * 40 * 4],
+        };
+        let dot = |x: usize| (22 * 100 + x) * 4;
+        for x in from as usize..to as usize {
+            picture.rgba[dot(x)] = 0;
+        }
+        PageLooks::new(looks, None).without_word_lines(&[own], &mut picture, 100.0);
+        picture.rgba[dot(from as usize + 5)] == 255
+    }
+
+    #[test]
+    fn only_a_line_the_text_says_is_taken_out_of_the_picture() {
+        assert!(taken("a bc d", 20.0, 40.0));
+        assert!(taken("a bc d", 0.0, 60.0));
+        // To where no letter is, and with a wide blank in it.
+        assert!(!taken("a bc d", 50.0, 90.0));
+        assert!(!taken("ab    cd", 0.0, 80.0));
+        // The whole of an Arabic word, and half of it.
+        assert!(taken("هذا كلام", 0.0, 30.0));
+        assert!(!taken("هذا كلام", 0.0, 20.0));
     }
 
     #[test]
