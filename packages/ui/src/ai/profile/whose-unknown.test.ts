@@ -54,6 +54,8 @@ const ORDINARY: [string, string][] = [
 ];
 /** The words learnt for those must not let anybody else through, nor a detail My details does not hold. */
 const STILL_EMPTY = [
+  // The checker's second list (2026-12-31).
+  'Billing contact email', 'Billing contact phone', 'Invoice contact phone', 'Payroll contact email', 'هاتف شخص الاتصال', 'جوال شخص الاتصال', 'رقم جوال شخص الاتصال', 'بريد شخص الاتصال', 'جوال شخص للتواصل', 'هاتف الشخص للاتصال', 'هاتف جهة الاتصال',
   'Patient 2 mobile', 'Candidate 2 email', 'Subscriber 2 mobile', 'Insured 2 date of birth', 'User 2 mobile', 'Attendee B email', 'Policy holder 2 mobile', 'Joint account holder mobile', 'Second account holder mobile', 'Account holder 2 ID number', 'Other subscriber mobile', "Account holder's wife mobile", "Insured's father mobile",
   'Beneficiary mobile', 'Beneficiary IBAN', 'Beneficiary ID number', 'Alternate contact mobile', 'Alternate contact number', 'Work phone of supervisor', 'Office manager phone', 'Riyad mobile', 'Zain mobile', 'WhatsApp of guardian', 'Billing contact phone of Zorgle', 'Address line 2', 'Work address', 'Office address', 'Mailing address (if different)',
   'Landline number', 'Alternative email', 'Company email', 'Previous address', 'Address outside the Kingdom', 'User name', 'Policy holder name', 'P.O. Box', 'Date of birth (Hijri)', 'National address (short)',

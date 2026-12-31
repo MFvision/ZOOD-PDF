@@ -134,6 +134,15 @@ describe('smart form fill', () => {
     expect(fillableFields({ fields } as FormModel, () => on).map((one) => one.asked ?? false)).toEqual([false, false, true, true, false]);
   });
 
+  it('a form named after a doctor or a manager is still the person\'s to fill in', () => {
+    const at = (words: string, y: number) => ({ text: words, x: 20, y, width: words.length * 6, height: 14, direction: 'ltr' as const });
+    for (const title of ['Doctor visit form', 'Manager training registration']) {
+      const on = [at(title, 20), at('Full name:', 60), at('Mobile:', 90)];
+      const fields = [60, 90].map((y, i) => field(`f${i}`, [110, y - 2, 300, y + 16]));
+      expect([title, fillableFields({ fields } as FormModel, () => on).map((one) => one.asked ?? false)]).toEqual([title, [false, false]]);
+    }
+  });
+
   it('sends only the fields a person can type into, and the details', () => {
     const model = {
       xfa: 'none',

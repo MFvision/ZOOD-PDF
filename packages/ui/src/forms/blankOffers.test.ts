@@ -88,6 +88,31 @@ describe('what My details offers for the places of a scanned form', () => {
     expect(offered([['Contact details'], [['Mobile']]])).toEqual({ Mobile: '0501234567' });
     expect(offered([['البيانات الشخصية'], [['رقم الجوال']]])).toEqual({ 'رقم الجوال': '0501234567' });
   });
+  // The second checker's clinic sheet, «تسجيل مراجع», was offered nothing: its title was taken for a heading about a reviewer (2026-12-31).
+  it('the title of the page says what the form is, not whose details it asks for', () => {
+    const ar: Cell[][] = [[['اسم المريض:']], [['رقم الجوال:']]];
+    const mine = { 'اسم المريض:': 'سارة العتيبي', 'رقم الجوال:': '0501234567' };
+    for (const title of ['تسجيل مراجع', 'نموذج زيارة الطبيب', 'مجمع الطبيب الحديث', 'سجل مراجعة العيادة', 'طلب إجازة - المدير المباشر', 'نموذج معلومات القرطاس']) expect([title, offered([[title], ...ar])]).toEqual([title, mine]);
+    // A number and a date above the title, and a letterhead over it.
+    expect(offered([[['الرقم:'], ['التاريخ:']], ['تسجيل مراجع'], ...ar])).toEqual(mine);
+    expect(offered([['مجمع الطبيب الحديث'], ['فرع الرياض'], ['تسجيل مراجع'], ...ar])).toEqual(mine);
+    for (const title of ['Doctor visit form', 'Manager training registration', 'Supplier information form']) expect([title, offered([[title], [['Full name:']], [['Mobile:']]])]).toEqual([title, { 'Full name:': 'Sara Alotaibi', 'Mobile:': '0501234567' }]);
+  });
+  it('under a title about a relative, a guarantor or an emergency the values are asked, but for what is said to be the person', () => {
+    for (const title of ['Emergency contact form', 'Guarantor form']) expect([title, offered([[title], [['Employee name:']], [['Mobile:']]])]).toEqual([title, { 'Employee name:': 'Sara Alotaibi', 'Mobile:': '0501234567?' }]);
+    expect(offered([['نموذج الكفيل'], [['الاسم:']], [['رقم الجوال:']]])).toEqual({ 'الاسم:': 'سارة العتيبي?', 'رقم الجوال:': '0501234567?' });
+    expect(offered([['Emergency contact form'], ['Employee details'], [['Name:']], ['Emergency contact'], [['Telephone:']]])).toEqual({ 'Name:': 'Sara Alotaibi' });
+  });
+  it('a heading that is no title still counts, at the top of a page too', () => {
+    for (const heading of ['Guarantor', 'Doctor', 'Witness details', 'Second applicant']) expect([heading, offered([[heading], [['Name:']], [['Mobile:']]])]).toEqual([heading, {}]);
+    expect(offered([['الكفيل'], [['الاسم:']], [['رقم الجوال:']]])).toEqual({});
+    // Further down, a form's word makes no title of it.
+    expect(offered([[['Full name:']], [['Email:']], [['ID number:']], ['Doctor report'], [['Name:']], [['Mobile:']]])).toEqual({ 'Full name:': 'Sara Alotaibi', 'Email:': 'sara@example.sa', 'ID number:': '1023456789' });
+    expect(offered([['Guarantor'], ['Personal information'], [['Mobile:']]])).toEqual({});
+  });
+  it("after a doctor's name, the patient's own name is the person's, and so is what follows it", () => {
+    expect(offered([['العيادة'], [['اسم الطبيب:']], [['اسم المريض:']], [['رقم الجوال:']]])).toEqual({ 'اسم المريض:': 'سارة العتيبي', 'رقم الجوال:': '0501234567' });
+  });
   it('a place with no words beside it, a tick box, a signature and a plain date are left empty', () => {
     expect(offered([[['Name', { named: false }]], [['Email', { kind: 'checkbox' }]], [['Name of signatory', { kind: 'signature' }]], [['Date', { kind: 'date' }]]])).toEqual({});
   });
