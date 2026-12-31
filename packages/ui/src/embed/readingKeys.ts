@@ -40,25 +40,55 @@ export function turnTarget(current: number, total: number, turn: Turn): number |
   return target >= 1 && target <= total && target !== current ? target : null;
 }
 
+interface Turning {
+  registry: PluginRegistry;
+  page: number;
+}
+
+/**
+ * The turn the view has not caught up with yet. EmbedPDF names the new page at
+ * once but moves the view a frame later, and what the view reports in between
+ * (often the end of the turn before) puts its page number back to the old page
+ * for that frame. A key pressed then counted from the wrong page: Space, then
+ * Shift+Space, went from page 3 to page 1 (the click-through on GitHub,
+ * 2026-12-31). So until the view is there, the next turn counts from here.
+ */
+let turning: Turning | null = null;
+/** The last turn asked for, which is the only one that still says where its page starts. */
+let lastTurn: Turning | null = null;
+
 /** Turns the page; false when there is no page that way. The new page starts at its top (or, going back, its end). */
 export function turnPage(registry: PluginRegistry, turn: Turn): boolean {
   const scroll = capability<Scroll>(registry, 'scroll');
   if (!scroll) return false;
+  const current = turning?.registry === registry ? turning.page : null;
+  let mine: Turning;
   try {
-    const target = turnTarget(scroll.getCurrentPage(), scroll.getTotalPages(), turn);
+    const target = turnTarget(current ?? scroll.getCurrentPage(), scroll.getTotalPages(), turn);
     if (target === null) return false;
     scroll.scrollToPage({ pageNumber: target, behavior: 'instant' });
+    mine = { registry, page: target };
   } catch {
     // No document in the view yet.
     return false;
   }
+  turning = mine;
+  lastTurn = mine;
   // EmbedPDF moves the view a frame later, to the middle of a page taller than the window.
   const settle = () => {
+    // A later turn has its own page, and its own end to start at.
+    if (lastTurn !== mine) return;
     const scroller = embedScroller();
     if (scroller) scroller.scrollTop = turn === 'previous' ? scroller.scrollHeight : 0;
   };
   settle();
-  globalThis.requestAnimationFrame?.(settle);
+  // The view moves in the next frame and says so at the start of the one after.
+  requestAnimationFrame(() => {
+    settle();
+    requestAnimationFrame(() => {
+      if (turning === mine) turning = null;
+    });
+  });
   setTimeout(settle, 80);
   return true;
 }
