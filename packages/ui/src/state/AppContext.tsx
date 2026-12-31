@@ -2098,7 +2098,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const opened = embedBytesRef.current;
         const { result, blobs } = await client.callStatic<{ fields: number; comments: number; settled?: number }>(
           'forms.fix_appearances',
-          { password: passwordRef.current ?? null },
+          { password: passwordRef.current ?? null, view: true },
           [lent(client, bytes), arabic, opened && opened.byteLength <= REBASE_LIMIT ? lent(client, opened) : new ArrayBuffer(0), ...more],
         );
         if (result.fields + result.comments + (result.settled ?? 0) === 0) {
