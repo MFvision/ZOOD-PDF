@@ -25,11 +25,19 @@ are of those days.
   window. It listens as its own window now.
 - **"Allow this phone?" was not shown in Present mode** and was gone after it. It stays, and no key
   of the presenter answers it.
-- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (18, by hand), `remote/desk.rs`.
+- **Smaller phone faults, the same day:** a phone whose Wi-Fi blinked before Allow was refused, and
+  remembered with a key it never got (`server::Asking` keeps the question for it); pairing one
+  phone again and again pushed the others out; a damaged list of phones was written over; the
+  trackpad ignored slow fingers, clicked for a touch the phone took away and could leave the
+  mouse button down (`phone/pad.ts`); messages over 240 a second were dropped, the laser's end with
+  them; a sent file was gone from the list after another tab, "Sending" stayed for good, and a copy
+  was called done without the computer's answer.
+- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (22, by hand), `remote/desk.rs`.
   They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
   desktop app on Linux with a phone page in Chrome.
 - **Not tried:** Windows, macOS, a real phone. Typing into other programs (Word, a browser), Enter
-  and the arrows there: nothing in ZOOD swallows them, but only a real PC proves it.
+  and the arrows there: nothing in ZOOD swallows them. CI types into a real Windows text box
+  (`typing_enter_and_arrows_reach_a_windows_text_box`); his own programs need his PC.
 
 ## Present showed a black screen on AI-made PDFs (2026-12-31)
 
