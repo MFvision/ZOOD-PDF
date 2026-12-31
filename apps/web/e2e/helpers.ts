@@ -52,6 +52,33 @@ function handledOn(page: Page): { answered: string[]; refused: string[] } {
 const under = (prefixes: readonly string[] | undefined, url: string) => (prefixes ?? []).some((prefix) => url.startsWith(prefix));
 
 /**
+ * The page says which system it is on: `Win32` or `MacIntel`. A test of the
+ * keys of one system calls this before the page loads, so it proves the same
+ * thing on whatever machine it runs. (Seven tests pressed or named Ctrl keys,
+ * or played the Windows app, and left the system to the machine: they passed
+ * on Linux and failed on the owner's Mac, where the app rightly has ⌘.)
+ */
+export async function runsOn(page: Page, platform: 'Win32' | 'MacIntel'): Promise<void> {
+  await page.addInitScript((name) => {
+    Object.defineProperty(Navigator.prototype, 'platform', { get: () => name, configurable: true });
+  }, platform);
+}
+
+/**
+ * ZOOD_POSE=mac: every page says it is on a Mac and `ControlOrMeta` is ⌘, so
+ * a run on Linux finds the tests that hold only where the keys are Ctrl
+ * (nine failed on the owner's Mac and nowhere else, December 2026). It is not
+ * a Mac: the system's own menus and lists are still this machine's.
+ */
+async function poseAsMac(page: Page): Promise<void> {
+  await page.context().addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel', configurable: true });
+  });
+  const press = page.keyboard.press.bind(page.keyboard);
+  page.keyboard.press = (keys, options) => press(keys.replace('ControlOrMeta', 'Meta'), options);
+}
+
+/**
  * Every test fails if anything leaves the app, or if the app asks for a file
  * it does not have. EmbedPDF reaches for jsDelivr and Google Fonts out of the
  * box; Warraq must not (N1, N7). A request the CSP blocks, or one that comes
@@ -63,6 +90,7 @@ const under = (prefixes: readonly string[] | undefined, url: string) => (prefixe
  */
 export const test = base.extend<{ stayLocal: string[] }>({
   stayLocal: async ({ page, baseURL }, use) => {
+    if (process.env.ZOOD_POSE === 'mac') await poseAsMac(page);
     const outside: string[] = [];
     const home = new URL(baseURL ?? 'http://127.0.0.1').origin;
     page.on('request', (request) => {
