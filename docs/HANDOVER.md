@@ -74,6 +74,13 @@ it." Not released.
 - **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
   only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
   in a small crate of its own with the rest of the app stood in for.
+- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
+  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
+  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
+  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
+  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
+  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
+  own Extract and Split, nor by Combine.
 - **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
 - **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
   the engine's page list loses that page while the renderer still counts and draws it, so a tool
