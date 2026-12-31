@@ -21,7 +21,7 @@ function phone() {
     () => (link.doubts += 1),
   );
   const answer = (message = sent.at(-1)!) => queue.answered(message.from, message.n);
-  return { queue, sent, states, link, answer, last: () => states.at(-1) ?? { waiting: false, lost: null } };
+  return { queue, sent, states, link, answer, last: () => states.at(-1) ?? { waiting: false, lost: null, missed: false } };
 }
 
 const typed = (sent: Sent[]) => sent.map((m) => (m.k === 'text' ? m.text : '')).join('');
@@ -43,6 +43,13 @@ describe('what changed in the typing field', () => {
   it('never sends half an emoji: 😀 and 😁 begin with the same half', () => {
     expect(change('a😀', 'a😁')).toEqual({ erase: 1, text: '😁' });
     expect(change('👍', '👍🏽')).toEqual({ erase: 1, text: '👍🏽' });
+  });
+
+  it('leaves out half an emoji, which a keyboard may put in the field before the other half', () => {
+    expect(change('', '\ud83d')).toEqual({ erase: 0, text: '' });
+    expect(change('a', 'a\ud83d')).toEqual({ erase: 0, text: '' });
+    expect(change('a\ud83d', 'a😀')).toEqual({ erase: 0, text: '😀' });
+    expect(change('a\ude01b', 'a')).toEqual({ erase: 1, text: '' });
   });
 
   it('counts a vowel mark apart from its letter, as Backspace does', () => {
@@ -92,7 +99,7 @@ describe('the way to the PC', () => {
     queue.edit({ erase: 1, text: '' });
     queue.press({ t: 'pc', k: 'key', key: 'enter' });
     expect(sent).toEqual([]);
-    expect(last()).toEqual({ waiting: true, lost: null });
+    expect(last()).toMatchObject({ waiting: true, lost: null });
     queue.opened();
     expect(sent.map((m) => m.k)).toEqual(['text', 'erase', 'key']);
     expect(typed(sent)).toBe('one');
@@ -120,7 +127,7 @@ describe('the way to the PC', () => {
     expect(link.doubts).toBe(1);
     expect(sent).toHaveLength(2);
     answer();
-    expect(last()).toEqual({ waiting: false, lost: null });
+    expect(last()).toMatchObject({ waiting: false, lost: null });
   });
 
   it('waits for answers in a very long text, and all of it goes', () => {
@@ -140,13 +147,13 @@ describe('the way to the PC', () => {
     queue.edit({ erase: 0, text: 'الاجتماع 😀' });
     queue.edit({ erase: 1, text: '' });
     vi.advanceTimersByTime(GIVE_UP_AFTER + 1000);
-    expect(last()).toEqual({ waiting: false, lost: 'الاجتماع ' });
+    expect(last()).toMatchObject({ waiting: false, lost: 'الاجتماع ' });
     queue.opened();
     expect(sent).toEqual([]);
     // The next letters are a new run of numbers: the PC does not wait for the lost ones.
     queue.edit({ erase: 0, text: 'b' });
     answer();
-    expect(last()).toEqual({ waiting: false, lost: null });
+    expect(last()).toMatchObject({ waiting: false, lost: null });
   });
 
   it('a phone that slept past the minute types nothing old when it wakes', () => {
@@ -163,7 +170,85 @@ describe('the way to the PC', () => {
     const { queue, last } = phone();
     queue.edit({ erase: 0, text: 'abc' });
     queue.drop();
-    expect(last()).toEqual({ waiting: false, lost: 'abc' });
+    expect(last()).toMatchObject({ waiting: false, lost: 'abc' });
     expect(queue.idle).toBe(true);
+  });
+});
+
+describe('a click among the letters', () => {
+  const click = { t: 'pc', k: 'click', b: 'left' } as const;
+  const kinds = (sent: Sent[]) => sent.map((m) => (m.k === 'text' ? m.text : m.k));
+  const type = (queue: TypingQueue, text: string) => [...text].forEach((letter) => queue.edit({ erase: 0, text: letter }));
+
+  it('keeps its place: after the letters before it, however many are on their way', () => {
+    const { queue, sent } = phone();
+    queue.opened();
+    queue.edit({ erase: 0, text: 'x'.repeat(30_000) });
+    queue.button(click);
+    queue.edit({ erase: 0, text: 'next box' });
+    for (let i = 0; i < sent.length; i += 1) queue.answered(sent[i]!.from, sent[i]!.n);
+    expect(kinds(sent).slice(-2)).toEqual(['click', 'next box']);
+    expect(queue.idle).toBe(true);
+  });
+
+  it('lost with the link: the letters before it go, the ones after it never land in the first box', () => {
+    const { queue, sent, last, answer } = phone();
+    queue.edit({ erase: 0, text: 'name' });
+    expect(queue.button(click)).toBe(false);
+    expect(last()).toEqual({ waiting: true, lost: null, missed: true });
+    type(queue, 'surnamee');
+    queue.edit({ erase: 1, text: '' });
+    queue.opened();
+    answer();
+    expect(kinds(sent)).toEqual(['name']);
+    expect(last()).toEqual({ waiting: false, lost: 'surname', missed: true });
+
+    // Clicked again, typed again.
+    queue.button(click);
+    queue.edit({ erase: 0, text: 'surname' });
+    expect(kinds(sent)).toEqual(['name', 'click', 'surname']);
+    answer();
+    expect(last()).toEqual({ waiting: false, lost: null, missed: false });
+    expect(queue.idle).toBe(true);
+  });
+
+  it('is lost the same way when it was on its way as the link was cut, and is not done later', () => {
+    const { queue, sent, last } = phone();
+    queue.opened();
+    queue.edit({ erase: 0, text: 'name' });
+    queue.button(click);
+    queue.edit({ erase: 0, text: 'sur' });
+    queue.closed();
+    expect(last()).toEqual({ waiting: true, lost: 'sur', missed: true });
+    queue.edit({ erase: 0, text: 'name' });
+    queue.press({ t: 'pc', k: 'key', key: 'enter' });
+    sent.length = 0;
+    queue.opened();
+    expect(kinds(sent)).toEqual(['name']);
+    expect(last().lost).toBe('surname');
+  });
+
+  it('typing is said to be refused first, and taken after a pause by one who clicked on the PC itself', () => {
+    const { queue, sent, last } = phone();
+    queue.button(click);
+    queue.opened();
+    // However long ago the click was, the first letters are never typed unseen.
+    vi.advanceTimersByTime(20_000);
+    type(queue, 'ab');
+    expect(sent).toEqual([]);
+    expect(last().lost).toBe('ab');
+    vi.advanceTimersByTime(3_000);
+    type(queue, 'ab');
+    expect(typed(sent)).toBe('ab');
+    expect(last().missed).toBe(false);
+  });
+
+  it('letting the button go loses nothing', () => {
+    const { queue, sent, last } = phone();
+    queue.button({ t: 'pc', k: 'release' });
+    queue.edit({ erase: 0, text: 'a' });
+    queue.opened();
+    expect(typed(sent)).toBe('a');
+    expect(last().missed).toBe(false);
   });
 });

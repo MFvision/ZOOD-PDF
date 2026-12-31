@@ -1,4 +1,4 @@
-// Typing on the phone, in the phone remote's real page (a phone-sized
+// Typing on the phone, and what a bad Wi-Fi does to it and to files, in the phone remote's real page (a phone-sized
 // Chromium), against the PC's own server. Started by the desktop test
 // `letters_typed_on_the_phone_reach_the_pc` (apps/desktop/src-tauri/src/remote/mod.rs)
 // with the QR code's address and the file that test writes every key into.
@@ -71,10 +71,19 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const failures = [];
 const errors = [];
 try {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'en-US' });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'en-US', userAgent: 'Mozilla/5.0 (Linux; Android 15; Later) Chrome/140.0 Mobile Safari/537.36' });
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.goto(`${through}/${target.hash}`);
+  // The Wi-Fi blinks while the person is asked "Allow this phone?": back to
+  // the same question. It said the code was used, and there was no way in.
+  const asking = page.getByText(/press Allow to connect this phone/);
+  await expect(asking).toBeVisible();
+  setWifi('down');
+  await expect(asking).toBeHidden();
+  setWifi('up');
+  await expect(asking).toBeVisible({ timeout: 10_000 });
+  writeFileSync(`${typedFile}.allow`, '');
   await page.getByRole('button', { name: 'Control', exact: true }).tap();
   await page.getByRole('tab', { name: 'Keyboard' }).tap();
   const field = page.getByPlaceholder('Type here…');
@@ -198,6 +207,34 @@ try {
     wifiBack();
     await onPc('one two', 20_000);
   });
+  await check('a click lost with the link: what is typed after it never lands in the first box, and the phone says so', async () => {
+    const lost = page.locator('.phone-type-lost');
+    const clicks = () => typedLines().slice(from).filter((line) => line.includes('Click')).length;
+    setWifi('down');
+    await expect(status).toHaveText('Reconnecting…');
+    await page.keyboard.type('name');
+    await page.getByRole('tab', { name: 'Trackpad' }).tap();
+    await page.getByRole('button', { name: 'Click', exact: true }).tap();
+    await expect(lost).toContainText('The last click may not have reached the computer');
+    await page.getByRole('tab', { name: 'Keyboard' }).tap();
+    await field.focus();
+    await page.keyboard.type('surname');
+    await expect(lost).toContainText('This was not typed: “surname”');
+    setWifi('up');
+    await onPc('name', 20_000);
+    await page.waitForTimeout(1500);
+    await onPc('name');
+    expect(clicks()).toBe(0);
+    await expect(lost).toContainText('surname');
+    await page.getByRole('tab', { name: 'Trackpad' }).tap();
+    await page.getByRole('button', { name: 'Click', exact: true }).tap();
+    await page.getByRole('tab', { name: 'Keyboard' }).tap();
+    await field.focus();
+    await page.keyboard.type('surname');
+    await onPc('namesurname');
+    expect(clicks()).toBe(1);
+    await expect(lost).toBeHidden();
+  });
   await check('letters the PC typed, whose answer was lost, are not typed twice', async () => {
     setWifi('deaf');
     await page.keyboard.type('once');
@@ -209,6 +246,50 @@ try {
     await onPc('once more', 20_000);
     await page.waitForTimeout(3000);
     await onPc('once more');
+  });
+  // Files, over the same Wi-Fi.
+  const tab = (name) => page.getByRole('button', { name, exact: true });
+  const flick = async (name, size) => {
+    await page.locator('.phone-hero input[type=file]').setInputFiles({ name, mimeType: 'application/zip', buffer: Buffer.alloc(size, 1) });
+    const card = page.locator('.phone-launch-card').first();
+    await expect(card).toBeVisible();
+    await page.waitForTimeout(400);
+    const box = await card.boundingBox();
+    await page.mouse.move(box.x + 40, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 40, box.y - 260, { steps: 5 });
+    await page.mouse.up();
+  };
+  const toTyping = async () => {
+    await tab('Control').tap();
+    await page.getByRole('tab', { name: 'Keyboard' }).tap();
+  };
+  await check('a file sent while another tab is shown is still in the list, and landed', async () => {
+    await tab('Send').tap();
+    await flick('Plan.zip', 3_000_000);
+    await tab('Present').tap();
+    await page.waitForTimeout(1500);
+    await tab('Send').tap();
+    await expect(page.locator('.phone-flick', { hasText: 'Plan.zip' })).toContainText('desktop', { timeout: 10_000 });
+    await toTyping();
+  });
+  await check('a file half sent when the Wi-Fi goes says so at once', async () => {
+    await tab('Send').tap();
+    setWifi('deaf');
+    await flick('Half.zip', 3_000_000);
+    const card = page.locator('.phone-flick', { hasText: 'Half.zip' });
+    await expect(card).not.toContainText('Not sent');
+    wifiBack();
+    await expect(card).toContainText('Not sent', { timeout: 4000 });
+    await toTyping();
+  });
+  await check('"Save this PDF" does not say Sending for good when the Wi-Fi goes', async () => {
+    await tab('Send').tap();
+    await page.getByRole('button', { name: /Save this PDF on my phone/ }).tap();
+    await expect(page.locator('.phone-note-line')).toHaveText('Sending…');
+    wifiBack();
+    await expect(page.locator('.phone-note-line')).toHaveText('The file did not come. Try again.', { timeout: 4000 });
+    await toTyping();
   });
   await check('ZOOD PDF updated on the PC while the page stayed open: letters arrive, then the page that fits loads', async () => {
     await page.evaluate(() => (window.oldPage = true));

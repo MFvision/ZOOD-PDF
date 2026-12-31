@@ -12,6 +12,7 @@
 pub mod announce;
 pub mod capture;
 pub mod clip;
+pub mod desk;
 pub mod devices;
 pub mod input;
 pub mod keys;
@@ -109,6 +110,10 @@ pub trait Host: Send + Sync + 'static {
     fn front_is_ours(&self) -> bool {
         false
     }
+    /// Puts what was copied on a phone on this computer's clipboard.
+    fn put_clip(&self, clip: &clip::Clip) -> bool {
+        clip::write(clip)
+    }
     /// Carries out what a phone's or another computer's hands asked for. A
     /// test host writes it down instead: a Linux test has no such hands.
     fn perform(&self, act: input::Act) {
@@ -118,7 +123,12 @@ pub trait Host: Send + Sync + 'static {
 
 impl<R: Runtime> Host for AppHandle<R> {
     fn tell(&self, event: &str, payload: Value) {
-        let _ = self.emit(event, payload);
+        // A phone's message is for one window: two would each do it (desk.rs).
+        if event == MESSAGE_EVENT {
+            desk::tell(self, payload);
+        } else {
+            let _ = self.emit(event, payload);
+        }
     }
 
     fn front_is_ours(&self) -> bool {
@@ -165,8 +175,9 @@ fn ask_pairing<R: Runtime>(
         PAIR_ASK_EVENT,
         serde_json::json!({ "id": id, "name": devices::tidy_name(name), "digits": digits }),
     );
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    if let Some(window) = desk::phones_window(app).and_then(|label| app.get_webview_window(&label))
+    {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
     }
     let app = app.clone();
     Box::pin(async move {
@@ -222,6 +233,8 @@ pub struct Shared<H: Host> {
     /// Until when another computer may ask to pair (`twin.rs`): only for a
     /// few minutes after the person here says so, like Bluetooth pairing.
     pc_pairing: Mutex<Option<Instant>>,
+    /// The questions "Allow this phone?" open now (`server::Asking`).
+    asking: Mutex<Vec<server::Asking>>,
     /// A phone paired with the last QR code (so the panel says so, rather
     /// than "used" when no code was ever made, as at launch).
     code_used: AtomicBool,
@@ -586,6 +599,7 @@ async fn start(app: &AppHandle<Wry>, code: bool) -> Result<Status, String> {
         last_clip: AtomicU64::new(0),
         keep_ready: AtomicBool::new(ready_wanted(app)),
         streams: Mutex::new(Default::default()),
+        asking: Mutex::new(Vec::new()),
         typed: Mutex::new(Default::default()),
         announced: Mutex::new(None),
         waiting: Mutex::new(Vec::new()),
@@ -1155,11 +1169,20 @@ pub fn remote_forget(
 
 /// Sends `message` to one phone, or to every connected phone.
 #[tauri::command]
-pub fn remote_send(state: State<'_, RemoteState>, message: Value, peer: Option<u64>) -> bool {
+pub fn remote_send(
+    window: tauri::WebviewWindow<Wry>,
+    state: State<'_, RemoteState>,
+    message: Value,
+    peer: Option<u64>,
+) -> bool {
     let Some(shared) = running(&state) else {
         return false;
     };
     if !message.is_object() {
+        return false;
+    }
+    let phones = desk::phones_window(window.app_handle());
+    if !desk::may_send(&message, window.label(), phones.as_deref()) {
         return false;
     }
     let Ok(peers) = shared.peers.lock() else {
@@ -1177,6 +1200,7 @@ pub fn remote_send(state: State<'_, RemoteState>, message: Value, peer: Option<u
 /// Present mode fills the screen: the window goes full screen and back.
 #[tauri::command]
 pub fn remote_fullscreen(window: tauri::WebviewWindow<Wry>, on: bool) -> bool {
+    desk::presents(window.app_handle(), window.label(), on);
     window.set_fullscreen(on).is_ok()
 }
 
@@ -1222,6 +1246,12 @@ mod tests {
         /// What the phone's hands did here, one JSON line each, for a test
         /// (and the page's own script) to read back.
         typed: std::path::PathBuf,
+        /// The person's answer to a phone called "Later", once they give it.
+        later: watch::Sender<Option<bool>>,
+        /// How many times "Allow this phone?" was asked.
+        asked: std::sync::atomic::AtomicU32,
+        /// What the panel shows: the last status it was told.
+        panel: Mutex<Value>,
     }
 
     impl TestHost {
@@ -1258,6 +1288,8 @@ mod tests {
         fn tell(&self, event: &str, payload: Value) {
             if event == MESSAGE_EVENT {
                 let _ = self.told.lock().unwrap().send(payload);
+            } else if event == STATUS_EVENT {
+                *self.panel.lock().unwrap() = payload;
             }
         }
 
@@ -1291,10 +1323,24 @@ mod tests {
             }));
         }
 
+        fn put_clip(&self, clip: &clip::Clip) -> bool {
+            !matches!(clip, clip::Clip::Text(text) if text.contains("clipboard is busy"))
+        }
+
         /// The person allows every phone but one called "Stranger".
         fn allow_new_phone(&self, name: &str) -> Pin<Box<dyn Future<Output = bool> + Send>> {
+            self.asked.fetch_add(1, Ordering::Relaxed);
             let allowed = name != "Stranger";
-            Box::pin(async move { allowed })
+            if name != "Later" {
+                return Box::pin(async move { allowed });
+            }
+            let mut later = self.later.subscribe();
+            Box::pin(async move {
+                later
+                    .wait_for(|answer| answer.is_some())
+                    .await
+                    .is_ok_and(|answer| *answer == Some(true))
+            })
         }
 
         /// The same for computers; the digits are kept for the test to see.
@@ -1331,6 +1377,9 @@ mod tests {
                 told: Mutex::new(told),
                 landing: std::env::temp_dir().join(format!("zood-landing-{}", seal::random_id())),
                 typed: std::env::temp_dir().join(format!("zood-typed-{}", seal::random_id())),
+                later: watch::channel(None).0,
+                asked: Default::default(),
+                panel: Default::default(),
             },
             port: listener.local_addr().unwrap().port(),
             addresses: Mutex::new(vec![Ipv4Addr::LOCALHOST]),
@@ -1339,11 +1388,12 @@ mod tests {
             peers: Mutex::new(Default::default()),
             next_peer: AtomicU64::new(1),
             pc_control: AtomicBool::new(pc_control),
-            clipboard: AtomicBool::new(false),
+            clipboard: AtomicBool::new(true),
             last_clip: AtomicU64::new(0),
             keep_ready: AtomicBool::new(false),
             streams: Mutex::new(Default::default()),
             typed: Mutex::new(Default::default()),
+            asking: Mutex::new(Vec::new()),
             announced: Mutex::new(None),
             waiting: Mutex::new(Vec::new()),
             pc_pairing: Mutex::new(None),
@@ -1406,6 +1456,148 @@ mod tests {
             first.push(serde_json::from_slice(&plain).unwrap());
         }
         (socket, session, first)
+    }
+
+    /// A phone at the door: its hello is sent with the code in `url` and
+    /// `says` beside its name, and nothing is read back yet.
+    async fn knock(url: &str, says: Value) -> (Socket, SealKey) {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message;
+        let (address, code) = url.split_once("/#k=").unwrap();
+        let code: SealKey =
+            base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, code)
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let host = address.trim_start_matches("http://");
+        // Every test's phone comes from this one address, and the PC lets only
+        // two at a time wait at its door: one turned away knocks again.
+        let mut tries = 0;
+        let (mut socket, challenge) = loop {
+            let stream = tokio::net::TcpStream::connect(host).await.unwrap();
+            if let Ok((mut socket, _)) =
+                tokio_tungstenite::client_async(format!("ws://{host}/"), stream).await
+            {
+                if let Message::Text(challenge) = next(&mut socket).await {
+                    break (socket, challenge);
+                }
+            }
+            tries += 1;
+            assert!(tries < 100, "the PC never answered");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        let challenge: Value = serde_json::from_str(challenge.as_str()).unwrap();
+        let challenge = challenge["c"].as_str().unwrap().to_string();
+        let mut inside = says;
+        inside["c"] = challenge.clone().into();
+        let hello = serde_json::json!({ "t": "hello", "device": null, "box": seal::to_base64(&seal::seal(&code, inside.to_string().as_bytes())) });
+        socket
+            .send(Message::Text(hello.to_string().into()))
+            .await
+            .unwrap();
+        (socket, seal::session_key(&code, &challenge))
+    }
+
+    /// What the PC says next to a phone at the door: `waiting`, `refused`, `welcome`.
+    async fn door(socket: &mut Socket, session: &SealKey) -> Value {
+        use tokio_tungstenite::tungstenite::Message;
+        match next(socket).await {
+            Message::Text(text) => serde_json::from_str(text.as_str()).unwrap(),
+            Message::Binary(sealed) => {
+                serde_json::from_slice(&seal::open(session, &sealed).unwrap()).unwrap()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn remembered(shared: &Shared<TestHost>) -> Vec<String> {
+        let phones = shared.phones.lock().unwrap();
+        phones.list().iter().map(|p| p.id.clone()).collect()
+    }
+
+    /// The Wi-Fi blinks while "Allow this phone?" is on the PC's screen: the
+    /// phone comes back to the same question. It was told the code was used.
+    #[test]
+    fn a_phone_back_while_the_question_is_open_waits_for_the_same_answer() {
+        let (shared, url, _told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let me = serde_json::json!({ "name": "Later", "id": "try-1" });
+            let (mut socket, session) = knock(&url, me.clone()).await;
+            assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+            drop(socket);
+            // Another phone with a picture of the code is not let into the question.
+            let other = serde_json::json!({ "name": "Later", "id": "try-2" });
+            let (mut stranger, key) = knock(&url, other).await;
+            assert_eq!(door(&mut stranger, &key).await["t"], "refused");
+            let nameless = serde_json::json!({ "name": "Later" });
+            let (mut stranger, key) = knock(&url, nameless).await;
+            assert_eq!(door(&mut stranger, &key).await["t"], "refused");
+
+            let (mut socket, session) = knock(&url, me).await;
+            assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+            shared.host.later.send_replace(Some(true));
+            assert_eq!(door(&mut socket, &session).await["t"], "welcome");
+        });
+        assert_eq!(shared.host.asked.load(Ordering::Relaxed), 1);
+        assert_eq!(remembered(&shared).len(), 1);
+    }
+
+    /// Allowed while the phone was away: it is not remembered with a key it
+    /// never got, and it is let in when it is back.
+    #[test]
+    fn a_phone_that_left_before_allow_is_remembered_only_once_it_is_back() {
+        let (shared, url, _told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let me = serde_json::json!({ "name": "Later", "id": "try-1" });
+            let (mut socket, session) = knock(&url, me.clone()).await;
+            assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+            drop(socket);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            shared.host.later.send_replace(Some(true));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(remembered(&shared).is_empty());
+
+            // Back, and the link goes again before it has read its key.
+            let (socket, _) = knock(&url, me.clone()).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(socket);
+            let first = remembered(&shared);
+            let (mut socket, session) = knock(&url, me).await;
+            let mut said = door(&mut socket, &session).await;
+            if said["t"] == "waiting" {
+                said = door(&mut socket, &session).await;
+            }
+            assert_eq!(said["t"], "welcome");
+            assert_eq!(remembered(&shared), [said["device"].as_str().unwrap()]);
+            assert_ne!(remembered(&shared), first);
+        });
+    }
+
+    /// The same phone scanning a code again takes its own old place. Eight
+    /// scans of one phone used to push every other phone out.
+    #[test]
+    fn a_phone_paired_again_takes_its_own_place() {
+        let (shared, url, _told, _stop) = serve(false);
+        shared
+            .phones
+            .lock()
+            .unwrap()
+            .add("other".into(), "Other phone", &[7u8; 32])
+            .unwrap();
+        tauri::async_runtime::block_on(async {
+            let mut url = url;
+            let mut was = Value::Null;
+            for round in 0..10 {
+                let me = serde_json::json!({ "name": "iPhone", "id": format!("try-{round}"), "was": was });
+                let (mut socket, session) = knock(&url, me).await;
+                assert_eq!(door(&mut socket, &session).await["t"], "waiting");
+                was = door(&mut socket, &session).await["device"].clone();
+                shared.new_code();
+                url = shared.status().url.unwrap();
+            }
+        });
+        assert_eq!(remembered(&shared).len(), 2);
+        assert_eq!(remembered(&shared)[0], "other");
     }
 
     async fn next(socket: &mut Socket) -> tokio_tungstenite::tungstenite::Message {
@@ -1496,6 +1688,10 @@ mod tests {
         // Nothing remembered, and the code cannot be tried again.
         assert!(shared.phones.lock().unwrap().list().is_empty());
         assert!(shared.code().is_none());
+        // Nor is it shown any more: the panel kept it up as still good.
+        let panel = shared.host.panel.lock().unwrap().clone();
+        assert!(panel["running"] == true && panel["qr"].is_null(), "{panel}");
+        assert_eq!(panel["codeUsed"], true);
     }
 
     #[test]
@@ -1530,6 +1726,50 @@ mod tests {
             .collect();
         assert_eq!(kinds, ["joined", "go", "left"], "{heard:?}");
         assert_eq!(heard[1]["message"]["page"], 3);
+    }
+
+    /// The phone says "On the computer's clipboard" only after this answer.
+    #[test]
+    fn the_phone_hears_whether_its_copy_is_on_the_clipboard() {
+        let (shared, url, _told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            let copied = |text: &str| serde_json::json!({ "t": "clip", "text": text });
+            say(&mut socket, &session, 1, copied("مرحبا")).await;
+            let answer = door(&mut socket, &session).await;
+            assert_eq!(
+                (&answer["t"], &answer["ok"]),
+                (&"clipGot".into(), &true.into())
+            );
+            say(&mut socket, &session, 2, copied("the clipboard is busy")).await;
+            assert_eq!(door(&mut socket, &session).await["ok"], false);
+            shared.clipboard.store(false, Ordering::Relaxed);
+            say(&mut socket, &session, 3, copied("again")).await;
+            assert_eq!(door(&mut socket, &session).await["off"], true);
+        });
+    }
+
+    /// More than a second's worth at once waits, and all of it comes: the end
+    /// of the laser was dropped, and its dot stayed on the slide.
+    #[test]
+    fn a_burst_loses_nothing() {
+        let (_shared, url, told, _stop) = serve(false);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            for n in 1..=300u64 {
+                let laser = serde_json::json!({ "t": "laser", "at": [0.5, 0.5] });
+                say(&mut socket, &session, n, laser).await;
+            }
+            let end = serde_json::json!({ "t": "laser", "at": null });
+            say(&mut socket, &session, 301, end).await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+        });
+        let laser: Vec<Value> = told
+            .try_iter()
+            .filter(|e| e["message"]["t"] == "laser")
+            .collect();
+        assert_eq!(laser.len(), 301);
+        assert!(laser[300]["message"]["at"].is_null());
     }
 
     /// PC control for real: a paired phone's trackpad moves this machine's
@@ -1841,7 +2081,7 @@ mod tests {
                 };
                 let state = serde_json::json!({
                     "t": "state",
-                    "doc": { "name": "Talk.pdf", "pages": 3, "shapes": [0.75, 0.75, 0.75] },
+                    "doc": { "id": "talk", "version": 1, "name": "Talk.pdf", "pages": 3, "shapes": [0.75, 0.75, 0.75] },
                     "page": view.0, "presenting": view.1, "black": false, "rtl": false,
                     "notes": [{ "text": format!("Speaker note for page {}", view.0), "author": null }],
                 });
@@ -1957,6 +2197,27 @@ mod tests {
         let _ = std::fs::remove_file(&shared.host.typed);
     }
 
+    /// Half an emoji is no text the PC can read: that message is skipped,
+    /// and the phone stays connected. It used to be cut off.
+    #[test]
+    fn a_message_that_cannot_be_read_does_not_end_the_connection() {
+        use futures_util::SinkExt;
+        let (shared, url, _told, _stop) = serve(true);
+        tauri::async_runtime::block_on(async {
+            let (mut socket, session, _first) = pair(&url).await;
+            let half = r#"{"t":"pc","k":"text","text":"\ud83d","s":1,"d":"p"}"#;
+            socket
+                .send(tokio_tungstenite::tungstenite::Message::Binary(
+                    seal::seal(&session, half.as_bytes()).into(),
+                ))
+                .await
+                .unwrap();
+            say(&mut socket, &session, 2, serde_json::json!({ "t": "beat" })).await;
+            assert_eq!(heard_back(&mut socket, &session).await["t"], "beat");
+        });
+        assert!(shared.host.typed().is_empty());
+    }
+
     #[test]
     fn nothing_is_typed_while_pc_control_is_off() {
         let (shared, url, _told, _stop) = serve(false);
@@ -1979,11 +2240,33 @@ mod tests {
     #[test]
     #[ignore]
     fn letters_typed_on_the_phone_reach_the_pc() {
-        let (shared, url, _told, _stop) = serve(true);
+        let (shared, url, told, _stop) = serve(true);
         let script = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../web/e2e/remote-typing.mjs"
         );
+        // The PC's side: a document is open, and the person presses Allow
+        // when the script says so.
+        let pc = shared.clone();
+        std::thread::spawn(move || {
+            let allow = pc.host.typed.with_extension("allow");
+            loop {
+                if allow.exists() && std::fs::remove_file(&allow).is_ok() {
+                    pc.host.later.send_replace(Some(true));
+                }
+                match told.recv_timeout(Duration::from_millis(100)) {
+                    Ok(event) if event["message"]["t"] == "joined" => {
+                        pc.to_all(&serde_json::json!({
+                            "t": "state",
+                            "doc": { "id": "talk", "version": 1, "name": "Talk.pdf", "pages": 3, "shapes": [0.75, 0.75, 0.75] },
+                            "page": 1, "presenting": false, "black": false, "rtl": false, "notes": [],
+                        }));
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    _ => {}
+                }
+            }
+        });
         let status = std::process::Command::new("node")
             .arg(script)
             .arg(&url)

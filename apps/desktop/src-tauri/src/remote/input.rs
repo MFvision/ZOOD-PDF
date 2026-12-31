@@ -643,6 +643,107 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// What a phone types, for real: letters, Enter, the arrow keys and ⌫ go
+    /// through Windows into a text box, and come out as typed there. It takes
+    /// the keyboard and the pointer, so it is not in the everyday run; CI
+    /// runs it on Windows (`.github/workflows/ci.yml`).
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore]
+    fn typing_enter_and_arrows_reach_a_windows_text_box() {
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetWindowTextW,
+            PeekMessageW, SetCursorPos, TranslateMessage, ES_MULTILINE, ES_WANTRETURN, MSG,
+            PM_REMOVE, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        };
+
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        // SAFETY: a window of the system's own text box class, made, read and
+        // destroyed on this one thread, with buffers that outlive each call.
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST,
+                wide("EDIT").as_ptr(),
+                wide("").as_ptr(),
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE | (ES_MULTILINE | ES_WANTRETURN) as u32,
+                100,
+                100,
+                500,
+                300,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            )
+        };
+        assert!(!window.is_null(), "no text box");
+        let pump = |until: &dyn Fn() -> bool| {
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(5) && !until() {
+                // SAFETY: as above.
+                unsafe {
+                    let mut message: MSG = std::mem::zeroed();
+                    while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let text = || {
+            let mut buffer = [0u16; 256];
+            // SAFETY: as above.
+            let n = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), 256) };
+            String::from_utf16_lossy(&buffer[..n.max(0) as usize])
+        };
+        // Clicked into, as the person does from the trackpad.
+        // SAFETY: as above.
+        unsafe { SetCursorPos(350, 250) };
+        perform(Act::Click(Click::Left));
+        // SAFETY: as above.
+        pump(&|| unsafe { GetForegroundWindow() } == window);
+        // SAFETY: as above.
+        let front = unsafe { GetForegroundWindow() } == window;
+        assert!(front, "the text box did not come to the front");
+
+        let expect = |acts: Vec<Act>, wanted: &str| {
+            acts.into_iter().for_each(perform);
+            pump(&|| text() == wanted);
+            println!("the text box holds {:?}", text());
+            assert_eq!(text(), wanted);
+        };
+        expect(vec![Act::Text("ab".into())], "ab");
+        expect(
+            vec![Act::Key(Named::Enter), Act::Text("cd".into())],
+            "ab\r\ncd",
+        );
+        expect(
+            vec![Act::Key(Named::Left), Act::Text("X".into())],
+            "ab\r\ncXd",
+        );
+        let key = |name: Named| Act::Key(name);
+        expect(
+            vec![
+                key(Named::Left),
+                key(Named::Left),
+                key(Named::Up),
+                Act::Text("Y".into()),
+            ],
+            "Yab\r\ncXd",
+        );
+        expect(
+            vec![key(Named::Right), key(Named::Right), Act::Erase(3)],
+            "\r\ncXd",
+        );
+        expect(vec![key(Named::Down), Act::Text("Z".into())], "\r\nZcXd");
+        expect(vec![Act::Text("مرحبا 😀".into())], "\r\nZمرحبا 😀cXd");
+        // SAFETY: as above.
+        unsafe { DestroyWindow(window) };
+    }
+
     #[test]
     fn reads_each_action() {
         assert_eq!(
