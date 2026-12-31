@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { embedDocument, embedTiles, ink, pageBox, test } from './helpers';
+import { embedDocument, embedTiles, ink, pageBox, showWholePage, test } from './helpers';
 import { callOn, core, readable } from './pdfBytes';
 // The made-up files, written by the app's own engine (scripts/bench/make-files.mjs).
 import {
@@ -535,6 +535,7 @@ for (const lang of LANGS) {
       const offered = embed(page).locator('img[src^="data:image"]').first();
       await expect(offered).toBeVisible();
       await offered.click();
+      await showWholePage(page);
       const sheet = await pageBox(page);
       await page.mouse.move(sheet.x + sheet.width * 0.4, sheet.y + sheet.height * 0.85, { steps: 4 });
       await page.mouse.click(sheet.x + sheet.width * 0.4, sheet.y + sheet.height * 0.85);

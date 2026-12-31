@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, test } from './helpers';
+import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
 /**
@@ -527,6 +527,7 @@ test.describe('text: selecting with the mouse', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/');
     await openSettled(page, INVOICE);
+    await showWholePage(page);
     const box = await pageBox(page);
     const zoom = await embedZoom(page);
     const runs = await runsOf(page);
@@ -801,10 +802,11 @@ test.describe('text: selecting with the mouse', () => {
     const boxes = await pageBoxes(page);
     expect(boxes.length).toBeGreaterThanOrEqual(2);
     const zoom = await embedZoom(page);
+    // (Its first letter is 3 points wide: 3 points in was the edge between two letters.)
     // From the right end of page 1's last line to the left end of page 2's first, as Arabic is read.
     const from = linesOf(await runsOf(page, 0)).at(-1)!;
     const to = linesOf(await runsOf(page, 1))[0]!;
-    const start = { x: boxes[0]!.x + (from.right - 3) * zoom, y: boxes[0]!.y + from.y * zoom };
+    const start = { x: boxes[0]!.x + (from.right - 1.5) * zoom, y: boxes[0]!.y + from.y * zoom };
     const end = { x: boxes[1]!.x + (to.left + 3) * zoom, y: boxes[1]!.y + to.y * zoom };
     expect(start.y).toBeGreaterThan(120);
     expect(end.y).toBeLessThan(page.viewportSize()!.height - 20);
