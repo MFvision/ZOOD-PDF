@@ -1428,6 +1428,51 @@ fn a_tiff_cannot_claim_pages_without_end() {
 }
 
 /// Create PDF's arguments for one text block, as the UI sends them.
+/// The check that a photo's blocks are all there (`warraq-pdf/src/jpeg.rs`)
+/// goes through every block of every scan, and one code of the progressive
+/// kind passes over 32 767 of them: a small file could ask for a day's work.
+/// Here is as much as a picture may ask for: the decoder takes 100 scans.
+#[test]
+fn a_photo_cannot_ask_for_its_blocks_to_be_counted_without_end() {
+    if !optimised_or_asked("a_photo_cannot_ask_for_its_blocks_to_be_counted_without_end") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // Grey, 6144 by 6144: 36 times 16 384 blocks. One code, a single 0 bit,
+    // which with 14 more says that 16 384 blocks have nothing.
+    let mut photo = vec![0xFF, 0xD8, 0xFF, 0xC2, 0, 11, 8];
+    photo.extend(6144u16.to_be_bytes());
+    photo.extend(6144u16.to_be_bytes());
+    photo.extend([1, 1, 0x11, 0]);
+    photo.extend([0xFF, 0xDB, 0, 67, 0]);
+    photo.extend([1; 64]);
+    for (table, means) in [(0x00, 0), (0x10, 0xE0)] {
+        photo.extend([0xFF, 0xC4, 0, 20, table, 1]);
+        photo.extend([0; 15]);
+        photo.push(means);
+    }
+    // The blocks' averages first, a bit each, or no decoder takes it.
+    photo.extend([0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0, 0]);
+    photo.extend([0; 6144 * 6144 / 64 / 8]);
+    let mut scan = vec![0xFF, 0xDA, 0, 8, 1, 1, 0, 1, 63, 0];
+    scan.extend([0; 68]);
+    for _ in 0..98 {
+        photo.extend(&scan);
+    }
+    photo.extend([0xFF, 0xD9]);
+    let size = photo.len();
+    let outcome = measured("a photo of 98 empty scans", move || {
+        // Taken as a picture, so that its blocks were counted.
+        let made = call_static("create.images", r#"{"paper":"own"}"#, vec![photo]).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&made.json).unwrap();
+        assert_eq!(v["cutShort"], json!([]), "{v}");
+    });
+    eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+    let mut failures = vec![];
+    check("empty scans", size, &outcome, &mut failures);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 fn create_args(text: &str) -> String {
     json!({
         "page": { "width": 595, "height": 842, "margins": [56, 56, 56, 56], "header": 36, "footer": 36 },

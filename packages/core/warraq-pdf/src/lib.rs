@@ -13,6 +13,7 @@ mod frame;
 pub mod hidden;
 pub mod images;
 pub mod incremental;
+mod jpeg;
 pub mod layers;
 mod lex;
 pub mod links;
