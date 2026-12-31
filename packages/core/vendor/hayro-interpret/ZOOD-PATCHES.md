@@ -24,5 +24,10 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    reader can take the page's content first and its annotations after, and
    know where one ends: a filled form field's value is drawn by the field, and
    Edit text read it as page text (2026-12-21). Drawing is unchanged.
+5. **Ticks and chosen radio buttons.** `interpret_annotations` drew an
+   appearance only when `/AP /N` is one stream. A check box or radio button has
+   one for each state, named by `/AS`: `shown_appearance` picks it, so a ticked
+   box is ticked in exported pictures too (2026-12-31).
 
-Tests: `packages/core/warraq-core/tests/hostile.rs`.
+Tests: `packages/core/warraq-core/tests/hostile.rs`; the states of a check box
+in `tests/drawn_states.rs` beside it.
