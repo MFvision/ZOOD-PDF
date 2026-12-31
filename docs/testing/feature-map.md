@@ -201,7 +201,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
-| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (7) | none found | low |
+| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (8) | none found | low |
 | Redact an area | Redact | **click spec**: tools.spec | none found | medium |
 | Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
@@ -298,7 +298,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (6), library-ingest.spec (2) | none found | low |
+| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (7), library-ingest.spec (2) | none found | low |
 | Watch real folders, scan, keep the index on disk *(desktop only)* | host: library_* | **unit tests only**: library.rs 15, places.rs 4 tests | none found | medium |
 
 ### AI

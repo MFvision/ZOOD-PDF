@@ -1,3 +1,4 @@
+import { joinTwoPartLetters } from '../i18n/arabicLetters';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -120,7 +121,7 @@ const EVERY_LANGUAGE: readonly Lang[] = ['ar', 'en'];
 
 /** Lower case, without Arabic diacritics and tatweel, alef forms as one: what the search compares. */
 export function searchable(text: string): string {
-  return text
+  return joinTwoPartLetters(text)
     .toLowerCase()
     .replace(/[ً-ْـ]/g, '')
     .replace(/[أإآ]/g, 'ا')

@@ -1,3 +1,5 @@
+import { joinTwoPartLetters } from '../i18n/arabicLetters';
+
 /**
  * How two words are judged the same when comparing versions of a document.
  *
@@ -9,7 +11,8 @@
  *   the letters they stand for (NFKC), as `normalize_char` always does — ﻻ is
  *   لا. The whole word is also put in canonical form (NFC) first, so alef
  *   followed by a combining hamza is the same word as أ written as one letter;
- *   the two are the same text, differently encoded.
+ *   the two are the same text, differently encoded. The yaa without dots with
+ *   a hamza after it is ئ too, which NFC leaves in two (`joinTwoPartLetters`).
  * - `ignoreMarks` (`SearchNormalization::ignore_marks`): drops exactly what
  *   `is_mark_or_control` drops — tashkeel U+064B–U+065F, the dagger alef
  *   U+0670, Quranic marks U+06D6–U+06ED, tatweel U+0640, combining marks
@@ -83,7 +86,7 @@ function foldPresentationForm(char: string): string {
  */
 export function comparisonKey(word: string, options: CompareOptions): string {
   let key = '';
-  for (const char of word.normalize('NFC')) {
+  for (const char of joinTwoPartLetters(word.normalize('NFC'))) {
     const codePoint = char.codePointAt(0) ?? 0;
     const letters = isPresentationForm(codePoint) ? foldPresentationForm(char) : char;
     for (const letter of letters) {

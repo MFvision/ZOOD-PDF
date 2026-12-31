@@ -89,6 +89,24 @@ fail a check rather than add another rule. The table of every rule and what stop
   (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
   their first proof. The bubble's delayed write was compiled, not watched on a screen. The
   release's new first job runs at the next release.
+## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)
+
+A file can store ؤ, ئ, أ, إ and آ as the bare letter and a hamza or madda after it. Every search
+dropped that hamza as if it were a vowel, so شؤون became شوون and was not found.
+
+- **One rule, in two places that must agree:** `join_two_part_letters` in `warraq-text` (the find
+  panel, Redact by word, the Library, form labels in the engine, Compare) and `joinTwoPartLetters`
+  in `i18n/arabicLetters.ts` (My details labels, commands, the Settings, tools and Help searches,
+  choosing a file by name, Compare). Call it before the marks are taken off. It also joins ى and
+  the Persian ی with a hamza, which NFC does not.
+- **What was missed in a PDF** was mostly ئ on those two yaas: the reader already joins the others.
+  Text from Word and Markdown files, and a word typed or pasted in two parts, missed all of ؤ and ئ.
+- **A Library built before this** is put right as it is opened (`rejoin_letters`): a file that did
+  not change is never read again, so its words would have stayed lost.
+- A word without a hamza is still another word: سوال does not find سؤال.
+- Not done: the text the page gives when it is copied or converted keeps ى and its hamza as the
+  file has them. The iPhone app has the same rule (`joinedLetters`), written here and not built.
+
 ## Undo and Redo: one history for the document (2026-12-31, E1 to E6 of `docs/bugs/BUGS.md`)
 
 Undo was lost on leaving Edit or Organize pages, did nothing for pages changed in the reading view's

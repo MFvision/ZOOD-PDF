@@ -32,6 +32,53 @@ pub fn strip_marks(s: &str) -> String {
     s.chars().filter(|c| !is_mark_or_control(*c)).collect()
 }
 
+/// The hamza above, the hamza below and the madda, as characters of their own.
+const LETTER_PARTS: [char; 3] = ['\u{0653}', '\u{0654}', '\u{0655}'];
+
+/// Whether `s` may hold a letter stored as two characters
+/// (`join_two_part_letters`).
+pub fn has_letter_parts(s: &str) -> bool {
+    s.contains(LETTER_PARTS)
+}
+
+/// The letter that `base` and a hamza or madda after it are. NFC joins most of
+/// these; it does not join the yaa without dots nor the Persian one, which
+/// Word and Chrome store for Arabic fonts and which look the same here.
+fn joined_letter(base: char, part: char) -> Option<char> {
+    match (base, part) {
+        ('و', '\u{0654}') => Some('ؤ'),
+        ('ي' | 'ى' | 'ی', '\u{0654}') => Some('ئ'),
+        ('ا', '\u{0654}') => Some('أ'),
+        ('ا', '\u{0655}') => Some('إ'),
+        ('ا', '\u{0653}') => Some('آ'),
+        _ => None,
+    }
+}
+
+/// Make one letter of each letter stored as two characters: و and a hamza
+/// after it are ؤ. Dropped as a mark, the hamza left شوون where the person
+/// looks for شؤون (2026-12-31). Vowels between the two stay where they are.
+/// `T` is where each char came from, and a joined letter keeps its base's.
+pub fn join_two_part_letters<T>(chars: Vec<(char, T)>) -> Vec<(char, T)> {
+    let mut out: Vec<(char, T)> = Vec::with_capacity(chars.len());
+    // Where the letter a part would join is in `out`.
+    let mut letter: Option<usize> = None;
+    for (c, from) in chars {
+        let is_vowel = matches!(c, '\u{064B}'..='\u{065F}' | '\u{0670}');
+        if !is_vowel {
+            letter = Some(out.len());
+        } else if let Some(at) = letter {
+            if let Some(joined) = joined_letter(out[at].0, c) {
+                out[at].0 = joined;
+                letter = None;
+                continue;
+            }
+        }
+        out.push((c, from));
+    }
+    out
+}
+
 /// Mirror a bracket-like character (used when moving between visual and logical order).
 pub fn mirror_bracket(c: char) -> char {
     match c {
@@ -124,7 +171,20 @@ pub fn normalize_char(c: char, opts: &SearchNormalization) -> String {
 pub fn normalize_for_search(s: &str, opts: &SearchNormalization) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(s.len());
     let mut map = Vec::with_capacity(s.len());
-    for (i, c) in s.char_indices() {
+    let mut chars: Vec<(char, usize)> = s.char_indices().map(|(i, c)| (c, i)).collect();
+    if has_letter_parts(s) {
+        // A drawn form of a letter is that letter before a part joins it.
+        chars = join_two_part_letters(
+            chars
+                .into_iter()
+                .flat_map(|(c, i)| {
+                    let letters = fold_presentation_forms(c.encode_utf8(&mut [0; 4]));
+                    letters.chars().map(|l| (l, i)).collect::<Vec<_>>()
+                })
+                .collect(),
+        );
+    }
+    for (c, i) in chars {
         let n = normalize_char(c, opts);
         for _ in n.chars() {
             map.push(i);

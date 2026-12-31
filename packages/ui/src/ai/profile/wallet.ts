@@ -1,3 +1,4 @@
+import { joinTwoPartLetters } from '../../i18n/arabicLetters';
 import { own } from '../../core/own';
 import { dateFrom, fitted } from './fit';
 import type { Box } from './fit';
@@ -353,8 +354,7 @@ export function memoryText(wallet: Wallet): string {
 
 /** A label as it is compared: no tashkeel or tatweel, one form of alef, yaa and taa marbuta, lower case, words only. */
 export function labelKey(label: string): string {
-  return label
-    .normalize('NFKC')
+  return joinTwoPartLetters(label.normalize('NFKC'))
     .replace(/[ً-ٰٟـ]/g, '')
     .replace(/[إأآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
