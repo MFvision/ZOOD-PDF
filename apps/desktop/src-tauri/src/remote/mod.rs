@@ -1352,6 +1352,12 @@ mod tests {
         fn allow_new_phone(&self, name: &str) -> Pin<Box<dyn Future<Output = bool> + Send>> {
             self.asked.fetch_add(1, Ordering::Relaxed);
             let allowed = name != "Stranger";
+            if name == "Slow" {
+                return Box::pin(async {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    true
+                });
+            }
             if name != "Later" {
                 return Box::pin(async move { allowed });
             }
@@ -2353,6 +2359,9 @@ mod tests {
         let _ = std::fs::remove_file(shared.host.typed.with_extension("updated"));
         assert!(status.success(), "typing on the phone page failed");
     }
+
+    // ---- break-test 2026-12-31 (tester's file: bt_remote.rs) ----
+    include!("bt_remote.rs");
 
     #[test]
     fn local_addresses_are_private_and_ipv4() {
