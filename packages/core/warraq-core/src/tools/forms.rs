@@ -18,7 +18,8 @@ use warraq_pdf::forms::{
 };
 
 use super::{args, Reply};
-use crate::CoreError;
+use crate::blanks::{Asked, ReadPage, WordsFrom};
+use crate::{CoreError, Document};
 
 #[derive(Deserialize, Default)]
 struct Password {
@@ -42,6 +43,29 @@ struct Detect {
     /// Pages to look at; every page when empty.
     #[serde(default)]
     pages: Vec<usize>,
+    /// Look into the pictures of scanned pages too: unless `false`.
+    #[serde(default)]
+    pictures: Option<bool>,
+    /// What the host has read off pages that have no text of their own.
+    #[serde(default)]
+    words: Vec<DetectWords>,
+    /// Names not to give again: those of pages asked before.
+    #[serde(default)]
+    taken: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct DetectWords {
+    index: usize,
+    #[serde(default)]
+    angle: f32,
+    words: Vec<DetectWord>,
+}
+
+#[derive(Deserialize)]
+struct DetectWord {
+    text: String,
+    bbox: [f32; 4],
 }
 
 #[derive(Deserialize)]
@@ -66,6 +90,9 @@ struct CreateField {
     /// A list's options; a radio button's first entry is what it stands for.
     #[serde(default)]
     options: Vec<String>,
+    /// A row of so many letter boxes.
+    #[serde(default)]
+    comb: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -395,6 +422,117 @@ fn expression_error(e: &forms::ExprError) -> Value {
     json!({ "kind": e.kind, "start": e.start, "end": e.end, "name": e.name })
 }
 
+/// The names an unnamed proposal is numbered under, in both languages.
+const NUMBERED: [&str; 4] = ["حقل", "خيار", "Field", "Option"];
+
+/// `forms.detect`'s answer: each page's proposals, named once in the file.
+fn detected(doc: &Document, a: Detect) -> Result<Value, CoreError> {
+    let read: BTreeMap<usize, ReadPage> = a
+        .words
+        .into_iter()
+        .map(|p| {
+            let words = p.words.into_iter().map(|w| warraq_pdf::OcrWord {
+                text: w.text,
+                bbox: w.bbox,
+            });
+            let page = ReadPage {
+                angle: p.angle,
+                words: words.collect(),
+            };
+            (p.index, page)
+        })
+        .collect();
+    // Numbers go on from the pages asked before.
+    let mut number = a
+        .taken
+        .iter()
+        .filter_map(|name| name.rsplit_once(' '))
+        .filter(|(word, _)| NUMBERED.contains(word))
+        .filter_map(|(_, n)| n.parse::<usize>().ok())
+        .filter(|n| *n < 1_000_000)
+        .max()
+        .unwrap_or(0);
+    let mut taken: BTreeSet<String> = doc.form().fields.into_iter().map(|f| f.name).collect();
+    taken.extend(a.taken);
+    let all: Vec<usize> = (0..doc.page_count()).collect();
+    let places = doc.field_places();
+    let mut pages = Vec::new();
+    for index in if a.pages.is_empty() { all } else { a.pages } {
+        let asked = Asked {
+            pictures: a.pictures.unwrap_or(true),
+            read: read.get(&index),
+            existing: places.get(&index).map_or(&[], Vec::as_slice),
+        };
+        let page = doc.detect_page(index, &asked)?;
+        let fields: Vec<Value> = page
+            .fields
+            .into_iter()
+            .map(|p| {
+                // Proposed names are unique across the file, as fields' must be.
+                let mut name = p.name.clone();
+                if p.named {
+                    let mut n = 2;
+                    while taken.contains(&name) {
+                        name = format!("{} {n}", p.name);
+                        n += 1;
+                    }
+                } else {
+                    let word = p.name.rsplit_once(' ').map_or(NUMBERED[0], |(w, _)| w);
+                    loop {
+                        number += 1;
+                        name = format!("{word} {number}");
+                        if !taken.contains(&name) {
+                            break;
+                        }
+                    }
+                }
+                taken.insert(name.clone());
+                json!({
+                    "kind": p.kind,
+                    "name": name,
+                    "named": p.named,
+                    "tooltip": p.tooltip,
+                    "rect": p.rect,
+                    "rtl": p.rtl,
+                    "source": p.source,
+                    "pattern": p.pattern,
+                    "from": if p.in_picture { "picture" } else { "page" },
+                    "comb": p.comb,
+                })
+            })
+            .collect();
+        pages.push(json!({
+            "index": index,
+            "width": page.width,
+            "height": page.height,
+            "picture": page.picture.map(|l| json!({
+                "angle": l.angle,
+                "words": match l.words {
+                    WordsFrom::Page => "page",
+                    WordsFrom::Given => "given",
+                    WordsFrom::None => "none",
+                },
+            })),
+            "fields": fields,
+        }));
+    }
+    Ok(json!({ "pages": pages }))
+}
+
+/// What needs the open document: `forms.detect`, asked page by page without
+/// opening the file each time.
+pub fn call(
+    doc: &mut Document,
+    name: &str,
+    json: &str,
+    _blobs: Vec<Vec<u8>>,
+) -> Result<Reply, CoreError> {
+    match name {
+        "detect" => Reply::of(&detected(doc, args(json)?)?),
+        _ => Err(CoreError::UnknownOp(format!("forms.{name}"))),
+    }
+}
+
 pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply, CoreError> {
     let mut blobs = blobs.into_iter();
     match name {
@@ -463,39 +601,8 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
         "detect" => {
             let a: Detect = args(json)?;
             let pdf = the_pdf(&mut blobs, name)?;
-            let doc = crate::Document::open(pdf, a.password.as_deref())?;
-            let mut taken: BTreeSet<String> =
-                doc.form().fields.into_iter().map(|f| f.name).collect();
-            let mut pages = Vec::new();
-            for (index, found) in doc.detect_fields(&a.pages)? {
-                let (width, height) = doc.page_size(index)?;
-                let fields: Vec<Value> = found
-                    .into_iter()
-                    .map(|p| {
-                        // Proposed names are unique across the file, as fields' must be.
-                        let mut name = p.name.clone();
-                        let mut n = 2;
-                        while taken.contains(&name) {
-                            name = format!("{} {n}", p.name);
-                            n += 1;
-                        }
-                        taken.insert(name.clone());
-                        json!({
-                            "kind": p.kind,
-                            "name": name,
-                            "tooltip": p.tooltip,
-                            "rect": p.rect,
-                            "rtl": p.rtl,
-                            "source": p.source,
-                            "pattern": p.pattern,
-                        })
-                    })
-                    .collect();
-                pages.push(
-                    json!({ "index": index, "width": width, "height": height, "fields": fields }),
-                );
-            }
-            Reply::of(&json!({ "pages": pages }))
+            let doc = Document::open(pdf, a.password.as_deref())?;
+            Reply::of(&detected(&doc, a)?)
         }
         "create" => {
             let a: Create = args(json)?;
@@ -513,6 +620,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                     rtl: f.rtl,
                     pattern: f.pattern,
                     options: f.options,
+                    comb: f.comb,
                 })
                 .collect();
             let created = doc.create_fields(&fields)?;

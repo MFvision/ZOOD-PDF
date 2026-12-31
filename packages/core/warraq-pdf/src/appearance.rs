@@ -19,7 +19,8 @@ use std::collections::BTreeSet;
 
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
-use warraq_text::{base_direction, Direction, ShapedGlyph, Shaper};
+use warraq_text::normalize::is_mark_or_control;
+use warraq_text::{base_direction, visual_runs, Direction, ShapedGlyph, Shaper};
 
 use crate::document::decode_text_string;
 use crate::fonts::{embed_subset_font, FontSubset};
@@ -43,6 +44,9 @@ const PADDING: f32 = 2.0;
 const FLAG_MULTILINE: i64 = 1 << 12;
 const FLAG_PASSWORD: i64 = 1 << 13;
 const FLAG_COMBO: i64 = 1 << 17;
+const FLAG_COMB: i64 = 1 << 24;
+/// Letter boxes in a row at most.
+const MAX_COMB: i64 = 100;
 /// Annotation flag: hidden (table 167).
 const ANNOT_HIDDEN: i64 = 1 << 1;
 /// Options read of one list, as `forms::fields` reads them.
@@ -103,6 +107,8 @@ struct Job {
     color: Vec<Operation>,
     align: Align,
     multiline: bool,
+    /// A row of letter boxes: how many it has, one letter to each.
+    comb: Option<usize>,
     /// A list: `text` is its rows, one a line, and these are the chosen
     /// ones, counted among the rows drawn.
     chosen: Option<Vec<usize>>,
@@ -649,6 +655,7 @@ impl PdfDocument {
         // unless changing the string alone does it (`relabelled`).
         let mut stale_label = false;
         let mut combo = false;
+        let mut comb = None;
         let mut chosen = None;
         let (text, comment, multiline) = match dict.get(b"Subtype").ok()?.as_name().ok()? {
             b"Widget" => {
@@ -660,6 +667,13 @@ impl PdfDocument {
                     .unwrap_or(0);
                 if field_flags & FLAG_PASSWORD != 0 {
                     return None;
+                }
+                if kind == b"Tx" && field_flags & (FLAG_COMB | FLAG_MULTILINE) == FLAG_COMB {
+                    comb = self
+                        .field_value(id, b"MaxLen")
+                        .and_then(|n| n.as_i64().ok())
+                        .filter(|n| (2..=MAX_COMB).contains(n))
+                        .map(|n| n as usize);
                 }
                 // A list with nothing chosen has no `/V` and still has rows.
                 let held = match self.field_value(id, b"V") {
@@ -813,6 +827,7 @@ impl PdfDocument {
             color,
             align,
             multiline,
+            comb,
             chosen,
             stamp,
             old,
@@ -1212,6 +1227,9 @@ fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
         }
     };
 
+    if let Some(boxed) = job.comb.and_then(|n| in_boxes(shaper, job, n)) {
+        return boxed;
+    }
     if !job.multiline {
         let text = job.text.replace(['\n', '\r'], " ");
         let glyphs = shaper.shape_line(&text);
@@ -1310,6 +1328,70 @@ fn layout(shaper: &Shaper, job: &Job) -> (f32, Vec<Line>) {
         })
         .collect();
     (size, lines)
+}
+
+/// The letters of a text in the order they stand from the left, a mark with
+/// the letter it sits on.
+fn letters_from_the_left(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for run in visual_runs(text) {
+        let mut letters: Vec<String> = Vec::new();
+        for c in text.get(run.range).unwrap_or_default().chars() {
+            match letters.last_mut() {
+                Some(letter) if is_mark_or_control(c) => letter.push(c),
+                _ => letters.push(c.to_string()),
+            }
+        }
+        if run.direction == Direction::Rtl {
+            letters.reverse();
+        }
+        out.extend(letters);
+    }
+    out
+}
+
+/// One letter in the middle of each of `n` boxes side by side, each as it is
+/// written alone: people write a form's letter boxes that way, in Arabic from
+/// the right. `None` for a text with more letters than there are boxes, which
+/// is drawn as one line, smaller, and loses nothing.
+fn in_boxes(shaper: &Shaper, job: &Job, n: usize) -> Option<(f32, Vec<Line>)> {
+    let letters = letters_from_the_left(&job.text.replace(['\n', '\r'], " "));
+    if letters.len() > n {
+        return None;
+    }
+    let first = match job.align {
+        Align::Center => (n - letters.len()) / 2,
+        Align::Right => n - letters.len(),
+        Align::Start if base_direction(&job.text) == Direction::Rtl => n - letters.len(),
+        _ => 0,
+    };
+    let [x0, y0, x1, y1] = job.bbox;
+    let (step, h) = ((x1 - x0) / n as f32, y1 - y0);
+    let shaped: Vec<Vec<ShapedGlyph>> = letters.iter().map(|l| shaper.shape_line(l)).collect();
+    let widest = shaped
+        .iter()
+        .map(|glyphs| width_at_one(glyphs))
+        .fold(0.3f32, f32::max);
+    let metrics = shaper.metrics();
+    let em = ((metrics.ascent - metrics.descent) / 1000.0).max(0.5);
+    let asked = if job.size > 0.0 {
+        job.size
+    } else {
+        AUTO_MAX.min((h - 2.0 * PADDING) / em)
+    };
+    // The widest letter keeps clear of its box's sides.
+    let size = asked.min((step - 2.0) / widest).max(MIN_FIT);
+    let y = y0 + (h - em * size) / 2.0 - metrics.descent / 1000.0 * size;
+    let lines = shaped
+        .into_iter()
+        .enumerate()
+        .map(|(i, glyphs)| Line {
+            x: x0 + (first + i) as f32 * step + (step - width_at_one(&glyphs) * size) / 2.0,
+            y,
+            glyphs,
+        })
+        .collect();
+    Some((size, lines))
 }
 
 /// One line as text operators, as `append_line` writes one on a page

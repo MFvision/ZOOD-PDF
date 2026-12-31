@@ -228,6 +228,7 @@ struct RuleDevice {
     /// Middles of small filled dots: a dotted line is drawn as a row of them.
     dots: Vec<(f64, f64, f64)>,
     pictures: Vec<[f32; 4]>,
+    letters: Vec<(f32, f32)>,
 }
 
 /// A filled rectangle no thicker than this is a line, not a box.
@@ -422,17 +423,31 @@ impl<'a> Device<'a> for RuleDevice {
     fn draw_glyph(
         &mut self,
         _: &Glyph<'a>,
-        _: Affine,
-        _: Affine,
+        transform: Affine,
+        glyph_transform: Affine,
         _: &Paint<'a>,
-        _: &GlyphDrawMode,
+        mode: &GlyphDrawMode,
     ) {
+        // A scan's own text layer is drawn so that nobody sees it.
+        if !matches!(mode, GlyphDrawMode::Invisible) && self.letters.len() < crate::MAX_LETTERS {
+            let c = (transform * glyph_transform).as_coeffs();
+            self.letters.push((c[4] as f32, c[5] as f32));
+        }
     }
-    fn draw_image(&mut self, _: Image<'a, '_>, transform: Affine) {
-        let r = transform.transform_rect_bbox(Rect::new(0.0, 0.0, 1.0, 1.0));
-        if self.pictures.len() < 1000 && r.width() > 2.0 && r.height() > 2.0 {
-            self.pictures
-                .push([r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32]);
+    fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
+        // The picture arrives in its own pixels, not as the square of one
+        // point it is in the file. Measured as that square, every picture
+        // was under half a point wide and none was ever reported (found
+        // with the scanned forms, 2026-12-31).
+        let (w, h) = (f64::from(image.width()), f64::from(image.height()));
+        let r = transform.transform_rect_bbox(Rect::new(0.0, 0.0, w, h));
+        if self.pictures.len() < crate::MAX_PICTURES && r.width() > 2.0 && r.height() > 2.0 {
+            let r = [r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32];
+            // Text some scanning programs put under their picture is hidden
+            // by it.
+            self.letters
+                .retain(|(x, y)| *x < r[0] || *x > r[2] || *y < r[1] || *y > r[3]);
+            self.pictures.push(r);
         }
     }
     fn pop_clip_path(&mut self) {}
@@ -892,6 +907,7 @@ impl RenderDoc for HayroDoc {
         Ok(crate::Drawing {
             rules: if dev.overflow { Vec::new() } else { dev.rules },
             pictures: dev.pictures,
+            letters: dev.letters,
         })
     }
 }
@@ -957,6 +973,34 @@ mod tests {
             .filter(|r| !r.horizontal && r.to - r.from > 15.0)
             .count();
         assert!(columns >= 3, "left, middle and right borders: {columns}");
+    }
+
+    /// A scan is one picture over the whole page, and says so; the interpreter
+    /// hands a picture over in its own pixels, and reading that as a square of
+    /// one point left every page without pictures (2026-12-31).
+    #[test]
+    fn a_scanned_page_says_where_its_picture_lies() {
+        let read = |path: &str| {
+            std::fs::read(format!(
+                "{}/../../../tests/{path}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap()
+        };
+        let scan = HayroDoc::open(read("fixtures/forms-scanned/ar-lines.pdf"), None).unwrap();
+        let (w, h) = scan.page_size(0).unwrap();
+        let pictures = scan.drawing(0).unwrap().pictures;
+        assert_eq!(pictures.len(), 1, "{pictures:?}");
+        for (at, want) in pictures[0].iter().zip([0.0, 0.0, w, h]) {
+            assert!((at - want).abs() < 0.5, "{pictures:?}");
+        }
+        // A picture on part of a page, where it was put.
+        let part = HayroDoc::open(read("fixtures/forms-scanned/mixed.pdf"), None).unwrap();
+        let pictures = part.drawing(0).unwrap().pictures;
+        assert_eq!(pictures.len(), 1, "{pictures:?}");
+        for (at, want) in pictures[0].iter().zip([56.0, 440.0, 540.0, 770.0]) {
+            assert!((at - want).abs() < 0.5, "{pictures:?}");
+        }
     }
 
     #[test]

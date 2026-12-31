@@ -38,7 +38,8 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
 - **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
 - **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
-  pictures that cannot be clicked. He expects to pick the pages themselves.
+  pictures that cannot be clicked. He expects to pick the pages themselves. *Built the same day:
+  "The scissors open the document", below.*
 
 - **Tried, and where:** N1 to N3 in the web build of this branch, in headless Chromium on Linux,
   with made-up files. N4 was read in the code only: the ring exists only in the desktop app.
@@ -55,6 +56,47 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
   to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
   whether N4 is about whole pages or about cutting out part of a page.
+
+## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
+
+"When you click on the scissors to cut things out, it does not open the document for you to cut
+it." Not released.
+
+- **What it does now.** The window behind the ring's Extract pages is the document: every page,
+  large enough to know. A click chooses a page and another leaves it out, Shift-click takes the
+  stretch, pressing and sweeping takes what it passes, Ctrl+A takes them all; the arrows, Space
+  and Shift do the same by keyboard, a tap and a swipe along the row by touch. The typed list
+  stays, small, and is the same choice in words. The button says what will happen ("Extract 3
+  pages") and Enter does it. In Split the scissors stand between the pages: click there to cut.
+  Resize and Watermark take their pages the same way. In Arabic the pages run from the right.
+- **How it is built.** One component, `quick/PagePicker.tsx`, for all four; what it works out is
+  in plain functions beside it (`pageWork.ts`: the tool's options are the one truth, and the
+  pages and the list are both read from them; `cuts.ts`, `picking.ts`, `pageGrid.ts`,
+  `pageQueue.ts`). Only the rows near the view are in the window and drawn, nearest first, two at
+  a time, in at most 64 MB. `QuickPreview.tsx` and its twelve pictures are gone.
+- **With it:** the window opens at 920 by 720, or smaller where the screen is (`quick.rs`); a long
+  file opens sooner on the desktop, since the sizes of its pages are asked for 64 at a time
+  (`core/host-tauri.ts`; not timed on a PC); a file that has gone is said to be gone, in the batch
+  too, where it used to say that the result could not be saved; Rotate, Resize and Watermark no
+  longer say what is not so about "every page"; one more step in the Help guide, with a moving
+  picture of the real window.
+- **Run on Linux:** `e2e/scissors.spec.ts`, 31 of 31. It drives the real window over the real
+  engine through a stand-in for the desktop host (`e2e/quickWindow.ts`, new: nothing had ever
+  clicked in this window), runs the job and reads the pages of the file that comes out. Its first
+  25 all failed on the old window. Frames while 300 and 500 pages are scrolled and swept, in
+  headless Chromium with no graphics card on a busy machine: the middle one 16.7 ms; at 100% none
+  of 975 over 50 ms, at 200% five of 900, the longest 133 ms.
+- **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
+  only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
+  in a small crate of its own with the rest of the app stood in for.
+- **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
+- **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
+  the engine's page list loses that page while the renderer still counts and draws it, so a tool
+  that takes pages by number works on the page after the one asked for. Run with a made-up file:
+  Extract gave page 4 for page 3, Delete took page 4 away for page 3. `page_count` in
+  `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
+- **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
+  (crop), which the ring does not have.
 
 ## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
 

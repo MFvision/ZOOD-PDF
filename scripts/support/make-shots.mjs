@@ -207,7 +207,7 @@ async function moving(page, s, id, recipe, lang) {
 
 async function take(browser, base, id, recipe, lang) {
   const win = recipe.window;
-  const context = await browser.newContext({ viewport: win ? { width: win.width, height: win.height } : VIEW, deviceScaleFactor: SCALE, reducedMotion: 'reduce', colorScheme: 'light', locale: lang === 'ar' ? 'ar-SA' : 'en-US' });
+  const context = await browser.newContext({ baseURL: base, viewport: win ? { width: win.width, height: win.height } : VIEW, deviceScaleFactor: SCALE, reducedMotion: 'reduce', colorScheme: 'light', locale: lang === 'ar' ? 'ar-SA' : 'en-US' });
   await context.addInitScript(
     ([l, extra]) => {
       if (!localStorage.getItem('warraq.preferences')) localStorage.setItem('warraq.preferences', JSON.stringify({ lang: l, theme: 'light', ...extra }));
@@ -219,7 +219,8 @@ async function take(browser, base, id, recipe, lang) {
   if (recipe.host) await context.addInitScript({ content: recipe.host(lang) });
   const page = await context.newPage();
   try {
-    await page.goto(`${base}/${win?.query ?? ''}`);
+    if (win?.open) await win.open(page, lang);
+    else await page.goto(`${base}/${win?.query ?? ''}`);
     await page.locator(win?.ready ?? '.home').first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     const s = kit(page, lang);
