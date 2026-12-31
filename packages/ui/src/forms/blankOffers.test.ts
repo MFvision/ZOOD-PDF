@@ -68,8 +68,8 @@ describe('what My details offers for the places of a scanned form', () => {
   it("on one line after a manager's name, the phone is the manager's; on the lines below it is asked", () => {
     expect(offered([[['اسم المدير المباشر:'], ['رقم الجوال:']], [['البريد الإلكتروني:']]])).toEqual({ 'البريد الإلكتروني:': 'sara@example.sa?' });
   });
-  it('a label with a word it does not know is asked, not ticked', () => {
-    expect(offered([[["Fathcr's mobile:"]]])).toEqual({ "Fathcr's mobile:": '0501234567?' });
+  it('a label with a word it does not know is left empty', () => {
+    expect(offered([[["Fathcr's mobile:"]]])).toEqual({});
   });
   it('a label that stands there twice is asked each time; a second place for the same detail is asked', () => {
     const { places, words } = page([[['Name:']], [['Name:']]]);
@@ -80,6 +80,13 @@ describe('what My details offers for the places of a scanned form', () => {
     expect(offered([[['اسم الطالب']], ['سبب الخروج'], [['ولي الأمر']]])).toEqual({ 'اسم الطالب': 'سارة العتيبي?' });
     expect(offered([[['Student name']], ['Signed by a parent or guardian']])).toEqual({ 'Student name': 'Sara Alotaibi?' });
     expect(offered([[['اسم الطالب']], [['رقم الجوال']]])).toEqual({ 'اسم الطالب': 'سارة العتيبي', 'رقم الجوال': '0501234567' });
+  });
+  it('under a heading about somebody ZOOD does not know, the values are asked, not ticked', () => {
+    expect(offered([['بيانات القرطاس'], [['رقم الجوال']]])).toEqual({ 'رقم الجوال': '0501234567?' });
+    expect(offered([['Zorgle details'], [['Mobile']]])).toEqual({ Mobile: '0501234567?' });
+    expect(offered([['Second applicant'], [['Mobile']]])).toEqual({});
+    expect(offered([['Contact details'], [['Mobile']]])).toEqual({ Mobile: '0501234567' });
+    expect(offered([['البيانات الشخصية'], [['رقم الجوال']]])).toEqual({ 'رقم الجوال': '0501234567' });
   });
   it('a place with no words beside it, a tick box, a signature and a plain date are left empty', () => {
     expect(offered([[['Name', { named: false }]], [['Email', { kind: 'checkbox' }]], [['Name of signatory', { kind: 'signature' }]], [['Date', { kind: 'date' }]]])).toEqual({});
