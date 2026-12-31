@@ -65,8 +65,8 @@ struct OnboardingView: View {
         ),
         OnboardingScreen(
             symbol: "sparkles",
-            title: "Ask ZOOD, on this iPhone",
-            message: "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the iPhone itself: no internet, no account, nothing sent.",
+            title: "Ask ZOOD, on this device",
+            message: "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the device itself: no internet, no account, nothing sent.",
             points: [
                 OnboardingPoint(symbol: "text.badge.star", text: "Summaries and answers about the open PDF"),
                 OnboardingPoint(symbol: "rectangle.on.rectangle.angled", text: "“Make me a presentation” writes a PowerPoint"),

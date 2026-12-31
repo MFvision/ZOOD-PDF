@@ -233,7 +233,7 @@ struct SortView: View {
                     } header: {
                         Text("Choose files in My files")
                     } footer: {
-                        Text("ZOOD reads their names and first pages on this iPhone and suggests how to sort them. Nothing changes until you apply.")
+                        Text("ZOOD reads their names and first pages on this device and suggests how to sort them. Nothing changes until you apply.")
                     }
                 } else {
                     Section {

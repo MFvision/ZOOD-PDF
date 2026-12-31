@@ -25,8 +25,8 @@ struct HelpCenterView: View {
     static let guides: [Guide] = [
         Guide(id: "scan", symbol: "doc.viewfinder", title: "Scan paper into a PDF", steps: [
             "Tap Scan in the Library. The camera opens straight away.",
-            "Hold the iPhone over the page. ZOOD finds its edges and takes it when it is steady.",
-            "Tap Save. The words are read on the iPhone so the PDF can be searched.",
+            "Hold the device over the page. ZOOD finds its edges and takes it when it is steady.",
+            "Tap Save. The words are read on this device so the PDF can be searched.",
         ]),
         Guide(id: "ai", symbol: "sparkles", title: "Summarize a PDF with Ask ZOOD", steps: [
             "Open the PDF and tap the sparkles button.",
@@ -36,7 +36,7 @@ struct HelpCenterView: View {
         Guide(id: "deck", symbol: "rectangle.on.rectangle.angled", title: "Make a presentation", steps: [
             "Open Ask ZOOD from the Library, or the AI panel in a document.",
             "Write “make me a presentation about …”.",
-            "ZOOD writes the slides on the iPhone and gives you a PowerPoint file to share.",
+            "ZOOD writes the slides on this device and gives you a PowerPoint file to share.",
         ]),
         Guide(id: "cloud", symbol: "icloud", title: "Open from OneDrive or Google Drive", steps: [
             "Tap Cloud drives in the Library and sign in to your account.",
@@ -55,7 +55,7 @@ struct HelpCenterView: View {
         ]),
         Guide(id: "remote", symbol: "iphone.radiowaves.left.and.right", title: "Use the phone as a remote", steps: [
             "On the PC or Mac, open Phone remote in ZOOD PDF.",
-            "On the iPhone, open Phone remote in the Library and scan the code.",
+            "On this device, open Phone remote in the Library and scan the code.",
             "Move slides, use the trackpad, or send files both ways.",
         ]),
     ]
@@ -66,7 +66,7 @@ struct HelpCenterView: View {
         "“Make me a presentation about our new service”",
         "“Merge my scans”",
         "“Open the lease”",
-        "“لخص هذا الملف”",
+        "«لخّص هذا الملف»",
     ]
 
     var body: some View {
@@ -197,7 +197,7 @@ private struct ReportProblemView: View {
         parts.scheme = "mailto"
         parts.path = HelpCenterView.email
         parts.queryItems = [
-            URLQueryItem(name: "subject", value: "ZOOD PDF (iPhone): " + String(words.prefix(60))),
+            URLQueryItem(name: "subject", value: "ZOOD PDF (\(UIDevice.current.model)): " + String(words.prefix(60))),
             URLQueryItem(name: "body", value: message),
         ]
         if let url = parts.url { openURL(url) }

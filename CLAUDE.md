@@ -256,7 +256,8 @@ Building and shipping:
   bundle `app.warraq.ios`). A build reaches his phone only once it is assigned to a tester in
   App Store Connect. Without a Mac, the `iOS compile` workflow on the pull request is the proof
   that it builds. Started by hand with `before` (a commit) and `before_tests`, it also shows that
-  a fix's tests fail without the fix.
+  a fix's tests fail without the fix. After a few failures, start it with `only` (those tests' names):
+  it runs them alone, without the twenty minutes of screens.
 - **Android:** only on GitHub (`android.yml`): on a push to `app`, or by hand for a branch. It
   is on Google Play as `sa.zood.pdf`.
 - **Website:** `node website/tools/serve.mjs 8080` to look at it; merging `website/**` into

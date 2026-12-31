@@ -21,6 +21,23 @@ extension ButtonStyle where Self == PressableStyle {
     static var pressable: PressableStyle { PressableStyle() }
 }
 
+/// Side by side, and one under the other when the person reads with the
+/// largest letters: squeezed into one line there, a button's word broke in
+/// its middle ("St/op"), and in Arabic its joined letters came apart
+/// (2026-12-31). Its buttons are `fixedSize`, so that a word stays whole.
+struct RowOrStack<Content: View>: View {
+    var spacing: CGFloat = Space.x4
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var letters
+
+    var body: some View {
+        let layout = letters.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
+            : AnyLayout(HStackLayout(spacing: spacing))
+        layout { content() }
+    }
+}
+
 /// The toolbar's title block: the document's name and, under it, its
 /// state — "Page 3 of 9", "Edited" — the one place these are shown.
 struct ToolbarStatus: View {
