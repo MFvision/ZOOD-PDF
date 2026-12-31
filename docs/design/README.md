@@ -421,6 +421,7 @@ tabs are not in the drawing.
 | `Dialog`                                        | Sheet                                         | Focuses the first field, or itself                                    |
 | `Popover`                                       | Anchored popover                              | Scales from its trigger, closes on Escape or an outside press, and returns focus |
 | `ContextMenu`                                   | The system's context menu at a point          | `role="menu"`, kept inside the window; arrow keys move, Escape or an outside press closes it, focus returns. Organize's pages (Add Page, Delete Page, Extract Pages, Rotate Left, Rotate Right, Replace Page, Crop, Split PDF, Insert from File) and the recents' ⋯ and the home's + use it |
+| `quick/PagePicker`                              | A document's pages, to choose from or to cut between | `role="listbox"` of many choices: a click, Shift-click, a sweep, the arrows and Space. Only the rows near the view are in the page and drawn. The quick tools' window uses it (Extract, Resize, Watermark, Split) |
 | `ToolIcon`                                      | A tool's glyph on its coloured tile           | Colours are in `tools/ToolIcon.tsx`. A new tool without one gets the accent |
 
 ### Adding a tool panel
