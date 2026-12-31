@@ -13,11 +13,9 @@ struct AIPanel: View {
     var body: some View {
         AppSheet(title: "AI on this device") {
             List {
-                if assistant.engine == nil {
-                    ZoodModelSetupSection(availability: assistant.availability) {
-                        assistant.refreshEngine()
-                    }
-                }
+                // Above the task until there is an answer; then below it, or a
+                // summary asked for with one tap is written out of sight.
+                if assistant.state == .idle { modelSetup }
                 Section {
                     Picker("Task", selection: $assistant.task) {
                         ForEach(AITask.allCases) { task in
@@ -51,6 +49,7 @@ struct AIPanel: View {
                 }
 
                 answerSection
+                if assistant.state != .idle { modelSetup }
 
                 if assistant.engine != nil {
                     Section {
@@ -95,6 +94,15 @@ struct AIPanel: View {
         .sensoryFeedback(.success, trigger: isAnswered)
     }
 
+    @ViewBuilder
+    private var modelSetup: some View {
+        if assistant.engine == nil {
+            ZoodModelSetupSection(availability: assistant.availability) {
+                assistant.refreshEngine()
+            }
+        }
+    }
+
     /// Autofill is offered only for a document with text fields to fill.
     private var hasTextFields: Bool {
         guard let pdf = assistant.model.pdf else { return false }
@@ -135,7 +143,7 @@ struct AIPanel: View {
                 if let context = assistant.context {
                     contextNote(context)
                 }
-                if assistant.engine == nil {
+                if assistant.pickedSentences {
                     Text("A quick summary: the document's key sentences, picked on this iPhone without an AI model.")
                         .font(TextStyle.caption)
                         .foregroundStyle(Surface.secondaryLabel)

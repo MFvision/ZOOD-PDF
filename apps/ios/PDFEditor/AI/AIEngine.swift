@@ -163,6 +163,14 @@ enum AIEngineError: Error, LocalizedError, Equatable {
     case safetyCheckUnavailable
     case failed(String)
 
+    /// No model could take the request at all, as against one that took it and did not answer.
+    var noModelAnswers: Bool {
+        switch self {
+        case .unavailable, .safetyCheckUnavailable: true
+        default: false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case let .unavailable(reason):

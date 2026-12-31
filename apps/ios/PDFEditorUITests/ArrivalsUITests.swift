@@ -37,6 +37,11 @@ final class ArrivalsUITests: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
+    /// What the screen says, for a failure read in a log.
+    private func onScreen(_ app: XCUIApplication) -> String {
+        app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label).joined(separator: " | ")
+    }
+
     private func shot(_ name: String) {
         guard let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"], !directory.isEmpty else { return }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
@@ -56,7 +61,7 @@ final class ArrivalsUITests: XCTestCase {
             shot("shared-one-\(language)")
 
             app.buttons["quick.summarize"].tap()
-            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "the summary starts by itself")
+            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "the summary starts by itself: \(onScreen(app))")
             shot("shared-summary-\(language)")
             app.buttons["sheet.done"].firstMatch.tap()
 
@@ -86,7 +91,7 @@ final class ArrivalsUITests: XCTestCase {
             XCTAssertTrue(summarize.waitForExistence(timeout: 10))
             shot("shared-several-options-\(language)")
             summarize.tap()
-            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "opened, and summarized")
+            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "opened, and summarized: \(onScreen(app))")
             app.terminate()
         }
     }

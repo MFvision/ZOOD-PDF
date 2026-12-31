@@ -206,4 +206,22 @@ final class ArrivalsTests: XCTestCase {
         XCTAssertEqual(autofill.proposals.map(\.value), ["m@example.com"])
         model.close()
     }
+
+    /// Apple's model on, ZOOD's not fetched, an Arabic document: Summarize
+    /// gave an error where a phone with no model at all gave a summary.
+    func testAnArabicFileIsSummarizedWhereAppleDoesNotReadArabic() async throws {
+        let model = DocumentModel(bytes: try Data(contentsOf: fixture("chrome-notonaskh-justified-3pages")), name: "report")
+        await model.load()
+        let engine = RoutedEngine(zood: nil, apple: FakeEngine(), appleReadsArabic: false)
+        let assistant = AIAssistant(model: model, engine: engine)
+        await assistant.run()
+        guard case .answered = assistant.state else { return XCTFail("\(assistant.state)") }
+        XCTAssertTrue(assistant.pickedSentences)
+        // A question needs a model: it still says so.
+        assistant.task = .ask
+        assistant.question = "ما هو ورّاق؟"
+        await assistant.run()
+        guard case .failed = assistant.state else { return XCTFail("\(assistant.state)") }
+        model.close()
+    }
 }
