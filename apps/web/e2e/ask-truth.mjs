@@ -68,6 +68,21 @@ const askedFor = [
   ['عطني نكتة عن الإيميل', 'أرسلت إيميل لنفسي وما رد علي.', 'ar'],
 ];
 
+/** Text asked for with a verb of doing, or for someone: written where the person writes, as they asked (2026-12-31). */
+const writtenHere = [
+  ['email Ahmed that I am running late', 'Hi Ahmed,\nI am running late.\nRegards', 'en-US'],
+  ['add a closing line here', 'Thank you for your time.', 'en-US'],
+  ['make a plan for my day', '9:00 Email\n10:00 Meeting', 'en-US'],
+  ['ضيف جملة شكر هنا', 'شكرًا على وقتك.', 'ar'],
+  ['أرسل لأحمد إني متأخر', 'مرحبًا أحمد، سأتأخر قليلًا.', 'ar'],
+];
+
+/** Nothing in ZOOD speaks up at a time: a reminder is kept as a note, and that is all that is said of it. */
+const reminders = [
+  ['remind me tomorrow at 9 to call Sara', 'en-US', /can.t remind you/i],
+  ['ذكرني بعد ساعة', 'ar', /لا أقدر أذكّرك/],
+];
+
 const cases = {
   ...Object.fromEntries(
     falseClaims.map(([words, how]) => [
@@ -110,6 +125,41 @@ const cases = {
       },
     ]),
   ),
+  ...Object.fromEntries(
+    writtenHere.map(([words, text, locale]) => [
+      `"${words}": written where the person writes`,
+      async () => {
+        const page = await ends(words, { answer: decided({ act: 'write', say: 'Here it is.', text }), locale, scenario: { window: { app: 'Outlook', title: 'New message', lines: ['To:', 'Subject:'] }, answers: { ask_window_png: null } } });
+        check((await called(page, 'ask_paste')).length === 1, `not written: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+        check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+        await page.close();
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    reminders.map(([words, locale, truth]) => [
+      `"${words}": kept as a note, with no tick, and it says it cannot remind`,
+      async () => {
+        const page = await openIsland(browser, base, {}, { locale });
+        await page.evaluate((p) => void globalThis.setInterval(() => globalThis.__pending().forEach((id) => globalThis.__reply(id, p)), 20), plan([{ words, kind: 'remember' }]));
+        await type(page, words);
+        await page.locator('.ask-say, .ask-text').first().waitFor({ timeout: 5000 });
+        await page.waitForTimeout(300);
+        const shown = (await card(page)).replace(/\n+/g, ' | ');
+        check(!(await page.locator('.ask-steps > li.is-done').count()), `it is ticked: ${shown}`);
+        check(truth.test(shown), `it does not say so: ${shown}`);
+        check((await kept(page)).includes(words), 'the note was not kept');
+        await page.close();
+      },
+    ]),
+  ),
+  'a request for an introduction opens no setting': async () => {
+    const page = await openIsland(browser, base, {});
+    await type(page, 'start with an introduction');
+    await page.waitForTimeout(600);
+    check((await called(page, 'ask_command')).length === 0 && !/When the app opens/.test(await card(page)), `a setting: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+    await page.close();
+  },
   'the model says honestly that it cannot send: its words stay, and it says nothing was done': async () => {
     const page = await ends('email this to Ahmed', { answer: decided({ say: 'I cannot send email. Open Outlook and I will write it for you.' }) });
     check(/Open Outlook/.test(await card(page)), 'the answer is gone');

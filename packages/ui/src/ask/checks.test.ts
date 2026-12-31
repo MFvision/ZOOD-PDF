@@ -58,6 +58,22 @@ describe('an answer is ticked only when it holds', () => {
     expect(answerFault('Ctrl+Shift+S', 'وش اختصار الحفظ باسم', 'ar')).toBeNull();
   });
 
+  it('notices the example out of its own instructions given for an answer', () => {
+    // «احكي لي عن غزوة أحد» was answered "The capital of France is Paris", by the real model (2026-12-31).
+    expect(answerFault('The capital of France is Paris.', 'احكي لي عن غزوة أحد', 'ar')).toBe('example');
+    expect(answerFault('عاصمة فرنسا هي باريس.', 'احكي لي عن غزوة أحد', 'ar')).toBe('example');
+    expect(answerFault('**The capital of France is Paris**', 'tell me a joke', 'en')).toBe('example');
+    // Asked about it, now or in the turn before, it is the answer.
+    expect(answerFault('The capital of France is Paris.', 'what is the capital of France', 'en')).toBeNull();
+    expect(answerFault('عاصمة فرنسا هي باريس.', 'وش عاصمة فرنسا؟', 'ar')).toBeNull();
+    expect(answerFault('The capital of France is Paris.', 'which city is the Eiffel tower\'s country run from? its capital', 'en')).toBeNull();
+    expect(answerFault('The capital of France is Paris.', 'and its capital?', 'en')).toBeNull();
+    expect(answerFault('The capital of France is Paris.', 'and that one?', 'en', { before: 'tell me about France' })).toBeNull();
+    expect(answerFault('Paris hosted the games in 2024. The capital of France is Paris, and it has two million people in it, and many museums as well.', 'where were the games', 'en')).toBeNull();
+    expect(answerVerdict('example', 'en')).toMatchObject({ end: 'failed' });
+    expect(answerVerdict('example', 'ar').note).toMatch(/[؀-ۿ]/);
+  });
+
   it('turns a fault into a cross with its reason, and no fault into an answer: words are no deed, so no tick', () => {
     expect(answerVerdict(null, 'en')).toEqual({ end: 'answered', note: '' });
     expect(answerVerdict('cut', 'en').end).toBe('failed');

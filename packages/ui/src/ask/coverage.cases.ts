@@ -155,5 +155,8 @@ export const SOMETHING_ELSE: readonly string[] = [
   // The checker's (2026-12-31): six of these were still taken for a setting.
   'a polite sentence to tell my manager the report is ready', 'tell Ahmed the files are ready', 'show me my recent emails', 'reset my password for the bank',
   'change the language of this email to Arabic', 'غير لغة هذا الإيميل للعربي', 'clear my recent emails', 'change my password on Outlook', 'make the font of this email bigger', 'خل الخط أكبر في الرسالة',
+  // Text to be written or worked on (the tester, 2026-12-31): "start with an introduction" opened the setting for how ZOOD starts, the rest were offered one.
+  'start with an introduction', 'start with a joke', 'turn this into past tense: I send the file', 'order these numbers: 3 1 2', 'sort these names: Sara, Ali, Omar', 'add a closing line here', 'add a conclusion', 'make a plan for my day', 'make this into bullet points',
+  'ضيف مقدمة لهذا التقرير', 'ابدأ بمقدمة قصيرة', 'رتب هذه الأرقام: ٣ ١ ٢', 'حول هذه الجملة للماضي: أرسل الملف', 'ضيف خاتمة', 'سو لي خطة ليومي',
   'get this file to Ahmed', 'وصّل الملف لأحمد', 'عطه الملف', 'بلغ أحمد إن الملفات جاهزة', 'وريني آخر الإيميلات', 'غير كلمة المرور حقت البنك',
 ];

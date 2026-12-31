@@ -13,6 +13,7 @@ const ORDERS: readonly string[] = [
   'شير الملف مع سارة', 'فوّر الإيميل لخالد', 'سنّد الملف لأحمد', 'قدّم على إجازة', 'احجز لي طاولة',
   'قل لأحمد إن الملف جاهز', 'show me the last pdf I opened', 'find my last invoice', 'book me a taxi', 'text mom I\'m late',
   'start a timer', 'move my 3pm to Friday', 'invite Omar to the call', 'unlock the door', 'delete my account',
+  'send this to Ahmed: I am late', 'print these pages: 1, 2, 3', 'add Ahmed to the line', 'move the plan to my desktop', 'أرسل هذا لأحمد: أنا متأخر',
   'share my location with Sara', 'export this to excel', 'سكر الجهاز', 'امسح الصورة', 'ضيف أحمد للاجتماع',
   'وقف الأغنية', 'اشتري لي قهوة', 'خلي سارة تعرف', 'أبغاك تودي الملف لأحمد',
 ];
@@ -32,6 +33,9 @@ const WORDS: readonly string[] = [
   'كم باقي على رمضان',
   // Taken for orders before (2026-12-31).
   'حدثني عن معركة بدر', 'احكي لي عن غزوة أحد', 'تكلم عن الحرب العالمية الأولى', 'كلمني عن الرياض', 'ارسل لي خطوات تجديد الجواز', 'share some tips for a job interview', 'send me the steps to renew a passport',
+  // Taken for something to do, so that what was written waited under "I can't do that for you" (the tester, 2026-12-31).
+  'add a closing line here', 'add a thank-you line at the end', 'put a short introduction here', 'insert a conclusion', 'make a plan for my day', 'make me a study plan for the week', 'turn this into past tense: I send the file', 'order these numbers: 3 1 2', 'sort these names: Sara, Ali, Omar', 'start with an introduction', 'make this into bullet points',
+  'ضيف جملة شكر هنا', 'ضيف مقدمة لهذا التقرير', 'حط خاتمة قصيرة', 'سو لي خطة ليومي', 'رتب هذه الأرقام: ٣ ١ ٢', 'حول هذه الجملة للماضي: أرسل الملف',
   'start with the first point and explain it', 'make a list of what is done and what is not', 'سو لي جدول بالفواتير', 'create a table of the invoices', 'سوي لي قائمة بالمهام',
 ];
 
@@ -46,9 +50,11 @@ describe('what a request is for', () => {
   });
 
   it('knows words for someone, which are written where the cursor is, from a thing to be done, which is not', () => {
-    for (const asked of ['tell Ali I am free on Thursday', 'let Sara know the meeting moved', 'text mom I\'m late', 'message Khalid that I am late', 'ask Omar if he is coming', 'قل لأحمد إن الملف جاهز', 'بلغ سارة إني متأخر', 'خبر خالد إن الاجتماع تأجل'])
+    for (const asked of ['tell Ali I am free on Thursday', 'let Sara know the meeting moved', 'text mom I\'m late', 'message Khalid that I am late', 'ask Omar if he is coming',
+      // Mail as much as a message: "email Ahmed that I am running late" was typed before, then waited as an order (the tester, 2026-12-31).
+      'email Ahmed that I am running late', 'email Sara and say thank you', 'send Ahmed a message that the contract is ready', 'send an email to Ahmed saying I am late', 'write to Ahmed that Thursday works', 'send a message to Omar telling him I am late', 'email my manager about my leave tomorrow', 'أرسل لأحمد إني متأخر', 'ارسل رسالة لأحمد إن العقد جاهز', 'ابعث إيميل لسارة أقول لها إني موافق', 'قل لأحمد إن الملف جاهز', 'بلغ سارة إني متأخر', 'خبر خالد إن الاجتماع تأجل'])
       expect([asked, asksToSayTo(asked)]).toEqual([asked, true]);
-    for (const asked of ['email this to Ahmed', 'text this to Ahmed', 'turn off the wifi', 'ابي ترسل الملف لأحمد', 'book a table', 'tell Ahmed this file']) expect([asked, asksToSayTo(asked)]).toEqual([asked, false]);
+    for (const asked of ['email this to Ahmed', 'text this to Ahmed', 'email Ahmed the file', 'email the contract to Ahmed', 'send Ahmed the contract that he signed', 'send the file that Sara made to Ahmed', 'أرسل الملف اللي وقعته لأحمد', 'ارسل العقد لأحمد', 'forward this email to Ahmed', 'turn off the wifi', 'ابي ترسل الملف لأحمد', 'book a table', 'tell Ahmed this file']) expect([asked, asksToSayTo(asked)]).toEqual([asked, false]);
   });
 
   it('knows a file that is looked for from an order a search cannot carry out', () => {
