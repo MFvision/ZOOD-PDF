@@ -10,9 +10,18 @@ import type { ParagraphBox } from './geometry';
  * go through here, so a drag feels the same wherever it was started.
  */
 
-/** The box the pages scroll in, for something on a page. */
+/** The box the pages scroll in, for something on a page: of Edit, or of the reading view, where it is put into a slot among them. */
 export function scrollerOf(layer: Element): HTMLElement | null {
-  return layer.closest<HTMLElement>('.viewer');
+  return layer.closest<HTMLElement>('.viewer') ?? scrollerRound(layer.closest('[slot]')?.assignedSlot);
+}
+
+/** The nearest box round `from` that scrolls, in its own tree. */
+export function scrollerRound(from: Element | null | undefined): HTMLElement | null {
+  for (let at = from?.parentElement; at; at = at.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(at);
+    if (/auto|scroll/.test(overflowX + overflowY)) return at;
+  }
+  return null;
 }
 
 /** What of the window can be seen, in client px: less a phone's keyboard, and less what two fingers have pushed off it. */

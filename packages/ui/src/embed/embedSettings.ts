@@ -130,8 +130,13 @@ export function setPagePanel(registry: PluginRegistry, open: boolean): void {
 
 /* ---- Night reading and page order --------------------------------------- */
 
-/** Pages light on dark: the page pictures inverted, their colours turned back. */
-export const NIGHT_CSS = '.bg-bg-app img { filter: invert(0.92) hue-rotate(180deg); }';
+/**
+ * Pages light on dark: the page pictures inverted, their colours turned back.
+ * And the words typed on a page, which the viewer shows as text and not as a
+ * picture: black on the page's black, they were not to be seen. (3 is a text
+ * box: `FREE_TEXT` in `textBoxes.ts`.)
+ */
+export const NIGHT_CSS = '.bg-bg-app :is(img, [data-annotation-type="3"] span) { filter: invert(0.92) hue-rotate(180deg); }';
 
 /**
  * Two pages side by side, page 1 on the right: the spread's row reversed.
@@ -149,7 +154,8 @@ export const NIGHT_CSS = '.bg-bg-app img { filter: invert(0.92) hue-rotate(180de
 export const RTL_SPREAD_CSS =
   '.bg-bg-app div[style*="flex-direction: column"] > div[style*="justify-content: center"]:not([style*="flex-direction"]):has(> :nth-child(2)), .bg-bg-app [data-spread] { flex-direction: row-reverse; }';
 
-function styleIn(root: ShadowRoot, name: string): HTMLStyleElement {
+/** The stylesheet of ours named `name` in EmbedPDF's shadow root; made the first time it is asked for. */
+export function styleIn(root: ShadowRoot, name: string): HTMLStyleElement {
   let style = root.querySelector<HTMLStyleElement>(`style[data-zood="${name}"]`);
   if (!style) {
     style = document.createElement('style');
@@ -160,11 +166,19 @@ function styleIn(root: ShadowRoot, name: string): HTMLStyleElement {
 }
 
 export function setNightReading(root: ShadowRoot | null | undefined, on: boolean): void {
-  if (root) styleIn(root, 'night').textContent = on ? NIGHT_CSS : '';
+  if (!root) return;
+  styleIn(root, 'night').textContent = on ? NIGHT_CSS : '';
+  // For what is ours on the pages, which that stylesheet does not reach: the box a text is typed in.
+  root.host.toggleAttribute('data-night', on);
 }
 
 export function setSpreadDirection(root: ShadowRoot | null | undefined, rtl: boolean): void {
   if (root) styleIn(root, 'spread-direction').textContent = rtl ? RTL_SPREAD_CSS : '';
+}
+
+/** Whether two pages side by side have page 1 on the right now, which EmbedPDF's own sums know nothing of. */
+export function spreadsFromRight(root: ShadowRoot | null | undefined): boolean {
+  return !!root?.querySelector('style[data-zood="spread-direction"]')?.textContent;
 }
 
 /**

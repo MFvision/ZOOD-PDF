@@ -168,12 +168,9 @@ async function inkIn(saved: string, source = INVOICE): Promise<Box | null> {
 
 /** The box round the dark ink seen in a part of the page, in points from the page's corner. `part` is in points as well. */
 async function inkSeen(page: Page, sheet: Sheet, part: Box): Promise<Box | null> {
-  const clip = {
-    x: sheet.x + part.x * sheet.point,
-    y: sheet.y + part.y * sheet.point,
-    width: part.width * sheet.point,
-    height: part.height * sheet.point,
-  };
+  // On whole px: a picture of a part of one is a px larger, and everything in it was measured a little off.
+  const [x, y] = [Math.floor(sheet.x + part.x * sheet.point), Math.floor(sheet.y + part.y * sheet.point)];
+  const clip = { x, y, width: Math.ceil(part.width * sheet.point) + 1, height: Math.ceil(part.height * sheet.point) + 1 };
   const picture = (await page.screenshot({ clip })).toString('base64');
   const found = await page.evaluate(async (base64) => {
     const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
@@ -193,12 +190,11 @@ async function inkSeen(page: Page, sheet: Sheet, part: Box): Promise<Box | null>
     return right < 0 ? null : { left: left / width, top: top / height, right: right / width, bottom: bottom / height };
   }, picture);
   if (!found) return null;
-  const [across, down] = [clip.width / sheet.point, clip.height / sheet.point];
   return {
-    x: part.x + found.left * across,
-    y: part.y + found.top * down,
-    width: (found.right - found.left) * across,
-    height: (found.bottom - found.top) * down,
+    x: (clip.x + found.left * clip.width - sheet.x) / sheet.point,
+    y: (clip.y + found.top * clip.height - sheet.y) / sheet.point,
+    width: ((found.right - found.left) * clip.width) / sheet.point,
+    height: ((found.bottom - found.top) * clip.height) / sheet.point,
   };
 }
 
@@ -244,10 +240,16 @@ test.describe('words typed on a page are all there', () => {
     const [at, away] = [on(sheet, EMPTY), on(sheet, ELSEWHERE)];
     await page.mouse.click(at.x, at.y);
     await page.waitForTimeout(400);
+    // Thought better of: the empty box goes to where the next click is, and leaves nothing where it was.
     await page.mouse.click(away.x, away.y);
     await page.waitForTimeout(400);
     expect(await words(page)).toEqual([]);
+    await expect(typing(page)).toHaveCount(1);
+    const box = (await page.locator('.embed-text .typing-words').boundingBox())!;
+    expect(Math.abs(centre(box).y - away.y)).toBeLessThan(4);
+    await page.keyboard.press('Escape');
     await expect(typing(page)).toHaveCount(0);
+    expect(await words(page)).toEqual([]);
 
     await type(page, at, 'Not this');
     await expect(typing(page)).toBeFocused();
@@ -261,7 +263,8 @@ test.describe('words typed on a page are all there', () => {
   test('a long text goes on to a next line at the edge of the page, and no letter of it is cut off', async ({ page, stayLocal: _stayLocal }) => {
     await startTyping(page);
     const sheet = await sheetOf(page);
-    const start = { x: 0.6, y: 0.79 };
+    // Under the last line of the page, where nothing is printed.
+    const start = { x: 0.6, y: 0.89 };
     const long = 'Delivered in full to the main store and counted on the day it came, by hand';
     await type(page, on(sheet, start), long);
     await page.keyboard.press('Shift+Enter');
@@ -276,7 +279,8 @@ test.describe('words typed on a page are all there', () => {
     const part = { x: text!.x - 6, y: text!.y - 6, width: 595.28 - text!.x + 6, height: text!.height + 40 };
     const seen = (await inkSeen(page, sheet, part))!;
     const ink = (await inkIn(await save(page)))!;
-    // Where they were typed, where they are seen and where the file has them: one place, one size.
+    // Where they were clicked, where they were typed, where they are seen and where the file has them: one place, one size.
+    expect(Math.abs(seen.x - start.x * 595.28)).toBeLessThan(2);
     expect(Math.abs(seen.x - (typed.x - sheet.x) / sheet.point)).toBeLessThan(2);
     for (const side of ['x', 'y', 'width', 'height'] as const) {
       expect(Math.abs(ink[side] - seen[side]), `${side}: ${ink[side]} in the file, ${seen[side]} on screen`).toBeLessThan(1.6);
@@ -430,7 +434,9 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     const longer = `${NAME} and all of her words after it`;
     await expect.poll(() => words(page)).toEqual([longer]);
     const [after] = await typedTexts(page);
-    expect([after!.x, after!.y, after!.size]).toEqual([before.x, before.y, before.size]);
+    expect(after!.size).toBe(before.size);
+    expect(after!.x).toBeCloseTo(before.x, 3);
+    expect(after!.y).toBeCloseTo(before.y, 3);
     expect(after!.width).toBeGreaterThan(before.width * 2);
     await expect(tools(page)).toBeVisible();
     await undo(page);
@@ -492,14 +498,16 @@ test.describe("at 200% scaling, as on the owner's PC", () => {
     await page.keyboard.press('Enter');
     await expect.poll(() => words(page)).toEqual([NAME]);
     const [before] = await typedTexts(page);
-    await dragBy(page, centre(boxOf(sheet, before!)), { x: 47, y: -33 });
-    await expect.poll(() => movedBy(page, sheet, before!)).toEqual([47, -33]);
+    // Down, to where nothing is printed round it: the picture of it has no other ink in it.
+    await dragBy(page, centre(boxOf(sheet, before!)), { x: 47, y: 33 });
+    await expect.poll(() => movedBy(page, sheet, before!)).toEqual([47, 33]);
     const [after] = await typedTexts(page);
     await letGo(page);
     const seen = (await inkSeen(page, sheet, { x: after!.x - 5, y: after!.y - 5, width: after!.width + 10, height: after!.height + 10 }))!;
     const ink = (await inkIn(await save(page)))!;
+    // To a px: a browser stands its letters on whole ones.
     for (const side of ['x', 'y', 'width', 'height'] as const) {
-      expect(Math.abs(ink[side] - seen[side]), `${side}: ${ink[side]} in the file, ${seen[side]} on screen`).toBeLessThan(0.9);
+      expect(Math.abs(ink[side] - seen[side]), `${side}: ${ink[side]} in the file, ${seen[side]} on screen`).toBeLessThan(1 / sheet.point);
     }
   });
 });

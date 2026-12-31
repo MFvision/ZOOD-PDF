@@ -89,6 +89,12 @@ const t = sayAll([
 export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
 
 /**
+ * The global Warraq's page sets to what the viewer asks about the text boxes
+ * it draws (`src/embed/textTool.ts`): `hasOurTools` and `style`.
+ */
+export const TEXT_BOX_GLOBAL = '__warraqEmbedTextBox';
+
+/**
  * The method Warraq puts on the viewer's selection plugin, asked when a
  * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
  */
@@ -530,6 +536,56 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace:
       `onLineSelect:(e,t)=>this.selectLine(n,o,e,t),onExtend:e=>"function"==typeof this.${EXTEND_METHOD}&&!0===this.${EXTEND_METHOD}(n,o,e),` +
       `onNear:(e,t,i)=>"function"==typeof this.${NEAR_METHOD}?this.${NEAR_METHOD}(n,o,e,t,i):t,setHasTextAnchor:`,
+  },
+  // A text box typed on a page (Fill & sign › Type on the page, Comment ›
+  // Text box) has Warraq's own frame and tools beside it, the same as a text
+  // in Edit (`src/embed/EmbedText.tsx`). The viewer's frame of hair's width,
+  // its eight dots, its round handle and its menu stay away from that one;
+  // in the container below, `$own` says so. `b||w`: it is locked, and keeps
+  // the viewer's.
+  {
+    why: "a text box with Warraq's own tools has none of the viewer's handles",
+    find: 'J=De(null),ee=Q&&u&&!d,te=Q&&h&&!d,ne=Q&&m&&!d,',
+    replace:
+      `J=De(null),$own=Q&&!!globalThis.${TEXT_BOX_GLOBAL}?.hasOurTools(a.object,b||w),` +
+      'ee=Q&&u&&!d,te=Q&&h&&!d&&!$own,ne=Q&&m&&!d&&!$own,',
+  },
+  {
+    why: "a text box with Warraq's own tools has no second frame",
+    find: 'const Ve=l&&!d,Xe=',
+    replace: 'const Ve=l&&!d&&!$own,Xe=',
+  },
+  {
+    why: "a text box with Warraq's own tools has no second menu",
+    find: 'y&&!d&&!Ne&&Be(Wl,{',
+    replace: 'y&&!d&&!$own&&!Ne&&Be(Wl,{',
+  },
+  {
+    // A press on a text is found by this, and its words are put away while
+    // they are typed again (`src/embed/textView.ts`).
+    why: 'which mark is which on the page',
+    find: 'return Be("div",{"data-no-interaction":!0,children:[Be("div",{style:{...ct,',
+    replace:
+      'return Be("div",{"data-no-interaction":!0,"data-annotation":a.object.id,"data-annotation-type":a.object.type,' +
+      'children:[Be("div",{style:{...ct,',
+  },
+  {
+    // The viewer set them near enough: Arabic stood 4 points above where the
+    // saved file has it, in another face, and a new line was a space.
+    why: 'the words of a text box stand where the file will have them, in the same face',
+    find: 'cursor:n?"text":a?"pointer":"default",outline:"none",...m},contentEditable:n,...Lm,children:o.object.contents})})}function rp(',
+    replace:
+      'cursor:n?"text":a?"pointer":"default",outline:"none",...m,' +
+      `...!n&&globalThis.${TEXT_BOX_GLOBAL}?.style(o.object,r)` +
+      '},contentEditable:n,...Lm,children:o.object.contents})})}function rp(',
+  },
+  {
+    // A change of a mark can bring others with it: a thicker line has a larger
+    // box, and so have larger letters. Its Undo put back only what was asked
+    // for, and left the box as it had become.
+    why: 'Undo of a change to a mark puts back all that it changed',
+    find: 'const l=Object.fromEntries(Object.keys(n).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
+    replace: 'const l=Object.fromEntries(Object.keys(a).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
   },
 ];
 

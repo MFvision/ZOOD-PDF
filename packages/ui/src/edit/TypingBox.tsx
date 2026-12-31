@@ -44,7 +44,7 @@ interface TypingBoxProps {
   least: number;
   most: number;
   /** What the words are set in, as CSS has it. */
-  face: Pick<CSSProperties, 'fontFamily' | 'fontWeight' | 'fontStyle'>;
+  face: Pick<CSSProperties, 'fontFamily' | 'fontWeight' | 'fontStyle' | 'fontKerning' | 'fontVariantLigatures' | 'textAlign'>;
   set: Typeset;
   /** Carried so far, in px. */
   by?: Shift;
@@ -123,10 +123,10 @@ export function TypingBox(props: TypingBoxProps) {
         {
           insetInlineStart: edge,
           insetBlockStart: top - PAD,
-          ...props.face,
           fontSize: set.fontSize,
           lineHeight: `${set.lineHeight}px`,
           textAlign: alignment,
+          ...props.face,
           transform: by[0] !== 0 || by[1] !== 0 ? `translate3d(${by[0]}px, ${by[1]}px, 0)` : undefined,
           '--least': `${least}px`,
           '--most': `${most + SPARE}px`,

@@ -101,7 +101,7 @@ export function DeleteButton({ onPress }: { onPress: () => void }) {
 }
 
 /** Not `disabled` past its last step: a disabled button loses the keyboard, and a press of it says why. */
-function SizeButton({ label, icon, possible, onPress }: { label: string; icon: typeof AArrowUp; possible: boolean; onPress: () => void }) {
+export function SizeButton({ label, icon, possible, onPress }: { label: string; icon: typeof AArrowUp; possible: boolean; onPress: () => void }) {
   return (
     <button type="button" className="icon-btn" aria-label={label} title={label} aria-disabled={!possible || undefined} onClick={onPress}>
       <Icon of={icon} />
@@ -110,6 +110,6 @@ function SizeButton({ label, icon, possible, onPress }: { label: string; icon: t
 }
 
 /** A size as a person says it: 14, or 10.5; a file's 13.98 is 14. */
-function shownSize(size: number): string {
+export function shownSize(size: number): string {
   return String(Math.round(size * 2) / 2);
 }
