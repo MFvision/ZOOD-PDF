@@ -86,7 +86,9 @@ enum CameraAccess: Equatable, Sendable {
 /// `CameraAccess.current.opensCamera` — never on the simulator, which has no
 /// camera; the pipeline then works on photos instead.
 struct DocumentCameraView: UIViewControllerRepresentable {
-    let onScan: ([CGImage]) -> Void
+    /// The pages, how many more there were than a scan holds, and how many
+    /// could not be read.
+    let onScan: (_ images: [CGImage], _ beyond: Int, _ unreadable: Int) -> Void
     let onCancel: () -> Void
     let onError: (String) -> Void
 
@@ -117,13 +119,15 @@ struct DocumentCameraView: UIViewControllerRepresentable {
 
         nonisolated func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
             var images: [CGImage] = []
-            for index in 0..<min(scan.pageCount, ScanSession.maxPages) {
+            let taken = min(scan.pageCount, ScanSession.maxPages)
+            for index in 0..<taken {
                 if let image = scan.imageOfPage(at: index).cgImage {
                     images.append(image)
                 }
             }
             let parent = parent
-            MainActor.assumeIsolated { parent.onScan(images) }
+            let beyond = scan.pageCount - taken, unreadable = taken - images.count
+            MainActor.assumeIsolated { parent.onScan(images, beyond, unreadable) }
         }
 
         nonisolated func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {

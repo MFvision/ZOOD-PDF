@@ -201,7 +201,8 @@ final class ScanTests: XCTestCase {
     func testBookModeSplitsASpreadIntoTwoPages() async throws {
         let app = launch(language: "ar", scan: [try fixture("book-spread")], mode: "book")
         waitForPage(1, in: app)
-        XCTAssertFalse(app.buttons["scan.page.2"].exists, "one spread, two pages")
+        let strip = (0..<6).map { app.buttons["scan.page.\($0)"] }.filter(\.exists).map(\.label)
+        XCTAssertFalse(app.buttons["scan.page.2"].exists, "one spread, two pages: \(strip)")
         app.buttons["scan.save"].tap()
         XCTAssertTrue(app.buttons["save.confirm"].waitForExistence(timeout: 10))
         app.buttons["save.confirm"].tap()

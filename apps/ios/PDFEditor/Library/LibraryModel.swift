@@ -1425,7 +1425,10 @@ final class LibraryModel {
 
     /// "Delete everything": the documents, the index, Spotlight's items,
     /// the recents, the thumbnails, the searches, the Inbox, the chosen
-    /// folder's bookmark (never the folder) and the settings.
+    /// folder's bookmark (never the folder), the copies of cloud files and
+    /// the cloud sign-ins (never the files in the drives), the signatures,
+    /// the certificates, the person's details and the settings. Whatever the
+    /// app starts to keep about the person has to go here too.
     func deleteEverything() async {
         closeDocument()
         await indexer?.deleteEverything()
@@ -1435,6 +1438,17 @@ final class LibraryModel {
             try? FileManager.default.removeItem(at: document.url)
         }
         try? FileManager.default.removeItem(at: LibraryFiles.trashFolder(root: documentsFolder))
+        // The Word files and texts the app writes there (Batch, the scanner's
+        // notes), which hold the documents' words but are not listed.
+        for file in Self.files(in: documentsFolder) where ["docx", "txt"].contains(file.pathExtension.lowercased()) {
+            try? FileManager.default.removeItem(at: file)
+        }
+        // The originals Sort with ZOOD puts aside for its Undo, what iOS
+        // copied in from another app (its Inbox is iOS's: only emptied), and
+        // unsaved work an earlier run of the app left.
+        try? FileManager.default.removeItem(at: documentsFolder.appending(path: SortPlan.asideName))
+        for file in Self.files(in: documentsFolder.appending(path: "Inbox")) { try? FileManager.default.removeItem(at: file) }
+        try? FileManager.default.removeItem(at: unsavedFolder)
         LibraryFiles.removeEmptyFolders(in: documentsFolder)
         lastDeleted = []
         forgetListings()
@@ -1448,19 +1462,41 @@ final class LibraryModel {
         try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
         try? FileManager.default.removeItem(at: indexURL.deletingLastPathComponent())
         ChosenFolder.forget()
-        for key in [SettingsKey.language, SettingsKey.appearance, SettingsKey.scanColorMode, SettingsKey.ocrLanguages, SettingsKey.appLock, SettingsKey.arrivalNoticeOffered, "AppleLanguages"] {
+        // Every setting there is, not a list of them: the list had missed the
+        // theme, the layout and the computer the remote last reached. Only
+        // "the welcome was seen" stays.
+        let settings = Bundle.main.bundleIdentifier.flatMap { UserDefaults.standard.persistentDomain(forName: $0) } ?? [:]
+        for key in settings.keys where key != SettingsKey.onboardingSeen {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        // The autofill profile (Keychain) and read aloud's voices and speed.
+        // In the Keychain: the autofill profile, the drawn signature and its
+        // key, the certificates, and the sign-ins to the cloud drives.
         try? ProfileStore().delete()
-        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("readAloud.") {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
+        SignatureStore().delete()
+        SigningIdentities().deleteEverything()
+        CloudCenter.shared.forgetEverything()
+        Self.deleteWorkingCopies()
         _ = AppRoute.takePending()
         indexer = nil
         refresh()
         WidgetCenter.shared.reloadAllTimelines()
         QuickActions.update(lastDocument: nil)
         await prepareIndex()
+    }
+
+    private static func files(in folder: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    }
+
+    /// The copies of documents made in passing, to share, export or show
+    /// one: in the temporary folder, which iOS empties only when it likes.
+    private static func deleteWorkingCopies() {
+        let ours = ["export-", "share-", "pages-", "remote-received", OtherFiles.folderPrefix]
+        for item in files(in: FileManager.default.temporaryDirectory) {
+            let name = item.lastPathComponent
+            // "Make a PDF" names its copy's folder with a bare UUID.
+            guard ours.contains(where: name.hasPrefix) || UUID(uuidString: name) != nil else { continue }
+            try? FileManager.default.removeItem(at: item)
+        }
     }
 }

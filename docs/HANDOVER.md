@@ -60,6 +60,27 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.
+## iPhone and iPad: cloud copies, "Delete everything" and the scanner (2026-12-31, draft pull request 157)
+
+Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on a Mac before.
+
+- **Two cloud files of one name shared one copy** (P2). The copy's folder was named with the
+  first 60 letters of the file's key, and on a work OneDrive those name only the drive. It is a
+  hash of the whole key now (`CloudCenter.folderName`). Found by reading around it, and fixed
+  without having been seen failing: two quick saves were taken for someone else's change and left
+  a second file in the drive; opening a file again wrote the older version over a change not sent
+  yet (it is remembered now, `Link.waiting`, and sent when the app is next in front); a copy
+  forgot its drive file after an app update, because the link named iOS's own folder, which
+  moves; "saved as a copy beside it" was said when that had failed.
+- **"Delete everything" left things** (P23). It now takes every setting there is but "the welcome
+  was seen", the drawn signature, the certificates, the cloud copies and sign-ins, Sort's put-aside
+  originals, Word files and texts in My documents, unsaved work and copies made to share. The
+  question before it says so. A picture someone put in the folder with Files stays.
+- **Scanning.** Past 50 pages the app ended in book mode (P9); pages past 50, and pictures that
+  could not be read, were dropped in silence (P10): now they are counted and said. ID card mode
+  kept the first card only (P11): every card, or passport, is a page of its own.
+- Tests: `PDFEditorTests/CloudScanTests.swift`, in `ios-compile.yml`.
+- Not tried: a real OneDrive or Google Drive, a real phone's camera.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 

@@ -179,7 +179,7 @@ struct ScanTextSheet: View {
                         Button("Read text") {
                             reading = true
                             Task {
-                                _ = await session.recognize()
+                                await session.recognize()
                                 reading = false
                             }
                         }
@@ -268,7 +268,7 @@ struct SaveScanSheet: View {
                 }
                 Section {
                     LabeledContent("Pages") {
-                        Text(session.mode.composesOnePage ? 1 : session.pages.count, format: .number)
+                        Text(session.outputCount, format: .number)
                             .tabularNumbers()
                     }
                     LabeledContent("Paper", value: "A4")

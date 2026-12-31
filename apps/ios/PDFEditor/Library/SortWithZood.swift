@@ -8,6 +8,9 @@ import WarraqCore
 /// and put each file in a folder by what it is. Nothing happens until you
 /// apply, and Undo puts everything back.
 enum SortPlan {
+    /// Where the originals wait for Undo, inside My documents and out of sight.
+    static let asideName = ".zood-sort-undo"
+
     enum Topic: String, CaseIterable, Sendable {
         case invoices, bank, contracts, ids, travel, medical, cvs, certificates
 
@@ -215,7 +218,7 @@ enum SortRun {
         /// Files left as they were, because the whole of them could not be used.
         var left: [String] = []
         let fm = FileManager.default
-        let trash = folder.appending(path: ".zood-sort-undo", directoryHint: .isDirectory)
+        let trash = folder.appending(path: SortPlan.asideName, directoryHint: .isDirectory)
         try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
         func current(_ url: URL) -> URL { renamed[url] ?? url }
         func move(_ from: URL, to: URL) {
