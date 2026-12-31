@@ -41,6 +41,7 @@ import { loadWallet, saveWallet, UNREADABLE } from '../ai/profile/walletState';
 import { targetWords, valueOf } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import { getSharedCoreClient } from '../core/client';
+import { onlyLogged } from '../core/failures';
 import { announceReady, invokeHost, isTauriHost, onHostEvent, openExternalUrl, saveDeck, sortVoice, uiLog } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
@@ -125,8 +126,10 @@ import {
   clock,
   factVerdict,
   fileVerdict,
+  onlyAnswered,
   researchVerdict,
   rowNames,
+  saysItDid,
   tally,
   tieRows,
   toolVerdict,
@@ -701,7 +704,7 @@ function Island() {
    * `tools`: the file tools it started stop too; not for a new request, which only takes the old one's place.
    */
   const stopActing = (tools: boolean) => {
-    void invokeHost('ask_stop_acting', { upTo: acts.current, tools }).catch(() => undefined);
+    void invokeHost('ask_stop_acting', { upTo: acts.current, tools }).catch(onlyLogged('telling the computer to stop'));
   };
 
   /** Lets go of the request being done and of the last one's card: nothing of it is waited for or shown any more. */
@@ -1083,7 +1086,7 @@ function Island() {
   const working = acting > 0 || isWorking(phase);
   useEffect(() => {
     if (!working) return;
-    const hear = (on: boolean) => void invokeHost('ask_hear_esc', { on }).catch(() => undefined);
+    const hear = (on: boolean) => void invokeHost('ask_hear_esc', { on }).catch(onlyLogged('listening for Esc in other apps'));
     hear(true);
     return () => hear(false);
   }, [working, called]);
@@ -1282,6 +1285,25 @@ function Island() {
         text: '',
       },
     });
+  };
+
+  /**
+   * A request to do something that the model only answered: its line gets a
+   * cross, and when the answer says it was done, the person is told that it
+   * was not, in place of those words (`checks.ts`). True when it was said here.
+   */
+  const answeredOnly = (words: string, decision: Decision, spoken: boolean): boolean => {
+    const language = languageOf(words);
+    const found = onlyAnswered([decision.say, decision.text].filter(Boolean).join('\n'), words, language);
+    if (!found) return false;
+    if (found.claimed) uiLog('ask: the model said it did what it did not do');
+    verdict.current = { end: found.end, note: found.note };
+    if (found.claimed) sayOnly(words, translate(language, 'ask.answer.notDone'), spoken);
+    else {
+      aloud([decision.say, decision.text].filter(Boolean).join('\n').slice(0, SPOKEN_MOST), spoken);
+      setPhase({ kind: 'said', words, decision });
+    }
+    return true;
   };
 
   /** A fact kept, and read back from memory before it is ticked (`checks.ts`). */
@@ -1831,6 +1853,7 @@ function Island() {
       return sayOnly(whole, translate(language, 'ask.answer.nothing'), spoken);
     }
     const all = [decision.say, decision.text].filter(Boolean).join('\n');
+    if (answeredOnly(whole, decision, spoken)) return;
     // The wrong language alone is never a cross: the answer is there to read.
     const held = answerVerdict(fault === 'language' ? null : fault, language, minutes);
     // A summary of a file made from the window alone says so: it is of what was showing, not of every page.
@@ -2214,6 +2237,9 @@ function Island() {
     if (!decision) return await answerNow(words, spoken, moment, { general, history });
     if (decision.act === 'show' || decision.act === 'do' || decision.act === 'explain')
       return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
+    // What it writes beside something that is done or shown never says more than was done (`checks.ts`).
+    if (decision.act !== 'answer' && saysItDid(decision.say)) decision.say = '';
+    if (decision.act === 'answer' && answeredOnly(words, decision, spoken)) return;
     // A summary or an answer is said whole, not only its first line; "read this to me" always is.
     const whole = decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say;
     if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
@@ -2239,7 +2265,13 @@ function Island() {
     }
     if (decision.act === 'find') return await showFound(words, decision);
     if (decision.act === 'point')
-      await still(mine, invokeHost('ask_point', { x: decision.x, y: decision.y, label: decision.say }).catch(() => undefined));
+      await still(
+        mine,
+        invokeHost('ask_point', { x: decision.x, y: decision.y, label: decision.say }).catch((e: unknown) => {
+          onlyLogged('pointing at the screen')(e);
+          verdict.current = { end: 'failed', note: translate(languageOf(words), 'ask.check.point.lost') };
+        }),
+      );
     setPhase({ kind: 'said', words, decision });
   };
 

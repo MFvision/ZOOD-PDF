@@ -67,6 +67,12 @@ const cases = {
     check(!/I sent/.test(await card(page)), 'the card says it was sent');
     await page.close();
   },
+  'the pointer that could not be shown gets a cross': async () => {
+    const page = await ends('point at the wrong total', { answer: decided({ act: 'point', say: 'This total is wrong.', x: 500, y: 100 }), scenario: { screen: true, refuses: { ask_point: 'E_ASK: there is no screen to point at' } } });
+    check((await called(page, 'ask_point')).length === 1, 'nothing was pointed at');
+    check(!(await ticked(page)), 'it is ticked');
+    await page.close();
+  },
   'a real answer is still ticked, also one about something that was sent': async () => {
     const page = await ends('when was the contract signed?', { kind: 'answer', planned: false, answer: 'The contract was signed on 3 May and sent to the bank the day after.' });
     check(await ticked(page), 'a true answer has a cross');

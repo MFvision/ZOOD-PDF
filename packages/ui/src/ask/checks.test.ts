@@ -15,6 +15,7 @@ import {
   toolVerdict,
   withBestPick,
   claimsAnAct,
+  onlyAnswered,
 } from './checks';
 import type { MadeFile, ToolDone } from './checks';
 import type { WebHit, WebPage } from './research';
@@ -236,6 +237,9 @@ describe('a claim of having done something', () => {
     ['احجز موعد مع سارة', 'تم حجز الموعد.'],
     ['احذف آخر ملف', 'حذفت الملف.'],
     ['احذف آخر ملف', 'تم.'],
+    ['add the meeting to my calendar', "I've added the meeting to your calendar."],
+    ['set a reminder for Sunday', 'Your reminder is set. The meeting has been scheduled.'],
+    ['ضيف الاجتماع في التقويم', 'تمت إضافة الاجتماع.'],
   ];
   it.each(CLAIMS)('"%s" → "%s"', (asked, said) => expect(claimsAnAct(said, asked)).toBe(true));
 
@@ -257,4 +261,13 @@ describe('a claim of having done something', () => {
     ['وش آخر رسالة من سارة', 'أرسلت لك العقد.'],
   ];
   it.each(HONEST)('"%s" → "%s" is no such claim', (asked, said) => expect(claimsAnAct(said, asked)).toBe(false));
+
+  it('gives a cross to a request that was only answered, and none to a question or to words asked for', () => {
+    expect(onlyAnswered('I cannot add it to a calendar.', 'add the meeting to my calendar', 'en')).toMatchObject({ end: 'failed', claimed: false });
+    expect(onlyAnswered('Open Outlook and press New.', 'email this to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: false });
+    expect(onlyAnswered('Done.', 'email this to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: true });
+    expect(onlyAnswered('In May.', 'when was the contract sent?', 'en')).toBeNull();
+    expect(onlyAnswered('Hi Omar, I sent the file.', 'write a message telling Omar I sent the file', 'en')).toBeNull();
+    expect(onlyAnswered('Here are three gifts: a pen, a book, a plant.', 'give me three ideas for a gift', 'en')).toBeNull();
+  });
 });

@@ -14,6 +14,7 @@ import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { Stepper } from '../components/Stepper';
 import { getSharedCoreClient } from '../core/client';
+import { onlyLogged } from '../core/failures';
 import { isQuickWindow, onHostEvent, quickClose, quickJob, quickNote, quickOpenInEditor, quickOutcome, quickSettled } from '../core/host-tauri';
 import type { QuickJob } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -238,7 +239,7 @@ function QuickWindow() {
   const onStop = useEffectEvent(() => {
     if (job && phase !== 'running') return;
     stopper.current?.abort();
-    void quickNote('stopped from Ask ZOOD').catch(() => undefined);
+    void quickNote('stopped from Ask ZOOD').catch(onlyLogged('noting that a quick tool was stopped'));
     void quickClose();
   });
   useEffect(() => onHostEvent('quick://stop', () => onStop()), []);

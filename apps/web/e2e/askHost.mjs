@@ -41,7 +41,7 @@ export async function serveDist() {
  * `scenario.label` the window this page is (the island unless said), `scenario.notch` the screen's
  * notch, as on a MacBook that has one, `scenario.struck` the models this computer could not carry
  * (the list of one host for every window of the script, where `oneHost` made it so),
- * `scenario.answers` what a host command answers, by its name, `scenario.ours` that ZOOD PDF itself
+ * `scenario.answers` what a host command answers, by its name, `scenario.refuses` the error it gives, `scenario.ours` that ZOOD PDF itself
  * was in front, `scenario.screen` that a picture of the screen was taken. `scenario.pauseAt` holds the host call of that number, counted from the first one
  * after `__arm()`, until `__resume()`: what a slow computer would do there (`ask-stop.mjs`).
  */
@@ -155,6 +155,7 @@ export function host(scenario) {
           await new Promise((ok) => (resume = ok));
         }
       }
+      if (scenario.refuses && cmd in scenario.refuses) throw scenario.refuses[cmd];
       if (scenario.answers && cmd in scenario.answers) return structuredClone(scenario.answers[cmd]);
       if ((scenario.holds ?? []).includes(cmd)) return new Promise((resolve, reject) => held.push({ cmd, resolve, reject }));
       switch (cmd) {

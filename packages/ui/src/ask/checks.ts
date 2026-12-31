@@ -1,5 +1,7 @@
 import { normalize } from '../ai/chat/commands';
 import { translate } from '../i18n/messages';
+import { asksAboutWords } from './content';
+import { asksSomethingElse } from './elsewhere';
 import type { Journal } from './journal';
 import { cellText, splitTable } from './research';
 import type { WebHit, WebPage } from './research';
@@ -124,6 +126,84 @@ export function answerVerdict(fault: AnswerFault | null, language: Language, min
   if (fault === 'time') return failed(translate(language, 'ask.check.answer.time', { minutes: Math.max(1, minutes) }));
   if (fault === 'cut') return failed(translate(language, 'ask.check.answer.cut'));
   return done();
+}
+
+/* ------------------------------------------------------------- claimed acts */
+
+const ACTS_EN =
+  'sent|emailed|mailed|forwarded|shared|delivered|messaged|texted|replied|called|phoned|booked|scheduled|ordered|bought|purchased|paid|deleted|removed|erased|moved|copied|renamed|opened|closed|saved|printed|uploaded|downloaded|submitted|posted|published|signed|attached|converted|compressed|merged|installed|transferred|cancelled|canceled';
+/** What is made or changed on the computer; "I added a reason beside each one" is only about the answer. */
+const THINGS_EN = 'files?|folders?|documents?|pdfs?|events?|meetings?|appointments?|reminders?|alarms?|timers?|calendars?|settings?|passwords?|presentations?|spreadsheets?';
+const SOON = String.raw`(?:(?:just|already|now|successfully|also|gone ahead and) )*`;
+/** "I sent…", "I've just emailed…", "I created the folder": the one who speaks did it. */
+const CLAIMED_EN = new RegExp(
+  String.raw`\b(?:i|i ve|i have|we|we ve|we have) ${SOON}(?:(?:${ACTS_EN})\b|(?:created|made|added|changed|updated|set|scheduled) (?:\S+ ){0,3}(?:${THINGS_EN})\b)`,
+);
+/** "The file has been sent", "your meeting is booked", "email sent", "done": said of the request itself. */
+const ENDED_EN = new RegExp(
+  String.raw`^(?:(?:ok|okay|yes|sure|great|alright|all) )*(?:done|sent|completed|finished|deleted|booked|opened|moved|printed|saved|(?:e-?mail|file|message|document|pdf|report|meeting) ${SOON}(?:${ACTS_EN}))\b|\b(?:has|have) been ${SOON}(?:${ACTS_EN})\b|\b(?:your|the|this|that|it|they|everything)(?: \S+){0,3} (?:is|are|was|were|s) ${SOON}(?:${ACTS_EN})\b`,
+);
+
+const DID_AR =
+  '(?:ارسلت|بعثت|طرشت|حولت|شاركت|اتصلت|كلمت|حجزت|جدولت|طلبت|اشتريت|دفعت|سددت|حذفت|مسحت|ازلت|نقلت|نسخت|فتحت|اغلقت|سكرت|حفظت|طبعت|رفعت|حملت|نزلت|وقعت|ارفقت|ضغطت|دمجت|رتبت|رجعت|انشات)(?:ه|ها|هم|هما)?';
+/** «أرسلت الملف», «قمت بإرساله», «تم الإرسال», «تم». */
+const CLAIMED_AR = new RegExp(String.raw`(?:^|\s)(?:${DID_AR}|(?:قمت|قمنا) ب\S+|(?:تم|تمت) \S+)(?=\s|$)|^(?:(?:حسنا|طيب|ابشر|نعم|اوكي) )?(?:تم|تمام تم|خلصت|انتهيت|جاهز)(?=\s|$)`);
+
+/** "I haven't sent", «لم أرسل»: the words of not having done it. */
+const NOT_DONE = /\b(?:not|never|nothing|cannot|can t|couldn t|didn t|haven t|hasn t|wasn t|isn t|unable|won t|don t|before|once|after|when|if)\b|(?:^|\s)(?:لم|ما|لا|لن|لست|بدون|قبل|بعد|اذا|لو|ليس)(?=\s|$)/;
+const ASKS = /^(?:what|when|who|whom|whose|why|where|which|how|is|are|was|were|did|does|do you|have|has)\b|^(?:متي|مين|من|وش|ايش|شو|ليش|لماذا|ماذا|ما|كيف|كم|وين|اين|هل)(?=\s|$)/;
+
+/**
+ * Whether `said`, words a model wrote, claims to have done what `asked`
+ * asked for. A model only writes: whatever ZOOD does, it does in a lane of
+ * its own, with a check behind its tick. Yet asked to email a file it once
+ * answered "Done. I sent the file to Ahmed by email.", and that was ticked.
+ *
+ * Words asked for as words (a message to write, a summary) and the answer
+ * to a question may speak of things sent: they are not about this request.
+ */
+export function claimsAnAct(said: string, asked: string): boolean {
+  if (asksForWords(asked) || asksBackFor(asked)) return false;
+  // Said of things ("the file has been sent"), not of itself: only where something was to be done.
+  return saysItDid(said) || (ordersIt(asked) && sentencesOf(said).some((sentence) => ENDED_EN.test(sentence) || CLAIMED_AR.test(sentence)));
+}
+
+/** Words to be written, summed up or judged; "add it to my calendar" and «احجز موعد» are not, though `asksAboutWords` keeps them from the settings. */
+const asksForWords = (asked: string) => asksAboutWords(asked.replace(/\b(?:calendar|reminder|deadline|to-?do)s?\b|تقويم|المواعيد|موعد/gi, ' '));
+const asksBackFor = (asked: string) => /[?؟]/.test(asked) || ASKS.test(normalize(asked));
+const ordersIt = (asked: string) => asksSomethingElse(asked) || ORDER.test(normalize(asked));
+/** "I cannot send email", «لا أستطيع». */
+const REFUSES = /^(?:(?:sorry|unfortunately|عذرا|للاسف) )*(?:i (?:cannot|can t|am not able|m not able|am unable|m unable|don t have)|(?:لا|ما) (?:استطيع|اقدر|يمكنني)|لست قادر)(?= |$)/;
+
+const sentencesOf = (said: string): string[] =>
+  said
+    .split(/(?<=[.!؟?])\s+|\n+/)
+    .map((sentence) => normalize(sentence.replace(/['’]/g, ' ')))
+    .filter((sentence) => sentence && !NOT_DONE.test(sentence));
+
+/** "I sent it", «أرسلته»: the model's own line says that it did something out in the world. */
+export function saysItDid(said: string): boolean {
+  return sentencesOf(said).some((sentence) => CLAIMED_EN.test(sentence) || new RegExp(String.raw`(?:^|\s)${DID_AR}(?=\s|$)`).test(sentence));
+}
+
+/** A request that starts by telling to do something. */
+const ORDER =
+  /^(?:please |can you |could you |zood )*(?:send|email|mail|forward|share|call|book|schedule|order|buy|pay|delete|remove|move|copy|rename|open|close|save|print|upload|download|submit|post|publish|sign|attach|convert|compress|merge|install|cancel|make|create|turn|put|set|add|do|run|start|play|lock)\b|^و?(?:لو سمحت |ممكن |ابي |ابغي |ابيك |زود )*(?:ارسل|ابعث|طرش|حول|شارك|اتصل|احجز|اطلب|اشتر|ادفع|احذف|امسح|انقل|انسخ|افتح|سكر|اقفل|احفظ|اطبع|ارفع|حمل|نزل|وقع|ارفق|اضغط|ادمج|رتب|رجع|سو|سوي|حط|ضيف|اضف|شغل|طف)/;
+
+/**
+ * The end of a request that was only answered in words. Asked to send, open,
+ * delete or book something, an answer is not that thing done, however it is
+ * worded: a cross. `claimed`: it said it had done it, so its words are not
+ * shown either. Null where an answer is what was asked for.
+ */
+export function onlyAnswered(said: string, asked: string, language: Language): (Verdict & { claimed: boolean }) | null {
+  const claimed = claimsAnAct(said, asked);
+  if (!claimed) {
+    if (asksForWords(asked)) return null;
+    const refused = ordersIt(asked) && REFUSES.test(normalize(said.replace(/['’]/g, ' ')));
+    if (!refused && !asksSomethingElse(asked)) return null;
+  }
+  return { ...failed(translate(language, 'ask.check.answer.notDone')), claimed };
 }
 
 /* ------------------------------------------------------------------- search */
