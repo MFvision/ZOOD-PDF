@@ -312,6 +312,26 @@ test.describe('words typed on a page are all there', () => {
     expect(ink.y + ink.height).toBeLessThan(text!.y + text!.height);
   });
 
+  test('its button says that the tool is on, from one text to the next, until it is put down', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const button = page.locator('.pane-end').getByRole('button', { name: 'Type on the page' });
+    const sheet = await sheetOf(page);
+    const [first, away] = [on(sheet, EMPTY), on(sheet, ELSEWHERE)];
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await type(page, first, NAME);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([NAME]);
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await page.mouse.click(away.x, away.y);
+    await expect(typing(page)).toHaveCount(0);
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.click(away.x, away.y);
+    await expect(typing(page)).toBeVisible();
+  });
+
   test('Save pressed while they are typed has them, by its button and by its key', async ({ page, stayLocal: _stayLocal }) => {
     await startTyping(page);
     const sheet = await sheetOf(page);
@@ -688,6 +708,74 @@ test.describe('Arabic', () => {
       .toEqual([-10, 1]);
     await row.getByRole('button', { name: 'حذف النص' }).click();
     await expect.poll(() => words(page)).toEqual([]);
+  });
+});
+
+/**
+ * An ID number, a date or a telephone number has no letter that says which way
+ * it runs. At the right end of a blank in an Arabic form it ran on over the
+ * label, though the empty box had waited on the blank (2026-12-31).
+ */
+test.describe('a number alone', () => {
+  const PHONE = '+966 50 123 4567';
+  /** The places of a form in two columns: English from the left, Arabic from the right. */
+  const place = (sheet: Box, side: 'left' | 'right', row: number): Point => on(sheet, { x: side === 'left' ? 0.12 : 0.9, y: 0.885 + row * 0.04 });
+  /** How far from `at` a text begins at the left, or ends at the right. */
+  const from = (box: Box, side: 'left' | 'right', at: Point): number => Math.abs((side === 'left' ? box.x : box.x + box.width) - at.x);
+
+  test('stands as the words nearest to it, and its digits stay in their order', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    const sheet = await sheetOf(page);
+    const [english, arabic] = ['Sara Ahmed', 'سارة أحمد'];
+    await type(page, place(sheet, 'left', 0), english);
+    await type(page, place(sheet, 'right', 0), arabic);
+    for (const side of ['right', 'left'] as const) {
+      const at = place(sheet, side, 1);
+      await type(page, at, PHONE);
+      await expect(typing(page)).toHaveValue(PHONE);
+      expect(from((await typing(page).boundingBox())!, side, at), `${side}, while it is typed`).toBeLessThan(8);
+    }
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([english, arabic, PHONE, PHONE]);
+    const [, , right, left] = (await typedTexts(page)).map((text) => boxOf(sheet, text));
+    expect(from(right!, 'right', place(sheet, 'right', 1))).toBeLessThan(4);
+    expect(from(left!, 'left', place(sheet, 'left', 1))).toBeLessThan(4);
+
+    // The same number twice, seen the same: not one letter of it is in another place.
+    await letGo(page);
+    const text = await typedTexts(page);
+    const [a, b] = await Promise.all([text[2]!, text[3]!].map((one) => inkSeen(page, sheet, { x: one.x - 4, y: one.y - 4, width: one.width + 8, height: one.height + 8 })));
+    expect(Math.abs(a!.width - b!.width)).toBeLessThan(1);
+
+    // Opened again it goes on from the same side.
+    const middle = centre(right!);
+    await page.mouse.click(middle.x, middle.y);
+    await expect(tools(page)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(typing(page)).toHaveValue(PHONE);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' 8');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual([english, arabic, `${PHONE} 8`, PHONE]);
+    const longer = boxOf(sheet, (await typedTexts(page))[2]!);
+    expect(from(longer, 'right', place(sheet, 'right', 1))).toBeLessThan(4);
+    expect(longer.width).toBeGreaterThan(right!.width + 4);
+  });
+
+  test('stands where the empty box waited when nothing is typed on the page before it', async ({ page, stayLocal: _stayLocal }) => {
+    await startTyping(page);
+    await page.getByRole('menubar').getByRole('combobox', { name: 'Language' }).selectOption({ label: 'العربية' });
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    const sheet = await sheetOf(page);
+    const at = place(sheet, 'right', 0);
+    await page.mouse.click(at.x, at.y);
+    const waits = (await typing(page).boundingBox())!;
+    expect(from(waits, 'right', at)).toBeLessThan(8);
+    await typeKeys(page, '1098765432');
+    expect(from((await typing(page).boundingBox())!, 'right', at)).toBeLessThan(8);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => words(page)).toEqual(['1098765432']);
+    expect(from(boxOf(sheet, (await typedTexts(page))[0]!), 'right', at)).toBeLessThan(4);
   });
 });
 

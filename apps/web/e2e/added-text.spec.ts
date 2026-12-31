@@ -721,6 +721,30 @@ test.describe('typing on the page', () => {
     expect(Math.abs(lines - Math.round(lines))).toBeLessThan(0.1);
   });
 
+  test('a number alone stands as the text nearest to it: beside Arabic it ends at the click, beside Latin it starts there', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    const sheet = (await first.locator('canvas.page-canvas').boundingBox())!;
+    const [phone, date] = ['+966 50 123 4567', '2026-12-31'];
+    const input = page.getByRole('textbox', { name: 'New text' });
+
+    // The page's last lines are Arabic.
+    await page.getByRole('button', { name: 'Add text' }).click();
+    await first.locator('.edit-place-target').click({ position: { x: sheet.width * 0.6, y: sheet.height * 0.8 } });
+    await input.fill(phone);
+    const typed = (await input.boundingBox())!;
+    expect(Math.abs(typed.x + typed.width - sheet.x - sheet.width * 0.6), 'while it is typed').toBeLessThan(8);
+    await input.press('Enter');
+    const stands = await onPage(first, block(first, phone));
+    expect(Math.abs(stands.x + stands.width - sheet.width * 0.6), 'on the page').toBeLessThan(4);
+
+    await addLine(page, first, 'Sample line', { x: 0.2, y: 0.9 });
+    await addLine(page, first, date, { x: 0.2, y: 0.94 });
+    const latin = await onPage(first, block(first, date));
+    expect(Math.abs(latin.x - sheet.width * 0.2), 'beside Latin words').toBeLessThan(4);
+  });
+
   test('a narrow text at the foot of the page takes a longer correction in letters of the same size', async ({ page, stayLocal: _stayLocal }) => {
     await page.goto('/');
     await openPdf(page, INVOICE);
