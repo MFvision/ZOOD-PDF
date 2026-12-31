@@ -40,13 +40,21 @@ final class FormTypingUITests: XCTestCase {
         }
         print("TYPED box opened at \(opened.map { "\($0)" } ?? "nowhere"); page \(page.frame)")
         try XCTSkipIf(opened == nil, "no box on the page takes typing: only Fill form and Autofill write into a form")
-        app.typeText("Riyadh")
+        // The box is PDFKit's own, not in the accessibility tree, so the
+        // keys are pressed as a finger does.
+        let before = (page.value as? String) ?? ""
+        for letter in ["k", "w", "k"] {
+            let key = app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch
+            XCTAssertTrue(key.waitForExistence(timeout: 5), "the keyboard has \(letter)")
+            key.tap()
+        }
+        XCTAssertFalse(before.lowercased().contains("kwk"))
         // Leave the box: a tap on the page's empty right-hand edge.
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
         let said = (page.value as? String) ?? ""
         print("TYPED page says: \(said.replacingOccurrences(of: "\n", with: " | ")); save shown: \(element(app, "document.save").exists)")
-        XCTAssertTrue(said.contains("Riyadh"), "what was typed is in the document")
+        XCTAssertTrue(said.lowercased().contains("kwk"), "what was typed is in the document")
         XCTAssertTrue(element(app, "document.save").exists, "and there is something to save")
     }
 }

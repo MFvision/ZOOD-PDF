@@ -84,6 +84,7 @@ enum FormAutofill {
         var found: [FillableField] = []
         var seen: Set<String> = []
         let takes = await FormBox.all(in: model)
+        let known = Array(takes.keys)
         for index in 0..<pdf.pageCount {
             guard let page = pdf.page(at: index) else { continue }
             let all = page.annotations.filter { $0.type == "Widget" }
@@ -109,7 +110,7 @@ enum FormAutofill {
                 let tooltip = (widget.value(forAnnotationKey: PDFAnnotationKey(rawValue: "/TU")) as? String) ?? ""
                 found.append(FillableField(name: name, label: label, tooltip: String(tooltip.prefix(120)),
                                            current: current, page: index, rect: rect,
-                                           box: takes[name] ?? FormBox(maxLength: widget.maximumLength)))
+                                           box: FormBox.coreName(of: name, among: known).flatMap { takes[$0] } ?? FormBox(maxLength: widget.maximumLength)))
             }
         }
         return found
@@ -307,32 +308,38 @@ enum FormAutofill {
         }
     }
 
-    /// Writes the accepted values into the fields — through PDFKit's
-    /// annotations, then the core redraws Arabic values shaped (PDFKit's
-    /// own appearance streams do not shape Arabic) — and hands the bytes to
-    /// the model, with an undo step.
+    /// Writes the accepted values into the fields through the core, as Fill
+    /// form does (`forms.fill`): the values stored, the form's calculations
+    /// run, each drawn shaped in the bundled Arabic face — an incremental
+    /// update, and one step of undo. Not through PDFKit: it writes the page's
+    /// fonts again without their letters' meanings, and after an autofill the
+    /// form's own printed Arabic could not be searched or copied, nor its
+    /// labels read (seen on iOS's simulator, 2026-12-31).
     @MainActor
     static func write(_ proposals: [FillProposal], into model: DocumentModel, undoManager: UndoManager?) async throws -> Int {
-        guard let pdf = model.pdf else { return 0 }
         let accepted = proposals.filter(\.goesIn)
         if accepted.isEmpty { return 0 }
-        // PDFKit stores any text: the form's own checks are asked first, and
-        // nothing is written while one value is not what the form takes.
-        let refused = try await FormChecks.refused(Dictionary(accepted.map { ($0.field.name, $0.value) }, uniquingKeysWith: { first, _ in first }), in: model)
-        if !refused.isEmpty { throw FormValuesRefused(fields: Set(refused.map(\.field))) }
-        var written = 0
+        let known = Array(await FormBox.all(in: model).keys)
+        var values: [String: String] = [:]
+        // The name the core has for each field, and ours for it.
+        var ours: [String: String] = [:]
         for proposal in accepted {
-            guard let page = pdf.page(at: proposal.field.page),
-                  let widget = page.annotations.first(where: { $0.fieldName == proposal.field.name && $0.widgetFieldType == .text }) else { continue }
-            widget.widgetStringValue = proposal.value
-            written += 1
+            guard let name = FormBox.coreName(of: proposal.field.name, among: known) else { continue }
+            values[name] = proposal.value
+            ours[name] = proposal.field.name
         }
-        guard written > 0 else { return 0 }
-        // PDFKit's rewrite goes to the core as an incremental update on the
-        // bytes as they stand, and the core redraws the values shaped in the
-        // bundled Arabic face (PDFKit's own appearances do not shape Arabic)
-        // so they read back — one step of undo.
-        try await model.commitPDFKitChanges(undoManager: undoManager, arabicFont: AppFonts.arabic)
-        return written
+        if values.isEmpty { return 0 }
+        // The form's own checks are asked first, and nothing is written while
+        // one value is not what the form takes.
+        let refused = try await FormChecks.refused(values, in: model)
+        if !refused.isEmpty { throw FormValuesRefused(fields: Set(refused.compactMap { ours[$0.field] })) }
+        guard let font = AppFonts.arabic else { throw CoreError.badReply("the bundled font is missing") }
+        struct Value: Encodable { let name: String; let value: String }
+        struct Args: Encodable { let password: String?; let values: [Value] }
+        let list = values.keys.sorted().map { Value(name: $0, value: values[$0] ?? "") }
+        let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font])
+        guard let bytes = reply.blobs.first else { throw CoreError.badReply("no file") }
+        try await model.replace(bytes: bytes, undoManager: undoManager)
+        return values.count
     }
 }

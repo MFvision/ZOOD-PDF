@@ -23,6 +23,15 @@ struct FormBox: Equatable, Sendable {
         return Dictionary(answer.fields.map { ($0.name, $0.box) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// The core's name for a field PDFKit calls `name`: the same, or, where
+    /// PDFKit gives only the last part of `person.phone`, the one field that
+    /// ends so.
+    static func coreName(of name: String, among known: [String]) -> String? {
+        if known.contains(name) { return name }
+        let ending = known.filter { $0.hasSuffix(".\(name)") }
+        return ending.count == 1 ? ending[0] : nil
+    }
+
     /// Whether `value`, typed in, would be cut or run past the box.
     func isTooLong(_ value: String) -> Bool {
         maxLength > 0 && value.unicodeScalars.count > maxLength
