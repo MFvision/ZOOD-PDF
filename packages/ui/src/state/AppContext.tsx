@@ -33,6 +33,7 @@ import {
   printPdf,
   printWebview,
   rememberRecentPath,
+  saveDocumentFile,
   savePdfFile,
   openFailureOf,
   readOpenRequest,
@@ -3332,10 +3333,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [truth, tellDocument, markLiveSaved],
   );
 
+  /**
+   * Tab `key`'s document was written to `path`: it is that file from here on,
+   * as in any other app. It went on being the original, so the next Save
+   * offered the original's name, and accepting it wrote over the original
+   * (break-test, 2026-12-31).
+   */
+  const becomeFile = useCallback(
+    (key: number | null, { path, name }: { path: string; name: string }, size: number) => {
+      const tab = tabsRef.current.find((one) => one.key === key);
+      if (!tab || (tab.path === path && tab.name === name)) return;
+      // Left for another tab while the panel was open: the file it keeps goes by its name and path too.
+      const parked = tab.parked && keepNativePath(new File([tab.parked], name, { type: tab.parked.type }), path);
+      commitTabs(
+        tabsRef.current.map((one) => (one.key === key ? { ...one, name, path, parked } : one)),
+        activeTabRef.current,
+      );
+      if (key === activeTabRef.current) dispatch({ type: 'DOCUMENT_RENAMED', name });
+      if (getSettings().keepRecent) {
+        setRecent(addRecent(name, Date.now(), size));
+        rememberRecentPath(name, path);
+      }
+    },
+    [commitTabs],
+  );
+
   /** Saves the live document; true once it was written (a cancelled save panel is not a failure, but not a save either). */
   const save = useCallback(
     async (toDevice: boolean): Promise<boolean> => {
-      const name = stateRef.current.document?.name;
+      let name = stateRef.current.document?.name;
       if (!documentRef.current || !name) return false;
       // Read before the save: a form with a required field left empty is
       // saved all the same, and the word after it says so.
@@ -3362,8 +3388,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (isTauriHost()) {
           // The panel opens beside the file, not in the last folder used
           // (Downloads, on the owner's PC). Cancelling it is not a failure.
-          const from = tabsRef.current.find((tab) => tab.key === activeTabRef.current)?.path;
-          if (!(await savePdfFile(bytes, besideFile(from, pdfFileName(name))))) return false;
+          const live = activeTabRef.current;
+          const drive = saveTarget.current;
+          const from = tabsRef.current.find((tab) => tab.key === live)?.path;
+          const written = await saveDocumentFile(bytes, besideFile(from, pdfFileName(name)));
+          if (!written) return false;
+          // A file that lives in a drive stays that one: this was a copy of it.
+          if (!drive) {
+            becomeFile(live, written, bytes.byteLength);
+            name = written.name;
+          }
         } else {
           downloadPdf(bytes, name);
         }
@@ -3389,7 +3423,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [readForSave, markSaved, afterSave],
+    [readForSave, markSaved, afterSave, becomeFile],
   );
   useEffect(() => {
     saveForClose.current = () => save(false);

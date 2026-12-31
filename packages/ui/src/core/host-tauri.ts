@@ -1008,12 +1008,17 @@ export function onNativeMenu(onItem: (id: string) => void): () => void {
  * Arabic filename intact.
  */
 export async function saveFileAs(bytes: Uint8Array, suggestedName: string, filter: FileFilter): Promise<boolean> {
+  return (await saveFileWhere(bytes, suggestedName, filter)) !== null;
+}
+
+/** `saveFileAs`, answering where the file was written: the panel may have been given another name or folder. `null` when cancelled. */
+async function saveFileWhere(bytes: Uint8Array, suggestedName: string, filter: FileFilter): Promise<string | null> {
   const path = await invoke('plugin:dialog|save', {
     options: { defaultPath: suggestedName, filters: [filter] },
   });
-  if (typeof path !== 'string') return false;
+  if (typeof path !== 'string') return null;
   await invoke('save_file', bytes, { headers: { 'x-warraq-path': encodeURIComponent(path) } });
-  return true;
+  return path;
 }
 
 /** Whether the desktop host can print: the interface offers Print only then. */
@@ -1052,6 +1057,12 @@ export async function printPdf(bytes: ArrayBuffer, password?: string): Promise<v
 /** `saveFileAs` for a PDF. */
 export function savePdfFile(bytes: Uint8Array, suggestedName: string): Promise<boolean> {
   return saveFileAs(bytes, suggestedName, PDF);
+}
+
+/** The same for the document itself, which is the file at the path answered from then on. */
+export async function saveDocumentFile(bytes: Uint8Array, suggestedName: string): Promise<{ path: string; name: string } | null> {
+  const path = await saveFileWhere(bytes, suggestedName, PDF);
+  return path === null ? null : { path, name: baseName(path) };
 }
 
 /* ------------------------------------------------------------------ batch */
