@@ -90,6 +90,15 @@ enum CommandBook {
         Entry(tool: .help, names: ["help", "support", "problem", "مساعده", "ساعدني", "دعم", "مشكله"]),
     ]
 
+    /// Roots that, written without the shadda, are everyday words as well:
+    /// رقم is "number", حول "about", قسم "department" and فصل "chapter". So
+    /// "رقم الفاتورة" asks for the invoice's number; it opened Quick tools
+    /// until 2026-12-31. They are commands when what follows is one of these.
+    private static let alsoWords: [String: Set<String>] = [
+        "رقم": ["صفحه"],
+        "حول": anyFile.union(["صفحه"]), "قسم": anyFile.union(["صفحه"]), "فصل": anyFile.union(["صفحه"]),
+    ]
+
     /// Put on the pages with words of the person's own: "add a watermark saying Draft".
     private static let adding: Set<String> = ["add", "put", "اضف", "ضيف", "ضع", "حط"]
     private static let added = ["watermark", "page numbers", "علامه مائيه", "ارقام صفحات", "ارقام صفحه"]
@@ -272,10 +281,20 @@ enum CommandBook {
             if root.contains(" ") {
                 if says(root, at: said.startIndex, in: said) { return said.dropFirst(root.split(separator: " ").count) }
             } else if isVerb(first.plain, root: root) {
-                return said.dropFirst()
+                let rest = said.dropFirst()
+                return isOnlyAWord(first, root: root, before: rest) ? nil : rest
             }
         }
         return nil
+    }
+
+    /// Whether the first word is more likely the everyday word than the
+    /// command: no shadda and no اضغط-like beginning marks it as said to
+    /// someone, and neither what it works on nor "into …" follows.
+    private static func isOnlyAWord(_ first: Word, root: String, before rest: ArraySlice<Word>) -> Bool {
+        guard let needed = alsoWords[root], !first.typed.unicodeScalars.contains("\u{0651}"), !isVerb(first.plain, root: root, bare: false) else { return false }
+        if let next = rest.first(where: { !$0.isOne(of: small) }), next.isOne(of: needed) { return false }
+        return root == "رقم" || !(rest.contains { $0.plain == "الي" } || turnsInto(rest))
     }
 
     /// Whether the verb is about a file: nothing is said after it, a kind of
