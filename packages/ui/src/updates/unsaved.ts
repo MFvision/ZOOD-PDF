@@ -1,5 +1,5 @@
 import { clearFailure, onlyLogged, quietly, reportFailure } from '../core/failures';
-import { invokeHost, isTauriHost } from '../core/host-tauri';
+import { invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
 import type { DocTab } from '../state/tabs';
 
 /**
@@ -30,6 +30,24 @@ export function reportUnsaved(count: number): void {
       if (count > 0) reportFailure('quitGuard', error);
     },
   );
+}
+
+/**
+ * Answers the host when it asks, before Quit, a window's close button or
+ * "Update now" takes "nothing unsaved" for an answer (`quit.rs`,
+ * `ask_pages`). `count` waits for what is still on its way: a letter typed
+ * into a form was reported a second and a half later on a slow computer, and
+ * Quit pressed in that time closed the app over it (2026-12-31).
+ */
+export function answerUnsaved(count: () => Promise<number>): () => void {
+  return onHostEvent<number>('warraq://unsaved-ask', (asked) => {
+    void count()
+      // It could not be counted: one that may be lost is asked about.
+      .catch(() => 1)
+      .then((unsaved) => invokeHost('unsaved_answer', { asked, count: unsaved }))
+      // Not delivered, the host takes the silence for "not sure" and asks.
+      .catch(onlyLogged('answering the host about unsaved work'));
+  });
 }
 
 /** Documents with unsaved changes in every open window; 0 when the host cannot say. */
@@ -64,6 +82,8 @@ export interface CloseWords {
   many: string;
   close: string;
   cancel: string;
+  /** When the page was too busy to say whether it has unsaved changes. */
+  unsure: string;
 }
 
 let saidWords = '';
