@@ -121,6 +121,35 @@ for (const lang of ['en', 'ar'] as const) {
       });
     }
 
+    test('Undo pressed while the deletion is being written brings the mark back, on the page and in the saved file', async ({ page, stayLocal: _ }) => {
+      await start(page, lang, 'tool.comment');
+      await makeAndSelect(page, lang, 'rectangle');
+      // Its making is written first: what follows is a mark the file has.
+      await page.waitForTimeout(1000);
+      // On a big file, or with the computer busy, the deletion takes a while to be written.
+      await page.evaluate(async () => {
+        type Task = { wait(done: () => void, failed: (error: unknown) => void): void };
+        type Engine = { removePageAnnotation(...all: unknown[]): Task };
+        const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<{ getEngine(): Engine }> }).registry;
+        const engine = registry.getEngine();
+        const remove = engine.removePageAnnotation.bind(engine);
+        engine.removePageAnnotation = (...all) => {
+          const task = remove(...all);
+          return { wait: (done, failed) => void setTimeout(() => task.wait(done, failed), 400) };
+        };
+      });
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(100);
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(1500);
+      expect(await annotationTypes(page)).toEqual([KIND.rectangle]);
+      const saved = await save(page, lang, `${lang}-undone-at-once`);
+      await page.goto('/');
+      await page.locator('input[type="file"]').first().setInputFiles(saved);
+      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+      await expect.poll(() => annotationTypes(page)).toEqual([KIND.rectangle]);
+    });
+
     test('Delete removes a mark just drawn, with its tool still in the hand', async ({ page, stayLocal: _ }) => {
       await start(page, lang, 'tool.comment');
       await take(page, lang, 'action.rectangle');
