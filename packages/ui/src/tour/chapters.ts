@@ -25,6 +25,8 @@ export interface Chapter {
   since?: number;
   /** The same, for what came to Windows only (Quick View: a Mac has its own). */
   sinceWindows?: number;
+  /** The same, for what came to the desktop app only (talking in the chat). */
+  sinceDesktop?: number;
 }
 
 const ALL: readonly Chapter[] = [
@@ -40,14 +42,14 @@ const ALL: readonly Chapter[] = [
   { id: 'reach', icon: BellRing, label: 'tour.ch.reach', title: 'tour.reach.title', body: 'tour.reach.body', hue: '#c0663a', desktopOnly: true, since: 12 },
   { id: 'sort', icon: FolderTree, label: 'tour.ch.sort', title: 'tour.sort.title', body: 'tour.sort.body', hue: '#9a6b3f', desktopOnly: true, since: 15 },
   { id: 'remote', icon: Smartphone, label: 'tour.ch.remote', title: 'tour.remote.title', body: 'tour.remote.body', hue: '#2f9e75', desktopOnly: true, since: 16 },
-  { id: 'ai', icon: Sparkles, label: 'tour.ch.ai', title: 'tour.ai.title', body: 'tour.ai.body', hue: '#7b61ff', since: 8 },
+  { id: 'ai', icon: Sparkles, label: 'tour.ch.ai', title: 'tour.ai.title', body: 'tour.ai.body', hue: '#7b61ff', since: 8, sinceDesktop: 19 },
   { id: 'support', icon: LifeBuoy, label: 'tour.ch.support', title: 'tour.support.title', body: 'tour.support.body', hue: '#4f8a10', since: 7 },
   { id: 'done', icon: PartyPopper, label: 'tour.ch.done', title: 'tour.done.title', body: 'tour.done.body', hue: '#ae8b66' },
 ];
 
 export function tourChapters(desktop: boolean, ask = false, windows = false): Chapter[] {
   return ALL.filter((chapter) => (desktop || !chapter.desktopOnly) && (ask || !chapter.askOnly)).map((chapter) =>
-    windows && chapter.sinceWindows ? { ...chapter, since: Math.max(chapter.since ?? 0, chapter.sinceWindows) } : chapter,
+    ({ ...chapter, since: Math.max(chapter.since ?? 0, (desktop && chapter.sinceDesktop) || 0, (windows && chapter.sinceWindows) || 0) }),
   );
 }
 
@@ -72,7 +74,8 @@ export const TOUR_VERSION = 19;
  * that ticks itself with a timer and Stop on every step, what it remembers
  * from earlier conversations, and the request history, and in version 19
  * the quick tools chapter again: Quick View, Space on a file in File
- * Explorer to see it (Windows). Folders comes
+ * Explorer to see it (Windows), and the AI chapter: talking with it, and a
+ * form filled in by its questions (the desktop). Folders comes
  * right after the basics, before every later chapter, on every platform.
  */
 export function newSince(version: number, ask: boolean, desktop = true): ChapterId {

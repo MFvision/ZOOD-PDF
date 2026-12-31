@@ -38,40 +38,40 @@ describe('welcome tour', () => {
     // Never seen, or seen before Ask ZOOD: the whole tour.
     expect(newChapters(0, true, true)).toBeNull();
     expect(newChapters(1, false, false)).toBeNull();
-    expect(newChapters(12, true, true)).toEqual(['tabs', 'ask', 'sort', 'remote']);
+    expect(newChapters(12, true, true)).toEqual(['tabs', 'ask', 'sort', 'remote', 'ai']);
     // Version 14: the shelf the dropped files now stay on.
-    expect(newChapters(13, true, true)).toEqual(['tabs', 'ask', 'sort', 'remote']);
+    expect(newChapters(13, true, true)).toEqual(['tabs', 'ask', 'sort', 'remote', 'ai']);
     // Version 15: the tiles and Put away.
-    expect(newChapters(14, true, true)).toEqual(['tabs', 'ask', 'sort', 'remote']);
+    expect(newChapters(14, true, true)).toEqual(['tabs', 'ask', 'sort', 'remote', 'ai']);
     // Version 16: the clipboard, To phone and two computers.
-    expect(newChapters(15, true, true)).toEqual(['tabs', 'ask', 'remote']);
+    expect(newChapters(15, true, true)).toEqual(['tabs', 'ask', 'remote', 'ai']);
     expect(newChapters(15, false, false)).toEqual([]);
     expect(newChapters(12, false, false)).toEqual([]);
-    expect(newChapters(11, true, true)).toEqual(['tabs', 'ask', 'reach', 'sort', 'remote']);
-    expect(newChapters(10, true, true)).toEqual(['tabs', 'folders', 'ask', 'reach', 'sort', 'remote']);
-    expect(newChapters(9, true, true)).toEqual(['tabs', 'folders', 'ask', 'reach', 'sort', 'remote']);
-    expect(newChapters(8, true, true)).toEqual(['tabs', 'folders', 'ask', 'reach', 'sort', 'remote']);
+    expect(newChapters(11, true, true)).toEqual(['tabs', 'ask', 'reach', 'sort', 'remote', 'ai']);
+    expect(newChapters(10, true, true)).toEqual(['tabs', 'folders', 'ask', 'reach', 'sort', 'remote', 'ai']);
+    expect(newChapters(9, true, true)).toEqual(['tabs', 'folders', 'ask', 'reach', 'sort', 'remote', 'ai']);
+    expect(newChapters(8, true, true)).toEqual(['tabs', 'folders', 'ask', 'reach', 'sort', 'remote', 'ai']);
     expect(newChapters(6, true, true)).toEqual(['tabs', 'folders', 'ask', 'reach', 'sort', 'remote', 'ai', 'support']);
     expect(newChapters(4, true, true)).toEqual(['tabs', 'folders', 'ask', 'quickask', 'reach', 'sort', 'remote', 'ai', 'support']);
     expect(newChapters(6, false, false)).toEqual(['folders', 'ai', 'support']);
     // Version 17: tabs as a browser has them (desktop only).
-    expect(newChapters(16, true, true)).toEqual(['tabs', 'ask']);
+    expect(newChapters(16, true, true)).toEqual(['tabs', 'ask', 'ai']);
     expect(newChapters(16, false, false)).toEqual([]);
     // Version 18: Ask ZOOD again (several things at once, memory), for those who have it.
-    expect(newChapters(17, true, true)).toEqual(['ask']);
-    expect(newChapters(17, false, true)).toEqual([]);
-    // Version 19: Quick View (Space on a file in File Explorer), on Windows only.
-    expect(newChapters(18, true, true, true)).toEqual(['quick']);
-    expect(newChapters(17, true, true, true)).toEqual(['quick', 'ask']);
-    expect(newChapters(18, true, true)).toEqual([]);
+    expect(newChapters(17, true, true)).toEqual(['ask', 'ai']);
+    expect(newChapters(17, false, true)).toEqual(['ai']);
+    // Version 19: Quick View (Space on a file in File Explorer), on Windows only, and talking in the chat (desktop only).
+    expect(newChapters(18, true, true, true)).toEqual(['quick', 'ai']);
+    expect(newChapters(17, true, true, true)).toEqual(['quick', 'ask', 'ai']);
+    expect(newChapters(18, true, true)).toEqual(['ai']);
     expect(newChapters(19, true, true, true)).toEqual([]);
     // On the web a tour seen at 11 has nothing new: it does not open.
     expect(newChapters(11, false, false)).toEqual([]);
   });
 
   it("names what the latest update brought for Help › What's new", () => {
-    expect(latestChapters(true, true)).toEqual(['ask']);
-    expect(latestChapters(true, true, true)).toEqual(['quick']);
+    expect(latestChapters(true, true)).toEqual(['ai']);
+    expect(latestChapters(true, true, true)).toEqual(['quick', 'ai']);
     expect(latestChapters(false, false)).toEqual(['folders']);
   });
 

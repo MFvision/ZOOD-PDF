@@ -26,12 +26,46 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+  `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
+  uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
 - **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
   (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
+
+## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
+
+The owner asked for it for version 1.0: speak instead of typing in the AI chat, hear the answer, and
+have ZOOD ask a form's questions one by one and write the answers in. It is the desktop app's only
+(`canTalk`), built from what was there: Ask ZOOD's microphone, hearing model and voices, and My
+details. No cloud, no new download, no change to Ask ZOOD's instructions or models.
+
+- **Where:** `packages/ui/src/ai/talk/` and `src-tauri/src/ask/talk.rs`. `formQuestions.ts` turns the
+  form into questions, `answers.ts` reads what was said (rules, never a model), `formTalk.ts` is the
+  conversation, `fillForm.ts` writes one answer and reads it back.
+- **What it will not do:** write anything not said back and confirmed (only a choice said in its own
+  words, and a "yes" to a tick box, go straight in); offer My details for somebody else's field;
+  touch a field filled in by hand meanwhile, or another document; tick what agrees or declares; ask
+  for a password, a card or a signature. A box whose words are not clear is left, and counted at the
+  end.
+- **A lone Arabic «نعم» or «لا» was misheard** by the hearing model, which guesses the language from
+  the sound: 7 of 38 recordings of Arabic speakers were read as said, and 37 (34 with the smaller
+  model) once held to the language of the question (`talk::spoken_in`). Telling the model which words
+  to expect was tried and thrown out: it heard «لا» as «نعم». Holding it to Arabic and
+  English at once was no help (12 of 38, and three «نعم» came out as "No."), so a yes or a no is held
+  to the one language it was asked in.
+- **An English "no" to a question asked in Arabic** was once written «نعم» (1 of 12 speakers, on each
+  model). So a lone «نعم» is read again as English, and where that says "no" the person is asked again
+  (`ask::words_in`). By the two sets of readings put together, 34 of the 38 then pass at once and 3
+  are asked again; with the smaller model 28 and 6. The second reading takes about as long as the
+  first. `ask_transcribe` takes the same `langs`, for Ask ZOOD to send while it waits for an answer.
+- **Tried:** `e2e/talk-form.spec.ts` (10 tests, both languages, the saved file read back) with a
+  played microphone, voice and hearing model; the real hearing model on Linux with recordings, digits
+  by seven speakers among them (69 of 70 right). The two readings in a row were not run inside the app.
+- **Not tried:** a real microphone or voice, Windows, a Mac, and how long an answer takes there. Dates
+  and e-mails were only heard from a synthetic voice.
 
 ## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
 
@@ -148,6 +182,16 @@ committed before its fix, failing there and passing after.
   through typed words has its list of fields.
 - **"Remember these for next time?"** steps aside while a signature or mark is being put on the
   page (`e2e/learn-details.spec.ts`).
+- **The seven faults of the section below** (rows J1 to J7), same branch: ticks and chosen options
+  are in exported pictures and every page our own engine draws (`shown_appearance` in the patched
+  hayro); an Arabic field name is saved as typed (`embedPatches.ts`, `rebase.rs`); a radio button
+  given another's name joins it, unasked; a page asked for in a long file is reached though the
+  view is resized on the way (`embed/journeys.ts`); Edit › Find has the cursor in the search; the
+  shortcuts sheet shows the keys the person chose; a field's first button has a name in English.
+- **Four more, found on the way**, each with its own test: letters lost when a field's properties
+  are typed quickly; a page number being typed replaced by the page on screen; a mark lost for good
+  when Undo was pressed while its deletion was being written; a field's name already in use asked
+  about, or refused, in English in the Arabic app.
 - **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
   next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
@@ -230,6 +274,43 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
 
+## The iPhone and iPad app in Arabic (2026-12-31, same branch)
+
+- About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
+  guides, Quick tools, Sort with ZOOD, Ask ZOOD, the AI sheet, cloud drives. Xcode does not call
+  that an error. All have it now, in the words the desktop uses.
+- `scripts/ios/check-arabic.py` fails when any text in the Swift source has no Arabic, or when the
+  Arabic takes other values than the English. It needs no Mac: the `web` job runs it on Linux, and
+  `iOS compile` runs it again over the keys the compiler itself found (`--stringsdata`).
+- What the engine refuses was shown as its own English with its code ("E_EDIT: …"). It is said in
+  words now, in both languages (`CoreError.errorDescription`); the code stays for the tests.
+- Signing's "Place" was the Arabic for "put it here"; it is its own text now ("Location", المكان).
+- Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
+- What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
+  in English.
+
+## Every feature that had no test now has one (2026-12-31, branch `claude/project-thread-cd0d5e`)
+
+The feature map listed features nothing had ever tested. Seven new browser specs do what a person
+does, save, reopen and look at the file, in Arabic and English where words matter:
+`comment-marks`, `stamp-and-signature-kinds`, `versions`, `form-field-kinds`, `large-file`
+(420 pages, 20 MB), `help-sheets`, `kept-settings`. The rest of the list was already covered by
+`settings-behaviour`, `signature-saved` and `tools`. 50 tests: when written, 40 passed and 10
+failed, each on a proven fault. All seven faults were fixed the same day (the section above), and
+the 50 pass there. What the 10 found:
+
+- An Arabic field name is saved garbled (text field, check box, drop-down).
+- Two radio buttons given one name both stay chosen (Arabic and English).
+- Ticked boxes and radio buttons are missing from pages ZOOD's own engine draws (Export to pictures).
+- In English, a chosen field's first button is named by a code, `annotation.widgetEdit`.
+- The Keyboard shortcuts sheet goes on teaching the old keys after a command is given new ones.
+- Edit › Find opens the search without the cursor in it; Ctrl+F and the toolbar do put it there.
+- Opening a tool within about a second of a jump to a far page stops the jump halfway, while the
+  toolbar still names the page asked for.
+
+Seen, not judged a fault: the stamps are in English only in the Arabic app. Run on Linux, web build
+only; not on Windows, macOS or a phone.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
@@ -308,6 +389,19 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   tried on a real iPhone.
 - **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
   without the limits that make no sense, or left out and counted.
+- **Arabic that ZOOD writes, read by other programs** (H25, found by the checker). Chrome, Poppler
+  and others read "الرشكة" for "الشركة" and "السالم" for "السلام" in PDFs made here, so search and
+  copy were wrong everywhere but in ZOOD. They take a right-to-left word as it stands and turn it
+  round letter by letter, and a glyph that says two letters, or is pulled under its neighbour,
+  comes out in the wrong order. `/ActualText` does not help. Every such letter now has a glyph of
+  its own in the embedded font (`warraq-pdf/src/letters.rs`), with the same drawing. It covers all
+  that writes text: made PDFs, added text, Edit, form values, headers and watermarks, a scan's
+  text layer, a signature's words. Every pair of letters in ten fonts, 13,680 words, is right in
+  Poppler, PDFium, pypdf and pdfminer; `other_readers.rs` keeps it so, and
+  `tests/readers/score.py` asks the programs themselves. Files made before keep the fault. Not
+  tried in Adobe Acrobat or Apple's Preview.
+- **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
+  in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
@@ -341,6 +435,13 @@ it." Not released.
 - **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
   only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
   in a small crate of its own with the rest of the app stood in for.
+- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
+  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
+  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
+  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
+  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
+  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
+  own Extract and Split, nor by Combine.
 - **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
 - **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
   the engine's page list loses that page while the renderer still counts and draws it, so a tool

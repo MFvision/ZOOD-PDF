@@ -86,6 +86,10 @@ in English and Arabic, a whole line, a stretch over two lines, and in a table; b
 to write on, and the table's own rules. In Word and in PowerPoint, with the layout kept and as
 text. **Before: 0 of 9 checks. After: 9 of 9.**
 
+`lowered.docx` and its PDF (`make_lowered.py`): a raised and a lowered 2 on one line with a larger
+word, and two lines of a form with blanks to write on. Before, the lowered 2 was a loose text of its
+own, the line stood 9 points low on the slide, and the form came out as a table.
+
 ## What still falls short
 
 Said plainly, by direction. None of these is hidden by a test.

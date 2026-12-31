@@ -57,7 +57,7 @@ describe("EmbedPDF's language follows Warraq's", () => {
 
   it("gives EmbedPDF's English the strings it lacks, and changes only the ones that read wrong", () => {
     const fake = fakeRegistry();
-    const wanted = { form: { textfield: 'Text Field', toggleFillMode: 'Fill Form Fields' }, search: { resultsFound: 'Matches: {count}' } };
+    const wanted = { form: { textfield: 'Text Field', toggleFillMode: 'Fill Form Fields' }, annotation: { widgetEdit: 'Field properties' }, search: { resultsFound: 'Matches: {count}' } };
     setEmbedLanguage(fake.registry, 'en');
     expect(fake.english.translations).toEqual(wanted);
     // Twice is the same as once.

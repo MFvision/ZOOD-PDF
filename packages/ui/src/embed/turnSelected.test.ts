@@ -205,9 +205,10 @@ describe('a turn made while the last one is being written', () => {
     expect(patched).toContain('(i.committedAs||(i.committedAs={}))[e]=r,i.isEmpty');
     expect(patched).toContain('committedUids:a,committedAs:n.committedAs}');
     // Only a mark still as it was taken is marked written; a new one changed
-    // since is left to be updated, never created twice.
+    // since is left to be updated, never created twice, unless the batch was
+    // deleting it: then Undo made it new again, and it has yet to be created.
     expect(patched).toContain('r.has(e)&&!(c&&e in c&&c[e]!==t)?');
-    expect(patched).toContain('a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t');
+    expect(patched).toContain('a[e]=r.has(e)&&"new"===t.commitState&&"deleted"!==c[e].commitState?{...t,commitState:"dirty"}:t');
     expect(patched).not.toContain('r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState');
   });
 });

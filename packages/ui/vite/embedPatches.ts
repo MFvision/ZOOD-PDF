@@ -80,6 +80,10 @@ const t = sayAll([
   'Guest',
   'transparent',
   'px',
+  'Another field is already named "{0}". Link the two, so that both always hold the same answer?',
+  'Field name must not be empty.',
+  'That field name is used by multiple fields. Choose a unique name.',
+  'That field name is already used by a different widget type.',
 ]);
 
 /**
@@ -244,6 +248,52 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'p=ou(p,i),n(p,{data:d.imageData}),(null==(l=c.behavior)?void 0:l.insertUpright)&&r&&' +
       `setTimeout(()=>{var e;null==(e=globalThis.${UPRIGHT_GLOBAL})||e(p.id,r)},0),t(null)`,
   },
+  // The boxes of a field's properties showed the field's own words again each
+  // time anything about it was drawn, and one change is still being written
+  // when the next is typed: "Jeddah" typed over "Option 2" became "Option
+  // 2eddah", or was lost (2026-12-31). A box now keeps what is typed in it,
+  // and is made anew when the field's own words change.
+  {
+    why: 'typing a field name while an earlier change is written lost letters (text field)',
+    find: 'type:"text",class:Gk,value:o.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:o.name,key:"value:"+o.name,onBlur',
+  },
+  {
+    why: 'the same, the other kinds of field',
+    find: 'type:"text",class:Gk,value:t.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:t.name,key:"value:"+t.name,onBlur',
+    count: 3,
+  },
+  {
+    why: 'the same, the default value of a text field',
+    find: 'type:"text",class:Gk,value:null!==(n=o.value)&&void 0!==n?n:"",maxLength',
+    replace: 'type:"text",class:Gk,defaultValue:null!==(n=o.value)&&void 0!==n?n:"",key:"value:"+(null!==(n=o.value)&&void 0!==n?n:""),maxLength',
+  },
+  {
+    why: 'the same, the choices of a list',
+    find: 'type:"text",class:Gk+" flex-1",value:e.label,onBlur',
+    replace: 'type:"text",class:Gk+" flex-1",defaultValue:e.label,key:"value:"+e.label,onBlur',
+  },
+  {
+    // Two radio buttons of one name are one question in every form (ISO
+    // 32000-1, 12.7.4.2.4). The question came as a browser box, in English
+    // whatever the language, and No left two buttons that could both be chosen.
+    why: 'a radio button given the name of another joins it without a question',
+    find: '(null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
+    replace: '(g.field.type===Vt.RADIOBUTTON||null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
+  },
+  {
+    // It was asked in English in the Arabic app, and "Share this Text Field"
+    // does not say what will happen.
+    why: 'a field given the name of another: the question, in words and in the language on screen',
+    find: '"Share this ".concat(f,\' with the existing field "\').concat(e.fieldName,\'"?\')',
+    replace: `${t('Another field is already named "{0}". Link the two, so that both always hold the same answer?')}.replace("{0}",()=>e.fieldName)`,
+  },
+  ...['Field name must not be empty.', 'That field name is used by multiple fields. Choose a unique name.', 'That field name is already used by a different widget type.'].map((english) => ({
+    why: `why a field's new name is refused: ${english}`,
+    find: `gn.reject({code:pn.Unknown,message:${JSON.stringify(english)}})`,
+    replace: `gn.reject({code:pn.Unknown,message:${t(english)}})`,
+  })),
   // A drawn signature is ink, placed by a handler of its own that never asked
   // how the page is turned: on a turned page it lay on its side, where a typed
   // one stood upright (the break-test of 2026-12-31). Ink needs no picture, so
@@ -303,7 +353,19 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'for(const[e,t]of Object.entries(i.byUid))r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
     replace:
       'case Yc:{const{documentId:n,committedUids:o,committedAs:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
-      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState&&"deleted"!==c[e].commitState?{...t,commitState:"dirty"}:t,',
+  },
+  {
+    // Undo in the same breath as Delete: the mark was put back while its
+    // deletion was being written, and went for good when that was done, from
+    // the page and the file, with nothing left to undo (2026-12-31). Taken
+    // off the page only when it is still the one deleted; put back, it stays
+    // new, for the next batch to write (the patch above).
+    why: 'a mark brought back by Undo while its deletion was being written was lost',
+    find: 'case"delete":this.dispatch(md(e,o.ta.object.pageIndex,o.uid)),',
+    replace:
+      'case"delete":const warraqNow=this.getDocumentState(e).byUid[o.uid];' +
+      '(!warraqNow||warraqNow===o.ta)&&this.dispatch(md(e,o.ta.object.pageIndex,o.uid)),',
   },
   {
     why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
@@ -595,6 +657,10 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   },
 ];
 
+/** `name`, an expression of the engine's own code, with the mark that says UTF-8 when it is more than ASCII. */
+const utf8Named = (name: string) =>
+  `(Array.from(${name}).some((c) => c.codePointAt(0) > 127) ? String.fromCharCode(65279) + ${name}.trim() : ${name})`;
+
 /**
  * The same for EmbedPDF's engine, the code that drives PDFium. It runs in a
  * worker (`worker: true` in `src/embed/EmbedViewer.tsx`, for every host)
@@ -604,6 +670,31 @@ export const EMBED_PATCHES: EmbedPatch[] = [
  * put in may hold a quote mark `'` or a line's end of its own.
  */
 export const ENGINE_PATCHES: EmbedPatch[] = [
+  // The name of a form field. This PDFium writes it as bare UTF-8, which every
+  // reader takes for Latin letters: an Arabic name was garbled in the file,
+  // and garbled once more each time the field was written again (2026-12-31).
+  // With the mark U+FEFF before it, the bytes say that they are UTF-8 (PDF
+  // 2.0); saving then writes the name the way older readers know too
+  // (`rebase.rs`). The three places are: made, renamed, changed.
+  {
+    why: 'an Arabic name given to a new form field was saved garbled',
+    find: 'const fieldName = ((_a = widget.field) == null ? void 0 : _a.name) ?? "";',
+    replace: `const fieldName = ${utf8Named('(widget.field?.name ?? "")')};`,
+  },
+  {
+    why: 'an Arabic name was garbled when a form field was renamed',
+    find: 'try {\\n          const ok = this.withWString(\\n            name,\\n',
+    replace: `try {\\n          name = ${utf8Named('name')};\\n          const ok = this.withWString(\\n            name,\\n`,
+  },
+  {
+    why: 'an Arabic name was garbled when anything else about its form field changed',
+    find: 'if (annotation.field.name) {\\n      this.withWString(\\n',
+    replace:
+      'if (annotation.field.name) {\\n' +
+      `      annotation = { ...annotation, field: { ...annotation.field, name: ${utf8Named('annotation.field.name')} } };\\n` +
+      '      this.withWString(\\n',
+    count: 3,
+  },
   {
     // Words of the person's own in a drop-down that takes them. The engine
     // sets a drop-down by the number of the option chosen and did nothing

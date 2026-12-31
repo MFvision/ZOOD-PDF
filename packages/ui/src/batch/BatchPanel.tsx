@@ -355,6 +355,12 @@ export function BatchPanel() {
                           {stateText(state)}
                         </span>
                       )}
+                      {state?.state === 'done' &&
+                        state.leftOut?.map((what, index) => (
+                          <span key={index} className="batch-file-left-out" dir="auto">
+                            {t(what.key, what.params)}
+                          </span>
+                        ))}
                     </span>
                     {!running && (
                       <IconButton
