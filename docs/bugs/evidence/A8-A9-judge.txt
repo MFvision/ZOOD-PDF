@@ -1,0 +1,37 @@
+== e3ad7a00 (before A8)
+[INFO]: :-) Your wasm pkg is ready to publish at /tmp/wasm-j.
+1
+  ✘  1 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Save button) (3.7s)
+  ✘  2 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Ctrl+S) (3.4s)
+  ✘  3 e2e/break-forms.spec.ts:43:1 › F2 two fields on one line: each gets its own detail (4.9s)
+    Expected: ""
+    Received: "31/02/2026"
+    Expected: ""
+    Received: "31/02/2026"
+    Expected: "0501234567"
+    Received: "1990-03-07"
+  3 failed
+== 4e12c6c1 (after A8, before A9)
+[INFO]: :-) Your wasm pkg is ready to publish at /tmp/wasm-j.
+1
+  ✘  1 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Save button) (3.8s)
+  ✘  2 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Ctrl+S) (3.6s)
+  ✓  3 e2e/break-forms.spec.ts:43:1 › F2 two fields on one line: each gets its own detail (4.9s)
+    Expected: ""
+    Received: "31/02/2026"
+    Expected: ""
+    Received: "31/02/2026"
+  2 failed
+  1 passed (15.4s)
+== 947c14b7 (after A9)
+[INFO]: :-) Your wasm pkg is ready to publish at /tmp/wasm-j.
+1
+  ✓   1 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Save button) (3.9s)
+  ✓   2 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Ctrl+S) (3.6s)
+  ✓   3 e2e/break-forms.spec.ts:43:1 › F2 two fields on one line: each gets its own detail (4.9s)
+  ✘   4 e2e/break-forms.spec.ts:51:1 › F3 a phone number longer than its field is not cut without a word (3.3s)
+  1) e2e/break-forms.spec.ts:51:1 › F3 a phone number longer than its field is not cut without a word 
+    Error Context: test-results/break-forms-F3-a-phone-num-8c4ba-d-is-not-cut-without-a-word/error-context.md
+  1 failed
+    e2e/break-forms.spec.ts:51:1 › F3 a phone number longer than its field is not cut without a word 
+  43 passed (3.6m)

@@ -1,0 +1,38 @@
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../packages/ui/vite/cloudConfig" without a file extension (vite.config.ts:6:29). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/embedPatches" without a file extension (vite.config.ts:7:51). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/notices" without a file extension (vite.config.ts:8:25). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/ocrModels" without a file extension (vite.config.ts:9:27). Add the file extension
+[WebServer]   - import "./pwa" without a file extension (vite.config.ts:10:31). Add the file extension
+[WebServer]   - import "../src/cloud/config" without a file extension (../../packages/ui/vite/cloudConfig.ts:3:39). Add the file extension
+[WebServer]   - import "../src/cloud/config" without a file extension (../../packages/ui/vite/cloudConfig.ts:4:34). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+Running 4 tests using 1 worker
+
+RESULT kinds.pdf Text layer added: 4 pages, 145 words (confidence 90%). Search and selection now work; save to keep it. 
+  p1 AR 57/57 missed: 
+  p2 IN 10/17 missed: ٤٥٨٧ | ١٥/٠٣/٢٠٢٦ | ١٢٧٥٠ | ١٩١٢ | ١٤٦٦٢ | الجوال | ٠٥٠١٢٣٤٥٦٧
+  p3 EN 47/47 missed: 
+  p4 MX 24/24 missed: 
+  ✓  1 e2e/bt-ocr.spec.ts:26:3 › O1 reads kinds.pdf (20.0s)
+RESULT turned.pdf Text layer added: 6 pages, 312 words (confidence 94%). Search and selection now work; save to keep it. 
+  p1 AR 57/57 missed: 
+  p2 AR 57/57 missed: 
+  p3 AR 57/57 missed: 
+  p4 EN 47/47 missed: 
+  p5 EN 47/47 missed: 
+  p6 EN 47/47 missed: 
+  ✓  2 e2e/bt-ocr.spec.ts:26:3 › O1 reads turned.pdf (43.6s)
+RESULT poor.pdf Text layer added: 4 pages, 208 words (confidence 94%). Search and selection now work; save to keep it. 
+  p1 AR 57/57 missed: 
+  p2 EN 47/47 missed: 
+  p3 AR 57/57 missed: 
+  p4 EN 46/47 missed: works
+  ✓  3 e2e/bt-ocr.spec.ts:26:3 › O1 reads poor.pdf (24.0s)
+RESULT stamped.pdf Text layer added: 2 pages, 104 words (confidence 94%). Search and selection now work; save to keep it. 
+  p1 AR 57/57 missed: 
+  p2 EN 47/47 missed: 
+  ✓  4 e2e/bt-ocr.spec.ts:26:3 › O1 reads stamped.pdf (11.4s)
+
+  4 passed (1.7m)

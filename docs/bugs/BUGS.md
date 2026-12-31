@@ -60,12 +60,13 @@ describes a bug list as such; the list's shape is this project's own.
 | A3 | Quick Split by ranges past the end ("1-2, 9-12" on 5 pages): one file, "All done", the empty part never mentioned | E `Q4` (prints, does not assert: needs a real assertion) | same | with A2: the quick window reports success without comparing pages out with pages asked | none | reported: `Q4` passes because it asserts nothing; needs a real assertion before it can be proven |
 | A4 | Edit › Add text: words typed but not applied are dropped when Save, a paragraph, another tool or Add text is pressed | E `A1` | web, Linux | not known | R (part of N2) | proven 12-31 on `3ff0143b`: `A1` fails for Save, a paragraph, Organize and Add text, both languages (`evidence/added-text-and-keys-before.txt`) |
 | A5 | Type on the page: click the words again and a second box "Insert text" lands on top and is saved into the file | E `S1`, `M4` | web, Linux | the tool stays on after typing | R (part of N2) | proven 12-31 on `3ff0143b`: `S1` and `M4` fail for both tools, both languages (`evidence/added-text-and-keys-before.txt`) |
-| A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | M | proven 12-31 on `3ff0143b`: 32 of 32 cases fail (`evidence/A6-A7-before.txt`) |
-| A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | M | proven 12-31 on `3ff0143b`, same run |
-| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | M | proven 12-31 on `3ff0143b`: Phone got "1990-03-07" (`evidence/forms-e2e-before.txt`) |
-| A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | M | proven 12-31 on `3ff0143b`: "31/02/2026" in the saved file, Save button and Ctrl+S |
-| A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | M | proven 12-31 on `3ff0143b`: saved as "+966 50 12", nothing said |
+| A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | M | **checked, PASS** 12-31 at `e3ad7a00` (PR 155): 31 cases fail on `8f680014`, all pass after; the builder's own `whose.test.ts` fails 7 of 21 before, passes after; the tester's test was not weakened (`evidence/A6-A7-fix-*`). Unit tests, Linux |
+| A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | M | **checked, PASS** 12-31 at `e3ad7a00`, same run |
+| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | M | **checked, PASS** 12-31 at `4e12c6c1` (PR 155): `F2` fails on `e3ad7a00`, passes after (`evidence/A8-A9-judge.txt`). Web build, Linux |
+| A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | M | **checked, PASS** 12-31 at `947c14b7` (PR 155): `F1` fails twice on `4e12c6c1`, passes twice after; `form-fill` and `save-integrity` pass on it (43 passed). Web build, Linux |
+| A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | M | proven; **not fixed yet**: `F3` still fails at `947c14b7` |
 | A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | M | **checked, PASS** 12-31: PR 155, 2 "Constructor" tests fail on `81f97c33`, pass on `8f680014` (`evidence/A23-*`). Linux unit test only |
+| A25 | My details writes a birth date as "1990-03-07" into a date field whose own pattern is dd/mm/yyyy | seen by builder M in the saved file while checking `F2`; no test yet | web, Linux | not known | M | reported; the builder commits a failing test first |
 | A11 | Pages dragged onto a password-protected document: saving removes the password, no warning | S `T12` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | A12 | "Discard" on the recovery banner also deletes the safety copy of today's unsaved background tab | S `T9` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
 | A13 | Work restored after a crash is lost if the app crashes again within about a minute | S `T4` | web, Linux | not known | R | proven 12-31 on `3ff0143b` (`evidence/open-save-before.txt`) |
@@ -94,13 +95,13 @@ describes a bug list as such; the list's shape is this project's own.
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| C1 | A clean English scan reads 22 of 47 words with the default languages | S `O1 reads …`, `O5` | web, Linux | Arabic and English read together | C | fix pushed (`674a9a5b`), check pending |
-| C2 | Upside-down and sideways pages give nonsense, reported as success | S `O1` (`files/turned.pdf`) | web, Linux | no turn detection | C | fix pushed (`674a9a5b`), check pending |
-| C3 | Arabic digits (١٢٣) in amounts are misread | S `O1`, `score.py` | web, Linux | not known | C | fixing; builder says "not reliable yet" |
-| C4 | A scan with a small app stamp ("Scanned with CamScanner") is skipped as already having text | S `O1` (`files/stamped.pdf`) | web, Linux | any text on a page counts as "has text" | C | fix pushed (`674a9a5b`), check pending |
-| C5 | Pages where nothing could be read are not mentioned | S `O1` (`files/poor.pdf`) | web, Linux | success counted per run, not per page | C | fix pushed (`674a9a5b`), check pending |
+| C1 | A clean English scan reads 22 of 47 words with the default languages | S `O1 reads …`, `O5` | web, Linux | Arabic and English read together | C | **checked, PASS** 12-31 at `85630908` (PR 152): English page 21 of 47 words before, 47 of 47 after (`evidence/scan-reading-*`). Web build, Linux |
+| C2 | Upside-down and sideways pages give nonsense, reported as success | S `O1` (`files/turned.pdf`) | web, Linux | no turn detection | C | **checked, PASS** 12-31 at `85630908`: turned pages 0 of 57 and 1 of 47 before, 57 of 57 and 47 of 47 after |
+| C3 | Arabic digits (١٢٣) in amounts are misread | S `O1`, `score.py` | web, Linux | not known | C | proven; **SENT BACK, not fixed** at `85630908`: Arabic-digit page 10 of 17 before and 10 of 17 after. The builder agrees it is open |
+| C4 | A scan with a small app stamp ("Scanned with CamScanner") is skipped as already having text | S `O1` (`files/stamped.pdf`) | web, Linux | any text on a page counts as "has text" | C | **checked, PASS** 12-31 at `85630908`: "every page already has text" and 0 of 57 before; read 57 of 57 and 47 of 47 after |
+| C5 | Pages where nothing could be read are not mentioned | S `O1` (`files/poor.pdf`) | web, Linux | success counted per run, not per page | C | proven on `3ff0143b` (said "2 pages" of 4, the other two not mentioned). **Not judged**: with the fix all four faint pages are read, so nothing shows what is said when a page cannot be read; needs a page that stays unreadable |
 | C6 | A page deleted while it reads: the deletion is kept, all the reading is thrown away, unclear message | S `O2` | web, Linux | not known | C (not seen in its commits) | reported |
-| C7 | A scanned number is read wrong on an Apple-silicon Mac (3 click-through tests fail there, pass on Linux) | the pstack run on his Mac, 31 December | his MacBook | not known ("doubled number") | C | fixing (temporary Mac check `f24d000e`) |
+| C7 | A scanned number is read wrong on an Apple-silicon Mac (3 click-through tests fail there, pass on Linux) | the pstack run on his Mac, 31 December | his MacBook | not known ("doubled number") | C | fixing; the builder showed it failing on GitHub's Apple-silicon machine at `3ff0143b`; the run with the fix is queued. Cannot be rerun here (no Mac) |
 
 ## D. The owner's four problems (31 December, Windows 0.4.45)
 
@@ -120,6 +121,7 @@ describes a bug list as such; the list's shape is this project's own.
 | E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | U | proven 12-31 on `3ff0143b`: Undo stays off after Flatten (`evidence/forms-e2e-before.txt`) |
 | E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | U | proven 12-31 on `3ff0143b` in Edit (`A2`). **Not reproduced on marks**: `M6` passed for me at 200% in both languages, so that half is dropped unless shown again |
 | E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | U | proven 12-31 on `3ff0143b`: `O4` fails in both languages |
+| E6 | Switching to another tab and back empties that tab's undo history | seen by builder U; no test yet | web, Linux | not known | U | reported |
 
 ## F. Keys and smaller faults
 
@@ -197,6 +199,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2026-12-31 13:20 UTC: verdicts. PR 155: A6, A7, A8, A9 PASS, A10 still open. PR 152 scan reading: C1, C2, C4 PASS, C3 sent back (unchanged), C5 not judged. New rows A25 and E6 from builders. Queue: Undo (PR 156), Excel, Word, tables, brackets (PR 152), Quick View (PR 150), shared files (PR 154).
 - 2026-12-31 13:02 UTC: PR 152 `85630908`: A1's corrected test now guards the blank scan; A24 (footer) PASS. Verdicts so far: A1, A23, A24 pass.
 - 2026-12-31 12:55 UTC: A1 PASS by click-through as well (blank before, whole after).
 - 2026-12-31 12:48 UTC: first verdict on a new builder: A23 PASS at `8f680014` (PR 155). Added text and keys on marks rerun: A4, A5, A22 (English), G1, G2 proven, 37 tests fail. The checker is now the judge for PR 150, 152, 154, 155, Present, Undo and speed.
