@@ -1,0 +1,74 @@
+PR 152 at 264220e6, second judge, 2026-12-31 16:57 UTC
+Scan reading repaired (C8, C9, C10; C1, C2, C4 looked at again), wrapped tables (A26), Word borders (A29).
+All on Linux in the cloud: headless Chrome on the web build, the converters run directly in Node, the real
+engine built from this commit. Nothing ran on Windows or a Mac. Saved scans read with poppler (pdftotext),
+never with the app's own engine.
+
+1. Scanned numbers (measured). Scan & OCR in the app, default languages (Arabic and English ticked),
+   the tester's round2/nums.pdf and names.pdf, numbers counted against rows.json.
+
+                              old reader   674a9a5b   85630908   264220e6
+   nums.pdf page 1 (of 54)        51          51          0         53
+   nums.pdf page 2 (of 54)        52          52          0         54
+   nums.pdf page 3 (of 54)        53          53          0         54
+   nums.pdf page 4 (of 18)        17          17          0         17
+   nums.pdf page 5 (of 1)          0           -          -          1
+   names.pdf page 1, Arabic names (of 36)   0    0        0         36
+   names.pdf page 2, English names (of 36) 34    0        0         36
+
+   Still wrong at 264220e6: the amount 22,144.29 (pages 1 and 4 of nums.pdf) is saved as "9م22".
+   The old reader had that one right and three others wrong.                        <- row C11
+   The app says "Text layer added: 5 pages, 187 words (confidence 93%)".
+   Arabic unticked: 53, 54, 54 of 54, 18 of 18 (misses 45,937.18 on page 1); names 36 and 35 of 36.
+   English unticked (Arabic only): 0 of 54 on every page, said as "Text layer added ... 67%". The same on
+   85630908 (0 of 54, 67%) and with the old reader (0 of 54, 59%): older than every fix.   <- row C12
+
+2. The fixer's tests, before and after (measured)
+   ocr.spec.ts "every number of a scanned table is read, beside Arabic names and English ones"
+     (tests/fixtures/ocr/columns.pdf): on the 85630908 build all 30 numbers of page 1 are missing (fails);
+     on 264220e6 it passes.
+   lines.test.ts of 264220e6 against lines.ts of 85630908: 4 failed, 23 passed. On 264220e6 all pass.
+   The one expectation changed on purpose (a line with a date is now also read in English) is a reversal
+   that the new behaviour needs, with the "plainly Arabic" case kept by another word; not a loosening.
+
+3. The older scan fixes (measured, 264220e6)
+   ocr.spec.ts whole: 9 passed (300 dpi Arabic, crooked, black-and-white invoice, English with Arabic
+   ticked, the new columns test, turned, stamped, faint, cancelled).
+   The tester's tilt.pdf and layers.pdf, words found (score4.py), 85630908 then 264220e6:
+     layers 1 to 3: 47/47 both; layers 4: 9/47 both (row C5, in the fixer's next push)
+     tilt 1: 42/47 both; tilt 2 (Arabic, turned): 45/57 both; tilt 3, 6: 1/1 both
+     tilt 4, 5 (numbers only, one upside down): 4/7 then 7/7
+
+4. A26, tables whose text wraps (measured, converters run directly)
+   The tester's wrap-ar-h, wrap-ar-norule, wrap-ar-ruled, wrap-en-h, wrap-en-norule, wrap-en-ruled, PDF to
+   Excel, "one sheet per table" and whole page: each gives one table of 8 rows, every cell as typed, the
+   deductions as numbers -20, -40, -60, -80 in the saved file. At 85630908 the four without upright lines
+   lost rows 2, 3, 5, 6, 8 in "one sheet per table" and kept (20) as text
+   (evidence/PR152-judge2-conversions.txt).
+   Four files of my own (12 rows, a description wrapping to four lines, a remark wrapping on every third
+   row, blank quantity on every fourth, English and Arabic, with and without borders, LibreOffice's PDF):
+   12 of 12 rows as typed in each; the English one without borders runs onto a second page and comes out
+   as two tables, rows right.
+   The fixes judged before did not move: ar.pdf, ar-center.pdf, br1 to br5, formats.pdf to Excel are
+   cell for cell the files judged at 85630908; formats.xlsx, fmt2.xlsx, hidden.xlsx to PDF have the same
+   text lines.
+   Not tried: the fixer's own leftovers (a word broken inside a cell keeps a space, some tables get extra
+   rows, dense tables without lines can still misplace values). No file of mine or the tester's shows them.
+
+5. A29, Word borders (measured)
+   head.docx (round2/atk.py): at 85630908 the letterhead table is drawn with boxes; at 264220e6 it has
+   none and the body table keeps its own, as LibreOffice draws it (pages rendered side by side). Words,
+   pictures (4) and pages (3) unchanged; letter.docx unchanged (2 pictures, 2 pages, same text).
+   docx.content.test.ts of 264220e6 against the 85630908 code: 10 failed, 17 passed (one of the ten is
+   the 30,000-cell table, 284 s on the old code). On 264220e6 all pass.
+
+6. Neighbours on 264220e6 (measured)
+   cargo test -p warraq-core -p warraq-pdf -p warraq-render: 616 passed, 0 failed (26 suites)
+   vitest src/create src/export src/ocr src/library: 409 passed, 4 skipped (the skips are the measured
+     bench, older). One test timed out in a first run made while three other jobs ran; alone, and in the
+     second full run, it passes.
+   playwright create export-office convert-quality export library-ingest: 22 passed; ocr: 9 passed
+
+7. Not done
+   No real company scan was read (private). No Mac: row C7 stays with GitHub's Apple-silicon run.
+   The second push 8be36014 (A28, A30, C5, C6) is judged separately.
