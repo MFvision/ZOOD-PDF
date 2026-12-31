@@ -1,0 +1,36 @@
+== layout: written on the page
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+== layout: font list shared
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+== layout: list of its own
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+== layout: on the parent
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+== layout: list named by the parent
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+== layout: on the grandparent
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s

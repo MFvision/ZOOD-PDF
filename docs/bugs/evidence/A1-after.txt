@@ -1,0 +1,14 @@
+   Compiling warraq-pdf v0.1.0 (/home/user/wt-check/packages/core/warraq-pdf)
+   Compiling warraq-sign v0.1.0 (/home/user/wt-check/packages/core/warraq-sign)
+   Compiling warraq-core v0.1.0 (/home/user/wt-check/packages/core/warraq-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.86s
+     Running tests/page_resources.rs (/home/user/target-check/debug/build/warraq-core/deaa2053cb895277/out/page_resources-deaa2053cb895277)
+
+running 4 tests
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.96s
+

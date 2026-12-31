@@ -50,16 +50,17 @@ describes a bug list as such; the list's shape is this project's own.
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| A1 | Scan & OCR, added text or an edited line turns pages blank or loses the text on save, in PDFs that list fonts and pictures at document level or share one font list | S `M1`; engine test `page_resources.rs` on PR 152 | web, Linux | A page's inherited resource list was replaced, not extended (`warraq-pdf/src/ops.rs`) | C | fix pushed (`d9556068`), builder started before the list; checker's run pending |
-| A2 | Quick Split of 620 pages, one page each: 500 files written, pages 501 to 620 in none, says "All done" | E `Q2` | desktop interface on a stand-in host, Linux | `MAX_SPLIT_PARTS` cuts silently, `quick/plan.ts:226` (reported, not confirmed) | none | reported |
-| A3 | Quick Split by ranges past the end ("1-2, 9-12" on 5 pages): one file, "All done", the empty part never mentioned | E `Q4` (prints, does not assert: needs a real assertion) | same | with A2: the quick window reports success without comparing pages out with pages asked | none | reported |
+| A1 | Scan & OCR, added text or an edited line turns pages blank or loses the text on save, in PDFs that list fonts and pictures at document level or share one font list | S `M1`; engine test `page_resources.rs` on PR 152 | web, Linux | A page's inherited resource list was replaced, not extended (`warraq-pdf/src/ops.rs`) | C | **checked in the engine** 12-31: the tester's reproduction (`page-resources.mjs`, read back with poppler) loses the page or the new text in 6 of 12 cases before, 0 of 12 on `d9556068`. Click-through `M1` not rerun yet. Finding sent back: the committed test passes before the fix for every inherited layout, so it does not guard the blank scan (`evidence/A1-*`) |
+| A2 | Quick Split of 620 pages, one page each: 500 files written, pages 501 to 620 in none, says "All done" | E `Q2` | desktop interface on a stand-in host, Linux | `MAX_SPLIT_PARTS` cuts silently, `quick/plan.ts:226` (reported, not confirmed) | none | proven 12-31 on `3ff0143b`: 500 files for 620 pages, English and Arabic (`evidence/quick-split-and-M6-before.txt`) |
+| A3 | Quick Split by ranges past the end ("1-2, 9-12" on 5 pages): one file, "All done", the empty part never mentioned | E `Q4` (prints, does not assert: needs a real assertion) | same | with A2: the quick window reports success without comparing pages out with pages asked | none | reported: `Q4` passes because it asserts nothing; needs a real assertion before it can be proven |
 | A4 | Edit › Add text: words typed but not applied are dropped when Save, a paragraph, another tool or Add text is pressed | E `A1` | web, Linux | not known | R (part of N2) | reported |
 | A5 | Type on the page: click the words again and a second box "Insert text" lands on top and is saved into the file | E `S1`, `M4` | web, Linux | the tool stays on after typing | R (part of N2) | reported |
-| A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | none | reported |
-| A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | none | reported |
-| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | none | reported |
-| A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | none | reported |
-| A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | none | reported |
+| A6 | My details fills the person's own name, phone or ID into manager, father, spouse, guarantor, witness and emergency fields, ticked; ID expiry gets the ID number | F `break-forms.test.ts` "another person's field…", "a field that asks for something else…" | unit test, Linux | field labels matched by a word, not by whose detail it is | none | proven 12-31 on `3ff0143b`: 32 of 32 cases fail (`evidence/A6-A7-before.txt`) |
+| A7 | Names typed into such fields are learned and offered, ticked, as the person's own | F `break-forms.test.ts` "a manager's name…" | unit test | with A6 | none | proven 12-31 on `3ff0143b`, same run |
+| A8 | Two fields on one line share a label: Phone and E-mail both got the birth date | F `F2` | web, Linux | label taken per line, not per field | none | proven 12-31 on `3ff0143b`: Phone got "1990-03-07" (`evidence/forms-e2e-before.txt`) |
+| A9 | A wrong date still in its box (31/02/2026) is saved into the file | F `F1` (Save button and Ctrl+S) | web, Linux | not known | none | proven 12-31 on `3ff0143b`: "31/02/2026" in the saved file, Save button and Ctrl+S |
+| A10 | A phone number longer than its field is cut silently | F `F3` | web, Linux | not known | none | proven 12-31 on `3ff0143b`: saved as "+966 50 12", nothing said |
+| A23 | A field labelled "Constructor" stops the whole My details fill with an error | F `break-forms.test.ts` "a label Constructor…" | unit test, Linux | the label is looked up in a plain object, so it finds the object's own `constructor` (read from the error `target.split is not a function`, inferred) | none | proven 12-31 on `3ff0143b` |
 | A11 | Pages dragged onto a password-protected document: saving removes the password, no warning | S `T12` | web, Linux | not known | R | reported |
 | A12 | "Discard" on the recovery banner also deletes the safety copy of today's unsaved background tab | S `T9` | web, Linux | not known | R | reported |
 | A13 | Work restored after a crash is lost if the app crashes again within about a minute | S `T4` | web, Linux | not known | R | reported |
@@ -108,20 +109,20 @@ describes a bug list as such; the list's shape is this project's own.
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| E1 | Leaving Edit or Organize drops the undo history | E `D2`, `D3` | web, Linux | history kept per tool, not per document (reported) | none | reported |
-| E2 | Page panel menu in the reading view: Rotate, Add page (and Delete, read in code), then Ctrl+Z does nothing | E `N1` | web, Linux | these commands skip the undo list | none | reported |
-| E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | none | reported |
-| E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | none | reported |
-| E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | none | reported |
+| E1 | Leaving Edit or Organize drops the undo history | E `D2`, `D3` | web, Linux | history kept per tool, not per document (reported) | none | proven 12-31 on `3ff0143b`: `D2`, `D3` fail in English and Arabic (`evidence/undo-before.txt`) |
+| E2 | Page panel menu in the reading view: Rotate, Add page (and Delete, read in code), then Ctrl+Z does nothing | E `N1` | web, Linux | these commands skip the undo list | none | proven 12-31 on `3ff0143b`: `N1` rotate and add page fail in both languages; split (control) passes |
+| E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | none | proven 12-31 on `3ff0143b`: Undo stays off after Flatten (`evidence/forms-e2e-before.txt`) |
+| E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | none | proven 12-31 on `3ff0143b` in Edit (`A2`). **Not reproduced on marks**: `M6` passed for me at 200% in both languages, so that half is dropped unless shown again |
+| E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | none | proven 12-31 on `3ff0143b`: `O4` fails in both languages |
 
 ## F. Keys and smaller faults
 
 | Id | Fault | Shown by | Seen | Root cause | Fixer | State |
 |---|---|---|---|---|---|---|
-| G1 | Delete and Backspace do nothing on a selected text box, rectangle, drawing, highlight, sticky note or signature | E `M5`, `M3`; F `F5` | web, Linux | one missing key handler for selected marks (reported) | R for the text box (N2); none for the rest | reported |
+| G1 | Delete and Backspace do nothing on a selected text box, rectangle, drawing, highlight, sticky note or signature | E `M5`, `M3`; F `F5` | web, Linux | one missing key handler for selected marks (reported) | R for the text box (N2); none for the rest | proven 12-31 for a signature (`F5`); marks (`M5`, `M3`) not rerun yet |
 | G2 | Escape does not put a drawing tool away | E `S2` | web, Linux | not known | none | reported |
-| G3 | Quick Split "Pages in each file": Backspace then 3 gives 13 | E `Q3` | desktop interface, stand-in | the box snaps back to 1 when emptied | none | reported |
-| G4 | A drawn signature lands sideways on a turned page (a typed one is upright) | F `F6` | web, Linux | page rotation not applied to drawn signatures | none | reported |
+| G3 | Quick Split "Pages in each file": Backspace then 3 gives 13 | E `Q3` | desktop interface, stand-in | the box snaps back to 1 when emptied | none | proven 12-31 on `3ff0143b`: "13" in both languages |
+| G4 | A drawn signature lands sideways on a turned page (a typed one is upright) | F `F6` | web, Linux | page rotation not applied to drawn signatures | none | proven 12-31 on `3ff0143b`: drawn signature at 90 degrees; the typed one (control) passes |
 | G5 | Seen, no test yet: Arabic digits not spread in one-box-per-digit fields; ✓ lost; signature stays loose after Flatten; hand-made radio buttons not grouped; the "Remember these" card covers the signing corner; an AcroForm without `/Fields` after Type on the page | break-test notes | web, Linux | not known | none | reported, each needs a test before it gets its own row |
 
 ## Phone apps
@@ -148,6 +149,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2026-12-31 13:25 UTC: checker's first runs, all on Linux (web build, engine, and the desktop interface on a stand-in host). Proven: A2, A6 to A10, A23, E1 to E5 (E4 in Edit only), G1 (signature), G3, G4. Checked in the engine: A1. Not reproduced: Ctrl+Y on marks. The break-test files are still outside the repository; each builder commits the failing test of its group before its fix.
 - 2026-12-31 12:40 UTC: list opened from the three break-tests, the owner's notes and the
   pstack run on his Mac. Nothing rerun by the checker yet, so no row is above `reported` except
   where a builder had already pushed.
