@@ -1,6 +1,6 @@
 import { fitted, tooLong } from '../ai/profile/fit';
 import type { Box } from '../ai/profile/fit';
-import { fieldTarget, labelKey, namesAnotherPerson, proposeFill, readLabel, readsWhole } from '../ai/profile/wallet';
+import { fieldTarget, headsAnUnknown, labelKey, namesAnotherPerson, proposeFill, readLabel, readsWhole } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import type { PageRect, Proposal } from './formTypes';
 
@@ -92,7 +92,10 @@ export function piecesOf(words: readonly PageWord[]): Piece[] {
   return pieces;
 }
 
-const labelOf = (place: Proposal) => (place.named === false ? '' : place.tooltip || place.name);
+/** What is asked of a place to tell whose it is. */
+export type Placed = Pick<Proposal, 'id' | 'kind' | 'name' | 'tooltip' | 'named' | 'rect' | 'rtl'>;
+
+const labelOf = (place: Pick<Placed, 'name' | 'tooltip' | 'named'>) => (place.named === false ? '' : place.tooltip || place.name);
 const sameRow = (a: PageRect, b: PageRect) => Math.abs(a[3] - b[3]) < Math.max(8, Math.min(height(a), height(b)) * 0.6);
 /** «صلة القرابة», "Relationship": asked of somebody who is not the person. */
 const KINSHIP = /(^| )(relationship|relation|صله|القرابه|قرابه)( |$)/;
@@ -106,9 +109,9 @@ const CARER = /(^| )(guardian|parent|parents|(و|ل|ال|لل)?ولي (ال)?ا�
  * that may be (`'maybe'`): what the headings, the line and the places just
  * above say. `words` are the page's own, or what was read off its scan.
  */
-export function aboutOthers(places: readonly Proposal[], words: readonly PageWord[]): Map<string, 'other' | 'maybe'> {
+export function aboutOthers(places: readonly Placed[], words: readonly PageWord[]): Map<string, 'other' | 'maybe'> {
   const out = new Map<string, 'other' | 'maybe'>();
-  const mark = (place: Proposal, as: 'other' | 'maybe') => {
+  const mark = (place: Placed, as: 'other' | 'maybe') => {
     if (out.get(place.id) !== 'other') out.set(place.id, as);
   };
   const labels = places.map((place) => ` ${labelKey(labelOf(place))} `).filter((label) => label.trim());
@@ -124,7 +127,7 @@ export function aboutOthers(places: readonly Proposal[], words: readonly PageWor
   const written = places.filter((place) => place.kind !== 'checkbox').sort((a, b) => a.rect[3] - b.rect[3]);
   let next = 0;
   let last: PageRect | null = null;
-  const sections: { other: boolean; places: Proposal[] }[] = [];
+  const sections: { other: boolean; unknown: boolean; places: Placed[] }[] = [];
   for (const place of written) {
     const group: Piece[] = [];
     while (next < headings.length && middle(headings[next]!.box) < place.rect[3]) {
@@ -134,16 +137,17 @@ export function aboutOthers(places: readonly Proposal[], words: readonly PageWor
       if (!written.some((one) => Math.abs(middle(piece.box) - middle(one.rect)) < Math.max(height(one.rect), height(piece.box)) * 0.7)) group.push(piece);
     }
     if (sections.length === 0 || (group.length > 0 && !(last && sameRow(last, place.rect)))) {
-      sections.push({ other: group.some((piece) => namesAnotherPerson(piece.text)), places: [] });
+      sections.push({ other: group.some((piece) => namesAnotherPerson(piece.text)), unknown: group.some((piece) => headsAnUnknown(piece.text)), places: [] });
     }
     const section = sections.at(-1)!;
     section.places.push(place);
     if (section.other) mark(place, 'other');
+    else if (section.unknown) mark(place, 'maybe');
     last = place.rect;
   }
 
   // Along each line, in the direction it is read: after "Manager's name", the phone is the manager's.
-  const other = (place: Proposal) => readLabel(labelOf(place), {}) === 'other' && namesAnotherPerson(labelOf(place));
+  const other = (place: Placed) => readLabel(labelOf(place), {}) === 'other' && namesAnotherPerson(labelOf(place));
   for (const place of written) {
     const row = written.filter((one) => sameRow(one.rect, place.rect));
     const before = row.filter((one) => one !== place && (place.rtl ? one.rect[0] > place.rect[0] : one.rect[0] < place.rect[0]));

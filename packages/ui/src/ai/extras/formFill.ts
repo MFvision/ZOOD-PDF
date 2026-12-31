@@ -1,3 +1,5 @@
+import { aboutOthers } from '../../forms/blankOffers';
+import type { Placed } from '../../forms/blankOffers';
 import type { CoreClient } from '../../core/client';
 import type { TextLineData } from '../../core/types';
 import type { FormModel, PageRect } from '../../forms/formTypes';
@@ -23,6 +25,8 @@ export interface FillField extends Box {
   page: number;
   /** The field's own hint in the file, when it has one. */
   tooltip?: string;
+  /** What stands over it or before it says it is, or may be, about somebody else: a detail of the person's is shown for it, never ticked. */
+  asked?: boolean;
 }
 
 /** How far from a field its label may be, in points. */
@@ -151,9 +155,9 @@ export function fillableFields(model: FormModel, linesOf: (page: number) => read
   for (const field of written) for (const { page, rect } of field.widgets) boxes.set(page, [...(boxes.get(page) ?? []), rect]);
   const pieces = new Map<number, TextLineData[]>();
   for (const [page, on] of boxes) pieces.set(page, linePieces(linesOf(page), on));
-  return model.fields
+  const fields = model.fields
     .filter((field) => field.type === 'text' && !field.readOnly && field.widgets.length > 0)
-    .map((field) => {
+    .map((field): FillField => {
       const widget = field.widgets[0]!;
       const current = field.value.slice(0, 200);
       const line = labelFor(
@@ -175,6 +179,17 @@ export function fillableFields(model: FormModel, linesOf: (page: number) => read
         ...(field.format?.kind === 'hijri' ? { hijri: true } : {}),
       };
     });
+  // "Mobile" under "Guarantor details" is the guarantor's, on a form with fields as on a scan of one.
+  const rects = new Map(model.fields.map((field) => [field.name, field.widgets[0]?.rect]));
+  for (const [page, words] of pieces) {
+    const places = fields.flatMap((field): Placed[] => {
+      const rect = field.page === page + 1 ? rects.get(field.name) : undefined;
+      return rect ? [{ id: field.name, kind: 'text', name: field.label, tooltip: field.label, named: field.label !== '', rect, rtl: /[؀-ۿ]/.test(field.label) }] : [];
+    });
+    const others = aboutOthers(places, words.map((line) => ({ text: line.text, bbox: [line.x, line.y, line.x + line.width, line.y + line.height] })));
+    for (const field of fields) if (field.page === page + 1 && others.has(field.name)) field.asked = true;
+  }
+  return fields;
 }
 
 export const FILL_SCHEMA = {
