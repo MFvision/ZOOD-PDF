@@ -63,6 +63,15 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
 - **The browser's own words are gone:** file buttons in Digital signature, the Library's dates, the
   small warnings over a required field or a number out of range. `core/browserWords.test.ts` keeps
   them out.
+- **Three small ones the judge of the earlier batch added** (rows L28, L29, L30): a paper-only box
+  whose flags the file writes elsewhere was printed nowhere, and a page with a flag written oddly
+  lost its words: every reader of an annotation's flags now asks `annotation_flags` (`marked.rs`),
+  which reads them as the renderer and PDFium do (`tests/drawn_states.rs`, `e2e/print.spec.ts`).
+  Prepare form's five tools, and the small bar over the page in the Workbench look, showed nothing
+  as on: every panel's tools are now drawn by `tools/ToolActions.tsx` (`e2e/one-tool-on.spec.ts`).
+  A field renamed and then deleted comes back with Undo under its new name.
+- **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
+  side by side one read another's file (seen as "redacted words still there"). Each has its own now.
 - **Not done:** while options are being changed the page view answers with an option's words rather
   than its stored value, so a calculation that reads it is right again only once the file is
   handed to the next tool. A field that belongs to a group in the file cannot be linked to one outside it.
@@ -359,7 +368,7 @@ committed before its fix, failing there and passing after.
     (`pages.for_paper`, `tests/drawn_states.rs`, `e2e/print.spec.ts`).
   - Escape in a field's properties puts the tool away; a new name is a step of Undo; leaving a box
     unchanged is not (`e2e/field-properties.spec.ts`). Linking two fields that share a name is
-    asked about first and is still not a step Undo takes back.
+    asked about first (one Undo takes it back since the section at the top).
   - Found on the way: since ticks are drawn (row J1), a tick with a mark in its picture cost the
     whole page its `/ActualText`; `marked.rs` now chooses a box's picture as the renderer does.
   - Seen, not fixed here: with the machine busy, a page typed right after a search is closed is
