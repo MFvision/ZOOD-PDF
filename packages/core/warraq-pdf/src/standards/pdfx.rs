@@ -354,6 +354,10 @@ impl PdfDocument {
         }
         let mut report = Conversion::default();
         let mut copy = self.detached_copy();
+        // As in PDF/A: the standard allows no protection, and it is told.
+        if self.was_encrypted {
+            report.changes.push(("protection", String::new()));
+        }
         copy.was_encrypted = false;
         copy.sealer = None;
         for key in [b"Encrypt".as_slice(), b"Prev", b"XRefStm"] {

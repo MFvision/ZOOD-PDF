@@ -120,6 +120,16 @@ export async function runQuick(run: QuickRun): Promise<void> {
   if (tool.id === 'topdf') return convertAll(run, out);
 }
 
+/** Whether the file asks for a password: tried without one. */
+async function asksOnItsOwn(client: CoreClient, path: string): Promise<boolean> {
+  try {
+    void (await client.open(await readBatchFile(path))).free();
+    return false;
+  } catch (error) {
+    return asksPassword(error);
+  }
+}
+
 /** Every file into one, in the order given, beside the first. */
 async function combineAll({ files, client, password, signal, onState, onOutput }: QuickRun, suffix: string, out: Output) {
   files.forEach((_, key) => onState(key, { state: 'working', step: 0 }));
@@ -132,7 +142,11 @@ async function combineAll({ files, client, password, signal, onState, onOutput }
     const first = files[0]!;
     const written = await writeBatchResult(new Uint8Array(bytes), out.name(first.name, suffix, 'pdf'), out.target(first.path));
     onOutput(0, written);
-    files.forEach((_, key) => onState(key, { state: 'done', output: baseName(written) }));
+    for (const [key, file] of files.entries()) {
+      // One password was typed for them all: which of them ask for it is found out, and said of those alone.
+      const asks = password !== undefined && password !== '' && (await asksOnItsOwn(client, file.path));
+      onState(key, { state: 'done', output: baseName(written), ...(asks && { leftOut: [{ key: 'openCopy.combined' as const, params: { name: file.name } }] }) });
+    }
   } catch (error) {
     files.forEach((_, key) => onState(key, failure(error)));
   }

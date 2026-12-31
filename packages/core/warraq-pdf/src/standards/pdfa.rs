@@ -1367,6 +1367,12 @@ impl PdfDocument {
         let level = options.level;
         let mut report = Conversion::default();
         let mut copy = self.detached_copy();
+        // The standard allows no protection. Told with the rest, first: the
+        // copy of a file that asks for a password opened without one, and
+        // nothing said so.
+        if self.was_encrypted {
+            report.changes.push(("protection", String::new()));
+        }
         copy.was_encrypted = false;
         copy.sealer = None;
         for key in [b"Encrypt".as_slice(), b"Prev", b"XRefStm"] {
