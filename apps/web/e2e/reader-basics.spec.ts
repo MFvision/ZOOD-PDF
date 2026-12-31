@@ -390,6 +390,28 @@ for (const layout of ['continuous', 'two', 'book'] as const satisfies readonly L
 }
 
 test.describe('going to a page', () => {
+  // EmbedPDF sets a file's opening zoom a moment after the file is there, and that took the view back to page 1
+  // (2026-12-31, on GitHub's slower machine first). The number is typed in the frame the box appears in.
+  test('a page typed the moment a file opens is gone to, and stays', async ({ page, stayLocal: _ }) => {
+    await page.addInitScript(() => {
+      const watch = () => {
+        const box = document.querySelector<HTMLInputElement>('input[aria-label="Current page"]');
+        if (!box) return requestAnimationFrame(watch);
+        box.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, '3');
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        return setTimeout(() => box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), 50);
+      };
+      requestAnimationFrame(watch);
+    });
+    await page.goto('/');
+    await openSettled(page, READER);
+    await expect.poll(() => embedPage(page), { timeout: 10_000 }).toBe(3);
+    await settled(page);
+    expect(await embedPage(page)).toBe(3);
+    await expect(page.getByRole('toolbar').getByLabel('Current page')).toHaveValue('3');
+  });
+
   test('the page box takes any digits, and says which pages there are when the number has none', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openSettled(page, READER);
