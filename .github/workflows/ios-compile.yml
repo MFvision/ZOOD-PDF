@@ -252,11 +252,12 @@ jobs:
               only+=(-skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditAreNotDroppedByAnotherButton)
               only+=(-skip-testing:PDFEditorUITests/UnsavedWorkUITests/testWordsTypedInEditSurviveTheAppClosing)
             fi
-            # A test that hangs is ended after 15 minutes.
+            # A test that hangs is ended after 25 minutes: the walks through every
+            # screen of a document take their time.
             TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$KIND" \
               xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
               -destination "id=$device" "${only[@]}" \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -maximum-test-execution-time-allowance 1500 \
               test-without-building > "every-$KIND-$suite.log" 2>&1 || status=$?
             echo "== $KIND $suite, $(( ($(date +%s) - began) / 60 )) minutes in"
             grep -E "^BREAK|TYPED|WARRAQ_AI|Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ test|\*\* TEST" "every-$KIND-$suite.log" | awk '!seen[$0]++' | cut -c1-900 | head -120 || true

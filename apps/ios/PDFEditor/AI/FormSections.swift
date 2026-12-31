@@ -25,6 +25,8 @@ enum FormSections {
     /// A heading is short: a longer line is something to read, whoever it
     /// mentions.
     private static let headingWords = 10
+    /// A title has at most a number and a date above it.
+    private static let titlePlaces = 3
 
     /// «صلة القرابة», "Relationship": asked of somebody who is not the person.
     private static let kinship = "(^| )(relationship|relation|صله|القرابه|قرابه)( |$)"
@@ -56,10 +58,10 @@ enum FormSections {
 
         // From the top down: the short lines since the last box are the
         // heading of those that follow.
-        var sections: [(aboutAnother: Bool, places: [Placed])] = []
+        var sections: [(aboutAnother: Bool, maybeByTitle: Bool, places: [Placed])] = []
         var next = 0
         var last: CGRect?
-        for place in written {
+        for (at, place) in written.enumerated() {
             var group: [Piece] = []
             while next < headings.count, headings[next].box.midY < place.rect.maxY {
                 let piece = headings[next]
@@ -70,10 +72,20 @@ enum FormSections {
             }
             let onTheSameLine = last.map { sameRow($0, place.rect) } ?? false
             if sections.isEmpty || (!group.isEmpty && !onTheSameLine) {
-                sections.append((group.contains { FormLabel.namesAnotherPerson($0.text) || FormLabel.headsAnUnknown($0.text) }, []))
+                // Near the top of the page the title stands among them: it
+                // says what the form is. «تسجيل مراجع» on a clinic's sheet
+                // had left the whole of it to be asked (2026-12-31).
+                let titles = group.map { at < titlePlaces ? FormLabel.title($0.text) : .notATitle }
+                let heads = zip(group, titles).filter { $0.1 == .notATitle }.map { $0.0.text }
+                sections.append((
+                    aboutAnother: heads.contains { FormLabel.namesAnotherPerson($0) || FormLabel.headsAnUnknown($0) },
+                    maybeByTitle: titles.contains(.maybeAnother) && !heads.contains(where: FormLabel.namesTheFiller),
+                    places: []
+                ))
             }
             sections[sections.count - 1].places.append(place)
-            if sections[sections.count - 1].aboutAnother { out.insert(place.id) }
+            let section = sections[sections.count - 1]
+            if section.aboutAnother || (section.maybeByTitle && !FormLabel.namesTheFiller(place.label)) { out.insert(place.id) }
             last = place.rect
         }
 
@@ -98,6 +110,10 @@ enum FormSections {
                 if kin, at > 0 { out.insert(section.places[at - 1].id) }
                 if kin || place.namesAnother {
                     named = true
+                } else if named, FormLabel.namesTheFiller(place.label), !sameRow(place.rect, section.places[at - 1].rect) {
+                    // "Patient's name" after the doctor's: from here on it is
+                    // the person again.
+                    named = false
                 } else if named {
                     out.insert(place.id)
                 }

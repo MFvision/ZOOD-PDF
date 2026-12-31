@@ -202,6 +202,9 @@ final class FormLabelTests: XCTestCase {
     /// detail the profile does not hold.
     func testTheWordsLearntLetNobodyElseThrough() {
         assertNotTheirs([
+            "Billing contact email", "Billing contact phone", "Invoice contact phone", "Payroll contact email",
+            "هاتف شخص الاتصال", "جوال شخص الاتصال", "رقم جوال شخص الاتصال", "بريد شخص الاتصال", "جوال شخص للتواصل",
+            "هاتف الشخص للاتصال", "هاتف جهة الاتصال",
             "Patient 2 mobile", "Candidate 2 email", "Subscriber 2 mobile", "Insured 2 date of birth", "User 2 mobile",
             "Attendee B email", "Policy holder 2 mobile", "Joint account holder mobile", "Second account holder mobile",
             "Account holder 2 ID number", "Other subscriber mobile", "Account holder's wife mobile",
