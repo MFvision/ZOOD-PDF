@@ -20,7 +20,7 @@
 //!   fractions of the page, where they look different.
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
-use warraq_text::normalize::{is_mark_or_control, is_presentation_form};
+use warraq_text::normalize::{is_mark_or_control, is_presentation_form, join_two_part_letters};
 
 use super::{args, Reply};
 use crate::{CoreError, Document};
@@ -57,7 +57,9 @@ fn unify(c: char) -> char {
 /// "2026" is an edit a comparison has to show.
 pub fn comparison_key(word: &str, options: CompareOptions) -> String {
     let mut key = String::with_capacity(word.len());
-    for c in word.nfc() {
+    // NFC, and the yaa without dots with its hamza, which NFC leaves in two.
+    let letters = join_two_part_letters(word.nfc().map(|c| (c, ())).collect());
+    for (c, ()) in letters {
         let mut push = |letter: char| {
             if options.ignore_marks && is_mark_or_control(letter) {
                 return;
@@ -1125,6 +1127,11 @@ mod tests {
         assert!(compare_pages(&older, &newer, unifying, 8).pages.is_empty());
         // Presentation forms are the letters they stand for, always.
         assert_eq!(comparison_key("\u{FEFB}", EXACT), "لا");
+        // A hamza of its own is part of its letter, on the yaa without dots too.
+        for two in ["شاطى\u{0654}", "شاطي\u{0654}", "شاطی\u{0654}"] {
+            assert_eq!(comparison_key(two, EXACT), "شاطئ");
+            assert_eq!(comparison_key(two, ignoring), "شاطئ");
+        }
         assert_eq!(comparison_key("ـ", ignoring), "");
     }
 

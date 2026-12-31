@@ -193,6 +193,9 @@ pnpm -r --filter './packages/**' build              # the typecheck (vitest does
 pnpm -r test                                        # every vitest suite
 pnpm --filter @warraq/ui exec vitest run src/ask/coverage.test.ts     # one file
 
+# The iPhone app's texts: every one has its Arabic (needs no Mac)
+python3 scripts/ios/check-arabic.py
+
 # Engine
 cargo fmt --all --check --manifest-path packages/core/Cargo.toml
 cargo clippy --all-targets --manifest-path packages/core/Cargo.toml -- -D warnings
@@ -381,7 +384,7 @@ The interface (TypeScript, React):
 - CSS uses logical properties and tokens only (see Design rules).
 
 The iPhone and iPad app (Swift): Swift 6 with strict concurrency; strings in the `.xcstrings`
-catalogues in both languages; the engine only through the `WarraqCore` wrapper; colours and
+catalogues in both languages (`scripts/ios/check-arabic.py` fails on one with no Arabic); the engine only through the `WarraqCore` wrapper; colours and
 spacing from `Design/Theme.swift` and the themes.
 
 Tests:

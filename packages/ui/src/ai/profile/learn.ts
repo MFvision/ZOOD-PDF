@@ -132,6 +132,8 @@ export interface TypedField extends Box {
   /** The words printed beside it. */
   label: string;
   tooltip?: string;
+  /** What stands over it says it may be about somebody else. */
+  asked?: boolean;
   value: string;
 }
 
@@ -226,7 +228,7 @@ export function lessonsFromForm(typed: readonly TypedField[], profile: WalletPro
       label: field.label || field.tooltip || field.name,
       target,
       value,
-      confident: known && holds === '' && fitsTarget(target, value),
+      confident: known && !field.asked && holds === '' && fitsTarget(target, value),
       replaces: holds,
       key,
     });

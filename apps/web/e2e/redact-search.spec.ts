@@ -14,6 +14,8 @@ const CONTRACT = fixture('redact/contract.pdf');
  * with the name and a phone number (tests/fixtures/redact/make_turned.py).
  */
 const TURNED = fixture('redact/turned.pdf');
+/** Letters whose hamza or madda is a character of its own (tests/fixtures/search/make_two_part_letters.py). */
+const TWO_PARTS = fixture('search/two-part-letters.pdf');
 /** Opens without a password; its permissions forbid changing its content (make_locked.py). */
 const LOCKED = fixture('redact/locked.pdf');
 /** Four layers, one named in Arabic (tests/fixtures/layers/make.py); "Always shown" is in none. */
@@ -103,6 +105,22 @@ test.describe('Redact: find and redact', () => {
     // The check can see: what was kept is there, spelled one of those ways.
     expect(spellings('Keep this line').some((spelling) => raw.includes(spelling))).toBe(true);
     expect(spellings('شركة').some((spelling) => raw.includes(spelling))).toBe(true);
+  });
+
+  test('a word whose hamza the file stores apart is found, redacted and gone', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, TWO_PARTS);
+    await chooseTool(page, 'Redact');
+    await find(page, 'شاطئ');
+    await expect(results(page)).toHaveCount(2);
+    await panel(page).getByRole('button', { name: 'Mark selected (2)' }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(2);
+    await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(0);
+    const text = await textOf(await save(page, 'redact-two-parts'));
+    // Neither spelling is left, nor the hamza alone; the rest of both lines is.
+    expect(text).not.toMatch(/شاط|\u0649\u0654/);
+    for (const kept of ['البحر', 'شؤون ورئيس', 'في حرف واحد']) expect(text).toContain(kept);
   });
 
   test('on turned pages, slanting and upright lines and in a footer, only the word is marked, and it is gone', async ({

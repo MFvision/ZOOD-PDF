@@ -539,8 +539,8 @@ struct DocumentView: View {
             PasswordPrompt(wrong: wrong) { password in
                 await model.load(password: password)
             }
-        case let .failed(code, message):
-            EmptyState(symbol: "doc.questionmark", title: "Cannot open this file", message: "\(code): \(message)")
+        case let .failed(_, message):
+            EmptyState(symbol: "doc.questionmark", title: "Cannot open this file", message: LocalizedStringKey(message))
                 .background(Surface.underPage)
         case .ready:
             if readerMode {

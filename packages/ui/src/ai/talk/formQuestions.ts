@@ -18,7 +18,7 @@ import { fillableFields, linePieces } from '../extras/formFill';
 import type { FillField, SpannedLine } from '../extras/formFill';
 import { tooLong } from '../profile/fit';
 import { isPrivate } from '../profile/learn';
-import { fieldTarget, labelKey, nameWords, proposeFill, readLabel } from '../profile/wallet';
+import { fieldTarget, labelKey, nameWords, proposeFill, readLabel, titleAbout } from '../profile/wallet';
 import type { Target, Wallet, WalletProfile } from '../profile/wallet';
 import { choiceSaid } from './answers';
 import { writtenDate } from './written';
@@ -355,7 +355,8 @@ export function questionsOf(model: FormModel, linesOf: (page: number) => readonl
       continue;
     }
     const heading = headingOf(rect, label, linesOf(page), boxesOf(page));
-    const others = readLabel(heading, learned) === 'other';
+    // `asked`: a heading further up, or the words along the line, say the box may be about somebody else.
+    const others = one.asked === true || (readLabel(heading, learned) === 'other' && titleAbout(heading) === undefined);
     const repeated = labels.filter((key) => key === labelKey(one.label)).length > 1;
     // Two fields called "Name" are told apart by what they stand under.
     const asked = heading && (others || repeated) ? `${heading}: ${label}` : label;

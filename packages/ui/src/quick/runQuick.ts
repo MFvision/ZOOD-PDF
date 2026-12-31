@@ -14,7 +14,7 @@ import { startPdfium } from '../batch/pdfium';
 import type { PdfiumTools } from '../batch/pdfium';
 import { friendlyError, rawMessage } from '../batch/friendlyError';
 import type { FailedPhase } from '../batch/friendlyError';
-import { runBatch } from '../batch/run';
+import { runBatch, withoutPassword } from '../batch/run';
 import type { FileState, LeftOut } from '../batch/run';
 import type { SequenceStep } from '../batch/steps';
 import { emptyParts, splitGroups } from './plan';
@@ -64,6 +64,9 @@ const failure = (error: unknown, phase?: FailedPhase): FileState => ({
 });
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** Whether a file did not open because it asks for a password, or for another one. */
+const asksPassword = (error: unknown) => /^E_PASSWORD/.test(String((error as Error)?.message ?? error));
 
 export async function runQuick(run: QuickRun): Promise<void> {
   const { tool, files, client, lang, t, signal, onState, onOutput } = run;
@@ -145,7 +148,13 @@ async function splitAll({ files, options, client, password, signal, onState, onO
     onState(key, { state: 'working', step: 0 });
     let phase: FailedPhase = 'read';
     try {
-      const open = await client.open(await readBatchFile(file.path), password || undefined);
+      // The password is given only to a file that asks for one: what is said of it below is then true of it.
+      let asked = false;
+      const open = await client.open(await readBatchFile(file.path)).catch(async (error: unknown) => {
+        if (!password || !asksPassword(error)) throw error;
+        asked = true;
+        return client.open(await readBatchFile(file.path), password);
+      });
       phase = 'step';
       try {
         const groups = splitGroups(options as SplitOptions, open.pageCount);
@@ -170,14 +179,15 @@ async function splitAll({ files, options, client, password, signal, onState, onO
         const empty = emptyParts(options as SplitOptions, open.pageCount);
         // Each part keeps its own direction, so "9-" reads the same in an Arabic sentence.
         const parts = empty.map((part) => `\u2066${part}\u2069`).join(', ');
-        const leftOut = empty.length > 0 ? [{ key: 'quick.split.leftOut' as const, params: { name: file.name, parts, count: open.pageCount }, pages: true as const }] : undefined;
-        onState(key, signal.aborted ? { state: 'cancelled' } : { state: 'done', output: baseName(first), leftOut });
+        const leftOut: LeftOut[] = [];
+        if (empty.length > 0) leftOut.push({ key: 'quick.split.leftOut', params: { name: file.name, parts, count: open.pageCount }, pages: true });
+        if (asked) leftOut.push(withoutPassword(file.name));
+        onState(key, signal.aborted ? { state: 'cancelled' } : { state: 'done', output: baseName(first), ...(leftOut.length > 0 ? { leftOut } : {}) });
       } finally {
         void open.free();
       }
     } catch (error) {
-      const message = String((error as Error)?.message ?? error);
-      if (/^E_PASSWORD/.test(message)) onState(key, { state: 'failed', step: null, key: password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword' });
+      if (asksPassword(error)) onState(key, { state: 'failed', step: null, key: password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword' });
       else onState(key, failure(error, phase));
     }
   }

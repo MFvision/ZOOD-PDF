@@ -102,6 +102,30 @@ fn same_but_made_up_names(ours: &Object, theirs: &Object) -> bool {
     }
 }
 
+/// A form field the other engine named, with the name as every reader knows
+/// it. EmbedPDF is made to write a name that is not plain ASCII as UTF-8 with
+/// its mark (`packages/ui/vite/embedPatches.ts`), the only right way its
+/// PDFium has; that is PDF 2.0, and older readers show it garbled, so the
+/// file gets UTF-16. `None` when there is nothing to change: a name that was
+/// in the file like that is the file's own.
+fn name_for_every_reader(ours: Option<&Object>, theirs: &Object) -> Option<Object> {
+    fn name(object: &Object) -> Option<&[u8]> {
+        object.as_dict().ok()?.get(b"T").ok()?.as_str().ok()
+    }
+    let written = name(theirs)?;
+    if !written.starts_with(&[0xEF, 0xBB, 0xBF]) || ours.and_then(name) == Some(written) {
+        return None;
+    }
+    let mut field = theirs.as_dict().ok()?.clone();
+    let readable = crate::forms::fields::text_string(&crate::document::decode_text_string(written));
+    // Said the way the file says it already, when it is the same name.
+    let same = ours
+        .and_then(|o| o.as_dict().ok()?.get(b"T").ok())
+        .filter(|held| held.as_str().ok() == readable.as_str().ok());
+    field.set("T", same.cloned().unwrap_or(readable));
+    Some(Object::Dictionary(field))
+}
+
 impl PdfDocument {
     /// Whether `other` is protected the same way: neither is, or both are
     /// sealed with the same key.
@@ -169,6 +193,8 @@ impl PdfDocument {
             if storage_only(object) {
                 continue;
             }
+            let renamed = name_for_every_reader(self.doc.objects.get(id), object);
+            let object = renamed.as_ref().unwrap_or(object);
             if self
                 .doc
                 .objects
@@ -289,6 +315,26 @@ mod tests {
         let one = dictionary! { "Fields" => vec![Object::Reference((1, 0))] };
         let saved = doc.rebase(with_form(one), None).unwrap().expect("rebased");
         assert_eq!(fields(saved), Some(1));
+    }
+
+    #[test]
+    fn a_name_written_as_utf8_is_saved_for_every_reader() {
+        let utf8 = Object::string_literal("\u{FEFF}المدينة");
+        let field = |name: Object| Object::Dictionary(dictionary! { "FT" => "Tx", "T" => name });
+        let name = |object: &Object| object.as_dict().unwrap().get(b"T").unwrap().clone();
+        let saved = name_for_every_reader(None, &field(utf8.clone())).expect("changed");
+        let bytes = name(&saved).as_str().unwrap().to_vec();
+        assert_eq!(bytes[..2], [0xFE, 0xFF], "UTF-16");
+        assert_eq!(crate::document::decode_text_string(&bytes), "المدينة");
+        // The same name, held another way: the field is not changed by it.
+        let held = field(Object::String(bytes, lopdf::StringFormat::Literal));
+        let again = name_for_every_reader(Some(&held), &field(utf8.clone())).unwrap();
+        assert!(same(&held, &again));
+        // The file's own, and names that need nothing.
+        let own = field(utf8);
+        assert_eq!(name_for_every_reader(Some(&own), &own), None);
+        let plain = field(Object::string_literal("City"));
+        assert_eq!(name_for_every_reader(None, &plain), None);
     }
 
     #[test]
