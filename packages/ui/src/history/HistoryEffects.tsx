@@ -34,6 +34,13 @@ export function HistoryEffects() {
   const stateRef = useRef(state);
   const servicesRef = useRef(services);
   const keptParked = useRef(new WeakSet<File>());
+  /**
+   * The state of the document on screen that has its copy (or needs none, as
+   * it was saved): the same state is not read, written out and kept again.
+   * One change left unsaved on a 79 MB scan had the whole file written and
+   * compared every minute for as long as it stayed open (2026-12-31).
+   */
+  const keptState = useRef<number | null>(null);
   useEffect(() => {
     stateRef.current = state;
     servicesRef.current = services;
@@ -66,7 +73,7 @@ export function HistoryEffects() {
     if (!settings.autosave) return;
     const timer = setInterval(() => {
       const { document } = stateRef.current;
-      const { activeTab, canUndo, bytesForSave } = servicesRef.current;
+      const { activeTab, canUndo, readForSave, documentGeneration } = servicesRef.current;
       // The tabs behind the one on screen, too: work done in a tab and left
       // within the minute had no copy at all (launch review, 2026-11-15).
       // Each tab's parked document is kept once, not every minute.
@@ -92,11 +99,17 @@ export function HistoryEffects() {
       const changed = hasUnsavedEdits(stateRef.current) || canUndo || tab?.edited === true;
       void (async () => {
         if (!changed) return dropRecovery(recoveryKey(activeTab));
-        const bytes = await bytesForSave();
-        if (!bytes) return;
-        if (await isSaved(activeTab, bytes)) return dropRecovery(recoveryKey(activeTab));
-        await keepRecovery(recoveryKey(activeTab), { name, bytes: bytes.slice().buffer, path });
-        autosaveWorked();
+        if (keptState.current === documentGeneration()) return;
+        const read = await readForSave();
+        if (!read) return;
+        const { bytes, generation } = read;
+        if (await isSaved(activeTab, bytes)) await dropRecovery(recoveryKey(activeTab));
+        else {
+          await keepRecovery(recoveryKey(activeTab), { name, bytes: bytes.buffer, path });
+          autosaveWorked();
+        }
+        // Only now: a copy that could not be kept is tried again next time round.
+        keptState.current = generation;
       })().catch(autosaveFailed);
     }, settings.autosaveMinutes * 60_000);
     return () => clearInterval(timer);
@@ -132,6 +145,9 @@ export function HistoryEffects() {
   const discard = async () => {
     setOffers([]);
     await clearRecovery();
+    // Every copy went, the open documents' own too: they are kept afresh.
+    keptParked.current = new WeakSet();
+    keptState.current = null;
   };
   return (
     <div className="banner banner-recovery" role="alert">
