@@ -1,0 +1,156 @@
+P1 to P7 and P9 (iPhone and iPad), second judge, 2026-12-31: read from GitHub's Mac logs, nothing run here
+====================================================================================================
+Logs: gh api repos/mfvision/zood-pdf/actions/jobs/<job>/logs. Each line below is "log line number: text".
+The unit tests (PDFEditorTests: BreakTests are the tester's, UnsavedWorkTests and CloudScanTests the
+builders') ran on the iPhone simulator only in the run after; the two iPad jobs ran screen tests only.
+
+P1  a signature drawn in dark mode is white
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      947: PDFEditorTests/BreakTests.swift:304: error: -[PDFEditorTests.BreakTests testASignatureDrawnInDarkModeIsDark] : XCTAssertLessThan failed: ("1.0") is not less than ("0.3") - a signature drawn in dark mode is not 
+      948: Test Case '-[PDFEditorTests.BreakTests testASignatureDrawnInDarkModeIsDark]' failed (0.650 seconds).
+      1154: PDFEditorUITests/BreakUITests.swift:111: error: -[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage] : XCTAssertGreaterThan failed: ("5123") is not greater than ("5257") - a signature mad
+      1155: Test Case '-[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage]' failed (103.129 seconds).
+      1262: PDFEditorUITests/BreakUITests.swift:111: error: -[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage] : XCTAssertGreaterThan failed: ("5214") is not greater than ("5257") - a signature mad
+      1264: PDFEditorUITests/BreakUITests.swift:111: error: -[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage] : XCTAssertGreaterThan failed: ("5157") is not greater than ("5257") - a signature mad
+      1265: Test Case '-[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage]' failed (111.797 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      964: Test Case '-[PDFEditorTests.UnsavedWorkTests testASignatureDrawnInDarkModeIsDark]' passed (1.417 seconds).
+      1064: Test Case '-[PDFEditorTests.BreakTests testASignatureDrawnInDarkModeIsDark]' passed (0.103 seconds).
+      1567: Test Case '-[PDFEditorUITests.UnsavedWorkUITests testASignatureMadeInDarkModeShowsOnThePage]' passed (52.611 seconds).
+      1586: Test Case '-[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage]' passed (92.118 seconds).
+   AFTER   run 53024763879, job 164186411242 "iPad screens"
+      971: PDFEditorUITests/PartBSupport.swift:127: error: -[PDFEditorUITests.UnsavedWorkUITests testASignatureMadeInDarkModeShowsOnThePage] : Failed to get matching snapshots: Timed out while evaluating UI query.
+      972: Test Case '-[PDFEditorUITests.UnsavedWorkUITests testASignatureMadeInDarkModeShowsOnThePage]' failed (141.943 seconds).
+      1098: PDFEditorUITests/PartBSupport.swift:127: error: -[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage] : Failed to get matching snapshots: Timed out while evaluating UI query.
+      1099: Test Case '-[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage]' failed (203.786 seconds).
+
+P2  two cloud files of one name share one copy
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      1030: PDFEditorTests/BreakTests.swift:434: error: -[PDFEditorTests.BreakTests testTwoCloudFilesOfOneNameHavePlacesOfTheirOwn] : XCTAssertNotEqual failed: ("YiFYazN2OVFtVDdrVzFhQjJjRDNlRjRnSDVpSjZrTDdtTjhvUDlxUjBzVDF1
+      1031: Test Case '-[PDFEditorTests.BreakTests testTwoCloudFilesOfOneNameHavePlacesOfTheirOwn]' failed (0.007 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      1115: Test Case '-[PDFEditorTests.BreakTests testTwoCloudFilesOfOneNameHavePlacesOfTheirOwn]' passed (0.008 seconds).
+
+P3  Save writes over a version changed elsewhere
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      1011: PDFEditorTests/BreakTests.swift:167: error: -[PDFEditorTests.BreakTests testSavingDoesNotWriteOverSomeoneElsesChange] : XCTAssertTrue failed - someone else's version is not replaced without a word
+      1012: Test Case '-[PDFEditorTests.BreakTests testSavingDoesNotWriteOverSomeoneElsesChange]' failed (0.495 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      971: Test Case '-[PDFEditorTests.UnsavedWorkTests testSavingDoesNotWriteOverSomeoneElsesChange]' passed (1.036 seconds).
+      1103: Test Case '-[PDFEditorTests.BreakTests testSavingDoesNotWriteOverSomeoneElsesChange]' passed (0.570 seconds).
+      1568: PDFEditorUITests/UnsavedWorkUITests.swift:142: error: -[PDFEditorUITests.UnsavedWorkUITests testSaveAsksWhenTheFileWasChangedSomewhereElse] : XCTAssertTrue failed - the copy is in My documents
+      1569: Test Case '-[PDFEditorUITests.UnsavedWorkUITests testSaveAsksWhenTheFileWasChangedSomewhereElse]' failed (97.985 seconds).
+   AFTER   run 53024763879, job 164186411242 "iPad screens"
+      973: Test Case '-[PDFEditorUITests.UnsavedWorkUITests testSaveAsksWhenTheFileWasChangedSomewhereElse]' passed (78.648 seconds).
+
+P4  a file opened again loses its unsaved changes
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      934: PDFEditorTests/BreakTests.swift:140: error: -[PDFEditorTests.BreakTests testAFileOpenedAgainKeepsTheChangesNotSavedYet] : XCTAssertEqual failed: ("0") is not equal to ("90") - the document opened again shows th
+      936: PDFEditorTests/BreakTests.swift:149: error: -[PDFEditorTests.BreakTests testAFileOpenedAgainKeepsTheChangesNotSavedYet] : XCTAssertEqual failed: ("0") is not equal to ("90") - the first change is still in the f
+      937: Test Case '-[PDFEditorTests.BreakTests testAFileOpenedAgainKeepsTheChangesNotSavedYet]' failed (2.760 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      962: Test Case '-[PDFEditorTests.UnsavedWorkTests testAFileOpenedAgainKeepsTheChangesNotSavedYet]' passed (0.677 seconds).
+      1049: Test Case '-[PDFEditorTests.BreakTests testAFileOpenedAgainKeepsTheChangesNotSavedYet]' passed (1.221 seconds).
+
+P5  words typed in Edit PDF are lost
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      1039: PDFEditorTests/BreakTests.swift:195: error: -[PDFEditorTests.BreakTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertFalse failed - the words typed are kept when the app is ended
+      1041: PDFEditorTests/BreakTests.swift:202: error: -[PDFEditorTests.BreakTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertTrue failed - Save takes the words on screen
+      1043: PDFEditorTests/BreakTests.swift:208: error: -[PDFEditorTests.BreakTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertEqual failed: ("0") is not equal to ("1") - leaving asks about the words typ
+      1044: Test Case '-[PDFEditorTests.BreakTests testWordsBeingTypedInEditSurviveLeavingAndClosing]' failed (3.174 seconds).
+      1171: PDFEditorUITests/BreakUITests.swift:121: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton] : XCTUnwrap failed: expected non-nil value of type "XCUIElement" - the field ope
+      1172: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton]' failed (93.974 seconds).
+      1173: PDFEditorUITests/BreakUITests.swift:142: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTUnwrap failed: expected non-nil value of type "XCUIElement" - the field opens
+      1174: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing]' failed (98.702 seconds).
+      1284: PDFEditorUITests/BreakUITests.swift:135: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton] : XCTAssertTrue failed - the words typed are kept, or asked about
+      1285: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton]' failed (45.792 seconds).
+      1287: PDFEditorUITests/BreakUITests.swift:154: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTAssertTrue failed - the words typed come back in a recovered copy
+      1288: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing]' failed (60.614 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      979: PDFEditorTests/UnsavedWorkTests.swift:301: error: -[PDFEditorTests.UnsavedWorkTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertFalse failed - the words typed are kept when the app is ended
+      980: PDFEditorTests/UnsavedWorkTests.swift:317: error: -[PDFEditorTests.UnsavedWorkTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertEqual failed: ("0") is not equal to ("1") - leaving asks about t
+      981: PDFEditorTests/UnsavedWorkTests.swift:320: error: -[PDFEditorTests.UnsavedWorkTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertTrue failed
+      982: PDFEditorTests/UnsavedWorkTests.swift:323: error: -[PDFEditorTests.UnsavedWorkTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertTrue failed - and Save then writes them
+      983: Test Case '-[PDFEditorTests.UnsavedWorkTests testWordsBeingTypedInEditSurviveLeavingAndClosing]' failed (51.532 seconds).
+      1121: PDFEditorTests/BreakTests.swift:301: error: -[PDFEditorTests.BreakTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertFalse failed - the words typed are kept when the app is ended
+      1124: PDFEditorTests/BreakTests.swift:320: error: -[PDFEditorTests.BreakTests testWordsBeingTypedInEditSurviveLeavingAndClosing] : XCTAssertEqual failed: ("0") is not equal to ("1") - leaving asks about the words typ
+      1125: Test Case '-[PDFEditorTests.BreakTests testWordsBeingTypedInEditSurviveLeavingAndClosing]' failed (6.328 seconds).
+      1591: PDFEditorUITests/BreakUITests.swift:141: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton] : XCTUnwrap failed: expected non-nil value of type "XCUIElement" - the field ope
+      1592: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton]' failed (100.382 seconds).
+      1593: PDFEditorUITests/BreakUITests.swift:162: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTUnwrap failed: expected non-nil value of type "XCUIElement" - the field opens
+      1594: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing]' failed (97.809 seconds).
+   AFTER   run 53024763879, job 164186411242 "iPad screens"
+      974: PDFEditorUITests/UnsavedWorkUITests.swift:163: error: -[PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditAreNotDroppedByAnotherButton] : XCTAssertTrue failed - the words typed are kept, or asked about
+      975: Test Case '-[PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditAreNotDroppedByAnotherButton]' failed (44.040 seconds).
+      976: Test Case '-[PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditSurviveTheAppClosing]' passed (66.890 seconds).
+      1111: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton]' passed (48.936 seconds).
+      1113: PDFEditorUITests/BreakUITests.swift:174: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTAssertTrue failed - the words typed come back in a recovered copy
+      1114: Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing]' failed (59.822 seconds).
+
+P6  deleting one file throws away work waiting on another
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      967: PDFEditorTests/BreakTests.swift:255: error: -[PDFEditorTests.BreakTests testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved] : XCTAssertEqual failed: ("0") is not equal to ("1") - deleting B leaves A's changes 
+      968: Test Case '-[PDFEditorTests.BreakTests testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved]' failed (0.626 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      967: Test Case '-[PDFEditorTests.UnsavedWorkTests testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved]' passed (0.795 seconds).
+      1078: Test Case '-[PDFEditorTests.BreakTests testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved]' passed (0.572 seconds).
+
+P7  Undo after Save
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      1033: PDFEditorTests/BreakTests.swift:109: error: -[PDFEditorTests.BreakTests testUndoAfterSavingGoesBack] : XCTAssertEqual failed: ("180") is not equal to ("0") - the second Undo goes back to the page as it was open
+      1034: Test Case '-[PDFEditorTests.BreakTests testUndoAfterSavingGoesBack]' failed (0.602 seconds).
+      1036: PDFEditorTests/BreakTests.swift:122: error: -[PDFEditorTests.BreakTests testUndoOfTheOnlyChangeAfterSaving] : XCTAssertEqual failed: ("90") is not equal to ("0") - Undo does something
+      1037: Test Case '-[PDFEditorTests.BreakTests testUndoOfTheOnlyChangeAfterSaving]' failed (0.515 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      975: Test Case '-[PDFEditorTests.UnsavedWorkTests testUndoAfterSavingGoesBack]' passed (0.839 seconds).
+      977: Test Case '-[PDFEditorTests.UnsavedWorkTests testUndoOfTheOnlyChangeAfterSaving]' passed (0.919 seconds).
+      1117: Test Case '-[PDFEditorTests.BreakTests testUndoAfterSavingGoesBack]' passed (0.532 seconds).
+      1119: Test Case '-[PDFEditorTests.BreakTests testUndoOfTheOnlyChangeAfterSaving]' passed (0.496 seconds).
+
+P9  scanning past 50 pages closes the app
+   BEFORE  run 52994363821, job 164084657811 "iOS app compiles", 22fb6a06 (iPhone and iPad simulators in one job)
+      1047: Swift/Collection.swift:1329: Fatal error: Can't take a prefix of negative length from a collection
+      1048: 2026-12-31 16:34:36.979840+0000 PDFEditor[26786:83215] Swift/Collection.swift:1329: Fatal error: Can't take a prefix of negative length from a collection
+      1222: PDFEditorUITests/ScanTests.swift:204: error: -[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages] : XCTAssertFalse failed - one spread, two pages
+      1223: Test Case '-[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages]' failed (219.924 seconds).
+      1224: Test Case '-[PDFEditorUITests.ScanTests testIDModeComposesFrontAndBackOnOnePage]' passed (36.445 seconds).
+   AFTER   run 53024763879, job 164186410650 "iPhone", PR 171 at 7fea217e
+      989: Test Case '-[PDFEditorTests.CloudScanTests testABookScannedPastTheLimitKeepsItsPagesAndSaysWhatIsLeftOut]' passed (77.151 seconds).
+      1132: Test Case '-[PDFEditorTests.ZBreakCrashTests testABookScannedPastTheLimitDoesNotEndTheApp]' passed (38.152 seconds).
+      1617: PDFEditorUITests/ScanTests.swift:216: error: -[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages] : XCTAssertFalse failed - one spread, two pages: ["صفحة 1 من 4", "صفحة 2 من 4", "صفحة 3 من 4", "ص
+      1618: Test Case '-[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages]' failed (228.488 seconds).
+      1619: PDFEditorUITests/ScanTests.swift:205: error: -[PDFEditorUITests.ScanTests testIDModeComposesFrontAndBackOnOnePage] : XCTAssertEqual failed: ("2") is not equal to ("1") - both sides on one page
+      1620: Test Case '-[PDFEditorUITests.ScanTests testIDModeComposesFrontAndBackOnOnePage]' failed (41.619 seconds).
+   AFTER   run 53024763879, job 164186410971 "iPad older tests"
+      982: PDFEditorUITests/ScanTests.swift:216: error: -[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages] : XCTAssertFalse failed - one spread, two pages: ["صفحة 1 من 4", "صفحة 2 من 4", "صفحة 3 من 4", "ص
+      983: Test Case '-[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages]' failed (223.901 seconds).
+      984: PDFEditorUITests/ScanTests.swift:205: error: -[PDFEditorUITests.ScanTests testIDModeComposesFrontAndBackOnOnePage] : XCTAssertEqual failed: ("2") is not equal to ("1") - both sides on one page
+      985: Test Case '-[PDFEditorUITests.ScanTests testIDModeComposesFrontAndBackOnOnePage]' failed (43.057 seconds).
+
+What the lines above say, row by row (iPhone and iPad SIMULATORS, read from logs)
+---------------------------------------------------------------------------------
+P1  iPhone: the unit test and the screen test fail before and pass after, in the tester's copy
+    and the builder's. iPad: the screen test fails after in both copies, "Timed out while
+    evaluating UI query" once the signature is placed (row P34). Not passed whole.
+P2  iPhone: the unit test fails before and passes after. iPad: unit tests were not run there.
+P3  iPhone: the unit test fails before and passes after (both copies); the builder's screen test
+    testSaveAsksWhenTheFileWasChangedSomewhereElse fails on the iPhone (its tester: the test
+    looked in the wrong list, mended in bd6e2275, not in this run) and passes on the iPad.
+P4, P6, P7  iPhone: each unit test fails before and passes after (both copies). iPad: not run.
+P5  NOT passed. The unit test still fails on the iPhone in both copies; the two screen tests
+    fail on the iPhone, and on the iPad each passes in one copy and fails in the other. Its
+    tester says the tests looked too early and are mended in bd6e2275, which this run lacks.
+P9  The crash is in the log before (lines 16:36:57, "Fatal error: Can't take a prefix of negative
+    length from a collection"). After, on the iPhone, the tester's test and the builder's pass.
+    Neighbours: ScanTests fails 3 of 3 on the iPhone and on the iPad; of these
+    testIDModeComposesFrontAndBackOnOnePage PASSED in the run before and fails in this one
+    ("2" pages for one card; a book spread gives 4). That is row P32, repair 0c9a9f0b built and
+    not run. iPad: the crash test was not run there. Not passed.
+
+Neighbours on the iPhone in the run after (same job): UnsavedWorkTests 21 of 22 (the one is
+P5's), CloudScanTests 9 of 9, DocumentModelTests 4 of 4, LibraryTests 21 of 21, SigningTests 15
+of 15, SignatureStoreTests 1 of 1, EditTests 19 of 19. BreakTests 27 of 31 (the four: the finger
+on the page, read aloud twice, P5's). UnsavedWorkUITests 1 of 3, BreakUITests 4 of 8.
+
+Not done: nothing was run by the judge; no real iPhone or iPad; no run that has bd6e2275 or
+0c9a9f0b (run 53050106708 on b9896024 was still going at 23:25 UTC).
