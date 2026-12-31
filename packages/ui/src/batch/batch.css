@@ -108,6 +108,13 @@
   overflow-wrap: anywhere;
 }
 
+/* What its result does not have: read as a sentence, not as a state. */
+.batch-file-left-out {
+  font-size: var(--text-callout);
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+
 .batch-file[data-state="failed"] .batch-file-state {
   color: var(--destructive);
 }

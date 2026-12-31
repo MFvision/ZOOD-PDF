@@ -173,6 +173,12 @@ impl OutlineGlyph {
         self.font.glyph_advance_width(self.char_code)
     }
 
+    /// The `/BaseFont` of this glyph's font without a subset's tag, whatever
+    /// kind of font it is and whether or not its program is in the file.
+    pub fn postscript_name(&self) -> Option<&str> {
+        self.font.postscript_name()
+    }
+
     /// Get the cache key for this glyph's font.
     ///
     /// This identifies the font uniquely, even when `font_data()` returns `None`

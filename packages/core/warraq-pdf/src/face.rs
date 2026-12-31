@@ -413,6 +413,17 @@ fn text_of(doc: &Document, o: &Object) -> Option<String> {
     Some(String::from_utf8_lossy(bytes).into_owned())
 }
 
+/// The face a `/BaseFont` alone tells of; `None` when it holds no family.
+pub fn face_of_name(base: &str) -> Option<OriginalFace> {
+    let name = parse_base_font(base);
+    (!name.family.is_empty()).then(|| OriginalFace {
+        class: class_from_family(&name.family),
+        family: name.family,
+        weight: name.weight.unwrap_or(400).clamp(100, 900),
+        italic: name.italic,
+    })
+}
+
 /// The face a font dictionary describes; `None` when it names none (a
 /// Type 3 font, a dictionary that is not a font).
 pub fn face_of(doc: &Document, font: &Dictionary) -> Option<OriginalFace> {

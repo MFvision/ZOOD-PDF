@@ -235,7 +235,8 @@ enum Signing {
     }
 
     /// The sentence to show for a failure. The core's codes arrive as
-    /// `CoreError.sign(code:message:)`; anything else is shown as it came.
+    /// `CoreError.sign(code:message:)`; anything else in the words every
+    /// refusal of the core has (`CoreError.errorDescription`).
     static func message(for error: any Error) -> String {
         guard let error = error as? CoreError else { return error.localizedDescription }
         switch error.code {
@@ -250,7 +251,7 @@ enum Signing {
         case "E_SIGNED_TOO_LARGE":
             return String(localized: "This file is too large to sign on this device.")
         default:
-            return error.message
+            return error.localizedDescription
         }
     }
 

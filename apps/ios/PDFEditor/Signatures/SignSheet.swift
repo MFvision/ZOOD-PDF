@@ -188,7 +188,7 @@ struct SignSheet: View {
         Section("Reason and place") {
             TextField("Reason", text: $reason)
                 .accessibilityIdentifier("sign.reason")
-            TextField("Place", text: $location)
+            TextField("Location", text: $location)
                 .accessibilityIdentifier("sign.location")
             TextField("Contact", text: $contact)
                 .accessibilityIdentifier("sign.contact")

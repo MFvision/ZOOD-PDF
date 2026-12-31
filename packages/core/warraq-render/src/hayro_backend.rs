@@ -934,6 +934,30 @@ impl RenderDoc for HayroDoc {
         Ok((glyphs, dev.marked))
     }
 
+    fn looks(&self, index: usize) -> Result<crate::Looks, RenderError> {
+        let page = self
+            .pdf
+            .pages()
+            .get(index)
+            .ok_or(RenderError::Page(index))?;
+        let (w, h) = page.render_dimensions();
+        let cache = InterpreterCache::new();
+        let mut ctx = Context::new(
+            page.initial_transform(true).to_kurbo(),
+            Rect::new(0.0, 0.0, w as f64, h as f64),
+            &cache,
+            page.xref(),
+            InterpreterSettings {
+                render_annotations: false,
+                ..InterpreterSettings::default()
+            },
+        );
+        let mut dev = crate::looks::LookDevice::default();
+        interpret_page(page, &mut ctx, &mut dev);
+        interpret_annotations(page, &mut ctx, &mut dev);
+        Ok(dev.finish())
+    }
+
     fn drawing(&self, index: usize) -> Result<crate::Drawing, RenderError> {
         let page = self
             .pdf

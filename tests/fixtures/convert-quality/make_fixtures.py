@@ -304,8 +304,8 @@ STAND_INS = {
 }
 
 
-def make_pdfs():
-    """LibreOffice prints the two files; the repo's own OFL faces stand in for the Arabic ones."""
+def make_pdfs(names=("deck-fonts.pptx", "doc-tables.docx")):
+    """LibreOffice prints the files; the repo's own OFL faces stand in for the Arabic ones."""
     fonts = os.path.normpath(os.path.join(HERE, "..", "..", "fonts"))
     with tempfile.TemporaryDirectory() as tmp:
         config = os.path.join(tmp, "fonts.conf")
@@ -320,7 +320,7 @@ def make_pdfs():
                 + "</fontconfig>"
             )
         env = dict(os.environ, FONTCONFIG_FILE=config, HOME=tmp)
-        for name in ("deck-fonts.pptx", "doc-tables.docx"):
+        for name in names:
             subprocess.run(
                 ["soffice", f"-env:UserInstallation=file://{tmp}/profile", "--headless", "--convert-to", "pdf", "--outdir", HERE, os.path.join(HERE, name)],
                 check=True,
