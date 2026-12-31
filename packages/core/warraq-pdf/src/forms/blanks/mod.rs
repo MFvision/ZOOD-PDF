@@ -25,7 +25,7 @@ use warraq_text::PositionedGlyph;
 
 use super::detect::{
     below, beside, further, inside, marks_of, reads_from_right, same_place, settled, Found, Mark,
-    Proposal,
+    Proposal, Rule,
 };
 use super::scan::{Line, Seen};
 
@@ -50,12 +50,14 @@ pub struct PicturePage<'a> {
 /// Proposes fields for a page's picture.
 pub fn detect_in_picture(page: &PicturePage) -> Vec<Proposal> {
     let groups = boxes::closing(page.seen);
-    let sheet = Sheet::new(page, boxes::closed(&groups, page.width, page.height));
+    let cells = boxes::closed(&groups, page.seen, page.width, page.height);
+    let sheet = Sheet::new(page, cells);
     let mut votes = Votes::default();
 
     let mut found: Vec<Found> = Vec::new();
     let mut rows = boxes::letter_boxes(&sheet);
-    let lines = lines::Lines::of(&sheet, &groups.concat(), &mut rows);
+    let sides: Vec<Rule> = groups.concat().iter().map(|(rule, _)| *rule).collect();
+    let lines = lines::Lines::of(&sheet, &sides, &mut rows);
     let in_a_row = |r: [f32; 4]| {
         rows.iter()
             .any(|(row, _)| inside(*row, (r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0))
@@ -218,6 +220,19 @@ impl<'a> Sheet<'a> {
         self.label_beside(nearer, side, others)
             .filter(|label| label.to - label.from <= 170.0)
     }
+}
+
+/// The middle one of some values.
+fn middle(values: impl Iterator<Item = f32>) -> Option<f32> {
+    let mut v: Vec<f32> = values.collect();
+    v.sort_by(f32::total_cmp);
+    v.get(v.len() / 2).copied()
+}
+
+/// Whether print between two heights is set at a line's own level, half over
+/// it and half under: the figures of a chart's scale are.
+fn at_level([head, foot]: [f32; 2], y: f32) -> bool {
+    ((head + foot) / 2.0 - y).abs() <= 0.2 * (foot - head) + 0.3
 }
 
 /// Whether a line is a side of one of the cells.

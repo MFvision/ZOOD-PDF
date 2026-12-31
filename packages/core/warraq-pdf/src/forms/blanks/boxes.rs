@@ -1,7 +1,7 @@
 //! Boxes to write in or to tick, on a page's picture: which of its lines
 //! close cells, which cells are a row of letter boxes, and which of the empty
 //! ones a form means to be filled in.
-use super::{captioned, Label, Sheet, Side, Votes, MAX_CANDIDATES};
+use super::{at_level, captioned, middle, Label, Sheet, Side, Votes, MAX_CANDIDATES};
 use crate::forms::detect::{
     above, area, cell_above, cells, empty_cells, inside, merge_rules, neighbour, same_place, Found,
     Mark, Rule,
@@ -15,6 +15,8 @@ const MAX_STEPS: usize = 4_000_000;
 /// Cells of one page at most: a sheet of squared paper has more, and nobody
 /// wants a field in each of its squares.
 const MAX_CELLS: usize = 2000;
+/// Lines of one table that are looked at for a chart's figures at most.
+const MAX_LEVELS: usize = 60;
 
 /// How far a line may stop short of the one it should meet, in points: a
 /// corner that did not come through, or a rounded one. The side of a long
@@ -33,8 +35,9 @@ const MEET: f32 = 1.5;
 /// The picture's lines as the sides of cells, a group for each table, box
 /// and row of boxes: lines that meet one another. A side the scan broke is
 /// made whole, an end that stops short of the line it should meet is carried
-/// to it, and a line that meets no two others is no side of anything.
-pub(super) fn closing(seen: &Seen) -> Vec<Vec<Rule>> {
+/// to it, and a line that meets no two others is no side of anything. With
+/// each, whether it is ruled, and not the edge of something shaded.
+pub(super) fn closing(seen: &Seen) -> Vec<Vec<(Rule, bool)>> {
     let (across, down): (Vec<Line>, Vec<Line>) = seen
         .rules
         .iter()
@@ -71,15 +74,16 @@ pub(super) fn closing(seen: &Seen) -> Vec<Vec<Rule>> {
             }
         }
     }
-    let mut out: std::collections::BTreeMap<usize, Vec<Rule>> = Default::default();
+    let mut out: std::collections::BTreeMap<usize, Vec<(Rule, bool)>> = Default::default();
     for (i, l) in across.iter().chain(&down).enumerate() {
         let of = root(&mut group, i);
-        out.entry(of).or_default().push(Rule {
+        let rule = Rule {
             horizontal: l.horizontal,
             at: l.at,
             from: l.from,
             to: l.to,
-        });
+        };
+        out.entry(of).or_default().push((rule, !l.edge));
     }
     out.into_values()
         .map(|mut group| {
@@ -93,9 +97,10 @@ pub(super) fn closing(seen: &Seen) -> Vec<Vec<Rule>> {
 
 /// The sides a table leaves open at its left and right: its rows' lines end
 /// one under another, where no line runs down. A person sees them closed.
-fn open_ends(group: &[Rule]) -> Vec<Rule> {
-    let (across, down): (Vec<&Rule>, Vec<&Rule>) = group.iter().partition(|r| r.horizontal);
-    let mut out: Vec<Rule> = Vec::new();
+fn open_ends(group: &[(Rule, bool)]) -> Vec<(Rule, bool)> {
+    let (across, down): (Vec<&Rule>, Vec<&Rule>) =
+        group.iter().map(|(r, _)| r).partition(|r| r.horizontal);
+    let mut out: Vec<(Rule, bool)> = Vec::new();
     if down.is_empty() {
         return out;
     }
@@ -112,12 +117,13 @@ fn open_ends(group: &[Rule]) -> Vec<Rule> {
             left = others;
             if same.len() >= 2 {
                 let at = same.iter().map(|r| side(r)).sum::<f32>() / same.len() as f32;
-                out.push(Rule {
+                let end = Rule {
                     horizontal: false,
                     at,
                     from: same.iter().map(|r| r.at).fold(f32::MAX, f32::min),
                     to: same.iter().map(|r| r.at).fold(f32::MIN, f32::max),
-                });
+                };
+                out.push((end, false));
             }
         }
     }
@@ -191,16 +197,46 @@ fn carried(lines: &mut Vec<Line>, others: &[Line]) {
 }
 
 /// The cells each group of lines closes.
-pub(super) fn closed(groups: &[Vec<Rule>], width: f32, height: f32) -> Vec<[f32; 4]> {
+pub(super) fn closed(
+    groups: &[Vec<(Rule, bool)>],
+    seen: &Seen,
+    width: f32,
+    height: f32,
+) -> Vec<[f32; 4]> {
     let mut steps = MAX_STEPS;
     let mut out: Vec<[f32; 4]> = Vec::new();
-    for group in groups {
-        out.extend(cells(&merge_rules(group), width, height, &mut steps));
+    for group in groups.iter().filter(|g| !is_a_chart(g, seen)) {
+        let rules: Vec<Rule> = group.iter().map(|(rule, _)| *rule).collect();
+        out.extend(cells(&merge_rules(&rules), width, height, &mut steps));
         if steps == 0 || out.len() > MAX_CELLS {
             return Vec::new();
         }
     }
     out
+}
+
+/// Whether the lines of a group are a chart's: most of them have a figure at
+/// their end, at their own level. A table's words stand between its lines.
+fn is_a_chart(group: &[(Rule, bool)], seen: &Seen) -> bool {
+    let body = seen.body;
+    let print = seen.print.get(..seen.solid).unwrap_or(&seen.print);
+    // The heights lines run at, and whether one has its figure there.
+    let mut levels: Vec<(f32, bool)> = Vec::new();
+    let ruled = |(l, ruled): &&(Rule, bool)| *ruled && l.horizontal && l.to - l.from > 3.0 * body;
+    for (l, _) in group.iter().filter(ruled).take(MAX_LEVELS) {
+        let figured = print.iter().any(|p| {
+            let apart = (l.from - p[2]).max(p[0] - l.to);
+            (0.0..=1.5 * body).contains(&apart)
+                && (0.3 * body..=1.2 * body).contains(&(p[3] - p[1]))
+                && at_level([p[1], p[3]], l.at)
+        });
+        match levels.iter_mut().find(|(y, _)| (y - l.at).abs() <= 3.0) {
+            Some((_, before)) => *before |= figured,
+            None => levels.push((l.at, figured)),
+        }
+    }
+    let figured = levels.iter().filter(|l| l.1).count();
+    figured >= 3 && figured * 5 >= levels.len() * 3
 }
 
 /// The smallest cell a place lies in, of those a good deal larger than it.
@@ -496,13 +532,6 @@ impl Caption {
             && cell[3] - foot >= Self::ROOM.max(Self::SHARE * h))
         .then_some(Caption { cell, foot, tall })
     }
-}
-
-/// The middle one of some values.
-fn middle(values: impl Iterator<Item = f32>) -> Option<f32> {
-    let mut v: Vec<f32> = values.collect();
-    v.sort_by(f32::total_cmp);
-    v.get(v.len() / 2).copied()
 }
 
 /// The room under the labels of cells that have their label inside them. In a

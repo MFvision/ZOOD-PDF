@@ -2,7 +2,7 @@
 //! rows of short dashes for a letter each, and dates in three parts, with or
 //! without a line under them. And not the lines that are something else: the
 //! side of a cell, the rule under a heading, a line that is written on.
-use super::{captioned, closes, Label, Sheet, Side, Votes, MAX_CANDIDATES};
+use super::{at_level, captioned, closes, middle, Label, Sheet, Side, Votes, MAX_CANDIDATES};
 use crate::forms::detect::{above, inside, Found, Mark, Rule};
 use crate::forms::scan::Line;
 
@@ -218,6 +218,25 @@ impl Lines {
                 kept[i] = (0..lines.len()).any(like);
             }
         }
+        // A label over the line, at one end of it, when another line has one
+        // that stands as far over it.
+        let over: Vec<Option<(Side, f32)>> = lines
+            .iter()
+            .map(|l| {
+                let good = l.on_line.is_none() && l.thick < 1.9;
+                good.then(|| over_it(l, &lines, sheet)).flatten()
+            })
+            .collect();
+        for i in 0..lines.len() {
+            let Some((side, gap)) = over[i] else { continue };
+            let alike = |(j, o): (usize, &Option<(Side, f32)>)| {
+                j != i && o.is_some_and(|(s, g)| s == side && (g - gap).abs() <= 3.5)
+            };
+            if !kept[i] && over.iter().enumerate().any(alike) {
+                kept[i] = true;
+                votes.label(side);
+            }
+        }
         // Lines under one another, alike and with nothing between them, are
         // for a longer answer: two or more of a kind, or going on from a kept
         // one.
@@ -251,6 +270,9 @@ impl Lines {
             }
         }
         for i in contents(&lines, &labels) {
+            kept[i] = false;
+        }
+        for i in scales(&lines, &labels, sheet.seen.body) {
             kept[i] = false;
         }
         let mut out: Vec<Found> = lines
@@ -345,6 +367,65 @@ impl Labels {
     }
 }
 
+/// The label that stands over a line, at the end one begins to write from,
+/// with room to write between the two; and how far over it. A heading stands
+/// close over its rule, the last line of a paragraph has the others over it,
+/// and an entry of a list stands midway between two rules.
+fn over_it(l: &Candidate, all: &[Candidate], sheet: &Sheet) -> Option<(Side, f32)> {
+    let body = sheet.seen.body;
+    let near = |m: &&Mark| {
+        m.x1 > l.from - 9.0 && m.x0 < l.to + 9.0 && m.bottom < l.row(m.cx()) - LEAST_ROOM
+    };
+    let foot = sheet
+        .solid()
+        .iter()
+        .filter(near)
+        .map(|m| m.bottom)
+        .fold(f32::MIN, f32::max);
+    let gap = l.y - foot;
+    if !((1.05 * body).max(12.0)..=46.0).contains(&gap) {
+        return None;
+    }
+    // Its row, and what stands right over that.
+    let on_row = |m: &&Mark| m.bottom > foot - 0.9 * body && m.top < foot;
+    let mut row: Vec<&Mark> = sheet
+        .solid()
+        .iter()
+        .filter(on_row)
+        .filter(|m| m.x1 > l.from - 30.0 && m.x0 < l.to + 30.0)
+        .collect();
+    row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    let (from, first) = (row.first()?.x0, row.first()?.x1);
+    let head = row.iter().map(|m| m.top).fold(f32::MAX, f32::min);
+    let mut to = first;
+    for m in &row {
+        if m.x0 - to > 1.6 * body {
+            return None;
+        }
+        to = to.max(m.x1);
+    }
+    let side = if (to - l.to).abs() <= 9.0 {
+        Side::Right
+    } else if (from - l.from).abs() <= 9.0 {
+        Side::Left
+    } else {
+        return None;
+    };
+    let most = if l.length() < 170.0 { 0.95 } else { 0.6 };
+    let tall = middle(row.iter().map(|m| m.bottom - m.top))?;
+    let stacked = sheet
+        .solid()
+        .iter()
+        .any(|m| m.x1 > from && m.x0 < to && m.cy() < head && m.bottom > head - 0.8 * body);
+    let ceiling = all
+        .iter()
+        .filter(|o| o.y < head && o.from < to && o.to > from)
+        .map(|o| head - o.y)
+        .fold(f32::MAX, f32::min);
+    let listed = ceiling < 46.0 && gap < 1.15 * ceiling;
+    (to - from <= most * l.length() && tall <= body && !stacked && !listed).then_some((side, gap))
+}
+
 /// Whether a line like this one follows right under what is printed under
 /// it: the two are the frame of a title.
 fn underlined(l: &Candidate, sheet: &Sheet) -> bool {
@@ -423,6 +504,37 @@ fn contents(lines: &[Candidate], labels: &[Labels]) -> Vec<usize> {
                 .filter(|&&j| (edge(j) - edge(i)).abs() <= 3.0)
                 .count();
             if alike >= 5 {
+                out.push(i);
+            }
+        }
+    }
+    out
+}
+
+/// The lines of a chart: three or more, one under another, each with a short
+/// figure at its end, half over it and half under. A label stands on its line.
+fn scales(lines: &[Candidate], labels: &[Labels], body: f32) -> Vec<usize> {
+    let mut out = Vec::new();
+    for left in [true, false] {
+        let figured: Vec<usize> = (0..lines.len())
+            .filter(|&i| {
+                let label = if left {
+                    labels[i].left
+                } else {
+                    labels[i].right
+                };
+                label.is_some_and(|l| {
+                    let y = lines[i].row(if left { lines[i].from } else { lines[i].to });
+                    l.to - l.from <= 2.5 * body && at_level([l.head, l.foot], y)
+                })
+            })
+            .collect();
+        for &i in &figured {
+            let alike = |j: &&usize| {
+                let (a, b) = (&lines[i], &lines[**j]);
+                (a.from - b.from).abs() <= 3.0 && (a.to - b.to).abs() <= 3.0
+            };
+            if figured.iter().filter(alike).count() >= 3 {
                 out.push(i);
             }
         }
