@@ -24,6 +24,9 @@ on:
       only:
         description: 'Only these tests, in place of the usual ones (several: with spaces). Screen tests run on the iPhone and the iPad'
         default: ''
+      signed:
+        description: 'Tests that need the Keychain, where My details are kept (several: with spaces): the app is signed for the simulator first. iPhone only'
+        default: ''
       older:
         description: 'Older commits to run the screen tests named in "only" on as well (with spaces), to see since when they fail'
         default: ''
@@ -46,7 +49,8 @@ jobs:
   compile:
     name: iOS app compiles
     runs-on: macos-latest
-    timeout-minutes: 90
+    # Several older commits in one run are several builds (asked for by hand).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode on the runner
@@ -179,6 +183,29 @@ jobs:
             done
             xcrun simctl shutdown "$device" || true
           done
+          exit $status
+      # An unsigned app has no Keychain, so My details come back empty and the
+      # autofill sheet offers nothing: the screen test for it failed on GitHub's
+      # Mac for that alone (2026-12-31). A simulator takes a build signed with no
+      # certificate.
+      - name: The tests that need the Keychain, in a signed app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.signed != '' }}
+        env:
+          SIGNED: ${{ inputs.signed }}
+        run: |
+          sign=(CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=)
+          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 "${sign[@]}" \
+            build-for-testing > signed-build.log 2>&1 || { grep 'error:' signed-build.log | sort -u | head -40; exit 1; }
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          only=()
+          for test in $SIGNED; do only+=("-only-testing:$test"); done
+          status=0
+          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+            -destination "id=$device" "${sign[@]}" "${only[@]}" \
+            test-without-building > signed-test.log 2>&1 || status=$?
+          grep -E "Test Case .*(passed|failed|skipped)|error:|WARRAQ_AI|Executed [0-9]+ test" signed-test.log | awk '!seen[$0]++' | cut -c1-900 | head -80 || true
           exit $status
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
