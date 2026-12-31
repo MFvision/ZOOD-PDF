@@ -301,6 +301,9 @@ struct Grid {
     /// Rules under it, as wide as it is, that none of its rules down reach:
     /// a table with a shaded or boxed heading and rows ruled across only.
     below: Vec<f32>,
+    /// Its missing borders leave cells that are no rectangles: boxes that
+    /// happen to touch, as shading behind words does, more often than a table.
+    irregular: bool,
 }
 
 impl Grid {
@@ -432,6 +435,7 @@ fn grids(drawn: &[Drawn]) -> Vec<Grid> {
             spans,
             open,
             below,
+            irregular: !rectangular,
         });
     }
     out
@@ -563,12 +567,17 @@ pub fn page_items(
         let drawn: Vec<Drawn> = drawn.iter().map(|r| turn.rule(r)).collect();
         let lines = warraq_text::reconstruct_lines(&glyphs);
         let mut items = level_items(&lines, &glyphs, &drawn);
+        let mut tables = 0usize;
         for item in &mut items {
             if let PageItem::Table(table) = item {
                 table.placed = false;
+                tables += 1;
             }
         }
-        return items;
+        // Without one, its lines stay as the page's own reading has them.
+        if tables > 0 {
+            return items;
+        }
     }
     level_items(lines, glyphs, drawn)
 }

@@ -16,8 +16,6 @@ use super::{
 
 /// Lines further apart than this many line heights end a table.
 const ROW_GAP: f32 = 2.5;
-/// Room between two texts, in ems, that may part two columns.
-const NARROW: f32 = 0.15;
 /// More columns than this are no table.
 const MOST_COLUMNS: usize = 200;
 /// The page's width is looked at in at most this many steps.
@@ -63,7 +61,24 @@ impl Row {
         let over = own
             .windows(2)
             .any(|w| w[0].last() - w[1].x0 > 0.3 * w[0].size.min(w[1].size));
-        let apart = over.then(|| own.iter().filter_map(|s| alone(&line, s, glyphs)).collect());
+        let apart = over.then(|| {
+            // Words of one text stand close and clear of each other.
+            let mut texts: Vec<Stretch> = Vec::new();
+            for s in &own {
+                match texts.last_mut() {
+                    Some(last)
+                        if s.x0 > last.last() && s.x0 - last.x1 <= ink::WORDS * last.size =>
+                    {
+                        last.take(s);
+                    }
+                    _ => texts.push((*s).clone()),
+                }
+            }
+            texts
+                .iter()
+                .filter_map(|s| alone(&line, s, glyphs))
+                .collect()
+        });
         let size = (line.height / 1.2).max(1.0);
         let narrow = own
             .windows(2)
@@ -178,7 +193,7 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
     ends.sort_by(f32::total_cmp);
     // A narrow gap parts two columns when other lines have a gap that begins
     // or ends just there, and hardly a line writes across it.
-    let often = 2.max(rows.len().div_ceil(3));
+    let often = 3.max(rows.len().div_ceil(3));
     let parts = |(a, b): (f32, f32)| {
         ink::near(&begins, a).max(ink::near(&ends, b)) >= often
             && (written.at(a)..=written.at(b)).any(|k| written.count[k] <= rows.len() / 10)
@@ -288,7 +303,7 @@ fn part_touching(
             if s.x0 < cell.x0 - 0.5 || s.x1 > cell.x1 + 0.5 {
                 continue;
             }
-            let parts = s.clone().split_at_columns(&starts, &ends, &[]);
+            let parts = s.clone().split_at_columns(&starts, &ends, false);
             seams.extend(parts.windows(2).map(|w| (w[0].x1, w[1].x0)));
             over_each_other |= seams.last().is_some_and(|(a, b)| parts.len() > 1 && a > b);
             texts.extend(parts);
@@ -574,7 +589,8 @@ fn under_headings(
 }
 
 /// Whether `rows[at]`, a line of one text between lines of several, is a row
-/// of their table with one cell filled: it stands over one column.
+/// of their table with one cell filled: it stands over one column. Of three
+/// columns or more: two are as likely a page of prose set in two.
 fn sits_in(rows: &[Row], at: usize, glyphs: &[PositionedGlyph]) -> bool {
     let Some(whole) = table(rows, glyphs) else {
         return false;
@@ -588,7 +604,7 @@ fn sits_in(rows: &[Row], at: usize, glyphs: &[PositionedGlyph]) -> bool {
         })
     };
     let before = table(&rows[..at], glyphs).map_or(0, |t| t.widths.len());
-    one(&whole, at) && whole.widths.len() >= before
+    whole.widths.len() >= before.max(3) && one(&whole, at)
 }
 
 fn as_line(line: TextLine, cells: Vec<LineCell>) -> PageItem {
@@ -611,7 +627,7 @@ pub(super) fn items(
     // Without drawn spaces a narrow gap says nothing.
     let spaces = Spaces::of(glyphs);
     // More than the letters of one text stand apart.
-    let narrow = NARROW.max(ink::apart(glyphs).0 + 0.02);
+    let narrow = ink::NARROW.max(ink::apart(glyphs).0 + 0.02);
     if spaces.any() {
         let homes = ink::homes(
             &lines,

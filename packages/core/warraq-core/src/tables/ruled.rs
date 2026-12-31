@@ -21,6 +21,8 @@ pub(super) struct Piece {
     pub cell: usize,
     /// Whether a rule runs through it.
     cut: bool,
+    /// Whether one does, and it is set against no edge of its cell.
+    adrift: bool,
 }
 
 /// What stands inside a grid.
@@ -171,6 +173,18 @@ fn home(part: &Stretch, cells: &[(usize, f32, f32)]) -> Option<usize> {
     })
 }
 
+/// Whether `part` is set against an edge of `cell`, or centred in it.
+fn set_against(part: &Stretch, cell: usize, cells: &[(usize, f32, f32)]) -> bool {
+    cells
+        .iter()
+        .filter(|c| c.0 == cell)
+        .any(|(_, left, right)| {
+            (part.x0 - left).abs() <= PADDING
+                || (part.x1 - right).abs() <= PADDING
+                || (part.middle() - (left + right) / 2.0).abs() <= 1.5
+        })
+}
+
 /// `placed`, a text that runs into the next column's parted from it.
 fn placed(grid: &Grid, stretches: &[&Stretch], lines: &[TextLine]) -> Inside {
     let first = placed_as_drawn(grid, stretches, lines, None);
@@ -229,7 +243,7 @@ fn placed(grid: &Grid, stretches: &[&Stretch], lines: &[TextLine]) -> Inside {
         .flat_map(|s| {
             if grid.xs.iter().any(|x| s.cut_at(*x)) {
                 (*s).clone()
-                    .split_at_columns(&edges.starts, &edges.ends, &grid.xs)
+                    .split_at_columns(&edges.starts, &edges.ends, true)
             } else {
                 vec![(*s).clone()]
             }
@@ -278,10 +292,12 @@ fn placed_as_drawn(
                     .map(|c| c.0)
             };
             if let Some(cell) = cell {
+                let adrift = cut && !set_against(&part, cell, cells);
                 inside.pieces.push(Piece {
                     stretch: part,
                     cell,
                     cut,
+                    adrift,
                 });
             }
         }
@@ -480,11 +496,20 @@ fn grow_down(grid: &mut Grid, stretches: &[Stretch], taken: &[bool]) {
             rows[r].0.extend(band(&grid.xs, part.middle()));
         }
     }
-    for (row, y) in rows.into_iter().zip(&ys[1..]) {
-        let (mut filled, cut) = row;
-        filled.sort_unstable();
-        filled.dedup();
-        if cut || filled.len() < 2 || grid.rows() >= super::MAX_GRID.1 {
+    // Rows down to the first a column cuts, or that is empty; and of those,
+    // down to the last with texts side by side.
+    let mut filled: Vec<usize> = Vec::new();
+    for (mut own, cut) in rows {
+        own.sort_unstable();
+        own.dedup();
+        if cut || own.is_empty() {
+            break;
+        }
+        filled.push(own.len());
+    }
+    let last = filled.iter().rposition(|n| *n >= 2).map_or(0, |k| k + 1);
+    for y in ys[1..].iter().take(last) {
+        if grid.rows() >= super::MAX_GRID.1 {
             break;
         }
         let from = grid.owner.len();
@@ -515,12 +540,15 @@ pub(super) fn fitted(
     }
     let inside = placed(&grid, &near, lines);
     // A few texts run over a rule, or stand a little out of their cells;
-    // when many do, the rules were not drawn for this text.
+    // when many do, or any that is set against no edge of a column, the
+    // rules were not drawn for this text.
     let all = inside.pieces.len() + inside.turned.len();
-    let strays = inside
+    let over = inside.pieces.iter().filter(|p| p.cut).count();
+    let adrift = inside.pieces.iter().filter(|p| p.adrift).count();
+    let out = inside
         .pieces
         .iter()
-        .filter(|p| p.cut || !fits(&grid, p.cell, p.stretch.bounds()))
+        .filter(|p| !p.cut && !fits(&grid, p.cell, p.stretch.bounds()))
         .count()
         + inside
             .turned
@@ -530,7 +558,39 @@ pub(super) fn fitted(
                 !fits(&grid, *cell, [l.x, l.y, l.x + l.width, l.y + l.height])
             })
             .count();
-    (strays * 3 <= all && side_by_side(&grid, &inside)).then_some((grid, inside))
+    let table = if grid.irregular {
+        over + out == 0
+    } else {
+        (over + out) * 3 <= all && adrift * 8 <= all
+    };
+    (table && side_by_side(&grid, &inside) && !flows_out(&grid, stretches))
+        .then_some((grid, inside))
+}
+
+/// Whether lines run on past the sides of a grid, a word inside and the next
+/// one outside: shading or boxes behind words of a paragraph.
+fn flows_out(grid: &Grid, stretches: &[Stretch]) -> bool {
+    let [x0, y0, x1, y1] = grid.bounds();
+    let level: Vec<&Stretch> = stretches
+        .iter()
+        .filter(|s| s.height() >= y0 && s.height() <= y1)
+        .collect();
+    let close =
+        |edge: f32, of: fn(&Stretch) -> f32, s: &Stretch| (of(s) - edge).abs() <= APART * s.size;
+    let runs_on = |left: &Stretch, right: &Stretch| {
+        (left.baseline - right.baseline).abs() <= 0.4 * left.size
+            && right.x0 - left.x1 <= 0.45 * left.size.min(right.size)
+    };
+    let mut flows = 0usize;
+    for edge in [x0, x1] {
+        let before: Vec<&&Stretch> = level.iter().filter(|s| close(edge, |s| s.x1, s)).collect();
+        let after: Vec<&&Stretch> = level.iter().filter(|s| close(edge, |s| s.x0, s)).collect();
+        flows += before
+            .iter()
+            .filter(|b| after.iter().any(|a| b.x0 < a.x0 && runs_on(b, a)))
+            .count();
+    }
+    flows > 0 && flows * 5 >= grid.rows()
 }
 
 /// Whether some row of a grid has text in two cells side by side. A grid

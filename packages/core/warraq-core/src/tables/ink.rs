@@ -9,14 +9,13 @@
 use warraq_text::normalize::is_mark_or_control;
 use warraq_text::{base_direction, reconstruct_lines, Direction, PositionedGlyph, TextLine};
 
+/// Room between two texts, in ems, that is as much as a space.
+pub(super) const NARROW: f32 = 0.15;
 /// Words stand at most this far apart, in ems, in a line set close.
-const WORDS: f32 = 0.45;
+pub(super) const WORDS: f32 = 0.45;
 
 /// Texts set against the same edge begin, or end, within this many points.
 const ALIGNED: f32 = 0.35;
-
-/// Text this near a rule, in points, is set beside it.
-const BESIDE: f32 = 4.0;
 
 /// Whether `x` is one of the edges columns' texts are set against.
 pub(super) fn on_edge(edges: &[f32], x: f32) -> bool {
@@ -130,6 +129,15 @@ impl Stretch {
             .chain(self.on.iter().copied())
     }
 
+    /// `other`, the next words of the same text, made part of it.
+    pub fn take(&mut self, other: &Stretch) {
+        self.marks.extend_from_slice(&other.marks);
+        self.on.extend_from_slice(&other.on);
+        self.x0 = self.x0.min(other.x0);
+        self.x1 = self.x1.max(other.x1);
+        self.digits |= other.digits;
+    }
+
     /// Its extent from its letters; `None` when it is nothing but spaces.
     fn measured(mut self) -> Option<Stretch> {
         let letters = || self.marks.iter().filter(|m| !m.space);
@@ -180,9 +188,6 @@ impl Stretch {
     /// following on as one text's do: the right edge of the letter before
     /// the seam and the left edge of the one after it, left to right.
     fn seams(&self) -> Vec<(Mark, Mark)> {
-        if self.loose {
-            return Vec::new();
-        }
         let mut marks: Vec<Mark> = self.marks.iter().copied().filter(|m| m.x1 > m.x0).collect();
         marks.sort_by(|a, b| a.x0.total_cmp(&b.x0));
         // Letters of one kind that do not follow on: where most do not, it
@@ -199,8 +204,12 @@ impl Stretch {
             })
             .map(|w| (w[0], w[1]))
             .collect();
-        if off * 3 > marks.len() {
-            return Vec::new();
+        if self.loose || off * 3 > marks.len() {
+            // Only where the kind of letter changes can one still be told.
+            return seams
+                .into_iter()
+                .filter(|(a, b)| a.kind != b.kind && ![a.kind, b.kind].contains(&Kind::Other))
+                .collect();
         }
         seams
     }
@@ -217,17 +226,14 @@ impl Stretch {
     /// The parts of it, where the end of one column's text and the start of
     /// the next touch: a text too wide for its column reaches the next one's.
     /// `starts` and `ends` are where the columns' other texts begin and end;
-    /// at one of `rules` a change of script without a space is enough.
-    pub fn split_at_columns(self, starts: &[f32], ends: &[f32], rules: &[f32]) -> Vec<Stretch> {
+    /// where a rule runs through it (`ruled`), a change of script without a
+    /// space is enough.
+    pub fn split_at_columns(self, starts: &[f32], ends: &[f32], ruled: bool) -> Vec<Stretch> {
         let mut parts = Vec::new();
         let mut rest = self;
         for (a, b) in rest.seams() {
-            let turns = !a.space && !a.goes_with(&b);
-            let by_rule = turns
-                && rules
-                    .iter()
-                    .any(|x| (a.x1 - x).abs().min((b.x0 - x).abs()) <= BESIDE);
-            if !(by_rule || on_edge(starts, b.x0) || on_edge(ends, a.x1)) {
+            let turns = ruled && !a.space && !a.goes_with(&b);
+            if !(turns || on_edge(starts, b.x0) || on_edge(ends, a.x1)) {
                 continue;
             }
             let at = (a.x0 + a.x1 + b.x0 + b.x1) / 4.0;
@@ -287,29 +293,57 @@ fn kind_of(text: &str) -> Kind {
 pub(super) struct Spaces {
     rtl: bool,
     other: bool,
+    any: bool,
 }
 
 impl Spaces {
     pub fn of(glyphs: &[PositionedGlyph]) -> Spaces {
-        let kind = |k: usize| glyphs.get(k)?.text.as_deref().map(kind_of);
-        let mut spaces = Spaces::default();
-        for (k, g) in glyphs.iter().enumerate() {
-            let space = g
-                .text
-                .as_deref()
-                .is_some_and(|t| !t.is_empty() && t.trim().is_empty());
-            if !space {
+        let level = |g: &&PositionedGlyph| g.size > 0.0 && is_level(g.angle);
+        let kind = |g: &PositionedGlyph| g.text.as_deref().map_or(Kind::Other, kind_of);
+        // In each script: spaces drawn between two letters, and gaps as wide
+        // as one between two letters drawn one after the other.
+        let (mut drawn, mut left) = ([0usize; 2], [0usize; 2]);
+        let mut any = false;
+        let mut last: Option<(&PositionedGlyph, bool)> = None;
+        for g in glyphs.iter().filter(level) {
+            let text = g.text.as_deref().unwrap_or("");
+            if !text.is_empty() && text.trim().is_empty() {
+                any = true;
+                last = last.map(|(before, _)| (before, true));
                 continue;
             }
-            // Between two letters of the script: a number's own space beside
-            // an Arabic word says nothing of the spaces between words.
-            let (before, after) = (k.checked_sub(1).and_then(kind), kind(k + 1));
-            spaces.rtl |= before == Some(Kind::Rtl) && after == Some(Kind::Rtl);
-            spaces.other |= [before, after]
-                .iter()
-                .any(|k| matches!(k, Some(Kind::Ltr | Kind::Digit)));
+            if text.chars().next().is_some_and(is_mark_or_control) {
+                continue;
+            }
+            if let Some((before, spaced)) = last {
+                let script = match (kind(before), kind(g)) {
+                    (Kind::Rtl, Kind::Rtl) => Some(0),
+                    (Kind::Ltr, Kind::Ltr) => Some(1),
+                    _ => None,
+                };
+                let room = if g.x >= before.x {
+                    g.x - (before.x + before.advance)
+                } else {
+                    before.x - (g.x + g.advance)
+                } / g.size;
+                let on_line = (g.y - before.y).abs() <= 0.1 * g.size;
+                if let (Some(script), true) = (script, on_line && (NARROW..=WORDS).contains(&room))
+                {
+                    if spaced {
+                        drawn[script] += 1;
+                    } else {
+                        left[script] += 1;
+                    }
+                }
+            }
+            last = Some((g, false));
         }
-        spaces
+        // Cells set close to the next one leave gaps as well.
+        Spaces {
+            rtl: drawn[0] > 0 && drawn[0] >= 4 * left[0],
+            other: any && drawn[1] >= left[1],
+            any,
+        }
     }
 
     /// Whether a gap between `left` and `right` with no space drawn in it
@@ -327,12 +361,13 @@ impl Spaces {
             .min_by(|a, b| a.x0.total_cmp(&b.x0));
         match (last.map(|m| m.kind), first.map(|m| m.kind)) {
             (Some(Kind::Rtl), Some(Kind::Rtl)) => self.rtl,
-            _ => self.rtl || self.other,
+            (Some(Kind::Rtl), _) | (_, Some(Kind::Rtl)) => self.any,
+            _ => self.other,
         }
     }
 
     pub fn any(&self) -> bool {
-        self.rtl || self.other
+        self.any
     }
 }
 
@@ -395,7 +430,7 @@ pub(super) fn stretches(glyphs: &[PositionedGlyph]) -> Vec<Stretch> {
     };
     let mut out: Vec<Stretch> = Vec::new();
     // Combining marks drawn since the last letter, not yet given to one.
-    let mut waiting: Vec<(usize, f32)> = Vec::new();
+    let mut waiting: Vec<(usize, f32, f32)> = Vec::new();
     // The room before the last letter: letters set apart evenly are one text.
     let mut even: Option<f32> = None;
     // Where the first and last letters of the stretch being drawn begin.
@@ -408,7 +443,7 @@ pub(super) fn stretches(glyphs: &[PositionedGlyph]) -> Vec<Stretch> {
         }
         let text = g.text.as_deref().unwrap_or("");
         if text.chars().next().is_some_and(is_mark_or_control) {
-            waiting.push((index, g.x));
+            waiting.push((index, g.x, g.y));
             continue;
         }
         let advance = if g.advance > 0.0 {
@@ -448,16 +483,24 @@ pub(super) fn stretches(glyphs: &[PositionedGlyph]) -> Vec<Stretch> {
                 false
             }
         };
-        // A mark over the letter before it is that letter's, else this one's.
+        // A mark is the letter's it is nearer to, the one before it or this
+        // one, and never a space's.
         let mut own = Vec::new();
-        for (m, x) in waiting.drain(..) {
-            let near = 0.1 * g.size;
+        for (m, x, y) in waiting.drain(..) {
+            let away = |x0: f32, x1: f32, baseline: f32| {
+                (x0 - x).max(x - x1).max(0.0) + (baseline - y).abs()
+            };
+            let here = if mark.space {
+                f32::MAX
+            } else {
+                away(mark.x0, mark.x1, g.y)
+            };
             match out.last_mut() {
                 Some(s)
                     if s.marks
-                        .last()
-                        .is_some_and(|l| x >= l.x0 - near && x <= l.x1 + near)
-                        && !(x >= mark.x0 && x <= mark.x1) =>
+                        .iter()
+                        .rfind(|l| !l.space)
+                        .is_some_and(|l| away(l.x0, l.x1, s.baseline) < here) =>
                 {
                     s.on.push(m)
                 }
@@ -491,7 +534,7 @@ pub(super) fn stretches(glyphs: &[PositionedGlyph]) -> Vec<Stretch> {
         }
     }
     if let Some(s) = out.last_mut() {
-        s.on.extend(waiting.into_iter().map(|(m, _)| m));
+        s.on.extend(waiting.into_iter().map(|(m, ..)| m));
     }
     // A number set forwards in a line set backwards jumps, and so do words
     // drawn in the order they are read: what was drawn next to each other,
