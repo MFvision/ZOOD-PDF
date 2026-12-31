@@ -365,6 +365,12 @@ export function labelKey(label: string): string {
     .slice(0, 120);
 }
 
+/**
+ * A label as its words are read: `labelKey`, with ٢ as 2. Kept apart from it
+ * because what the person taught is stored under `labelKey`'s own form.
+ */
+const readKey = (label: string): string => labelKey(label).replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
+
 /** Words that mean a detail, in Arabic and English, written as `labelKey` writes them. The longest match wins. */
 const WORDS: readonly [Target, readonly string[]][] = [
   ['nameEn', ['english name', 'name in english', 'الاسم بالانجليزي', 'الاسم بالانجليزيه', 'الاسم باللغه الانجليزيه', 'full name english']],
@@ -429,7 +435,9 @@ const PEOPLE = new Set(
 /** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني». The first is the person. */
 const ROLE = '(?:applicant|borrower|passenger|traveller|traveler|member|employee|participant|guest|visitor|customer|client|student|party|person|(?:ال|لل)?(?:متقدم|متقدمه|مسافر|مسافره|موظف|موظفه|عضو|مشارك|زائر|ضيف|عميل|شخص|طالب|طرف))';
 const ANOTHER = '(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))';
-const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?(?:[2-9]|1[0-9])))(?: |$)`);
+/** The second on, by number or letter: "Applicant B", «الطرف ب». Not the start of "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)". */
+const NUMBERED = '(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])';
+const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|contact (?:[2-9]|[bc]))(?: |$)`);
 
 /** Those people, and the bodies and things a form asks about beside them. */
 const OTHERS = new Set([
@@ -497,7 +505,7 @@ const NEEDS_THE = new Set(['ام', 'اب', 'اخ', 'ابو', 'عم', 'خال']);
 const isOther = (word: string): boolean => (NEEDS_THE.has(word) ? false : bare(word).some((w) => OTHERS.has(w)));
 /** Whether these words name a person other than the one filling the form in: a heading that does says whose the places under it are. */
 export function namesAnotherPerson(text: string): boolean {
-  const key = labelKey(text);
+  const key = readKey(text);
   return ONE_OF_SEVERAL.test(key) || OTHER_PHRASES.some((phrase) => ` ${key} `.includes(` ${phrase} `)) || key.split(' ').some((word) => !NEEDS_THE.has(word) && bare(word).some((w) => PEOPLE.has(w)));
 }
 
@@ -551,10 +559,10 @@ export type Reading = Target | 'other' | 'unsure' | null;
  * the wrong person's details may be sent.
  */
 export function readLabel(label: string, learned: Readonly<Record<string, Target>>): Reading {
-  const key = labelKey(label);
-  if (!key) return null;
-  const taught = own(learned, key);
+  const taught = own(learned, labelKey(label));
   if (taught) return taught;
+  const key = readKey(label);
+  if (!key) return null;
 
   let rest = ` ${key.replace(ASIDES, '$1')} `;
   if (ONE_OF_SEVERAL.test(key)) return 'other';
@@ -614,7 +622,7 @@ export function readLabel(label: string, learned: Readonly<Record<string, Target
  * "Contact name" was read "001301 name".
  */
 export function readsWhole(label: string): boolean {
-  let rest = ` ${labelKey(label)} `;
+  let rest = ` ${readKey(label)} `;
   for (const { phrase } of PHRASES) rest = rest.replaceAll(` ${phrase} `, ' | ');
   return rest.split(' ').every((word) => word === '' || word === '|' || (isPlain(word) && !/^\p{N}{3,}$/u.test(word)));
 }
@@ -627,7 +635,7 @@ const PARTS = new Set(list('job work employment career bank banking education qu
  * be about them.
  */
 export function headsAnUnknown(text: string): boolean {
-  const key = labelKey(text);
+  const key = readKey(text);
   if (!/(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key)) return false;
   let rest = ` ${key} `;
   for (const { phrase } of PHRASES) rest = rest.replaceAll(` ${phrase} `, ' | ');
