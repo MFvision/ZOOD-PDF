@@ -215,4 +215,60 @@ final class FormTests: XCTestCase {
         XCTAssertEqual(values["total"], "750")
         model.close()
     }
+
+    private func widget(_ name: String, in model: DocumentModel) throws -> PDFAnnotation {
+        try XCTUnwrap(model.pdf?.page(at: 0)?.annotations.first { $0.fieldName == name && $0.type == "Widget" })
+    }
+
+    private func values(in model: DocumentModel) async throws -> [String: String] {
+        let form = FormModel(model: model)
+        await form.readFields()
+        return Dictionary(form.fields.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// What is filled in on the page itself is held by PDFKit alone until it
+    /// is brought into the file: Save does, and the form works itself out.
+    func testWhatIsFilledInOnThePageIsSaved() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        let original = model.bytes
+        try widget("qty", in: model).widgetStringValue = "3"
+        try widget("price", in: model).widgetStringValue = "250"
+        model.typing.began(in: UIView())
+        try await model.save()
+        XCTAssertNil(model.typing.refusal)
+        let saved = try Data(contentsOf: try XCTUnwrap(model.url))
+        XCTAssertTrue(saved.starts(with: original), "an update of the file")
+        let kept = try await values(in: model)
+        XCTAssertEqual(kept["qty"], "3")
+        XCTAssertEqual(kept["price"], "250")
+        XCTAssertEqual(kept["total"], "750")
+        model.close()
+    }
+
+    /// A mark reads the pages again from the file: it must not take away
+    /// what was typed on them a moment before.
+    func testAMarkKeepsWhatWasFilledInOnThePage() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        let editor = AnnotationEditor(model: model)
+        try widget("qty", in: model).widgetStringValue = "7"
+        model.typing.began(in: UIView())
+        editor.addShape(.rectangle, in: CGRect(x: 40, y: 40, width: 60, height: 30), on: 0)
+        await editor.settle()
+        XCTAssertNil(editor.error)
+        let kept = try await values(in: model)
+        XCTAssertEqual(kept["qty"], "7")
+        XCTAssertEqual(editor.annotations.count, 1)
+        model.close()
+    }
+
+    /// Only looked at: nothing to save.
+    func testAFormOnlyTappedIsNotChanged() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        model.typing.began(in: UIView())
+        await model.typing.keep()
+        XCTAssertFalse(model.isEdited)
+        XCTAssertNil(model.typing.refusal)
+        XCTAssertFalse(model.typing.mayHaveTyped)
+        model.close()
+    }
 }

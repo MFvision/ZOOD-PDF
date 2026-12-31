@@ -11,6 +11,36 @@
         }
       }
     },
+    "“%@” is not a value “%@” takes. It was not kept.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "القيمة «%1$@» لا يقبلها حقل «%2$@»، فلم تُحفظ."
+          }
+        }
+      }
+    },
+    "“%@” takes %lld characters at most. It was not kept.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حقل «%1$@» لا يتسع لأكثر من %2$lld حرفًا، فلم تُحفظ القيمة."
+          }
+        }
+      }
+    },
+    "Could not keep what you filled in": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر حفظ ما كتبته"
+          }
+        }
+      }
+    },
     "“%@” is not a value “%@” takes. Nothing was filled in.": {
       "localizations": {
         "ar": {

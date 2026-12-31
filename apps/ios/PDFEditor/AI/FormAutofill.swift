@@ -80,6 +80,7 @@ enum FormAutofill {
     /// The text fields a person can type into, each with its label.
     @MainActor
     static func fields(in model: DocumentModel) async -> [FillableField] {
+        await model.typing.keep()
         guard let pdf = model.pdf else { return [] }
         var found: [FillableField] = []
         var seen: Set<String> = []

@@ -176,6 +176,7 @@ final class FormModel {
 
     /// The fields the file already has, read again after every change.
     func readFields() async {
+        await model.typing.keep()
         guard fieldsRevision != model.revision else { return }
         let revision = model.revision
         struct Answer: Decodable { let fields: [Field] }

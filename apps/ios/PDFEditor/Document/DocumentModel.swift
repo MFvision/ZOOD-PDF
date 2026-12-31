@@ -60,7 +60,9 @@ final class DocumentModel: Identifiable, Hashable {
 
     /// The bytes as they stand: edited, or the original.
     var bytes: Data { edited ?? original }
-    var isEdited: Bool { edited != nil }
+    var isEdited: Bool { edited != nil || typing.waiting }
+    /// What is filled in on the pages themselves, on its way into the file.
+    @ObservationIgnored private(set) lazy var typing = PageTyping(model: self)
     var isReady: Bool { state == .ready }
 
     /// What the document's screen has open (`DocumentScreen`), shared by
@@ -243,6 +245,7 @@ final class DocumentModel: Identifiable, Hashable {
     /// `apply` with the arguments already as JSON (empty for none).
     @discardableResult
     func apply(_ op: String, json: String = "", blobs: [Data] = [], undoManager: UndoManager? = nil) async throws -> Reply {
+        await typing.keep()
         guard let core = await readyEngine() else { throw CoreError.closed }
         let before = edited
         let reply = try await core.call(op: op, args: json, blobs: blobs)
@@ -262,6 +265,7 @@ final class DocumentModel: Identifiable, Hashable {
     /// of undo (a paragraph replaced and a line added under it).
     @discardableResult
     func applyEdit<R: Sendable>(undoManager: UndoManager? = nil, _ body: @Sendable (Core) async throws -> R) async throws -> R {
+        await typing.keep()
         guard let core = await readyEngine() else { throw CoreError.closed }
         let before = edited
         let result = try await body(core)
@@ -318,6 +322,9 @@ final class DocumentModel: Identifiable, Hashable {
     /// not be searched or copied (2026-12-31).
     func annotate(_ change: MarkChange, undoManager: UndoManager? = nil, arabicFont: Data? = nil) async throws {
         struct Args: Encodable { let password: String?; let pages: [Int]; let remove: [RemovedMark] }
+        // The pages are read again from the file after this: what was filled
+        // in on them goes in first.
+        await typing.keep()
         let reply = try await Core.callStatic(op: "file.annotate",
                                               args: Args(password: password, pages: change.pages, remove: change.removed),
                                               blobs: change.pages.isEmpty ? [bytes] : [bytes, change.marks])
@@ -332,6 +339,12 @@ final class DocumentModel: Identifiable, Hashable {
             }
         }
         try await replace(bytes: result, undoManager: undoManager)
+    }
+
+    /// Shows the file as it stands again, when what PDFKit holds is not in it.
+    func showAgain() {
+        loadPDFKit()
+        revision += 1
     }
 
     private func take(bytes: Data) {
@@ -389,6 +402,7 @@ final class DocumentModel: Identifiable, Hashable {
     /// Writes the edited bytes over the file, coordinated with anything else
     /// reading it. Only then do the original bytes change.
     func save() async throws {
+        await typing.keep()
         guard let url, let edited else { return }
         var writeError: NSError?
         var innerError: (any Error)?
