@@ -23,8 +23,9 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_fs::FsExt;
 
 const FILE_NAME: &str = "session.json";
-/// The interface's own limit is twelve tabs (`MAX_TABS`); a few more cost nothing.
-const MAX_TABS: usize = 16;
+/// The most the interface ever has open (`MAX_TABS_OUTSIDE`, for files opened
+/// from Explorer or Finder): with fewer here, a restart lost the last ones.
+const MAX_TABS: usize = 24;
 const MAX_GROUPS: usize = 16;
 const MAX_PATH: usize = 4096;
 const MAX_GROUP_NAME: usize = 60;

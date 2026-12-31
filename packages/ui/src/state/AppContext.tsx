@@ -1587,7 +1587,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         restoredGroups.push({ id, name: String(group.name ?? '').slice(0, 60), colour: group.colour, collapsed: group.collapsed === true });
       }
       const restored: DocTab<SaveTarget>[] = [];
-      for (const tab of kept.tabs.slice(0, MAX_TABS)) {
+      for (const tab of kept.tabs.slice(0, MAX_TABS_OUTSIDE)) {
         if (typeof tab.path !== 'string' || !tab.path || restored.some((one) => one.path === tab.path)) continue;
         const group = typeof tab.group === 'number' ? ids.get(tab.group) : undefined;
         restored.push({
