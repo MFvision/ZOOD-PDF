@@ -201,7 +201,7 @@ describe('smart form fill', () => {
       expect(asked(['Patient', 'Name:', 'Email:'], ['Insured', 'Name:', 'Mobile:'])).toEqual([[true, false], [true, false]]);
     });
     it('the labels say it as headings do', () => {
-      expect(asked(['', 'Patient name:', 'Insured name:', 'Mobile:'])).toEqual([[true, true, false]]);
+      expect(asked(['', 'Patient name:', 'Mobile:', 'Employee name:', 'Mobile:', 'Email:'])).toEqual([[true, true, true, true, false]]);
       expect(asked(['', 'اسم المريض:', 'اسم الموظف:'])).toEqual([[true, true]]);
     });
     it('the same person named twice, or signing at the end, stays ticked', () => {

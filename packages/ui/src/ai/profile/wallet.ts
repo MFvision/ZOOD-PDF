@@ -801,7 +801,32 @@ export function rolesIn(text: string): (number | 'self' | 'across')[] {
     .split(' ')
     .filter((word) => word !== '')
     .flatMap((word): (number | 'self' | 'across')[] => (partyOf(word) >= 0 ? [partyOf(word)] : isIn(ACROSS, word) ? ['across'] : []));
-  return namesTheFiller(text) ? [...roles, 'self'] : roles;
+  // «المؤمن له», «صاحب الحساب»: the person, in two words.
+  return namesTheFiller(text) || (key.search(HOLDER) >= 0 && !namesAnotherPerson(text)) ? [...roles, 'self'] : roles;
+}
+
+/** Whoever signs at the end is the person, whatever they are called there: "Employee declaration", «توقيع مقدم الطلب». */
+const SIGNS = /(^| )(?:declaration|acknowledge?ment|undertaking|consent|agreement|signature|(?:و|ال|وال)?(?:اقرار|تعهد|توقيع|موافقه))( |$)/;
+/** Who applies, and who is spoken to, is the one with the form in hand. */
+const YOU = new Set(list('applicant requester requestor your my personal متقدم شخصي'));
+/** One person under two of their names. */
+const ALSO: Readonly<Record<string, string>> = { staff: 'employee', client: 'customer', traveler: 'traveller', policyholder: 'holder', cardholder: 'holder', مشترك: 'مشارك' };
+/**
+ * What a heading or a label calls the person: "Patient", "Insured",
+ * «موظف»; `you` where it can be nobody but them. Each is theirs on a form
+ * that has one of them. A form that asks the same of two is asking about two
+ * people, or of one twice, and does not say which.
+ */
+export function calledIn(text: string): string[] {
+  if (namesAnotherPerson(text) || SIGNS.test(readKey(text))) return [];
+  const key = headKey(text)
+    .replace(/ (?:ال|لل|ب)?(?:مقدمه?|صاحبه?) الطلب(?= )/g, ' applicant')
+    .replace(HOLDER, (phrase) => (/مؤمن/.test(phrase) ? ' insured' : ' holder'));
+  const called = key.split(' ').flatMap((word) => {
+    const one = bare(word).find((form) => FILLER.has(form))?.replace(/ه$/, '');
+    return one === undefined ? [] : [YOU.has(one) ? 'you' : (ALSO[one] ?? one)];
+  });
+  return [...new Set(called)];
 }
 const BESIDE_A_PARTY = new Set(list('details detail information info data name contact address the current registered of and بيانات معلومات تفاصيل اسم عنوان تواصل اتصال حالي حاليه'));
 /** The bank's own, not the person at it: "Buyer bank details" are the buyer's. */
