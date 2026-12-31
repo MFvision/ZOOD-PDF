@@ -65,6 +65,20 @@ What changed, as measured:
 | PDF to Word and PowerPoint: text colour | a blend with the background (white read as `EAEEF2`, black as `282828`) | the letters' own (`FFFFFF`, `050505`) |
 | PDF to Excel: a cell merged down its rows | text at the foot | in the middle, as drawn |
 
+## Words of another look, and table styles (2026-12-31)
+
+`mixed-looks.docx` and its PDF by LibreOffice (`make_mixed.py`): one paragraph with a bold, a
+leaning, a red, a larger and a typewriter word, a raised 2, an Arabic line with a bold and a red
+stretch, and a banded table with a white bold header, a red loss and a bold total. Each is
+checked in Word with the layout kept, flowing Word, slides over the page's picture, and
+text-only slides. **Before: 0 of 9 checks. After: 9 of 9.**
+
+A slide's table in other styles than PowerPoint's usual one (`create/tableStyle.test.ts`):
+**before 1 of 8, after 8 of 8** (colours,
+lines, row heights, where words stand in a cell). The shades asked for are the ones PowerPoint is known to draw
+in the Office theme (#cfd5ea and #e9ebf5 for the usual bands, #2f528f for half of the first
+accent); LibreOffice draws the same. PowerPoint itself was not at hand.
+
 ## What still falls short
 
 Said plainly, by direction. None of these is hidden by a test.
@@ -75,17 +89,20 @@ Said plainly, by direction. None of these is hidden by a test.
   widths are not the same, so a line can break in a different place. The desktop app can use
   the computer's own fonts; that was not run here.
 - There is no monospaced face: Courier New is set in Inter.
-- Only PowerPoint's default table style is known. A table in another style keeps its text,
-  merges and direction, but loses the style's colours.
-- Charts, SmartArt and gradient fills were not measured.
+- A table's style is read when the file describes it, as PowerPoint's own files do, and
+  PowerPoint's usual one is known in its six accents. Under any other, the table keeps its text,
+  merges and direction, but not the style's colours, and its lines are thin grey ones.
+- A cell's own margins are not read, and a dashed or double line is drawn plain.
+- SmartArt and gradient fills were not measured. Charts on slides are, since 2026-12-31: `charts.pptx` in
+  `export/roundtrip.quality.test.ts` (their words, and the size of their bars and slices on the page).
 
 **PDF to PowerPoint**
-- A paragraph has one face, size and colour: a few bold or italic words inside a plain
-  paragraph come out plain.
+- Underlined and struck words come out without the line in the text itself; over the page's
+  picture the line is still drawn.
 - The font name is the PDF's own (for example "Liberation Sans"). When the computer does not
   have that font, PowerPoint picks its own stand-in.
 - A table's shading and rules stay in the page's picture behind it; the table over them is
-  see-through. With "text only" slides the table draws plain grey rules and no shading.
+  see-through. With "text only" slides the table draws plain grey rules, and its shading.
 - A right-to-left table keeps its columns where the page drew them. LibreOffice draws a slide's
   right-to-left table unmirrored, so the fixture PDF's columns are in that order.
 
@@ -99,7 +116,6 @@ Said plainly, by direction. None of these is hidden by a test.
 **PDF to Word**
 - Looked at through LibreOffice only. The merged cells, the header and the right-to-left table
   were right there; Microsoft Word was not tried.
-- A cell has one face, size and colour.
 
 **PDF to Excel**
 - Font family and bold are not carried into the sheet; shading, text colour, merges and
@@ -112,8 +128,8 @@ Said plainly, by direction. None of these is hidden by a test.
   fonts and wide sheets were not measured in this round.
 
 **All directions**
-- What a line is set in is found by its place on the page. A turned page or a page whose crop
-  box does not start at zero was not measured; there the line falls back on the editor's
-  paragraph, as before.
+- What a line is set in is found by its place on the page. Tried by hand on `mixed-looks.pdf`
+  turned, cropped and shifted: the same words are found bold, red and larger. Text that stands
+  sideways to the reader keeps one look.
 - The iPhone and iPad app has its own PDF to Word, Excel and PowerPoint code in Swift. It was
   not changed here and still behaves as "Before".

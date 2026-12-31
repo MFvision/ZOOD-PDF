@@ -3,6 +3,8 @@
 //! Backends: `hayro` (pure Rust, default, compiles to wasm32) and `pdfium`
 //! (feature `pdfium`, native; the reference rasterizer per ADR-0003).
 pub mod hayro_backend;
+mod looks;
+pub use looks::{GlyphLook, Looks};
 #[cfg(feature = "pdfium")]
 pub mod pdfium_backend;
 
@@ -111,6 +113,10 @@ pub trait RenderDoc {
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;
+    /// What each glyph of the page is set in; none where the backend cannot say.
+    fn looks(&self, _index: usize) -> Result<Looks, RenderError> {
+        Ok(Looks::default())
+    }
 }
 
 /// `bytes` are shared, not copied: a 268 MB file was held once by the object

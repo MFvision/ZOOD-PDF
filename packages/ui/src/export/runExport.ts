@@ -1,11 +1,12 @@
 import type { RemoteDocument } from '../core/client';
-import type { TextLineData } from '../core/types';
+import type { ParagraphData, TextLineData } from '../core/types';
 import { documentStem, exportFileName, pageImageName, pagesArchiveName } from '../state/saveFile';
 import type { FileKind } from '../state/saveFile';
 import { buildDocx, readsRtl } from './docx';
 import { buildLayoutDocx } from './docxLayout';
 import { FILE_KINDS } from './formats';
 import type { ExportFormat, ImageFormat } from './formats';
+import { cellRuns, mainLook, ownRuns, readableRuns, shownColor } from './looks';
 import { ownType, paragraphsOf, trimLine } from './paragraphs';
 import { encodePng, zipImages } from './png';
 import { buildPptx } from './pptx';
@@ -13,7 +14,7 @@ import type { Slide, SlideText } from './pptx';
 import { compactTable, fillCells, joinWrapped, linkSheets, pageSheets, sheetHasText, tableSheets } from './tables';
 import type { PageItem, Sheet, SheetMode } from './tables';
 import { cellBoxes, cellPlace, linesIn, outsideTables, pageTables, tableBox } from './structure';
-import type { LayoutTable } from './structure';
+import type { ExportTable, LayoutTable } from './structure';
 import { buildHtml, buildMarkdown, buildText, cleanText } from './text';
 import type { ExportPage } from './text';
 import { buildXlsx } from './xlsx';
@@ -155,16 +156,7 @@ async function exportSheets(doc: ExportableDocument, request: ExportRequest): Pr
     const items = result.items.flatMap((item): PageItem[] =>
       item.kind !== 'table' ? [item] : [joinWrapped(compactTable(item))].filter((table) => table.rows.length > 0),
     );
-    // The colours behind the cells, from the page drawn without its text.
-    if (items.some((item) => item.kind === 'table')) {
-      const [width, height] = doc.pageSizes[index] ?? [612, 792];
-      const scale = Math.min(1, Math.sqrt(MAX_PAGE_PIXELS / Math.max(1, width * height)));
-      const { result: picture, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: index, scale });
-      const rgba = new Uint8Array(blobs[0] ?? new ArrayBuffer(0));
-      if (rgba.length >= picture.width * picture.height * 4) {
-        for (const item of items) if (item.kind === 'table') fillCells(item, rgba, picture.width, picture.height, picture.width / width);
-      }
-    }
+    if (items.some((item) => item.kind === 'table')) await fillTables(doc, index, items);
     pages.push(items);
     for (const line of read.lines) {
       const own = trimLine(line);
@@ -177,6 +169,16 @@ async function exportSheets(doc: ExportableDocument, request: ExportRequest): Pr
   if (!sheets.some(sheetHasText)) return null;
   linkSheets(sheets, linked);
   return { bytes: buildXlsx(sheets), fileName: exportFileName(request.name, 'xlsx'), kind: FILE_KINDS.xlsx, reduced: false };
+}
+
+/** Gives the tables of a page the colours behind their cells, from the page drawn without its text. */
+async function fillTables(doc: ExportableDocument, index: number, items: readonly PageItem[]): Promise<void> {
+  const [width, height] = doc.pageSizes[index] ?? [612, 792];
+  const scale = Math.min(1, Math.sqrt(MAX_PAGE_PIXELS / Math.max(1, width * height)));
+  const { result: picture, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: index, scale });
+  const rgba = new Uint8Array(blobs[0] ?? new ArrayBuffer(0));
+  if (rgba.length < picture.width * picture.height * 4) return;
+  for (const item of items) if (item.kind === 'table') fillCells(item, rgba, picture.width, picture.height, picture.width / width);
 }
 
 /** PowerPoint's page pictures: sharp enough to read at 144 dpi, within the pixel budget. */
@@ -272,6 +274,8 @@ async function layoutPages(
     ]);
     const bare = new Uint8Array(picture.blobs[0] ?? new ArrayBuffer(0));
     const { width: w, height: h, textHidden } = picture.result;
+    // With no picture behind them the tables draw their own shades.
+    if (!withPicture && items.some((item) => item.kind === 'table')) await fillTables(doc, index, items);
     const found = pageTables(items, lines);
     const paragraphs = paragraphsOf(outsideTables(lines, found), blocks).filter((p) => (p.lines?.length ?? 0) > 0);
     // Only for the text's colour; a scan's text is invisible anyway, and
@@ -300,6 +304,9 @@ async function layoutPages(
       const pitch = steps.length > 0 ? steps.reduce((a, b) => a + b, 0) / steps.length : null;
       const ink = inkAt(box);
       const trimmed = own.map(trimLine);
+      const main = mainLook(own);
+      // What the box is set in, so that what differs from it is told as different.
+      const runs = textHidden ? [] : own.map((l) => ownRuns(l, { ...main, font: p.font, size }));
       return {
         ...box,
         lines: trimmed.map((l) => l.text),
@@ -307,58 +314,16 @@ async function layoutPages(
         alignment: p.alignment,
         size,
         pitch,
-        color: ink ?? '000000',
+        color: shownColor(ink, textHidden ? undefined : main.color),
         vertical,
         ...(p.font ? { font: p.font } : {}),
         // Drawn into the picture already: there to find and copy, not to see twice.
         ...(ink === null ? { hidden: true } : {}),
         ...(trimmed.some((l) => l.links.length > 0) ? { links: trimmed.map((l) => l.links) } : {}),
+        ...(runs.some((r) => r.length > 0) ? { runs: withPicture ? runs : runs.map((r) => readableRuns(r)) } : {}),
       };
     });
-    const tables: LayoutTable[] = found.map((table) => {
-      const inside = linesIn(lines, tableBox(table));
-      // The table's type: the size and face most of its cells are set in.
-      const sized = paragraphsOf(inside, blocks);
-      const sizes = inside.map((l) => l.height / 1.2).sort((a, b) => a - b);
-      // What most of its letters are set in, by the lines' own runs.
-      const type = ownType(inside);
-      const size =
-        type.size ?? sized.find((p) => p.fontSize !== null)?.fontSize ?? Math.max(4, Math.min(96, sizes[Math.floor(sizes.length / 2)] ?? 10));
-      const font = type.font ?? sized.find((p) => p.font)?.font;
-      const sameFont = (a: typeof font, b: typeof font) => a?.family === b?.family && a?.weight === b?.weight && a?.italic === b?.italic;
-      const boxes = cellBoxes(table);
-      const looks = table.rows.map((row, r) =>
-        row.map((cell, c) => {
-          const box = boxes[r]?.[c];
-          if (!cell || !box) return null;
-          // Where the core found its letters; failing that, the lines in it.
-          // Its side is start or end in the direction the cell is written
-          // out in: a number has no direction of its own and takes the
-          // table's, so in a right-to-left table one against the right side
-          // is at its start (read as left-to-right it was "end", and came
-          // out against the left).
-          const direction = (readsRtl(cell.text) ?? table.direction === 'rtl') ? 'rtl' : 'ltr';
-          const own: Pick<TextLineData, 'x' | 'y' | 'width' | 'height' | 'direction'>[] = cell.box
-            ? [{ x: cell.box[0], y: cell.box[1], width: cell.box[2], height: cell.box[3], direction }]
-            : linesIn(inside, box).map((l) => ({ x: l.x, y: l.y, width: l.width, height: l.height, direction }));
-          const ink = own.length > 0 ? inkAt(own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 })) : undefined;
-          // A header's bold, a note's smaller type: the cell's own, where it is not the table's.
-          const mine = ownType(linesIn(inside, box));
-          return {
-            color: ink ?? '000000',
-            place: cellPlace(box, own),
-            ...(ink === null ? { hidden: true } : {}),
-            ...(mine.font && !sameFont(mine.font, font) ? { font: mine.font } : {}),
-            ...(mine.size !== undefined && Math.abs(mine.size - size) > 0.25 ? { size: mine.size } : {}),
-          };
-        }),
-      );
-      const insets = looks.flat().flatMap((look) => (look && look.place.align !== 'center' ? [look.place.inset] : [])).sort((a, b) => a - b);
-      // Half the usual inset: a cell's text a little nearer its side, rather
-      // than wrapped when Word's face is a little wider than the page's.
-      const margin = Math.min(6, (insets[Math.floor(insets.length / 2)] ?? 2) / 2);
-      return { ...table, size, looks, margin, ...(font ? { font } : {}) };
-    });
+    const tables = found.map((table) => dressed(table, lines, blocks, inkAt, { color: !textHidden, bare: !withPicture }));
     const hasPicture = w > 0 && h > 0 && bare.length >= w * h * 4 && (textHidden || !blank(bare));
     pages.push({
       width,
@@ -371,6 +336,64 @@ async function layoutPages(
     request.onProgress?.(index + 1, doc.pageCount);
   }
   return { pages, reduced };
+}
+
+/** What the page's two drawings say a box's letters are painted in: null for letters of the picture's own, undefined where nothing was drawn to ask. */
+type InkAt = (box: { x: number; y: number; width: number; height: number }) => string | null | undefined;
+
+/**
+ * How a table's cells look: each one's face, size, colour and side, and its
+ * words of another look. `color` false: the page's text is not seen (a
+ * scan's), and its own colours say nothing. `bare`: no picture is behind it,
+ * so words too light for the ground they are left on are black.
+ */
+function dressed(table: ExportTable, lines: readonly TextLineData[], blocks: readonly ParagraphData[], inkAt: InkAt, how: { color: boolean; bare: boolean }): LayoutTable {
+  const inside = linesIn(lines, tableBox(table));
+  // The table's type: the size and face most of its cells are set in.
+  const sized = paragraphsOf(inside, blocks);
+  const sizes = inside.map((l) => l.height / 1.2).sort((a, b) => a - b);
+  // What most of its letters are set in, by the lines' own runs.
+  const type = ownType(inside);
+  const size =
+    type.size ?? sized.find((p) => p.fontSize !== null)?.fontSize ?? Math.max(4, Math.min(96, sizes[Math.floor(sizes.length / 2)] ?? 10));
+  const font = type.font ?? sized.find((p) => p.font)?.font;
+  const sameFont = (a: typeof font, b: typeof font) => a?.family === b?.family && a?.weight === b?.weight && a?.italic === b?.italic;
+  const boxes = cellBoxes(table);
+  const looks = table.rows.map((row, r) =>
+    row.map((cell, c) => {
+      const box = boxes[r]?.[c];
+      if (!cell || !box) return null;
+      // Where the core found its letters; failing that, the lines in it.
+      // Its side is start or end in the direction the cell is written
+      // out in: a number has no direction of its own and takes the
+      // table's, so in a right-to-left table one against the right side
+      // is at its start (read as left-to-right it was "end", and came
+      // out against the left).
+      const direction = (readsRtl(cell.text) ?? table.direction === 'rtl') ? 'rtl' : 'ltr';
+      const own: Pick<TextLineData, 'x' | 'y' | 'width' | 'height' | 'direction'>[] = cell.box
+        ? [{ x: cell.box[0], y: cell.box[1], width: cell.box[2], height: cell.box[3], direction }]
+        : linesIn(inside, box).map((l) => ({ x: l.x, y: l.y, width: l.width, height: l.height, direction }));
+      const ink = own.length > 0 ? inkAt(own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 })) : undefined;
+      // A header's bold, a note's smaller type: the cell's own, where it is not the table's.
+      const held = linesIn(inside, box);
+      const mine = mainLook(held);
+      const paper = how.bare ? cell.fill : undefined;
+      const runs = how.color ? cellRuns(cell.text, held, mine) : [];
+      return {
+        color: shownColor(ink, how.color ? mine.color : undefined, paper),
+        place: cellPlace(box, own),
+        ...(ink === null ? { hidden: true } : {}),
+        ...(mine.font && !sameFont(mine.font, font) ? { font: mine.font } : {}),
+        ...(mine.size !== undefined && Math.abs(mine.size - size) > 0.25 ? { size: mine.size } : {}),
+        ...(runs.length > 0 ? { runs: how.bare ? readableRuns(runs, paper) : runs } : {}),
+      };
+    }),
+  );
+  const insets = looks.flat().flatMap((look) => (look && look.place.align !== 'center' ? [look.place.inset] : [])).sort((a, b) => a - b);
+  // Half the usual inset: a cell's text a little nearer its side, rather
+  // than wrapped when Word's face is a little wider than the page's.
+  const margin = Math.min(6, (insets[Math.floor(insets.length / 2)] ?? 2) / 2);
+  return { ...table, size, looks, margin, ...(font ? { font } : {}) };
 }
 
 /** The smallest box round two. */
@@ -403,9 +426,10 @@ async function exportWordLayout(doc: ExportableDocument, request: ExportRequest)
 
 /**
  * Every page as Warraq's core reads it: the text in reading order, its
- * tables, and the rest as paragraphs, links and all.
+ * tables, and the rest as paragraphs, links and all. `looks`: how each
+ * table's cells look too, for the format that can say it.
  */
-async function readPages(doc: ExportableDocument, onProgress: ExportRequest['onProgress']): Promise<ExportPage[]> {
+async function readPages(doc: ExportableDocument, onProgress: ExportRequest['onProgress'], looks: boolean): Promise<ExportPage[]> {
   const pages: ExportPage[] = [];
   for (let index = 0; index < doc.pageCount; index += 1) {
     const text = await doc.extract_text(index);
@@ -422,7 +446,14 @@ async function readPages(doc: ExportableDocument, onProgress: ExportRequest['onP
       doc.call<{ items: PageItem[] }>('export.tables', { page: index }),
       doc.paragraphs(index),
     ]);
-    const tables = pageTables(items, lines);
+    const isTable = (item: PageItem) => item.kind === 'table';
+    if (looks && items.some(isTable)) await fillTables(doc, index, items);
+    let tables = pageTables(items, lines);
+    if (looks && tables.length > 0) {
+      // Lines cut at the tables' columns: each cell is asked how its own are set.
+      const { result } = await doc.call<{ lines: TextLineData[] }>('export.lines', { page: index });
+      tables = tables.map((table) => dressed(table, result.lines, blocks, () => undefined, { color: true, bare: true }));
+    }
     pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables), blocks), tables });
     onProgress?.(index + 1, doc.pageCount);
   }
@@ -438,7 +469,7 @@ async function exportText(
   format: Exclude<ExportFormat, ImageFormat | 'xlsx' | 'pptx'>,
   request: ExportRequest,
 ): Promise<ExportResult | null> {
-  const pages = await readPages(doc, request.onProgress);
+  const pages = await readPages(doc, request.onProgress, format === 'docx');
   if (pages.every((page) => cleanText(page.text).trim().length === 0)) return null;
   const options = { title: documentStem(request.name), pageLabel: request.pageLabel };
   const bytes =

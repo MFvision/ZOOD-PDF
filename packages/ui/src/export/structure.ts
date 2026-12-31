@@ -1,4 +1,5 @@
 import type { TextDirection, TextLineData, TextLink } from '../core/types';
+import type { OwnRun } from './looks';
 import type { ExportFont, ExportParagraph } from './paragraphs';
 import { trimLine } from './paragraphs';
 import { compactTable } from './tables';
@@ -249,13 +250,13 @@ export function linesIn<L extends Pick<TextLineData, 'x' | 'y' | 'width' | 'heig
   return lines.filter((line) => inside(line, box));
 }
 
-/** A table set where it was on its page (Word with the layout kept): how its cells look. */
+/** A table and how its cells look: set where it was on its page, or in Word's flowing text. */
 export interface LayoutTable extends ExportTable {
   /** Points: the type size of its cells. */
   size: number;
   font?: ExportFont;
   /** For each cell of `rows`: its text's colour (`rrggbb`) and place, and its own face and size where they differ from the table's. */
-  looks: ({ color: string; place: CellPlace; hidden?: boolean; font?: ExportFont; size?: number } | null)[][];
+  looks: ({ color: string; place: CellPlace; hidden?: boolean; font?: ExportFont; size?: number; runs?: OwnRun[] } | null)[][];
   /** Points between a cell's side and its text, the same each side: the usual inset of its cells. */
   margin: number;
 }

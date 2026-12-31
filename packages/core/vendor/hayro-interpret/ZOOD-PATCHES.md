@@ -32,6 +32,11 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    appearance only when `/AP /N` is one stream. A check box or radio button has
    one for each state, named by `/AS`: `shown_appearance` picks it, so a ticked
    box is ticked in exported pictures too (2026-12-31).
+7. **Every font says its name.** `OutlineGlyph::postscript_name`
+   (`src/font/mod.rs`, `outline.rs`, `type1.rs`): only fonts whose program
+   could be handed out had theirs, so words set in a Type 1 or a standard face
+   could not be told from the ones beside them (2026-12-31). Drawing is
+   unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6.
