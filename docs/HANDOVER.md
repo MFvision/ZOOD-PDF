@@ -51,6 +51,28 @@ fail a check rather than add another rule. The table of every rule and what stop
   (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
   their first proof. The bubble's delayed write was compiled, not watched on a screen. The
   release's new first job runs at the next release.
+## A scanned form is filled in from My details (N1, 2026-12-31, branch `claude/project-thread-si28d2`)
+
+A scan has no fields, so Fill & sign had nothing to offer on it. The engine now finds its lines and
+boxes (`forms.detect`), and Fill & sign (`forms/ScanBlanks.tsx`) marks them on the page, shows what
+My details has for each, and writes nothing until the person presses Fill in. The fields and values
+go in as one change, so one Undo takes both back. "Let me type in them" makes them empty fields.
+
+- **How a label is read** (`forms/scanBlanks.ts`, `forms/blankNames.ts`): up to three readings of the
+  page, compared place by place, because no one of them reads every label. Measured on eight
+  made-up scans, labels right of 125: 48 as the page is, 66 in black and white, 99 all three
+  compared, 105 with the scan reading of PR 152 joined.
+- **What is ticked** (`forms/blankOffers.ts`): only a label whose every word is known, asked once, and
+  not under a heading, on a line or after a name that is somebody else's. A reading that names
+  somebody else wins over the others. Anything less sure is shown and not ticked, or left empty.
+  On 55 made-up scans with a full set of details, every ticked value was on the blank it belongs
+  to but one: "student's name" on a slip a guardian signs, now asked and not ticked.
+- **Tried and dropped:** cutting out and enlarging the paper beside unread places. It read two labels
+  more and gave some places their neighbour's.
+- **Not covered:** the iPhone app (its own code). Not tried on Windows, a Mac or a phone, nor on a
+  real form: the forms are made up (`tests/fixtures/forms-scanned`). Reading takes 20 to 30 seconds
+  a page on the cloud machine; the time on a real PC was not measured.
+
 ## Undo and Redo: one history for the document (2026-12-31, E1 to E6 of `docs/bugs/BUGS.md`)
 
 Undo was lost on leaving Edit or Organize pages, did nothing for pages changed in the reading view's
@@ -177,7 +199,8 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 `docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
 
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
-  page draws, a scan draws one picture, and Fill & sign never runs detection anyway.
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
+  same day: see "A scanned form is filled in from My details" above.*
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.

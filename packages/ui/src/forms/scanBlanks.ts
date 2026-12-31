@@ -92,7 +92,7 @@ export async function findBlanks(
         const recognizer = recognizers.get(key) ?? (await startRecognizer(languages));
         recognizers.set(key, recognizer);
         going();
-        const [read] = await readPagesWith(doc, { languages, scope: 'all', pages: [page.index], signal, recognizer, options });
+        const [read] = await readPagesWith(doc, { languages, scope: 'all', pages: [{ index: page.index, own: [] }], signal, recognizer, options });
         going();
         if (!read || read.words.length === 0) continue;
         const named = await detect(page.index, { index: read.index, angle: read.angle, words: read.words });

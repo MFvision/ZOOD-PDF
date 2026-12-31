@@ -179,6 +179,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | Only the button is tested. Moving, changing and deleting the text are not; the Delete key does nothing on it (owner's notes of 2026-12-31, N2) | high |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
+| A scanned form: its places marked, filled from My details once approved, one Undo | Fill & sign | **click spec**: scan-fill.spec (7), blankNames.test, blankOffers.test | Made-up scans only (`tests/fixtures/forms-scanned`), on Linux. Small labels are still misread: 105 of 125 right on 8 scans; those places stay empty. Not on the iPhone | medium |
 | Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (10: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
 | Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
@@ -253,7 +254,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Add radio button | Prepare form | **nothing** | none found | medium |
 | Add drop-down | Prepare form | **nothing**: embed-latin.spec only checks its words | none found | medium |
 | Add list box | Prepare form | **nothing** | none found | medium |
-| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Finds nothing on a scanned page, even after OCR, and Fill & sign never offers it (owner's notes of 2026-12-31, N1) | medium |
+| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Prepare form itself was not tried on a scanned page again; Fill & sign offers a scan's places (N1) | medium |
 | Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
 
 ### Page marks

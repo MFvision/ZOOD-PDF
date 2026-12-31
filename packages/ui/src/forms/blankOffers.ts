@@ -96,6 +96,10 @@ const labelOf = (place: Proposal) => (place.named === false ? '' : place.tooltip
 const sameRow = (a: PageRect, b: PageRect) => Math.abs(a[3] - b[3]) < Math.max(8, Math.min(height(a), height(b)) * 0.6);
 /** «صلة القرابة», "Relationship": asked of somebody who is not the person. */
 const KINSHIP = /(^| )(relationship|relation|صله|القرابه|قرابه)( |$)/;
+/** Somebody a parent or a relative fills a form in for… */
+const IN_CARE = /(^| )(student|pupil|patient|(ال|لل)?(طالب|طالبه|تلميذ|تلميذه|مريض|مريضه))( |$)/;
+/** …and the word that says one does: a school's slip asks for the child's name and the guardian's signature. */
+const CARER = /(^| )(guardian|parent|parents|(و|ل|ال|لل)?ولي (ال)?امر\p{L}*)( |$)/u;
 
 /**
  * The places of a page that are about somebody else (`'other'`), and those
@@ -144,6 +148,9 @@ export function aboutOthers(places: readonly Proposal[], words: readonly PageWor
     const row = written.filter((one) => sameRow(one.rect, place.rect));
     const before = row.filter((one) => one !== place && (place.rtl ? one.rect[0] > place.rect[0] : one.rect[0] < place.rect[0]));
     if (before.some(other) || row.some((one) => KINSHIP.test(labelKey(labelOf(one))))) mark(place, 'other');
+  }
+  if (piecesOf(words).some((piece) => CARER.test(labelKey(piece.text))) || written.some((place) => CARER.test(labelKey(labelOf(place))))) {
+    for (const place of written) if (IN_CARE.test(labelKey(labelOf(place)))) mark(place, 'maybe');
   }
   // And downwards: the places after it may still be about them, until a heading says otherwise.
   for (const section of sections) {

@@ -76,6 +76,11 @@ describe('what My details offers for the places of a scanned form', () => {
     expect([...offersFor(places, () => [words], me, {}).values()].map((offer) => offer.sure)).toEqual([false, false]);
     expect(offered([[['Full name:']], [['Name:']]])).toEqual({ 'Full name:': 'Sara Alotaibi', 'Name:': 'Sara Alotaibi?' });
   });
+  it("a student's name is asked where a guardian signs, and is the student's own elsewhere", () => {
+    expect(offered([[['اسم الطالب']], ['سبب الخروج'], [['ولي الأمر']]])).toEqual({ 'اسم الطالب': 'سارة العتيبي?' });
+    expect(offered([[['Student name']], ['Signed by a parent or guardian']])).toEqual({ 'Student name': 'Sara Alotaibi?' });
+    expect(offered([[['اسم الطالب']], [['رقم الجوال']]])).toEqual({ 'اسم الطالب': 'سارة العتيبي', 'رقم الجوال': '0501234567' });
+  });
   it('a place with no words beside it, a tick box, a signature and a plain date are left empty', () => {
     expect(offered([[['Name', { named: false }]], [['Email', { kind: 'checkbox' }]], [['Name of signatory', { kind: 'signature' }]], [['Date', { kind: 'date' }]]])).toEqual({});
   });
