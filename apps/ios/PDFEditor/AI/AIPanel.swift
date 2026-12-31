@@ -264,8 +264,10 @@ struct AutofillReviewSheet: View {
                     }
                 case .noProfile:
                     Section {
-                        Label("Your profile is empty. Add your details in Settings first.", systemImage: "person.crop.circle.badge.questionmark")
+                        Label("Your profile is empty. Add your details, and forms fill themselves from them.", systemImage: "person.crop.circle.badge.questionmark")
                             .accessibilityIdentifier("autofill.noProfile")
+                        NavigationLink("Add my details") { ProfileEditorView() }
+                            .accessibilityIdentifier("autofill.addDetails")
                     }
                 case .noFields:
                     Section {
@@ -314,6 +316,10 @@ struct AutofillReviewSheet: View {
                 }
             }
             .accessibilityIdentifier("autofill.list")
+            .onAppear {
+                // Also when coming back from "Add my details".
+                Task { await autofill.detailsChanged(ProfileStore().load()) }
+            }
         }
         .task { await autofill.start() }
         .sensoryFeedback(.success, trigger: autofill.writtenCount)
@@ -385,7 +391,7 @@ final class FormAutofillModel: Identifiable {
     let id = UUID()
     let model: DocumentModel
     let engine: any AIEngine
-    let profile: Profile
+    private(set) var profile: Profile
     private(set) var state: State = .idle
     var proposals: [FillProposal] = []
     private(set) var isWriting = false
@@ -398,6 +404,14 @@ final class FormAutofillModel: Identifiable {
 
     var acceptedCount: Int {
         proposals.count { $0.accepted && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// Back from adding details: asks again with them.
+    func detailsChanged(_ profile: Profile) async {
+        guard state == .noProfile || state == .nothingFound, profile != self.profile else { return }
+        self.profile = profile
+        state = .idle
+        await start()
     }
 
     func start() async {

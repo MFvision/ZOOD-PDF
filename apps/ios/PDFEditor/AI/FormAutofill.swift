@@ -47,6 +47,15 @@ enum FormAutofill {
     /// How far from a field its label may be, in points.
     static let near: CGFloat = 160
 
+    /// Whether there is any text field to type into. Looks at the opening
+    /// pages: enough for a form, and quick on a book.
+    static func hasTextFields(_ pdf: PDFDocument?, pages limit: Int = 50) -> Bool {
+        guard let pdf else { return false }
+        return (0..<min(pdf.pageCount, limit)).contains { index in
+            pdf.page(at: index)?.annotations.contains { $0.type == "Widget" && $0.widgetFieldType == .text && !$0.isReadOnly } ?? false
+        }
+    }
+
     /// The text fields a person can type into, each with its label.
     @MainActor
     static func fields(in model: DocumentModel) async -> [FillableField] {

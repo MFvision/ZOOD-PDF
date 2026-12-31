@@ -41,6 +41,11 @@ final class DocumentModel: Identifiable, Hashable {
     /// Ask ZOOD was asked for from outside (the Control Center, a widget,
     /// Siri): the assistant opens once the document is ready.
     var asksZood = false
+    /// It just came in from another app (the share sheet, "Open in"): its
+    /// screen offers what people do first with a new file (`QuickStrip`).
+    var arrived = false
+    /// One of those chosen before it was open, done once it is ready.
+    var quickOption: QuickOption?
     /// True when most of the first page reads right-to-left: the pages are
     /// then ordered right-to-left too.
     private(set) var isRightToLeft = false

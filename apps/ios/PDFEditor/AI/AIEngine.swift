@@ -146,7 +146,8 @@ struct RoutedEngine: AIEngine {
         if let apple, appleReadsArabic || !readsArabic(documentText + fields.map(\.label).joined()) {
             return try await apple.assign(fields: fields, profileKeys: profileKeys, documentText: documentText)
         }
-        guard let zood else { throw AIEngineError.unavailable(.needsModel) }
+        // A form in a language Apple's model does not read: the word list.
+        guard let zood else { return try await WordListEngine().assign(fields: fields, profileKeys: profileKeys, documentText: documentText) }
         return try await zood.assign(fields: fields, profileKeys: profileKeys, documentText: documentText)
     }
 }

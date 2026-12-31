@@ -1,0 +1,26 @@
+/* The quick options over a file that was just shared to the app. */
+.quick-options {
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+}
+
+/* One line on the narrowest phone: the options scroll, the cross stays. */
+.quick-options-row {
+  display: flex;
+  flex: 1;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.quick-options-row > * {
+  flex: none;
+}
+
+@media (pointer: coarse) {
+  .quick-options .icon-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
