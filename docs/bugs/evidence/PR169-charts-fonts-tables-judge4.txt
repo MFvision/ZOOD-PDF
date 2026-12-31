@@ -1,0 +1,214 @@
+PR 169 (branch claude/project-thread-8skbn7): H8 charts, H7 fonts and tables, underlined words
+Judged by the fourth judge, 31 December 2026, 17:55 to 18:50 UTC. Linux only. The engine built
+to WASM (wasm-pack, release) at each commit that changes it; conversions run through the
+repository's own harness (packages/ui/src/export/roundtrip.quality.test.ts) on that engine with
+the faces the app carries. Compared with LibreOffice's drawing and read with poppler, pypdf,
+python-docx and python-pptx. Nothing was opened in Microsoft Office, on Windows or on a Mac.
+
+VERDICTS
+  H7 fonts and tables, both directions ............ PASS at 3a8e819b
+  H8 charts on slides ............................. SENT BACK at 3a8e819b (18:22), repaired in
+                                                    05fb4770: PASS at 05fb4770 (section 4)
+  Underlined and crossed-out words (fb7d2476) ..... SENT BACK at 05fb4770 (18:46): section 5
+  iPhone converter (8e2f904b) ..................... not judged (its builder asked for it last)
+
+1. EACH TEST BEFORE ITS FIX AND ON IT (stair169.log, stair169b.log below)
+   charts, ff6559e1 (tests) -> fd2637d6 (fix): "charts on slides to PDF" 4 fail -> 4 pass;
+     chart.test.ts 14 pass on the fix.
+   looks, b4fbd315 -> 89708cff: "words of another look inside a paragraph" 9 fail -> 9 pass;
+     looks.test.ts and docx.test.ts 16 pass.
+   table styles, 53dc8888 -> 1268aa88: tableStyle.test.ts 4 fail of 5 -> 5 pass.
+     9090233a's new case fails on 1268aa88, 6 of 6 pass on it.
+     6d61d8a8's two new cases fail on its parent 4bcb678f, 8 of 8 pass on it.
+   underlines, c66d595f (tests) on 9d71fff5 -> fb7d2476: 9 fail -> 9 pass; 17 unit tests pass
+     at 5537a686.
+   chart repair, 146012d1 (tests) -> 05fb4770: chart.test.ts 3 fail of 16 -> 16 pass;
+     "still makes the PDF when an axis has limits that leave no room" fails -> passes.
+
+2. NEIGHBOURS AT 3a8e819b
+   packages/ui unit tests: 2,085 pass, 11 skipped. apps/web unit tests: 32 pass.
+   Browser tests create, export, export-office, convert-quality: 24 of 24 pass.
+   Engine (cargo test, packages/core): 739 pass, 0 fail, 7 ignored, in 31 groups.
+   The whole conversion-quality file: 34 of 34.
+
+3. THE JUDGE'S OWN TRIES, H7 AND H8 AT 3a8e819b
+   H8. A deck of my own, 12 wide slides (mk_own.py): bars lying down, negatives and a zero,
+   stacked, a 30-point line, a pie with a zero and a tiny slice, radar, bars of 100%, an Arabic
+   pie, scatter, a single value, area, and a slide with words, a table and a chart. 12 pages,
+   nothing left out; every chart agrees with LibreOffice's drawing of the same file by eye,
+   and the words are found by pdftotext.
+   13 damaged copies (mk_hostile.py): no number, 1e308, Infinity, words for numbers, a point
+   count that lies, a far index, no cached values, zero gap, cut short, not a chart, 200,000
+   points, 3,000 series. 11 convert in 2.5 s or less.
+   FAULT (sent back 18:22): a value axis whose highest and lowest are equal (c:max 5,
+   c:min 5), or upside down with a log base, lost the whole presentation: "E_CREATE: none of
+   the files could be made into a PDF". The chart drawing sent the engine a frame whose x and
+   y were not numbers ("E_ARGS: invalid type: null, expected f32"). The same two files give
+   12 pages on a branch without PR 169 (the chart is only left out there), so the fault was
+   made by the fix. Files: /mnt/project-files/judge4/pr169/.
+
+   H7, PDF to Word and PowerPoint. My own document (mk_docx.py, drawn to PDF by LibreOffice):
+   bold "must", italic "yearly", blue bold "84,000", a raised 2, a 20-point "LARGE", green
+   bold italic, Arabic bold "ويجب", a red Arabic number; a table with a white-on-blue bold
+   head, a red loss and a bold total. All kept in Word and in PowerPoint; flowing Word and
+   text-only slides keep the cell shades (1F4E79, FFF2CC) and the right-aligned numbers.
+   Small: the "و" joined to the bold Arabic word turned bold with it.
+   There before PR 169 too (same on a branch without it): the lowered 2 of "H2O" falls out
+   of its word. New small row H24.
+
+   H7, PowerPoint to PDF. A slide table in a style of my own, described in the file
+   (mk_tbl.py: brown head with yellow bold words, two band colours, a teal last row, brown
+   rules, one tall row with a word standing at the foot of its cell): colours, rules, row
+   heights and the word's place agree with LibreOffice's drawing. One difference: the style's
+   slanted first column is upright in ZOOD's PDF (the app carries no slanted face for it).
+   The table of my chart deck, in PowerPoint's usual style, is drawn as LibreOffice draws it.
+
+   Found on the way, there before PR 169 (same on a branch without it), new row H25:
+   Arabic that ZOOD writes in the Cairo face (PowerPoint or Word to PDF) is read back with
+   letters swapped by poppler's pdftotext: 24 of 36 sample words (الشركة -> الرشكة, مشروع ->
+   مرشوع, كثير -> كثري; pairs of س ش ص ض or ي ئ with ر). In Amiri 2 of 36. ZOOD's own
+   reader and pypdf read all 36 right. Not tried in Chrome or Acrobat.
+
+4. H8 RECHECK AT 05fb4770
+   chart.test.ts: the 3 new tests fail at 146012d1 and pass at 05fb4770.
+   All 20 of my earlier files and 55 new damaged ones (mk_hostile2.py: major unit 0, negative,
+   tiny, not a number; log base 1, 0, negative, huge; one limit past all the numbers; limits
+   a hair apart, infinitely apart, not numbers; reversed axes; all values zero, equal,
+   negative, 5e-324, 1e300; gap, first slice angle, explosion, marker size, line width and
+   font size far or not numbers; colours that are not colours; a layout nothing wide; a
+   400-decimal number format; 60,000-letter names; trend lines; series and points counted in
+   fractions, backwards or twice; the chart's frame a hair wide, nothing wide, negative, far
+   or not numbers): 75 of 75 give 12 pages (poppler counts 12 in each), none throws, the
+   slowest takes 0.93 s. Where a chart cannot be drawn it is left out and counted.
+   My honest deck is drawn pixel for pixel as at 3a8e819b.
+   Conversion-quality file at 05fb4770: 44 of 44.
+   Neighbours at 05fb4770: packages/ui unit tests 2,164 pass, 11 skipped; browser tests
+   create, export, export-office, convert-quality 30 of 30. The engine's tests were not
+   run again at 05fb4770 (the repair changes no engine file; 739 passed at 3a8e819b).
+   Said plainly: while three other test runs loaded this machine, "ends in a moment when one
+   big chart is shown a thousand times" took 7.5 and 7.9 s against its limit of 6 s, at
+   146012d1 and at 05fb4770 alike; it passes in the whole unit run on a quieter machine.
+   Between 3a8e819b and 05fb4770 the branch also holds the underlined-words commit (section
+   5, sent back), a join of the 1.0 branch and the iPhone converter (not judged): the pass
+   is for the chart commits fd2637d6 and 05fb4770.
+
+5. UNDERLINED AND CROSSED-OUT WORDS, fb7d2476 (judged on 05fb4770)
+   My own document (mk_lines.py, drawn to PDF by LibreOffice): 19 lined words or phrases,
+   and five lines that are no underline (a rule under a heading, underscores to write on, a
+   line to sign on, a table's rules, plain words right under an underlined paragraph).
+   Kept in all four outputs (Word and PowerPoint, with the page's picture behind and as
+   flowing text): 17 of 19, among them a part of a word, a phrase both underlined and
+   crossed out, a 7-point word, a 22-point word, Arabic underlined and Arabic crossed out,
+   a paragraph underlined over three lines, a crossed-out number in a table.
+   No line that is not a word's was given to a word.
+   SENT BACK, two lines that were on the page at 3a8e819b and are gone at 05fb4770
+   (Word and PowerPoint, page's picture behind):
+     a. the line to sign on after "Signature:", made the way Word makes it (underlined tabs):
+        taken out of the picture, nothing written in its place;
+     b. an underlined word in a table cell ("new"): its line is taken out of the picture and
+        the word is written without it.
+   Small, no regression: a wavy underline stays a picture; a double or dotted one is single.
+   Files and pictures: /mnt/project-files/judge4/pr169/lines/.
+
+6. STEP-BY-STEP OUTPUT
+STEP169 ff6559e1 charts-before 18:04:58:  Test Files 1 failed (1); Tests 4 failed | 21 skipped (25);
+STEP169 fd2637d6 charts-after 18:06:56:  Test Files 1 passed (1); Tests 4 passed | 21 skipped (25);
+STEP169 fd2637d6 charts-unit 18:07:01:  Test Files 1 passed (1); Tests 14 passed (14);
+STEP169 b4fbd315 looks-before 18:07:03:  Test Files 1 failed (1); Tests 9 failed | 25 skipped (34);
+STEP169 89708cff looks-after 18:09:01:  Test Files 1 passed (1); Tests 9 passed | 25 skipped (34);
+STEP169 89708cff looks-unit 18:09:02:  Test Files 2 passed (2); Tests 16 passed (16);
+STEP169 53dc8888 style-before 18:09:03:  Test Files 1 failed (1); Tests 4 failed | 1 passed (5);
+STEP169 1268aa88 style-after 18:09:04:  Test Files 1 passed (1); Tests 5 passed (5);
+STEP169 9090233a dark-after 18:09:05:  Test Files 1 passed (1); Tests 6 passed (6);
+STEP169 1268aa88+test-of-9090233a dark-before:  Test Files 1 failed (1); Tests 1 failed | 5 passed (6);
+STEP169 4bcb678f+test-of-6d61d8a8 rows-before:  Test Files 1 failed (1); Tests 2 failed | 6 passed (8);
+STEP169 6d61d8a8 rows-after 18:09:08:  Test Files 1 passed (1); Tests 8 passed (8);
+STEP169 3a8e819b head-quality 18:11:06:  Test Files 1 passed (1); Tests 34 passed (34);
+STAIR169-DONE
+STEP169 9d71fff5 lines-before 18:36:36:  Test Files 1 failed (1); Tests 9 failed | 34 skipped (43);
+STEP169 fb7d2476 lines-after 18:38:13:  Test Files 1 passed (1); Tests 9 passed | 34 skipped (43);
+STEP169 5537a686 lines-unit 18:38:16:  Test Files 2 passed (2); Tests 17 passed (17);
+STEP169 146012d1 charts2-before 18:41:20:  Test Files 1 failed | 1 skipped (2); Tests 1 failed | 4 passed | 55 skipped (60);
+STEP169 05fb4770 charts2-after 18:41:25:  Test Files 1 passed | 1 skipped (2); Tests 5 passed | 55 skipped (60);
+STEP169 05fb4770 head-quality 18:41:35:  Test Files 1 passed (1); Tests 44 passed (44);
+BUILD-OK
+STAIR169B-DONE
+
+chart.test.ts alone, 146012d1: 3 failed, 13 passed. 05fb4770: on the loaded machine 1 failed (the 6 s limit, 7.9 s), 15 passed; in the whole unit run 2,164 passed.
+
+The 75 damaged decks at 05fb4770 (file: result, pages, charts left out, time):
+axis-honest-max-min-value-axis-chart3.pptx: made, pages 12, left out 0, 217 ms
+axis-log-only-first-axis.pptx: made, pages 12, left out 0, 73 ms
+axis-log-value-axis-chart3.pptx: made, pages 12, left out 0, 89 ms
+axis-log-with-negatives-chart2.pptx: made, pages 12, left out 0, 58 ms
+axis-max-below-min.pptx: made, pages 12, left out 0, 69 ms
+axis-max-equals-min-value-axis.pptx: made, pages 12, left out 0, 66 ms
+hostile-axis-upside.pptx: made, pages 12, left out 0, 64 ms
+hostile-cut-short.pptx: made, pages 12, left out 2, 41 ms
+hostile-huge.pptx: made, pages 12, left out 1, 69 ms
+hostile-idx-far.pptx: made, pages 12, left out 11, 30 ms
+hostile-inf.pptx: made, pages 12, left out 3, 58 ms
+hostile-nan.pptx: made, pages 12, left out 12, 26 ms
+hostile-no-cache.pptx: made, pages 12, left out 12, 21 ms
+hostile-not-a-chart.pptx: made, pages 12, left out 12, 15 ms
+hostile-ptcount-lie.pptx: made, pages 12, left out 0, 41 ms
+hostile-three-thousand-series.pptx: made, pages 12, left out 1, 357 ms
+hostile-two-hundred-thousand-points.pptx: made, pages 12, left out 1, 930 ms
+hostile-words-for-numbers.pptx: made, pages 12, left out 12, 27 ms
+hostile-zero-gap.pptx: made, pages 12, left out 0, 99 ms
+j4-charts.pptx: made, pages 12, left out 0, 52 ms
+r2-all-big-equal.pptx: made, pages 12, left out 12, 17 ms
+r2-all-equal.pptx: made, pages 12, left out 0, 57 ms
+r2-all-minus-zero.pptx: made, pages 12, left out 0, 47 ms
+r2-all-negative.pptx: made, pages 12, left out 0, 42 ms
+r2-all-tiny.pptx: made, pages 12, left out 9, 74 ms
+r2-all-zero.pptx: made, pages 12, left out 0, 60 ms
+r2-colours-not-colours.pptx: made, pages 12, left out 0, 57 ms
+r2-crosses-at-far.pptx: made, pages 12, left out 0, 53 ms
+r2-crosses-at-nan.pptx: made, pages 12, left out 0, 35 ms
+r2-disp-units-zero.pptx: made, pages 12, left out 0, 47 ms
+r2-empty-numbers.pptx: made, pages 12, left out 12, 16 ms
+r2-explosion-far.pptx: made, pages 12, left out 0, 54 ms
+r2-font-size-huge.pptx: made, pages 12, left out 0, 50 ms
+r2-font-size-nan.pptx: made, pages 12, left out 0, 35 ms
+r2-font-size-negative.pptx: made, pages 12, left out 0, 67 ms
+r2-font-size-zero.pptx: made, pages 12, left out 0, 63 ms
+r2-frame-a-hair-wide.pptx: made, pages 12, left out 0, 55 ms
+r2-frame-far-and-wide.pptx: made, pages 12, left out 12, 45 ms
+r2-frame-negative.pptx: made, pages 12, left out 12, 32 ms
+r2-frame-not-numbers.pptx: made, pages 12, left out 13, 21 ms
+r2-frame-nothing-wide.pptx: made, pages 12, left out 12, 14 ms
+r2-gap-width-nan.pptx: made, pages 12, left out 0, 40 ms
+r2-hex-and-comma-numbers.pptx: made, pages 12, left out 0, 30 ms
+r2-hole-and-angle.pptx: made, pages 12, left out 0, 39 ms
+r2-labels-shown-on-all.pptx: made, pages 12, left out 0, 38 ms
+r2-layout-far.pptx: made, pages 12, left out 0, 34 ms
+r2-layout-nothing-wide.pptx: made, pages 12, left out 0, 43 ms
+r2-line-width-huge.pptx: made, pages 12, left out 0, 33 ms
+r2-line-width-nan.pptx: made, pages 12, left out 0, 38 ms
+r2-log-base-huge.pptx: made, pages 12, left out 0, 85 ms
+r2-log-base-negative.pptx: made, pages 12, left out 0, 48 ms
+r2-log-base-one.pptx: made, pages 12, left out 0, 56 ms
+r2-log-base-zero.pptx: made, pages 12, left out 0, 34 ms
+r2-long-names.pptx: made, pages 12, left out 1, 121 ms
+r2-major-unit-nan.pptx: made, pages 12, left out 0, 47 ms
+r2-major-unit-negative.pptx: made, pages 12, left out 0, 56 ms
+r2-major-unit-tiny.pptx: made, pages 12, left out 0, 49 ms
+r2-major-unit-zero.pptx: made, pages 12, left out 0, 73 ms
+r2-marker-size-far.pptx: made, pages 12, left out 0, 56 ms
+r2-max-min-far-apart.pptx: made, pages 12, left out 0, 51 ms
+r2-max-min-hair-apart.pptx: made, pages 12, left out 2, 51 ms
+r2-max-min-infinite.pptx: made, pages 12, left out 0, 44 ms
+r2-max-min-nan.pptx: made, pages 12, left out 0, 51 ms
+r2-max-only-below-all.pptx: made, pages 12, left out 0, 60 ms
+r2-min-only-above-all.pptx: made, pages 12, left out 0, 49 ms
+r2-mixed-giant-and-tiny.pptx: made, pages 12, left out 1, 67 ms
+r2-number-format-long.pptx: made, pages 12, left out 0, 71 ms
+r2-numbers-with-spaces.pptx: made, pages 12, left out 0, 35 ms
+r2-points-counted-backwards.pptx: made, pages 12, left out 0, 44 ms
+r2-reversed-axes.pptx: made, pages 12, left out 0, 45 ms
+r2-same-point-twice.pptx: made, pages 12, left out 0, 38 ms
+r2-series-idx-fractions.pptx: made, pages 12, left out 0, 46 ms
+r2-title-turned-far.pptx: made, pages 12, left out 0, 43 ms
+r2-trend-of-sixth-power.pptx: made, pages 12, left out 0, 62 ms
+r2-trend-order-far.pptx: made, pages 12, left out 0, 70 ms
