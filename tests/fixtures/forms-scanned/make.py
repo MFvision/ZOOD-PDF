@@ -12,6 +12,7 @@ tool_forms_scanned.rs), clean and worn.
   held-out   drawn after it was written, with other fonts, sizes, line weights
              and layouts: what it scored on them before and after it was
              changed for them is in docs/testing/scanned-forms.md
+  later      drawn after it was changed for those, the same way
 
 A file is worn in one of these ways, on top of its JPEG:
   a   turned 0.7 degrees, noisy, speckled, a little blurred, JPEG quality 35
@@ -1255,6 +1256,316 @@ def h_newsletter(s):
 # ------------------------------------------------------------------ wear
 
 
+# ------------------------------------------------------------------ third set
+
+
+def bar(s, x0, y0, x1, y1, shade):
+    s.draw.rectangle([v * s.k for v in (x0, y0, x1, y1)], fill=shade)
+
+
+def grid(s, xs, ys, width=0.5, ink=0):
+    for y in ys:
+        s.rule(xs[0], y, xs[-1], y, width, ink)
+    for x in xs:
+        s.rule(x, ys[0], x, ys[-1], width, ink)
+
+
+def l_ar_leave(s):
+    """Arabic: white words on a dark bar, tinted label cells, typed dates, a table of approvals."""
+    f = "plex"
+    logo(s, 520, 52, 17)
+    s.text(492, 50, "مركز الخليج للأنشطة البحرية", 12.5, f)
+    s.text(492, 66, "إدارة شؤون العاملين", 9, f)
+    s.text(56, 50, "نموذج رقم 14", 8.5, f, anchor="left")
+    bar(s, 45, 82, 550, 106, 60)
+    s.text(297, 99, "طلب إجازة", 14, f, anchor="middle", ink=255)
+    y = 120
+    bar(s, 45, y, 550, y + 18, 205)
+    s.text(542, y + 13, "بيانات العامل", 10, f)
+    y += 18
+    h = 24
+    for i, (right, left) in enumerate([("الاسم", "الرقم الوظيفي"), ("القسم", "المسمى الوظيفي"), ("الجوال", "تاريخ المباشرة")]):
+        t = y + i * h
+        for x1, label in [(550, right), (297, left)]:
+            bar(s, x1 - 92, t, x1, t + h, 236)
+            s.text(x1 - 6, t + 16, label, 9.5, f)
+        s.blank("cell", [297, t, 458, t + h], right)
+        s.blank("cell", [45, t, 205, t + h], left, "date" if "تاريخ" in left else "text")
+    grid(s, [45, 205, 297, 458, 550], [y + i * h for i in range(4)], 0.5, 90)
+    y += 3 * h + 16
+    bar(s, 45, y, 550, y + 18, 205)
+    s.text(542, y + 13, "نوع الإجازة", 10, f)
+    y += 38
+    for row in [["سنوية", "مرضية", "اضطرارية"], ["أمومة", "دراسية", "أخرى"]]:
+        x = 540
+        for label in row:
+            s.tick(x - 9, y - 8.5, 9, label, 0.6)
+            b = s.text(x - 14, y, label, 10, f)
+            x -= 168
+        if "أخرى" in row:
+            s.write_line(60, y + 1, b[0] - 5, "أخرى", how="dots", step=3.2)
+        y += 22
+    y += 14
+    typed = "____/____/______"
+    wide = face(f, 10.5).getlength(typed, direction="ltr") / s.k
+    for x, label in [(540, "تبدأ في"), (350, "وتنتهي في")]:
+        b = s.text(x, y, label, 10.5, f)
+        s.marks(b[0] - 6 - wide, y, typed, 10.5, f)
+        s.blank("line", [b[0] - 6 - wide, y - 14, b[0] - 6, y + 1], label, "date")
+    b = s.text(165, y, "عدد الأيام", 10.5, f)
+    s.write_box(60, y - 13, b[0] - 6, y + 6, "عدد الأيام", width=0.6)
+    y += 24
+    s.frame(45, y, 550, y + 72, 0.6)
+    b = s.text(543, y + 14, "أسباب الطلب:", 9.5, f)
+    s.blank("caption", [45, y + 18, 550, y + 72], "أسباب الطلب")
+    y += 92
+    y = paragraph(s, 45, y, 550, AR_TEXT, 9.5, f, leading=1.75, lines=3)
+    y += 14
+    xs = [45, 190, 335, 480, 550]
+    heads = ["شؤون العاملين", "المدير المباشر", "مقدم الطلب"]
+    ys = [y, y + 20, y + 42, y + 78, y + 100]
+    bar(s, xs[0], ys[0], xs[4], ys[1], 222)
+    for c, head in enumerate(heads):
+        s.text((xs[c] + xs[c + 1]) / 2, y + 14, head, 9.5, f, anchor="middle")
+    for r, label in enumerate(["الاسم", "التوقيع", "التاريخ"]):
+        s.text(543, (ys[r + 1] + ys[r + 2]) / 2 + 4, label, 9.5, f)
+        for c, head in enumerate(heads):
+            s.blank("cell", [xs[c], ys[r + 1], xs[c + 1], ys[r + 2]], head, "date" if r == 2 else "signature" if r == 1 else "text")
+    grid(s, xs, ys, 0.6)
+    s.text(297, 812, "تحفظ نسخة من هذا النموذج في ملف العامل", 8, f, anchor="middle")
+
+
+def l_en_health(s):
+    """English: questions with a column of yes and one of no and no lines round them, captions at the start of their lines."""
+    s.text(54, 58, "Open water week", 9)
+    s.text(54, 82, "Health questionnaire", 18)
+    s.rule(54, 92, 558, 92, 0.8)
+    for x, end, label in [(54, 330, "Participant"), (344, 402, "Age"), (416, 558, "Group")]:
+        b = s.text(x, 118, label, 10.5)
+        s.write_line(b[2] + 6, 119.5, end, label, width=0.5)
+    y = 152
+    s.text(54, y, "Do you have now , or did you have in the last two years :", 10.5)
+    s.text(486, y, "Yes", 9.5, anchor="middle")
+    s.text(534, y, "No", 9.5, anchor="middle")
+    for i, question in enumerate(
+        [
+            "Asthma or another trouble with breathing",
+            "Pain in the chest when you climb the stairs",
+            "Ear infections , or trouble with pressure",
+            "Fits , fainting or dizzy spells",
+            "An operation that still needs care",
+            "Medicine that you take every day",
+            "An allergy to food , stings or plasters",
+        ]
+    ):
+        y += 20
+        s.text(54, y, f"{i + 1}.", 10)
+        s.text(72, y, question, 10)
+        for x in (486, 534):
+            # Of a long question a name keeps the first words.
+            s.tick(x - 4.5, y - 8, 9, " ".join(question.split(" , ")[0].split()[:6]), 0.6)
+    y += 34
+    s.text(54, y, "If you ticked yes , please say when it was and how it was treated :", 10.5)
+    for i in range(3):
+        y += 21
+        s.write_line(54, y, 558, "If you ticked yes" if i == 0 else "", width=0.5)
+    y += 36
+    s.text(54, y, "In an emergency we call", 12)
+    y += 32
+    for x0, x1, label in [(54, 250, "Name"), (266, 400, "Relationship"), (416, 558, "Telephone")]:
+        s.write_line(x0, y, x1, label, width=0.5)
+        s.text(x0, y + 10.5, label, 8)
+    y += 34
+    y = paragraph(s, 54, y, 558, EN_TEXT, 9, "noto", lines=4)
+    y += 44
+    for x0, x1, label, kind in [(54, 300, "Signature of participant", "signature"), (380, 558, "Date signed", "date")]:
+        s.write_line(x0, y, x1, label, kind, width=0.5)
+        s.text(x0, y + 10.5, label, 8)
+    s.text(558, 762, "HQ-2", 7.5, anchor="right")
+
+
+def l_bi_delivery(s):
+    """Two languages: a label at both ends of each line, an items table with every other row tinted, totals."""
+    logo(s, 66, 56, 18)
+    s.text(92, 52, "Quayside Supplies", 12, "inter")
+    s.text(92, 66, "Boats , ropes and sails", 8, "inter")
+    s.text(548, 52, "مؤسسة الرصيف للتوريد", 13, "tajawal")
+    s.text(548, 67, "قوارب وحبال وأشرعة", 9.5, "tajawal")
+    s.text(286, 104, "Delivery note", 13, "inter", anchor="right")
+    s.text(376, 104, "سند تسليم", 15, "tajawal")
+
+    def both(x0, y, x1, en, ar, kind="text"):
+        a = s.text(x0, y, en, 9, "inter")
+        b = s.text(x1, y, ar, 10.5, "tajawal")
+        s.rule(a[2] + 5, y + 2, b[0] - 5, y + 2, 0.5)
+        s.blank("line", [a[2] + 5, y - 14, b[0] - 5, y + 2], en, kind, also=ar)
+
+    y = 134
+    both(48, y, 548, "Customer", "العميل")
+    both(48, y + 24, 548, "Place of delivery", "موقع التسليم")
+    both(48, y + 48, 290, "Order number", "رقم الطلب")
+    both(306, y + 48, 548, "Date", "التاريخ", "date")
+    y += 66
+    xs = [48, 78, 300, 366, 440, 548]
+    heads = [("No.", "م"), ("Description", "الوصف"), ("Unit", "الوحدة"), ("Quantity", "الكمية"), ("Remarks", "ملاحظات")]
+    bar(s, xs[0], y, xs[5], y + 28, 200)
+    for c, (en, ar) in enumerate(heads):
+        s.text((xs[c] + xs[c + 1]) / 2, y + 11, ar, 10, "tajawal", anchor="middle")
+        s.text((xs[c] + xs[c + 1]) / 2, y + 23, en, 8, "inter", anchor="middle")
+    ys = [y] + [y + 28 + 19 * i for i in range(9)]
+    for r in range(8):
+        t = ys[r + 1]
+        if r % 2:
+            bar(s, xs[0], t, xs[5], t + 19, 240)
+        s.text((xs[0] + xs[1]) / 2, t + 13, str(r + 1), 8.5, "inter", anchor="middle")
+        for c in range(1, 5):
+            s.blank("cell", [xs[c], t, xs[c + 1], t + 19], heads[c][0], also=heads[c][1])
+    grid(s, xs, ys, 0.45, 110)
+    y = ys[-1] + 8
+    s.frame(300, y, 548, y + 22, 0.6)
+    s.rule(440, y, 440, y + 22, 0.6)
+    s.text(306, y + 14.5, "Total pieces", 8.5, "inter")
+    s.text(434, y + 14.5, "مجموع القطع", 10, "tajawal")
+    s.blank("cell", [440, y, 548, y + 22], "Total pieces", also="مجموع القطع")
+    y += 48
+    s.text(48, y, "The goods arrived", 9, "inter")
+    s.text(548, y, "وصلت البضاعة", 10.5, "tajawal")
+    x = 150
+    for en, ar in [("complete", "كاملة"), ("damaged", "تالفة"), ("short", "ناقصة")]:
+        s.frame(x, y - 8, x + 9, y + 1, 0.6)
+        s.blank("tick", [x, y - 8, x + 9, y + 1], en, "checkbox", also=ar)
+        a = s.text(x + 13, y, en, 9, "inter")
+        b = s.text(a[2] + 4, y, ar, 10, "tajawal", anchor="left")
+        x = b[2] + 22
+    y += 30
+    for x0, x1, en, ar, kind in [
+        (48, 208, "Received by", "المستلم", "text"),
+        (220, 390, "Signature", "التوقيع", "signature"),
+        (402, 548, "Time", "الوقت", "text"),
+    ]:
+        s.text(x0, y, en, 8.5, "inter")
+        s.text(x1, y, ar, 10, "tajawal")
+        s.frame(x0, y + 5, x1, y + 37, 0.6)
+        s.blank("box", [x0, y + 5, x1, y + 37], en, kind, also=ar)
+    y += 60
+    y = paragraph(s, 48, y, 548, EN_TEXT, 8, "inter", lines=3)
+    paragraph(s, 48, y + 4, 548, AR_TEXT, 9.5, "tajawal", lines=3)
+
+
+def l_en_permit(s):
+    """English with serifs: rounded boxes with their labels small inside them, letter boxes in groups, circles in a
+    column, an office's tinted panel."""
+    f = "amiri"
+
+    def section(y, n, title):
+        bar(s, 50, y - 11, 64, y + 3, 0)
+        s.text(57, y, str(n), 10, "inter", anchor="middle", ink=255)
+        s.text(72, y, title, 13, f)
+
+    def boxed(y, high, *boxes):
+        for label, x0, x1, kind in boxes:
+            round_box(s, x0, y, x1, y + high, 4, 0.6, ink=60)
+            s.text(x0 + 6, y + 10, label, 8, f)
+            s.blank("caption", [x0, y + 12, x1, y + high], label, kind)
+
+    s.text(50, 62, "Permit to keep a boat on the beach", 19, f)
+    s.text(545, 62, "B-7", 11, "inter", anchor="right")
+    section(96, 1, "The owner")
+    boxed(108, 33, ("Given names", 50, 290, "text"), ("Family name", 300, 545, "text"))
+    boxed(147, 33, ("Street and house number", 50, 400, "text"), ("Post code", 410, 545, "text"))
+    s.text(50, 205, "Date of birth", 11, f)
+    x = 130
+    for n, part in [(2, "day"), (2, "month"), (4, "year")]:
+        s.comb(x, 192, n, 15, 18, "Date of birth", 0.5, also=part)
+        s.text(x + n * 7.5, 219, part, 8, f, anchor="middle")
+        x += n * 15 + 12
+    section(250, 2, "The boat")
+    y = 272
+    for label in ["Rowing boat", "Sailing boat", "Motor boat", "Another kind :"]:
+        s.option(57, y - 4, 4.6, label.rstrip(" :"), 0.6)
+        b = s.text(68, y, label, 11.5, f)
+        y += 18
+    s.write_line(b[2] + 5, y - 17, 300, "Another kind", width=0.5)
+    y += 8
+    for x, end, label in [(50, 250, "Length in metres"), (262, 545, "Name and colour")]:
+        b = s.text(x, y, label, 11.5, f)
+        s.write_line(b[2] + 5, y, end, label, how="dots", step=2.6, size=0.8)
+    y += 34
+    section(y, 3, "What you sign for")
+    y = paragraph(s, 50, y + 20, 545, EN_TEXT[10:], 10.5, f, lines=4)
+    y += 6
+    s.tick(50, y - 8.5, 9.5, "I have read the rules of the beach", 0.6)
+    s.text(66, y, "I have read the rules of the beach", 11.5, f)
+    y += 16
+    boxed(y, 48, ("Signature", 50, 360, "signature"), ("Date", 370, 545, "date"))
+    y += 66
+    bar(s, 50, y, 545, y + 58, 224)
+    s.text(60, y + 17, "For the harbour office", 11, f)
+    for x, end, label in [(60, 290, "Permit number"), (306, 535, "Valid until")]:
+        b = s.text(x, y + 42, label, 11, f)
+        s.write_line(b[2] + 5, y + 43.5, end, label, "date" if "until" in label else "text", width=0.5)
+
+
+def squares(s, x0, y0, side, n=25, seed=5):
+    """The small squares of a code a phone reads, with its three corner marks."""
+    rng = random.Random(seed)
+    cell = side / n
+    corner = lambda i, j: (i < 8 and j < 8) or (i < 8 and j >= n - 8) or (i >= n - 8 and j < 8)
+    for i in range(n):
+        for j in range(n):
+            if not corner(i, j) and rng.random() < 0.48:
+                bar(s, x0 + j * cell, y0 + i * cell, x0 + (j + 1) * cell, y0 + (i + 1) * cell, 0)
+    for i, j in [(0, 0), (0, n - 7), (n - 7, 0)]:
+        x, y = x0 + j * cell, y0 + i * cell
+        bar(s, x, y, x + 7 * cell, y + 7 * cell, 0)
+        bar(s, x + cell, y + cell, x + 6 * cell, y + 6 * cell, 255)
+        bar(s, x + 2 * cell, y + 2 * cell, x + 5 * cell, y + 5 * cell, 0)
+
+
+def l_receipt(s):
+    """Nothing to fill in: a receipt that is written out, signed and stamped, with a table of figures and two codes."""
+    logo(s, 372, 48, 16)
+    s.text(346, 46, "مركز الخليج للأنشطة البحرية", 11.5, "plex")
+    s.text(346, 60, "إيصال استلام رسوم", 9.5, "plex")
+    squares(s, 36, 30, 58)
+    s.rule(34, 98, 386, 98, 1.0)
+    y = 118
+    for label, value in [("رقم الإيصال:", "20417"), ("التاريخ:", "12/04/1447"), ("استلمنا من:", "فريق المرفأ للناشئين"), ("مقابل:", "دورة الإبحار للمبتدئين")]:
+        b = s.text(384, y, label, 10, "plex")
+        s.text(b[0] - 8, y, value, 10, "plex", anchor="right", dir="rtl")
+        y += 18
+    y += 6
+    xs = [34, 110, 180, 330, 386]
+    rows = [("المبلغ", "العدد", "البيان", "م"), ("450.00", "1", "رسوم الدورة", "1"), ("120.00", "2", "سترة نجاة", "2"), ("35.00", "1", "دليل المتدرب", "3"), ("60.00", "4", "وجبة خفيفة", "4")]
+    for r, row in enumerate(rows):
+        t = y + r * 18
+        if r == 0 or r % 2 == 0:
+            bar(s, xs[0], t, xs[4], t + 18, 210 if r == 0 else 238)
+        for c, text in enumerate(row):
+            s.text((xs[c] + xs[c + 1]) / 2, t + 12.5, text, 9, "plex", anchor="middle")
+        s.rule(xs[0], t + 18, xs[4], t + 18, 0.5, 80)
+    y += 5 * 18
+    s.text(330, y + 16, "المجموع", 10, "plex")
+    s.text(72, y + 16, "665.00", 10, "plex", anchor="middle")
+    s.rule(34, y + 22, 386, y + 22, 1.2)
+    y += 44
+    y = paragraph(s, 34, y, 386, AR_TEXT, 8.5, "plex", leading=1.7, lines=4)
+    y += 40
+    s.rule(220, y, 380, y, 0.6)
+    s.text(300, y + 13, "توقيع المستلم", 9, "plex", anchor="middle")
+    pen(s, 246, y - 1, 100, 24, 11)
+    stamp(s, 120, y - 10, 34, "مدفوع", "plex")
+    y += 44
+    x = 34
+    rng = random.Random(9)
+    while x < 200:
+        w = rng.choice([0.8, 0.8, 1.6, 2.4])
+        bar(s, x, y, x + w, y + 26, 0)
+        x += w + rng.choice([0.8, 1.6, 2.4])
+    s.text(117, y + 36, "7 204170 12044", 8, "inter", anchor="middle")
+    s.text(386, y + 30, "صفحة 1 من 1", 8, "plex")
+
+
 def noise_layer(rng, size, sigma):
     """Grain with a standard deviation of `sigma` levels round 128: three even
     noises averaged, which is close enough to a bell."""
@@ -1479,6 +1790,14 @@ HELD_OUT = {
     "newsletter": (h_newsletter, A4, "grey", "de"),
 }
 
+LATER = {
+    "leave": (l_ar_leave, A4, "grey", "ce"),
+    "health": (l_en_health, LETTER, "bw", "ab"),
+    "delivery": (l_bi_delivery, A4, "grey", "cd"),
+    "permit": (l_en_permit, A4, "bw", "bd"),
+    "receipt": (l_receipt, A5, "grey", "ad"),
+}
+
 
 def mixed(out, truth, seed):
     """A typed page (its own letters and lines) whose lower half is a scan."""
@@ -1537,7 +1856,8 @@ def build(out, only=None, seed=0):
             print(file, (out / file).stat().st_size // 1024, "KB", len(sheet.blanks), "blanks")
     if not only or "mixed" in only:
         mixed(out, truth, seed)
-    for name, (layout, size, clean, worn) in HELD_OUT.items():
+    after = [("held-out", *item) for item in HELD_OUT.items()] + [("later", *item) for item in LATER.items()]
+    for group, name, (layout, size, clean, worn) in after:
         if only and name not in only:
             continue
         for variant in ("clean", *worn):
@@ -1555,7 +1875,7 @@ def build(out, only=None, seed=0):
                 "blanks": sheet.blanks,
                 "words": sheet.words,
             }
-            entry = {"set": "held-out", "file": file, "layout": name, "worn": variant != "clean", "angle": how.get("angle", 0)}
+            entry = {"set": group, "file": file, "layout": name, "worn": variant != "clean", "angle": how.get("angle", 0)}
             if how.get("photo"):
                 # Where the sheet's corners are on the page, clockwise from the
                 # top left, and how far its middle row is turned.

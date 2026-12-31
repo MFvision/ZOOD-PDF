@@ -56,6 +56,24 @@ fn the_forms_drawn_after_it_was_written_are_found_as_well() {
     holds(&scores);
 }
 
+/// And forms drawn after it was made better on those: white words on a dark
+/// bar, dates typed as `____/____`, a table a copier made black and white,
+/// rounded boxes, a caption at the start of its line, a tinted panel, and a
+/// receipt with nothing to fill in, signed, stamped and with two codes on it.
+#[test]
+fn the_forms_drawn_later_still_are_found_as_well() {
+    let scores = run(&folder(), "later", false);
+    assert_eq!(scores.len(), 15, "five pages, clean and worn two ways");
+    holds(&scores);
+    let found: usize = scores.iter().map(|s| s.found).sum();
+    let truth: usize = scores.iter().map(|s| s.truth).sum();
+    let wrong: usize = scores.iter().map(|s| s.wrong.len()).sum();
+    assert!(
+        found as f32 >= 0.98 * truth as f32 && wrong <= 2,
+        "{found} of {truth} found, {wrong} wrong"
+    );
+}
+
 #[test]
 fn a_page_that_is_one_picture_says_where_its_blanks_are() {
     let page = detect(scan("ar-lines.pdf"), json!({}));
@@ -163,18 +181,20 @@ fn the_words_a_host_read_name_the_blanks() {
         all.typed,
         all.labelled
     );
-    let mut all = Score::default();
-    for s in run(&folder(), "held-out", true) {
-        all.add(&s);
+    for (set, least) in [("held-out", 500), ("later", 250)] {
+        let mut all = Score::default();
+        for s in run(&folder(), set, true) {
+            all.add(&s);
+        }
+        assert!(all.labelled > least, "{set}: {}", all.labelled);
+        assert!(
+            all.named as f32 >= 0.9 * all.labelled as f32,
+            "{set}: {} of {} named; {:#?}",
+            all.named,
+            all.labelled,
+            all.misnamed
+        );
     }
-    assert!(all.labelled > 500, "{}", all.labelled);
-    assert!(
-        all.named as f32 >= 0.9 * all.labelled as f32,
-        "{} of {} named in the second set; {:#?}",
-        all.named,
-        all.labelled,
-        all.misnamed
-    );
     // Arabic from the right of its line, English from the left of its own.
     let layout = &truth.layouts["ar-lines"];
     let page = detect(

@@ -55,7 +55,8 @@ pub struct Word {
 
 #[derive(Deserialize)]
 pub struct File {
-    /// `first`, the forms detection was built on; `held-out`, drawn after.
+    /// `first`, the forms detection was built on; `held-out`, drawn after it
+    /// was written; `later`, drawn after it was made better on those.
     pub set: String,
     pub file: String,
     pub layout: String,
