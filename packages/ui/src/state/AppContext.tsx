@@ -80,7 +80,7 @@ import { PLAIN_READING, recognizeFile } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
 import { requestPage, wantedPage } from '../home/pendingPage';
-import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, tabOf, ungroupAll, ungroupTab } from './tabs';
+import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
 /** What Scan & OCR did. */
@@ -1002,8 +1002,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const kept = now ?? documentBytesRef.current;
           if (kept) {
             const edit = stateRef.current.edit;
+            const own = savedBytesRef.current;
             parked = {
               ...leaving,
+              saved: own && !sameBytes(own, kept) ? new File([own], leaving.name, { type: 'application/pdf' }) : undefined,
               parked: keepNativePath(new File([kept], leaving.name, { type: 'application/pdf' }), leaving.path),
               page: stateRef.current.currentPage,
               edited: leaving.edited || edit.revision !== edit.savedRevision || embedEditsRef.current.made !== embedEditsRef.current.saved,
@@ -1015,6 +1017,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Kept before the core takes `bytes` over (it is transferred to the
         // worker); the desktop's core only reads them, so they are kept as they are.
         const kept = client.takesBuffers ? bytes.slice(0) : bytes;
+        // The file as it was opened or last saved, for the version the next
+        // save keeps: not the tab's work since. Left for another tab and come
+        // back to, an edited document passed for the original, and the
+        // original was in no version (break-test, 2026-12-31).
+        const back = switching === undefined ? undefined : tabsRef.current.find((tab) => tab.key === switching);
+        let own = kept;
+        if (back?.parked && (file === back.parked || options?.recovered)) own = await (back.saved ?? back.parked).arrayBuffer();
+        else if (options?.recovered && switching === activeTabRef.current) own = savedBytesRef.current ?? kept;
         const opened = await client.open(bytes, password);
         if (sequence !== openSequence.current) {
           void opened.free();
@@ -1036,7 +1046,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let live: number;
         if (switching !== undefined && tabList.some((tab) => tab.key === switching)) {
           const back = tabList.find((tab) => tab.key === switching)!;
-          tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
+          tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
           if (back.page > 1) requestPage(back.page);
@@ -1075,7 +1085,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // not the document it still shows (`docTruth.ts`).
         truth.viewGiven(kept);
         setDocumentBytes(kept);
-        savedBytesRef.current = kept;
+        savedBytesRef.current = own;
         setOpenedFile(file);
         forgetLayerView();
         changeDocument({
@@ -2775,6 +2785,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // A tab brought back from the last run and not shown yet is read from its file.
         const own = target.parked ? await target.parked.arrayBuffer() : await tabBytes(target.key);
         if (!own) throw new Error('E_READ: the tab\'s file could not be read');
+        // The file without these pages, for its earlier version (made now: the engine takes the buffer over).
+        const saved = target.saved ?? target.parked ?? new File([own], target.name, { type: 'application/pdf' });
         // Put in the tab's own file, as an update of it. Joined with Combine
         // instead, the two came back as a new file with no password: pages
         // dragged onto a protected document, and its next save was open to
@@ -2792,7 +2804,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (now?.parked !== target.parked || now?.lazy !== target.lazy) throw new Error('E_CHANGED: the tab was changed meanwhile');
         const file = keepNativePath(new File([joined], target.name, { type: 'application/pdf' }), target.path);
         commitTabs(
-          tabsRef.current.map((tab) => (tab.key === target.key ? { ...tab, parked: file, lazy: false, edited: true } : tab)),
+          tabsRef.current.map((tab) => (tab.key === target.key ? { ...tab, parked: file, saved, lazy: false, edited: true } : tab)),
           activeTabRef.current,
         );
         dispatch({ type: 'TOAST', key: 'tabs.copied' });
