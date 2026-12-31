@@ -9,6 +9,26 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Version 1.0, put together in one place (2026-12-31, draft pull request 165)
+
+The owner wants one final version, 1.0, with every known fault fixed and checked. Each fix was made
+on its own branch on top of #149; this branch joins them, one at a time, and only at a commit the
+bug list (`docs/bugs/BUGS.md`, #153) records as passed. The pull request's text says what is in, what
+waits and why, and what was joined by hand. Nothing is released or merged into `app` from here.
+
+- **The base is `app`, not #149's branch,** although the work stands on #149 at `3ff0143b`: that
+  branch moved on with work that has not passed, it then conflicted, and GitHub starts no checks on
+  a pull request that conflicts.
+- **#152 is in without its scan-reading commits** (`674a9a5b`, `7d2093d8`, `86f1d17c`), which broke
+  numbers. They were left out by merging around them, not by reverting, so #152 can be merged
+  normally once that is right.
+- **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
+  can blank a page after a text edit.
+- **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
+  downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+- **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
+  this version on a real Windows PC, Mac or phone yet.
+
 ## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
 
 The owner ran pstack's "correct": find the mistakes that happened twice or more, and make each one
@@ -45,6 +65,9 @@ histories in `edit/tabHistories.ts`.
   A short note says so when it is undone.
 - **Tried, and where:** `apps/web/e2e/undo.spec.ts` and the specs around it, in the web build on
   Linux. Nothing was run on Windows or on a Mac.
+- **Found on the way, and fixed:** Save pressed straight after two quick Undos or Redos could write
+  the file without the last one, and call it saved. The page view is now given a file in one place
+  only (`giveView` in `AppContext.tsx`): never call `truth.viewGiven` from an effect.
 - **For whoever runs `lifecycle.spec.ts` in a cloud session:** set `LANG=C.UTF-8`. Its files have
   Arabic names, and without it the browser cannot open them.
 ## Present showed a black screen on AI-made PDFs (2026-12-31)
@@ -91,6 +114,60 @@ committed before its fix, failing there and passing after.
   field there is as before.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
+## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
+
+- **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
+  until it is saved, and never takes the place of newer unsaved work in the same file (it opens
+  beside it as "… (recovered)"); Discard drops only what was offered; restoring an earlier version
+  asks first; Earlier versions keeps the file as it was, whichever tab was looked at; pages dragged
+  onto a protected document leave its password on.
+- **Files and tabs:** on the desktop, a document saved under a new name is that file from then on
+  (its tab, its next Save, Recent); a file someone else changed is read again when it is opened
+  again, or, with unsaved work in the tab, that is said; two different files of the same name and
+  size both open; tabs on a drive that is not connected stay (`src-tauri/src/drives.rs`); up to 24
+  tabs come back, not 12.
+- **Tried, and where:** `apps/web/e2e/open-save.spec.ts` (16 tests) and the save, tab, cloud and
+  recovery specs, in Chromium on Linux; the desktop ones against a stand-in host. The host's own
+  part has unit tests, run on Linux. **Not tried:** the real app on Windows or a Mac, a real network
+  share, or a mapped drive that comes back while ZOOD is open.
+## Speed and memory for 1.0 (2026-12-31, draft pull request 158 onto 149)
+
+- **Done:** tab switches take half the time; closing a large file gives its memory back; a file
+  left unsaved is no longer rewritten every minute; search after scrolling through 2,000 pages
+  takes 8 s, not 78; the Mac's engine no longer spends 11 s on the page sizes of such a file. The
+  numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
+- **A fault found on the way:** the viewer's queue could run an edit after the save that was
+  asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
+  Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
+- **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the
+  79 MB scan, because the engine starts anew.
+- **Not tried:** any number on Windows, a Mac or a phone. Export to Word of 2,000 pages, which
+  did not finish in 10 minutes on 2026-12-21, was not tried again.
+## Files shared to ZOOD (2026-12-31)
+
+- The owner's report: a file shared on the iPhone showed a check mark, then was found low in the
+  list when he opened the app. Cause: the share extension and `takeInbox()` kept the file's own
+  modification date, and My documents sorts newest first by that date. A shared file is now
+  stamped with the time it arrived (`Shared/Arrivals.swift`).
+- iPhone and iPad: one new file opens by itself when ZOOD is opened, unless the person is busy in
+  another; several stand first on Home under "Just added", each marked New until opened. The check
+  mark says to open ZOOD. Apple gives a share extension no supported way to open its app, so it
+  offers an optional notification instead (asked once, off until allowed, also in Settings).
+- Over a file that just came in, on iPhone, iPad and Android: Sign, Autofill, Summarize, Ask AI.
+  Nothing is summarized until the person presses it. On the iPhone, Autofill works with no AI
+  model too (`WordListEngine`, the desktop's word list); before, its button did nothing.
+- Android: several PDFs shared at once each open in a tab; they used to go to Combine
+  (`packages/ui/src/arrivals/`). There is no "Just added" list there: the tabs are that list.
+- Proven in a phone-sized Chromium by `e2e/shared-files.spec.ts`, with a stand-in for the Android
+  host. The iPhone side is checked by `ArrivalsTests` and `ArrivalsUITests` in the `iOS compile`
+  workflow; see the pull request for its result. Not tried on a real iPhone, iPad or Android
+  phone. The share sheet itself is not driven by a test.
+- Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
+  too: a box that names somebody else is never filled with the person's details, whichever model
+  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
+  asks (`fit.ts` on the desktop).
+- Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
@@ -106,7 +183,8 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
 - **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
 - **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
-  pictures that cannot be clicked. He expects to pick the pages themselves.
+  pictures that cannot be clicked. He expects to pick the pages themselves. *Built the same day:
+  "The scissors open the document", below.*
 
 - **Tried, and where:** N1 to N3 in the web build of this branch, in headless Chromium on Linux,
   with made-up files. N4 was read in the code only: the ring exists only in the desktop app.
@@ -123,6 +201,47 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
   to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
   whether N4 is about whole pages or about cutting out part of a page.
+
+## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
+
+"When you click on the scissors to cut things out, it does not open the document for you to cut
+it." Not released.
+
+- **What it does now.** The window behind the ring's Extract pages is the document: every page,
+  large enough to know. A click chooses a page and another leaves it out, Shift-click takes the
+  stretch, pressing and sweeping takes what it passes, Ctrl+A takes them all; the arrows, Space
+  and Shift do the same by keyboard, a tap and a swipe along the row by touch. The typed list
+  stays, small, and is the same choice in words. The button says what will happen ("Extract 3
+  pages") and Enter does it. In Split the scissors stand between the pages: click there to cut.
+  Resize and Watermark take their pages the same way. In Arabic the pages run from the right.
+- **How it is built.** One component, `quick/PagePicker.tsx`, for all four; what it works out is
+  in plain functions beside it (`pageWork.ts`: the tool's options are the one truth, and the
+  pages and the list are both read from them; `cuts.ts`, `picking.ts`, `pageGrid.ts`,
+  `pageQueue.ts`). Only the rows near the view are in the window and drawn, nearest first, two at
+  a time, in at most 64 MB. `QuickPreview.tsx` and its twelve pictures are gone.
+- **With it:** the window opens at 920 by 720, or smaller where the screen is (`quick.rs`); a long
+  file opens sooner on the desktop, since the sizes of its pages are asked for 64 at a time
+  (`core/host-tauri.ts`; not timed on a PC); a file that has gone is said to be gone, in the batch
+  too, where it used to say that the result could not be saved; Rotate, Resize and Watermark no
+  longer say what is not so about "every page"; one more step in the Help guide, with a moving
+  picture of the real window.
+- **Run on Linux:** `e2e/scissors.spec.ts`, 31 of 31. It drives the real window over the real
+  engine through a stand-in for the desktop host (`e2e/quickWindow.ts`, new: nothing had ever
+  clicked in this window), runs the job and reads the pages of the file that comes out. Its first
+  25 all failed on the old window. Frames while 300 and 500 pages are scrolled and swept, in
+  headless Chromium with no graphics card on a busy machine: the middle one 16.7 ms; at 100% none
+  of 975 over 50 ms, at 200% five of 900, the longest 133 ms.
+- **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
+  only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
+  in a small crate of its own with the rest of the app stood in for.
+- **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
+- **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
+  the engine's page list loses that page while the renderer still counts and draws it, so a tool
+  that takes pages by number works on the page after the one asked for. Run with a made-up file:
+  Extract gave page 4 for page 3, Delete took page 4 away for page 3. `page_count` in
+  `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
+- **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
+  (crop), which the ring does not have.
 
 ## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
 

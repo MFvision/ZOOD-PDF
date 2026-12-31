@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
+import { Stepper } from '../components/Stepper';
 import { COMPRESS_LEVELS } from '../compress/levels';
 import type { CompressLevel } from '../compress/levels';
 import { EXPORT_FORMATS, RESOLUTIONS } from '../export/formats';
@@ -143,7 +144,7 @@ function CompressOptions({ value, onChange }: { value: CompressStep; onChange: (
   );
 }
 
-function RotateOptions({ value, onChange }: { value: RotateStep; onChange: (value: RotateStep) => void }) {
+function RotateOptions({ value, onChange, pages }: { value: RotateStep; onChange: (value: RotateStep) => void; pages: boolean }) {
   const { t } = useI18n();
   return (
     <>
@@ -155,12 +156,12 @@ function RotateOptions({ value, onChange }: { value: RotateStep; onChange: (valu
           <option value={3}>{t('batch.turn.counter')}</option>
         </select>
       </label>
-      <PagesField value={value.pages} onChange={(pages) => onChange({ ...value, pages })} />
+      {pages ? <PagesField value={value.pages} onChange={(chosen) => onChange({ ...value, pages: chosen })} /> : null}
     </>
   );
 }
 
-function ResizeOptions({ value, onChange }: { value: ResizeStep; onChange: (value: ResizeStep) => void }) {
+function ResizeOptions({ value, onChange, pages }: { value: ResizeStep; onChange: (value: ResizeStep) => void; pages: boolean }) {
   const { t } = useI18n();
   return (
     <>
@@ -174,7 +175,7 @@ function ResizeOptions({ value, onChange }: { value: ResizeStep; onChange: (valu
           ))}
         </select>
       </label>
-      <PagesField value={value.pages} onChange={(pages) => onChange({ ...value, pages })} />
+      {pages ? <PagesField value={value.pages} onChange={(chosen) => onChange({ ...value, pages: chosen })} /> : null}
     </>
   );
 }
@@ -183,7 +184,7 @@ function PagesOptions({ value, onChange, allowAll }: { value: PagesStep; onChang
   return <PagesField value={value.pages} allowAll={allowAll} onChange={(pages) => onChange({ pages })} />;
 }
 
-function MarksOptions({ value, onChange }: { value: MarksStep; onChange: (value: MarksStep) => void }) {
+function MarksOptions({ value, onChange, pages }: { value: MarksStep; onChange: (value: MarksStep) => void; pages: boolean }) {
   const { t } = useI18n();
   const form = value.form;
   const set = (patch: Partial<MarkForm>) => onChange({ ...value, form: { ...form, ...patch } });
@@ -228,15 +229,15 @@ function MarksOptions({ value, onChange }: { value: MarksStep; onChange: (value:
           <div className="batch-row">
             <label className="field">
               <span>{t('marks.size')}</span>
-              <input className="text-input" type="number" min={6} max={400} value={form.watermarkSize} onChange={(event) => set({ watermarkSize: Number(event.target.value) || 72 })} />
+              <Stepper min={6} max={400} value={form.watermarkSize} onChange={(watermarkSize) => set({ watermarkSize })} />
             </label>
             <label className="field">
               <span>{t('marks.opacity')}</span>
-              <input className="text-input" type="number" min={5} max={100} value={form.opacity} onChange={(event) => set({ opacity: Number(event.target.value) || 30 })} />
+              <Stepper min={5} max={100} value={form.opacity} onChange={(opacity) => set({ opacity })} />
             </label>
             <label className="field">
               <span>{t('marks.rotation')}</span>
-              <input className="text-input" type="number" min={-180} max={180} value={form.rotation} onChange={(event) => set({ rotation: Number(event.target.value) || 0 })} />
+              <Stepper min={-180} max={180} value={form.rotation} onChange={(rotation) => set({ rotation })} />
             </label>
           </div>
           {positionField('watermarkPosition', true)}
@@ -277,7 +278,7 @@ function MarksOptions({ value, onChange }: { value: MarksStep; onChange: (value:
             </label>
             <label className="field">
               <span>{t('marks.start')}</span>
-              <input className="text-input" type="number" min={0} value={form.startNumber} onChange={(event) => set({ startNumber: Number(event.target.value) || 0 })} />
+              <Stepper min={0} value={form.startNumber} onChange={(startNumber) => set({ startNumber })} />
             </label>
           </div>
           {positionField('numberPosition')}
@@ -292,11 +293,11 @@ function MarksOptions({ value, onChange }: { value: MarksStep; onChange: (value:
             </label>
             <label className="field">
               <span>{t('marks.start')}</span>
-              <input className="text-input" type="number" min={0} value={form.batesStart} onChange={(event) => set({ batesStart: Number(event.target.value) || 0 })} />
+              <Stepper min={0} value={form.batesStart} onChange={(batesStart) => set({ batesStart })} />
             </label>
             <label className="field">
               <span>{t('marks.digits')}</span>
-              <input className="text-input" type="number" min={1} max={20} value={form.batesDigits} onChange={(event) => set({ batesDigits: Number(event.target.value) || 6 })} />
+              <Stepper min={1} max={20} value={form.batesDigits} onChange={(batesDigits) => set({ batesDigits })} />
             </label>
           </div>
           {positionField('batesPosition')}
@@ -311,7 +312,7 @@ function MarksOptions({ value, onChange }: { value: MarksStep; onChange: (value:
           </select>
         </label>
       )}
-      <PagesField value={value.pages} onChange={(pages) => onChange({ ...value, pages })} />
+      {pages ? <PagesField value={value.pages} onChange={(chosen) => onChange({ ...value, pages: chosen })} /> : null}
     </>
   );
 }
@@ -384,21 +385,21 @@ function ExportOptions({ value, onChange }: { value: ExportStep; onChange: (valu
   );
 }
 
-/** The controls of `step`. */
-export function StepOptions({ step, onChange }: { step: SequenceStep; onChange: (options: unknown) => void }) {
+/** The controls of `step`. `pages` false leaves out which pages it takes, where they are chosen by pointing at them (`quick/PagePicker.tsx`). */
+export function StepOptions({ step, onChange, pages = true }: { step: SequenceStep; onChange: (options: unknown) => void; pages?: boolean }) {
   switch (step.id) {
     case 'ocr':
       return <OcrOptions value={step.options as OcrStep} onChange={onChange} />;
     case 'compress':
       return <CompressOptions value={step.options as CompressStep} onChange={onChange} />;
     case 'rotate':
-      return <RotateOptions value={step.options as RotateStep} onChange={onChange} />;
+      return <RotateOptions value={step.options as RotateStep} pages={pages} onChange={onChange} />;
     case 'deletePages':
       return <PagesOptions value={step.options as PagesStep} allowAll={false} onChange={onChange} />;
     case 'extractPages':
       return <PagesOptions value={step.options as PagesStep} allowAll onChange={onChange} />;
     case 'pageMarks':
-      return <MarksOptions value={step.options as MarksStep} onChange={onChange} />;
+      return <MarksOptions value={step.options as MarksStep} pages={pages} onChange={onChange} />;
     case 'removeHidden':
       return <HiddenOptions value={step.options as HiddenStep} onChange={onChange} />;
     case 'protect':
@@ -406,7 +407,7 @@ export function StepOptions({ step, onChange }: { step: SequenceStep; onChange: 
     case 'export':
       return <ExportOptions value={step.options as ExportStep} onChange={onChange} />;
     case 'resize':
-      return <ResizeOptions value={step.options as ResizeStep} onChange={onChange} />;
+      return <ResizeOptions value={step.options as ResizeStep} pages={pages} onChange={onChange} />;
     case 'flatten':
     case 'unlock':
       return null;

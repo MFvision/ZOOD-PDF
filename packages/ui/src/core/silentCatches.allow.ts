@@ -72,7 +72,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Reading the screen for a question: without a picture or text of the window the answer says it could not see it.",
   },
   "ask/settingsBook.ts": {
-    count: 4,
+    count: 5,
     why: "Reading the ring's and the menu's present state to word an answer: without it the answer names the setting without its value.",
   },
   "ask/voice.ts": {
@@ -203,10 +203,6 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     count: 3,
     why: "Telling the host a quick tool ended and what it made: the window has already shown the person the outcome.",
   },
-  "quick/QuickPreview.tsx": {
-    count: 1,
-    why: "Only a picture or preview on screen (a thumbnail, a rendered page, a symbol set): without it the plain view is shown.",
-  },
   "quick/QuickSettings.tsx": {
     count: 1,
     why: "Keeping the right-click menu's words in step with the language: set again at the next start.",
@@ -264,7 +260,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Speech that is stopped or replaced rejects by design; a real failure is shown by the Read aloud bar's own notice.",
   },
   "state/AppContext.tsx": {
-    count: 5,
+    count: 4,
     why: "Reading a tab's bytes where the fallback (the bytes already held, or the next tab) is on the next line; the queue of files opened from outside, where each file says its own failure; and committing a form field before a save, which the save then checks.",
   },
   "state/underWay.ts": {

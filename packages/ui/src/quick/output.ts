@@ -37,6 +37,11 @@ export function patternName(pattern: string, original: string, suffix: string, e
   return `${made}${part === undefined ? '' : ` ${part}`}.${extension}`;
 }
 
+/** Whether results go beside their originals, as they do until the person chooses a folder in Settings. */
+export function goesBeside(settings: Pick<AppSettings, 'output' | 'outputFolder'>): boolean {
+  return settings.output !== 'ask' && !(settings.output === 'folder' && settings.outputFolder);
+}
+
 /**
  * The output for one run. With "Ask each time", `ask` is called once for the
  * run; null (the person closed the panel) means do not run.

@@ -9,7 +9,54 @@ Every number here was measured on 2026-12-21 against `fbf68fd0`, in one Linux co
 **Nothing was measured on Windows, macOS, iOS or Android**, and nothing in the installed
 desktop app: these are the web build in Chrome, and the engine by itself.
 
-## In short
+## After the speed and memory work (2026-12-31)
+
+Every number below the next heading is the first baseline, of 2026-12-21. This section is the
+work of 2026-12-31 (pull request 158), measured before (`3ff0143b`) and after (`405e2b9b`) in one
+Linux container with little else running (load average 0.2 to 3.7), so these are not to be
+compared with the busier baseline. **Nothing was measured on Windows, macOS, iOS or Android.**
+Middle value of three runs, unless the row says otherwise.
+
+| What | Before | After |
+|---|---|---|
+| Start, nothing kept / kept from last time | 608 / 482 ms | 544 / 473 ms (no real difference) |
+| Memory with no file open | 252 MB | 251 MB |
+| 79 MB scan: first picture on screen | 1,635 ms | 1,400 ms |
+| 79 MB scan: memory open / after scrolling | 1,145 / 1,343 MB | 1,066 / 1,260 MB |
+| 79 MB scan: memory after closing it | 1,040 MB | 480 MB |
+| 79 MB scan: opened again after that | 969 ms | 1,185 ms (slower: the engine starts anew) |
+| Scrolling the scan: frames over 50 ms | none | none |
+| Five tabs: usual switch / slowest | 923 / 2,233 ms | 487 / 974 ms |
+| Five tabs: memory open / after closing all | 2,052 / 1,506 MB | 1,633 / 460 MB |
+| An unsaved scan left alone, second minute: processor time / most memory (1 run each) | 1,900 ms / 2,661 MB | under 10 ms / 1,426 MB |
+| 2,000 pages, scrolled through, then searched: search over (before: 1 run) | 77.7 s | 8.1 s |
+| 500 pages, the same (1 run each) | 9.4 s | 3.1 s |
+| 79 MB scan: save after one page deleted (1 run each) | 1.7 s | 0.9 s |
+| 100 pages: first picture on screen | 751 ms | 707 ms |
+| 100 pages: export to Word (1 run each) | 9.9 s | 10.6 s (not worked on) |
+
+The native engine with PDFium, which only the Mac app uses (`--features pdfium`; here with
+PDFium's Linux library, one run each):
+
+| What | Before | After |
+|---|---|---|
+| 2,000 pages: sizes of every page / delete a page | 11.3 s / 11.4 s | nothing left to read / 0.05 s |
+| 500 pages: the same | 0.96 s / 0.97 s | nothing left to read / 0.01 s |
+| 79 MB scan: open / most memory | 167 ms / 583 MB | 84 ms / 344 MB |
+
+- **Save pressed in the same instant as Done** takes about 0.1 s longer than before on a small
+  file (113 to 249 ms against 82 to 112): the pages are now being drawn at that moment, where
+  there used to be a pause. Pressed 1.5 s later it is no slower (37 to 51 ms against 47 to 61).
+- **Export to Word was not changed.** Its slowest part looks to be writing each page picture as
+  a PNG in script. Compressing one page took 179 ms (text) and 466 ms (scan) in script, against
+  51 and 100 ms with the browser's own `CompressionStream` (one page each, in Node, on a busy
+  machine).
+- Taking them again: `scripts/bench/day.mjs` for the first ten rows, `web.mjs` for the rest, and
+  for the Mac's engine the native example built with `--features pdfium` and `PDFIUM_LIB_DIR` set
+  to the folder of PDFium's library. `day.mjs` reads `/proc`, so it runs on Linux only, and it has
+  no limits in `thresholds.json` yet.
+
+## In short: the baseline of 2026-12-21
 
 - **A first page is on screen 1.4 to 2.3 seconds after a file is chosen, whatever the file:**
   10 pages or 2,000, 40 kB or 79 MB. The engine itself has the same files open in 0.4 to 164

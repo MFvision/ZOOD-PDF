@@ -23,6 +23,10 @@ struct HomeView: View {
                 if returning {
                     greetingLine
                         .padding(.horizontal, Space.x5)
+                    // What was just shared here comes before everything.
+                    if !library.justAdded.isEmpty {
+                        JustAddedSection(library: library)
+                    }
                     // Files, never an empty row: with nothing opened yet,
                     // My documents takes the first place.
                     if library.recents.isEmpty {

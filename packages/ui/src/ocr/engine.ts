@@ -3,8 +3,28 @@ import workerUrl from 'tesseract.js/dist/worker.min.js?url';
 import coreUrl from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
 import coreSimdUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
 import { uiLog } from '../core/host-tauri';
-import { PAGE_MAX_LINES, buildSheet, detectSize, doubtful, mergeEnglish, readingOrder, scaleBoxes, sheetChunks, sheetLine, toPage, toPgm } from './lines';
-import type { Box, GreyLine, LineWord, Placement } from './lines';
+import {
+  PAGE_MAX_LINES,
+  UPRIGHT,
+  asksEnglish,
+  betterTurned,
+  buildSheet,
+  cutOf,
+  detectSize,
+  looser,
+  mergeEnglish,
+  readingOrder,
+  sampleLines,
+  scaleBoxes,
+  sheetChunks,
+  sheetLine,
+  standsOnEnd,
+  sureness,
+  toPage,
+  toPgm,
+  turnedBack,
+} from './lines';
+import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob } from './detect.worker';
 
 /**
@@ -45,6 +65,12 @@ const absolute = (url: string) => new URL(url, globalThis.location?.href ?? '/')
 
 export interface Recognizer {
   read(image: HTMLCanvasElement): Promise<ReadWord[]>;
+  /**
+   * `read` that also looks which way up the page lies. A page upside down or
+   * on its side comes back with how far it is `turn`ed and no words: turn it
+   * upright and `read` it.
+   */
+  readAnyWay?(image: HTMLCanvasElement): Promise<{ words: ReadWord[]; turn: Turn }>;
   stop(): Promise<void>;
 }
 
@@ -231,6 +257,40 @@ function sheetWords(data: TessPage, placements: readonly Placement[], lines: rea
 /** Below this mean confidence, a page read line by line is read whole too. */
 const DOUBTFUL_PAGE = 60;
 
+/**
+ * Read less surely than this, a line is read again with stronger contrast,
+ * and once more cut wider.
+ * Not done to every line: one read well gains nothing by it, and clean pages
+ * lost words (`models/README.md`, 2026-12-31).
+ */
+const UNSURE_LINE = 75;
+
+/**
+ * TEMPORARY (2026-12-31), until a run on an Apple-silicon Mac confirms that
+ * its doubled invoice number came of two readings laid on each other (seen
+ * here for 267 of 2304 cuts of the line, a few pixels apart): where a
+ * number stands in an English word, both readings of its line and what was
+ * kept go to the debug log — as shapes ("L" a Latin letter, "ع" an Arabic
+ * one, "9" a digit), never the document's words. With `warraq.ocr.trace` set
+ * in the browser's storage the console says them too.
+ */
+function traceNumbers(arabic: readonly LineWord[], english: readonly LineWord[], kept: readonly LineWord[]): void {
+  const shape = (words: readonly LineWord[], line: number) =>
+    words
+      .filter((word) => word.line === line)
+      .map((word) => `${word.text.replace(/\p{Script=Arabic}/gu, (c) => (/\p{N}/u.test(c) ? '9' : 'ع')).replace(/[A-Za-z]/g, 'L').replace(/\p{N}/gu, '9')}·${Math.round(word.confidence)}@${Math.round(word.box[0])}-${Math.round(word.box[2])}`)
+      .join(' ');
+  for (const line of new Set([...kept, ...english].filter((word) => /[A-Za-z]/.test(word.text) && /\d{4}/.test(word.text)).map((word) => word.line))) {
+    const said = `ocr: number in English, line ${line}: arabic [${shape(arabic, line)}] english [${shape(english, line)}] kept [${shape(kept, line)}]`;
+    uiLog(said);
+    try {
+      if (globalThis.localStorage?.getItem('warraq.ocr.trace')) console.info(said);
+    } catch {
+      // No storage here: the debug log has it.
+    }
+  }
+}
+
 /** What a reading is worth: its words, each counted by how sure Tesseract was of it. */
 function weight(words: readonly { confidence: number }[]): number {
   return words.reduce((sum, word) => sum + Math.max(0, word.confidence), 0);
@@ -258,8 +318,9 @@ function spaced(words: readonly LineWord[]): ReadWord[] {
  * it always has.
  *
  * English with Arabic is not read by one model of both: that let English win
- * on Arabic words. The page is read with the other languages first, and only
- * the lines with words that reading doubted are read again in English
+ * on Arabic words. The page is read with the other languages first, then
+ * every line that is not plainly Arabic is read again in English
+ * (`asksEnglish`), and each line goes to the reading it bears out
  * (`mergeEnglish`).
  */
 export async function startRecognizer(languages: readonly OcrLanguage[]): Promise<Recognizer> {
@@ -278,11 +339,11 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
    * `boxes` read off sheets of at most `SHEET_MAX_PIXELS` each: the words,
    * their `line` the index into the returned placements.
    */
-  const readSheets = async (reader: Awaited<ReturnType<typeof tesseract>>, grey: GreyLine, boxes: readonly Box[]) => {
+  const readSheets = async (reader: Awaited<ReturnType<typeof tesseract>>, grey: GreyLine, boxes: readonly Box[], strengthen: boolean) => {
     const placed: Placement[] = [];
     const words: LineWord[] = [];
     for (const chunk of sheetChunks(boxes)) {
-      const { sheet, placements } = buildSheet(grey, boxes.slice(chunk.start, chunk.start + chunk.count));
+      const { sheet, placements } = buildSheet(grey, boxes.slice(chunk.start, chunk.start + chunk.count), strengthen);
       if (placements.length === 0) continue;
       const ids = placements.map((_, k) => placed.length + k);
       // One column of lines, each its own: Tesseract's own page layout is not asked for.
@@ -291,54 +352,96 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     }
     return { words, placed };
   };
-  /** The page read line by line, English only where the first reading doubted; `null` when no line could be cut. */
-  const readByLines = async (image: HTMLCanvasElement, boxes: readonly Box[]): Promise<LineWord[] | null> => {
-    const grey = greyOfCanvas(image);
-    if (!grey) return null;
-    const first = await readSheets(primary, grey, boxes);
+  /** The lines read, in English too where the first reading does not bear out Arabic; `null` when no line could be cut. */
+  const readByLines = async (grey: GreyLine, boxes: readonly Box[], strengthen = false): Promise<LineWord[] | null> => {
+    const first = await readSheets(primary, grey, boxes, strengthen);
     if (first.placed.length === 0) return null;
-    let words = first.words;
-    if (withEnglish) {
-      const doubted = [...new Set(words.filter(doubtful).map((word) => word.line))].sort((a, b) => a - b);
-      if (doubted.length > 0) {
-        const reader = await (english ??= tesseract(['eng']));
-        const again = await readSheets(reader, grey, doubted.map((k) => first.placed[k]!.box));
-        const read = again.words.flatMap((word) => (doubted[word.line] === undefined ? [] : [{ ...word, line: doubted[word.line]! }]));
-        words = mergeEnglish(words, read);
-      }
+    if (!withEnglish) return first.words;
+    const byLine: LineWord[][] = first.placed.map(() => []);
+    for (const word of first.words) byLine[word.line]?.push(word);
+    const asked = byLine.flatMap((line, k) => (asksEnglish(line) ? [k] : []));
+    if (asked.length === 0) return first.words;
+    const reader = await (english ??= tesseract(['eng']));
+    const again = await readSheets(reader, grey, asked.map((k) => first.placed[k]!.box), strengthen);
+    const read = again.words.flatMap((word) => (asked[word.line] === undefined ? [] : [{ ...word, line: asked[word.line]! }]));
+    const merged = mergeEnglish(first.words, read);
+    traceNumbers(first.words, read, merged);
+    return merged;
+  };
+  /** How surely a few lines of the page read, their contrast strengthened, once it is turned upright from `turn`. */
+  const surenessFrom = async (grey: GreyLine, boxes: readonly Box[], turn: Turn): Promise<number> => {
+    const turned = turnedBack(grey, boxes, turn);
+    return sureness((await readByLines(turned.page, sampleLines(turned.boxes), true)) ?? []);
+  };
+  const readPage = async (image: HTMLCanvasElement, anyWay: boolean): Promise<{ words: ReadWord[]; turn: Turn }> => {
+    const upright = async (words: Promise<ReadWord[]> | ReadWord[]) => ({ words: await words, turn: 0 as Turn });
+    const found = await findLines(image, rightToLeft).catch(() => null);
+    if (!found || found.length === 0) return upright(readWhole(image));
+    if (found.length > PAGE_MAX_LINES) {
+      uiLog(`ocr: ${found.length} lines found, too many to be text; read whole`);
+      return upright(readWhole(image));
     }
-    return words;
+    try {
+      const grey = greyOfCanvas(image);
+      if (!grey) return upright(readWhole(image));
+      // Every box kept is cut out, so a word's line is its place in `boxes`.
+      const boxes = found.filter((box) => cutOf(grey, box) !== null);
+      if (anyWay && standsOnEnd(boxes)) {
+        const [left, right, here] = [await surenessFrom(grey, boxes, 90), await surenessFrom(grey, boxes, 270), await surenessFrom(grey, boxes, 0)];
+        const [turn, best, other]: [Turn, number, number] = left >= right ? [90, left, right] : [270, right, left];
+        uiLog(`ocr: lines on end; ${Math.round(left)} % sure turned 90, ${Math.round(right)} % turned 270, ${Math.round(here)} % as it is`);
+        if (betterTurned(Math.max(other, here), best)) return { words: [], turn };
+      }
+      let words = await readByLines(grey, boxes);
+      if (!words) return upright(readWhole(image));
+      uiLog(`ocr: read line by line (${boxes.length} lines)`);
+      const sure = sureness(words);
+      if (anyWay && sure < UPRIGHT) {
+        const over = await surenessFrom(grey, boxes, 180);
+        uiLog(`ocr: ${Math.round(sure)} % sure as it is, ${Math.round(over)} % upside down`);
+        if (betterTurned(sure, over)) return { words: [], turn: 180 };
+      }
+      // Print too faint for Tesseract, a photo's, or a line it lost its way
+      // in (a cut a pixel too tight is enough): read again with its contrast
+      // strengthened, then cut wider too, and the surest reading of each kept.
+      const byLine: LineWord[][] = boxes.map(() => []);
+      for (const word of words) byLine[word.line]?.push(word);
+      for (const wide of [false, true]) {
+        const unsure = byLine.flatMap((line, k) => (sureness(line) < UNSURE_LINE ? [k] : []));
+        if (unsure.length === 0) break;
+        const again = (await readByLines(grey, unsure.map((k) => (wide ? looser(boxes[k]!) : boxes[k]!)), true)) ?? [];
+        let better = 0;
+        for (const [n, k] of unsure.entries()) {
+          const strong = again.filter((word) => word.line === n);
+          if (sureness(strong) <= sureness(byLine[k]!)) continue;
+          const [, top, , bottom] = cutOf(grey, boxes[k]!)!;
+          byLine[k] = strong.map((word) => ({ ...word, line: k, box: [word.box[0], top, word.box[2], bottom] }));
+          better += 1;
+        }
+        uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${wide ? ', cut wider' : ''}; ${better} of them better`);
+      }
+      words = byLine.flat();
+      // A page the lines did not suit (its lines turned, say, where the
+      // straightening could not measure it) reads with little confidence:
+      // it is read the old way too, and the better reading kept.
+      const mean = words.length ? words.reduce((sum, word) => sum + word.confidence, 0) / words.length : 0;
+      if (mean < DOUBTFUL_PAGE) {
+        const whole = await readWhole(image);
+        if (weight(whole) > weight(words)) {
+          uiLog(`ocr: the page read better whole (${Math.round(mean)} % sure line by line)`);
+          return upright(whole);
+        }
+      }
+      return upright(spaced(words));
+    } catch (error) {
+      // Whatever went wrong line by line, the page is still read the old way.
+      uiLog(`ocr: reading line by line failed (${error instanceof Error ? error.message : String(error)}); read whole`);
+      return upright(readWhole(image));
+    }
   };
   return {
-    async read(image) {
-      const boxes = await findLines(image, rightToLeft).catch(() => null);
-      if (!boxes || boxes.length === 0) return readWhole(image);
-      if (boxes.length > PAGE_MAX_LINES) {
-        uiLog(`ocr: ${boxes.length} lines found, too many to be text; read whole`);
-        return readWhole(image);
-      }
-      try {
-        const words = await readByLines(image, boxes);
-        if (!words) return readWhole(image);
-        uiLog(`ocr: read line by line (${boxes.length} lines)`);
-        // A page the lines did not suit (its lines turned, say, where the
-        // straightening could not measure it) reads with little confidence:
-        // it is read the old way too, and the better reading kept.
-        const mean = words.length ? words.reduce((sum, word) => sum + word.confidence, 0) / words.length : 0;
-        if (mean < DOUBTFUL_PAGE) {
-          const whole = await readWhole(image);
-          if (weight(whole) > weight(words)) {
-            uiLog(`ocr: the page read better whole (${Math.round(mean)} % sure line by line)`);
-            return whole;
-          }
-        }
-        return spaced(words);
-      } catch (error) {
-        // Whatever went wrong line by line, the page is still read the old way.
-        uiLog(`ocr: reading line by line failed (${error instanceof Error ? error.message : String(error)}); read whole`);
-        return readWhole(image);
-      }
-    },
+    read: async (image) => (await readPage(image, false)).words,
+    readAnyWay: (image) => readPage(image, true),
     async stop() {
       await primary.stop();
       if (english) await (await english).stop();

@@ -42,15 +42,16 @@ pub struct OcrPage {
     /// How far the scan is turned, in degrees counter-clockwise as shown.
     /// Its words were read off it straightened, and their boxes are in that
     /// straightened page; the layer is turned back by this about the page's
-    /// centre, so it lies over the crooked words.
+    /// centre, so it lies over the crooked words. Near ±90 or 180 for a page
+    /// scanned on its side or upside down; the page itself is never turned.
     pub angle: f32,
     /// Take out a layer Warraq wrote on the page before and write this one
     /// in its place (a corrected reading), instead of leaving the page alone.
     pub replace: bool,
-    /// The scan cleaned up, PNG or JPEG: the whole page as shown, turned
-    /// level by `angle`. It takes the place of the page's own picture when
+    /// The scan cleaned up, PNG or JPEG: the whole page as shown, its slant
+    /// (what `angle` is off a quarter turn) taken out. It takes the place of the page's own picture when
     /// the page is one picture over the whole page, and the words are then
-    /// written level; otherwise the page keeps its picture.
+    /// written level with it; otherwise the page keeps its picture.
     pub image: Option<Vec<u8>>,
 }
 
@@ -124,8 +125,9 @@ impl PdfDocument {
             if let Some(image) = page.image.take() {
                 if self.replace_scan(page.index, &image)? {
                     report.images += 1;
-                    // The picture now is the straightened page.
-                    page.angle = 0.0;
+                    // The picture now is level; a page on its side or
+                    // upside down still lies that way.
+                    page.angle = (page.angle / 90.0).round() * 90.0;
                 } else {
                     report.images_kept += 1;
                 }
@@ -438,7 +440,7 @@ impl PdfDocument {
                 page.angle = parts
                     .next()
                     .and_then(|a| a.parse::<f32>().ok())
-                    .filter(|a| a.is_finite() && a.abs() <= 45.0)
+                    .filter(|a| a.is_finite() && a.abs() <= 180.0)
                     .unwrap_or(0.0);
                 continue;
             }
@@ -607,6 +609,46 @@ mod tests {
         assert_eq!(back.list_images(0).unwrap().len(), 1);
         let again = PdfDocument::open(back.save_incremental().unwrap(), None).unwrap();
         assert_eq!(again.ocr_layer_words(0).unwrap().unwrap().words, corrected);
+    }
+
+    #[test]
+    fn a_page_on_its_side_or_upside_down_keeps_its_angle_and_its_direction() {
+        for (angle, kept_with_picture) in [
+            (180.0f32, 180.0f32),
+            (90.0, 90.0),
+            (-90.0, -90.0),
+            (91.3, 90.0),
+            (178.6, 180.0),
+            (1.5, 0.0),
+        ] {
+            let turned = |image| OcrPage {
+                angle,
+                ..page(words(), false, image)
+            };
+            let mut doc = PdfDocument::open(corpus("scan-arial-200dpi-bilevel.pdf"), None).unwrap();
+            let before = doc.page_size(0).unwrap();
+            doc.add_text_layer(&[turned(None)], AMIRI).unwrap();
+            assert_eq!(doc.page_size(0).unwrap(), before, "the page is not turned");
+            let back = doc.ocr_layer_words(0).unwrap().unwrap();
+            assert!(
+                (back.angle - angle).abs() < 1e-3,
+                "{angle} came back as {}",
+                back.angle
+            );
+
+            // The cleaned-up picture is level but lies as the scan did.
+            let mut doc = PdfDocument::open(corpus("scan-arial-200dpi-bilevel.pdf"), None).unwrap();
+            let report = doc
+                .add_text_layer(&[turned(Some(black_and_white(40, 60)))], AMIRI)
+                .unwrap();
+            assert_eq!(report.images, 1);
+            let back = doc.ocr_layer_words(0).unwrap().unwrap();
+            assert!(
+                (back.angle - kept_with_picture).abs() < 1e-3,
+                "{angle} came back as {}",
+                back.angle
+            );
+        }
     }
 
     #[test]

@@ -1,16 +1,15 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { annotationTypes, chooseTool, corpus, documentStatus, embedDocument, enterEditText, fieldValues, openPdf, pageBox, pendingRedactions, test, useAction } from './helpers';
-import { callOn } from './pdfBytes';
+import { callOn, pagesOf } from './pdfBytes';
 
 /**
  * One undo history for the document, whichever tool made the change
  * (docs/bugs/BUGS.md, E1 to E6, 2026-12-31). Edit text, Organize pages and
  * the page view each kept a history of their own and dropped it when the
  * file changed hands: a page deleted and Done pressed, and Ctrl+Z did nothing.
- * The saved file is read with poppler, not with the app's own engine.
+ * The saved file is read with PDFium, not with the engine that wrote it.
  */
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const FORM = new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url).pathname;
@@ -23,28 +22,34 @@ const tile = (page: Page, n: number) => page.getByRole('listbox', { name: 'Pages
 let saves = 0;
 async function saved(page: Page): Promise<{ pages: number; turns: number[]; text: string; bytes: Buffer; path: string }> {
   const [download] = await Promise.all([
-    page.waitForEvent('download'),
+    page.waitForEvent('download', { timeout: 60_000 }),
     page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
   ]);
-  const path = `test-results/undo-${(saves += 1)}.pdf`;
+  // In the test's own folder: two runs side by side wrote over each other's files.
+  const path = test.info().outputPath(`undo-${(saves += 1)}.pdf`);
   await download.saveAs(path);
-  const info = execFileSync('pdfinfo', ['-f', '1', '-l', '200', path], { encoding: 'utf8' });
+  const read = await pagesOf(path);
   return {
     path,
     bytes: readFileSync(path),
-    pages: Number(/^Pages:\s+(\d+)/m.exec(info)?.[1]),
-    turns: [...info.matchAll(/^Page\s+\d+ rot:\s+(\d+)/gm)].map((found) => Number(found[1])),
-    text: execFileSync('pdftotext', [path, '-'], { encoding: 'utf8' }),
+    pages: read.length,
+    turns: read.map((one) => one.turn),
+    text: read.map((one) => one.text).join('\n'),
   };
 }
 
 /** Whether Edit › Undo (or Redo) can be chosen. */
 async function offered(page: Page, name: 'Undo' | 'Redo'): Promise<boolean> {
-  await page.getByRole('menubar').getByRole('menuitem', { name: 'Edit', exact: true }).click();
   const item = page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).first();
-  await expect(item).toBeVisible();
-  const on = (await item.getAttribute('aria-disabled')) !== 'true' && !(await item.isDisabled());
+  let on = false;
+  // A menu open while the file is opened again can close under the pointer: on a busy machine it is opened again.
+  await expect(async () => {
+    if (!(await item.isVisible())) await page.getByRole('menubar').getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    await expect(item).toBeVisible({ timeout: 2000 });
+    on = (await item.getAttribute('aria-disabled', { timeout: 2000 })) !== 'true' && !(await item.isDisabled({ timeout: 2000 }));
+  }).toPass();
   await page.keyboard.press('Escape');
+  await expect(item).toBeHidden();
   return on;
 }
 
@@ -53,30 +58,31 @@ async function reopens(page: Page, act: () => Promise<unknown>): Promise<void> {
   const before = (await embedDocument(page)).id;
   await act();
   await expect.poll(async () => (await embedDocument(page)).id).not.toBe(before);
-  await page.waitForTimeout(500);
+  await expect.poll(async () => (await embedDocument(page)).pages).toBeGreaterThan(0);
 }
 
 /** A right-click on page `n` in the reading view's page panel, and `item` chosen. */
 async function pageMenu(page: Page, n: number, item: string): Promise<void> {
-  // Another tab chosen closes the panel.
   const panel = page.getByRole('toolbar').getByRole('button', { name: 'Pages panel' });
-  if ((await panel.getAttribute('aria-pressed')) !== 'true') await panel.click();
-  const find = () => page.evaluate((index) => {
+  // By the number under it, as the app does (`EmbedPageMenu.tsx`). By size and order it was now and then a
+  // strip of the page itself, or page 3 while page 1's picture was still being drawn.
+  const find = () => page.evaluate((wanted) => {
     const root = document.querySelector('embedpdf-container')!.shadowRoot!;
-    const box = [...root.querySelectorAll('img')]
-      .map((image) => image.getBoundingClientRect())
-      .filter((one) => one.width > 40 && one.width < 220 && one.height > 60)
-      .sort((a, b) => a.top - b.top)[index - 1];
-    return box ? { x: box.x + box.width / 2, y: box.y + 30 } : null;
+    const picture = [...root.querySelectorAll('img')].find((image) => image.parentElement?.parentElement?.querySelector(':scope > div > span')?.textContent?.trim() === String(wanted));
+    const box = picture?.getBoundingClientRect();
+    return box && box.width > 0 ? { x: box.x + box.width / 2, y: box.y + 30 } : null;
   }, n);
   // The panel draws its pictures again whenever the file is opened again, and a menu opened meanwhile goes.
   const choice = page.getByRole('menuitem', { name: item, exact: true });
   await expect(async () => {
+    // Another tab chosen closes the panel, and it may close after it was looked at.
+    if ((await panel.getAttribute('aria-pressed')) !== 'true') await panel.click();
+    await expect.poll(find, { timeout: 5000 }).not.toBeNull();
     const at = await find();
     await page.mouse.click(at!.x, at!.y, { button: 'right' });
     await expect(choice).toBeVisible({ timeout: 2000 });
+    await choice.click({ timeout: 2000 });
   }).toPass();
-  await choice.click();
 }
 
 async function replaceFirstParagraph(page: Page, words = REPLACED): Promise<void> {
@@ -88,10 +94,22 @@ async function replaceFirstParagraph(page: Page, words = REPLACED): Promise<void
   await expect(first.locator('.text-layer')).toContainText(words);
 }
 
+/** Where the page is, all of it on screen (View › Fit page): opened to its width, its lower half is below the window. */
+async function wholePage(page: Page): ReturnType<typeof pageBox> {
+  await page.keyboard.press('ControlOrMeta+0');
+  await expect
+    .poll(async () => {
+      const box = await pageBox(page);
+      return box.y + box.height;
+    })
+    .toBeLessThanOrEqual(page.viewportSize()!.height);
+  return pageBox(page);
+}
+
 async function drawStroke(page: Page): Promise<void> {
   await chooseTool(page, 'Comment');
   await useAction(page, 'Draw');
-  const box = await pageBox(page);
+  const box = await wholePage(page);
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.65, { steps: 12 });
@@ -186,7 +204,6 @@ test.describe('one undo history for the document', () => {
   ] as const) {
     test(`E2 page panel, ${item}: Ctrl+Z takes it back and Redo makes it again`, async ({ page, stayLocal: _ }) => {
       await openPdf(page, THREE);
-      await page.waitForTimeout(800);
       await reopens(page, () => pageMenu(page, 2, item));
       expect(await saved(page)).toMatchObject(changed);
       await reopens(page, () => page.keyboard.press('ControlOrMeta+Z'));
@@ -198,7 +215,6 @@ test.describe('one undo history for the document', () => {
 
   test('E2 a drawing made after a page was turned is undone first, and a new one ends what could be redone', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
     await drawStroke(page);
     await page.keyboard.press('ControlOrMeta+Z');
@@ -271,7 +287,6 @@ test.describe('one undo history for the document', () => {
 
   test('a redaction ends the history: Undo never brings back what was to be removed', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
     await chooseTool(page, 'Redact');
     await useAction(page, 'Mark an area');
@@ -292,7 +307,7 @@ test.describe('one undo history for the document', () => {
     await replaceFirstParagraph(page, words);
     await reopens(page, () => back(page));
     const [original] = await Promise.all([page.waitForEvent('download'), page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click()]);
-    const path = 'test-results/undo-secret.pdf';
+    const path = test.info().outputPath('undo-secret.pdf');
     await original.saveAs(path);
     await page.goto('/');
     await openPdf(page, path);
@@ -324,7 +339,6 @@ test.describe('one undo history for the document', () => {
 
   test('presses faster than the file can follow are each a step, and Save pressed at once has them all', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
-    await page.waitForTimeout(800);
     for (const _turn of [1, 2, 3]) await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
     expect((await saved(page)).turns).toEqual([0, 270, 0]);
     for (let press = 0; press < 3; press += 1) await page.keyboard.press('ControlOrMeta+Z');
@@ -333,13 +347,40 @@ test.describe('one undo history for the document', () => {
     expect((await saved(page)).turns).toEqual([0, 180, 0]);
   });
 
+  test('with the screen lagging behind, Save straight after two quick steps writes the file with both', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    // React draws, and runs what follows a drawing, by messages to itself: held
+    // up, the screen is as far behind the file as on a busy computer.
+    await page.addInitScript(() => {
+      const post = MessagePort.prototype.postMessage as (this: MessagePort, ...sent: unknown[]) => void;
+      MessagePort.prototype.postMessage = function (this: MessagePort, ...sent: unknown[]) {
+        const lag = (window as unknown as { lag?: number }).lag ?? 0;
+        if (lag > 0) setTimeout(() => post.apply(this, sent), lag);
+        else post.apply(this, sent);
+      } as typeof MessagePort.prototype.postMessage;
+    });
+    await page.goto('/');
+    await openPdf(page, THREE);
+    for (const _turn of [1, 2]) await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
+    expect((await saved(page)).turns).toEqual([0, 180, 0]);
+    // How far behind makes the old copy the one that is read depends on the computer, and on chance: each is
+    // tried, four times. Before the fix about one Save in sixteen wrote the file without the last step.
+    const lags = [10, 20, 40, 80, 120, 160, 240, 320];
+    for (const lag of [...lags, ...lags, ...lags, ...lags]) {
+      await page.evaluate((ms) => ((window as unknown as { lag: number }).lag = ms), lag);
+      for (let press = 0; press < 2; press += 1) await page.keyboard.press('ControlOrMeta+Z');
+      expect((await saved(page)).turns, `undone, ${lag} ms behind`).toEqual([0, 0, 0]);
+      for (let press = 0; press < 2; press += 1) await page.keyboard.press('ControlOrMeta+Shift+Z');
+      expect((await saved(page)).turns, `redone, ${lag} ms behind`).toEqual([0, 180, 0]);
+    }
+  });
+
   test('a stroke lifted a moment before Ctrl+Z is what goes, not the page turned before it', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
     await chooseTool(page, 'Comment');
     await useAction(page, 'Draw');
-    const box = await pageBox(page);
+    const box = await wholePage(page);
     await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.65, { steps: 12 });
@@ -355,7 +396,7 @@ test.describe('one undo history for the document', () => {
     await page.getByRole('dialog').locator('input[type="password"]').fill('warraq');
     await page.keyboard.press('Enter');
     await expect(documentStatus(page)).toContainText('Page 1 of');
-    await page.waitForTimeout(1500);
+    await expect.poll(async () => (await embedDocument(page)).pages).toBeGreaterThan(0);
     const before = (await embedDocument(page)).pages;
     await reopens(page, () => pageMenu(page, 1, 'Add Page'));
     expect((await embedDocument(page)).pages).toBe(before + 1);
@@ -399,7 +440,6 @@ test.describe('one undo history for the document', () => {
     const button = page.locator('embedpdf-container').getByRole('button', { name: 'Undo' }).first();
     // EmbedPDF greys its buttons by class, not with `disabled`.
     await expect(button).toHaveClass(/cursor-not-allowed/);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
     // The marking toolbar closes when the file is opened again.
     await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar' }).click();
@@ -411,13 +451,14 @@ test.describe('one undo history for the document', () => {
 
   test('an earlier version put back is one step: Undo brings back the work it replaced', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 2, 'Delete Page'));
     await saved(page);
     await reopens(page, () => pageMenu(page, 1, 'Rotate Right'));
     await page.getByRole('menubar').getByRole('menuitem', { name: 'File', exact: true }).click();
     await page.getByRole('menuitem', { name: /^Versions/ }).click();
-    await reopens(page, () => page.getByRole('dialog').getByRole('button', { name: /restore/i }).first().click());
+    await page.getByRole('dialog').getByRole('button', { name: /restore/i }).first().click();
+    // The page turned is not saved: it is asked about before it is replaced.
+    await reopens(page, () => page.getByRole('dialog').getByRole('button', { name: 'Restore this version' }).click());
     expect((await saved(page)).pages).toBe(3);
     await reopens(page, () => page.keyboard.press('ControlOrMeta+Z'));
     expect(await saved(page)).toMatchObject({ pages: 2, turns: [90, 0] });
@@ -432,13 +473,13 @@ test.describe('one undo history for the document', () => {
     await expect.poll(() => fieldValues(page)).toContain('750');
     await reopens(page, () => pageMenu(page, 1, 'Add Page'));
     await reopens(page, () => page.keyboard.press('ControlOrMeta+Z'));
-    await page.waitForTimeout(1000);
     expect((await embedDocument(page)).pages).toBe(1);
-    expect(await fieldValues(page)).toContain('750');
+    await expect.poll(() => fieldValues(page)).toContain('750');
+    // The form's own scripts run when it is opened, and must not count as a change: time for them to.
+    await page.waitForTimeout(1000);
     expect(await offered(page, 'Redo'), 'opening the form again is no change of its own').toBe(true);
     await reopens(page, () => page.keyboard.press('ControlOrMeta+Z'));
-    await page.waitForTimeout(1000);
-    expect(await fieldValues(page)).not.toContain('750');
+    await expect.poll(() => fieldValues(page)).not.toContain('750');
   });
 
   const docTabs = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
@@ -451,13 +492,11 @@ test.describe('one undo history for the document', () => {
 
   test('E6 each open file keeps its own history while another is on screen', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 2, 'Delete Page'));
     await reopens(page, () => pageMenu(page, 1, 'Rotate Right'));
     await reopens(page, () => page.keyboard.press('ControlOrMeta+Z'));
     await openBeside(page, corpus('generated/chrome-cairo-mixed-invoice.pdf'));
     expect(await offered(page, 'Undo'), 'nothing was done to the file just opened').toBe(false);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 1, 'Add Page'));
 
     await showTab(page, 0);
@@ -496,7 +535,6 @@ test.describe('one undo history for the document', () => {
   test('E6 pages copied onto a file in another tab are one Undo there', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
     await openBeside(page, corpus('generated/chrome-cairo-mixed-invoice.pdf'));
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 1, 'Rotate Right'));
     await showTab(page, 0);
     await chooseTool(page, 'Organize pages');
@@ -521,7 +559,6 @@ test.describe('one undo history for the document', () => {
   test('E6 a file with a redaction waiting has no Undo to before it after another file was looked at', async ({ page, stayLocal: _ }) => {
     await openPdf(page, THREE);
     await openBeside(page, corpus('generated/chrome-cairo-mixed-invoice.pdf'));
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 1, 'Rotate Right'));
     await showTab(page, 0);
     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
@@ -533,15 +570,15 @@ test.describe('one undo history for the document', () => {
     await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.3, { steps: 8 });
     await page.mouse.up();
     await expect.poll(() => pendingRedactions(page)).toBe(1);
-    await page.waitForTimeout(800);
     await reopens(page, () => pageMenu(page, 1, 'Rotate Right'));
     await showTab(page, 1);
     // The other file's own history is not this one's to end.
-    await page.waitForTimeout(800);
+    await expect.poll(() => pendingRedactions(page)).toBe(0);
     expect(await offered(page, 'Undo')).toBe(true);
+    await reopens(page, () => page.keyboard.press('ControlOrMeta+Z'));
+    expect((await saved(page)).turns).toEqual([0]);
     await showTab(page, 0);
     await expect.poll(() => pendingRedactions(page)).toBe(1);
-    await page.waitForTimeout(800);
     expect(await offered(page, 'Undo')).toBe(false);
   });
 });

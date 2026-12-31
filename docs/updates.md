@@ -43,6 +43,10 @@ first real release.
    Windows and Mac (Apple silicon), signs the update files, and publishes a
    pre-release `desktop-v0.2.0` with the installers and its `latest.json`.
    No installed app sees it yet: download the installers and try them.
+   Before it builds, it stops if work already in `app` is missing (`scripts/ci/release-base.sh`), or if any
+   model or voice the app downloads later is no longer the file it expects, by size and SHA-256
+   (`node scripts/ci/model-addresses.mjs`, which can be run by hand at any time; seconds, nothing large is
+   downloaded). To pin newer files: `scripts/pin-ask-models.mjs`.
 2. **desktop release (2. release to users)** (or push a tag `stable-v0.2.0`): give the same version. It puts
    that release's `latest.json` on the stable channel and marks the release
    as the latest. Every installed app offers it on its next launch.

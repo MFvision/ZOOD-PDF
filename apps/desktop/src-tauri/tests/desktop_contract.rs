@@ -582,6 +582,25 @@ fn the_drop_windows_convert_positions_in_one_place_only() {
     }
 }
 
+/// A quick tool that asks shows the document in its window
+/// (`packages/ui/src/quick/QuickPages.tsx`), and that window opens with room
+/// for its pages. The host keeps a list of its own: a tool that starts to ask
+/// and is not on it would show its pages in the small window.
+#[test]
+fn the_quick_tools_that_show_a_document_open_the_larger_window() {
+    let plan = repo_file("packages/ui/src/quick/plan.ts");
+    let asking: Vec<&str> = plan
+        .lines()
+        .filter(|line| line.contains("mode: 'ask'"))
+        .filter_map(|line| line.split("id: '").nth(1)?.split('\'').next())
+        .collect();
+    assert!(
+        !asking.is_empty(),
+        "plan.ts no longer says which quick tools ask"
+    );
+    assert_eq!(asking, warraq_desktop_lib::quick::PAGE_TOOLS);
+}
+
 /// macOS: the bundle says it opens PDFs, in words the bundler pinned here
 /// understands. Without the document type Finder never offers the app for a
 /// PDF.

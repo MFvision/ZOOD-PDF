@@ -14,6 +14,7 @@ import { IconButton } from '../components/IconButton';
 import { ZoodMark } from '../components/ZoodMark';
 import { getSharedCoreClient } from '../core/client';
 import type { CoreClient, RemoteDocument } from '../core/client';
+import { onlyLogged } from '../core/failures';
 import { PEEK_HIDE_EVENT, PEEK_SHOW_EVENT, onHostEvent, peekClose, peekCurrent, peekOpen, peekPicture, quickNote, readBatchFile, toPeekView } from '../core/host-tauri';
 import type { PeekView } from '../core/host-tauri';
 import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
@@ -108,7 +109,7 @@ let noted = '';
 function noteShown(what: string): void {
   if (what === noted) return;
   noted = what;
-  void quickNote(`shows ${what}`).catch(() => undefined);
+  void quickNote(`shows ${what}`).catch(onlyLogged('the log line of what Quick View shows'));
 }
 
 /** One page, drawn when it comes near the part of the window in view. */
@@ -146,7 +147,8 @@ function Page({ doc, index, width, height, onDrawn }: { doc: RemoteDocument; ind
         element.dataset.drawn = 'true';
         drawn.current?.();
       })
-      .catch(() => undefined);
+      // Often a file already left: its pages are given back while one is being drawn.
+      .catch(onlyLogged(`drawing page ${index + 1} in Quick View`));
     return () => {
       cancelled = true;
     };
@@ -234,7 +236,7 @@ async function load(view: PeekView, client: CoreClient, readOnline: boolean): Pr
 async function loadOrPicture(view: PeekView, client: CoreClient, readOnline: boolean): Promise<Shown> {
   const shown = await load(view, client, readOnline);
   if (shown.state !== 'card' || (shown.why !== 'unknown' && shown.why !== 'failed')) return shown;
-  const picture = await peekPicture(view.path).catch(() => null);
+  const picture = await peekPicture(view.path).catch(onlyLogged("Windows' picture of the file"));
   return picture ? { state: 'picture', url: URL.createObjectURL(picture), ofWindows: true } : shown;
 }
 
@@ -292,7 +294,7 @@ function PeekWindow() {
       .then((current) => {
         if (live && current) setView((already) => already ?? current);
       })
-      .catch(() => undefined);
+      .catch(onlyLogged('asking which file to show'));
     return () => {
       live = false;
       offShow();
@@ -390,10 +392,15 @@ function PeekWindow() {
             icon={<ZoodMark size={16} />}
             showLabel
             variant="primary"
-            onClick={() => void peekOpen(next).catch(() => undefined)}
+            onClick={() =>
+              void peekOpen(next).catch((error: unknown) => {
+                onlyLogged('opening the file from Quick View')(error);
+                setResult({ key, shown: { state: 'card', why: String(error).includes('E_NOT_FOUND') ? 'gone' : 'failed', kind } });
+              })
+            }
           />
         ) : null}
-        <IconButton label={t('peek.close')} icon={<Icon of={X} />} onClick={() => void peekClose().catch(() => undefined)} />
+        <IconButton label={t('peek.close')} icon={<Icon of={X} />} onClick={() => void peekClose().catch(onlyLogged('closing Quick View'))} />
       </header>
 
       <section className="peek-body" aria-busy={shown.state === 'loading'}>
