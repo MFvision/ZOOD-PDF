@@ -90,6 +90,10 @@ describe('the questions of a form', () => {
       ['', false],
     ]);
   });
+  it('nor a title with the name of the clinic over it', () => {
+    const { questions } = read([field('a', 'text', box(100))], [line('Riyadh clinic', 50, 20), line('Doctor visit form', 50, 50), line('Mobile:', 50, 100)], { phone: '0501234567' });
+    expect(questions.map((one) => (one.kind === 'text' ? one.known : null))).toEqual(['0501234567']);
+  });
   it('does not take the title of the page for whose details are asked', () => {
     const { questions } = read([field('n', 'text', box(100))], [line('Insurance department', 50, 60), line('Name:', 50, 100)], { nameEn: 'Sara Ali' });
     expect(questions).toMatchObject([{ label: 'Name', known: 'Sara Ali' }]);
