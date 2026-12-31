@@ -143,6 +143,26 @@ describe('what My details offers for the places of a scanned form', () => {
     'Contact details', 'Personal data', 'Section 2: contact information', 'Part two', 'Step 1', 'Terms and conditions', 'Declaration', 'Marital status', 'Work experience', 'Education', 'Skills', 'Languages', 'Payment method', 'Annual leave', 'Leave type', 'Loan amount', 'Rental agreement', 'Employment contract', 'Salary certificate', 'Reason for leave', 'Travel details', 'Order details', 'Subscription type', 'Date and time', 'Notes', 'Additional information', 'Home address', 'Bank details', 'Required documents', 'Please complete all fields', 'Fields marked with * are required', 'January 2027', 'Ref no 1204', 'Kingdom of Saudi Arabia', 'Riyadh University', 'Ministry of Health', 'We are happy to help you', 'Customer satisfaction survey', 'Main contact', 'Leave dates', 'End of service', 'Confidential', 'HR-FM-01', 'www.example.sa',
     'بيانات التواصل', 'البيانات الأساسية', 'القسم الثاني', 'الجزء الثالث: بيانات الاتصال', 'الشروط والأحكام', 'إقرار وتعهد', 'المؤهلات العلمية', 'الخبرات العملية', 'اللغات', 'طريقة الدفع', 'نوع الإجازة', 'إجازة سنوية', 'مبلغ القرض', 'عقد إيجار', 'عقد عمل', 'شهادة راتب', 'المستندات المطلوبة', 'معلومات إضافية', 'عنوان السكن', 'البيانات البنكية', 'يرجى تعبئة جميع الحقول', 'المملكة العربية السعودية', 'وزارة الصحة', 'جامعة الملك سعود', 'بسم الله الرحمن الرحيم', 'يناير 2027', 'أولاً: البيانات الشخصية', 'الدورات التدريبية', 'الحساب البنكي', 'إخلاء طرف', 'سري للغاية',
   ])('under the ordinary heading "%s" the person\'s own stay ticked', (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]));
+  // A36: more of what a form calls the person who fills it in. «رئيسي» is "main", not a head («رئيس»).
+  it.each(['Signatory details', 'Signatory', 'Declarant', 'مقدم الطلب الرئيسي', 'العنوان الرئيسي', 'المتقدم الرئيسي', 'النزيل', 'بيانات النزيل', 'المشتكي', 'بيانات المشتكي', 'الحاضر'])(
+    'under "%s", with nobody else on the form, the person\'s own are ticked',
+    (heading) => expect([under(heading).length, under(heading).filter((value) => value.endsWith('?'))]).toEqual([2, []]),
+  );
+  it.each([
+    ['Employee', 'Signatory'], ['Company', 'Signatory'], ['Owner', 'Signatory'], ['Declarant', 'Importer'], ['Applicant', 'Declarant'],
+    ['الزائر', 'النزيل'], ['الشركة', 'المشتكي'], ['الموظف', 'المشتكي'],
+  ] as const)('with "%s" and "%s" on one form, the second is asked', (first, second) => {
+    const arabic = /[؀-ۿ]/.test(second);
+    const got = offered(arabic ? [[first], [['الاسم:']], [second], [['رقم الجوال:']]] : [[first], [['Name:']], [second], [['Mobile:']]]);
+    expect(got[arabic ? 'رقم الجوال:' : 'Mobile:']).not.toBe('0501234567');
+  });
+  it.each(['Authorised signatory', 'Bank signatory', 'المشتكى عليه', 'رئيس القسم', 'الرئيس المباشر', 'رئيسه', 'المقر الرئيسي', 'المحاضر'])('under "%s" nothing is ticked', (heading) =>
+    expect(under(heading).filter((value) => !value.endsWith('?'))).toEqual([]),
+  );
+  it('«الرئيسي» beside a label is the main one, and «رئيس» somebody else', () => {
+    expect(offered([[['رقم الجوال الرئيسي:']]])).toEqual({ 'رقم الجوال الرئيسي:': '0501234567' });
+    expect(offered([[['جوال الرئيس:']], [['جوال رئيس القسم:']], [['جوال رئيسي المباشر:']]])).toEqual({});
+  });
   it('a heading one reading of a scan made out is not unknown for what another made of it', () => {
     const readAs = (...tops: string[]) => {
       const pages = tops.map((top) => page([[top], [['رقم الجوال:']]]));
