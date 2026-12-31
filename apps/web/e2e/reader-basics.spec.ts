@@ -317,6 +317,17 @@ test.describe('viewing: one page at a time', () => {
     await press([{ key: ' ', shiftKey: true }, { key: ' ', shiftKey: true }, { key: ' ' }, { key: ' ', shiftKey: true }]);
     await page.waitForTimeout(400);
     expect(await embedPage(page), 'two back, one on, one back').toBe(3);
+    // The arrows to the side are EmbedPDF's own turns, and counted from the old page too: Up to page 1, then Right,
+    // showed page 3 (once in the whole click-through of version 1.0, 2026-12-31).
+    await press([{ key: 'ArrowDown' }, { key: 'ArrowUp' }, { key: 'ArrowRight' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'down, up, right').toBe(4);
+    await press([{ key: 'ArrowUp' }, { key: 'ArrowUp' }, { key: 'ArrowRight' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'up twice, right').toBe(3);
+    await press([{ key: 'ArrowDown' }, { key: 'ArrowDown' }, { key: 'ArrowLeft' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'down twice, left').toBe(4);
   });
 
   test('a page zoomed taller than the window is read to its end before the page turns', async ({ page, stayLocal: _ }) => {
@@ -360,6 +371,21 @@ test('End and Home pressed while Page Up or Page Down still glides are not lost,
     await page.waitForTimeout(moment);
     await page.keyboard.press('Home');
     await expect.poll(async () => (await settled(page)).top, { message: `Home ${moment} ms after Page Down, round ${round}`, timeout: 5_000 }).toBe(0);
+  }
+  // The key straight after End or Home, at every moment of the tenth of a second in which the browser gave it up.
+  for (const wait of [0, 20, 40, 60, 90, 130]) {
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('End');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('PageUp');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }, { message: `Page Up ${wait} ms after End`, timeout: 5_000 }).toBeGreaterThan(100);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await settled(page)).top, { message: `Page Down ${wait} ms after Home`, timeout: 5_000 }).toBeGreaterThan(100);
   }
   await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   // The person's next move is theirs: a key straight after End goes on from there.
