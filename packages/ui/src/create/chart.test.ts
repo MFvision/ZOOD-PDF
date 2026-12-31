@@ -32,7 +32,9 @@ const bars = (series: string) => `<c:barChart><c:barDir val="col"/><c:grouping v
 function drawn(xml: string, width = 400, height = 250): FrameBlock[] {
   const chart = readChart(xml, theme);
   expect(chart).not.toBeNull();
-  return drawChart(chart!, width, height, theme);
+  const frames = drawChart(chart!, width, height, theme);
+  expect(frames).not.toBeNull();
+  return frames!;
 }
 const words = (frames: readonly FrameBlock[]) => frames.flatMap((f) => f.blocks.flatMap((b) => (b.type === 'text' ? [blockText(b)] : [])));
 const shapes = (frames: readonly FrameBlock[]) => frames.flatMap((f) => f.blocks.flatMap((b) => (b.type === 'drawing' ? b.shapes : [])));
