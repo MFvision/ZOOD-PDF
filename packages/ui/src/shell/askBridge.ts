@@ -193,6 +193,8 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
   });
   /** The Show me step waiting for a click: ends it. */
   const waiting = useRef<((done: CommandDone) => void) | null>(null);
+  /** Counts the times a step was told to stop: one that waited meanwhile is not run. */
+  const stopped = useRef(0);
 
   useEffect(() => {
     if (!isTauriHost()) return;
@@ -298,6 +300,8 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       });
 
     const setting = async (step: BookStep, mode: 'do' | 'show'): Promise<CommandDone> => {
+      const turn = stopped.current;
+      const gone = () => stopped.current !== turn;
       const { dispatch: send, t: say, state: app, lang: language, setLang: changeLang } = now.current;
       const page = step.setting?.startsWith('page:') ? (step.setting.slice(5) as SectionId) : null;
       const entry = page ? undefined : settingEntry(step.setting ?? '');
@@ -307,8 +311,10 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         send({ type: 'DIALOG', dialog: null });
         await sleep(60);
       }
+      if (gone()) return { ran: false, reason: 'stopped' };
       openSettingsAt(entry?.section ?? page ?? 'general', () => send({ type: 'DIALOG', dialog: 'settings' }));
       await sleep(350);
+      if (gone()) return { ran: false, reason: 'stopped' };
       if (!entry) return { ran: true };
       const name = say(entry.label);
       const row = settingRow(name);
@@ -335,6 +341,7 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         return { ran: true, before };
       }
       await sleep(LIT_MS);
+      if (gone()) return { ran: false, reason: 'stopped', before };
       if (before === step.value) {
         await sleep(SETTING_SHOWN_MS - LIT_MS);
         unlight();
@@ -361,11 +368,13 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         void (async () => {
           if (step.id === 'setting') return reply(request, await setting(step, mode).catch((error: unknown) => ({ ran: false, reason: String(error) })));
           if (mode === 'show') return reply(request, await show(step));
+          const turn = stopped.current;
           const button = buttonOf(step.id, step.label);
           if (button) {
             light(button, step.label.replace(/…/g, ''));
             await sleep(LIT_MS);
             unlight();
+            if (stopped.current !== turn) return reply(request, { ran: false, reason: 'stopped' });
           }
           let done: CommandDone;
           try {
@@ -377,6 +386,7 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
         })();
       }),
       onHostEvent<null>(COMMAND_STOP_EVENT, () => {
+        stopped.current += 1;
         waiting.current?.({ ran: false, reason: 'stopped' });
         unlight();
       }),

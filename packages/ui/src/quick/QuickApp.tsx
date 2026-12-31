@@ -14,7 +14,7 @@ import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { Stepper } from '../components/Stepper';
 import { getSharedCoreClient } from '../core/client';
-import { isQuickWindow, quickClose, quickJob, quickNote, quickOpenInEditor, quickOutcome, quickSettled } from '../core/host-tauri';
+import { isQuickWindow, onHostEvent, quickClose, quickJob, quickNote, quickOpenInEditor, quickOutcome, quickSettled } from '../core/host-tauri';
 import type { QuickJob } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
@@ -232,6 +232,16 @@ function QuickWindow() {
     const named = findQuickTool(found?.tool);
     if (found && named && toolsFor(found.files.map((f) => f.name)).includes(named)) start(named, false, found.files);
   });
+
+  // Ask ZOOD had this window opened, and the person stopped it there: work under way is let go of and
+  // the window goes. One that waits for the person's choices stays: what they have filled in is theirs.
+  const onStop = useEffectEvent(() => {
+    if (job && phase !== 'running') return;
+    stopper.current?.abort();
+    void quickNote('stopped from Ask ZOOD').catch(() => undefined);
+    void quickClose();
+  });
+  useEffect(() => onHostEvent('quick://stop', () => onStop()), []);
 
   useEffect(() => {
     void client.init();

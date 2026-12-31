@@ -251,8 +251,8 @@ const moments = {
   },
   'a file tool told to stop while it works: nothing is written, and its window goes': async () => {
     const files = [{ name: 'A.pdf', path: '/docs/A.pdf', size: 1000 }, { name: 'B.pdf', path: '/docs/B.pdf', size: 1000 }];
-    const page = await openQuick(browser, base, { answers: { quick_job: { tool: 'combine', files } }, holds: ['plugin:fs|read_file'] });
-    await page.waitForFunction(() => globalThis.__held().includes('plugin:fs|read_file'), null, { timeout: 15_000 });
+    const page = await openQuick(browser, base, { answers: { quick_job: { tool: 'combine', files } }, holds: ['read_file_bytes'] });
+    await page.waitForFunction(() => globalThis.__held().includes('read_file_bytes'), null, { timeout: 15_000 });
     await page.evaluate(() => globalThis.__emit('quick://stop', null));
     await page.waitForFunction(() => globalThis.__calls.some((one) => one.cmd === 'quick_close'), null, { timeout: 3000 }).catch(() => {
       throw new Error('its window is still open and the tool goes on');
@@ -270,16 +270,18 @@ const moments = {
   },
   "Esc while a button of ZOOD PDF is lit, about to be pressed: it is not": async () => {
     const page = await openEditor(browser, base, {});
-    const before = await page.evaluate(() => globalThis.document.querySelectorAll('dialog[open]').length);
-    await page.evaluate(() => {
-      const step = { id: 'settings', label: 'Settings…' };
-      globalThis.__emit('ask://command', { request: 1, step, mode: 'do' });
-      globalThis.setTimeout(() => globalThis.__emit('ask://command-stop', null), 200);
+    await page.getByRole('button', { name: 'Phone remote' }).first().waitFor();
+    const lit = await page.evaluate(async () => {
+      globalThis.__emit('ask://command', { request: 1, step: { id: 'phone-remote', label: 'Phone remote' }, mode: 'do' });
+      await new Promise((ok) => globalThis.setTimeout(ok, 200));
+      const there = globalThis.document.querySelector('.ask-spot') !== null;
+      globalThis.__emit('ask://command-stop', null);
+      return there;
     });
+    if (!lit) throw new Error('the button was never lit: this case proves nothing');
     await page.waitForTimeout(1200);
     const answers = await page.evaluate(() => globalThis.__calls.filter((one) => one.cmd === 'ask_relay_reply').map((one) => one.args.answer));
-    const after = await page.evaluate(() => globalThis.document.querySelectorAll('dialog[open]').length);
-    if (after !== before || answers[0]?.ran !== false) throw new Error(`it ran: ${JSON.stringify(answers)}`);
+    if (answers[0]?.ran !== false) throw new Error(`it ran: ${JSON.stringify(answers)}`);
     await page.close();
   },
   'Esc while a setting is about to be changed: it is not': async () => {

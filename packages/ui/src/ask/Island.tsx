@@ -472,6 +472,10 @@ type Phase =
   | { kind: 'decked'; words: string; say: string; file?: MadeFile }
   | { kind: 'problem'; message: TKey; detail?: string };
 
+/** Something is being done or written: what Esc in the app in front stops. An answer, a question and a list to read are not. */
+const WORKING: ReadonlySet<Phase['kind']> = new Set<Phase['kind']>(['listening', 'hearing', 'reading', 'drafting', 'thinking', 'answering', 'researching', 'tooling', 'guide']);
+const isWorking = (phase: Phase): boolean => WORKING.has(phase.kind) || ((phase.kind === 'deck' || phase.kind === 'tidy') && phase.working);
+
 /** How long an answer stays once said, and a list or a question waits. */
 const SAID_STAYS_MS = 9000;
 /** The site an answer that asks back is about: what its Yes button opens. */
@@ -591,11 +595,17 @@ function Island() {
   const verdict = useRef<Outcome | null>(null);
   /** The step being done is to stop: the person skipped it, or its time is up. */
   const skipping = useRef<'person' | 'time' | null>(null);
+  /** Counts the requests begun and dropped here: a lane whose request has gone says nothing more. */
+  const era = useRef(0);
   /**
-   * Counts the requests begun and dropped here: a lane whose request has gone says nothing more. From the
-   * time the page opened, so the host, which is told these numbers, never sees one twice (`ask/still.rs`).
+   * The number of the last thing the host was asked to do. From the time the page opened, so the host,
+   * which is told up to which number to stop (`ask/still.rs`), never sees one twice.
    */
-  const era = useRef(Date.now());
+  const acts = useRef(Date.now());
+  /** How many of those are under way in the host. */
+  const [acting, setActing] = useState(0);
+  /** Counts the times the person called: each has an app of its own in front. */
+  const [called, setCalled] = useState(0);
   /** Closed, until the person calls Ask ZOOD again: nothing is begun meanwhile, not even by a press on the card as it leaves. */
   const shut = useRef(true);
   /** The quick tool a step waits on: its ticket, and what ends the wait. */
@@ -685,6 +695,14 @@ function Island() {
     return () => observer.disconnect();
   }, []);
 
+  /**
+   * The host lets go of what it was asked and has not finished: a paste on its way, details being typed.
+   * `tools`: the file tools it started stop too; not for a new request, which only takes the old one's place.
+   */
+  const stopActing = (tools: boolean) => {
+    void invokeHost('ask_stop_acting', { upTo: acts.current, tools }).catch(() => undefined);
+  };
+
   /** Lets go of the request being done and of the last one's card: nothing of it is waited for or shown any more. */
   const dropRun = () => {
     era.current += 1;
@@ -705,6 +723,7 @@ function Island() {
 
   const close = () => {
     shut.current = true;
+    stopActing(true);
     dropRun();
     setStruckNotice(false);
     endGuide();
@@ -749,13 +768,18 @@ function Island() {
 
   /**
    * The host does something for the request: pastes, presses, clicks, runs a
-   * command, opens or saves. Never begun for a request that has gone; the
-   * number goes with it, so what the host has begun but not done yet is let
-   * go of there too (`ask/still.rs`).
+   * command, opens or saves. Never begun for a request that has gone; each
+   * goes with a number of its own, so what the host has begun but not done
+   * yet is let go of there too (`stopActing`, `ask/still.rs`).
    */
   const act = (mine: number, command: string, args: Record<string, unknown> = {}): Promise<unknown> => {
     wanted(mine);
-    return still(mine, invokeHost(command, { ...args, turn: mine }));
+    acts.current += 1;
+    setActing((count) => count + 1);
+    return still(
+      mine,
+      invokeHost(command, { ...args, act: acts.current }).finally(() => setActing((count) => count - 1)),
+    );
   };
 
   /** A lane's error, said on its card; nothing for a request that has gone: whatever card is up is not its own. */
@@ -773,6 +797,7 @@ function Island() {
   };
   const endGuideNow = useEffectEvent(endGuide);
   const dropRunNow = useEffectEvent(dropRun);
+  const stopActingNow = useEffectEvent(stopActing);
 
   /** A step by its name: the tool, the file to make, or the kind of thing it is. */
   const stepName = (step: PlanStep, language: 'ar' | 'en') =>
@@ -834,6 +859,7 @@ function Island() {
     skipping.current = why;
     run.stopAt = Date.now();
     setStopping(true);
+    stopActing(true);
     stopSpeaking();
     if (request.current) void invokeHost('ai_cancel', { id: request.current }).catch(() => undefined);
     const waiting = toolWait.current;
@@ -1050,6 +1076,16 @@ function Island() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
+
+  // After a double tap, or while it listens, the app in front keeps the keyboard, and so its Esc: the host
+  // listens for it there, only while something is under way (`ask/still.rs`).
+  const working = acting > 0 || isWorking(phase);
+  useEffect(() => {
+    if (!working) return;
+    const hear = (on: boolean) => void invokeHost('ask_hear_esc', { on }).catch(() => undefined);
+    hear(true);
+    return () => hear(false);
+  }, [working, called]);
 
   /** The words of the window in front, for a model that does not see it. */
   const wordsOfWindow = (moment: HostMoment, brain: DeviceModel): Promise<string> => {
@@ -2809,6 +2845,8 @@ function Island() {
       endGuideNow();
       // A new request: the one before, its list and its card, are let go of.
       dropRunNow();
+      stopActingNow(false);
+      setCalled((count) => count + 1);
       shut.current = false;
       // Said once, with the first request after it happened: the lighter model has taken over here.
       setStruckNotice(struckToTell().length > 0);
@@ -2867,6 +2905,7 @@ function Island() {
       onHostEvent<ToolDone>('ask://tool-done', onToolDone),
       // The keys again while it waits for typing, from another window.
       onHostEvent('ask://hide', () => closeLater()),
+      onHostEvent('ask://esc', () => closeLater()),
       onHostEvent<{ kind: 'draft' | 'type'; screen: boolean }>('ask://tap', (tap) => {
         restart();
         if (tap.kind === 'type') {

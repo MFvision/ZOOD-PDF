@@ -556,7 +556,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
 | A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
 | A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |
-| Ask ZOOD going on after Esc or Close: a reply pasted, a command run, a file saved (every kind of request, 2026-12-31) | `ask/stop.test.ts`: in the island only `act()` asks the host to do something; `e2e/ask-stop.mjs` presses Esc at every step of each kind. A new kind of request gets a line there |
+| Ask ZOOD going on after Esc or Close: a reply pasted, a command run, a file saved (every kind of request, 2026-12-31) | `ask/stop.test.ts`: in the island only `act()` asks the host to do something; `e2e/ask-stop.mjs` presses Esc at every step of each kind. In the host the hands take the act they press for and look before each press (`ask/still.rs`), and `src-tauri/tests/one_way.rs` keeps every press in `ask/hands.rs`. A new kind of request gets a line in the first script |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
 | A conversion or cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
 | Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |

@@ -144,7 +144,11 @@ fn ask_zood_presses_keys_and_the_mouse_through_its_hands_only() {
     let wrong: Vec<String> = sources()
         .iter()
         .filter(|(file, _)| file.starts_with("ask/") && *file != "ask/hands.rs")
-        .filter(|(_, text)| ["perform(", "enigo::", "input::Act"].iter().any(|p| text.contains(p)))
+        .filter(|(_, text)| {
+            ["perform(", "enigo::", "input::Act"]
+                .iter()
+                .any(|p| text.contains(p))
+        })
         .map(|(file, _)| file.clone())
         .collect();
     assert!(

@@ -780,6 +780,8 @@ pub fn run() {
             ask::web::ask_web_read,
             ask::ask_copy,
             ask::ask_undo,
+            ask::still::ask_stop_acting,
+            ask::still::ask_hear_esc,
             ask::ask_window_png,
             remote::remote_give,
             arrival::arrival_last,

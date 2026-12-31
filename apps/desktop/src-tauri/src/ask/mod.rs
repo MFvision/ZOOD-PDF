@@ -39,6 +39,7 @@ pub mod hands;
 pub mod made;
 pub mod notch;
 pub mod reach;
+pub mod still;
 pub mod tap;
 pub mod tidy;
 pub mod web;
@@ -59,6 +60,7 @@ use tauri_plugin_fs::FsExt;
 use crate::ai::{self, AiState, GenerateRequest, Generated, Media, Message, MEDIA_MARKER};
 use crate::core_bridge::debug_log;
 use crate::geometry;
+use still::Act;
 
 pub const LABEL: &str = "ask";
 pub const POINT_LABEL: &str = "ask-point";
@@ -823,6 +825,9 @@ fn tell<R: Runtime, S: Serialize + Clone>(
 #[tauri::command]
 pub fn ask_window_ready<R: Runtime>(app: AppHandle<R>, window: tauri::WebviewWindow<R>) {
     let label = window.label().to_string();
+    if label == LABEL {
+        still::begin_again();
+    }
     let waiting = match TOLD.lock() {
         Ok(mut told) => {
             if !told.ready.contains(&label) {
@@ -1108,6 +1113,7 @@ fn let_go<R: Runtime>(app: &AppHandle<R>, state: &AskState) -> focus::Front {
             let _ = window.set_focusable(false);
         }
     }
+    still::works_in(&front.0);
     front.0
 }
 
@@ -1469,6 +1475,7 @@ pub async fn ask_paste<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
     text: String,
+    act: Act,
 ) -> Result<(), String> {
     if !crate::remote::input::AVAILABLE {
         return Err("E_ASK: pasting is on Windows and macOS".to_string());
@@ -1481,7 +1488,7 @@ pub async fn ask_paste<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(220));
-        hands::paste(&text)
+        hands::paste(&text, act)
     })
     .await
     .map_err(|e| format!("E_ASK: {e}"))?
@@ -1495,6 +1502,7 @@ pub async fn ask_shortcut<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
     name: String,
+    act: Act,
 ) -> Result<(), String> {
     if !crate::remote::input::AVAILABLE {
         return Err("E_ASK: shortcuts are on Windows and macOS".to_string());
@@ -1506,7 +1514,7 @@ pub async fn ask_shortcut<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(220));
-        hands::shortcut(&name)
+        hands::shortcut(&name, act)
     })
     .await
     .map_err(|e| format!("E_ASK: {e}"))?
@@ -1536,7 +1544,9 @@ pub fn ask_step_tool<R: Runtime>(
     state: State<'_, AskState>,
     tool: String,
     files: Option<Vec<String>>,
+    act: Act,
 ) -> Result<StepTool, String> {
+    act.wanted()?;
     let tool = crate::quick::TOOLS
         .iter()
         .find(|t| **t == tool)
@@ -1571,7 +1581,7 @@ pub fn ask_step_tool<R: Runtime>(
         return Err("E_ASK: no files were selected".to_string());
     }
     let count = files.len();
-    let ticket = crate::quick::request_for_ask(&app, tool, files);
+    let ticket = crate::quick::request_for_ask(&app, tool, files, act.number());
     Ok(StepTool { ticket, count })
 }
 
@@ -1598,12 +1608,12 @@ pub async fn ask_open<R: Runtime>(
 /// app was in front when the keys went down — with Tab between them, as if
 /// typed by hand. The island confirmed them with the person first.
 #[tauri::command]
-pub fn ask_type<R: Runtime>(
+pub async fn ask_type<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
     parts: Vec<String>,
+    act: Act,
 ) -> Result<(), String> {
-    use crate::remote::input::{perform, Act, Named};
     if !crate::remote::input::AVAILABLE {
         return Err("E_ASK: typing is on Windows and macOS".to_string());
     }
@@ -1619,19 +1629,14 @@ pub fn ask_type<R: Runtime>(
         .collect();
     let front = let_go(&app, &state);
     ask_hide(app.clone(), state);
-    std::thread::spawn(move || {
+    // Answered once it is typed: until then the island listens for Stop and Esc.
+    tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(200));
-        for (i, part) in parts.into_iter().enumerate() {
-            if i > 0 {
-                perform(Act::Key(Named::Tab));
-            }
-            if !part.is_empty() {
-                perform(Act::Text(part));
-            }
-        }
-    });
-    Ok(())
+        hands::type_parts(parts, act)
+    })
+    .await
+    .map_err(|e| format!("E_ASK: {e}"))?
 }
 
 /// Undoes the draft just pasted, in the app it went to, so Write it again
@@ -1640,12 +1645,13 @@ pub fn ask_type<R: Runtime>(
 pub async fn ask_undo<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
+    act: Act,
 ) -> Result<(), String> {
     let front = let_go(&app, &state);
     tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(150));
-        hands::undo()
+        hands::undo(act)
     })
     .await
     .map_err(|e| format!("E_ASK: {e}"))?
