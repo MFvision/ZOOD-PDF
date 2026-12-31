@@ -185,3 +185,88 @@ test('in the toolbar’s page box, Delete and Backspace leave the selected mark 
   await page.waitForTimeout(400);
   expect(await annotationTypes(page)).toContain(KIND.rectangle);
 });
+
+for (const lang of ['en', 'ar'] as const) {
+  test.describe(`Escape, ${lang}`, () => {
+    for (const [tool, key] of [
+      ['tool.comment', 'action.rectangle'],
+      ['tool.comment', 'action.draw'],
+      ['tool.comment', 'action.highlight'],
+      ['tool.redact', 'action.redactArea'],
+    ] as const) {
+      test(`Escape puts ${key} away, and the next drag draws nothing`, async ({ page, stayLocal: _ }) => {
+        await start(page, lang, tool);
+        await take(page, lang, key);
+        await page.keyboard.press('Escape');
+        await expect.poll(() => activeMode(page), { timeout: 5000 }).toBe('pointerMode');
+        await expect(action(page, lang, key)).not.toHaveAttribute('aria-pressed', 'true');
+        await drag(page, await at(page, 0.3, 0.75), await at(page, 0.5, 0.8));
+        await page.waitForTimeout(900);
+        expect(await annotationTypes(page)).toEqual([]);
+        expect(await pendingRedactions(page)).toBe(0);
+      });
+    }
+
+    test('Escape while typing on the page keeps the words and puts the tool away', async ({ page, stayLocal: _ }) => {
+      await start(page, lang, 'tool.comment');
+      await take(page, lang, 'action.textBox');
+      await page.mouse.click(...(await at(page, 0.3, 0.75)));
+      await expect.poll(() => annotationTypes(page)).toContain(KIND.textBox);
+      await page.waitForTimeout(300);
+      await page.keyboard.type('Sara 12');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => activeMode(page), { timeout: 5000 }).toBe('pointerMode');
+      await page.mouse.click(...(await at(page, 0.75, 0.9)));
+      await page.waitForTimeout(400);
+      expect(await annotationTypes(page)).toEqual([KIND.textBox]);
+      await expect(embed(page).getByText('Sara 12')).toBeVisible();
+    });
+
+    test('Escape puts a signature in the hand away', async ({ page, stayLocal: _ }) => {
+      await start(page, lang, 'tool.fillSign');
+      await action(page, lang, 'action.createSignature').click();
+      const pad = embed(page).locator('canvas[style*="touch-action"]').first();
+      await expect(pad).toBeVisible();
+      const box = (await pad.boundingBox())!;
+      await drag(page, [box.x + 30, box.y + 70], [box.x + 370, box.y + 70]);
+      await embed(page).getByRole('button', { name: lang === 'ar' ? 'حفظ' : 'Save', exact: true }).click();
+      await action(page, lang, 'action.placeSignature').click();
+      await embed(page).getByAltText(/Signature|التوقيع/).first().click();
+      await expect.poll(() => activeMode(page)).not.toBe('pointerMode');
+      await page.mouse.move(...(await at(page, 0.5, 0.8)), { steps: 4 });
+      await page.keyboard.press('Escape');
+      await expect.poll(() => activeMode(page), { timeout: 5000 }).toBe('pointerMode');
+      await page.mouse.click(...(await at(page, 0.5, 0.8)));
+      await page.waitForTimeout(400);
+      expect(await annotationTypes(page)).toEqual([]);
+    });
+  });
+}
+
+test('Escape closes what is open first; the tool stays in the hand until the next one', async ({ page, stayLocal: _ }) => {
+  await start(page, 'en', 'tool.comment');
+  await take(page, 'en', 'action.rectangle');
+  const mode = await activeMode(page);
+  // A menu.
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View', exact: true }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  expect(await activeMode(page)).toBe(mode);
+  // A dialog.
+  await page.keyboard.press('Control+g');
+  const dialog = page.getByRole('dialog', { name: 'Go to page' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(await activeMode(page)).toBe(mode);
+  // The search field.
+  await page.keyboard.press('Control+f');
+  await expect(embed(page).getByPlaceholder('Search')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(embed(page).getByPlaceholder('Search')).toHaveCount(0);
+  expect(await activeMode(page)).toBe(mode);
+  // Nothing open: the tool goes.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => activeMode(page), { timeout: 5000 }).toBe('pointerMode');
+});
