@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { constants, inflateSync } from 'node:zlib';
 
 /**
@@ -47,7 +48,15 @@ interface CallReply {
 interface CoreModule {
   default(options: { module_or_path: Buffer }): Promise<unknown>;
   call_static(op: string, args: string, blobs: Uint8Array[]): CallReply;
-  Document: { open(bytes: Uint8Array, password?: string): { page_count(): number; extract_text(i: number): string; free(): void } };
+  Document: {
+    open(bytes: Uint8Array, password?: string): {
+      page_count(): number;
+      extract_text(i: number): string;
+      call(op: string, args: string, blobs: Uint8Array[]): CallReply;
+      save(): Uint8Array;
+      free(): void;
+    };
+  };
 }
 
 let loaded: Promise<CoreModule> | null = null;
@@ -94,6 +103,8 @@ interface Pdfium {
   FPDFText_ClosePage(text: number): void;
   FPDFText_CountChars(text: number): number;
   FPDFText_GetText(text: number, start: number, count: number, into: number): number;
+  FPDFText_GetUnicode(text: number, index: number): number;
+  FPDFText_GetLooseCharBox(text: number, index: number, into: number): boolean;
   pdfium: { HEAPU8: Uint8Array; wasmExports: { malloc(size: number): number; free(at: number): void } };
 }
 
@@ -144,4 +155,56 @@ export async function pagesOf(path: string, password = ''): Promise<{ turn: numb
     if (doc) lib.FPDF_CloseDocument(doc);
     free(at);
   }
+}
+
+/** A letter of a page where PDFium has it: from where it starts to where the next one would, in the page's points before it is turned. */
+export interface Letter {
+  char: string;
+  left: number;
+  right: number;
+  bottom: number;
+  top: number;
+}
+
+/** Every letter on the first page of a saved file, spaces and line ends aside. */
+export async function lettersOf(path: string): Promise<Letter[]> {
+  const lib = await pdfium();
+  const { malloc, free } = lib.pdfium.wasmExports;
+  const bytes = readFileSync(path);
+  const at = malloc(bytes.length);
+  lib.pdfium.HEAPU8.set(bytes, at);
+  const doc = lib.FPDF_LoadMemDocument(at, bytes.length, '');
+  // Four numbers: left, top, right, bottom.
+  const box = malloc(16);
+  try {
+    const page = doc && lib.FPDF_LoadPage(doc, 0);
+    if (!page) throw new Error(`PDFium cannot read page 1 of ${path}`);
+    const text = lib.FPDFText_LoadPage(page);
+    const letters: Letter[] = [];
+    for (let n = 0; n < lib.FPDFText_CountChars(text); n += 1) {
+      const char = String.fromCodePoint(lib.FPDFText_GetUnicode(text, n));
+      if (!char.trim() || !lib.FPDFText_GetLooseCharBox(text, n, box)) continue;
+      const side = new DataView(lib.pdfium.HEAPU8.slice(box, box + 16).buffer);
+      const [left, top, right, bottom] = [0, 4, 8, 12].map((n) => side.getFloat32(n, true)) as [number, number, number, number];
+      letters.push({ char, left, right, bottom, top });
+    }
+    lib.FPDFText_ClosePage(text);
+    lib.FPDF_ClosePage(page);
+    return letters;
+  } finally {
+    if (doc) lib.FPDF_CloseDocument(doc);
+    free(box);
+    free(at);
+  }
+}
+
+/** A copy of `path` with its first page stored turned by so many quarters (/Rotate), as scanners and phones store them. */
+export async function turnedCopy(path: string, quarterTurns: number, to: string): Promise<string> {
+  const { Document } = await core();
+  const source = Document.open(new Uint8Array(readFileSync(path)));
+  source.call('pages.rotate', JSON.stringify({ pages: [0], quarterTurns }), []);
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(to, source.save());
+  source.free();
+  return to;
 }
