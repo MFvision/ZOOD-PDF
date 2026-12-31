@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
-import { FRESH, PHRASES } from './coverage.cases';
+import { FRESH, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksTheWorld } from './content';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { refusal, settingRefused } from './negation';
@@ -111,6 +111,18 @@ describe('Ask ZOOD reach', () => {
     expect((rows.reached + rows.offered) / rows.total).toBeGreaterThanOrEqual(0.88);
     // A wrong pick of a setting's row only shows it; a wrong command would do something.
     expect(rows.wrong.filter((row) => row.includes('→ book:')), rows.wrong.join('\n')).toEqual([]);
+  });
+
+  // "Send this file to Ahmed by email" was offered "Clear recent files", and "put the files back as they
+  // were" reset every setting (2026-12-31): one word in common was taken for the whole request.
+  it.each(SOMETHING_ELSE)('"%s" is not taken for a setting, nor offered as one', (words) => {
+    for (const lang of ['en', 'ar'] as const) {
+      // In ZOOD PDF itself, and from another app, where only the settings are known.
+      for (const list of [entries(lang), []]) {
+        const got = route(words, list);
+        expect(got, `${lang}, ${list.length} commands`).not.toMatch(/setting:|page:/);
+      }
+    }
   });
 
   it('never does what it was told not to', () => {

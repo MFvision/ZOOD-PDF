@@ -121,3 +121,24 @@ export const FRESH: Array<[string, string]> = [
   ['turn on autosave', 'setting:autosave=on'], ['save every 5 minutes', 'setting:autosaveMinutes=5|setting:autosave'], ['forget my recent files', 'setting:clearRecent|setting:keepRecent'],
   ['change the menu bar', 'setting:menuBar'], ['customize the toolbar', 'setting:menuBar|setting:menuBarItems|MODEL'], ['غير شريط القوائم', 'setting:menuBar'],
 ];
+
+/**
+ * Requests for something no setting does, in words a setting also has ("files", "email", "last"): each is the
+ * models' or a tool's to do, never a setting changed or offered.
+ */
+export const SOMETHING_ELSE: readonly string[] = [
+  'send this file to Ahmed by email', 'email this to Ahmed', 'send the last file to Sara', 'forward this email to my manager',
+  'share this file with the team', 'send a message to Omar on WhatsApp', 'message Khalid that I am late', 'reply to Sara and say thank you',
+  'open the last file', 'open my recent file', 'open the last document I worked on', 'open the invoice from yesterday',
+  'tidy my downloads by type', 'sort my downloads by date', 'organize my desktop by month', 'clean up my downloads folder',
+  'put the files back as they were', 'put the tidied files back where they were', 'return the files to where they were', 'undo the tidy',
+  'move these files to my documents', 'copy this file to the desktop', 'rename this file to Contract', 'delete the last file',
+  'remember that my national ID is 1012345678', 'remember my phone number is 0500000000', 'note that the meeting is on Sunday',
+  'call Ahmed', 'book a meeting with Sara tomorrow', 'remind me to call the bank', 'pay this invoice', 'order a new keyboard', 'upload this file to OneDrive', 'download this file again',
+  'أرسل هذا الملف لأحمد بالإيميل', 'ارسل الملف لمحمد', 'ابعث الملف لسارة', 'أرسل آخر ملف للمدير', 'حوّل الإيميل هذا للمدير', 'شارك الملف مع الفريق',
+  'أرسل رسالة لعمر على الواتساب', 'رد على سارة وقل شكرا', 'افتح آخر ملف', 'افتح لي آخر ملف اشتغلت عليه', 'افتح الملف الأخير', 'افتح فاتورة أمس',
+  'رتب التنزيلات حسب النوع', 'رتب ملفات سطح المكتب حسب التاريخ', 'نظف مجلد التنزيلات', 'رجع الملفات مثل ما كانت', 'رجّع الملفات مكانها', 'رجع الملفات زي أول',
+  'انقل هذه الملفات للمستندات', 'انسخ الملف لسطح المكتب', 'غير اسم الملف إلى عقد', 'احذف آخر ملف',
+  'احفظ أن رقم هويتي 1012345678', 'تذكر أن رقم جوالي 0500000000', 'سجل عندك أن الاجتماع يوم الأحد',
+  'اتصل بأحمد', 'احجز موعد مع سارة بكرة', 'ذكرني أكلم البنك', 'ادفع الفاتورة', 'اطلب لوحة مفاتيح جديدة', 'ارفع الملف على ون درايف', 'نزل الملف مرة ثانية',
+];
