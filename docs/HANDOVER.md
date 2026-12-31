@@ -38,6 +38,36 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Prepare form: Undo takes back everything, and no words in the browser's language (2026-12-31, pull request 160)
+
+Found while fixing Undo of a field's name, each proven on a form someone else made
+(`tests/fixtures/forms/own-fields.pdf`) and fixed with a test that fails before it.
+
+- **A deleted field is gone.** Only its box used to go: its name, answer and calculation stayed in
+  the saved file. PDFium cannot take a field out of a form, nor put one back as it was, so the page
+  view only marks what was done on the box itself (`/ZoodField`, `vite/embedPatches.ts`) and the
+  engine carries it out as the file leaves the view (`warraq-pdf/src/forms/settle.rs`). Undo takes
+  the mark off: the saved file is then the opened one, byte for byte. (A save adds to
+  the opened bytes, as always, so a reader of raw bytes still finds the old field in the first part;
+  Remove hidden information is the tool for that.)
+- **Linking two fields works for any two of a kind,** the file's own too, asks in the app's own
+  window, and is undone by one Undo (`packages/ui/src/forms/fieldNames.ts`). Ticks that stand for
+  different answers, buttons that stand for the same one, and a field inside a group of the file are
+  refused in words.
+- **One Undo for one change.** A change to a radio button made a second step for the buttons beside
+  it, so Undo of moving one did nothing. The limit of letters and the first choice of a question
+  could not be taken back at all.
+- **Moving a drop-down keeps what its options stand for** ("S" for "Small"); where options are
+  changed, `rebase.rs` puts back the ones whose words the file had.
+- **A drawn field is printed** by readers that go by the Print flag, Acrobat among them.
+- **The browser's own words are gone:** file buttons in Digital signature, the Library's dates, the
+  small warnings over a required field or a number out of range. `core/browserWords.test.ts` keeps
+  them out.
+- **Not done:** while options are being changed the page view answers with an option's words rather
+  than its stored value, so a calculation that reads it is right again only once the file is
+  handed to the next tool. A field that belongs to a group in the file cannot be linked to one outside it.
+- **Tried, and where:** the Linux web build only. Not in Acrobat, and not on Windows, a Mac or a phone.
+
 ## Ask ZOOD: stop means stop, and a tick means done (2026-12-31, draft pull request 168 onto 165)
 
 The break-test of the day found that Ask ZOOD pasted a reply after Esc, ticked things it had not
