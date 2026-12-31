@@ -183,9 +183,12 @@ so a word added there is also somebody else's with a number or a letter after it
   form could be. With a seller, an applicant or a company named on any page, they are asked
   (`rolesIn`). A label "Owner name" is still left empty.
 - Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
-- A scan is read in more than one language, and the wrong one makes "la] Lb" of «طلب إجازة». A heading
-  one reading made out is not unknown for another's nonsense (`understoodOn`): without it the 12
-  made-up scans went from 19 ticked boxes to 10.
+- On a scan a misread word is not an unknown person. One reading's good heading stands for another's
+  nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
+  wrong («نوذج», `isMisreadForm`), and long lines, questions and the words of tick boxes are no headings.
+  Without this, a 12-page set of made-up scans went from 19 ticked boxes to 10, and four tests of
+  `scan-fill.spec.ts` failed. With it, 25 made-up scans tick what they did before.
+- The signature line of a scan is found and not marked on purpose: Place signature is for it (D6).
 - Talking through a form asks for such a box and does not offer the person's own detail, nor remember
   the answer as theirs (`ai/talk/formQuestions.ts`).
 - Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then

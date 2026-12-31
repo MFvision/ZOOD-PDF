@@ -518,12 +518,21 @@ export function namesAnotherPerson(text: string): boolean {
 /** People a form is named after without being about them: "Doctor visit form", «طلب إجازة - المدير المباشر», «تسجيل مراجع» (a clinic's word for who comes to it). */
 const OF_THE_OFFICE = new Set(list('manager supervisor director doctor physician nurse teacher مدير مشرف طبيب ممرض معلم مدرس مراجع'));
 /** What a form calls itself, and the places forms come from. */
-const FORM_WORDS = new Set(list('form application request registration enrolment enrollment admission visit questionnaire survey permit نموذج استماره طلب تسجيل زياره استبيان تصريح سجل'));
+const FORM_WORDS = new Set(list('form application request registration enrolment enrollment admission visit questionnaire survey permit pass نموذج استماره طلب تسجيل زياره استبيان تصريح سجل'));
 const PLACE_WORDS = new Set(list('clinic hospital centre center عياده مستشفي مجمع مركز مستوصف'));
 const STAFF = new Set(list('employee staff موظف موظفه'));
 const COUNTERS = new Set(list('reception counter hr office استقبال اداره موارد'));
 const APPROVAL = /(^| )(approval|approve|authori[sz]ation|recommendation|(?:ال)?(?:موافقه|اعتماد|توصيه|تزكيه))( |$)/;
-const isIn = (words: ReadonlySet<string>, word: string | undefined): boolean => word !== undefined && bare(word).some((w) => words.has(w));
+/**
+ * An Arabic title's drawn-out letters are the first to be misread off a
+ * scan: «نوذج», «أطلب», and all readings agreeing on «اسقارة». Not «مسجل»,
+ * a letter from «سجل», who is somebody; nor any other word that is.
+ */
+function isMisreadForm(word: string): boolean {
+  if (word.length < 4 || !hasArabic(word) || FORM_WORDS.has(word) || OTHERS.has(word) || FILLER.has(word)) return false;
+  return /^اس\p{L}{1,4}اره$/u.test(word) || oneLetterApart(word, 'نموذج') || (!word.startsWith('م') && [...FORM_WORDS].some((form) => oneLetterApart(word, form)));
+}
+const isIn = (words: ReadonlySet<string>, word: string | undefined): boolean => word !== undefined && bare(word).some((w) => words.has(w) || (words === FORM_WORDS && isMisreadForm(w)));
 
 /** The words of one script and the one they are all about: the last in English, up to "for" or "of" ("Clinic doctor", "Doctor visit form"), the first in Arabic («طبيب العيادة», «نموذج زيارة الطبيب»). */
 function byScript(text: string): { words: string[]; main: string | undefined }[] {
@@ -729,7 +738,7 @@ const THINGS = new Set(
     غلاف خطاب رساله امر شراء حواله تحويل دفع طريقه سداد رسوم مبلغ قيمه اجمالي ايصال سعر عمله كميه
     اقرار تعهد عقد ايجار اتفاقيه شروط احكام خصوصيه سياسه تنبيه ملاحظه ملاحظات تعليق تعليمات ارشادات سؤال اسئله
     مرفق مرفقات مستند مستندات وثيقه وثائق نسخه مطلوبه اجازه سنويه مرضيه شهاده تعريف قرض تمويل اشتراك عضويه حجز موعد مواعيد جدول
-    اذن اذونات مدرسيه مدرسي سفر رحله وصول مغادره مده فتره بدايه نهايه وقت ساعه تاريخ تجديد تحديث تعديل الغاء جديد جديده شكوي اقتراح استفسار تقييم رضا
+    استلام عهده بخط عن اذن اذونات مدرسيه مدرسي سفر رحله وصول مغادره مده فتره بدايه نهايه وقت ساعه تاريخ تجديد تحديث تعديل الغاء جديد جديده شكوي اقتراح استفسار تقييم رضا
     اولا ثانيا ثالثا رابعا خامسا سادسا سابعا ثامنا علمي عملي مهني دراسي اكاديمي دوره دورات تدريبيه حساب سري غايه هام هامه مهم مهمه صوره صور مباشره استقاله اضطراريه تغيير فتح فصيله دم رايك عزيزي عزيزتي
     قبل يعبا تعبا تفاصيل تعبئه جميع حقول تاليه ادناه اعلاه فقط اختر نعم لا
     يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر محرم صفر رجب شعبان رمضان شوال احد اثنين ثلاثاء اربعاء خميس جمعه سبت
@@ -806,6 +815,8 @@ const BY_WHAT = /(^| )(?:و|لل|ال)?(?:صاحبه?|مقدمه?|حامله?) |
 const STAFF_OF = /(^| )(bank|banking|medical|health|academic|education|(?:ال)?(?:بنك|طبيه?|صحيه?|تعليم|استلام))( |$)/;
 /** "Pay to", «صورة إلى»: a name comes after. "Work contact" is somebody there. "The bank" has a name and a telephone. */
 const NOT_THEM = /(^| )(?:to|الي)$|^(?:the )?bank$|^(?:ال)?بنك$|(^| )guest house( |$)|(?:^| )(?!(?:main|primary|preferred|personal|your|my|of|to|and) )\S+ contact$/;
+/** Words in a heading. */
+const SHORT = 4;
 /** A web address or a form's own number, "HR-FM-01": nothing to read. */
 const NO_WORDS = /^\s*(?:\S*(?:www\.|https?:|@)\S*|(?=\S*\d)[A-Z0-9]+(?:[-/.][A-Z0-9]+)+)\s*$/;
 /**
@@ -817,9 +828,11 @@ const NO_WORDS = /^\s*(?:\S*(?:www\.|https?:|@)\S*|(?=\S*\d)[A-Z0-9]+(?:[-/.][A-
 export function headsAnUnknown(text: string): boolean {
   const key = headKey(text).trim();
   const details = /(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key);
-  if ((!details && SENTENCE.test(key)) || /^(?:other|اخري)$/.test(key) || NO_WORDS.test(text)) return false;
+  if ((!details && SENTENCE.test(key)) || /^(?:other|اخري)$/.test(key) || NO_WORDS.test(text) || /[?؟]|^\s*(?:about|عن)\s/i.test(text)) return false;
   if (NOT_THEM.test(key) || (STAFF_OF.test(key) && key.split(' ').some((word) => isIn(STAFF, word)))) return true;
   const words = leftOf(key);
+  // A longer line is something to read, but for "Name and signature of the approving authority".
+  if (!details && key.split(' ').filter((word) => /\p{L}{2}/u.test(word)).length > SHORT && !/^(?:name|signature|(?:ال)?اسم|(?:ال)?توقيع) /.test(key)) return false;
   return BY_WHAT.test(words.join(' ')) || (words.some((word) => partyOf(word) >= 0) && headsAParty(text) === null) || words.some((word) => word !== 'particulars' && partyOf(word) < 0 && !isIn(COMPANY, word) && !inHeadings(word));
 }
 
@@ -832,7 +845,7 @@ export function headsTheCompany(text: string): boolean {
 }
 
 /** What the name of a company, a school or a ministry ends with in English and begins with in Arabic. */
-const BODIES = new Set(list('company corporation corp group est establishment llc ltd bank university college school institute academy ministry municipality foundation association شركه مؤسسه مجموعه بنك مصرف جامعه كليه مدرسه معهد اكاديميه وزاره هيئه امانه بلديه جمعيه'));
+const BODIES = new Set(list('company corporation corp group est establishment llc ltd bank university college school institute academy ministry municipality foundation association club شركه مؤسسه مجموعه بنك مصرف جامعه كليه مدرسه معهد اكاديميه وزاره هيئه امانه بلديه جمعيه نادي'));
 /** Beside those they say which one is asked about: "Insurance company", «شركة التأمين». */
 const WHICH = new Set(list('insurance training shipping contracting contractor host parent sister partner client sending receiving issuing تامين تدريب شحن مقاولات مستفيده مشغله ناقله منفذه'));
 /** Known words that a name of one is made of. */

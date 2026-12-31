@@ -156,6 +156,30 @@ describe('what My details offers for the places of a scanned form', () => {
     expect(readAs('كاتب العدل', 'by no')).toEqual([false]);
     expect(readAs('الكفيل', 'la] Lb')).toEqual([]);
   });
+  // The club's name and address over the title, read in the wrong language, had every place of the page asked.
+  it('a letterhead over the title says nothing, whatever a reading makes of it', () => {
+    const tops = (...lines: string[]) => page([...lines.map((line) => [line]), [['رقم الجوال:']]]);
+    const right = tops('نادي المرفأ للإبحار', 'الرصيف الشمالي', 'استمارة تسجيل في دورة');
+    const line = (text: string, at: number): PageWord => ({ text, bbox: [430, 40 + at * 30, 570, 52 + at * 30] });
+    const wrong = [line('gg EA a] gol', 0), line('Asi MI Al ll', 1), line('5095 6 Jud 5) La!', 2)];
+    const sure = (...readings: PageWord[][]) => [...offersFor(right.places, () => readings, me, {}).values()].map((offer) => offer.sure);
+    expect([sure(right.words), sure(right.words, wrong), sure(wrong)]).toEqual([[true], [true], [false]]);
+    for (const title of ['نوذج تصرخ', 'أطلب اشتراك', 'اسقارة تسجيل في دورة']) expect([title, sure(tops(title).words)]).toEqual([title, [true]]);
+    expect(sure(tops('مسجل المرفأ').words)).toEqual([false]);
+    // But not over somebody's part further down the page.
+    expect(offered([[['Full name:']], [['Email:']], [['ID number:']], ['Notary'], ['Supplier registration'], [['Mobile:']]])).toMatchObject({ 'Mobile:': '0501234567?' });
+  });
+  it('a line to read, a question and the words of a tick box are no heading; a scrap only one reading has is nothing', () => {
+    for (const line of ['One letter in each box, capital letters only', 'Which berth?', 'About the course', 'ما الدورة التي ترغب بها؟', 'عن الدورة']) expect([line, under(line).filter((value) => value.endsWith('?'))]).toEqual([line, []]);
+    const { places, words } = page([['Interview'], [['Mobile:']]]);
+    const box: Proposal = { ...places[0]!, id: 'box', kind: 'checkbox', name: 'Repair', tooltip: 'Repair', rect: [10, 40, 22, 52] };
+    expect(offersFor([box, ...places], () => [words], me, {}).get('p1')?.sure).toBe(true);
+    const scrap: PageWord = { text: 'LJ', bbox: [40, 40, 52, 52] };
+    const rest = words.filter((word) => word.bbox[1] > 60);
+    expect(offersFor(places, () => [[scrap, ...rest], rest], me, {}).get('p1')?.sure).toBe(true);
+    // Read the same twice, it is there: "CEO".
+    expect(offersFor(places, () => [[{ ...scrap, text: 'CEO' }, ...rest], [{ ...scrap, text: 'CEO' }, ...rest]], me, {}).get('p1')?.sure).toBe(false);
+  });
   it('where two people make an agreement, ZOOD cannot tell which one the person is', () => {
     const two = (first: string, second: string) => offered([[first], [['Name:']], [second], [['Mobile:']]]);
     for (const [first, second] of [['Owner', 'Tenant'], ['Buyer', 'Seller'], ['Tenant', 'Landlord'], ['Applicant', 'Owner'], ['Worker', 'Sponsor'], ['Donor', 'Patient'], ['Shareholder', 'Company']] as const) {
