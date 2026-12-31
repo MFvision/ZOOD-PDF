@@ -72,7 +72,7 @@ final class FormTypingUITests: XCTestCase {
         for leaving in [true, false] {
             let ui = try PartBApp.launch(fixture: "notes-box")
             ui.waitForPage(containing: "Notes")
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+            try await Task.sleep(for: .seconds(2))
             // The box is most of the page's upper half.
             var open = false
             for y in [0.3, 0.35, 0.25, 0.4] where !open {
