@@ -129,6 +129,14 @@ fn space_after(word: [f32; 4], next: [f32; 4]) -> Option<Space> {
     })
 }
 
+/// `text` without the direction marks a recogniser puts around numbers: the
+/// layer's own order says as much, and a font draws them with its space, which
+/// then read as nothing everywhere.
+fn spoken(text: &str) -> String {
+    let mark = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    text.replace(mark, "").trim().to_string()
+}
+
 /// How many words before and after one are looked at for its line's direction.
 const NEAR: usize = 24;
 
@@ -240,7 +248,7 @@ impl PdfDocument {
                     .iter()
                     .enumerate()
                     .map(|(k, w)| {
-                        shape_word(&shaper, w.text.trim(), in_arabic_line(&page.words, k))
+                        shape_word(&shaper, &spoken(&w.text), in_arabic_line(&page.words, k))
                     })
                     .collect()
             })

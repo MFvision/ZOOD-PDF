@@ -598,6 +598,26 @@ fn ocr_words_close_together_in_tall_boxes_are_read_back_apart() {
         "{signs:?}"
     );
     assert!(signs.contains("٧٥٪"), "{signs:?}");
+    // Tesseract puts direction marks around numbers. Amiri draws them with the
+    // space's glyph, and the first of them took its meaning in the whole file.
+    let marked = text(read_back(serde_json::json!([
+        { "text": "\u{200e}12\u{200e} ", "bbox": [428.0, 100.0, 464.0, 120.0] },
+        { "text": "سطر ", "bbox": [407.0, 100.0, 425.0, 120.0] },
+        { "text": "٥١٠", "bbox": [385.0, 100.0, 405.0, 120.0] },
+    ])));
+    assert!(marked.contains("12 سطر ٥١٠"), "{marked:?}");
+    // As measured on a scan: narrow gaps, a word on each side of a number.
+    let close = text(read_back(serde_json::json!([
+        { "text": "ضعه ", "bbox": [519.0, 162.24, 540.0, 181.68] },
+        { "text": "أصغّر ", "bbox": [458.0, 162.24, 481.0, 181.68] },
+        { "text": "٠٥٠٧٦٥١٢١٧ ", "bbox": [407.0, 162.24, 456.0, 181.68] },
+        { "text": "ريال", "bbox": [386.0, 162.24, 404.0, 181.68] },
+        { "text": "المرات ", "bbox": [428.0, 756.24, 464.0, 778.32] },
+        { "text": "٥١٠ ", "bbox": [407.0, 756.24, 423.0, 778.32] },
+        { "text": "يوم", "bbox": [385.0, 756.24, 404.0, 778.32] },
+    ])));
+    assert!(close.contains("ضعه أصغّر ٠٥٠٧٦٥١٢١٧ ريال"), "{close:?}");
+    assert!(close.contains("المرات ٥١٠ يوم"), "{close:?}");
 }
 
 #[test]
