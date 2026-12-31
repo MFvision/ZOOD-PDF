@@ -29,6 +29,40 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Ask ZOOD: stop means stop, and a tick means done (2026-12-31, draft pull request 168 onto 165)
+
+The break-test of the day found that Ask ZOOD pasted a reply after Esc, ticked things it had not
+done, took everyday requests for settings, and froze the AI model's download bar. All of it is
+fixed, each with a test that fails on the commit before its fix.
+
+- **Stop.** In the island only `act()` asks the host to do something, and never for a request that
+  has gone. What the host has already begun (a paste, typing, a click, a tidy, a file tool) looks
+  before each press (`ask/still.rs`, `ask/hands.rs`). `e2e/ask-stop.mjs` presses Esc at every
+  step of each kind of request.
+- **A tick.** A line the model claims it did, or a request to do something that it only answers,
+  gets a cross and "nothing was sent" (`ask/checks.ts`). `e2e/ask-truth.mjs`.
+- **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
+  `ask/coverage.cases.ts` lists what must never be one.
+- **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
+  model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
+- **A reply with a phone number, address, bank account or calendar date found in nothing it was
+  given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
+- **Downloads** of the models and the voices are held by one owner outside the screen that shows
+  them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
+- **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
+  The model's instructions, grammar and model were not changed, so the long exams were not run.
+- **Save by asking** was answered "done" when the person cancelled the window or the write failed.
+  The command now waits for the save and says how it ended (`shell/askBridge.ts`).
+- **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in
+  `ai.rs`, `ai/device/inert.ts`).
+- **A spoken yes or no**: a short answer is heard in the language of the question
+  (`answerLanguages`). It does nothing until #170 is joined, whose host reads `langs`.
+
+Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
+tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
+the real models, a microphone. Known and left: a chat answer with a wrong amount that names no
+page is not marked.
+
 ## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
 
 The owner ran pstack's "correct": find the mistakes that happened twice or more, and make each one
