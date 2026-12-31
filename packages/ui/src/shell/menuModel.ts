@@ -19,6 +19,7 @@ import { useMarkupBar } from './markupBar';
 import { SHEET_QUERY } from './sheetDrag';
 import { undoTyping, useTyping } from './typing';
 import { useMediaQuery } from './useMediaQuery';
+import { openEmbedSearch } from '../embed/embedControl';
 
 export interface MenuItemModel {
   id: string;
@@ -265,7 +266,7 @@ export function useMenuModel(): MenuModel[] {
           separatorBefore: true,
           onSelect: () => dispatch({ type: 'EDIT_MODE', active: !edit.active }),
         },
-        { id: 'find', label: t('edit.find'), keys: 'Mod+F', disabled: !hasDocument || organizing, separatorBefore: true, onSelect: () => services.viewCommand('find') },
+        { id: 'find', label: t('edit.find'), keys: 'Mod+F', disabled: !hasDocument || organizing, separatorBefore: true, onSelect: () => (services.embedShowing ? openEmbedSearch(services) : services.viewCommand('find')) },
         {
           id: 'goto',
           label: t('edit.goToPage'),
