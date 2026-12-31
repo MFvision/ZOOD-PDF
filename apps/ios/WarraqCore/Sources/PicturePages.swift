@@ -114,18 +114,23 @@ public enum PicturePages {
         guard (CGImageSourceGetType(source) as String?) == UTType.tiff.identifier else {
             return [min(CGImageSourceGetPrimaryImageIndex(source), count - 1)]
         }
-        let copies = smallCopies(inTIFF: bytes)
-        let pages = (0..<count).filter { !copies.contains($0) }
+        let listed = images(inTIFF: bytes)
+        // ImageIO leaves the small copies out by itself, and its places are then
+        // not the file's: taking them out again lost a real page (GitHub's
+        // iPhone, 2026-12-31). They are taken out only where it counts every
+        // image the file lists; in any doubt all of its images are pages.
+        guard listed.count == count else { return Array(0..<count) }
+        let pages = (0..<count).filter { !listed.copies.contains($0) }
         return pages.isEmpty ? [0] : pages
     }
 
-    /// The images a TIFF marks as reduced copies of another (tag 254, bit 0),
-    /// by their place in the file. ImageIO does not say which those are, and
-    /// the core leaves them out too (`warraq-pdf/src/tiff.rs`). Bounded: the
+    /// How many images a TIFF lists, and which of them, by their place in the
+    /// file, it marks as reduced copies of another (tag 254, bit 0). ImageIO
+    /// does not say which those are, and the core leaves them out too (`warraq-pdf/src/tiff.rs`). Bounded: the
     /// file is anyone's, and its list of images may run in a circle.
-    private static func smallCopies(inTIFF bytes: Data) -> Set<Int> {
-        bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Set<Int> in
-            guard raw.count >= 8 else { return [] }
+    private static func images(inTIFF bytes: Data) -> (count: Int, copies: Set<Int>) {
+        bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> (count: Int, copies: Set<Int>) in
+            guard raw.count >= 8 else { return (0, []) }
             let big = raw[0] == 0x4D
             func number(_ at: Int, _ length: Int) -> Int? {
                 guard at >= 0, at <= raw.count - length else { return nil }
@@ -134,7 +139,7 @@ public enum PicturePages {
                 return value
             }
             // The larger kind of TIFF (43) is laid out differently and is left as it is.
-            guard number(2, 2) == 42 else { return [] }
+            guard number(2, 2) == 42 else { return (0, []) }
             var copies: Set<Int> = []
             var seen: Set<Int> = []
             var tagsLeft = 200_000
@@ -154,7 +159,7 @@ public enum PicturePages {
                 image += 1
                 at = number(at + 2 + 12 * tags, 4) ?? 0
             }
-            return copies
+            return (image, copies)
         }
     }
 }
