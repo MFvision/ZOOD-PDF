@@ -39,24 +39,6 @@ final class AIAndReadAloudTests: XCTestCase {
         button.tap()
     }
 
-    /// Scrolls a sheet until the element can be pressed: the presentation
-    /// button (25 October) put Autofill below the half-height sheet's edge,
-    /// and a list has no row that is out of sight.
-    private func reach(_ element: XCUIElement, in ui: PartBApp) -> Bool {
-        _ = element.waitForExistence(timeout: 5)
-        for _ in 0..<5 where !(element.exists && element.isHittable) {
-            ui.app.swipeUp()
-            _ = element.waitForExistence(timeout: 2)
-        }
-        return element.exists && element.isHittable
-    }
-
-    /// What the autofill sheet shows, for a failure read in a log.
-    private func autofillSays(_ ui: PartBApp) -> String {
-        ui.app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'autofill.'"))
-            .allElementsBoundByIndex.map { "\($0.identifier): \($0.label)" }.joined(separator: " | ")
-    }
-
     // MARK: - The assistant
 
     func testSummarizesFromThePagesOwnTextAndSaysWhatItRead() throws {
@@ -86,35 +68,41 @@ final class AIAndReadAloudTests: XCTestCase {
         ui.waitForPage(containing: "الاسم")
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
-        XCTAssertTrue(reach(autofill, in: ui), "the autofill button: \(ui.tree)")
+        XCTAssertTrue(ui.bringUp(autofill), "autofill is offered: \(ui.tree)")
         autofill.tap()
-        XCTAssertTrue(ui.app.descendants(matching: .any)["autofill.accept.الاسم الكامل"].firstMatch.waitForExistence(timeout: 30), "proposals are listed: \(autofillSays(ui))")
-        XCTAssertTrue(reach(ui.app.buttons["autofill.fill"], in: ui), "with a Fill button: \(autofillSays(ui))")
 
         // Three proposals, each read back exactly: the name and ID fields
         // already hold values, so they come switched off with what they
         // hold now; the email is empty, so it is on.
         let name = ui.app.textFields["autofill.value.الاسم الكامل"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(name.waitForExistence(timeout: 30), "the proposals are listed: \(ui.tree)")
         XCTAssertEqual(name.value as? String, "محمد الغماس")
         // The value is set apart from the sentence around it with Unicode's
         // isolates, so a Latin value reads right inside Arabic; they are not
         // part of what it says.
         let current = ui.app.staticTexts["autofill.current.الاسم الكامل"].label.filter { !"\u{2066}\u{2067}\u{2068}\u{2069}".contains($0) }
         XCTAssertEqual(current, "الآن: محمد عبد الله")
-        XCTAssertEqual(ui.app.textFields["autofill.value.رقم الهوية"].value as? String, "1234567890")
-        XCTAssertEqual(ui.app.textFields["autofill.value.البريد الإلكتروني"].value as? String, "m@example.com")
-        XCTAssertFalse(ui.app.textFields["autofill.value.الجنسية"].exists, "nothing answers nationality: no proposal")
+        // Each is looked at from the top of the list down: on a phone the
+        // last of them, and Fill under them, are below the fold.
         let nameSwitch = ui.app.switches["autofill.accept.الاسم الكامل"]
         let idSwitch = ui.app.switches["autofill.accept.رقم الهوية"]
         let emailSwitch = ui.app.switches["autofill.accept.البريد الإلكتروني"]
         XCTAssertEqual(nameSwitch.value as? String, "0")
-        XCTAssertEqual(idSwitch.value as? String, "0")
-        XCTAssertEqual(emailSwitch.value as? String, "1")
         // The person replaces the name, keeps the email, leaves the ID.
         if nameSwitch.switches.firstMatch.exists { nameSwitch.switches.firstMatch.tap() } else { nameSwitch.tap() }
         XCTAssertTrue(ui.poll(timeout: 5) { nameSwitch.value as? String == "1" })
-        ui.app.buttons["autofill.fill"].tap()
+        let id = ui.app.textFields["autofill.value.رقم الهوية"]
+        XCTAssertTrue(ui.bringUp(id), "the ID number is proposed: \(ui.tree)")
+        XCTAssertEqual(id.value as? String, "1234567890")
+        XCTAssertEqual(idSwitch.value as? String, "0")
+        let email = ui.app.textFields["autofill.value.البريد الإلكتروني"]
+        XCTAssertTrue(ui.bringUp(email), "the e-mail is proposed: \(ui.tree)")
+        XCTAssertEqual(email.value as? String, "m@example.com")
+        XCTAssertEqual(emailSwitch.value as? String, "1")
+        let fill = ui.app.buttons["autofill.fill"]
+        XCTAssertTrue(ui.bringUp(fill), "a Fill button under the proposals: \(ui.tree)")
+        XCTAssertFalse(ui.app.textFields["autofill.value.الجنسية"].exists, "nothing answers nationality: no proposal")
+        fill.tap()
         let done = ui.app.descendants(matching: .any)["autofill.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 30), "the fields are written")
         XCTAssertEqual(done.label, "عُبِّئ حقلان. راجعهما في الصفحة ثم احفظ.")
@@ -232,11 +220,11 @@ final class AIAndReadAloudTests: XCTestCase {
         }
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
-        XCTAssertTrue(reach(autofill, in: ui), "the autofill button: \(ui.tree)")
+        XCTAssertTrue(ui.bringUp(autofill), "autofill is offered: \(ui.tree)")
         autofill.tap()
-        // A row, not the Fill button under them all: a list makes a row only
-        // when it comes into sight.
-        let fill = ui.app.switches.matching(NSPredicate(format: "identifier BEGINSWITH 'autofill.accept.'")).firstMatch
+        // The first proposal, not Fill: Fill is under them all, below the
+        // fold on a phone.
+        let fill = ui.app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH 'autofill.value.'")).firstMatch
         let other = ui.app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'autofill.nothing', 'autofill.error', 'autofill.noProfile'}")).firstMatch
         XCTAssertTrue(ui.poll(timeout: 180) { fill.exists || other.exists }, ui.tree)
         if other.exists {
