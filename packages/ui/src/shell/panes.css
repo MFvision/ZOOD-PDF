@@ -275,7 +275,7 @@
 }
 
 .tool-panel fieldset:disabled > :not(legend) {
-  opacity: 0.45;
+  opacity: 0.65;
 }
 
 /* A choice and its explanation, one per row. */
@@ -317,7 +317,10 @@
   box-shadow: none;
 }
 
-.tool-actions > .icon-btn:not(.icon-btn-primary):disabled,
+.tool-actions > .icon-btn:not(.icon-btn-primary):disabled {
+  color: var(--secondary-label);
+}
+
 .tool-actions > .icon-btn:not(.icon-btn-primary):disabled .lucide {
   color: var(--tertiary-label);
 }
