@@ -1,59 +1,29 @@
 //! Warraq core façade: the one API every host uses (native and WASM).
+use std::rc::Rc;
+
 use serde::Serialize;
 use warraq_pdf::PdfDocument;
-use warraq_render::RenderDoc;
+use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
-    detect_paragraphs, edit_paragraphs, find_in_lines, reconstruct_lines, with_actual_text,
-    Paragraph, SearchNormalization, TextLine,
+    find_in_lines, reconstruct_lines, with_actual_text_and_homes, PositionedGlyph,
+    SearchNormalization, TextLine,
 };
 
+pub mod blanks;
+mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod room;
 pub mod tables;
+mod text;
 pub mod tools;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 
+pub use text::{ParagraphFont, ParagraphReplacement};
 pub use tools::{call_static, Reply};
 /// Whether an address is one a link may open (`http`, `https`, `mailto`).
 pub use warraq_pdf::{allowed_uri, safe_uri};
-
-/// The size a substitute face is drawn at so the paragraph's own words take
-/// the width they took before. Drawn at the original's size, a substitute can
-/// be much larger than the face it stands in for (Cairo's Arabic beside
-/// Arial's): a one-letter typo fix came back bigger and heavier, with its
-/// lines touching (First Five, 2026-10-31). Never larger than the original
-/// size, and never below three quarters of it.
-pub(crate) fn size_matching_width(
-    font: &[u8],
-    lines: &[&TextLine],
-    size: f32,
-    direction: warraq_text::Direction,
-) -> f32 {
-    let Ok(shaper) = warraq_text::Shaper::new(font) else {
-        return size;
-    };
-    let (mut was, mut now) = (0.0f32, 0.0f32);
-    for line in lines {
-        if line.turned.is_some() || line.text.trim().is_empty() || line.width <= 0.0 {
-            continue;
-        }
-        let advance: f32 = shaper
-            .shape_run(&line.text, direction)
-            .iter()
-            .map(|glyph| glyph.x_advance)
-            .sum();
-        if advance <= 0.0 {
-            continue;
-        }
-        was += line.width;
-        now += advance / 1000.0 * size;
-    }
-    if !(was > 0.0 && now > 0.0) {
-        return size;
-    }
-    size * (was / now).clamp(0.75, 1.0)
-}
 
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
@@ -77,6 +47,11 @@ pub enum CoreError {
     /// the new text (`Document::replace_paragraph` with no font given).
     #[error("E_OWN_FONT: the paragraph's own font cannot draw this text")]
     OwnFont,
+    /// Words that are part of a picture — a scan's, with its text in an
+    /// invisible layer over it — asked to go somewhere else, or to go where
+    /// nothing can be painted over them.
+    #[error("E_PICTURE: these words are part of a picture")]
+    Picture,
     /// Signing and verifying (`warraq_sign`), with their own codes:
     /// `E_P12_PASSWORD`, `E_P12`, `E_TSA`, `E_SIGN`, …
     #[error("{0}")]
@@ -92,36 +67,6 @@ pub struct Metadata {
     pub pages: usize,
     pub encrypted: bool,
     pub engine: &'static str,
-}
-
-/// x, y, width, height in points.
-type Rect = (f32, f32, f32, f32);
-
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct ParagraphReplacement {
-    pub lines_drawn: usize,
-    /// True when the text was drawn with a bundled font instead of the original.
-    pub font_substituted: bool,
-    /// True when the text had to be shrunk to fit the paragraph's box.
-    pub shrunk: bool,
-    /// True when it still runs past the box; the user should be warned.
-    pub overflowed: bool,
-    /// The size actually used.
-    pub font_size: f32,
-}
-
-/// What a paragraph of the edit view is set in, for the host that must
-/// choose a font for the text that replaces it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParagraphFont {
-    /// The face as the file names it — family, weight, slant, serif or
-    /// sans — of the font most of the paragraph's runs use; `None` when the
-    /// file names none (a Type 3 font, text inside a form).
-    pub face: Option<warraq_pdf::OriginalFace>,
-    /// Whether the paragraph's own font can draw the text it has now, so an
-    /// edit that keeps to its letters needs no other font
-    /// (`warraq_pdf::ownfont`). Never true for right-to-left text.
-    pub own_font: bool,
 }
 
 /// Which of a page's text a reading takes.
@@ -140,11 +85,43 @@ enum Reading {
     /// paragraph, so a click on a drop-down opened the paragraph editor on
     /// "Manager score 5 Category …" (the owner's HR form, 2026-12-21).
     Page,
+    /// `Page` without the blocks of text of its own (`warraq_pdf::blocks`):
+    /// words that were added, changed or moved are each held on their own,
+    /// not as part of the line they stand beside.
+    Own,
+}
+
+/// The glyphs a reading takes.
+#[derive(Default)]
+struct GlyphSet {
+    glyphs: Vec<PositionedGlyph>,
+    /// Each glyph of the page it was made from, by its place among all the
+    /// page draws, and which of `glyphs` says what it says: a run marked with
+    /// `/ActualText` is one.
+    from: Vec<(usize, Option<usize>)>,
+}
+
+/// One reading of a page's glyphs.
+#[derive(Default)]
+struct PageGlyphs {
+    /// What each reading asked for takes.
+    sets: Vec<GlyphSet>,
+    /// Whether any is in one of Warraq's marks.
+    marked: bool,
+    /// Each block of text of its own, by its number, in the page's order.
+    blocks: Vec<(u32, Vec<PositionedGlyph>)>,
+    /// The operator that drew each glyph of the page's content, and where
+    /// the pen stood as each operator began.
+    drawn_by: Vec<u32>,
+    shows: Vec<(f32, f32)>,
 }
 
 /// The document drawn without its text (`export.picture`), made once when
 /// asked for; with, for each page, whether all its text was invisible.
 type Textless = (Box<dyn RenderDoc>, Vec<bool>);
+
+/// A page as it was drawn: its index, whether with its text, and the picture.
+type Seen = ((usize, bool), Rc<Bitmap>);
 
 /// The rasterizer for `bytes`, which are `pdf` as written (or a copy of it
 /// with the same objects): given a tamed copy when the file has a shape that
@@ -171,7 +148,11 @@ pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
     lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
+    edit_cache: edit_view::Cache,
     textless: std::cell::RefCell<Option<Textless>>,
+    /// The page last looked at for an edit, as it is drawn (`page_seen`),
+    /// with its text and without.
+    seen: std::cell::RefCell<Vec<Seen>>,
 }
 
 impl Document {
@@ -192,7 +173,9 @@ impl Document {
             pdf,
             render,
             lines_cache: Default::default(),
+            edit_cache: Default::default(),
             textless: Default::default(),
+            seen: Default::default(),
         })
     }
 
@@ -213,6 +196,29 @@ impl Document {
         scale: f32,
     ) -> Result<warraq_render::Bitmap, CoreError> {
         Ok(self.render.render(index, scale.clamp(0.05, 8.0))?)
+    }
+
+    /// A page as it is drawn, for an edit that looks at what is round the
+    /// words: two pixels to a point, or fewer on a large page. An edit looks
+    /// for the room there is and for what a picture under the words shows,
+    /// and the interface asks for the room before that: the page is drawn
+    /// once for all of them, with its `text` and without.
+    pub(crate) fn page_seen(&self, index: usize, text: bool) -> Result<Rc<Bitmap>, CoreError> {
+        let key = (index, text);
+        if let Some((_, bitmap)) = self.seen.borrow().iter().find(|(k, _)| *k == key) {
+            return Ok(bitmap.clone());
+        }
+        let (width, height) = self.page_size(index)?;
+        let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
+        let bitmap = Rc::new(if text {
+            self.render_page(index, scale)?
+        } else {
+            self.render_without_text(index, scale)?.0
+        });
+        let mut seen = self.seen.borrow_mut();
+        seen.retain(|((page, _), _)| *page == index);
+        seen.push((key, bitmap.clone()));
+        Ok(bitmap)
     }
 
     /// The page's text, without Warraq's own page marks: what Edit,
@@ -251,19 +257,19 @@ impl Document {
             return Ok(l.clone());
         }
         // The page's text and all of it come from one reading of the page,
-        // and are kept together: search after Export or Edit reads no page
+        // and are kept together: search after Export or Compare reads no page
         // twice. On a page without Warraq's marks they are the same lines.
         let readings: &[Reading] = match reading {
-            Reading::Marks => &[Reading::Marks],
-            _ => &[Reading::Content, Reading::Everything, Reading::Page],
+            Reading::Content | Reading::Everything => &[Reading::Content, Reading::Everything],
+            _ => std::slice::from_ref(&reading),
         };
-        let (sets, marked, annotated) = self.read_glyph_sets(index, readings)?;
+        let page = self.read_glyph_sets(index, readings)?;
         let mut wanted = None;
         let mut first: Option<Vec<TextLine>> = None;
-        for (r, glyphs) in readings.iter().zip(sets) {
+        for (r, set) in readings.iter().zip(page.sets) {
             let lines = match &first {
-                Some(same) if !marked && !annotated => same.clone(),
-                _ => reconstruct_lines(&glyphs),
+                Some(lines) if !page.marked => lines.clone(),
+                _ => reconstruct_lines(&set.glyphs),
             };
             if *r == reading {
                 wanted = Some(lines.clone());
@@ -282,14 +288,15 @@ impl Document {
     ) -> Result<Vec<warraq_text::PositionedGlyph>, CoreError> {
         Ok(self
             .read_glyph_sets(index, &[reading])?
-            .0
+            .sets
             .into_iter()
             .next()
-            .unwrap_or_default())
+            .unwrap_or_default()
+            .glyphs)
     }
 
-    /// The glyphs each of `readings` takes, from one reading of the page;
-    /// and whether any glyph is in one of Warraq's marks.
+    /// The glyphs each of `readings` takes, from one reading of the page, and
+    /// those of its blocks.
     ///
     /// Warraq's page marks are `/Artifact` sequences carrying `/WarraqMark`
     /// (PDF 2.0 §14.8.2.2): mixed into the page's text, a diagonal DRAFT
@@ -300,12 +307,7 @@ impl Document {
     /// carries Warraq's marks every artifact is taken for one, and on any
     /// other page none is. Other programs' artifacts — Word's running heads
     /// and footers, say — are the page's text like the rest.
-    #[allow(clippy::type_complexity)]
-    fn read_glyph_sets(
-        &self,
-        index: usize,
-        readings: &[Reading],
-    ) -> Result<(Vec<Vec<warraq_text::PositionedGlyph>>, bool, bool), CoreError> {
+    fn read_glyph_sets(&self, index: usize, readings: &[Reading]) -> Result<PageGlyphs, CoreError> {
         let (glyphs, marked) = self.render.marked_glyphs(index)?;
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
@@ -317,6 +319,13 @@ impl Document {
                 marked.tags.iter().map(|t| t == b"Artifact").collect()
             }
             None => vec![],
+        };
+        // Which sequences are blocks, by the same pairing; where the page's
+        // sequences do not pair (layers it may not show), by the order of the
+        // blocks alone, and failing that no text is taken for a block's.
+        let block_of: Vec<Option<u32>> = match &sequences {
+            Some(sequences) => sequences.iter().map(|s| s.block).collect(),
+            None => self.blocks_by_order(index, &marked.tags),
         };
         let inside: Vec<Vec<u32>> = marked
             .inside
@@ -333,82 +342,115 @@ impl Document {
             })
             .collect();
         let any_mark = is_mark.iter().any(|m| *m);
+        let held: Vec<Option<u32>> = inside
+            .iter()
+            .map(|seqs| {
+                seqs.iter()
+                    .find_map(|k| block_of.get(*k as usize).copied().flatten())
+            })
+            .collect();
         let page_glyphs = marked.page_glyphs.min(glyphs.len());
-        let annotated = page_glyphs < glyphs.len();
         // Glyphs inside `/ActualText` read as that text — when the sequences
         // pair; otherwise as they are.
         let texts: Option<Vec<Option<String>>> =
             sequences.map(|s| s.into_iter().map(|s| s.actual_text).collect());
+        let take = |wanted: &mut dyn Iterator<Item = usize>| {
+            let members: Vec<usize> = wanted.collect();
+            let (glyphs, inside): (Vec<_>, Vec<_>) = members
+                .iter()
+                .map(|&n| (glyphs[n].clone(), inside[n].clone()))
+                .unzip();
+            let (glyphs, homes) = match &texts {
+                Some(texts) => with_actual_text_and_homes(glyphs, &inside, texts),
+                None => {
+                    let each = (0..glyphs.len()).map(Some).collect();
+                    (glyphs, each)
+                }
+            };
+            GlyphSet {
+                glyphs,
+                from: members.into_iter().zip(homes).collect(),
+            }
+        };
         let sets = readings
             .iter()
             .map(|reading| {
-                let (glyphs, inside): (Vec<_>, Vec<_>) = glyphs
-                    .iter()
-                    .zip(&inside)
-                    .zip(&is_mark)
-                    .enumerate()
-                    .filter(|(n, (_, mark))| match reading {
-                        Reading::Everything => true,
-                        Reading::Content => !**mark,
-                        Reading::Marks => **mark,
-                        Reading::Page => !**mark && *n < page_glyphs,
-                    })
-                    .map(|(_, ((g, i), _))| (g.clone(), i.clone()))
-                    .unzip();
-                match &texts {
-                    Some(texts) => with_actual_text(glyphs, &inside, texts),
-                    None => glyphs,
-                }
+                take(&mut (0..glyphs.len()).filter(|&n| match reading {
+                    Reading::Everything => true,
+                    Reading::Content => !is_mark[n],
+                    Reading::Marks => is_mark[n],
+                    Reading::Page => !is_mark[n] && n < page_glyphs,
+                    Reading::Own => !is_mark[n] && n < page_glyphs && held[n].is_none(),
+                }))
             })
             .collect();
-        Ok((sets, any_mark, annotated))
+        // Each block's glyphs, the blocks in the order they are met.
+        let mut members: Vec<(u32, Vec<usize>)> = vec![];
+        let mut at: std::collections::HashMap<u32, usize> = Default::default();
+        for (n, id) in held.iter().enumerate() {
+            let Some(id) = id.filter(|_| !is_mark[n]) else {
+                continue;
+            };
+            let k = *at.entry(id).or_insert_with(|| {
+                members.push((id, vec![]));
+                members.len() - 1
+            });
+            members[k].1.push(n);
+        }
+        let blocks = members
+            .into_iter()
+            .map(|(id, members)| (id, take(&mut members.into_iter()).glyphs))
+            .collect();
+        let (mut drawn_by, mut shows) = (marked.drawn_by, marked.shows);
+        drawn_by.truncate(page_glyphs);
+        shows.truncate(marked.page_shows);
+        Ok(PageGlyphs {
+            sets,
+            marked: any_mark,
+            blocks,
+            drawn_by,
+            shows,
+        })
     }
+
+    /// The block each of a page's sequences is, told by their order: the
+    /// blocks of its content and the sequences tagged as one the renderer
+    /// met, when there are as many of each.
+    fn blocks_by_order(&self, index: usize, tags: &[Vec<u8>]) -> Vec<Option<u32>> {
+        let tagged = tags.iter().filter(|t| *t == b"WarraqText").count();
+        if tagged == 0 {
+            return vec![];
+        }
+        let (_, blocks) = self.pdf.text_runs(index).unwrap_or_default();
+        if blocks.len() != tagged {
+            return vec![];
+        }
+        let mut next = blocks.iter().map(|b| b.id);
+        tags.iter()
+            .map(|t| (t == b"WarraqText").then(|| next.next()).flatten())
+            .collect()
+    }
+
     /// Prepare form's proposals for the pages asked (every page when none):
-    /// where the page expects input, found from its text and its lines, and
-    /// never over a field it already has. See `warraq_pdf::forms::detect`.
+    /// where the page expects input, found from its text and its lines, or in
+    /// its picture when it is a scan, and never over a field it already has.
+    /// See `blanks` and `warraq_pdf::forms::detect`.
     pub fn detect_fields(
         &self,
         pages: &[usize],
     ) -> Result<Vec<(usize, Vec<warraq_pdf::forms::Proposal>)>, CoreError> {
-        let form = self.pdf.form();
         let all: Vec<usize> = (0..self.page_count()).collect();
         let pages = if pages.is_empty() { &all } else { pages };
-        let mut out = Vec::new();
-        for &index in pages {
-            if index >= self.page_count() {
-                return Err(warraq_pdf::Error::Page(index).into());
-            }
-            let (width, height) = self.page_size(index)?;
-            let glyphs = self.glyphs(index)?;
-            let drawing = self.render.drawing(index)?;
-            let rules: Vec<warraq_pdf::forms::Rule> = drawing
-                .rules
-                .into_iter()
-                .map(|r| warraq_pdf::forms::Rule {
-                    horizontal: r.horizontal,
-                    at: r.at,
-                    from: r.from,
-                    to: r.to,
-                })
-                .collect();
-            let existing: Vec<[f32; 4]> = form
-                .fields
-                .iter()
-                .flat_map(|f| f.widgets.iter())
-                .filter(|w| w.page == index)
-                .map(|w| w.rect)
-                .collect();
-            let found = warraq_pdf::forms::detect(&warraq_pdf::forms::PageInput {
-                width,
-                height,
-                glyphs: &glyphs,
-                rules: &rules,
-                pictures: &drawing.pictures,
-                existing: &existing,
-            });
-            out.push((index, found));
-        }
-        Ok(out)
+        let places = self.field_places();
+        let one = |index: usize| {
+            let asked = blanks::Asked {
+                pictures: true,
+                read: None,
+                existing: places.get(&index).map_or(&[], Vec::as_slice),
+            };
+            Ok((index, self.detect_page(index, &asked)?.fields))
+        };
+        pages.iter().map(|&index| one(index)).collect()
     }
 
     /// The form as `warraq_pdf` reads it.
@@ -456,237 +498,6 @@ impl Document {
         }
     }
 
-    /// Paragraphs of a page, in reading order, with their boxes in DEVICE space
-    /// (y down from the top-left corner, points at scale 1) so the UI can hit-test
-    /// them against what it drew.
-    pub fn paragraphs(&self, index: usize) -> Result<Vec<Paragraph>, CoreError> {
-        Ok(self.edit_view(index)?.1)
-    }
-
-    /// The lines of a page as the editor takes them, and their paragraphs
-    /// (whose `lines` index those lines): a page set in columns — cards side
-    /// by side, a table — cut into its columns, so each is a paragraph of its
-    /// own (`warraq_text::edit_paragraphs`).
-    ///
-    /// Replacing a paragraph blanks the text operators that start inside its
-    /// box, so a column can only be edited on its own when its text is drawn
-    /// by operators of its own. Where a piece cut from a line has none that
-    /// starts in it — the whole line is one operator, spaced out — the page
-    /// keeps its lines whole, as `detect_paragraphs` has them, rather than
-    /// let an edit to one column take its neighbour's text with it.
-    pub(crate) fn edit_view(
-        &self,
-        index: usize,
-    ) -> Result<(Vec<TextLine>, Vec<Paragraph>), CoreError> {
-        let lines = self.cached_lines(index, Reading::Page)?;
-        let (pieces, was_cut, paragraphs) = edit_paragraphs(&lines);
-        if !was_cut.contains(&true) {
-            return Ok((pieces, paragraphs));
-        }
-        let (_, page_height) = self.page_size(index)?;
-        let runs = warraq_pdf::ops::show_run_origins(&self.pdf, index)?;
-        let own_runs = pieces.iter().zip(&was_cut).all(|(piece, cut)| {
-            if !cut {
-                return true;
-            }
-            let size = (piece.height / 1.2).max(1.0);
-            let (y0, y1) = (
-                page_height - (piece.y + piece.height),
-                page_height - piece.y,
-            );
-            runs.iter().any(|&(x, y, _)| {
-                x >= piece.x - 0.2 * size
-                    && x <= piece.x + piece.width + 0.2 * size
-                    && y >= y0 - 0.5 * size
-                    && y <= y1 + 0.2 * size
-            })
-        });
-        if own_runs {
-            Ok((pieces, paragraphs))
-        } else {
-            let paragraphs = detect_paragraphs(&lines);
-            Ok((lines, paragraphs))
-        }
-    }
-
-    /// What each paragraph of a page is set in, in the order of
-    /// [`Document::paragraphs`]: its face as the file names it, and whether
-    /// its own font can draw its text.
-    pub fn paragraph_fonts(&self, index: usize) -> Result<Vec<ParagraphFont>, CoreError> {
-        let (_, page_height) = self.page_size(index)?;
-        let (_, paragraphs) = self.edit_view(index)?;
-        let mut fonts = warraq_pdf::ownfont::PageFonts::read(&self.pdf, index)?;
-        Ok(paragraphs
-            .iter()
-            .map(|para| {
-                let (x, y_top, w, h) = para.bbox;
-                let rect = (x, page_height - (y_top + h), w, h);
-                ParagraphFont {
-                    face: fonts.face_in(rect),
-                    own_font: para.direction == warraq_text::Direction::Ltr
-                        && fonts
-                            .own_font_in(rect)
-                            .is_some_and(|font| font.covers(&para.text)),
-                }
-            })
-            .collect())
-    }
-
-    /// Replace paragraph `para_index` of a page with `new_text`, reflowed to the
-    /// same box with correct shaping, bidi and alignment.
-    ///
-    /// With no `font` (an empty slice) the paragraph is redrawn in its OWN
-    /// font, by that font's own character codes: the same resource, size and
-    /// colour, nothing embedded (`warraq_pdf::ownfont`). That is possible only
-    /// for left-to-right text whose every character the document's font
-    /// already has; otherwise the answer is `E_OWN_FONT`, nothing is changed,
-    /// and the host asks again with a font.
-    ///
-    /// A `font` given is shaped and embedded as a subset: one installed on
-    /// the device, one from the open library or a bundled face, as the host
-    /// chose. The returned flag says whether the text was drawn with a font
-    /// other than the paragraph's own, i.e. whether the user should be told
-    /// about a substitution (brief §15.5).
-    pub fn replace_paragraph(
-        &mut self,
-        index: usize,
-        para_index: usize,
-        new_text: &str,
-        font: &[u8],
-    ) -> Result<ParagraphReplacement, CoreError> {
-        let (_, page_height) = self.page_size(index)?;
-        let (lines, paragraphs) = self.edit_view(index)?;
-        let para = paragraphs
-            .get(para_index)
-            .ok_or(warraq_pdf::Error::Edit(format!(
-                "no paragraph {para_index} on page {index}"
-            )))?;
-        let (x, y_top, w, h) = para.bbox;
-        let first = &lines[para.lines[0]];
-        let size = (first.height / 1.2).max(1.0);
-        // Words that are also part of a picture under the text stay on the
-        // page when their text is erased: covered first, in the picture's
-        // own colour around them.
-        if let Some((rgb, cover)) = self.picture_words_under(index, (x, y_top, w, h), size) {
-            warraq_pdf::ops::cover_area(self.pdf_mut(), index, cover, rgb)?;
-        }
-        if font.is_empty() {
-            let edit = warraq_pdf::ownfont::OwnFontEdit {
-                rect: (x, page_height - (y_top + h), w, h),
-                text: new_text,
-                leading: para.leading.max(size * 1.15),
-                direction: para.direction,
-                alignment: para.alignment,
-            };
-            let r = warraq_pdf::ownfont::replace_paragraph_own_font(self.pdf_mut(), index, &edit)?
-                .ok_or(CoreError::OwnFont)?;
-            self.refresh_after_edit()?;
-            return Ok(ParagraphReplacement {
-                lines_drawn: r.lines_drawn,
-                font_substituted: false,
-                shrunk: r.shrunk,
-                overflowed: r.overflowed,
-                font_size: r.font_size,
-            });
-        }
-        // A bold paragraph drawn in a face without bold (the bundled
-        // faces have one weight) is drawn heavier rather than come back regular.
-        let rect = (x, page_height - (y_top + h), w, h);
-        let was_bold = warraq_pdf::ownfont::PageFonts::read(&self.pdf, index)
-            .ok()
-            .and_then(|mut fonts| fonts.face_in(rect))
-            .is_some_and(|face| face.weight >= 600);
-        let drawn_weight = warraq_text::fontfile::faces(&mut std::io::Cursor::new(font))
-            .first()
-            .map(|face| face.weight);
-        let synthetic_bold = was_bold && drawn_weight.is_some_and(|weight| weight < 600);
-        let para_lines: Vec<&TextLine> = para.lines.iter().filter_map(|&i| lines.get(i)).collect();
-        let drawn_size = size_matching_width(font, &para_lines, size, para.direction);
-        let edit = warraq_pdf::ops::ParagraphEdit {
-            rect,
-            first_baseline: page_height - (first.y + size),
-            text: new_text,
-            font,
-            font_size: drawn_size,
-            leading: para.leading.max(size * 1.15),
-            direction: para.direction,
-            alignment: para.alignment,
-            synthetic_bold,
-        };
-        let r = warraq_pdf::ops::replace_paragraph(self.pdf_mut(), index, &edit)?;
-        self.refresh_after_edit()?;
-        Ok(ParagraphReplacement {
-            lines_drawn: r.lines_drawn,
-            font_substituted: true,
-            shrunk: r.shrunk,
-            overflowed: r.overflowed,
-            font_size: r.font_size,
-        })
-    }
-
-    /// Draw `text` on a page at a point the reader chose, in the bundled `font`.
-    ///
-    /// `x` and `y` are UI coordinates — points from the top-left corner of the
-    /// page, the same frame `paragraphs` reports — because that is what the
-    /// interface hit-tests against. `x` is where the line *starts*: the left
-    /// edge of a Latin run and the right edge of an Arabic one, so in both
-    /// scripts the text grows away from the point that was clicked. `y` is the
-    /// top of the line, not its baseline.
-    ///
-    /// Everything hard already lives in `ops::append_line`: shaping, the
-    /// subset, the embedded font and its ToUnicode. This only places it.
-    pub fn add_text(
-        &mut self,
-        index: usize,
-        x: f32,
-        y: f32,
-        size: f32,
-        text: &str,
-        font: &[u8],
-    ) -> Result<(), CoreError> {
-        self.add_text_in_color(index, x, y, size, text, font, None)
-    }
-
-    /// `add_text` in a colour: `color` is RGB from 0 to 1, or `None` for the
-    /// colour the page's own content leaves behind (black on nearly every
-    /// page), which is what `add_text` has always drawn. The iPhone and iPad
-    /// app offers a colour beside the face and the size, so a line added to a
-    /// page can be told apart from what was printed on it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn add_text_in_color(
-        &mut self,
-        index: usize,
-        x: f32,
-        y: f32,
-        size: f32,
-        text: &str,
-        font: &[u8],
-        color: Option<[f32; 3]>,
-    ) -> Result<(), CoreError> {
-        if text.trim().is_empty() {
-            return Err(warraq_pdf::Error::Edit("there is no text to add".into()).into());
-        }
-        if !(size.is_finite() && size > 0.0) {
-            return Err(warraq_pdf::Error::Edit(format!("font size {size} is not usable")).into());
-        }
-        // `page_size` is also the page check: an index out of range fails here.
-        let (_, page_height) = self.page_size(index)?;
-        // PDF y grows upwards from the bottom, and `append_line` wants a baseline.
-        let baseline = page_height - y - size;
-        warraq_pdf::ops::append_line_in_color(
-            self.pdf_mut(),
-            index,
-            text,
-            font,
-            size,
-            x,
-            baseline,
-            color,
-        )?;
-        self.refresh_after_edit()?;
-        Ok(())
-    }
-
     /// One entry point for tool operations; see [`tools`].
     pub fn call(&mut self, op: &str, args: &str, blobs: Vec<Vec<u8>>) -> Result<Reply, CoreError> {
         tools::call(self, op, args, blobs)
@@ -713,7 +524,9 @@ impl Document {
 
     pub fn pdf_mut(&mut self) -> &mut PdfDocument {
         self.lines_cache.borrow_mut().clear();
+        self.edit_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();
+        self.seen.borrow_mut().clear();
         &mut self.pdf
     }
 
@@ -737,113 +550,6 @@ impl Document {
         Ok((bitmap, hidden.get(index).copied().unwrap_or(false)))
     }
 
-    /// Whether a paragraph's words (box in UI points from the top-left, and
-    /// its text size) are also drawn by a picture under them, as on pages
-    /// that are one image with their words again as text on top; and if so,
-    /// the colour around them (0 to 1) and the box to cover, in PDF space.
-    /// Only where the surround is one colour: over a photo nothing is
-    /// covered, rather than paint a box on it.
-    fn picture_words_under(
-        &self,
-        index: usize,
-        (x, y_top, w, h): (f32, f32, f32, f32),
-        size: f32,
-    ) -> Option<([f32; 3], Rect)> {
-        let (page_width, page_height) = self.page_size(index).ok()?;
-        if !(page_width > 0.0 && page_height > 0.0 && w > 0.0 && h > 0.0) {
-            return None;
-        }
-        let scale = (2400.0 / page_width.max(page_height)).clamp(0.5, 2.0);
-        let (bitmap, _) = self.render_without_text(index, scale).ok()?;
-        let (bw, bh) = (bitmap.width as i64, bitmap.height as i64);
-        if bitmap.rgba.len() < (bw * bh * 4) as usize {
-            return None;
-        }
-        let px = bw as f32 / page_width;
-        let pixel = |cx: i64, cy: i64| -> [f32; 3] {
-            let i = ((cy.clamp(0, bh - 1) * bw + cx.clamp(0, bw - 1)) * 4) as usize;
-            let a = f32::from(bitmap.rgba[i + 3]) / 255.0;
-            // Over white, as the page is shown.
-            [0, 1, 2].map(|c| f32::from(bitmap.rgba[i + c]) * a + 255.0 * (1.0 - a))
-        };
-        let distance = |p: [f32; 3], q: [f32; 3]| (0..3).map(|c| (p[c] - q[c]).abs()).sum::<f32>();
-        let pad = (0.3 * size).max(2.0);
-        // Kept on the picture: a box from a hostile file can be 10^30 points
-        // wide, and walking its edge pixel by pixel filled gigabytes.
-        let on_x = |v: f32| (v * px).clamp(0.0, (bw - 1) as f32) as i64;
-        let on_y = |v: f32| (v * px).clamp(0.0, (bh - 1) as f32) as i64;
-        let (left, top) = (on_x(x - pad), on_y(y_top - pad));
-        let (right, bottom) = (on_x(x + w + pad), on_y(y_top + h + pad));
-        if right - left < 4 || bottom - top < 4 {
-            return None;
-        }
-        // The ring just outside the box: the colour the words sit on.
-        let mut ring = Vec::new();
-        for cx in (left..=right).step_by(2) {
-            ring.push(pixel(cx, top));
-            ring.push(pixel(cx, bottom));
-        }
-        for cy in (top..=bottom).step_by(2) {
-            ring.push(pixel(left, cy));
-            ring.push(pixel(right, cy));
-        }
-        let mut buckets: std::collections::HashMap<[u8; 3], (usize, [f32; 3])> = Default::default();
-        for p in &ring {
-            let key = p.map(|v| (v as u8) >> 4);
-            let entry = buckets.entry(key).or_insert((0, [0.0; 3]));
-            entry.0 += 1;
-            for (sum, v) in entry.1.iter_mut().zip(p) {
-                *sum += v;
-            }
-        }
-        let (count, sum) = buckets.values().max_by_key(|(n, _)| *n)?;
-        let around = sum.map(|v| v / *count as f32);
-        let even = ring
-            .iter()
-            .filter(|p| distance(**p, around) <= 48.0)
-            .count();
-        if even * 4 < ring.len() * 3 {
-            return None;
-        }
-        // Ink inside: the words in the picture. Most of what the page shows
-        // there must be in the picture too, so an underline or a rule under
-        // ordinary text is not taken for words.
-        let shown = self.render_page(index, scale).ok()?;
-        if shown.width != bitmap.width || shown.rgba.len() < bitmap.rgba.len() {
-            return None;
-        }
-        let shown_pixel = |cx: i64, cy: i64| -> [f32; 3] {
-            let i = ((cy.clamp(0, bh - 1) * bw + cx.clamp(0, bw - 1)) * 4) as usize;
-            let a = f32::from(shown.rgba[i + 3]) / 255.0;
-            [0, 1, 2].map(|c| f32::from(shown.rgba[i + c]) * a + 255.0 * (1.0 - a))
-        };
-        let (mut ink, mut ink_shown, mut seen) = (0usize, 0usize, 0usize);
-        for cy in on_y(y_top)..=on_y(y_top + h) {
-            for cx in on_x(x)..=on_x(x + w) {
-                seen += 1;
-                if distance(pixel(cx, cy), around) > 96.0 {
-                    ink += 1;
-                }
-                if distance(shown_pixel(cx, cy), around) > 96.0 {
-                    ink_shown += 1;
-                }
-            }
-        }
-        if ink < 12 || ink * 50 < seen || ink * 2 < ink_shown {
-            return None;
-        }
-        let rgb = around.map(|v| v / 255.0);
-        Some((
-            rgb,
-            (
-                x - pad,
-                page_height - (y_top + h + pad),
-                w + 2.0 * pad,
-                h + 2.0 * pad,
-            ),
-        ))
-    }
-
     /// Rebuild the rasterizer from the edited document.
     ///
     /// The renderer is built from bytes, so after an edit it still describes the
@@ -853,7 +559,9 @@ impl Document {
         let bytes = self.pdf.save_to_vec()?;
         self.render = open_renderer(&self.pdf, bytes, None)?;
         self.lines_cache.borrow_mut().clear();
+        self.edit_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();
+        self.seen.borrow_mut().clear();
         Ok(())
     }
 }
@@ -861,6 +569,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::size_matching_width;
 
     fn cairo() -> Vec<u8> {
         std::fs::read(format!(

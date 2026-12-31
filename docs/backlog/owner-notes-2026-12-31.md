@@ -1,7 +1,8 @@
 # The owner's notes from using the app (2026-12-31)
 
-Four problems he met while filling in and signing a scanned form on Windows (0.4.45). He said
-more notes are coming, so this file is a list: **no fix work has started on any of them.**
+Four problems he met while filling in and signing a scanned form on Windows (0.4.45). This is
+the list as it was written that morning, before any of them was worked on. What was built since
+is at the end of each, under **Built the same day**.
 
 Each was checked on 2026-12-31 against 0.4.45 and against the second reliability wave (pull
 request 149). **None of the four is fixed by either.**
@@ -101,6 +102,11 @@ name, click elsewhere, then try to handle it.
 - A try on his own PC at 200% scaling: pointer positions have been wrong there before (the drop
   panel), and if that is part of this, no Linux run will show it.
 
+**Built the same day**, both (a) and (b), with N3 (branch `fix/text-screen`; `docs/HANDOVER.md`,
+"Text on a page is moved, changed and deleted"). *Measured:* the first seven checks of
+`apps/web/e2e/added-text.spec.ts` all fail on the app as it was and pass on this. *Proven in a
+browser on Linux only*, at 100% and 200%: his PC is still to be tried.
+
 ## N3. Edit text does not feel like Acrobat
 
 **What he said.** "Even edit wasn't really similar to Acrobat. It's not perfect." No details
@@ -114,6 +120,10 @@ on the page with the lines re-flowing as they do in Acrobat.
 **What a fix needs.** His details first. The likely scope is the same engine work as N2 (move,
 resize and remove a block of text) plus typing straight on the page. This is a design job, not
 a repair: plan it with him before building.
+
+**Built the same day** with N2, to that likely scope: any text of a page is moved, made larger or
+smaller and deleted, and is typed in where it stands. *A guess, not something he said:* that this
+is what "like Acrobat" meant. What he misses after trying it comes next.
 
 ## N4. The ring's scissors opens choices, not the pages to pick from
 
@@ -139,15 +149,23 @@ same kind of window and should be looked at in the same job.
 One reading to confirm with him: if "cut things out" meant cutting out *part of a page* rather
 than whole pages, that is a different tool (crop), and the ring has none.
 
+**Built the same day** (branch `fix/scissors`; `docs/HANDOVER.md`, "The scissors open the
+document"). The window shows every page and they are chosen by pointing at them; Split cuts
+between them. *Measured:* on the old window a click on a page picture did nothing and 25 of 25
+checks failed; on the new one 31 of 31 pass (`apps/web/e2e/scissors.spec.ts`). *Proven in a
+browser on Linux only*, with a stand-in for the desktop: the ring in front of the window, and
+the window on his PC at 200%, are still to be tried.
+
 ## The method he asked for the fix work (same day)
 
 After the four problems he sent the way he wants the fixes done: **pstack**, a set of working
 rules for coding agents by Lauren Tan (`github.com/cursor/plugins`, folder `pstack`, MIT
 licence), and five large prompts that each end in a plain check.
 
-The plugin is not installed and none of its text is copied here. By default it hands work to
-several agents and models at once; this project runs one agent at a time, on the model the owner
-chose (`CLAUDE.md`, the cost rules). What is taken is the method, read on 2026-12-31 from the
+None of the plugin's text is copied here. By default it hands work to several agents and models
+at once, where this project runs one agent at a time (`CLAUDE.md`, the cost rules). *Changed later
+the same day:* he had the plugin installed on his Mac, and asked for many agents on this fix work,
+some building and others checking them, with a judge who runs every check again. What is taken is the method, read on 2026-12-31 from the
 plugin's README and its `poteto-mode` and `interrogate` skills (through a page reader that
 summarises, so not word for word).
 

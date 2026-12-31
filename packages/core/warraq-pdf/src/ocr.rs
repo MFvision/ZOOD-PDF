@@ -22,7 +22,7 @@ use lopdf::{dictionary, Dictionary, Object, ObjectId, Stream};
 use warraq_text::{ShapedGlyph, Shaper};
 
 use crate::fonts::{embed_subset_font, FontSubset};
-use crate::ops::{add_font_resource, mark_page_objects, reset_state_ops};
+use crate::ops::{mark_page_objects, reset_state_ops};
 use crate::show::{show_line, ShownLine};
 use crate::{Error, PdfDocument, Result};
 
@@ -153,7 +153,7 @@ impl PdfDocument {
             let page_id = self.page_id(page.index)?;
             self.keep_words(page_id, page, modified)?;
             let frame = self.display_frame(page.index)?;
-            let name = add_font_resource(self, page_id, font_id)?;
+            let name = self.add_font(page_id, font_id)?;
             let mut ops = reset_state_ops(self, page_id);
             ops.push(Operation::new("q", vec![]));
             if page.angle != 0.0 {

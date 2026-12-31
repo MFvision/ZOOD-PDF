@@ -13,12 +13,18 @@ describe('pages as a person types them', () => {
     expect(parsePages('7-', 9)).toEqual([6, 7, 8]);
     expect(parsePages('-2', 9)).toEqual([0, 1]);
     expect(parsePages('١-٢، ٤', 9)).toEqual([0, 1, 3]);
+    // "2 4" was page 2 alone.
+    expect(parsePages('2 4', 9)).toEqual([1, 3]);
+    expect(parsePages('1 – 3; 8 -', 9)).toEqual([0, 1, 2, 7, 8]);
   });
 
   it('refuses what is not pages of this file', () => {
     expect(parsePages('0', 9)).toBeNull();
     expect(parsePages('3-1', 9)).toBeNull();
     expect(parsePages('10', 9)).toBeNull();
+    expect(parsePages('2 10', 9)).toBeNull();
+    expect(parsePages('8-10', 9)).toBeNull();
+    expect(parsePages('10-', 9)).toBeNull();
     expect(parsePages('a', 9)).toBeNull();
     expect(parsePages(',', 9)).toBeNull();
   });

@@ -229,11 +229,9 @@ async function walk(page: Page, lang: 'ar' | 'en', check: (texts: { where: strin
   await button(l.text).click();
   const box = await pageBox(page);
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.65);
-  // The box takes the cursor a frame after the click that made it. Typed
-  // before that, letters were lost: one of the two in 3 runs of 24, and
-  // both in one run, which left the box's English "Insert text" on the page
-  // (2026-12-21).
-  await expect(embed.locator('[contenteditable]')).toBeFocused();
+  // The box the words are typed in is the app's own (`EmbedTextLayer.tsx`), and has the cursor before the click is
+  // over. The viewer's took it a frame later: letters were lost, and "Insert text" stayed on the page (2026-12-21).
+  await expect(page.locator('.embed-text textarea')).toBeFocused();
   await page.keyboard.type('نص');
   await look('a text box');
   await button(l.style).click();

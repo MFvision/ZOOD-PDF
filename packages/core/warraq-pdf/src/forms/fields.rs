@@ -35,6 +35,10 @@ const FLAG_RADIO: i64 = 1 << 15;
 const FLAG_PUSH: i64 = 1 << 16;
 const FLAG_COMBO: i64 = 1 << 17;
 const FLAG_EDIT: i64 = 1 << 18;
+/// A text field whose letters go one to a box (table 229), and boxes in a row
+/// at most.
+const FLAG_COMB: i64 = 1 << 24;
+const MAX_COMB: usize = 100;
 /// Options a choice field is written or read with at most.
 const MAX_OPTIONS: usize = 500;
 
@@ -156,6 +160,10 @@ pub struct NewField {
     /// A choice field's options; a radio button's first entry is what it
     /// stands for (its `/Opt` entry: Arabic is kept as it is written).
     pub options: Vec<String>,
+    /// A row of this many letter boxes: a text field that takes as many
+    /// letters, one to a box. A date in boxes is one too, kept as typed: its
+    /// pattern would write slashes there is no box for.
+    pub comb: Option<usize>,
 }
 
 /// How a field's value is shown and what it accepts.
@@ -1146,13 +1154,21 @@ impl PdfDocument {
                     // A size the box holds, not 0 ("fit"): viewers that edit
                     // a field in place (EmbedPDF among them) take the size
                     // literally, and at 0 nothing typed shows or is kept.
-                    let size = (h * 0.6).clamp(7.0, 12.0).round();
+                    let boxes = field.comb.filter(|n| (2..=MAX_COMB).contains(n));
+                    // A letter to a box: no larger than its widest fits.
+                    let widest = boxes.map_or(f32::MAX, |n| w / n as f32);
+                    let size = (h * 0.6).clamp(7.0, 12.0).min(widest).max(4.0).round();
                     dict.set("DA", Object::string_literal(format!("/Helv {size} Tf 0 g")));
                     dict.set("Q", Object::Integer(if field.rtl { 2 } else { 0 }));
+                    if let Some(n) = boxes {
+                        dict.set("Ff", Object::Integer(FLAG_COMB));
+                        dict.set("MaxLen", Object::Integer(n as i64));
+                    }
                     let n = self.doc.add_object(empty_appearance(w, h, true, matrix));
                     dict.set("AP", Dictionary::from_iter([("N", Object::Reference(n))]));
                     let pattern = field.pattern.clone().unwrap_or_else(|| "dd/mm/yyyy".into());
                     let format = match kind {
+                        _ if boxes.is_some() => None,
                         "date" => Some(FormatSpec::Date { pattern }),
                         "hijri" => Some(FormatSpec::Hijri {
                             pattern,
@@ -1758,6 +1774,7 @@ mod tests {
             rtl: true,
             pattern: None,
             options: Vec::new(),
+            comb: None,
         }
     }
 

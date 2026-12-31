@@ -18,16 +18,20 @@
 //! caller's own font — two faces are never mixed in one paragraph.
 //!
 //! Everything read from the file is bounded.
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+use std::rc::Rc;
 
+use crate::blocks::{Area, Held};
 use crate::face::{face_of, OriginalFace};
-use crate::ops::{erase_area_keeping_fill, mark_page_objects, reset_state_ops, Replacement};
+use crate::frame::Frame;
+use crate::page_text::{PageText, Run, MAX_LOOKED_AT};
 use crate::redaction::fonts::Font;
-use crate::text_walk::ShowRun;
-use crate::{Error, PdfDocument, Result};
+use crate::{PdfDocument, Result};
 use lopdf::content::{Content, Operation};
-use lopdf::{Dictionary, Object, StringFormat};
-use warraq_text::{Alignment, Direction};
+use lopdf::{Dictionary, Object, ObjectId, StringFormat};
+use warraq_text::{typed_lines, Alignment};
 
 /// A `/ToUnicode` stream is read up to this many bytes.
 const MAX_TOUNICODE: usize = 4 << 20;
@@ -64,31 +68,182 @@ struct Codec {
     code_len: usize,
     /// Each character the font can draw: its code and its advance for a
     /// size of 1.
-    chars: HashMap<char, (u32, f32)>,
-    /// Every code that draws each character, when there are several.
-    all: HashMap<char, Vec<u32>>,
+    chars: Rc<HashMap<char, (u32, f32)>>,
+    /// The codes that draw a character others draw too: which character, how
+    /// many of them the font has before this one, and its advance.
+    others: HashMap<u32, (char, usize, f32)>,
 }
 
 /// A paragraph's own font, ready to draw new text.
 #[derive(Debug, Clone)]
 pub struct OwnFont {
-    /// The font's name in the page's resources.
-    pub resource: Vec<u8>,
+    /// The font's name in the resources of the stream that names it: the
+    /// page's own content is 0, a form's another.
+    pub(crate) resource: Vec<u8>,
+    pub(crate) from: usize,
     /// The size the paragraph is set in, in page units.
     pub size: f32,
-    /// The baseline of its first line (PDF user space, y up).
-    pub first_baseline: f32,
     code_len: usize,
-    chars: HashMap<char, (u32, f32)>,
+    chars: Rc<HashMap<char, (u32, f32)>>,
+    /// Those the paragraph itself draws by another of the font's codes.
+    instead: HashMap<char, (u32, f32)>,
 }
 
 impl OwnFont {
+    fn code(&self, c: char) -> Option<(u32, f32)> {
+        self.instead.get(&c).or_else(|| self.chars.get(&c)).copied()
+    }
+
     /// Whether every character of `text` can be drawn with this font.
     /// White space needs no code: a gap is left for it.
     pub fn covers(&self, text: &str) -> bool {
         text.chars()
             .all(|c| c.is_whitespace() || (needs_no_shaping(c) && self.chars.contains_key(&c)))
     }
+
+    /// The code and the width of a space; none when the font has no code
+    /// for one, and a gap is left instead.
+    fn space(&self) -> (Option<u32>, f32) {
+        match self.code(' ') {
+            Some((code, width)) => (Some(code), width),
+            None => (None, SPACE_WITHOUT_CODE),
+        }
+    }
+
+    fn word(&self, word: &str) -> Word {
+        let mut bytes = Vec::with_capacity(word.len() * self.code_len);
+        let mut width = 0.0;
+        for c in word.chars() {
+            // `covers` saw every one of them.
+            if let Some((code, advance)) = self.code(c) {
+                bytes.extend(code_bytes(code, self.code_len));
+                width += advance;
+            }
+        }
+        Word { bytes, width }
+    }
+
+    /// How wide `text` is on one line, for a size of 1: the widest of its
+    /// lines when it has breaks of its own.
+    pub(crate) fn width(&self, text: &str) -> f32 {
+        let (_, space) = self.space();
+        typed_lines(text)
+            .into_iter()
+            .map(|line| {
+                let words: Vec<f32> = line
+                    .split_whitespace()
+                    .map(|word| self.word(word).width)
+                    .collect();
+                words.iter().sum::<f32>() + space * words.len().saturating_sub(1) as f32
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// The lines `text` takes, no wider than `width` for a size of 1: broken
+    /// at spaces, and where the text itself starts a new line.
+    pub(crate) fn lines(&self, text: &str, width: f32) -> Vec<Line> {
+        let (_, space) = self.space();
+        let mut out = vec![];
+        let mut row = 0;
+        for line in typed_lines(text) {
+            let mut words: Vec<Word> = line
+                .split_whitespace()
+                .map(|word| self.word(word))
+                .collect();
+            let ranges = wrap(&words, space, width);
+            let last = ranges.len().saturating_sub(1);
+            for (k, range) in ranges.iter().enumerate() {
+                let rest = words.split_off(range.len());
+                out.push(Line {
+                    words: std::mem::replace(&mut words, rest),
+                    row: row + k,
+                    ends: k == last,
+                });
+            }
+            // A blank line has no words, and keeps its row.
+            row += ranges.len().max(1);
+        }
+        out
+    }
+
+    /// The show operators of `lines`, set between `edges` from `baseline`
+    /// down, inside a text object whose font and size are set already.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write(
+        &self,
+        lines: &[Line],
+        (left, right): (f32, f32),
+        size: f32,
+        baseline: f32,
+        leading: f32,
+        alignment: Alignment,
+    ) -> Vec<Operation> {
+        let (space, space_width) = self.space();
+        let mut ops = vec![];
+        for line in lines {
+            let gaps = line.words.len().saturating_sub(1) as f32;
+            let natural: f32 = line.words.iter().map(|w| w.width).sum::<f32>() + gaps * space_width;
+            let slack = ((right - left) / size - natural).max(0.0);
+            // A justified line is stretched at its spaces; the last line, and
+            // a line of one word, are not.
+            let stretch = if alignment == Alignment::Justify && !line.ends && gaps > 0.0 {
+                slack / gaps
+            } else {
+                0.0
+            };
+            let x = left
+                + size
+                    * match alignment {
+                        Alignment::End => slack,
+                        Alignment::Center => slack / 2.0,
+                        Alignment::Start | Alignment::Justify => 0.0,
+                    };
+            let y = baseline - line.row as f32 * leading;
+            ops.push(Operation::new(
+                "Tm",
+                vec![
+                    Object::Integer(1),
+                    Object::Integer(0),
+                    Object::Integer(0),
+                    Object::Integer(1),
+                    Object::Real(x),
+                    Object::Real(y),
+                ],
+            ));
+            let mut items: Vec<Object> = vec![];
+            let mut pending: Vec<u8> = vec![];
+            for (i, word) in line.words.iter().enumerate() {
+                if i > 0 {
+                    // A space is its code when the font has one, and a move of
+                    // the pen when it has not — or when the line is stretched.
+                    let mut gap = stretch;
+                    match space {
+                        Some(code) => pending.extend(code_bytes(code, self.code_len)),
+                        None => gap += space_width,
+                    }
+                    if gap > 0.0 {
+                        items.push(Object::String(
+                            std::mem::take(&mut pending),
+                            StringFormat::Hexadecimal,
+                        ));
+                        items.push(Object::Real(-gap * 1000.0));
+                    }
+                }
+                pending.extend(&word.bytes);
+            }
+            items.push(Object::String(pending, StringFormat::Hexadecimal));
+            ops.push(Operation::new("TJ", vec![Object::Array(items)]));
+        }
+        ops
+    }
+}
+
+/// A line of words, the row it stands in, and whether it is the last of what
+/// it was broken from.
+pub(crate) struct Line {
+    words: Vec<Word>,
+    pub row: usize,
+    pub ends: bool,
 }
 
 fn resolve<'a>(doc: &'a lopdf::Document, o: &'a Object) -> &'a Object {
@@ -251,7 +406,8 @@ impl Codec {
             _ => return None,
         };
         let mut chars: HashMap<char, (u32, f32)> = HashMap::new();
-        let mut all: HashMap<char, Vec<u32>> = HashMap::new();
+        let mut known: HashMap<char, usize> = HashMap::new();
+        let mut others = HashMap::new();
         for (code, c) in pairs {
             if (code_len == 1 && code > 0xFF) || code > 0xFFFF {
                 continue;
@@ -265,14 +421,16 @@ impl Codec {
             if !(advance > 0.0 && advance < 10.0) {
                 continue;
             }
-            all.entry(c).or_default().push(code);
+            let before = known.entry(c).or_default();
+            others.entry(code).or_insert((c, *before, advance));
+            *before += 1;
             chars.entry(c).or_insert((code, advance));
         }
-        all.retain(|_, codes| codes.len() > 1);
+        others.retain(|_, (c, ..)| known.get(c).is_some_and(|n| *n > 1));
         Some(Codec {
             code_len,
-            chars,
-            all,
+            chars: Rc::new(chars),
+            others,
         })
     }
 }
@@ -285,160 +443,174 @@ fn code_bytes(code: u32, code_len: usize) -> Vec<u8> {
     }
 }
 
+/// Which font a run is set in: an object of the file, or a name a stream's
+/// resources define in place.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum FontKey {
+    Object(ObjectId),
+    Named(usize, Rc<[u8]>),
+}
+
 /// A page's text-showing operators and its fonts, read once: what each
 /// paragraph of the page asks about is answered from here.
 pub struct PageFonts<'a> {
     pdf: &'a PdfDocument,
-    ops: Vec<Operation>,
-    runs: Vec<ShowRun>,
-    fonts: Option<&'a Dictionary>,
-    faces: HashMap<Vec<u8>, Option<OriginalFace>>,
-    codecs: HashMap<Vec<u8>, Option<Codec>>,
+    page: PageText,
+    frame: Frame,
+    faces: HashMap<FontKey, Option<OriginalFace>>,
+    codecs: HashMap<FontKey, Option<Codec>>,
+}
+
+/// What each kind of `keys` weighs in all, and the first of the heaviest: a
+/// paragraph is nearly always one font.
+fn heaviest<K: Eq + Hash>(keys: impl Iterator<Item = (K, usize)>) -> Option<K> {
+    let mut counts: HashMap<K, (usize, usize)> = HashMap::new();
+    for (n, (key, weight)) in keys.enumerate() {
+        counts.entry(key).or_insert((0, n)).0 += weight;
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, (weight, first))| (*weight, Reverse(*first)))
+        .map(|(key, _)| key)
 }
 
 impl<'a> PageFonts<'a> {
     pub fn read(pdf: &'a PdfDocument, page_index: usize) -> Result<Self> {
-        let page_id = pdf.page_id(page_index)?;
-        let ops = Content::decode(&pdf.page_content(page_id)?)
-            .map_err(|e| Error::Edit(e.to_string()))?
-            .operations;
-        let runs = crate::text_walk::locate_show_runs(&ops);
-        let fonts = pdf
-            .page_resources(page_id)
-            .and_then(|r| r.get(b"Font").ok())
-            .map(|f| resolve(&pdf.doc, f))
-            .and_then(|f| f.as_dict().ok());
         Ok(Self {
             pdf,
-            ops,
-            runs,
-            fonts,
+            page: PageText::read(pdf, page_index)?,
+            frame: pdf.display_frame(page_index)?,
             faces: HashMap::new(),
             codecs: HashMap::new(),
         })
     }
 
-    /// The runs that start in `rect` (x, y of the bottom, width, height):
-    /// the ones replacing the paragraph there would blank.
-    fn runs_in(&self, rect: (f32, f32, f32, f32)) -> Vec<&ShowRun> {
-        let (x0, y0, w, h) = rect;
-        let (x1, y1) = (x0 + w, y0 + h);
-        self.runs
-            .iter()
-            .filter(|r| {
-                // The same reach as `erase_area_keeping_fill`.
-                let size = r.size.max(1.0);
-                let (pad, below) = (0.2 * size, 0.5 * size);
-                r.x >= x0 - pad && r.x <= x1 + pad && r.y >= y0 - below && r.y <= y1 + pad
-            })
+    /// The runs of a paragraph.
+    fn runs_of(&self, held: &Held) -> Vec<&Run> {
+        (self.page.looked_at(&self.pdf.doc, &self.frame, held))
+            .into_iter()
+            .map(|k| &self.page.runs[k])
             .collect()
     }
 
-    /// The font most of the runs in `rect` are set in: its resource name.
-    fn font_in(&self, rect: (f32, f32, f32, f32)) -> Option<Vec<u8>> {
-        let mut counts: Vec<(&[u8], usize)> = vec![];
-        for run in self.runs_in(rect) {
-            match counts
-                .iter_mut()
-                .find(|(name, _)| *name == run.font.as_slice())
-            {
-                Some((_, n)) => *n += 1,
-                None => counts.push((&run.font, 1)),
+    /// The runs that start in a box of the page as shown, blocks' too.
+    fn runs_in(&self, area: Area) -> Vec<&Run> {
+        (self.page.starting_in(&self.frame, area, MAX_LOOKED_AT))
+            .into_iter()
+            .map(|k| &self.page.runs[k])
+            .collect()
+    }
+
+    fn font_object(&self, run: &Run) -> Option<&Object> {
+        self.page
+            .find(&self.pdf.doc, run.ink.font_from, b"Font", &run.ink.font)
+    }
+
+    fn key(&self, run: &Run) -> FontKey {
+        match self.font_object(run) {
+            Some(Object::Reference(id)) => FontKey::Object(*id),
+            _ => FontKey::Named(run.ink.font_from, run.ink.font.clone()),
+        }
+    }
+
+    /// The strings a run shows.
+    fn strings(&self, run: &Run) -> Vec<Vec<u8>> {
+        let Some(op) = Content::decode(self.page.bytes(run.at))
+            .ok()
+            .and_then(|c| c.operations.into_iter().next())
+        else {
+            return vec![];
+        };
+        let mut out = vec![];
+        for operand in op.operands {
+            match operand {
+                Object::String(bytes, _) => out.push(bytes),
+                Object::Array(items) => out.extend(items.into_iter().filter_map(|item| {
+                    if let Object::String(bytes, _) = item {
+                        Some(bytes)
+                    } else {
+                        None
+                    }
+                })),
+                _ => {}
             }
         }
-        // The first of the most used: a paragraph is nearly always one font.
-        let most = counts.iter().map(|(_, n)| *n).max()?;
-        counts
-            .iter()
-            .find(|(_, n)| *n == most)
-            .map(|(name, _)| name.to_vec())
+        out
     }
 
     /// How many bytes of text a run shows: what it weighs in a line.
-    fn shown(&self, run: &ShowRun) -> usize {
-        let bytes = |o: &Object| match o {
-            Object::String(s, _) => s.len(),
-            _ => 0,
-        };
-        self.ops
-            .get(run.op_index)
-            .map(|op| {
-                op.operands
-                    .iter()
-                    .map(|o| match o {
-                        Object::Array(parts) => parts.iter().map(bytes).sum(),
-                        other => bytes(other),
-                    })
-                    .sum::<usize>()
-            })
-            .unwrap_or(0)
-            .max(1)
+    fn shown(&self, run: &Run) -> usize {
+        self.strings(run).iter().map(Vec::len).sum::<usize>().max(1)
     }
 
-    /// The font most of the text of the line in `rect` is set in: its
-    /// resource name. By the bytes shown, not the runs: a list's bullet is
-    /// a run of its own in the plain face, and a bold line after it was
-    /// said to be plain.
-    fn line_font_in(&self, rect: (f32, f32, f32, f32)) -> Option<Vec<u8>> {
-        let mut counts: Vec<(&[u8], usize)> = vec![];
-        for run in self.runs_in(rect) {
-            let weight = self.shown(run);
-            match counts
-                .iter_mut()
-                .find(|(name, _)| *name == run.font.as_slice())
-            {
-                Some((_, n)) => *n += weight,
-                None => counts.push((&run.font, weight)),
-            }
-        }
-        let most = counts.iter().map(|(_, n)| *n).max()?;
-        counts
-            .iter()
-            .find(|(_, n)| *n == most)
-            .map(|(name, _)| name.to_vec())
+    /// Whether what a paragraph's text says is not what is seen: its every
+    /// run is invisible, the text layer a scan carries over its picture.
+    pub fn hidden(&self, held: &Held) -> bool {
+        let runs = self.runs_of(held);
+        !runs.is_empty() && runs.iter().all(|run| run.ink.hidden())
     }
 
-    fn font_object(&self, name: &[u8]) -> Option<&'a Object> {
-        self.fonts.and_then(|f| f.get(name).ok())
+    /// Whether a picture is drawn where all of a paragraph's runs start,
+    /// after them. Some scanners put the words they read there: whether they
+    /// are seen, only the drawn page tells.
+    pub fn under_a_picture(&self, held: &Held) -> bool {
+        let runs = self.page.looked_at(&self.pdf.doc, &self.frame, held);
+        self.page.under_a_picture(&runs)
     }
 
-    /// The face the paragraph in `rect` is set in, as the file names it.
-    pub fn face_in(&mut self, rect: (f32, f32, f32, f32)) -> Option<OriginalFace> {
-        let name = self.font_in(rect)?;
-        self.face_named(name)
+    /// The face a paragraph is set in, as the file names it: that of the
+    /// font most of its runs use.
+    pub fn face_of(&mut self, held: &Held) -> Option<OriginalFace> {
+        let runs: Vec<Run> = self.runs_of(held).into_iter().cloned().collect();
+        let key = heaviest(runs.iter().map(|run| (self.key(run), 1)))?;
+        let run = runs.iter().find(|run| self.key(run) == key)?;
+        self.face(key, run)
     }
 
-    /// The face most of the text of the line in `rect` is set in, as the
-    /// file names it (`export.lines`).
-    pub fn line_face_in(&mut self, rect: (f32, f32, f32, f32)) -> Option<OriginalFace> {
-        let name = self.line_font_in(rect)?;
-        self.face_named(name)
+    /// The font most of the text of the line in a box of the page as shown
+    /// is set in. By the bytes shown, not the runs: a list's bullet is a run
+    /// of its own in the plain face, and a bold line after it was said to be
+    /// plain.
+    fn line_font(&self, area: Area) -> Option<(FontKey, Vec<Run>)> {
+        let runs: Vec<Run> = self.runs_in(area).into_iter().cloned().collect();
+        let key = heaviest(runs.iter().map(|run| (self.key(run), self.shown(run))))?;
+        let runs = runs
+            .into_iter()
+            .filter(|run| self.key(run) == key)
+            .collect();
+        Some((key, runs))
     }
 
-    fn face_named(&mut self, name: Vec<u8>) -> Option<OriginalFace> {
-        if let Some(face) = self.faces.get(&name) {
+    /// The face most of the text of the line in a box is set in, as the file
+    /// names it (`export.lines`).
+    pub fn line_face_in(&mut self, area: Area) -> Option<OriginalFace> {
+        let (key, runs) = self.line_font(area)?;
+        self.face(key, runs.first()?)
+    }
+
+    fn face(&mut self, key: FontKey, run: &Run) -> Option<OriginalFace> {
+        if let Some(face) = self.faces.get(&key) {
             return face.clone();
         }
         if self.faces.len() >= MAX_PAGE_FONTS {
             return None;
         }
-        let face = self
-            .font_object(&name)
-            .map(|f| resolve(&self.pdf.doc, f))
-            .and_then(|f| f.as_dict().ok())
-            .and_then(|f| face_of(&self.pdf.doc, f));
-        self.faces.insert(name, face.clone());
+        let face = self.font_object(run).and_then(|f| {
+            let font = resolve(&self.pdf.doc, f).as_dict().ok()?;
+            face_of(&self.pdf.doc, font)
+        });
+        self.faces.insert(key, face.clone());
         face
     }
 
-    /// The size most of the text of the line in `rect` is set at, among the
+    /// The size most of the text of the line in a box is set at, among the
     /// runs of the font most of it uses: what a line of mixed sizes is
     /// mostly set in.
-    pub fn line_size_in(&self, rect: (f32, f32, f32, f32)) -> Option<f32> {
-        let name = self.line_font_in(rect)?;
+    pub fn line_size_in(&self, area: Area) -> Option<f32> {
+        let (_, runs) = self.line_font(area)?;
         let mut counts: Vec<(f32, usize)> = vec![];
-        for run in self.runs_in(rect) {
-            if run.font != name || !(run.size.is_finite() && run.size > 0.5 && run.size < 2000.0) {
+        for run in &runs {
+            if !(run.size.is_finite() && run.size > 0.5 && run.size < 2000.0) {
                 continue;
             }
             let weight = self.shown(run);
@@ -457,100 +629,68 @@ impl<'a> PageFonts<'a> {
             .map(|(size, _)| *size)
     }
 
-    /// The font of the paragraph in `rect`, when new text can be set in it.
-    /// Where several codes draw one character, the one the paragraph's own
-    /// text used is taken.
-    pub fn own_font_in(&mut self, rect: (f32, f32, f32, f32)) -> Option<OwnFont> {
-        let name = self.font_in(rect)?;
-        if !self.codecs.contains_key(&name) {
+    /// A paragraph's font, when new text can be set in it. Where several
+    /// codes draw one character, the one the paragraph's own text used is
+    /// taken.
+    pub fn own_font(&mut self, held: &Held) -> Option<OwnFont> {
+        let all: Vec<Run> = self.runs_of(held).into_iter().cloned().collect();
+        let key = heaviest(all.iter().map(|run| (self.key(run), 1)))?;
+        let runs: Vec<Run> = all.into_iter().filter(|run| self.key(run) == key).collect();
+        // The first line is the highest; its first run gives the size.
+        let first = runs.iter().min_by(|a, b| {
+            let top = |run: &Run| self.frame.shown(run.x, run.y).1;
+            top(a).total_cmp(&top(b))
+        })?;
+        let object = self.font_object(first)?.clone();
+        if !self.codecs.contains_key(&key) {
             if self.codecs.len() >= MAX_PAGE_FONTS {
                 return None;
             }
-            let codec = self
-                .font_object(&name)
-                .and_then(|f| Codec::read(&self.pdf.doc, f));
-            self.codecs.insert(name.clone(), codec);
+            let codec = Codec::read(&self.pdf.doc, &object);
+            self.codecs.insert(key.clone(), codec);
         }
-        let codec = self.codecs.get(&name)?.as_ref()?;
-        let runs: Vec<&ShowRun> = self
-            .runs_in(rect)
-            .into_iter()
-            .filter(|r| r.font == name)
-            .collect();
-        // The first line is the highest; its first run gives the size.
-        let first = runs.iter().copied().max_by(|a, b| a.y.total_cmp(&b.y))?;
+        let codec = self.codecs.get(&key)?.as_ref()?;
         if !(first.size.is_finite() && first.size > 0.5 && first.size < 2000.0) {
             return None;
         }
-        let mut chars = codec.chars.clone();
-        if !codec.all.is_empty() {
-            let used = self.codes_used(&runs, codec.code_len);
-            for (c, codes) in &codec.all {
-                if let Some(code) = codes.iter().find(|code| used.contains(code)) {
-                    if let Some(entry) = chars.get_mut(c) {
-                        if entry.0 != *code {
-                            // Its advance is that code's own.
-                            let metrics = self
-                                .font_object(&name)
-                                .map(|f| Font::read(&self.pdf.doc, f))?;
-                            if let [one] =
-                                metrics.codes(&code_bytes(*code, codec.code_len)).as_slice()
-                            {
-                                *entry = (*code, one.advance);
-                            }
-                        }
-                    }
+        // Of the codes its own text uses for a character, the font's first.
+        let mut used: HashMap<char, (usize, u32, f32)> = HashMap::new();
+        if !codec.others.is_empty() {
+            for code in self.codes_used(&runs, codec.code_len) {
+                let Some((c, before, advance)) = codec.others.get(&code) else {
+                    continue;
+                };
+                let entry = used.entry(*c).or_insert((*before, code, *advance));
+                if *before < entry.0 {
+                    *entry = (*before, code, *advance);
                 }
             }
         }
+        let instead = (used.into_iter())
+            .map(|(c, (_, code, advance))| (c, (code, advance)))
+            .collect();
         Some(OwnFont {
-            resource: name,
+            resource: first.ink.font.to_vec(),
+            from: first.ink.font_from,
             size: first.size,
-            first_baseline: first.y,
             code_len: codec.code_len,
-            chars,
+            chars: codec.chars.clone(),
+            instead,
         })
     }
 
     /// The codes the given runs show.
-    fn codes_used(&self, runs: &[&ShowRun], code_len: usize) -> HashSet<u32> {
+    fn codes_used(&self, runs: &[Run], code_len: usize) -> HashSet<u32> {
         let mut used = HashSet::new();
-        let mut take = |bytes: &[u8]| {
-            for chunk in bytes.chunks_exact(code_len) {
-                used.insert(chunk.iter().fold(0u32, |a, b| (a << 8) | *b as u32));
-            }
-        };
         for run in runs {
-            let Some(op) = self.ops.get(run.op_index) else {
-                continue;
-            };
-            for operand in &op.operands {
-                match operand {
-                    Object::String(bytes, _) => take(bytes),
-                    Object::Array(items) => {
-                        for item in items {
-                            if let Object::String(bytes, _) = item {
-                                take(bytes);
-                            }
-                        }
-                    }
-                    _ => {}
+            for bytes in self.strings(run) {
+                for chunk in bytes.chunks_exact(code_len) {
+                    used.insert(chunk.iter().fold(0u32, |a, b| (a << 8) | *b as u32));
                 }
             }
         }
         used
     }
-}
-
-/// What to draw in place of a paragraph, in its own font.
-pub struct OwnFontEdit<'a> {
-    /// The paragraph box in PDF user space (x, y of the BOTTOM edge, width, height).
-    pub rect: (f32, f32, f32, f32),
-    pub text: &'a str,
-    /// Distance between baselines, positive.
-    pub leading: f32,
-    pub direction: Direction,
-    pub alignment: Alignment,
 }
 
 /// A word of a line: its codes and its width for a size of 1.
@@ -577,160 +717,6 @@ fn wrap(words: &[Word], space: f32, width: f32) -> Vec<std::ops::Range<usize>> {
         lines.push(start..words.len());
     }
     lines
-}
-
-/// Replace the paragraph in `edit.rect` with `edit.text`, drawn in the font
-/// the paragraph is already set in, at its size and in its colour.
-///
-/// `Ok(None)` — and the document untouched — when that cannot be done:
-/// the paragraph runs right to left, the font cannot be used with certainty
-/// (see [`PageFonts::own_font_in`]) or a character of the text has no code
-/// in it. The caller then draws the paragraph with a font of its own.
-pub fn replace_paragraph_own_font(
-    pdf: &mut PdfDocument,
-    page_index: usize,
-    edit: &OwnFontEdit<'_>,
-) -> Result<Option<Replacement>> {
-    if edit.direction != Direction::Ltr {
-        return Ok(None);
-    }
-    let Some(font) = PageFonts::read(pdf, page_index)?.own_font_in(edit.rect) else {
-        return Ok(None);
-    };
-    if !font.covers(edit.text) {
-        return Ok(None);
-    }
-    let space = font.chars.get(&' ').copied();
-    let space_width = space.map_or(SPACE_WITHOUT_CODE, |(_, w)| w);
-    let words: Vec<Word> = edit
-        .text
-        .split_whitespace()
-        .map(|word| {
-            let mut bytes = Vec::with_capacity(word.len() * font.code_len);
-            let mut width = 0.0;
-            for c in word.chars() {
-                // `covers` saw every one of them.
-                if let Some((code, advance)) = font.chars.get(&c) {
-                    bytes.extend(code_bytes(*code, font.code_len));
-                    width += advance;
-                }
-            }
-            Word { bytes, width }
-        })
-        .collect();
-    let (x0, _, w, box_height) = edit.rect;
-    // The size never changes unless the text cannot fit its box: the same
-    // rule as a paragraph drawn in a font of the caller's.
-    let fits = |size: f32, lead: f32| -> bool {
-        let lines = wrap(&words, space_width, w / size).len().max(1);
-        (lines as f32 - 1.0) * lead + size <= box_height + 0.5
-    };
-    let (mut size, mut leading) = (font.size, edit.leading);
-    let mut steps = 0;
-    while !fits(size, leading) && size > font.size * 0.6 {
-        size *= 0.95;
-        leading *= 0.95;
-        steps += 1;
-    }
-    let (shrunk, overflowed) = (steps > 0, !fits(size, leading));
-    let lines = wrap(&words, space_width, w / size);
-
-    let (_, fill) = erase_area_keeping_fill(pdf, page_index, edit.rect)?;
-    if lines.is_empty() {
-        return Ok(Some(Replacement {
-            lines_drawn: 0,
-            font_size: size,
-            shrunk,
-            overflowed,
-        }));
-    }
-    let page_id = pdf.page_id(page_index)?;
-    let mut ops = reset_state_ops(pdf, page_id);
-    ops.push(Operation::new("q", vec![]));
-    ops.extend(fill);
-    ops.push(Operation::new("BT", vec![]));
-    ops.push(Operation::new(
-        "Tf",
-        vec![Object::Name(font.resource.clone()), Object::Real(size)],
-    ));
-    // Spacing the page's own text may have left set would move ours.
-    ops.push(Operation::new("Tc", vec![Object::Integer(0)]));
-    ops.push(Operation::new("Tw", vec![Object::Integer(0)]));
-    ops.push(Operation::new("Tz", vec![Object::Integer(100)]));
-    ops.push(Operation::new("Ts", vec![Object::Integer(0)]));
-    let last = lines.len() - 1;
-    for (k, line) in lines.iter().enumerate() {
-        let in_line = &words[line.clone()];
-        let gaps = in_line.len().saturating_sub(1) as f32;
-        let natural: f32 = in_line.iter().map(|w| w.width).sum::<f32>() + gaps * space_width;
-        let slack = (w / size - natural).max(0.0);
-        // A justified line is stretched at its spaces; the last line, and a
-        // line of one word, are not.
-        let stretch = if edit.alignment == Alignment::Justify && k != last && gaps > 0.0 {
-            slack / gaps
-        } else {
-            0.0
-        };
-        let x = x0
-            + size
-                * match edit.alignment {
-                    Alignment::End => slack,
-                    Alignment::Center => slack / 2.0,
-                    Alignment::Start | Alignment::Justify => 0.0,
-                };
-        let y = font.first_baseline - k as f32 * leading;
-        ops.push(Operation::new(
-            "Tm",
-            vec![
-                Object::Integer(1),
-                Object::Integer(0),
-                Object::Integer(0),
-                Object::Integer(1),
-                Object::Real(x),
-                Object::Real(y),
-            ],
-        ));
-        let mut items: Vec<Object> = vec![];
-        let mut pending: Vec<u8> = vec![];
-        for (i, word) in in_line.iter().enumerate() {
-            if i > 0 {
-                // A space is its code when the font has one, and a move of
-                // the pen when it has not — or when the line is stretched.
-                let mut gap = stretch;
-                match space {
-                    Some((code, _)) => pending.extend(code_bytes(code, font.code_len)),
-                    None => gap += space_width,
-                }
-                if gap > 0.0 {
-                    items.push(Object::String(
-                        std::mem::take(&mut pending),
-                        StringFormat::Hexadecimal,
-                    ));
-                    items.push(Object::Real(-gap * 1000.0));
-                }
-            }
-            pending.extend(&word.bytes);
-        }
-        items.push(Object::String(pending, StringFormat::Hexadecimal));
-        ops.push(Operation::new("TJ", vec![Object::Array(items)]));
-    }
-    ops.push(Operation::new("ET", vec![]));
-    ops.push(Operation::new("Q", vec![]));
-    let mut content = pdf.page_content(page_id)?;
-    content.push(b'\n');
-    content.extend(
-        Content { operations: ops }
-            .encode()
-            .map_err(|e| Error::Edit(e.to_string()))?,
-    );
-    pdf.replace_page_content(page_id, content)?;
-    mark_page_objects(pdf, page_id);
-    Ok(Some(Replacement {
-        lines_drawn: lines.len(),
-        font_size: size,
-        shrunk,
-        overflowed,
-    }))
 }
 
 #[cfg(test)]

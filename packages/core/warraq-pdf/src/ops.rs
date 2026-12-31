@@ -1,12 +1,11 @@
 //! Text operations on existing pages: append a shaped line, replace a word.
+use crate::blocks::{Area, Face, Held, NewText};
 use crate::fonts::{embed_subset_font, FontSubset};
-use crate::show::{show_line, ShownLine};
+use crate::text_walk::Matrix;
 use crate::{Error, PdfDocument, Result};
 use lopdf::content::{Content, Operation};
 use lopdf::{Object, ObjectId, StringFormat};
-use warraq_text::{
-    layout_paragraph, Alignment, Direction, LayoutBox, LayoutStyle, ShapedGlyph, Shaper,
-};
+use warraq_text::{Alignment, Direction, ShapedGlyph, Shaper};
 
 /// Mark the page and everything it references by id (content streams, resources,
 /// font dictionaries) as changed, so an incremental save carries them.
@@ -34,79 +33,6 @@ pub(crate) fn mark_page_objects(pdf: &mut PdfDocument, page_id: ObjectId) {
     for id in ids {
         pdf.mark_touched(id);
     }
-}
-
-/// Register `font_id` under a fresh resource name on the page; returns the name.
-pub(crate) fn add_font_resource(
-    pdf: &mut PdfDocument,
-    page_id: ObjectId,
-    font_id: ObjectId,
-) -> Result<Vec<u8>> {
-    let page = pdf
-        .doc
-        .get_dictionary(page_id)
-        .map_err(|e| Error::Parse(e.to_string()))?
-        .clone();
-    let res_ref = page
-        .get(b"Resources")
-        .ok()
-        .and_then(|o| o.as_reference().ok());
-    let mut res = match res_ref {
-        Some(id) => pdf
-            .doc
-            .get_dictionary(id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        None => page
-            .get(b"Resources")
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
-    };
-    let fonts_ref = res.get(b"Font").ok().and_then(|o| o.as_reference().ok());
-    let mut fonts = match fonts_ref {
-        Some(id) => pdf
-            .doc
-            .get_dictionary(id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        None => res
-            .get(b"Font")
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
-    };
-    let mut n = 1;
-    while fonts.has(format!("FW{n}").as_bytes()) {
-        n += 1;
-    }
-    let name = format!("FW{n}").into_bytes();
-    fonts.set(name.clone(), Object::Reference(font_id));
-    match fonts_ref {
-        Some(id) => {
-            *pdf.doc
-                .get_dictionary_mut(id)
-                .map_err(|e| Error::Parse(e.to_string()))? = fonts
-        }
-        None => res.set(b"Font".to_vec(), Object::Dictionary(fonts)),
-    }
-    match res_ref {
-        Some(id) => {
-            if fonts_ref.is_none() {
-                *pdf.doc
-                    .get_dictionary_mut(id)
-                    .map_err(|e| Error::Parse(e.to_string()))? = res;
-            }
-        }
-        None => pdf
-            .doc
-            .get_dictionary_mut(page_id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .set(b"Resources".to_vec(), Object::Dictionary(res)),
-    }
-    Ok(name)
 }
 
 /// The name a subset embedded for an edit goes by: the font's own family
@@ -230,9 +156,9 @@ pub fn append_line(
     append_line_in_color(pdf, page_index, text, font, size, x_edge, y, None)
 }
 
-/// `append_line` in a colour: `color` is RGB from 0 to 1, set inside the
-/// line's own `q`/`Q` so nothing after it is painted in that colour. `None`
-/// leaves the fill colour the page's content ends with, as `append_line` does.
+/// `append_line` in a colour: `color` is RGB from 0 to 1, or `None` for
+/// black. The line is a block of its own (`blocks`): it can be moved, set
+/// again and taken off, and is read apart from the page's own lines.
 #[allow(clippy::too_many_arguments)]
 pub fn append_line_in_color(
     pdf: &mut PdfDocument,
@@ -244,55 +170,70 @@ pub fn append_line_in_color(
     y: f32,
     color: Option<[f32; 3]>,
 ) -> Result<()> {
-    let shaper = Shaper::new(font).map_err(|e| Error::Font(e.to_string()))?;
-    let glyphs = shaper.shape_line(text);
-    let subset = FontSubset::build(font, &shaper, &glyphs)?;
-    let font_id = embed_subset_font(&mut pdf.doc, &shaper, &subset, &subset_name(font, "Warraq"));
-    let page_id = pdf.page_id(page_index)?;
-    let name = add_font_resource(pdf, page_id, font_id)?;
-    let width: f32 = glyphs.iter().map(|g| g.x_advance).sum::<f32>() * size / 1000.0;
-    let x = if warraq_text::base_direction(text) == Direction::Rtl {
-        x_edge - width
-    } else {
-        x_edge
+    let at = pdf.display_frame(page_index)?.shown(x_edge, y);
+    let words = Words {
+        text,
+        font,
+        size,
+        at,
+        width: None,
+        color,
     };
-    let mut ops = reset_state_ops(pdf, page_id);
-    ops.push(Operation::new("q", vec![]));
-    ops.push(Operation::new("BT", vec![]));
-    ops.push(Operation::new(
-        "Tf",
-        vec![Object::Name(name), Object::Real(size)],
-    ));
-    if let Some([r, g, b]) = color {
-        ops.push(Operation::new(
-            "rg",
-            vec![Object::Real(r), Object::Real(g), Object::Real(b)],
-        ));
-    }
-    show_line(
-        &mut ops,
-        &subset,
-        &shaper,
-        &ShownLine {
-            glyphs: &glyphs,
-            matrix: [1.0, 0.0, 0.0, 1.0, x, y],
-            size,
-            space_stretch: 0.0,
-            groups: &[],
-        },
-    );
-    ops.push(Operation::new("ET", vec![]));
-    ops.push(Operation::new("Q", vec![]));
-    let mut content = pdf.page_content(page_id)?;
-    content.push(b'\n');
-    content.extend(
-        Content { operations: ops }
-            .encode()
-            .map_err(|e| Error::Edit(e.to_string()))?,
-    );
-    pdf.replace_page_content(page_id, content)?;
-    mark_page_objects(pdf, page_id);
+    add_words(pdf, page_index, &words)?;
     Ok(())
+}
+
+/// Words to put on a page, as it is shown.
+#[derive(Debug, Clone, Copy)]
+pub struct Words<'a> {
+    pub text: &'a str,
+    /// The font file they are drawn in.
+    pub font: &'a [u8],
+    pub size: f32,
+    /// Where they start — the left edge of their lines, or the right one of
+    /// right-to-left text — and their first baseline, down from the top.
+    pub at: (f32, f32),
+    /// How far a line runs from there before it wraps. Without it only the
+    /// text itself ends one.
+    pub width: Option<f32>,
+    /// Red, green and blue from 0 to 1; black without it.
+    pub color: Option<[f32; 3]>,
+}
+
+/// Puts new words on a page, as a block of their own and as large as they
+/// are asked for. Returns the block's number.
+pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) -> Result<u32> {
+    let Words { text, size, .. } = *words;
+    let (x, first_baseline) = words.at;
+    let face = Face::given(words.font, false)?;
+    // A little more than its width, so that a rounding never wraps it.
+    let own = || face.width(text) * size * 1.001 + 0.1;
+    let width = words.width.unwrap_or_else(own);
+    let direction = warraq_text::base_direction(text);
+    let edges = match direction {
+        Direction::Rtl => (x - width, x),
+        Direction::Ltr => (x, x + width),
+    };
+    let (id, _) = pdf.set_text(
+        page_index,
+        None,
+        &NewText {
+            text,
+            face: &face,
+            size,
+            leading: size * 1.2,
+            edges,
+            first_baseline,
+            alignment: Alignment::Start,
+            direction,
+            keep_edges: words.width.is_some(),
+            color: words.color,
+            upright: Matrix::IDENTITY,
+            by: (0.0, 0.0),
+        },
+        None,
+    )?;
+    Ok(id)
 }
 
 /// Text (via ToUnicode) of the first font resource of a page: (resource name, code → text).
@@ -300,24 +241,9 @@ fn first_font_map(
     pdf: &PdfDocument,
     page_id: ObjectId,
 ) -> Result<(Vec<u8>, std::collections::BTreeMap<u32, String>)> {
-    let page = pdf
-        .doc
-        .get_dictionary(page_id)
-        .map_err(|e| Error::Parse(e.to_string()))?;
-    let res = match page
-        .get(b"Resources")
-        .map_err(|e| Error::Parse(e.to_string()))?
-    {
-        Object::Reference(id) => pdf
-            .doc
-            .get_dictionary(*id)
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-        o => o
-            .as_dict()
-            .map_err(|e| Error::Parse(e.to_string()))?
-            .clone(),
-    };
+    let res = pdf
+        .page_resources(page_id)
+        .ok_or_else(|| Error::Parse("the page has no resources".into()))?;
     let fonts = match res.get(b"Font").map_err(|e| Error::Parse(e.to_string()))? {
         Object::Reference(id) => pdf
             .doc
@@ -412,7 +338,7 @@ pub fn replace_word(
     let glyphs = shaper.shape_run(new, warraq_text::base_direction(new));
     let subset = FontSubset::build(font, &shaper, &glyphs)?;
     let font_id = embed_subset_font(&mut pdf.doc, &shaper, &subset, "WarraqEdit");
-    let new_name = add_font_resource(pdf, page_id, font_id)?;
+    let new_name = pdf.add_font(page_id, font_id)?;
     let mut new_ops: Vec<Operation> = vec![];
     let mut cur_size = 12.0f32;
     for (oi, op) in ops.iter().enumerate() {
@@ -516,28 +442,6 @@ pub struct ParagraphEdit<'a> {
     pub synthetic_bold: bool,
 }
 
-/// How thick the outline of synthetic bold is, as a share of the font size.
-const SYNTHETIC_BOLD_STROKE: f32 = 0.035;
-
-/// The fill colour operators as their stroke twins (`rg` → `RG`…), so an
-/// outline is drawn in the same colour as the letters.
-fn as_stroke(fill: &[Operation]) -> Vec<Operation> {
-    fill.iter()
-        .filter_map(|op| {
-            let stroke = match op.operator.as_str() {
-                "g" => "G",
-                "rg" => "RG",
-                "k" => "K",
-                "cs" => "CS",
-                "sc" => "SC",
-                "scn" => "SCN",
-                _ => return None,
-            };
-            Some(Operation::new(stroke, op.operands.clone()))
-        })
-        .collect()
-}
-
 /// Blank every text-showing operator whose pen origin lies inside `rect`
 /// (PDF user space: x, y_bottom, width, height), leaving the operators in place
 /// so that no other run's text matrix moves. Returns how many were blanked.
@@ -546,249 +450,112 @@ pub fn erase_area(
     page_index: usize,
     rect: (f32, f32, f32, f32),
 ) -> Result<usize> {
-    Ok(erase_area_keeping_fill(pdf, page_index, rect)?.0)
+    let area = shown_area(pdf, page_index, rect)?;
+    pdf.delete_text(page_index, &Held::Box(area), None)
 }
 
-/// Paints `rect` (PDF user space: x, y of the bottom edge, width, height)
-/// in `rgb` (0 to 1) over what the page draws so far. For text that is part
-/// of a picture under its own text layer (a ministry's certificates draw
-/// the whole page as an image, then the same words as text on top):
-/// erasing the text leaves the picture's words, so they are covered in the
-/// picture's own background colour before the new text is drawn.
-pub fn cover_area(
-    pdf: &mut PdfDocument,
+/// A box of the page's user space (x, y of the bottom edge, width, height)
+/// on the page as shown.
+fn shown_area(
+    pdf: &PdfDocument,
     page_index: usize,
-    rect: (f32, f32, f32, f32),
-    rgb: [f32; 3],
-) -> Result<()> {
-    let page_id = pdf.page_id(page_index)?;
-    let (x, y, w, h) = rect;
-    if !(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()) || w <= 0.0 || h <= 0.0 {
-        return Err(Error::Edit("the area to cover is empty".into()));
-    }
-    let mut ops = reset_state_ops(pdf, page_id);
-    ops.push(Operation::new("q", vec![]));
-    ops.push(Operation::new(
-        "rg",
-        rgb.iter()
-            .map(|v| Object::Real(v.clamp(0.0, 1.0)))
-            .collect(),
-    ));
-    ops.push(Operation::new(
-        "re",
-        [x, y, w, h].iter().map(|v| Object::Real(*v)).collect(),
-    ));
-    ops.push(Operation::new("f", vec![]));
-    ops.push(Operation::new("Q", vec![]));
-    let mut content = pdf.page_content(page_id)?;
-    content.push(b'\n');
-    content.extend(
-        Content { operations: ops }
-            .encode()
-            .map_err(|e| Error::Edit(e.to_string()))?,
-    );
-    pdf.replace_page_content(page_id, content)?;
-    mark_page_objects(pdf, page_id);
-    Ok(())
-}
-
-/// [`erase_area`], and the colour the blanked text was painted in: the
-/// operators that set it (see [`crate::text_walk::ShowRun::fill`]), of the
-/// colour most of the blanked runs share, for whatever is drawn in their
-/// place. Empty when they were in the default black.
-pub fn erase_area_keeping_fill(
-    pdf: &mut PdfDocument,
-    page_index: usize,
-    rect: (f32, f32, f32, f32),
-) -> Result<(usize, Vec<Operation>)> {
-    let page_id = pdf.page_id(page_index)?;
-    let content =
-        Content::decode(&pdf.page_content(page_id)?).map_err(|e| Error::Edit(e.to_string()))?;
-    let mut ops = content.operations;
-    let runs = crate::text_walk::locate_show_runs(&ops);
-    let (x0, y0, w, h) = rect;
-    let (x1, y1) = (x0 + w, y0 + h);
-    let mut blanked = 0;
-    let mut fills: Vec<(Vec<usize>, usize)> = vec![];
-    for r in runs {
-        // A run belongs to the box when its origin is inside, with a small
-        // tolerance so a baseline sitting exactly on an edge still counts —
-        // and more below: the box's bottom is the last line's baseline plus a
-        // little, and Chrome sets some Arabic glyphs as runs of their own,
-        // lowered by the font's positioning, which left two letters of a
-        // replaced heading on the page. Half a size below still stops well
-        // short of the next line, whose baseline is at least a leading down.
-        let size = r.size.max(1.0);
-        let (pad, below) = (0.2 * size, 0.5 * size);
-        if r.x >= x0 - pad && r.x <= x1 + pad && r.y >= y0 - below && r.y <= y1 + pad {
-            match fills.iter_mut().find(|(f, _)| *f == r.fill) {
-                Some((_, n)) => *n += 1,
-                None => fills.push((r.fill.clone(), 1)),
-            }
-            let op = &mut ops[r.op_index];
-            match op.operator.as_str() {
-                "TJ" => op.operands = vec![Object::Array(vec![])],
-                _ => op.operands = vec![Object::String(vec![], StringFormat::Hexadecimal)],
-            }
-            blanked += 1;
-        }
-    }
-    // The first of the most shared: a paragraph is nearly always one colour.
-    let most = fills.iter().map(|(_, n)| *n).max().unwrap_or(0);
-    let fill: Vec<Operation> = fills
-        .iter()
-        .find(|(_, n)| *n == most)
-        .map(|(f, _)| f.iter().map(|&i| ops[i].clone()).collect())
-        .unwrap_or_default();
-    let encoded = Content { operations: ops }
-        .encode()
-        .map_err(|e| Error::Edit(e.to_string()))?;
-    pdf.replace_page_content(page_id, encoded)?;
-    mark_page_objects(pdf, page_id);
-    Ok((blanked, fill))
-}
-
-/// Where each text-showing operator of a page starts: its pen origin in PDF
-/// user space and its size. What a caller needs to tell whether two pieces
-/// of a line are drawn by runs of their own.
-pub fn show_run_origins(pdf: &PdfDocument, page_index: usize) -> Result<Vec<(f32, f32, f32)>> {
-    let page_id = pdf.page_id(page_index)?;
-    let content =
-        Content::decode(&pdf.page_content(page_id)?).map_err(|e| Error::Edit(e.to_string()))?;
-    Ok(crate::text_walk::locate_show_runs(&content.operations)
-        .into_iter()
-        .map(|r| (r.x, r.y, r.size))
-        .collect())
+    (x, y, w, h): (f32, f32, f32, f32),
+) -> Result<Area> {
+    let [left, top, right, bottom] =
+        pdf.display_frame(page_index)?
+            .shown_rect([x, y, x + w, y + h]);
+    Ok((left, top, right - left, bottom - top))
 }
 
 /// Erase a paragraph and draw `edit.text` in its place, reflowed to the box width
 /// with correct shaping and bidi. Returns the number of lines drawn.
+///
+/// Replacement text is rarely the same length as what it replaces. Rather than
+/// letting it run into whatever is below, it is shrunk to fit the box given —
+/// and the answer says so when even the smallest size still does not fit. A
+/// caller that can see the page measures the room there is first, and gives a
+/// box that takes the text at its own size (`Document::replace_text`).
 pub fn replace_paragraph(
     pdf: &mut PdfDocument,
     page_index: usize,
     edit: &ParagraphEdit<'_>,
 ) -> Result<Replacement> {
-    // What the paragraph was painted in, for the text that takes its place:
-    // white on a dark slide must not come back black.
-    let (_, fill) = erase_area_keeping_fill(pdf, page_index, edit.rect)?;
-    let shaper = Shaper::new(edit.font).map_err(|e| Error::Font(e.to_string()))?;
-    let (x0, _, w, box_height) = edit.rect;
-    // Replacement text is rarely the same length as what it replaces. Rather than
-    // letting it run into whatever is below, shrink it to fit the box the user
-    // pointed at — and say so when even the smallest size still does not fit.
-    let (font_size, leading, shrunk, overflowed) = {
-        let (mut size, mut lead) = (edit.font_size, edit.leading);
-        let fits = |size: f32, lead: f32| -> bool {
-            let area = LayoutBox {
-                left: x0,
-                right: x0 + w,
-                first_baseline: edit.first_baseline,
-            };
-            let style = LayoutStyle {
-                font_size: size,
-                leading: -lead,
-                direction: edit.direction,
-                alignment: edit.alignment,
-            };
-            let lines = layout_paragraph(&shaper, edit.text, &area, &style)
-                .len()
-                .max(1);
-            (lines as f32 - 1.0) * lead + size <= box_height + 0.5
-        };
-        let mut steps = 0;
-        while !fits(size, lead) && size > edit.font_size * 0.6 {
-            size *= 0.95;
-            lead *= 0.95;
-            steps += 1;
-        }
-        (size, lead, steps > 0, !fits(size, lead))
-    };
-    // lines run DOWN the page, so the baseline step is negative in PDF user space
-    let area = LayoutBox {
-        left: x0,
-        right: x0 + w,
-        first_baseline: edit.first_baseline,
-    };
-    // The size it fitted at, not the size asked for: shrinking only the
-    // leading, as this once did, still ran the text out of its box.
-    let style = LayoutStyle {
-        font_size,
-        leading: -leading,
-        direction: edit.direction,
-        alignment: edit.alignment,
-    };
-    let lines = layout_paragraph(&shaper, edit.text, &area, &style);
-    if lines.is_empty() {
-        return Ok(Replacement {
-            lines_drawn: 0,
-            font_size,
-            shrunk,
-            overflowed,
-        });
-    }
-    let all: Vec<ShapedGlyph> = lines
-        .iter()
-        .flat_map(|l| l.glyphs.iter().cloned())
-        .collect();
-    let subset = FontSubset::build(edit.font, &shaper, &all)?;
-    let font_id = embed_subset_font(
-        &mut pdf.doc,
-        &shaper,
-        &subset,
-        &subset_name(edit.font, "WarraqReflow"),
+    let area = shown_area(pdf, page_index, edit.rect)?;
+    let (_, first_baseline) = pdf
+        .display_frame(page_index)?
+        .shown(edit.rect.0, edit.first_baseline);
+    let face = Face::given(edit.font, edit.synthetic_bold)?;
+    let fitted = fit(
+        &face,
+        edit.text,
+        edit.font_size,
+        edit.leading,
+        area.2,
+        area.3,
     );
-    let page_id = pdf.page_id(page_index)?;
-    let name = add_font_resource(pdf, page_id, font_id)?;
-    let mut ops = reset_state_ops(pdf, page_id);
-    ops.push(Operation::new("q", vec![]));
-    if edit.synthetic_bold {
-        ops.extend(as_stroke(&fill));
-        ops.push(Operation::new(
-            "w",
-            vec![Object::Real(font_size * SYNTHETIC_BOLD_STROKE)],
-        ));
-        ops.push(Operation::new("j", vec![Object::Integer(1)]));
-    }
-    ops.extend(fill);
-    ops.push(Operation::new("BT", vec![]));
-    ops.push(Operation::new(
-        "Tf",
-        vec![Object::Name(name), Object::Real(font_size)],
-    ));
-    if edit.synthetic_bold {
-        ops.push(Operation::new("Tr", vec![Object::Integer(2)]));
-    }
-    for line in &lines {
-        show_line(
-            &mut ops,
-            &subset,
-            &shaper,
-            &ShownLine {
-                glyphs: &line.glyphs,
-                matrix: [1.0, 0.0, 0.0, 1.0, line.x, line.y],
-                size: font_size,
-                space_stretch: line.space_stretch,
-                groups: &[],
-            },
-        );
-    }
-    ops.push(Operation::new("ET", vec![]));
-    ops.push(Operation::new("Q", vec![]));
-    let mut content = pdf.page_content(page_id)?;
-    content.push(b'\n');
-    content.extend(
-        Content { operations: ops }
-            .encode()
-            .map_err(|e| Error::Edit(e.to_string()))?,
-    );
-    pdf.replace_page_content(page_id, content)?;
-    mark_page_objects(pdf, page_id);
+    let (_, lines_drawn) = pdf.set_text(
+        page_index,
+        Some(&Held::Box(area)),
+        &NewText {
+            text: edit.text,
+            face: &face,
+            size: fitted.size,
+            leading: fitted.leading,
+            edges: (area.0, area.0 + area.2),
+            first_baseline,
+            alignment: edit.alignment,
+            direction: edit.direction,
+            keep_edges: true,
+            color: None,
+            upright: Matrix::IDENTITY,
+            by: (0.0, 0.0),
+        },
+        None,
+    )?;
     Ok(Replacement {
-        lines_drawn: lines.len(),
-        font_size,
-        shrunk,
-        overflowed,
+        lines_drawn,
+        font_size: fitted.size,
+        shrunk: fitted.shrunk,
+        overflowed: fitted.overflowed,
     })
+}
+
+/// The size a text is set at so that it fits a box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fitted {
+    pub size: f32,
+    pub leading: f32,
+    pub shrunk: bool,
+    pub overflowed: bool,
+}
+
+/// `text` at `size`, or as much smaller as it takes to fit in a box this
+/// wide and high: never below six tenths, where it is left to run past.
+pub fn fit(
+    face: &Face<'_>,
+    text: &str,
+    size: f32,
+    leading: f32,
+    width: f32,
+    height: f32,
+) -> Fitted {
+    let fits = |at: f32, lead: f32| -> bool {
+        let lines = face.lines(text, width / at).max(1);
+        (lines as f32 - 1.0) * lead + at <= height + 0.5
+    };
+    let (mut at, mut lead) = (size, leading);
+    let mut steps = 0;
+    while !fits(at, lead) && at > size * 0.6 {
+        at *= 0.95;
+        lead *= 0.95;
+        steps += 1;
+    }
+    Fitted {
+        size: at,
+        leading: lead,
+        shrunk: steps > 0,
+        overflowed: !fits(at, lead),
+    }
 }
 
 #[cfg(test)]
@@ -972,18 +739,6 @@ mod tests {
         if let (Some(f), Some(s)) = (fill, stroke) {
             assert_eq!(ops[f].operands, ops[s].operands);
         }
-    }
-
-    #[test]
-    fn stroke_twins_of_fill_colours() {
-        let fill = vec![
-            Operation::new("rg", vec![1.into(), 0.into(), 0.into()]),
-            Operation::new("cs", vec![Object::Name(b"DeviceGray".to_vec())]),
-            Operation::new("sc", vec![0.5.into()]),
-            Operation::new("gs", vec![Object::Name(b"G0".to_vec())]),
-        ];
-        let names: Vec<String> = as_stroke(&fill).into_iter().map(|op| op.operator).collect();
-        assert_eq!(names, ["RG", "CS", "SC"]);
     }
 
     #[test]

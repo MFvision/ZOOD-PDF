@@ -1292,15 +1292,19 @@ function toMetadata(json: string, pageCount: number): DocumentMetadata {
   }
 }
 
+/** Page sizes asked for together: one at a time, a file of 500 pages waited 500 round trips to the host before a page was shown. */
+const SIZES_AT_ONCE = 64;
+
 async function openDocument(bytes: ArrayBuffer, password?: string): Promise<ResultMap['open']> {
   const options =
     password === undefined ? undefined : { headers: { 'x-warraq-password-hex': toHex(password) } };
   const handle = (await invoke('doc_open', bytes, options)) as number;
   const pageCount = (await invoke('doc_page_count', { handle })) as number;
   const pageSizes: PageSize[] = [];
-  for (let index = 0; index < pageCount; index += 1) {
-    const size = (await invoke('doc_page_size', { handle, index })) as [number, number];
-    pageSizes.push([size[0] ?? 0, size[1] ?? 0]);
+  while (pageSizes.length < pageCount) {
+    const from = pageSizes.length;
+    const asked = Array.from({ length: Math.min(SIZES_AT_ONCE, pageCount - from) }, (_, k) => invoke('doc_page_size', { handle, index: from + k }));
+    for (const size of (await Promise.all(asked)) as [number, number][]) pageSizes.push([size[0] ?? 0, size[1] ?? 0]);
   }
   const metadata = toMetadata((await invoke('doc_metadata', { handle })) as string, pageCount);
   return { doc: handle, pageCount, pageSizes, metadata };
