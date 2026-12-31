@@ -799,7 +799,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'prefs.defaultApp',
     kind: 'show',
-    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
+    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الاساسي', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
     desktop: true,
   },
   {

@@ -236,7 +236,7 @@ export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['stop saving my chats I am paranoid', 'keepChats'], ['الثيم الأبيض يعمي خله اسود', 'theme'], ['كبر الحلقة يدي كبيرة', 'ringSize'], ['خل اللغة انجليزية الموظف هندي', 'lang'],
   ['شغل وضع القراءة الليلية عندي صداع', 'nightReading'], ['طف التحديثات النت ضعيف', 'checkUpdates'], ['وقف حفظ المحادثات ما أبي أحد يشوفها', 'keepChats'], ['غير صوتك إلى رجل', 'voice'],
   ['خل الأزرار أكبر أصابعي عريضة', 'iconSize'], ['استخدم المظهر الزجاجي يعجبني', 'look'],
-  ['let me use the menu key to call you', 'tapKey'],
+  ['let me use the menu key to call you', 'tapKey'], ['خل زود هو البرنامج الأساسي للـ PDF', 'defaultApp'],
   // Written after the rule, to try it: 25 of 30 at first.
   ['the icons look tiny on my new monitor so make them large', 'iconSize'], ['please use English my secretary is Filipino', 'lang'], ['turn the glow off my wife says it is scary', 'glow'], ['change the tabs to the side there are too many', 'tabPosition'],
   ['stop reading the answers I am on a train', 'talkBack'], ['I would like bigger icons for my old eyes', 'iconSize'], ['use the blue accent it matches our brand', 'accent'], ['stop the motion I feel sick', 'reduceMotion'],

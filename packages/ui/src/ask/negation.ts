@@ -142,7 +142,7 @@ const HABITS: readonly Habit[] = [
   {
     setting: 'greeting',
     value: 'off',
-    said: /^(?:greet|welcome) (?:me|us)\b|^say (?:hello|hi|good morning|welcome)\b(?! to (?!me|us))|^ت?قول (?:صباح الخير|مساء الخير|هلا|اهلا|مرحبا)|^ت?(?:تسلم|سلم|ترحب|رحب|تحيي|تحييني)(?:$| (?:علي|علينا|بي|فيني|فيي|فينا)(?= |$))/,
+    said: /^(?:greet|welcome) (?:me|us)\b|^say (?:hello|hi|good morning|welcome)\b(?! to (?!me|us))|^ت?قول (?:لي |لنا )?(?:صباح الخير|مساء الخير|هلا|اهلا|مرحبا)|^ت?(?:تسلم|سلم|ترحب|رحب|تحيي|تحييني)(?:$| (?:علي|علينا|بي|فيني|فيي|فينا)(?= |$))/,
   },
   {
     setting: 'talkBack',
@@ -167,7 +167,7 @@ const HABITS: readonly Habit[] = [
   {
     setting: 'quitAsks',
     value: 'off',
-    said: /^ask (?:me )?(?:before|when|if|every time) (?:i |we )?(?:quit|quitting|exit|exiting|leave|leaving|close zood|close the app|closing)\b|^ت?سالني (?:قبل|لما|عند|اذا|كل ما) (?:ما )?(?:اخرج|اطلع|الخروج|انهي|اقفل زود|اسكر زود)/,
+    said: /^ask (?:me )?(?:before|when|if|every time) (?:i |we )?(?:quit|quitting|exit|exiting|leave|leaving|close zood|close the app|closing)\b|^ت?سالني (?:قبل|لما|عند|اذا|كل ما) (?:ما )?(?:ب?(?:اخرج|اطلع|طلع|خرج)|الخروج|انهي|اقفل زود|اسكر زود)/,
   },
   {
     setting: 'startWith',
