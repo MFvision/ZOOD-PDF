@@ -1341,6 +1341,21 @@ fn faded_words_stay_faded_when_they_are_moved() {
         )],
     );
     moves_as_it_looks(&bytes, "Hello world");
+    // The strength is a number of its own in the file, as some write it.
+    let bytes = page_of(
+        "/Half gs /Fm Do",
+        "/ExtGState<</Half<</ca 7 0 R/CA 1>>>>/XObject<</Fm 6 0 R>>",
+        "",
+        &[
+            stream(
+                "/Type/XObject/Subtype/Form/BBox[0 0 600 800]/Group<</S/Transparency>>\
+                 /Resources<</Font<</F1 5 0 R>>/ExtGState<</Full<</ca 1/CA 1/BM/Normal>>>>>>",
+                &format!("/Full gs {TWO_LINES}"),
+            ),
+            ".5".into(),
+        ],
+    );
+    moves_as_it_looks(&bytes, "Hello world");
 }
 
 /// Words filled with a run of colour: that is laid on the page, not on the
@@ -1387,6 +1402,31 @@ fn a_mask_goes_with_the_words_seen_through_it() {
              /Group<</S/Transparency/CS/DeviceGray>>",
             "1 g 100 680 30 40 re f .5 g 130 680 60 40 re f",
         )],
+    );
+    moves_as_it_looks(&bytes, "Hello world");
+}
+
+/// A mask round a whole group, as drawing programs put one on: the state in
+/// the group says that it has none of its own, and the one round it stays.
+#[test]
+fn a_mask_round_a_group_stays_on_words_that_have_none_of_their_own() {
+    let bytes = page_of(
+        "q /Mask gs /Fm Do Q",
+        "/ExtGState<</Mask<</SMask<</S/Luminosity/G 6 0 R>>>>>>/XObject<</Fm 7 0 R>>",
+        "",
+        &[
+            stream(
+                "/Type/XObject/Subtype/Form/BBox[0 0 600 800]\
+                 /Group<</S/Transparency/CS/DeviceGray>>",
+                "1 g 100 680 30 40 re f .5 g 130 680 60 40 re f",
+            ),
+            stream(
+                "/Type/XObject/Subtype/Form/BBox[0 0 600 800]/Group<</S/Transparency>>\
+                 /Resources<</Font<</F1 5 0 R>>\
+                 /ExtGState<</Own<</SMask/None/ca 1/CA 1/BM/Normal>>>>>>",
+                &format!("/Own gs {TWO_LINES}"),
+            ),
+        ],
     );
     moves_as_it_looks(&bytes, "Hello world");
 }
