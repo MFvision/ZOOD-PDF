@@ -1,0 +1,60 @@
+PR 163, third round, judged by the fourth judge on 2026-12-31 (written 23:48 UTC)
+Head 34486c66. Linux only: Chromium driven by Playwright on a 4-core cloud machine. Nothing here was run on
+Windows or on a Mac. The machine was busy with other checks (load 5 to 30); where that matters it is said.
+
+Commits: 853073bd -> 965fffac (G13, the same change as PR 158's 2310d535) -> bbed9aaa (G14, new
+embed/pageStrip.ts) -> 5b467043 (G12) -> abab28af (H16's tests) -> ce1b9f91 -> 34486c66 (a search test).
+
+1. Each fix's own test, on the commit before it and on it
+   G13  reader-basics "every press of a page key turns a page": 853073bd with the test 0 of 3, 965fffac 3 of 3.
+   G14  965fffac with the head's tests 0 of 10 (the search test of 34486c66 fails there too), bbed9aaa 10 of 10;
+        pageStrip unit tests 3 of 3.
+   G12  bbed9aaa with the test 0 of 3, 5b467043 3 of 3.
+   H16  "a file with an Arabic name opens from the picker" passes with ZOOD_POSE=mac (it failed at 876f0088).
+
+2. The head
+   New tests together: 20 of 21 (the one: G14's own test, see 4).
+   Neighbours (reader-basics, keyboard, view, tabs, typed-on-page, added-text and others): 150 of 150.
+   Settings 4 of 4. Types clean in packages/ui and apps/web.
+   Unit tests: 1,949 pass, 3 fail, all three a 5-second limit missed at load 15 (src/ask/coverage.test.ts twice,
+   src/create/hostile.test.ts once). Alone at load 12: hostile passes, coverage still misses its limit; it
+   passed alone on a quiet machine on the heads judged earlier today and none of these commits touches Ask ZOOD.
+   Mac pose, six spec files: 129 pass, 3 fail, each rerun alone, each failing the same way and passing without
+   the pose: form-fill "a drop-down that can be typed into" and reader-basics "in the search field Ctrl+A is the
+   field's own" need the Mac's own Select All, typed-on-page "a click elsewhere puts the words down" needs the
+   Mac's own Paste. Linux has neither under the Command key, so the pose cannot show them. Not faults in ZOOD
+   as far as Linux can tell; only his Mac can settle them.
+
+3. The judge's own tries (specs and notes in /mnt/project-files/judge4/pr163/)
+   G12, judge4-keys2 (Shift+Space, Space, Page Up, Page Down after End and Home, browser slowed up to 10 times):
+        408 of 408 right. On 876f0088: 71 wrong.
+   G13, judge4-fit: six slow Spaces turn six pages at 1400x1000, 1280x720 and 1920x1080 (2, 3, 4, 5, 6, 7);
+        on 876f0088 every second press only moved the page 5 pixels (2, 2, 3, 3, 4, 4).
+        judge4-keys3 (keys 0 to 250 ms apart against the same keys pressed slowly): 70 of 70 right.
+        On 876f0088: 31 wrong. On PR 158's 444df99a, which has G13's fix without PR 163's key work: 13 wrong.
+        So the second half of G13 (quick keys ending a page short) needs PR 163's commits, not 2310d535 alone.
+
+4. G14 is not done
+   Its own test "one page is in the window and no other, in its middle", repeated: 4 of 20 fail, then 10 of 20,
+   and 1 of 2 in the run of the new tests: 15 of 42. Messages: "in the first window: one page" 8, "in a smaller
+   window: one page" 2, "after ArrowRight: in the middle" (10 and 11 px, 8 allowed) 3, "after ArrowRight: one
+   page" 1, "in a smaller window" page 1 for 2, 1.
+   judge4-strip3.spec.ts, 12 rounds each at 1920x1080 and 1280x720, looked at 3 s after the last key:
+     A  Home, a rest, ArrowRight:                          24 of 24 right
+     B  Home and ArrowRight with no rest between:          11 of 24 right; 13 times page 2 stands 11 to 65 px
+                                                           left of the middle with the next page beside it
+     C  the window made smaller in the breath of ArrowRight, then as it was: 3 of 12 rounds wrong at 1920 wide,
+        once page 1 for page 2, and still wrong in the first window; 12 of 12 right at 1280 wide
+   In all 17 of 96 looks wrong. On 965fffac, before the change: 96 of 96 wrong (two or three pages in the window
+   every time). So the change does most of the work; two keys with no rest and a window resized in the breath of
+   a key still leave two pages.
+   Not new with the change: for 0.6 to 0.9 s after a page is asked for in the page box the window shows no page
+   (the same on 965fffac).
+   Still being compared with 965fffac when this was written: in the Arabic interface the hundred-page file once
+   opened on page 100 (800x600) and a second file of 6 pages opened on page 6, twice.
+
+5. A limit on a badly overloaded machine (reported by PR 158's builder on 5af4d341)
+   reader-basics "End and Home pressed while Page Up or Page Down still glides are not lost, on a slow
+   computer": 16 runs with 8 browsers at once on 4 cores, each slowed 6 times: 0 pass on 34486c66; 11 ran out of
+   their 120 s, 5 lost a key (Page Up 20 ms after End 3 times, Page Down 20 ms and 40 ms after Home).
+   8 runs with 4 at once, load 25: 8 of 8 pass. G6 and G12 stand; this is beyond what they promised.
