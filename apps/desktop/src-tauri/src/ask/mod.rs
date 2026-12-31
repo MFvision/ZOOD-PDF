@@ -39,6 +39,7 @@ pub mod hands;
 pub mod made;
 pub mod notch;
 pub mod reach;
+pub mod talk;
 pub mod tap;
 pub mod tidy;
 pub mod web;
@@ -126,6 +127,18 @@ pub struct AskState {
     /// is not, so the island's Hide and Type instead never wait on it.
     opening: Mutex<()>,
     settings: Mutex<Settings>,
+}
+
+impl AskState {
+    /// The microphone is open for the island, or opening.
+    fn listens(&self) -> bool {
+        self.opening.try_lock().is_err()
+            || self
+                .recording
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+    }
 }
 
 /// Counts the times listening began, so a time limit only ends its own.
@@ -468,6 +481,7 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
         {
             return; // The keys repeating while held.
         }
+        talk::give_way(app);
         let before = LISTEN_TURN.load(Ordering::Relaxed);
         // Whatever is in front now gets the keyboard back for typing.
         let front = focus::remember();
@@ -1248,16 +1262,27 @@ pub async fn ask_transcribe<R: Runtime>(
     model: String,
     words: Option<Vec<String>>,
 ) -> Result<String, String> {
-    if !ai::model_spec(&model)?.hears {
-        return Err("E_ARGS: that model does not hear".to_string());
-    }
     let sound = state
         .moment
         .lock()
         .ok()
         .and_then(|m| m.sound.clone())
         .ok_or_else(|| "E_ASK: nothing was heard".to_string())?;
-    let words = words.unwrap_or_default();
+    words_of(&app, &ai_state, sound, id, model, words.unwrap_or_default()).await
+}
+
+/// `sound` as text: the island's words, and the chat's (`talk.rs`).
+async fn words_of<R: Runtime>(
+    app: &AppHandle<R>,
+    ai_state: &State<'_, AiState>,
+    sound: ear::Sound,
+    id: String,
+    model: String,
+    words: Vec<String>,
+) -> Result<String, String> {
+    if !ai::model_spec(&model)?.hears {
+        return Err("E_ARGS: that model does not hear".to_string());
+    }
     let samples =
         tauri::async_runtime::spawn_blocking(move || clean::for_model(&sound.samples, sound.rate))
             .await
@@ -1276,7 +1301,7 @@ pub async fn ask_transcribe<R: Runtime>(
             samples,
         }],
     };
-    let heard = ai::run(&app, &ai_state, request).await?;
+    let heard = ai::run(app, ai_state, request).await?;
     Ok(words::apply_custom_words(
         &words::tidy(&clean_transcript(&heard.text)),
         &words,
