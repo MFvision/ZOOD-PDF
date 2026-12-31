@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { defaultBrainFor, modelReady, readyBrain } from '../../ask/settings';
 import { invokeHost, isTauriHost } from '../../core/host-tauri';
 import { deviceEngine } from './engine';
 import type { DeviceEngine, ModelState, Runtime } from './engine';
@@ -22,6 +23,8 @@ export interface DeviceModelView {
   refresh(): Promise<void>;
 }
 
+const DEVICE_MODEL_CHANGED = 'warraq:device-model-changed';
+
 /** This machine's memory in GiB, where it says: the host on the desktop, `navigator.deviceMemory` in a browser. */
 export async function machineMemoryGiB(): Promise<number | null> {
   if (isTauriHost()) {
@@ -36,36 +39,57 @@ export async function machineMemoryGiB(): Promise<number | null> {
   return typeof memory === 'number' ? memory : null;
 }
 
-/** The model the AI tool answers with while none has been chosen. */
+/**
+ * The model the AI tool answers with while none has been chosen. On the
+ * desktop it is Ask ZOOD's (`ask/settings.ts`): the one this computer has the
+ * memory for, or the best one already downloaded until that one is here. The
+ * AI tool used to keep to Qwen2.5 1.5B, and asked for it to be downloaded
+ * beside a better model; its summaries turned facts round (docs/local-ai.md,
+ * "Summaries, measured").
+ */
 export async function modelForThisComputer(memoryGiB: number | null): Promise<DeviceModel> {
-  return defaultModelFor(memoryGiB, !isTauriHost());
+  if (!isTauriHost()) return defaultModelFor(memoryGiB, true);
+  const best = defaultBrainFor(memoryGiB);
+  const here = await readyBrain(best, memoryGiB);
+  if (here !== best || (await modelReady(best))) return here;
+  // `readyBrain` looks no further where the memory is not known.
+  const older = defaultModelFor(memoryGiB, false);
+  return (await modelReady(older)) ? older : best;
 }
 
-/** The model for this machine: the chosen one, else the one its memory and its host call for. */
-export function useDefaultModel(chosen: DeviceModelId | null): DeviceModel {
-  const [fallback, setFallback] = useState<DeviceModel>(() => defaultModelFor(null, !isTauriHost()));
+/**
+ * The model for this machine: the chosen one, else the one its memory and
+ * its host call for. Null until that is known, so the panel never asks for a
+ * download of a model it is about to change its mind about.
+ */
+function useDefaultModel(chosen: DeviceModelId | null): DeviceModel | null {
+  const [fallback, setFallback] = useState<DeviceModel | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void machineMemoryGiB()
-      .then(modelForThisComputer)
-      .then((model) => {
-        if (!cancelled) setFallback(model);
-      });
+    const look = () =>
+      void machineMemoryGiB()
+        .then(modelForThisComputer)
+        .then((model) => {
+          if (!cancelled) setFallback(model);
+        });
+    look();
+    // Downloaded or deleted in another place: the best one here may be another now.
+    globalThis.addEventListener?.(DEVICE_MODEL_CHANGED, look);
     return () => {
       cancelled = true;
+      globalThis.removeEventListener?.(DEVICE_MODEL_CHANGED, look);
     };
   }, []);
   return chosen ? deviceModel(chosen) : fallback;
 }
-
-const DEVICE_MODEL_CHANGED = 'warraq:device-model-changed';
 
 function announceChange(): void {
   globalThis.dispatchEvent?.(new Event(DEVICE_MODEL_CHANGED));
 }
 
 export function useDeviceModel(chosen: DeviceModelId | null): DeviceModelView {
-  const model = useDefaultModel(chosen);
+  const settled = useDefaultModel(chosen);
+  const model = settled ?? defaultModelFor(null, !isTauriHost());
   const [status, setStatus] = useState<ModelState | null>(null);
   const [runtime, setRuntime] = useState<Runtime | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +102,7 @@ export function useDeviceModel(chosen: DeviceModelId | null): DeviceModelView {
   }, [model]);
 
   const refresh = useCallback(async () => {
+    if (!settled) return;
     try {
       const current = await engine();
       const [next, where] = await Promise.all([current.status(), current.runtime()]);
@@ -86,7 +111,7 @@ export function useDeviceModel(chosen: DeviceModelId | null): DeviceModelView {
     } catch (failure) {
       setStatus({ kind: 'unavailable', reason: failure instanceof Error ? failure.message : String(failure) });
     }
-  }, [engine]);
+  }, [engine, settled]);
 
   useEffect(() => {
     void refresh();

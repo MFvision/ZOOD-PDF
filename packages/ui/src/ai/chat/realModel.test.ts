@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { takeWithinBudget } from '../budget';
 import type { PageText } from '../budget';
 import { contextTokensFor, estimateTokens, replyTokensFor } from '../device/context';
-import type { ChatMessage, DeviceEngine, Generated, GenerateOptions } from '../device/engine';
+import type { ChatMessage, DeviceEngine, Generated, GenerateOptions, Runtime } from '../device/engine';
 import { deviceModel } from '../device/models';
 import { buildPrompt } from '../prompt';
 import { DEVICE_REPLY_TOKENS } from '../providers';
@@ -47,7 +47,7 @@ const PAGES = Number(process.env.WARRAQ_AI_PAGES ?? 0);
 const QUESTION = process.env.WARRAQ_AI_QUESTION ?? 'ما الذي يقوله المستند عن التمويل؟';
 
 const MODEL_ID = process.env.WARRAQ_AI_MODEL ?? (/0\.5b/.test(MODEL ?? '') ? 'qwen2.5-0.5b' : 'qwen2.5-1.5b');
-const RUNTIME = process.env.WARRAQ_AI_RUNTIME ?? 'metal';
+const RUNTIME: Runtime = process.env.WARRAQ_AI_RUNTIME === 'cpu' ? 'cpu' : 'metal';
 const WORDS = (process.env.WARRAQ_AI_LANG === 'en' ? en : ar) as Record<string, string>;
 
 function log(line: string): void {
