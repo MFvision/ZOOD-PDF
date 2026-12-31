@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRuntime, handleRequest } from '../core/handlers';
 import type { CoreRequest } from '../core/protocol';
@@ -90,8 +90,10 @@ const keep = (name: string, bytes: Uint8Array) => {
 let module: CoreModule;
 
 async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number; leftOut: number }> {
-  const name = path.split('/').pop()!;
-  const source = readFileSync(path);
+  return bytesToPdf(readFileSync(path), path.split('/').pop()!);
+}
+
+async function bytesToPdf(source: Uint8Array, name: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number; leftOut: number }> {
   const result = await createPdf(
     [{ name, bytes: source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer }],
     DEFAULT_CREATE_OPTIONS,
@@ -235,6 +237,14 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
     it('leaves none out, and draws every letter', () => {
       expect(made).toMatchObject({ pages: 8, leftOut: 0, missingGlyphs: 0 });
     });
+
+    it('still makes the PDF when an axis has limits that leave no room: one such chart lost the whole presentation', async () => {
+      const parts = unzipSync(readFileSync(`${root}tests/fixtures/create/charts.pptx`));
+      for (const name of Object.keys(parts).filter((n) => /^ppt\/charts\/chart\d+\.xml$/.test(n))) {
+        parts[name] = strToU8(strFromU8(parts[name]!).replace(/(<c:valAx>.*?<c:scaling>).*?(<\/c:scaling>)/s, '$1<c:max val="5"/><c:min val="5"/>$2'));
+      }
+      expect(await bytesToPdf(zipSync(parts), 'damaged.pptx')).toMatchObject({ pages: 8, leftOut: 0 });
+    }, 120_000);
 
     it('writes a chart’s own words: its title, its axes and their names, its series and its numbers', () => {
       for (const said of ['Sales by quarter', 'Thousand riyals', 'Quarter of 2026', 'Riyadh', 'Jeddah', 'Q1', 'Q4', '1,850', '2,400', '1,300', '3,000']) expect(all(1)).toContain(said);
