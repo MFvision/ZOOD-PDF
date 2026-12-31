@@ -9,6 +9,28 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Phone typing, two windows, and "Allow this phone?" (2026-12-31)
+
+- **Typing on the phone never reached the PC (open since 0.4.24).** Cause, measured: every message
+  to the PC carries its number in a field named `s`, and the letters were in a field named `s` too,
+  so the number was written over them. A message can no longer have such a field (it does not
+  compile). Also fixed: an emoji took the letter before it when deleted; more than 50 letters could
+  not be cleared; a paste stopped at 500 letters; letters typed while the link was down were lost
+  without a word (they are now numbered, sent again, and typed once; after 60 s the phone says
+  they were lost). A phone page left open across an update loads itself again.
+- **Two document windows both obeyed the phone,** and one signature went into both files. One
+  window is the phone's now (`remote/desk.rs`: the one presenting, else the one used last), and a
+  signature names the file it was drawn on. The page also heard events meant for other windows
+  (`core/host-tauri.ts` listened to all): a dropped file or a macOS menu command could act in every
+  window. It listens as its own window now.
+- **"Allow this phone?" was not shown in Present mode** and was gone after it. It stays, and no key
+  of the presenter answers it.
+- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (18, by hand), `remote/desk.rs`.
+  They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
+  desktop app on Linux with a phone page in Chrome.
+- **Not tried:** Windows, macOS, a real phone. Typing into other programs (Word, a browser), Enter
+  and the arrows there: nothing in ZOOD swallows them, but only a real PC proves it.
+
 ## Present showed a black screen on AI-made PDFs (2026-12-31)
 
 He pressed Present on PDFs made with AI tools, on the PC and from the phone, and got a black

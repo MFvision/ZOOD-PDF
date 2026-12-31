@@ -3,6 +3,7 @@
 // `letters_typed_on_the_phone_reach_the_pc` (apps/desktop/src-tauri/src/remote/mod.rs)
 // with the QR code's address and the file that test writes every key into.
 // Every case runs, so one run says everything that is wrong; exits 0 when all hold.
+/* global window, InputEvent -- used inside the page */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { chromium, expect } from '@playwright/test';
