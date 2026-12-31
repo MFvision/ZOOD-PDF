@@ -10,6 +10,8 @@ export function changesUnderWay() {
       void change.finally(() => all.delete(change)).catch(() => undefined);
       return change;
     },
+    /** Whether none is under way. */
+    idle: (): boolean => all.size === 0,
     /** Resolves once every change started so far has finished, failed ones too. */
     async settled(): Promise<void> {
       await Promise.allSettled([...all]);

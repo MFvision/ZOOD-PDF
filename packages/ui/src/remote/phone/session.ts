@@ -5,6 +5,8 @@ import type { LinkState } from './link';
 import { copyToPhone, inApp, tellPaired } from './native';
 import { Download, Upload, transferId } from './streams';
 import type { Progress, SendResult } from './streams';
+import { TypingQueue } from './typing';
+import type { TypingState } from './typing';
 
 type StateMessage = Extract<PcMessage, { t: 'state' }>;
 type FileMessage = Extract<PcMessage, { t: 'file' }>;
@@ -22,6 +24,11 @@ export interface Received {
   url: string;
   size: number;
 }
+
+/** `off`: the PC does not share its clipboard. */
+export type ClipResult = 'sent' | 'off' | 'lost';
+/** How long the PC has to answer that. A picture takes a moment on a slow Wi-Fi. */
+const CLIP_WAIT = 15_000;
 
 /** The most files from the PC kept on the page at once; older ones go. */
 const KEEP_RECEIVED = 12;
@@ -49,6 +56,8 @@ export interface PhoneSnapshot {
   changes: number;
   /** When the PC last said typing lands in ZOOD PDF's own window (ms), or 0. */
   typingHere: number;
+  /** Typing on its way to the PC: waiting for the link, or given up on. */
+  typing: TypingState;
 }
 
 /**
@@ -57,7 +66,7 @@ export interface PhoneSnapshot {
  * The page reads it with `useSyncExternalStore`.
  */
 export class PhoneSession {
-  private snapshot: PhoneSnapshot = { link: 'connecting', pcName: '', pcControl: false, state: null, pictures: new Map(), clip: null, received: [], catching: null, coming: null, pcOs: '', joined: false, changes: 0, typingHere: 0 };
+  private snapshot: PhoneSnapshot = { link: 'connecting', pcName: '', pcControl: false, state: null, pictures: new Map(), clip: null, received: [], catching: null, coming: null, pcOs: '', joined: false, changes: 0, typingHere: 0, typing: { waiting: false, lost: null, missed: false } };
   private landedHandler: ((message: LandedMessage) => void) | null = null;
   private nextReceived = 1;
   private readonly listeners = new Set<() => void>();
@@ -68,11 +77,29 @@ export class PhoneSession {
   private readonly uploads = new Map<string, Upload>();
   private readonly downloads = new Map<string, Download>();
   readonly link: RemoteLink;
+  readonly typing: TypingQueue;
+  /** The page this PC served, as its first `ready` named it: this one. */
+  private servedPage: string | undefined;
+  private clipAnswer: ((result: ClipResult) => void) | null = null;
+  private outdated = false;
 
   constructor() {
+    this.typing = new TypingQueue(
+      (message) => this.link.send(message),
+      (typing) => {
+        this.update({ typing });
+        this.reloadIfOutdated();
+      },
+      () => this.link.wake(),
+    );
     this.link = new RemoteLink(
       takeCodeFromAddress(),
       (link) => {
+        // Open again only once the PC has said `ready` (below): it takes no typing before.
+        if (link !== 'open') {
+          this.typing.closed();
+          this.cut();
+        }
         // A retry while already connecting is the same wait, not a new one.
         if (link === this.snapshot.link) return;
         this.update({ link, joined: this.snapshot.joined || link === 'open', changes: this.snapshot.changes + 1 });
@@ -84,10 +111,23 @@ export class PhoneSession {
             this.update({ pcName: message.pc, pcControl: message.pcControl, pcOs: message.os ?? '' });
             const pairing = readPairing();
             if (pairing) tellPaired(pairing, message.pc);
+            if (!message.pcControl) this.typing.drop();
+            this.typing.opened();
+            // ZOOD PDF on the PC was updated while this page stayed open: the
+            // two may no longer mean the same by a message. The PC serves the
+            // page that fits it, and this phone is remembered.
+            this.servedPage ??= message.page;
+            this.outdated = message.page !== undefined && message.page !== this.servedPage;
+            this.reloadIfOutdated();
             return;
           }
           case 'pcControl':
+            if (!message.on) this.typing.drop();
             this.update({ pcControl: message.on });
+            return;
+          case 'typed':
+            this.typing.answered(message.from, message.n);
+            this.reloadIfOutdated();
             return;
           case 'typingHere': {
             // Shown while the typing keeps going there; gone a while after.
@@ -99,16 +139,21 @@ export class PhoneSession {
             return;
           }
           case 'state': {
-            const key = message.doc ? `${message.doc.name}:${message.doc.pages}` : '';
-            if (key !== this.docKey) {
-              // Another document, or the same one changed: its old pictures go.
-              this.docKey = key;
-              this.asked.clear();
-              this.update({ state: message, pictures: new Map() });
-            } else this.update({ state: message });
+            const key = message.doc ? `${message.doc.id}:${message.doc.version}` : '';
+            if (key === this.docKey) {
+              this.update({ state: message });
+              return;
+            }
+            // The same file changed: its pages are asked for again, and the
+            // old pictures stay until the new ones come. Another file's go now.
+            const sameFile = message.doc !== null && message.doc.id === this.snapshot.state?.doc?.id;
+            this.docKey = key;
+            this.asked.clear();
+            this.update({ state: message, pictures: sameFile ? new Map(this.snapshot.pictures) : new Map() });
             return;
           }
           case 'picture':
+            if (message.of !== undefined && message.of !== this.docKey) return;
             this.update({ pictures: new Map(this.snapshot.pictures).set(`${message.page}:${message.width}`, message.url) });
             return;
           case 'file':
@@ -119,6 +164,9 @@ export class PhoneSession {
             return;
           case 'clip':
             this.takeClip(message);
+            return;
+          case 'clipGot':
+            this.clipAnswer?.(message.ok ? 'sent' : message.off ? 'off' : 'lost');
             return;
           case 'give': {
             const bytes = fromBase64(message.data);
@@ -148,6 +196,34 @@ export class PhoneSession {
         }
       },
     );
+  }
+
+  /** What waited for an answer on a link that is gone will not get one: it is said now, not after a long wait. */
+  private cut(): void {
+    for (const upload of this.uploads.values()) upload.cut();
+    this.downloads.clear();
+    if (this.snapshot.coming) this.update({ coming: null });
+    this.clipAnswer?.('lost');
+  }
+
+  /** Puts what was copied here on the PC's clipboard, and tells what the PC answered. */
+  readonly copyToPc = (copied: { text: string } | { png: string }): Promise<ClipResult> => {
+    this.clipAnswer?.('lost');
+    return new Promise((resolve) => {
+      const answer = (result: ClipResult) => {
+        window.clearTimeout(timer);
+        this.clipAnswer = null;
+        resolve(result);
+      };
+      const timer = window.setTimeout(() => answer('lost'), CLIP_WAIT);
+      this.clipAnswer = answer;
+      if (!this.link.send({ t: 'clip', ...copied })) answer('lost');
+    });
+  };
+
+  /** Letters still on their way go first. */
+  private reloadIfOutdated(): void {
+    if (this.outdated && this.typing.idle) location.reload();
   }
 
   private update(change: Partial<PhoneSnapshot>): void {
@@ -264,10 +340,11 @@ export class PhoneSession {
   readonly picture = (page: number, width: number): string | undefined => {
     const key = `${page}:${width}`;
     const have = this.snapshot.pictures.get(key);
-    if (!have && !this.asked.has(key) && this.link.state === 'open') {
+    if (!this.asked.has(key) && this.link.state === 'open') {
       this.asked.add(key);
       // After this render: asking is a side effect.
-      queueMicrotask(() => this.link.send({ t: 'picture', page, width }));
+      const of = this.docKey;
+      queueMicrotask(() => this.link.send({ t: 'picture', page, width, of }));
     }
     return have;
   };

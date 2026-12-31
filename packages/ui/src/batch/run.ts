@@ -26,12 +26,18 @@ export interface BatchInput {
   read(): Promise<ArrayBuffer>;
 }
 
+/** Something the result does not have, for the person to be told. `pages`: whole pages or rows of it, not a picture. */
+export interface LeftOut {
+  key: TKey;
+  params?: TParams;
+  pages?: true;
+}
+
 /** Where a file is in the batch. */
 export type FileState =
   | { state: 'waiting' }
   | { state: 'working'; step: number; detail?: { key: TKey; params?: TParams } }
-  /** `leftOut`: what was asked for and could not be made, for the person to be told. */
-  | { state: 'done'; output: string; leftOut?: { key: TKey; params?: TParams } }
+  | { state: 'done'; output: string; leftOut?: LeftOut[] }
   | { state: 'failed'; step: number | null; key: TKey; params?: TParams; message?: string }
   | { state: 'cancelled' };
 

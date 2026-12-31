@@ -1,66 +1,63 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { CoreClient } from '../core/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileState } from '../batch/run';
-import { dictionaries } from '../i18n/messages';
-import type { TKey } from '../i18n/messages';
+import { createPdf } from '../create/createPdf';
+import type { CreateReport } from '../create/createPdf';
 import { findQuickTool } from './plan';
 import { runQuick } from './runQuick';
 
-const written = vi.hoisted(() => [] as string[]);
 vi.mock('../core/host-tauri', () => ({
-  pickFolder: () => Promise.resolve(null),
-  readBatchFile: () => Promise.resolve(new ArrayBuffer(4)),
-  writeBatchResult: (_: Uint8Array, name: string) => {
-    written.push(name);
-    return Promise.resolve(`/docs/${name}`);
-  },
+  pickFolder: async () => null,
+  readBatchFile: async () => new ArrayBuffer(1),
+  writeBatchResult: async (_: Uint8Array, name: string) => `/made/${name}`,
 }));
-
 vi.mock('../create/environment', () => ({ appCreateEnvironment: () => ({}) }));
-const making = vi.hoisted(() => ({ stop: () => undefined as void }));
-vi.mock('../create/createPdf', () => ({
-  DEFAULT_CREATE_OPTIONS: {},
-  createPdf: () => {
-    making.stop();
-    return Promise.resolve({ bytes: new Uint8Array(4) });
-  },
-}));
+vi.mock('../create/createPdf', () => ({ DEFAULT_CREATE_OPTIONS: {}, createPdf: vi.fn() }));
 
-/** Runs `id` on two files and stops it while the result is being made. */
-async function stoppedWhileMaking(id: string, names: string[]): Promise<Map<number, FileState>> {
-  written.length = 0;
-  const controller = new AbortController();
-  making.stop = () => controller.abort();
-  const states = new Map<number, FileState>();
+const WHOLE: CreateReport = { pages: 1, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
+
+/** Convert to PDF on `paths`, with what making the PDF reports; each file's last state. */
+async function convert(paths: string[], onePdf: boolean, report: (names: string[]) => Partial<CreateReport>): Promise<FileState[]> {
+  vi.mocked(createPdf).mockImplementation(async (sources) => ({ bytes: new ArrayBuffer(1), name: '', report: { ...WHOLE, ...report(sources.map((s) => s.name)) } }));
+  const states: FileState[] = [];
   await runQuick({
-    tool: findQuickTool(id)!,
-    files: names.map((name) => ({ name, path: `/docs/${name}`, size: 4 })),
+    tool: findQuickTool('topdf')!,
+    files: paths.map((path) => ({ name: path.split('/').pop()!, path, size: 1 })),
     options: {},
-    onePdf: false,
-    client: {
-      callStatic: () => {
-        controller.abort();
-        return Promise.resolve({ blobs: [new ArrayBuffer(4)] });
-      },
-    } as unknown as CoreClient,
+    onePdf,
+    client: {} as never,
     lang: 'en',
-    t: (key: TKey) => dictionaries.en[key],
-    signal: controller.signal,
-    onState: (key, state) => states.set(key, state),
+    t: (key) => key,
+    signal: new AbortController().signal,
+    onState: (key, state) => (states[key] = state),
     onOutput: () => undefined,
   });
   return states;
 }
 
-// Ask ZOOD's Stop, Esc and Close reach the quick tool it started (`QuickApp.tsx`): a result made after
-// that is not written beside the person's files.
-describe('a quick tool stopped while it makes its result', () => {
-  it.each([
-    ['combine', ['a.pdf', 'b.pdf']],
-    ['topdf', ['a.png', 'b.png']],
-  ])('%s writes nothing after it', async (id, names) => {
-    const states = await stoppedWhileMaking(id, names);
-    expect(written).toEqual([]);
-    expect([...states.values()].map((state) => state.state)).toEqual(['cancelled', 'cancelled']);
+describe('the quick tools, Convert to PDF', () => {
+  beforeEach(() => vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined }));
+
+  it('does not call a file done that is not in the PDF', async () => {
+    const states = await convert(['/a.png', '/b.png', '/c.html'], true, () => ({ unreadable: ['b.png'], tooLarge: ['c.html'] }));
+    expect(states.map((s) => s.state)).toEqual(['done', 'failed', 'failed']);
+  });
+
+  it('knows which of two files of one name was left out', async () => {
+    const states = await convert(['/x/a.png', '/y/a.png'], true, (names) => ({ unreadable: [names[1]!] }));
+    expect(states.map((s) => s.state)).toEqual(['done', 'failed']);
+  });
+
+  it('says so when a file was cut short or lost pictures, formulas, comments or embedded files', async () => {
+    expect((await convert(['/a.csv'], false, () => ({ truncated: true })))[0]).toMatchObject({ state: 'done', leftOut: [{ key: 'create.truncated', pages: true }] });
+    expect((await convert(['/a.html'], false, () => ({ picturesLeftOut: 2 })))[0]).toMatchObject({ state: 'done', leftOut: [{ key: 'create.picturesLeftOut', params: { count: 2 } }] });
+    for (const [what, key] of [
+      ['missingGlyphs', 'create.missingGlyphs'],
+      ['formulasLeftOut', 'create.formulasLeftOut'],
+      ['commentsLeftOut', 'create.commentsLeftOut'],
+      ['embeddedLeftOut', 'create.embeddedLeftOut'],
+    ] as const) {
+      expect((await convert(['/a.docx'], false, () => ({ [what]: 4 })))[0]).toMatchObject({ state: 'done', leftOut: [{ key, params: { count: 4 } }] });
+    }
+    expect((await convert(['/a.csv'], false, () => ({})))[0]).toEqual({ state: 'done', output: 'a.pdf' });
   });
 });

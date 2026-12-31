@@ -5,10 +5,11 @@ import { createRuntime, handleRequest } from '../core/handlers';
 import type { CoreRequest } from '../core/protocol';
 import type { CoreModule } from '../core/types';
 import { blockText } from './blocks';
-import type { Block, SectionBlock, TableBlock } from './blocks';
+import type { Block, ImageBlock, SectionBlock, TableBlock } from './blocks';
 import { DEFAULT_CREATE_OPTIONS, createPdf } from './createPdf';
 import type { CreateEnvironment, CreateResult } from './createPdf';
 import { readDocx } from './docx';
+import { documentFaces } from './faces';
 
 /**
  * Nothing a Word file says may be lost without a word: documents with a word
@@ -85,6 +86,10 @@ interface Extra {
   endnotes?: Record<string, string>;
   settings?: string;
   section?: string;
+  styles?: string;
+  comments?: string;
+  /** SmartArt's words (`word/diagrams/data1.xml`), related as `smart`. */
+  smart?: string;
 }
 
 const SIZE = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>';
@@ -95,8 +100,10 @@ function wordFile(body: string, extra: Extra = {}): Uint8Array {
     `<Relationship Id="emf" Type="${REL}/image" Target="media/old.emf"/>`,
     `<Relationship Id="web" Type="${REL}/hyperlink" Target="https://example.sa/x" TargetMode="External"/>`,
   ];
+  if (extra.smart) links.push(`<Relationship Id="smart" Type="${REL}/diagramData" Target="diagrams/data1.xml"/>`);
   const own = [`<Relationship Id="num" Type="${REL}/numbering" Target="numbering.xml"/>`, `<Relationship Id="set" Type="${REL}/settings" Target="settings.xml"/>`];
-  const types: string[] = [];
+  if (extra.styles) own.push(`<Relationship Id="sty" Type="${REL}/styles" Target="styles.xml"/>`);
+  const types: string[] = extra.styles ? [`<Override PartName="/word/styles.xml" ContentType="${CT}.styles+xml"/>`] : [];
   const files: Record<string, Uint8Array> = {};
   const rels = (list: string[]) => strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.join('')}</Relationships>`);
   const part = (name: string, kind: string, xml: string) => {
@@ -134,6 +141,9 @@ function wordFile(body: string, extra: Extra = {}): Uint8Array {
     'word/media/red.png': RED,
     'word/media/old.emf': new Uint8Array(64),
     ...files,
+    ...(extra.styles ? { 'word/styles.xml': strToU8(`<w:styles ${NS}>${extra.styles}</w:styles>`) } : {}),
+    ...(extra.comments ? { 'word/comments.xml': strToU8(`<w:comments ${NS}>${extra.comments}</w:comments>`) } : {}),
+    ...(extra.smart ? { 'word/diagrams/data1.xml': strToU8(extra.smart) } : {}),
   });
 }
 
@@ -375,6 +385,100 @@ describe('each section’s headers and footers', () => {
   });
 });
 
+/** One line of a border as Word writes it. */
+const line = (side: string, val = 'single', sz = 8, color = 'FF0000') => `<w:${side} w:val="${val}" w:sz="${sz}" w:space="0" w:color="${color}"/>`;
+const grid = (rows: string, props = '') =>
+  `<w:tbl><w:tblPr>${props}<w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid>${'<w:gridCol w:w="3000"/>'.repeat(3)}</w:tblGrid>${rows}</w:tbl>`;
+const threeByThree = ['A', 'B', 'C'].map((row) => tr([1, 2, 3].map((k) => tc(say(`${row}${k}`))).join(''))).join('');
+/** Table Grid, and a style with a ruled heading row and shaded bands, as Word's own have. */
+const STYLES = `<w:style w:type="table" w:default="1" w:styleId="Normal0"><w:name w:val="Normal Table"/></w:style>
+<w:style w:type="table" w:styleId="Grid"><w:name w:val="Table Grid"/><w:basedOn w:val="Normal0"/><w:tblPr><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((e) => line(e, 'single', 4, 'auto')).join('')}</w:tblBorders></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="Plain"><w:name w:val="Plain"/><w:basedOn w:val="Normal0"/><w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblBorders>${line('top')}${line('bottom')}</w:tblBorders></w:tblPr>
+<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:tcPr><w:tcBorders>${line('bottom', 'single', 16, '0000FF')}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="1F3864"/></w:tcPr></w:tblStylePr>
+<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/></w:tcPr></w:tblStylePr></w:style>`;
+
+describe('a table has the borders Word gives it', () => {
+  const read = (rows: string, props = '') => {
+    const [found] = readDocx(wordFile(grid(rows, props), { styles: STYLES })).blocks.filter((b): b is TableBlock => b.type === 'table');
+    return found!;
+  };
+  /** Which sides each cell has a border on: `tbse`. */
+  const sides = (t: TableBlock) => t.rows.map((row) => row.map((c) => Object.entries(c.borders ?? {}).filter(([, v]) => v).map(([k]) => k[0]).sort().join('')));
+
+  it('has none where neither it nor its style gives any: a letterhead has no boxes', () => {
+    const t = read(threeByThree);
+    expect(t.ownBorders).toBe(true);
+    expect(sides(t).flat().join('')).toBe('');
+  });
+
+  it('takes its style’s, black where they are automatic', () => {
+    const t = read(threeByThree, '<w:tblStyle w:val="Grid"/>');
+    expect(new Set(sides(t).flat())).toEqual(new Set(['best']));
+    expect(t.rows[0]![0]!.borders!.top).toEqual({ color: '#000000', width: 0.5 });
+  });
+
+  it('takes a style’s heading row and bands, borders, shade and white words', () => {
+    const t = read(threeByThree, '<w:tblStyle w:val="Plain"/><w:tblLook w:val="0420"/>');
+    expect(sides(t)).toEqual([['bt', 'bt', 'bt'], ['', '', ''], ['b', 'b', 'b']]);
+    expect(t.rows[0]![0]).toMatchObject({ bold: true, color: '#ffffff', fill: '#1f3864', borders: { bottom: { color: '#0000ff', width: 2 } } });
+    expect(t.rows.map((row) => row[1]!.fill)).toEqual(['#1f3864', '#ddeeff', undefined]);
+    // The table asks for neither: only the style's own two rules.
+    expect(sides(read(threeByThree, '<w:tblStyle w:val="Plain"/><w:tblLook w:val="0600"/>'))).toEqual([['t', 't', 't'], ['', '', ''], ['b', 'b', 'b']]);
+  });
+
+  it('puts the table’s own over its style’s, and a cell’s over both', () => {
+    const none = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((e) => line(e, 'nil')).join('');
+    const bare = `<w:tblStyle w:val="Grid"/><w:tblBorders>${none}</w:tblBorders>`;
+    expect(sides(read(threeByThree, bare)).flat().join('')).toBe('');
+    const one = read(tr(tc(say('A'), `<w:tcBorders>${line('bottom', 'double', 400)}</w:tcBorders>`) + tc(say('B')) + tc(say('C'))), bare);
+    expect(one.rows[0]![0]!.borders).toEqual({ bottom: { color: '#ff0000', width: 6 } });
+    const cut = read(tr(tc(say('A'), `<w:tcBorders>${line('top', 'nil')}${line('left', 'nil')}</w:tcBorders>`) + tc(say('B')) + tc(say('C'))), '<w:tblStyle w:val="Grid"/>');
+    expect(sides(cut)[0]).toEqual(['be', 'best', 'best']);
+  });
+
+  it('keeps the box round a cell whose table inside has none of its own', () => {
+    const inner = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="1500"/></w:tblGrid>${tr(tc(say('I1')) + tc(say('I2')))}${tr(tc(say('I3')) + tc(say('I4')))}</w:tbl>`;
+    const t = read(tr(tc(say('L')) + tc(inner + p('')) + tc(say('R'))), '<w:tblStyle w:val="Grid"/>');
+    expect(sides(t).map((row) => row.slice(1, 3))).toEqual([['st', 'et'], ['bs', 'be']]);
+  });
+});
+
+describe('what Word does that is said or kept', () => {
+  it('starts a picture with no alignment at the margin, on its paragraph’s side', () => {
+    const images = readDocx(wordFile(p(picture('pic')) + p(picture('pic'), '<w:bidi/>') + p(picture('pic'), '<w:jc w:val="center"/>'))).blocks.filter((b): b is ImageBlock => b.type === 'image');
+    expect(images.map((i) => [i.align, i.dir])).toEqual([['start', 'ltr'], ['start', 'rtl'], ['center', 'ltr']]);
+  });
+
+  it('says where a section’s page numbers start again and in what numerals', () => {
+    const number = (props: string) => `<w:sectPr>${SIZE}<w:pgNumType ${props}/></w:sectPr>`;
+    const doc = readDocx(wordFile(say('a', number('w:fmt="lowerRoman"')) + say('b', number('w:start="1"')) + say('c')));
+    expect(doc.blocks.filter((b) => b.type === 'section')).toEqual([
+      { type: 'section', numbers: 'lowerRoman' },
+      { type: 'section', start: 1 },
+    ]);
+  });
+
+  it('counts comments and files embedded whole, and keeps SmartArt’s words', () => {
+    const smart = `<w:r><w:drawing><wp:inline><wp:extent cx="99" cy="99"/><a:graphic><a:graphicData uri="x"><dgm:relIds xmlns:dgm="urn:d" r:dm="smart"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    const doc = readDocx(
+      wordFile(p(r('BEFORE') + smart) + '<w:altChunk r:id="chunk"/>', {
+        comments: `<w:comment w:id="1">${say('COMMENTED')}</w:comment><w:comment w:id="2">${say('AGAIN')}</w:comment>`,
+        smart: `<dgm:dataModel xmlns:dgm="urn:d" xmlns:a="urn:a"><dgm:ptLst><dgm:pt><dgm:t><a:bodyPr/><a:p><a:r><a:t>SMARTONE</a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt type="pres"><dgm:t><a:p><a:endParaRPr/></a:p></dgm:t></dgm:pt><dgm:pt><dgm:t><a:p><a:r><a:t>SMARTTWO</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`,
+      }),
+    );
+    says(everyWord(doc.blocks), ['BEFORE', 'SMARTONE', 'SMARTTWO'], ['COMMENTED']);
+    expect(doc).toMatchObject({ commentsLeftOut: 2, embeddedLeftOut: 1, picturesLeftOut: 1 });
+  });
+
+  it('finds the faces of a table of 30,000 cells at once (it took minutes)', async () => {
+    const cell = { text: `• ${'item '.repeat(40)}`, font: 'Cambria' };
+    const table: TableBlock = { type: 'table', rows: Array.from({ length: 3000 }, () => Array.from({ length: 10 }, () => cell)) };
+    const start = performance.now();
+    await documentFaces({ fonts: async () => ['Amiri', 'Inter'].map((name) => ({ name, bytes: new ArrayBuffer(4) })) }, [table], [], []);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
 describe.runIf(haveCore)('every word of a Word file is in its PDF once', () => {
   for (const { name, body, extra, shown, hidden } of PLACES) {
     it(name, { timeout: 60_000 }, async () => {
@@ -423,5 +527,24 @@ describe.runIf(haveCore)('every word of a Word file is in its PDF once', () => {
     expect(pictures.map((list) => list.length)).toEqual([2, 0, 0]);
     // The logo keeps its size though the top margin is lower than it.
     expect(pictures[0]!.map(([w]) => Math.round(w!)).sort()).toEqual([200, 60]);
+  });
+
+  it('draws a letterhead with no boxes, its logo over the rows it is merged down', { timeout: 60_000 }, async () => {
+    const down = '<w:vMerge/>';
+    const { all, pictures, result } = await make(
+      'letterhead',
+      wordFile(
+        grid(
+          tr(tc(p(picture('pic', 100, 50)), '<w:vMerge w:val="restart"/>') + tc(say('LNAME')) + tc(say('LPHONE'))) +
+            tr(tc(p(''), down) + tc(say('LSTREET')) + tc(say('LFAX'))) +
+            tr(tc(p(''), down) + tc(say('LCITY')) + tc(say('LMAIL'))),
+        ) + grid(threeByThree, '<w:tblStyle w:val="Plain"/><w:tblLook w:val="0420"/>') + p('') + p(picture('pic', 60, 24)) + p(picture('pic', 60, 24), '<w:bidi/>') + grid(threeByThree, '<w:tblStyle w:val="Grid"/>') + p(''),
+        { styles: STYLES },
+      ),
+    );
+    says(all, ['LNAME', 'LPHONE', 'LSTREET', 'LFAX', 'LCITY', 'LMAIL']);
+    expect(result.report.pages).toBe(1);
+    // The margins are an inch: a picture alone starts on its paragraph's side.
+    expect(pictures[0]!.map(([, , , , x]) => Math.round(x!))).toEqual([76, 72, 463]);
   });
 });

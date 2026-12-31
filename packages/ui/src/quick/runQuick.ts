@@ -4,6 +4,7 @@ import { getSettings } from '../state/settings';
 import { outputFor } from './output';
 import type { Output } from './output';
 import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
+import type { CreateReport } from '../create/createPdf';
 import { appCreateEnvironment } from '../create/environment';
 import type { Lang, TKey, TParams } from '../i18n/messages';
 import { dictionaries } from '../i18n/messages';
@@ -14,7 +15,7 @@ import type { PdfiumTools } from '../batch/pdfium';
 import { friendlyError, rawMessage } from '../batch/friendlyError';
 import type { FailedPhase } from '../batch/friendlyError';
 import { runBatch } from '../batch/run';
-import type { FileState } from '../batch/run';
+import type { FileState, LeftOut } from '../batch/run';
 import type { SequenceStep } from '../batch/steps';
 import { emptyParts, splitGroups } from './plan';
 import type { QuickTool, SplitOptions } from './plan';
@@ -169,7 +170,7 @@ async function splitAll({ files, options, client, password, signal, onState, onO
         const empty = emptyParts(options as SplitOptions, open.pageCount);
         // Each part keeps its own direction, so "9-" reads the same in an Arabic sentence.
         const parts = empty.map((part) => `\u2066${part}\u2069`).join(', ');
-        const leftOut = empty.length > 0 ? { key: 'quick.split.leftOut' as const, params: { name: file.name, parts, count: open.pageCount } } : undefined;
+        const leftOut = empty.length > 0 ? [{ key: 'quick.split.leftOut' as const, params: { name: file.name, parts, count: open.pageCount }, pages: true as const }] : undefined;
         onState(key, signal.aborted ? { state: 'cancelled' } : { state: 'done', output: baseName(first), leftOut });
       } finally {
         void open.free();
@@ -193,7 +194,9 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
     }
     group.forEach((key) => onState(key, { state: 'working', step: 0 }));
     try {
-      const sources = await Promise.all(group.map(async (key) => ({ name: files[key]!.name, bytes: await readBatchFile(files[key]!.path) })));
+      // The report names files, and two from different folders can share a name.
+      const names = group.map((key, at) => (group.slice(0, at).some((other) => files[other]!.name === files[key]!.name) ? `${at + 1}/${files[key]!.name}` : files[key]!.name));
+      const sources = await Promise.all(group.map(async (key, at) => ({ name: names[at]!, bytes: await readBatchFile(files[key]!.path) })));
       const result = await createPdf(sources, DEFAULT_CREATE_OPTIONS, environment);
       if (signal.aborted) {
         group.forEach((key) => onState(key, { state: 'cancelled' }));
@@ -203,11 +206,42 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
       const fileName = out.name(first.name, group.length > 1 ? t('quick.suffix.together') : '', 'pdf');
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));
       onOutput(group[0]!, written);
-      group.forEach((key) => onState(key, { state: 'done', output: baseName(written) }));
+      const leftOut = lostIn(result.report);
+      group.forEach((key, at) => {
+        if (result.report.tooLarge.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'batch.error.tooBig' });
+        else if (result.report.unreadable.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'create.unreadable', params: { names: files[key]!.name } });
+        // Said once for the PDF, on its first file.
+        else onState(key, { state: 'done', output: baseName(written), ...(leftOut.length > 0 ? { leftOut: leftOut.splice(0) } : {}) });
+      });
     } catch (error) {
       group.forEach((key) => onState(key, failure(error)));
     }
   }
+}
+
+/** What a report counts as not in the PDF. Another count added to it does not compile until it is said here too. */
+type Counted = Exclude<{ [K in keyof CreateReport]: CreateReport[K] extends number ? K : never }[keyof CreateReport], 'pages'>;
+const SAID: Record<Counted, TKey> = {
+  missingGlyphs: 'create.missingGlyphs',
+  picturesLeftOut: 'create.picturesLeftOut',
+  formulasLeftOut: 'create.formulasLeftOut',
+  commentsLeftOut: 'create.commentsLeftOut',
+  embeddedLeftOut: 'create.embeddedLeftOut',
+};
+
+/** What a new PDF does not have of its files, as the Create panel says it. */
+function lostIn(report: CreateReport): LeftOut[] {
+  const lost: LeftOut[] = [];
+  if (report.truncated) lost.push({ key: 'create.truncated', pages: true });
+  for (const what of Object.keys(SAID) as Counted[]) {
+    if (report[what] > 0) lost.push({ key: SAID[what], params: { count: report[what] } });
+  }
+  return lost;
+}
+
+/** Whether a file ended with pages or rows missing from its result: never to be shown as simply done. */
+export function cutShort(state: FileState): boolean {
+  return state.state === 'done' && (state.leftOut ?? []).some((what) => what.pages);
 }
 
 /** Whether a failed file only wants its password: the quick window can ask for it. */

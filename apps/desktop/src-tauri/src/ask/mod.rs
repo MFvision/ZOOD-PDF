@@ -562,6 +562,10 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
             tapped: opened == Opened::Tapped,
         },
     );
+    // Not when the keys came up while the screen was being read.
+    if LISTEN_TURN.load(Ordering::Relaxed) == turn {
+        bubble_listens(app, true);
+    }
     // Reading Explorer's selection takes a moment; the island is up already.
     let files = crate::ring::selected_files();
     if let Ok(mut moment) = state.moment.lock() {
@@ -1022,7 +1026,15 @@ fn show_glow<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// The bubble glows while Ask ZOOD listens. Told by name: a page hears only
+/// what is sent to its own window, not what the island and the glow are told.
+fn bubble_listens<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let _ = app.emit_to(crate::presence::BUBBLE_LABEL, LISTEN_EVENT, on);
+}
+
+/// Listening is over, however it ended.
 fn hide_glow<R: Runtime>(app: &AppHandle<R>) {
+    bubble_listens(app, false);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window(GLOW_LABEL) {
