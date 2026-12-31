@@ -3,7 +3,7 @@
 # Windows is stood in for here:
 #   the installer        stand-in-installer.sh puts the program in place
 #   the registry         three keys, as Tauri's installer and windows/hooks.nsh
-#                        leave them: the open command WITHOUT quotes round the
+#                        leave them: the open command with quotes round the
 #                        program, in a folder with a space ("ZOOD PDF")
 #   the shell            [Shell]::OpenWithClass starts the registered program
 #                        with the file, as "Open with" does; Start-Process on
@@ -62,7 +62,7 @@ function Start-Process { param($FilePath, $ArgumentList, [switch]$PassThru, [swi
 }
 
 $registry = @{
-  'HKCU:\Software\Classes\ZoodPDF.Document\shell\open\command' = @{ '' = "$program `"%1`"" }
+  'HKCU:\Software\Classes\ZoodPDF.Document\shell\open\command' = @{ '' = "`"$program`" `"%1`"" }
   'HKCU:\Software\Classes\.pdf' = @{ '' = 'ZoodPDF.Document' }
   'HKCU:\Software\Classes\.pdf\OpenWithProgids' = @{ 'ZoodPDF.Document' = '' }
 }

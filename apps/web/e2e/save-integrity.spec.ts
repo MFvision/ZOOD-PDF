@@ -53,7 +53,8 @@ let counter = 0;
 async function taken(download: Download): Promise<Saved> {
   counter += 1;
   const name = download.suggestedFilename();
-  const path = `test-results/integrity-${counter}-${name}`;
+  // The worker's own: two side by side wrote over each other's file, and one opened the other's (2026-12-31).
+  const path = `test-results/integrity-${process.pid}-${counter}-${name}`;
   await download.saveAs(path);
   const bytes = readFileSync(path);
   // `readSaved` refuses a file that is not a sound PDF before it says what is in it.
@@ -209,6 +210,49 @@ function viewSignatures(page: Page): Promise<{ angles: number[]; writing: boolea
         .map((object) => object?.rotation ?? 0),
       writing: state?.hasPendingChanges === true,
     };
+  });
+}
+
+/**
+ * The kinds of mark the view can put on a page, by EmbedPDF's number for each,
+ * with what each needs to be drawn. The picture stamp and the drawing are what
+ * a signature is made of.
+ */
+const STROKE = { color: 'transparent', strokeColor: '#ff0000', strokeWidth: 2, strokeStyle: 1, opacity: 1 };
+const over = (y: number) => ({ origin: { x: 100, y }, size: { width: 120, height: 24 } });
+const MARKS: readonly ((y: number) => Record<string, unknown>)[] = [
+  () => ({ type: 1, contents: 'before', strokeColor: '#ffff00', opacity: 1 }), // note
+  () => ({ type: 3, contents: 'before', fontFamily: 4, fontSize: 12, fontColor: '#000000', textAlign: 0, verticalAlign: 0, opacity: 1 }), // words
+  (y) => ({ type: 4, ...STROKE, linePoints: { start: { x: 105, y: y + 4 }, end: { x: 210, y: y + 20 } } }), // line
+  () => ({ type: 5, ...STROKE }), // square
+  () => ({ type: 6, ...STROKE }), // circle
+  (y) => ({ type: 7, ...STROKE, vertices: [{ x: 105, y: y + 4 }, { x: 210, y: y + 6 }, { x: 150, y: y + 20 }] }), // polygon
+  (y) => ({ type: 9, strokeColor: '#ffff00', opacity: 1, segmentRects: [over(y)] }), // highlight
+  (y) => ({ type: 10, strokeColor: '#00ff00', opacity: 1, segmentRects: [over(y)] }), // underline
+  (y) => ({ type: 12, strokeColor: '#00ff00', opacity: 1, segmentRects: [over(y)] }), // strikeout
+  () => ({ type: 13 }), // picture stamp
+  (y) => ({ type: 15, ...STROKE, inkList: [{ points: [{ x: 105, y: y + 4 }, { x: 160, y: y + 20 }, { x: 210, y: y + 6 }] }] }), // drawing
+];
+
+interface MarkScope {
+  createAnnotation(page: number, mark: object, context?: object): void;
+  updateAnnotation(page: number, id: string, patch: object): void;
+  getState(): { hasPendingChanges?: boolean; pages?: Record<number, string[]>; byUid?: Record<string, { object: { type: number; contents?: string; rect: { origin: { x: number; y: number } } } }> };
+}
+
+/** Every mark on page 1 of the view but the form's field: its kind, its place to the nearest 5 points, its words. */
+function viewMarks(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    type Registry = { getPlugin(id: string): { provides(): { getActiveDocumentId(): string; forDocument(id: string): MarkScope } } };
+    const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<Registry> }).registry;
+    const id = registry.getPlugin('document-manager').provides().getActiveDocumentId();
+    const { pages, byUid } = registry.getPlugin('annotation').provides().forDocument(id).getState();
+    const near = (value: number) => Math.round(value / 5) * 5;
+    return (pages?.[0] ?? [])
+      .map((uid) => byUid![uid]!.object)
+      .filter(({ type }) => type !== 20)
+      .map(({ type, rect, contents }) => `${type} at ${near(rect.origin.x)},${near(rect.origin.y)} ${contents ?? ''}`.trim())
+      .sort();
   });
 }
 
@@ -397,6 +441,56 @@ test.describe('Save straight after a change, on a long file', () => {
     expect(inks(saved!.bytes), 'and from the saved file').toBe(0);
     expect(saved!.file.pages).toBe(PAGES);
     await expect(documentStatus(page)).not.toContainText('Edited');
+  });
+
+  // Signatures are one kind of mark of many: the rest are written the same way.
+  test('Comment: every kind of mark, changed twice in the same breath, is saved as it is on screen', async ({ page, stayLocal: _ }) => {
+    await openLong(page);
+    await chooseTool(page, 'Comment');
+    const save = await saveButton(page).elementHandle();
+    const downloading = page.waitForEvent('download', { timeout: 100_000 });
+    await page.evaluate(
+      async ({ marks, press }) => {
+        type Registry = { getPlugin(id: string): { provides(): { getActiveDocumentId(): string; forDocument(id: string): MarkScope } } };
+        const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+        const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<Registry> }).registry;
+        const id = registry.getPlugin('document-manager').provides().getActiveDocumentId();
+        const scope = registry.getPlugin('annotation').provides().forDocument(id);
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [40, 8];
+        canvas.getContext('2d')!.fillRect(0, 0, 40, 8);
+        const data = await (await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)))).arrayBuffer();
+        // A note is an icon of one size, 20 by 20, whatever it is given.
+        const sizeOf = (mark: Record<string, unknown>) => (mark.type === 1 ? { width: 20, height: 20 } : { width: 120, height: 24 });
+        const top = (index: number) => 100 + index * 40;
+        marks.forEach((mark, index) => {
+          const rect = { origin: { x: 100, y: top(index) }, size: sizeOf(mark) };
+          scope.createAnnotation(0, { id: `mark-${index}`, pageIndex: 0, rect, created: new Date(), flags: ['print'], ...mark }, mark.type === 13 ? { data } : undefined);
+        });
+        // Placed and written: what follows is two changes of marks the file has.
+        await turn();
+        while (scope.getState().hasPendingChanges) await turn();
+        for (const by of [10, 20]) {
+          marks.forEach((mark, index) => {
+            const words = 'contents' in mark ? { contents: `after ${by}` } : {};
+            scope.updateAnnotation(0, `mark-${index}`, { rect: { origin: { x: 100 + by, y: top(index) }, size: sizeOf(mark) }, ...words });
+          });
+          await turn();
+        }
+        (press as HTMLElement).click();
+      },
+      { marks: MARKS.map((mark, index) => mark(100 + index * 40)), press: save },
+    );
+    const saved = await taken(await downloading);
+    const onScreen = await viewMarks(page);
+    expect(onScreen).toHaveLength(MARKS.length);
+    for (const mark of onScreen) expect(mark).toContain(' at 120,');
+    await expect(documentStatus(page)).not.toContainText('Edited');
+
+    await page.reload();
+    await openPdf(page, saved.path);
+    await expect(documentStatus(page)).toContainText(`of ${PAGES}`);
+    await expect.poll(() => viewMarks(page), { message: 'the marks in the saved file' }).toEqual(onScreen);
   });
 
   test('another tab and back, straight after a change: the change is still there, and in the saved file', async ({ page, stayLocal: _ }) => {

@@ -1,5 +1,5 @@
-import { aboutOthers } from '../../forms/blankOffers';
-import type { Placed } from '../../forms/blankOffers';
+import { aboutOthers, rolesOf } from '../../forms/blankOffers';
+import type { PageWord, Placed } from '../../forms/blankOffers';
 import type { CoreClient } from '../../core/client';
 import type { TextLineData } from '../../core/types';
 import type { FormModel, PageRect } from '../../forms/formTypes';
@@ -181,12 +181,17 @@ export function fillableFields(model: FormModel, linesOf: (page: number) => read
     });
   // "Mobile" under "Guarantor details" is the guarantor's, on a form with fields as on a scan of one.
   const rects = new Map(model.fields.map((field) => [field.name, field.widgets[0]?.rect]));
-  for (const [page, words] of pieces) {
+  const pages = [...pieces].map(([page, lines]) => {
     const places = fields.flatMap((field): Placed[] => {
       const rect = field.page === page + 1 ? rects.get(field.name) : undefined;
       return rect ? [{ id: field.name, kind: 'text', name: field.label, tooltip: field.label, named: field.label !== '', rect, rtl: /[؀-ۿ]/.test(field.label) }] : [];
     });
-    const others = aboutOthers(places, words.map((line) => ({ text: line.text, bbox: [line.x, line.y, line.x + line.width, line.y + line.height] })));
+    return { page, places, words: lines.map((line): PageWord => ({ text: line.text, bbox: [line.x, line.y, line.x + line.width, line.y + line.height] })) };
+  });
+  // The owner may be on one page and the tenant on the next.
+  const roles = new Set(pages.flatMap(({ places, words }) => [...rolesOf(places, words)]));
+  for (const { page, places, words } of pages) {
+    const others = aboutOthers(places, words, roles);
     for (const field of fields) if (field.page === page + 1 && others.has(field.name)) field.asked = true;
   }
   return fields;

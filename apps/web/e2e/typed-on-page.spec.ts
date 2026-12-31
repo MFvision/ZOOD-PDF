@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
-import { core } from './pdfBytes';
+import { core, turnedCopy } from './pdfBytes';
 
 /**
  * Fill & sign › Type on the page, and Comment › Text box: what a person types
@@ -863,22 +863,9 @@ test.describe('a number alone', () => {
 });
 
 test.describe('on a page that is stored turned', () => {
-  /** The invoice with its page turned a quarter (/Rotate 90): wider than it is tall. */
-  async function turnedInvoice(): Promise<string> {
-    const { Document } = (await core()) as unknown as {
-      Document: { open(bytes: Uint8Array): { call(op: string, args: string, blobs: Uint8Array[]): unknown; save(): Uint8Array; free(): void } };
-    };
-    const source = Document.open(new Uint8Array(readFileSync(INVOICE)));
-    source.call('pages.rotate', JSON.stringify({ pages: [0], quarterTurns: 1 }), []);
-    const path = 'test-results/typed-on-page-turned-source.pdf';
-    mkdirSync('test-results', { recursive: true });
-    writeFileSync(path, source.save());
-    source.free();
-    return path;
-  }
-
   test('the words stand upright where the page was clicked, and are dragged the way the hand goes', async ({ page, stayLocal: _stayLocal }) => {
-    const file = await turnedInvoice();
+    // The invoice with its page turned a quarter (/Rotate 90): wider than it is tall.
+    const file = await turnedCopy(INVOICE, 1, 'test-results/typed-on-page-turned-source.pdf');
     await startTyping(page, file);
     const sheet = await sheetOf(page, 841.89);
     // The empty strip along the start of the page as it is seen now.

@@ -301,7 +301,8 @@
 }
 
 .command-button:disabled {
-  color: var(--tertiary-label);
+  color: var(--secondary-label);
+  opacity: 1;
 }
 
 .ribbon-separator {

@@ -297,6 +297,13 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
     if under_headings(&mut bands, &placed, &cells, rows) {
         placed = cells.iter().map(|c| places(c, &bands)).collect();
     }
+    // Texts with a wide gap between them that stand over one and the same
+    // column: in half of the lines, it is no column. Two lines of a form with
+    // blanks to write on ("Date: ____ Place: ____") line up in nothing.
+    let shared = |p: &&Vec<(usize, usize)>| p.windows(2).any(|w| w[1].0 <= w[0].1);
+    if placed.iter().filter(shared).count() * 2 >= rows.len() {
+        return None;
+    }
     let cols = bands.len();
     if !(2..=MOST_COLUMNS).contains(&cols) || cells.iter().all(|c| is_equation(c)) {
         return None;

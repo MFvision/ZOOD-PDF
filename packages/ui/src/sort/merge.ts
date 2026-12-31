@@ -1,5 +1,6 @@
 import { createPdf, DEFAULT_CREATE_OPTIONS } from '../create/createPdf';
 import type { CreateEnvironment, CreateFile } from '../create/createPdf';
+import { wholeInOne } from './plan';
 
 /**
  * One PDF of `pictures`, a page each. The pictures are put away once it is
@@ -8,6 +9,6 @@ import type { CreateEnvironment, CreateFile } from '../create/createPdf';
  */
 export async function pdfOfPictures(pictures: readonly CreateFile[], env: CreateEnvironment): Promise<ArrayBuffer> {
   const { bytes, report } = await createPdf(pictures, DEFAULT_CREATE_OPTIONS, env);
-  if (report.unreadable.length + report.tooLarge.length + report.cutShort.length > 0) throw new Error('E_SORT: a picture could not be read whole');
+  if (!wholeInOne(report) || report.cutShort.length > 0) throw new Error('E_SORT: a picture could not be read whole');
   return bytes;
 }

@@ -1,4 +1,3 @@
-import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -35,7 +34,8 @@ final class ShareViewController: UIViewController {
 final class ShareState {
     enum Phase: Equatable {
         case saving
-        case saved(count: Int)
+        /// What was taken, and what was not.
+        case saved(ShareIntake.Taken)
         /// The system's description of what went wrong, or one of the
         /// extension's own messages (a key of its String Catalog).
         case failed(LocalizedStringKey)
@@ -43,109 +43,28 @@ final class ShareState {
 
     var phase: Phase = .saving
 
-    /// How many pictures one share turns into pages: an extension has
-    /// little memory.
-    static let maxPictures = 20
+    /// The largest side a picture is kept at before it becomes a page.
+    private static let maxPixels = 2200
 
     func save(_ providers: [NSItemProvider]) async {
-        let inbox = AppGroup.ensure(AppGroup.inboxURL)
-        var saved = 0
-        var lastError: String?
-        var pictures: [Data] = []
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
-                switch await Self.copy(provider, into: inbox) {
-                case .success: saved += 1
-                case let .failure(error): lastError = error.localizedDescription
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier), pictures.count < Self.maxPictures {
-                if let data = await Self.load(provider, type: UTType.image.identifier) {
-                    pictures.append(data)
-                }
-            }
-        }
-        if !pictures.isEmpty {
-            do {
-                let bytes = try await PicturePDF.make(pictures)
-                // A file name is a String, so this one is localized as one.
-                let name = String(localized: "Pictures \(Date.now.formatted(date: .abbreviated, time: .shortened))")
-                try bytes.write(to: ShareInbox.freeName("\(name).pdf", in: inbox), options: .atomic)
-                saved += 1
-            } catch {
-                lastError = error.localizedDescription
-            }
-        }
-        if saved > 0 {
-            phase = .saved(count: saved)
+        let taken = await ShareIntake.take(
+            providers, into: AppGroup.ensure(AppGroup.inboxURL),
+            // A file name is a String, so this one is localized as one.
+            picturesName: String(localized: "Pictures \(Date.now.formatted(date: .abbreviated, time: .shortened))"),
+            read: { data, pages, bytes in
+                await PicturePages.reading(data, maxPixels: ShareState.maxPixels, room: .init(pages: pages, bytes: bytes))
+                    .map { ShareIntake.Pages(pages: $0.pages, unreadable: $0.unreadable, over: $0.over) }
+            },
+            makePDF: { try? await PicturePages.pdf(of: $0) })
+        if taken.saved > 0 {
+            phase = .saved(taken)
             await ArrivalNotice.post(title: String(localized: "Saved to ZOOD PDF"),
                                      body: String(localized: "Tap to open what you shared."))
+        } else if let problem = taken.problem {
+            phase = .failed(LocalizedStringKey(problem))
         } else {
-            phase = .failed(lastError.map { LocalizedStringKey($0) } ?? "Nothing shared was a PDF or a picture.")
+            phase = .failed("Nothing shared was a PDF or a picture that can be read.")
         }
-    }
-
-    /// Copies the provider's file into the Inbox. The file the provider
-    /// hands over lives only inside its handler, so the copy happens there.
-    private static func copy(_ provider: NSItemProvider, into inbox: URL) async -> Result<URL, any Error> {
-        await withCheckedContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
-                guard let url else {
-                    continuation.resume(returning: .failure(error ?? CocoaError(.fileNoSuchFile)))
-                    return
-                }
-                let name = url.lastPathComponent.isEmpty ? "Document.pdf" : url.lastPathComponent
-                do {
-                    continuation.resume(returning: .success(try ShareInbox.put(url, named: name, in: inbox)))
-                } catch {
-                    continuation.resume(returning: .failure(error))
-                }
-            }
-        }
-    }
-
-    /// A picture's bytes, from a file or from data, whichever the sharer gives.
-    private static func load(_ provider: NSItemProvider, type: String) async -> Data? {
-        let fromFile: Data? = await withCheckedContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
-                continuation.resume(returning: url.flatMap { try? Data(contentsOf: $0) })
-            }
-        }
-        if let fromFile { return fromFile }
-        return await withCheckedContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
-                continuation.resume(returning: data)
-            }
-        }
-    }
-}
-
-/// Pictures into one PDF through the core, each bounded in size first.
-enum PicturePDF {
-    static let maxPixels = 2200
-
-    static func make(_ pictures: [Data]) async throws -> Data {
-        struct Args: Encodable {
-            let paper = "own"
-            let orientation = "auto"
-            let margin = 0
-        }
-        let prepared = pictures.compactMap(shrink)
-        guard !prepared.isEmpty else { throw CoreError.arguments("no picture could be read") }
-        let reply = try await Core.callStatic(op: "create.images", args: Args(), blobs: prepared)
-        guard let bytes = reply.blobs.first else { throw CoreError.badReply("create.images answered no bytes") }
-        return bytes
-    }
-
-    private static func shrink(_ bytes: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-            kCGImageSourceShouldCache: false,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: image).jpegData(compressionQuality: 0.85)
     }
 }
 
@@ -160,15 +79,27 @@ struct ShareView: View {
                 case .saving:
                     ProgressView()
                     Text("Saving…").font(.headline)
-                case let .saved(count):
+                case let .saved(taken):
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 44))
                         .foregroundStyle(.green)
                     Text("Saved to ZOOD PDF").font(.headline)
-                    Text("\(count) files saved. Open ZOOD PDF to read them.")
+                    Text("\(taken.saved) files saved. Open ZOOD PDF to read them.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                    // What is not in the app is said here, while the person
+                    // still has it in front of them.
+                    Group {
+                        if taken.unreadable > 0 {
+                            Text("\(taken.unreadable) could not be read as a PDF or a picture and were not saved.")
+                        }
+                        if taken.over > 0 {
+                            Text("\(taken.over) pages were too many for one go. Share them again in smaller groups.")
+                        }
+                    }
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
                 case let .failed(message):
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 44))

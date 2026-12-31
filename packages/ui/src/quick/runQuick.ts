@@ -216,7 +216,7 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
       const fileName = out.name(first.name, group.length > 1 ? t('quick.suffix.together') : '', 'pdf');
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));
       onOutput(group[0]!, written);
-      const leftOut = lostIn(result.report);
+      const leftOut = lostIn(result.report).map((what) => (group.length < files.length ? { ...what, of: first.name } : what));
       group.forEach((key, at) => {
         if (result.report.tooLarge.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'batch.error.tooBig' });
         else if (result.report.unreadable.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'create.unreadable', params: { names: files[key]!.name } });
@@ -236,11 +236,11 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
 /** What a report counts as not in the PDF. Another count added to it does not compile until it is said here too. */
 type Counted = Exclude<{ [K in keyof CreateReport]: CreateReport[K] extends number ? K : never }[keyof CreateReport], 'pages'>;
 const SAID: Record<Counted, TKey> = {
-  missingGlyphs: 'create.missingGlyphs',
-  picturesLeftOut: 'create.picturesLeftOut',
   formulasLeftOut: 'create.formulasLeftOut',
-  commentsLeftOut: 'create.commentsLeftOut',
+  picturesLeftOut: 'create.picturesLeftOut',
   embeddedLeftOut: 'create.embeddedLeftOut',
+  commentsLeftOut: 'create.commentsLeftOut',
+  missingGlyphs: 'create.missingGlyphs',
 };
 
 /** What a new PDF does not have of its files, as the Create panel says it. */

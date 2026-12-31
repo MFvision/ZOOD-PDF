@@ -24,32 +24,52 @@ const A4 = { width: 595.28, height: 841.89 };
 /** A name above a signature line, near the foot of the page. */
 const name: ParagraphBox = { x: 89, y: 792, width: 72, height: 17 };
 
-/** Whether `box` is on the page, a rounding error aside. */
-const onPage = (box: ParagraphBox, page = A4) =>
-  box.x >= -1e-9 && box.y >= -1e-9 && box.x + box.width <= page.width + 1e-9 && box.y + box.height <= page.height + 1e-9;
-
 describe('a dragged block stays on its page', () => {
   it('goes exactly where the hand takes it while it is on the page', () => {
     expect(keepOnPage([45, -30], name, A4)).toEqual([45, -30]);
     expect(keepOnPage([0, 0], name, A4)).toEqual([0, 0]);
   });
 
-  it('stops with its edge on the edge of the page, on every side', () => {
-    const far: [Shift, Partial<ParagraphBox>][] = [
-      [[-900, 0], { x: 0 }],
-      [[0, -900], { y: 0 }],
-      [[900, 0], { x: A4.width - name.width }],
-      [[0, 900], { y: A4.height - name.height }],
-    ];
-    for (const [by, edge] of far) {
-      const landed = shifted(name, keepOnPage(by, name, A4));
-      expect(onPage(landed)).toBe(true);
-      for (const [side, at] of Object.entries(edge)) expect(landed[side as 'x' | 'y']).toBeCloseTo(at, 6);
+  /** Far past each edge, and how much room is left there once it has stopped. */
+  const ways: [Shift, (box: ParagraphBox, page: typeof A4) => number][] = [
+    [[-90_000, 0], (box) => box.x],
+    [[0, -90_000], (box) => box.y],
+    [[90_000, 0], (box, page) => page.width - box.x - box.width],
+    [[0, 90_000], (box, page) => page.height - box.y - box.height],
+  ];
+  /** A4, A0, and the largest a PDF page may be: the larger the page, the coarser the file keeps a place on it. */
+  const pages = [A4, { width: 2383.94, height: 3370.39 }, { width: 14_400, height: 14_400 }];
+
+  it('stops with its edge at the edge of the page, on every side, and a hair inside it', () => {
+    for (const page of pages) {
+      for (const [by, left] of ways) {
+        const landed = shifted(name, keepOnPage(by, name, page));
+        expect(left(landed, page)).toBeGreaterThan(0);
+        expect(left(landed, page)).toBeLessThan(0.05);
+        // The way it was not taken, it has not gone.
+        expect(by[0] === 0 ? landed.x : landed.y).toBe(by[0] === 0 ? name.x : name.y);
+      }
+    }
+  });
+
+  // The most the engine was off by, on 24 pages of three sizes turned four ways (row D5): 0.001 pt.
+  it('is still on the page once the file has rounded its place, and pushed on it has nowhere to go', () => {
+    for (const page of pages) {
+      for (const [by, left] of ways) {
+        for (const off of [-0.001, 0, 0.001]) {
+          const landed = shifted(name, keepOnPage(by, name, page));
+          const read = { ...landed, x: landed.x + off, y: landed.y + off };
+          expect(left(read, page)).toBeGreaterThan(0);
+          expect(keepOnPage(by, read, page)).toEqual([0, 0]);
+        }
+      }
     }
   });
 
   it('one direction stopped does not stop the other', () => {
-    expect(keepOnPage([-900, 12], name, A4)).toEqual([-name.x, 12]);
+    const [dx, dy] = keepOnPage([-900, 12], name, A4);
+    expect(dx).toBeCloseTo(-name.x, 1);
+    expect(dy).toBe(12);
   });
 
   it('a block that already sticks out may stay, or come back in, and never goes further out', () => {
@@ -62,8 +82,8 @@ describe('a dragged block stays on its page', () => {
 
   it('a block wider than the page slides until its edge meets the edge of the page', () => {
     const wide: ParagraphBox = { x: -20, y: 100, width: A4.width + 50, height: 20 };
-    expect(keepOnPage([500, 0], wide, A4)[0]).toBeCloseTo(20, 6);
-    expect(keepOnPage([-500, 0], wide, A4)[0]).toBeCloseTo(-30, 6);
+    expect(keepOnPage([500, 0], wide, A4)[0]).toBeCloseTo(20, 1);
+    expect(keepOnPage([-500, 0], wide, A4)[0]).toBeCloseTo(-30, 1);
   });
 
   it('what the hand sees and what is asked for are the same move at every zoom', () => {
@@ -152,6 +172,11 @@ describe('Smaller and Larger', () => {
     expect(growsOnPage({ ...line, x: 180 }, 'rtl', 1.3, A4)).toBe(true);
     // And down, from its top.
     expect(growsOnPage({ ...line, y: 825 }, 'ltr', 1, A4)).toBe(false);
+    // By however little: a digit at the edge that grew half a point past it has half a point cut off.
+    const digit: ParagraphBox = { x: 590, y: 100, width: 5, height: 12 };
+    expect(growsOnPage(digit, 'ltr', 1.1, A4)).toBe(false);
+    expect(growsOnPage({ ...digit, x: 0.2 }, 'rtl', 1.1, A4)).toBe(false);
+    expect(growsOnPage({ ...digit, x: 100, y: 829 }, 'ltr', 1.1, A4)).toBe(false);
   });
 });
 

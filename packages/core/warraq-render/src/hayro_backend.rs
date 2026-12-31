@@ -507,6 +507,22 @@ impl<'a> Device<'a> for RuleDevice {
     fn pop_transparency_group(&mut self) {}
 }
 
+/// Of the marked-content sequences around a glyph, the outermost and the
+/// innermost are kept, this many of each.
+const MAX_OPEN: usize = 16;
+
+/// Every sequence around a glyph, or both ends of a longer list: the outermost
+/// `/ActualText` is what is read, and the innermost identifier is the glyph's
+/// tag. No program nests them anywhere near this deep; a page of a hundred
+/// thousand, one inside the other, wrote the whole list down for each letter
+/// and used up all the memory there was (2026-12-31).
+fn ends_of(open: &[u32]) -> Vec<u32> {
+    if open.len() <= 2 * MAX_OPEN {
+        return open.to_vec();
+    }
+    [&open[..MAX_OPEN], &open[open.len() - MAX_OPEN..]].concat()
+}
+
 /// Collects glyph text and positions; advances come from the glyph's own font.
 #[derive(Default)]
 struct GlyphDevice {
@@ -779,7 +795,7 @@ impl<'a> Device<'a> for GlyphDevice {
         };
         // baseline direction of this run; device y grows downwards, so negate
         let angle = -(c[1] as f32).atan2(c[0] as f32);
-        self.marked.inside.push(self.open.clone());
+        self.marked.inside.push(ends_of(&self.open));
         self.marked
             .drawn_by
             .push((self.marked.shows.len() as u32).saturating_sub(1));

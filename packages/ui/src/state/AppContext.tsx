@@ -87,7 +87,7 @@ import type { OcrLanguage } from '../ocr/engine';
 import { PLAIN_READING, movedTo, readScans, writeRead } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
-import { requestPage, wantedPage } from '../home/pendingPage';
+import { HOLD_MS, forgetWantedHere, holdPages, pageGoneTo, pagesHeld, requestPage, wantedHere, wantedPage } from '../home/pendingPage';
 import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, driveOf, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
@@ -107,6 +107,8 @@ export interface OcrOutcome {
   tried?: number;
   /** Pages, zero-based, on which nothing could be read. */
   unread?: number[];
+  /** Pages, zero-based, with print seen but too unclear to read. */
+  unclear?: number[];
   /** Pages, zero-based, changed while they were being read: what was read of them is not in the file. */
   changed?: number[];
   /** Stopped before the last page. */
@@ -1124,7 +1126,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               ...leaving,
               saved: own && !sameBytes(own, kept) ? new File([own], leaving.name, { type: 'application/pdf' }) : undefined,
               parked: keepNativePath(new File([kept], leaving.name, { type: 'application/pdf' }), leaving.path),
-              page: stateRef.current.currentPage,
+              page: wantedHere() ?? stateRef.current.currentPage,
               edited: leaving.edited || edit.revision !== edit.savedRevision || embedEditsRef.current.made !== embedEditsRef.current.saved,
               save: saveTarget.current,
             };
@@ -1165,6 +1167,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // What can be undone in the document being left goes with its tab.
         if (parked) tabHistories.leave(parked.key, parkedAt === null ? EMPTY_EDIT_STACK : historyToLeave.current());
         let history: AppState['edit']['stack'] | undefined;
+        // The page the file on screen is on, or was asked for: read again in place, it comes back there.
+        const pageHere = wantedHere() ?? stateRef.current.currentPage;
+        // A page asked for in the file being left is kept with its tab, not gone to in this one.
+        forgetWantedHere();
+        // Held from here, not from when the view takes the file up: the page box shows first.
+        holdPages(HOLD_MS);
         // The tabs: the one left is parked, the one opened is live.
         let tabList = tabsRef.current.map((tab) => (parked && tab.key === parked.key ? parked : tab));
         let live: number;
@@ -1177,8 +1185,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
-          const page = Math.min(switching === activeTabRef.current ? stateRef.current.currentPage : back.page, opened.pageCount);
-          if (page > 1) requestPage(page);
+          const page = Math.min(switching === activeTabRef.current ? pageHere : back.page, opened.pageCount);
+          if (page > 1) requestPage(page, true);
         } else {
           live = nextTabKey.current++;
           // Without a tab to go back to, the live document is let go of here.
@@ -3394,16 +3402,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const from = await readDocument(true);
       if (!from) throw new Error('E_NOT_FOUND: no open file');
       const reading = { ...(options ?? PLAIN_READING), keepOnStop: true };
-      const read = await readScans(client, from.bytes, passwordRef.current, languages, scope, onProgress, signal, reading);
+      const gone = () => sequence !== openSequence.current || !documentRef.current;
+      // Nobody waits for the pages of a document that was closed or left: the reading ends with it.
+      const ended = new AbortController();
+      const stopped = () => ended.abort();
+      if (signal?.aborted) stopped();
+      signal?.addEventListener('abort', stopped);
+      const told = (progress: OcrProgress) => (gone() ? stopped() : onProgress(progress));
+      const read = await readScans(client, from.bytes, passwordRef.current, languages, scope, told, ended.signal, reading).finally(() => signal?.removeEventListener('abort', stopped));
       // The person goes on working while it reads. A page deleted meanwhile
       // used to throw the whole reading away: what was read is written on
       // the file as it is by now, each page wherever it went.
       for (let left = 3; ; left -= 1) {
+        // Another tool may have been chosen meanwhile. Organize pages and Edit
+        // text hold the file and undo by putting whole copies of it back,
+        // which would take the words out again: they are written once the
+        // file is back in the view.
+        while (!gone() && (warraqOwnsDocument(stateRef.current) || stateRef.current.switching)) await new Promise((resolve) => setTimeout(resolve, 250));
+        if (gone()) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
         const now = await readDocument(true);
-        if (sequence !== openSequence.current || !documentRef.current || !now) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        if (gone() || !now) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
         const moved = now.generation === from.generation ? { read, changed: [] } : await movedTo(client, from.bytes, now.bytes, passwordRef.current, read);
         const { bytes: written, ...outcome } = await writeRead(client, now.bytes, passwordRef.current, moved.read, true);
-        if (sequence !== openSequence.current || !documentRef.current) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
+        if (gone()) throw new Error('E_DOCUMENT_GONE: the document it read was closed');
         try {
           if (outcome.pages > 0) await replaceMadeFrom(now.generation, written, now.bytes);
           return { ...outcome, changed: moved.changed };
@@ -3500,6 +3521,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const bytes = await currentFileBytes();
       if (!bytes) return;
       reading = await client.open(bytes, passwordRef.current);
+      // Pages are drawn as a screen shows them; what is meant for paper alone is put on them first.
+      await reading.call('pages.for_paper', {});
       setPrinting({ done: 0, total: reading.pageCount });
       const pages = await drawPages(reading, (done, total) => setPrinting({ done, total }), abort.signal);
       const undo = await mountSheet(pages);
@@ -3603,7 +3626,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // EmbedPDF's view not attached yet: nothing can move. Saying the page
     // changed anyway would tell a waiting search hit it had arrived.
     if (embedShowingRef.current) {
-      if (registry) scrollToPage(registry, page, behavior);
+      // The file is still coming on screen, and its opening zoom would put the
+      // view back on page 1 (the box said 2, or went back to 1 by itself;
+      // break-test, 2026-12-31): gone to as soon as that is set. Another page
+      // asked for before the first is reached takes its place.
+      const wanted = wantedHere();
+      if (!registry || pagesHeld() || (wanted !== null && wanted !== page)) requestPage(page, true);
+      else {
+        pageGoneTo();
+        scrollToPage(registry, page, behavior);
+      }
     } else dispatch({ type: 'SCROLL_TO_PAGE', page });
   }, []);
 

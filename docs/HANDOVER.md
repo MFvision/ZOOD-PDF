@@ -177,6 +177,21 @@ so a word added there is also somebody else's with a number or a letter after it
   guarantor or an emergency has its values asked, but for a label that names the person ("Employee name").
 - The office's part ("Application received by", "For clinic use", «لاستخدام العيادة», `headsTheOffice`)
   gets nothing, unless the title or "Personal details" stands between it and the field.
+- Only a heading ZOOD knows is ticked (A35, `headsAnUnknown`). A list of trades never ended: 24 of the
+  checker's 74 headings still ticked the person's own name ("Notary", «أمين الصندوق»). So it is the
+  ordinary words that are listed (`THINGS`), and under any other heading the values are shown and asked.
+  If an ordinary heading asks, add its word there; never one that may be somebody ("reference",
+  "approval", "family") or has a name or a telephone of its own ("hotel", "course").
+- "Owner", "Buyer", "Tenant", «المستفيد», «المالك» (`PARTIES`) are the person when nobody else on the
+  form could be. With a seller, an applicant or a company named on any page, they are asked
+  (`rolesIn`). A label "Owner name" is still left empty.
+- Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
+- On a scan a misread word is not an unknown person. One reading's good heading stands for another's
+  nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
+  wrong («نوذج», `isMisreadForm`), and long lines, questions and the words of tick boxes are no headings.
+  Without this, a 12-page set of made-up scans went from 19 ticked boxes to 10, and four tests of
+  `scan-fill.spec.ts` failed. With it, 25 made-up scans tick what they did before.
+- The signature line of a scan is found and not marked on purpose: Place signature is for it (D6).
 - Talking through a form asks for such a box and does not offer the person's own detail, nor remember
   the answer as theirs (`ai/talk/formQuestions.ts`).
 - Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
@@ -317,8 +332,32 @@ committed before its fix, failing there and passing after.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
   next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
   field there is as before.
+- **Rows L3, L4, L8, J24 and J25** (same day, same branch, on version 1.0 as joined in PR 165):
+  - Marks nested 100,000 deep are read as fast as marks side by side; with text inside them
+    Accessibility had run out of memory (`standards/scan.rs`, `hayro_backend.rs`,
+    `tests/nested_marks.rs`).
+  - A switched-off button can be read in every look, light and dark, and a main one is plain until
+    there is something to do (`e2e/off-buttons.spec.ts`: 3.5 to 1 or better; it was 1.06 at worst).
+  - Fill & sign, Comment and Redact show the tool in the hand as the one that is on; Fill form
+    fields is on when nothing is, and pressing it puts the tool away (`e2e/one-tool-on.spec.ts`).
+  - A box marked not to be shown on screen is not drawn, and is still printed when it is for paper
+    (`pages.for_paper`, `tests/drawn_states.rs`, `e2e/print.spec.ts`).
+  - Escape in a field's properties puts the tool away; a new name is a step of Undo; leaving a box
+    unchanged is not (`e2e/field-properties.spec.ts`). Linking two fields that share a name is
+    asked about first and is still not a step Undo takes back.
+  - Found on the way: since ticks are drawn (row J1), a tick with a mark in its picture cost the
+    whole page its `/ActualText`; `marked.rs` now chooses a box's picture as the renderer does.
+  - Seen, not fixed here: with the machine busy, a page typed right after a search is closed is
+    sometimes not gone to (about 1 in 20). PR 158 has it cured (80 of 80 tries, its own report):
+    keep its `embed/journeys.ts` and page box when the two are joined.
+  - The help guides' pictures were not retaken: one that shows a switched-off main button shows it
+    in its old colour.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
+- **For whoever runs the tests:** `save-integrity.spec.ts` can be run with several workers now.
+  Its tests wrote to the same file names and read each other's files, which once looked like a
+  signature lost on save; each worker has files of its own. All 11 kinds of mark, changed twice
+  just before Save, are kept by a test there.
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
 
 - **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
@@ -343,6 +382,14 @@ committed before its fix, failing there and passing after.
   numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
 - **A fault found on the way:** the viewer's queue could run an edit after the save that was
   asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **A page asked for right after a file opens is gone to** (J16 on the bug list): the opening zoom,
+  and a bar or panel changing the size of the view a moment later, put it back on page 1. It waits
+  for the zoom (`home/pendingPage.ts`), and `embed/journeys.ts`, taken from pull request 160, sees
+  it there. That file changed here: take this version of it when the two are joined.
+  Most of these jumps had one root: every message that comes up above the pages makes the view less
+  tall, and the viewer then set the same zoom again and scrolled back (`embed/steadyZoom.ts`). The
+  page box holds still while a number is typed or selected in it, follows the wheel, and names the
+  page asked for when several are whole on screen (G11).
 - **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
   Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
 - **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the
@@ -433,6 +480,48 @@ Seen, not judged a fault: the stamps are in English only in the Arabic app. Run 
 only; not on Windows, macOS or a phone.
 
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
+The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows row):
+
+- **End and Home always arrive** (`embed/readingKeys.ts`), pressed in the middle of Page Up's glide
+  too, and so does the key pressed straight after them: for about a tenth of a second the browser
+  drops it, so ZOOD moves the pages itself while it holds them. In "One page at a time" the side
+  arrows count from the page just turned to.
+- **Turning a page or changing tabs leaves the marking toolbar and the page panel as they were.**
+- **AI summaries** come from the best model on the computer, and from the pages themselves while
+  one request can hold them: `docs/local-ai.md`, "Summaries, measured". A computer with none of
+  Ask ZOOD's models is now offered a larger download than before (2.0 or 3.4 GB, was 1.1).
+- **Windows, the open command** is written with the program's path in quotes
+  (`src-tauri/windows/hooks.nsh`), and **very many files** chosen in Explorer reach ZOOD in several
+  command lines and one window (`shell-ext/src/menu.rs`, `src/quick.rs`).
+- **The nine tests that failed on his Mac** were faults in the tests: they pressed one system's keys
+  whatever system they ran on. They now say which (`runsOn` in `e2e/helpers.ts`), and
+  `ZOOD_POSE=mac` runs a spec with the browser saying it is a Mac.
+- **No longer happen, nothing changed:** the confusing lines in Settings (every page of Settings
+  looked at), and Convert failing once on Windows in October. That one was never pinned to a file:
+  43 files went to every format in the engine, and two files to seven formats in the real app on
+  Linux, without a failure.
+- **Tried, and where:** Linux only. The open command was checked in what the real installer
+  compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
+  **Not tried** on Windows or on a Mac.
+- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
+  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
+  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
+  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
+  places. Each page of such a file is now read by itself; the test gives every page its own width.
+
+## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
 are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
@@ -443,6 +532,10 @@ Built is not released: each part goes into version 1.0 once a checker has passed
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
   page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
   same day: see "A scanned form is filled in from My details" above.*
+  same day, the engine's part only: `forms.detect` looks into the page's picture
+  (`packages/core/API.md`, "Blanks on a scanned form"; its scores are in
+  `docs/testing/scanned-forms.md`). The screen that offers what it finds is made on another
+  branch: nothing of it shows in the app yet.*
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
@@ -533,6 +626,15 @@ released.
     browser the 37 specs of text, keys, Undo, saving, forms, signatures and comments, 355 tests. The
     faults those runs found were in tests: pages open larger in version 1.0, so a press low on a
     page needs the whole page shown first.
+- **At the edge of the page** (row D5, fixed after the check): a text stops a hundredth of a point
+  inside it. It used to stop on the edge itself, and the file rounded it to 0.0001 pt past: whole to
+  look at, but programs that leave out what is off the page read "age" for "Page". Measured with the
+  engine and poppler, every text of 25 pages (made-up and real, upright and turned) dragged three
+  times to each edge: a letter was lost in 96 of 826 saved files before and in 6 of 605 after. Those
+  six are two fully vowelled Arabic lines whose last mark the font draws from a point 1 pt off the
+  page, its ink on the page: another cause, there before too, and left as it is. Pushing on against
+  the edge no longer changes the file, so Undo has nothing invisible to take back. Larger is not
+  offered where the letters would end past the edge by however little.
 - **Limits.** An underline or a link box drawn with the words stays where it was when they are
   moved. Two spaces in a row become one in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
@@ -572,6 +674,139 @@ released.
   table in one of PowerPoint's other built-in styles that the file does not describe (files made
   by other programs) stays plain with grey lines; the faces the app does not carry are stood in for; the
   iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
+
+## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
+
+"When you click on the scissors to cut things out, it does not open the document for you to cut
+it." Not released.
+
+- **What it does now.** The window behind the ring's Extract pages is the document: every page,
+  large enough to know. A click chooses a page and another leaves it out, Shift-click takes the
+  stretch, pressing and sweeping takes what it passes, Ctrl+A takes them all; the arrows, Space
+  and Shift do the same by keyboard, a tap and a swipe along the row by touch. The typed list
+  stays, small, and is the same choice in words. The button says what will happen ("Extract 3
+  pages") and Enter does it. In Split the scissors stand between the pages: click there to cut.
+  Resize and Watermark take their pages the same way. In Arabic the pages run from the right.
+- **How it is built.** One component, `quick/PagePicker.tsx`, for all four; what it works out is
+  in plain functions beside it (`pageWork.ts`: the tool's options are the one truth, and the
+  pages and the list are both read from them; `cuts.ts`, `picking.ts`, `pageGrid.ts`,
+  `pageQueue.ts`). Only the rows near the view are in the window and drawn, nearest first, two at
+  a time, in at most 64 MB. `QuickPreview.tsx` and its twelve pictures are gone.
+- **With it:** the window opens at 920 by 720, or smaller where the screen is (`quick.rs`); a long
+  file opens sooner on the desktop, since the sizes of its pages are asked for 64 at a time
+  (`core/host-tauri.ts`; not timed on a PC); a file that has gone is said to be gone, in the batch
+  too, where it used to say that the result could not be saved; Rotate, Resize and Watermark no
+  longer say what is not so about "every page"; one more step in the Help guide, with a moving
+  picture of the real window.
+- **Run on Linux:** `e2e/scissors.spec.ts`, 31 of 31. It drives the real window over the real
+  engine through a stand-in for the desktop host (`e2e/quickWindow.ts`, new: nothing had ever
+  clicked in this window), runs the job and reads the pages of the file that comes out. Its first
+  25 all failed on the old window. Frames while 300 and 500 pages are scrolled and swept, in
+  headless Chromium with no graphics card on a busy machine: the middle one 16.7 ms; at 100% none
+  of 975 over 50 ms, at 200% five of 900, the longest 133 ms.
+- **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
+  only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
+  in a small crate of its own with the rest of the app stood in for.
+- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
+  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
+  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
+  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
+  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
+  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
+  own Extract and Split, nor by Combine.
+- **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
+- **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
+  the engine's page list loses that page while the renderer still counts and draws it, so a tool
+  that takes pages by number works on the page after the one asked for. Run with a made-up file:
+  Extract gave page 4 for page 3, Delete took page 4 away for page 3. `page_count` in
+  `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
+- **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
+  (crop), which the ring does not have.
+
+## Text on a page is moved, changed and deleted (N2 and N3, 2026-12-31, branch `fix/text-screen`)
+
+"After I write it I can't move it, I can't delete it, I can't change anything about it." Not
+released.
+
+- **What a person can do now, in Edit** (text they added and the document's own alike). A click
+  chooses a text and shows its tools beside it: Move, Smaller and Larger with the size between
+  them, Delete text. A drag moves it, and so do the arrow keys (Shift goes further) and Move
+  followed by a click; Delete or Backspace takes it away. A second click opens it: the words are
+  typed on the page itself, in the face, the size and the lines they will have, and a handle on
+  the end edge says how wide the lines run. A longer correction runs on at its own size where it
+  used to shrink. Every step is one Undo. The words of a scan's picture say why they cannot be
+  moved; they can be deleted.
+- **In Fill & sign › Type on the page and Comment › Text box, the same.** What is typed is there
+  from the first letter, starts where the page was clicked, wraps at the edge of the page, and
+  stays chosen with its tools. A form is filled by clicking and typing, place after place: the
+  tools keep above the text, off the place that comes next, and what is typed right after a click
+  on the next place is typed there.
+- **A number alone** (an ID number, a date) has no letter that says which way it runs: it stands as
+  the text nearest to it does, so in an Arabic form it ends at the click and not on the label.
+  "Type on the page" stays on from one text to the next, and its button in the panel says so.
+- **Whose key it is.** The chosen text hears Delete, Backspace, Enter and Escape with the keyboard
+  nowhere in particular, but never while something is open over the pages: a window, a menu, a
+  pop-over, the slides while presenting, or one of the viewer's own menus and windows
+  (`isCovered` in `shell/typing.ts`, `isForPages` in `embed/textView.ts`). Until it asked, Delete
+  took the text away behind the open Print window, and Backspace, which turns back a page while
+  presenting, did the same.
+- **How it is built.** In the file, a text that is added, changed or moved is a marked block of
+  its own at the end of the page (`text.add`, `text.move`, `text.delete`, `text.scale`,
+  `text.replace`, `text.room`: `packages/core/API.md`; `warraq-pdf/src/text_blocks`), so moving it
+  again does not touch the rest of the page. On screen, `edit/` holds what both ways of typing
+  share: `blockGeometry.ts` (the rules, no element in it), `ToolCard.tsx` (the tools' place),
+  `useHand.ts` and `followPress.ts` (a drag, with the page pulled along at its edge), `lift.ts`
+  and `pageInk.ts` (the text off its page while it is in the hand), `TypingBox.tsx`. The reading
+  view's own layer is `embed/EmbedTextLayer.tsx`; two small changes to EmbedPDF's viewer are patched in
+  while it is built (`vite/embedPatches.ts`), each with a test that fails when the viewer changes.
+- **Run on Linux:** the engine's own tests, 736, the 48 of `text_blocks.rs` among them; 1,888 unit
+  tests of the interface, types and lint clean. In a browser: `added-text.spec.ts`,
+  `typed-on-page.spec.ts` and the four specs that share their code, 79 of 79; `save-integrity`,
+  `lifecycle` and `saving`, 50 of 50; ninety deletes in a row; and the 22 specs of everything else
+  that uses Edit or typing, 239 tests. Two of those failed while the machine ran other browsers and
+  a build beside them, and passed 10 of 10 and 5 of 5 alone, as they do without this work: in
+  `read-aloud.spec.ts` Pause was pressed after the short stand-in voice had finished, and in
+  `reader-basics.spec.ts` ("viewing: continuous") End right after Page Up was not followed. The
+  second is an older fault (measured: a slowed browser misses it without this work too), repaired
+  in pull request 163.
+- **Limits.** An underline or a link box drawn with the words stays where it was when they are
+  moved. Two spaces in a row become one in the document's own text. A block with a set width that
+  is corrected on the iPhone, which sends no width, can still shrink.
+- **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
+  WebView2), a Mac, and the iPhone app, which has the engine's part and none of the screen's; its
+  Swift was not compiled here.
+- **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
+
+## Conversions and scans (2026-12-31, PR #152)
+
+The break-test of that day found conversions with wrong values and scans that came out blank or
+unread. Not released.
+
+- **Scans.** Numbers in a table and numbers beside names are read (a second look at the page had
+  lost them all), with English ticked or not. Arabic digits (٤٥٨) are read for the first time, by
+  a small network of our own (`packages/ui/models/README.md`: how it was made, what it reads and
+  what it does not). Words have spaces between them when copied. A page with small print along its
+  foot is still a scan, and a page deleted while the scan is read stays deleted. Dirt on a page is
+  not read as words or numbers, and a blank page with only dirt on it is named as not read.
+  Tables of short names and small quantities are read (Tesseract dropped most of their lines,
+  before this work too), 91.1 no longer comes back as 911, and a page with print too unclear to
+  read is named in the result, in Scan & OCR and in a batch.
+- **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
+  Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
+  and get no borders; tables without lines keep every row when their cells wrap.
+- **Sort** puts files away only when the one PDF made of them holds all of each.
+- **Where it was proven.** Linux, web build. The invoice number his Mac doubled
+  (INV-2026-0042), 22,144.29, 11/11/2026 and the Arabic numbers also on GitHub's Apple-silicon Mac. Nothing on Windows, and
+  the iPhone app reads scans with Apple's reader: of this it only gets the spaces between words
+  and the kept signs, which the engine writes, and that was not tried there.
+- **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
+  and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
+  the test page by a pixel or two shows the same misses on Linux: do that before calling a change
+  to `ocr/lines.ts` done.
+- **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
+  not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
+  cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
+  with as many digits as the print has is not noticed: amounts off a poor scan need checking.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
@@ -696,10 +931,10 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   checks may still need fixes in what a stand-in cannot show, and they have no
   `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
   code compiles only on CI; it was read line by line for this branch, which proves nothing.
-  Seen while reading, left as it is: Tauri's installer registers the open command with the
-  program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
-  program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
-  would need our own copy of Tauri's installer template.
+  Seen while reading: Tauri's installer registers the open command with the program's path
+  unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`), so a program named `ZOOD.exe` beside
+  the folder would be started instead. Fixed 2026-12-31: the hook that runs after Tauri's
+  lines writes the command again with quotes, and `open-check.ps1` asks for them.
 - **Fixed since (2026-12-31, below):** Quit pressed in the same breath as a change went unasked.
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real

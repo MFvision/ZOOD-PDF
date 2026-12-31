@@ -69,7 +69,9 @@ export function deviceModel(id: string): DeviceModel {
 }
 
 /**
- * The model to offer: the 1.5B on a computer with 8 GB or more, the 0.5B on
+ * The AI tool's own models from before Ask ZOOD's: on the desktop only what
+ * keeps answering until a better one is downloaded (`modelForThisComputer`).
+ * The 1.5B on a computer with 8 GB or more, the 0.5B on
  * a smaller one, and always the 0.5B in a browser, where the model runs in
  * WebAssembly on the CPU and a larger one would be too slow to be useful.
  * `memoryGiB` is null where the machine does not say.
