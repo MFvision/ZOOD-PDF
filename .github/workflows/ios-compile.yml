@@ -17,6 +17,9 @@ on:
       before:
         description: 'A commit from before a fix: the tests named below are also run there, where they must fail'
         default: ''
+      before_files:
+        description: 'Only these files of the app go back to "before" (several: with spaces); the tests stay as they are now'
+        default: ''
       before_tests:
         description: 'Those tests, such as PDFEditorTests/PicturesTests (several: with spaces)'
         default: ''
@@ -32,7 +35,7 @@ on:
         description: 'Tests to run on an iPhone of every iOS this Mac has, from 18 on (several: with spaces)'
         default: ''
       signed:
-        description: 'Tests that need the Keychain, where My details are kept (several: with spaces): the app is signed for the simulator first. iPhone only'
+        description: 'Tests that need the Keychain, where My details are kept (several: with spaces): the app is signed for the simulator first. On the iPhone and the iPad'
         default: ''
       older:
         description: 'Older commits to run the screen tests named in "only" on as well (with spaces), to see since when they fail'
@@ -225,6 +228,10 @@ jobs:
           run every-others.log -only-testing:PDFEditorTests "${rest[@]}" -skip-testing:PDFEditorTests/OldCloudTests
           # The cloud tests on a copy of the old code: they have to fail.
           failed=$status
+          # The log can be read only when the job is over, two hours later:
+          # what failed is said here, where it can be read at once.
+          said=$(grep -hE "error: -\[" every-*.log | sed -E 's/^.*error: -\[PDFEditorTests\.//' | cut -c1-400 | awk '!seen[$0]++' | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)
+          if [ -n "$said" ]; then echo "::error::$said"; fi
           echo "== the cloud tests on the old code, where each has to fail"
           run every-old-cloud.log -only-testing:PDFEditorTests/OldCloudTests
           exit $failed
@@ -287,7 +294,7 @@ jobs:
                 xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
                 -destination "id=$device" CODE_SIGNING_ALLOWED=NO $tests \
                 test-without-building > "only-$kind.log" 2>&1 || status=$?
-              grep -E "Test Case .*(passed|failed)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -120 || true
+              grep -E "Test Case .*(passed|failed)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
               # The log can be read only when the whole job is over; these sooner.
               grep -hE "error: -\[" "only-$kind.log" | cut -c1-600 | head -9 | sed "s/^/::error::$kind /" || true
             done
@@ -340,15 +347,19 @@ jobs:
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 "${sign[@]}" \
             build-for-testing > signed-build.log 2>&1 || { grep 'error:' signed-build.log | sort -u | head -40; exit 1; }
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          xcrun simctl bootstatus "$device" -b > /dev/null
           only=()
           for test in $SIGNED; do only+=("-only-testing:$test"); done
           status=0
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination "id=$device" "${sign[@]}" "${only[@]}" \
-            test-without-building > signed-test.log 2>&1 || status=$?
-          grep -E "Test Case .*(passed|failed|skipped)|error:|WARRAQ_AI|Executed [0-9]+ test" signed-test.log | awk '!seen[$0]++' | cut -c1-900 | head -80 || true
+          for kind in iPhone iPad; do
+            echo "== $kind, signed"
+            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            xcrun simctl bootstatus "$device" -b > /dev/null
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" "${sign[@]}" "${only[@]}" \
+              test-without-building > "signed-$kind.log" 2>&1 || status=$?
+            grep -E "Test Case .*(passed|failed|skipped)|error:|WARRAQ_AI|TOUCH|Executed [0-9]+ test" "signed-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -300 || true
+            xcrun simctl shutdown "$device" || true
+          done
           exit $status
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
@@ -360,7 +371,12 @@ jobs:
           import glob, json, os
           files = sorted(glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")), key=os.path.getmtime)
           print(len(files), "crash reports")
-          for path in files[:4]:
+          for path in files:
+              print("CRASH REPORT", os.path.basename(path))
+          # The app's own first: once only the oldest four were printed, all of
+          # them the widgets', and why the app had closed stayed unknown.
+          files.sort(key=lambda path: not os.path.basename(path).startswith("PDFEditor"))
+          for path in files[:8]:
               head, _, body = open(path, errors="replace").read().partition("\n")
               print("CRASH", os.path.basename(path), head[:300])
               try:
@@ -392,9 +408,12 @@ jobs:
         env:
           BEFORE: ${{ inputs.before }}
           TESTS: ${{ inputs.before_tests }}
+          FILES: ${{ inputs.before_files }}
         run: |
           git fetch --depth=1 origin "$BEFORE"
-          git checkout --force FETCH_HEAD
+          # Today's tests on the older code of the fix alone, where no commit
+          # holds just that.
+          if [ -n "$FILES" ]; then git checkout --force FETCH_HEAD -- $FILES; else git checkout --force FETCH_HEAD; fi
           (cd apps/ios && xcodegen generate --quiet)
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \

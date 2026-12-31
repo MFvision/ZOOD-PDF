@@ -111,7 +111,7 @@ struct LibraryShell: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var library: LibraryModel
-    @State private var lock = AppLock()
+    private let lock = AppLock.shared
     @Namespace private var zoom
     @SceneStorage("library.section") private var sectionID = LibrarySection.home.rawValue
     @SceneStorage("library.document") private var restoredBookmark: String?
@@ -230,11 +230,6 @@ struct LibraryShell: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .overlay {
-            if lock.state != .unlocked {
-                LockScreen(lock: lock)
-            }
-        }
         .sheet(isPresented: $showingSettings) {
             SettingsView(library: library)
         }
@@ -365,10 +360,8 @@ struct LibraryShell: View {
                         library.indexNow()
                     }
                 }
-                Task { await lock.unlock() }
             case .background:
                 library.keepUnsavedCopies()
-                lock.lock()
             default:
                 break
             }
@@ -391,7 +384,6 @@ struct LibraryShell: View {
             AppGroup.setFlag("cameraAvailable", DocumentCameraView.isSupported)
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
-            lock.lock()
             restoreScene()
         }
     }

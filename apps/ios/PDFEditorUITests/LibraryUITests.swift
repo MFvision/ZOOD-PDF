@@ -99,12 +99,12 @@ final class LibraryUITests: XCTestCase {
         app.buttons["search.filters"].tap()
         let scansOnly = app.switches["filters.scannedOnly"]
         XCTAssertTrue(scansOnly.waitForExistence(timeout: 10))
-        scansOnly.tap()
-        if (scansOnly.value as? String) != "1" {
-            // The tap landed beside the switch: the row's own control.
-            scansOnly.switches.firstMatch.tap()
-        }
-        XCTAssertEqual(scansOnly.value as? String, "1", "Scans only is on")
+        // The row's own switch, once, and then what it says a moment later:
+        // read at once it still said "off", and a second tap undid the first.
+        let control = scansOnly.switches.firstMatch
+        if control.exists { control.tap() } else { scansOnly.tap() }
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: scansOnly)
+        XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 10), .completed, "Scans only is on: \(scansOnly.value ?? "nothing")")
         app.buttons["sheet.done"].tap()
         // The results narrow after a moment; then every document heading is the scan.
         let headings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'search.document.'"))

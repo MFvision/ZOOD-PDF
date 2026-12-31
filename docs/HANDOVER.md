@@ -57,6 +57,12 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
 - **Undo after Save** goes back to the page as it was: a step holds its bytes, never "as the file is".
 - **Deleting a file** lets go of that file's documents only. **Moving several** carries each star and
   tag even when one is refused. A file in a folder of My documents is known as kept.
+- **The app lock lay under what was open.** It was drawn over the Library's own view, so a sheet or a
+  full screen left open stayed in front of it, and a document in a second iPad window, or one handed
+  over by Files or Mail, had no lock. `AppLock.shared` now puts a window of its own over each of the
+  app's windows, above alerts; VoiceOver and the keyboard stop at it. It locks when the whole app is
+  left, not when one of two windows is closed. `-warraqLockHolds 1` (Debug) keeps it shut in tests: a
+  simulator without a passcode turns the lock off by itself. Not run on a Mac yet.
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.

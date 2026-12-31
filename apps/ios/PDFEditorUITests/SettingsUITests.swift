@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Settings through the interface: the switches and pickers keep what is
@@ -82,9 +83,11 @@ final class SettingsUITests: XCTestCase {
     }
 
     func testTheAppLockAsksForFaceIDAndUnlocksOnAMatch() throws {
-        let app = try launch(extra: ["-appLock", "1"])
-        let lock = app.descendants(matching: .any)["lock.screen"]
         let driven = ProcessInfo.processInfo.environment["WARRAQ_FACEID_DRIVER"] == "1"
+        // A simulator with no passcode has nothing to unlock with, and the
+        // lock turns itself off there: undriven, it is told to hold.
+        let app = try launch(extra: ["-appLock", "1"] + (driven ? [] : ["-warraqLockHolds", "1"]))
+        let lock = app.descendants(matching: .any)["lock.screen"].firstMatch
         // With the driver posting a matching face every second, the lock can
         // be gone before the test looks; without it, it must stay.
         let sawLock = lock.waitForExistence(timeout: driven ? 5 : 30)
@@ -98,6 +101,67 @@ final class SettingsUITests: XCTestCase {
         waitForExpectations(timeout: 180)
         let card = app.homeSettingsCard(timeout: 10)
         XCTAssertTrue(card.isHittable, "unlocked on the simulator's Face ID match")
+    }
+
+    /// The lock turned on in Settings, which is left open.
+    private func turnTheLockOn(in app: XCUIApplication) {
+        openSettings(in: app)
+        let lock = app.switches["settings.appLock"]
+        scrollTo(lock, in: app)
+        XCTAssertTrue(lock.waitForExistence(timeout: 10))
+        if lock.switches.firstMatch.exists { lock.switches.firstMatch.tap() } else { lock.tap() }
+        let on = NSPredicate(format: "value == '1'")
+        expectation(for: on, evaluatedWith: lock)
+        waitForExpectations(timeout: 10)
+    }
+
+    /// Out to the Home Screen and back in.
+    private func leaveAndComeBack(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.wait(for: .runningBackgroundSuspended, timeout: 10), "the app was left")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    }
+
+    /// The lock was laid over the Library alone: a sheet or a full screen
+    /// left open stayed in front of it, to be read and used (2026-12-31).
+    func testTheLockCoversASheetLeftOpen() throws {
+        let app = try launch(extra: ["-warraqLockHolds", "1"])
+        turnTheLockOn(in: app)
+        let done = app.buttons["sheet.done"].firstMatch
+        XCTAssertTrue(done.isHittable, "Settings is open")
+
+        leaveAndComeBack(app)
+
+        XCTAssertTrue(app.descendants(matching: .any)["lock.screen"].firstMatch.waitForExistence(timeout: 20), "the app is locked")
+        let unlock = app.buttons["lock.unlock"].firstMatch
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10) && unlock.isHittable, "the way in is in front")
+        XCTAssertFalse(done.exists && done.isHittable, "the open sheet is behind the lock")
+        XCTAssertFalse(app.switches["settings.appLock"].exists && app.switches["settings.appLock"].isHittable, "and the lock can't be turned off there")
+    }
+
+    /// A document in a window of its own on the iPad had no lock at all.
+    func testTheLockCoversASecondWindow() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "one window on a phone")
+        let app = try launch(extra: ["-warraqLockHolds", "1"], importCorpus: true)
+        turnTheLockOn(in: app)
+        app.buttons["sheet.done"].firstMatch.tap()
+
+        // One that is in sight: the list goes on under the screen's foot.
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'document.' OR identifier BEGINSWITH 'recent.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "a document is listed")
+        let row = try XCTUnwrap(rows.allElementsBoundByIndex.first { $0.isHittable }, "one of the documents is in sight")
+        row.press(forDuration: 1.2)
+        let open = app.buttons["Open in New Window"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "it can be opened in a window of its own")
+        open.tap()
+        let page = app.descendants(matching: .any)["document.page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 40), "the document is open in it")
+
+        leaveAndComeBack(app)
+
+        XCTAssertTrue(app.descendants(matching: .any)["lock.screen"].firstMatch.waitForExistence(timeout: 20), "the window is locked")
+        XCTAssertFalse(page.exists && page.isHittable, "the document is behind the lock")
     }
 
     /// Scrolls the Settings form until `element` is there (its lower
