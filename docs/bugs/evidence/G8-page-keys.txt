@@ -1,0 +1,16 @@
+== 03b0d7f9 (test only), the new test 3 times
+1
+  ✘  1 e2e/reader-basics.spec.ts:297:3 › viewing: one page at a time › keys pressed faster than the view moves each turn one page (4.0s)
+  ✘  2 e2e/reader-basics.spec.ts:297:3 › viewing: one page at a time › keys pressed faster than the view moves each turn one page (4.2s)
+  ✘  3 e2e/reader-basics.spec.ts:297:3 › viewing: one page at a time › keys pressed faster than the view moves each turn one page (4.0s)
+    Expected: 5
+    Received: 4
+    Expected: 5
+    Received: 4
+    Expected: 5
+    Received: 4
+  3 failed
+== ccd2eede (fix), the new test 5 times, then reader-basics, reading-pages, keyboard
+1
+  5 passed (29.9s)
+  44 passed (4.2m)
