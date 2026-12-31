@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import standardStamps from '../../public/stamps/en/manifest.json';
 import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
-import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
+import { HOLD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
@@ -19,6 +19,7 @@ import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
+import { installSteadyZoom } from './steadyZoom';
 import { installTextTool } from './textTool';
 import { installUpright } from './turnSelected';
 import { Link2 } from 'lucide-react';
@@ -39,9 +40,6 @@ import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar
  * the strict CSP would block those requests anyway — silently, as a viewer
  * that never renders.
  */
-
-/** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
-const HOLD_MS = 4250;
 
 /** Windows charset of Arabic in PDFium's fallback table (`FontCharset.ARABIC`). */
 const ARABIC_CHARSET = 178;
@@ -353,9 +351,6 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       try {
         if (owed) {
           owedRef.current = null;
-          // Once the zoom below is set (and the start, 60 ms on): a page asked
-          // for can be gone to.
-          setTimeout(() => shownRef.current === currentName && releasePages(), 120);
           if (owed.again) {
             // Its thumbnails first: the zoom fits the room they leave.
             comeBackPanel(registry, panelsRef.current.get(currentName));
@@ -366,6 +361,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
             holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           }
+          // Its zoom is set, but for the second look at a small page 120 ms on
+          // (`applyOpenSettings`): after that a page asked for can be gone to.
+          setTimeout(() => shownRef.current === currentName && releasePages(), 140);
           // Once its zoom and start are set: in Arabic a page wider than the view
           // from its right edge, and the keyboard on the pages, so Page Down and
           // End read on without a Tab into them first.
@@ -484,6 +482,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           const lie = installUpright(registry);
           // A page asked for is reached though the view is resized on the way (journeys.ts).
           const journeys = installJourneys(registry);
+          // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
+          const steady = installSteadyZoom(registry);
           // Radio buttons drawn one after another are one question (radioGroups.ts).
           const radios = installRadioGroups(registry);
           // A field's new name, and the link to a field that has it, are steps Undo takes back (fieldNames.ts).
@@ -521,6 +521,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             radios();
             names();
             journeys();
+            steady();
             words();
             jumps.stop();
             reach();

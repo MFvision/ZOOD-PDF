@@ -402,6 +402,14 @@ committed before its fix, failing there and passing after.
   numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
 - **A fault found on the way:** the viewer's queue could run an edit after the save that was
   asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **A page asked for right after a file opens is gone to** (J16 on the bug list): the opening zoom,
+  and a bar or panel changing the size of the view a moment later, put it back on page 1. It waits
+  for the zoom (`home/pendingPage.ts`), and `embed/journeys.ts`, taken from pull request 160, sees
+  it there. That file changed here: take this version of it when the two are joined.
+  Most of these jumps had one root: every message that comes up above the pages makes the view less
+  tall, and the viewer then set the same zoom again and scrolled back (`embed/steadyZoom.ts`). The
+  page box holds still while a number is typed or selected in it, follows the wheel, and names the
+  page asked for when several are whole on screen (G11).
 - **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
   Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
 - **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the

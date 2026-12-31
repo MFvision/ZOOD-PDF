@@ -12,6 +12,10 @@ import { useAppState, useServices } from '../state/AppContext';
  * — carries it out.
  */
 let pending: number | null = null;
+/** Asked for in the file on screen, not for one about to open: another file never goes to it. */
+let pendingHere = false;
+/** The view has been sent there, and is looked at once more before it is let go of. */
+let sentTo = false;
 let asked = 0;
 /**
  * Until when a page asked for waits: EmbedPDF sets a file's opening zoom a
@@ -22,10 +26,14 @@ let asked = 0;
  * screen settles, and lets go once its zoom is set.
  */
 let heldUntil = 0;
+/** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
+export const HOLD_MS = 4250;
 const listeners = new Set<() => void>();
 
-export function requestPage(page: number): void {
+export function requestPage(page: number, here = false): void {
   pending = page;
+  pendingHere = here;
+  sentTo = false;
   asked += 1;
   for (const listener of listeners) listener();
 }
@@ -40,9 +48,64 @@ export function releasePages(): void {
   heldUntil = 0;
 }
 
+/** Whether a file is still coming on screen: a page gone to now would be lost, so it is asked for instead. */
+export function pagesHeld(): boolean {
+  return Date.now() < heldUntil;
+}
+
 /** The page asked for and not yet shown, if any. */
 export function wantedPage(): number | null {
   return pending;
+}
+
+/** The page asked for in the file on screen and not yet shown, if any. */
+export function wantedHere(): number | null {
+  return pendingHere ? pending : null;
+}
+
+/**
+ * The page the view is on its way to (`embed/journeys.ts`), null once it is
+ * there. The page the toolbar says is measured on the way and can be any.
+ */
+let heading: number | null = null;
+
+export function headFor(page: number | null): void {
+  if (heading === page) return;
+  heading = page;
+  for (const listener of listeners) listener();
+}
+
+/** The page asked for in the file on screen, waited for or on its way: what Next and Previous page count from. */
+export function headedPage(): number | null {
+  return wantedHere() ?? heading;
+}
+
+export function useHeadedPage(): number | null {
+  return useSyncExternalStore(subscribe, headedPage, headedPage);
+}
+
+/** The file on screen is being left: what was asked for in it goes with it. */
+export function forgetWantedHere(): void {
+  if (!pendingHere || pending === null) return;
+  pending = null;
+  for (const listener of listeners) listener();
+}
+
+/** The person moves the view after it was sent to the page: it is not sent back there. */
+export function letGoOnceSent(): void {
+  if (pending === null || !sentTo) return;
+  pending = null;
+  for (const listener of listeners) listener();
+}
+
+/**
+ * A page is gone to at once, without waiting: asked for all the same. The file
+ * just opened is no longer kept at its start (`holdStart`), which a key or a
+ * click ends by itself but a page turned from the phone did not: it was put
+ * back on page 1 (break-test, 2026-12-31).
+ */
+export function pageGoneTo(): void {
+  asked += 1;
 }
 
 /** How many pages have been asked for so far: a change says one was asked for since. */
@@ -72,7 +135,14 @@ export function PendingPage(): null {
     // Up to 20 s: a slow machine can take that long to draw a big file the first time.
     let left = 80;
     let sent = 0;
+    let arrived = false;
     const timer = setInterval(() => {
+      // Another page asked for since, and this look not stopped yet: that one is
+      // not to be let go of because this one was reached.
+      if (pending !== wanted) {
+        clearInterval(timer);
+        return;
+      }
       left -= 1;
       // The file is still settling: going there now would be undone.
       if (Date.now() < heldUntil && left > 0) return;
@@ -83,13 +153,20 @@ export function PendingPage(): null {
       // view is never held there against the person's own scrolling.
       const shown = pageInView();
       const there = shown !== null && (shown.page === wanted || (sent >= 2 && shown.visible.includes(wanted)));
-      if (there || left <= 0) {
+      // Let go of one look later: until then Next page counts from it, not from
+      // the page the toolbar still says while the view settles.
+      if (there && !arrived) {
+        arrived = true;
+        return;
+      }
+      if (arrived || left <= 0) {
         clearInterval(timer);
         pending = null;
         for (const listener of listeners) listener();
         return;
       }
       sent += 1;
+      sentTo = true;
       goToPage(wanted, 'instant');
     }, 250);
     return () => clearInterval(timer);
