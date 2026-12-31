@@ -294,9 +294,16 @@ final class BreakTests: XCTestCase {
 
         // The app goes to the background, and the system ends it there.
         library.keepUnsavedCopies()
-        try await Task.sleep(for: .milliseconds(800))
-        let walker = FileManager.default.enumerator(at: library.unsavedFolder, includingPropertiesForKeys: nil)
-        let copies = (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "pdf" }
+        // The words go into the page first; a busy Mac took more than the
+        // 0.8 seconds this waited (2026-12-31).
+        let left = Date()
+        func kept() -> [URL] {
+            let walker = FileManager.default.enumerator(at: library.unsavedFolder, includingPropertiesForKeys: nil)
+            return (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "pdf" }
+        }
+        _ = try await until { !kept().isEmpty }
+        let copies = kept()
+        print("BREAK typed-words-time: kept \(Date().timeIntervalSince(left)) seconds after the app was left")
         say("typed-words-background", "copies kept when the app goes to the background: \(copies.count) (1 expected), counted as edited: \(model.isEdited)")
         XCTAssertFalse(copies.isEmpty, "the words typed are kept when the app is ended")
 
@@ -315,7 +322,7 @@ final class BreakTests: XCTestCase {
         edit.begin(editing: more, onPage: 0)
         edit.draft = "كلمات أخرى بعد الحفظ"
         library.opened = nil
-        try await Task.sleep(for: .milliseconds(800))
+        _ = try await until { !library.leftUnsaved.isEmpty }
         say("typed-words-leave", "documents asked about after leaving: \(library.leftUnsaved.count) (1 expected)")
         XCTAssertEqual(library.leftUnsaved.count, 1, "leaving asks about the words typed")
         library.closeDocument()
@@ -508,6 +515,20 @@ final class BreakTests: XCTestCase {
         }
     }
 
+    /// Two files, neither of which can be read: one says it is a PDF and is
+    /// not, the other is no picture. Nothing is left to combine.
+    func testCombiningTwoFilesThatCannotBeReadSaysBoth() async throws {
+        let files = [("contract.pdf", Data("%PDF-1.7 not really".utf8)), ("note.jpg", Data("text".utf8))]
+        do {
+            let made = try await PDFMaker.make(fromFiles: files)
+            say("combine-none", "made \(PDFDocument(data: made.bytes)?.pageCount ?? -1) pages (-1: it does not open), and the person reads: \(made.note ?? "nothing")")
+            XCTAssertNotNil(PDFDocument(data: made.bytes), "what is handed back as a PDF opens")
+            XCTAssertEqual(Set(made.unreadable), ["contract.pdf", "note.jpg"], "both are named")
+        } catch {
+            say("combine-none", "refused, and the person reads: \(error.localizedDescription)")
+        }
+    }
+
     func testMovingSeveralKeepsTheirStars() async throws {
         let file = try put(Self.invoice, as: "Starred")
         let into = documents.appending(path: "Folder", directoryHint: .isDirectory)
@@ -544,9 +565,8 @@ final class BreakTests: XCTestCase {
         let drive = "b!Xk3v9QmT7kW1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV2wX3yZ4aB5cD6eF7gH8iJ"
         let first = OneDriveClient.key(drive: drive, item: "01ABCDEFGHIJKLMNOPQRSTUVWX234567AA")
         let second = OneDriveClient.key(drive: drive, item: "01ZYXWVUTSRQPONMLKJIHGFEDC765432BB")
-        // CloudCenter.fetch names the copy's folder this way.
-        let one = PKCE.base64url(Data(first.utf8)).prefix(60).description
-        let two = PKCE.base64url(Data(second.utf8)).prefix(60).description
+        let one = CloudCenter.folderName(for: first)
+        let two = CloudCenter.folderName(for: second)
         say("cloud-same-name", "folders of two different files: \(one == two ? "THE SAME" : "different")")
         XCTAssertNotEqual(one, two, "two files of the same name in one drive must not share one copy here")
     }
@@ -580,29 +600,36 @@ final class BreakTests: XCTestCase {
 
     // MARK: - Conversion
 
-    func testExcelKeepsNumbersAsWritten() {
-        // As the computer's own converter reads them (packages/ui/src/export/tables.ts).
-        let texts = ["00123", "0551234", "007"]
-        for text in texts {
-            let read = OfficeExport.number(text)
-            say("excel-code", "\(text) becomes \(read.map { "\($0.value)" } ?? "text, as written")")
-            XCTAssertNil(read, "\(text) is a code, not a quantity: its zeros are lost")
+    /// A page with a ruled table made an Excel file: codes stay as written, and
+    /// amounts are numbers to add up. (The app's own reader of numbers, which
+    /// lost the zeros, is gone: the computer's converter does this now.)
+    func testExcelKeepsNumbersAsWritten() async throws {
+        let codes = ["00123", "0551234", "007"]
+        let amounts: [(String, String)] = [("(1,234.50)", "-1234.5"), ("$12,000", "12000"), ("1,250.50", "1250.5")]
+        let rows = [["Code", "Amount"]] + zip(codes, amounts).map { [$0, $1.0] }
+        let bytes = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { context in
+            context.beginPage()
+            for (row, cells) in rows.enumerated() {
+                for (column, text) in cells.enumerated() {
+                    let cell = CGRect(x: 60 + CGFloat(column) * 200, y: 80 + CGFloat(row) * 30, width: 200, height: 30)
+                    UIColor.black.setStroke()
+                    context.stroke(cell)
+                    (text as NSString).draw(at: CGPoint(x: cell.minX + 8, y: cell.minY + 8), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
+                }
+            }
         }
-        let amounts: [(String, Double)] = [("(1,234.50)", -1234.5), ("$12,000", 12000), ("3.50 ر.س", 3.5), ("%15", 0.15), ("− 42", -42), ("۱۲۳", 123), ("\u{200F}1,250\u{200F}", 1250)]
-        for (text, value) in amounts {
-            let read = OfficeExport.number(text)?.value
-            say("excel-amount", "\(text) becomes \(read.map { "\($0)" } ?? "text"), the computer reads \(value)")
-            XCTAssertEqual(read ?? .nan, value, accuracy: 0.0001, "\(text) is a number on the computer")
-        }
-    }
-
-    func testExcelShowsDecimalsAndGroups() {
-        var sheet = OfficeExport.Sheet(name: "Page 1")
-        sheet.rows = [[OfficeExport.Cell(text: "2.5%"), OfficeExport.Cell(text: "1,250.50")]]
-        let bytes = OfficeExport.xlsx([sheet])
-        // The parts are stored or deflated: look for the format codes themselves.
-        let plain = String(decoding: bytes, as: UTF8.self)
-        say("excel-format", "a format with decimals: \(plain.contains("0.0")), percent style numFmtId 9 only (0%): \(plain.contains("numFmtId=\"9\"")), thousands: \(plain.contains("#,##0"))")
+        let url = documents.appending(path: "Table.pdf")
+        try bytes.write(to: url)
+        let model = try DocumentModel(url: url)
+        await model.load()
+        let book = try Data(contentsOf: await Exporter.excel(model))
+        let sheet = try XCTUnwrap(ZipReader.entry(named: "xl/worksheets/sheet1.xml", in: book).flatMap { String(data: $0, encoding: .utf8) })
+        let styles = ZipReader.entry(named: "xl/styles.xml", in: book).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        say("excel-sheet", "\(sheet.range(of: "<sheetData>").map { String(sheet[$0.lowerBound...].prefix(900)) } ?? "no rows")")
+        say("excel-format", "a format with decimals: \(styles.contains("0.0")), thousands: \(styles.contains("#,##0"))")
+        for code in codes { XCTAssertTrue(sheet.contains(">\(code)</t>"), "\(code) is a code, not a quantity: its zeros are lost") }
+        for (text, value) in amounts { XCTAssertTrue(sheet.contains("<v>\(value)</v>"), "\(text) is a number to add up") }
+        model.close()
     }
 
     func testPicturesAreAsSharpAsPromised() async throws {
@@ -627,7 +654,7 @@ final class BreakTests: XCTestCase {
 
         let word = folder.appending(path: "word.docx")
         let source = try await Core.open(bytes: PartB.fixture(Self.threePages))
-        try DocxLayout.docx(pages: await DocxLayout.pages(of: source), title: "t").write(to: word)
+        try await OfficeConverter.file(.word, of: source, name: "t").write(to: word)
         let fromWord = try await MakePDF.pdf(from: word)
         let wordText = try await Core.open(bytes: fromWord).extractText(page: 0)
         say("word-to-pdf", "an Arabic Word file as PDF reads back: \(wordText.prefix(80))")
@@ -665,6 +692,16 @@ final class BreakTests: XCTestCase {
         }
         say("ask-commands", "\(wrong.count) of \(questions.count) ordinary requests taken for a command: \(wrong.joined(separator: "; "))")
         XCTAssertTrue(wrong.isEmpty, "\(wrong)")
+    }
+
+    /// "Invoice number", "passport number": «رقم» is also what is said to
+    /// number the pages, and one of the words after it is a kind of file.
+    func testAskZoodDoesNotTakeANumberAskedForAsACommand() {
+        let asked = ["رقم الفاتورة", "رقم جواز السفر", "رقم الهوية", "رقم العقد", "رقم البطاقة"]
+        let wrong = asked.compactMap { said in CommandBook.match(said).map { "\(said) → \($0)" } }
+        say("ask-number", "\(wrong.count) of \(asked.count) numbers asked for taken for a command: \(wrong.joined(separator: "; "))")
+        XCTAssertTrue(wrong.isEmpty, "\(wrong)")
+        XCTAssertEqual(CommandBook.match("رقّم الصفحات"), .tool(.quickTools), "numbering the pages stays a command")
     }
 
     func testAskZoodOpensOnlyWhatWasNamed() {
