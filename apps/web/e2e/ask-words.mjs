@@ -4,7 +4,7 @@
 //
 // Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
 // `vite build --mode tauri`:  node e2e/ask-words.mjs [words of a case's name]
-import { called, check, launch, openIsland, serveDist, type } from './askHost.mjs';
+import { called, check, launch, openIsland, reply, say, serveDist, type } from './askHost.mjs';
 
 const only = process.argv.slice(2).filter((word) => !word.includes('/'));
 const { base, close } = await serveDist();
@@ -54,6 +54,18 @@ cases['no model on this computer: a button opens Settings at the AI'] = async ()
   await page.waitForTimeout(300);
   const steps = (await called(page, 'ask_command')).map((call) => call.args?.step?.setting ?? call.step?.setting);
   check(steps.includes('page:ai'), `Settings was not opened at the AI: ${JSON.stringify(steps)}`);
+  await page.close();
+};
+
+cases['a spoken answer is held to Arabic and English only while something was asked'] = async () => {
+  const page = await openIsland(browser, base, { words: 'what is the capital of Oman?' });
+  await say(page);
+  await reply(page, '-answer', 'Muscat is the capital of Oman. Would you like to know more about it?');
+  await page.getByRole('button', { name: 'Reply' }).waitFor();
+  await say(page);
+  await page.waitForFunction(() => globalThis.__calls.filter((one) => one.cmd === 'ask_transcribe').length === 2);
+  const langs = (await called(page, 'ask_transcribe')).map((args) => args.langs ?? null);
+  check(JSON.stringify(langs) === '[null,["ar","en"]]', `the languages sent: ${JSON.stringify(langs)}`);
   await page.close();
 };
 

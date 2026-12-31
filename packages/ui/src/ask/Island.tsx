@@ -2864,7 +2864,11 @@ function Island() {
       const ear = await still(mine, readyEar(memory).catch(() => undefined));
       if (!ear) return setPhase({ kind: 'problem', message: 'ask.problem.models' });
       request.current = id;
-      const heard = await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words }));
+      // A lone «نعم» or «لا» gives the hearing model too little to tell the language by, and was written as
+      // Hindi or Chinese: while an answer waits for one, the host holds it to Arabic and English (`ask/talk.rs`).
+      const last = lastTurn.current;
+      const answers = stillFresh(last, Date.now()) && last && (last.url !== null || asksBack(last.say)) ? { langs: ['ar', 'en'] } : {};
+      const heard = await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...answers }));
       request.current = null;
       const words = (heard as string).trim();
       if (!words) return setPhase({ kind: 'problem', message: 'ask.problem.notHeard' });
