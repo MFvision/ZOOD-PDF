@@ -18,6 +18,7 @@ extension PartBApp {
     }
 
     private func bring(_ element: XCUIElement, swipes: Int, timeout: TimeInterval, move: (XCUIElement) -> Void) -> Bool {
+        if !(element.exists && element.isHittable) { openSheetFully() }
         for _ in 0..<swipes {
             if poll(timeout: 1, { element.exists && element.isHittable }) { return true }
             guard let list = frontList else { break }
@@ -30,10 +31,31 @@ extension PartBApp {
         return false
     }
 
-    /// The list in front: the last one made is the sheet's, over the screen.
+    /// The bar with the title of the sheet in front, or of the screen.
+    private var frontBar: XCUIElement? {
+        app.navigationBars.allElementsBoundByIndex.last { $0.exists && $0.isHittable }
+    }
+
+    /// A half-height sheet is pulled up to its full height first. A short drag
+    /// in its list moves the sheet and not the rows, and lets it fall back:
+    /// on the iPad Autofill never came into sight (run 53024763879).
+    private func openSheetFully() {
+        let window = app.windows.firstMatch.frame
+        guard let bar = frontBar, bar.frame.midY > window.minY + window.height * 0.3 else { return }
+        let from = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: window.minY + window.height * 0.06 - bar.frame.midY)))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+    }
+
+    /// The list in front: the one under the front bar, for on an iPad Home's
+    /// own list can be read beside a sheet; else the last one made.
     private var frontList: XCUIElement? {
-        let lists = app.collectionViews.allElementsBoundByIndex
-        return lists.last { $0.exists && $0.isHittable } ?? lists.last ?? (app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : nil)
+        let lists = app.collectionViews.allElementsBoundByIndex.filter(\.exists)
+        if let bar = frontBar?.frame {
+            let under = lists.last { $0.frame.minX >= bar.minX - 2 && $0.frame.maxX <= bar.maxX + 2 && $0.frame.maxY > bar.maxY }
+            if let under { return under }
+        }
+        return lists.last { $0.isHittable } ?? lists.last ?? (app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : nil)
     }
 
     /// A slow, short drag in the upper half of the list (the keyboard can be
