@@ -119,6 +119,36 @@ jobs:
             xcrun simctl shutdown "$device" || true
           done
           exit $status
+      # An app that closes by itself says why only in the Mac's crash report,
+      # and a cloud session can read nothing but this log (2026-12-31).
+      - name: Why the app closed
+        if: failure()
+        run: |
+          sleep 5
+          python3 - <<'PY'
+          import glob, json, os
+          files = sorted(glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")), key=os.path.getmtime)
+          print(len(files), "crash reports")
+          for path in files[:4]:
+              head, _, body = open(path, errors="replace").read().partition("\n")
+              print("CRASH", os.path.basename(path), head[:300])
+              try:
+                  report = json.loads(body)
+              except ValueError:
+                  print(body[:4000])
+                  continue
+              for key in ("exception", "termination", "asi", "vmRegionInfo"):
+                  print("CRASH", key, str(report.get(key))[:900])
+              images = report.get("usedImages", [])
+              threads = report.get("threads", [])
+              for thread in [t for t in threads if t.get("triggered")] or threads[:1]:
+                  frames = thread.get("frames", [])
+                  print("CRASH thread", thread.get("name"), thread.get("queue"), len(frames), "frames")
+                  for frame in frames[:45] + frames[-15:]:
+                      at = frame.get("imageIndex", -1)
+                      image = images[at].get("name") if 0 <= at < len(images) else "?"
+                      print("CRASH  ", image, str(frame.get("symbol"))[:200], frame.get("sourceFile", ""), frame.get("sourceLine", ""))
+          PY
       # Small copies in the log itself: a cloud session can read a log but not
       # the artifact store. `base64 -d | tar xz` on the lines between the marks.
       - name: The pictures, small
