@@ -144,6 +144,7 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     // kept one size for 150 ms: every open and every switch of tab was blank that much longer.
     // The first size is taken as it comes. A size that changes after it is still waited for; one
     // that did not is not zoomed again, which could take back a page gone to meanwhile.
+    // By then the file may be closed, and asking its view for a size is an error in the window.
     why: 'a file on its way in is given its first zoom as soon as its view has a size',
     find: 'this.viewport.onViewportResize(e=>this.recalcAuto(e.documentId,ns.Top),{',
     replace:
@@ -152,6 +153,7 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'if(this.viewport.hasGate("zoom",n))return;const o=this.viewport.forDocument(n).getMetrics();' +
       'this.firstSize.set(n,o.clientWidth+"x"+o.clientHeight)}),' +
       'this.viewport.onViewportResize(e=>{const n=e.documentId,o=this.firstSize.get(n);this.firstSize.delete(n);' +
+      'if(!this.getDocumentState(n))return;' +
       'const i=o&&this.viewport.forDocument(n).getMetrics();' +
       'i&&o===i.clientWidth+"x"+i.clientHeight||this.recalcAuto(n,ns.Top)},{',
   },

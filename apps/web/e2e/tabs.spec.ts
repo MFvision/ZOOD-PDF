@@ -131,3 +131,53 @@ test('a tab comes back on the page it was left on, really shown', async ({ page,
   await page.waitForTimeout(1500);
   expect(await pageOnScreen(page, 100)).toBe(40);
 });
+
+/**
+ * Tabs turned quickly: each file is left the moment its view is laid out, before the size of the
+ * view has been the same for 150 ms, which is when EmbedPDF looks at it again. It looked at a file
+ * that was closed by then, and the window reported an error (GitHub's run of 2026-12-31).
+ */
+test('a tab left the moment its pages are laid out leaves no error behind', async ({ page, stayLocal: _ }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
+  await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/chrome-cairo-mixed-invoice.pdf'));
+  const tabs = page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  const left = await page.evaluate(async () => {
+    type Gates = { hasGate(key: string, id: string): boolean };
+    type Documents = { getActiveDocumentId(): string | null };
+    const container = document.querySelector('embedpdf-container') as unknown as {
+      registry: Promise<{ getPlugin(id: string): { provides(): unknown } }>;
+    };
+    const registry = await container.registry;
+    const documents = registry.getPlugin('document-manager').provides() as Documents;
+    const viewport = registry.getPlugin('viewport').provides() as Gates;
+    const laidOut = (id: string) => {
+      try {
+        return !viewport.hasGate('zoom', id);
+      } catch {
+        return false;
+      }
+    };
+    let turned = 0;
+    for (let turn = 0; turn < 8; turn += 1) {
+      const before = documents.getActiveDocumentId();
+      document.querySelectorAll<HTMLElement>('.tab-name')[turn % 2]!.click();
+      const limit = performance.now() + 5000;
+      for (;;) {
+        const now = documents.getActiveDocumentId();
+        if (now && now !== before && laidOut(now)) break;
+        if (performance.now() > limit) return turned;
+        await new Promise((resolve) => setTimeout(resolve, 4));
+      }
+      turned += 1;
+    }
+    return turned;
+  });
+  expect(left, 'every tab was laid out before it was left').toBe(8);
+  await expect(documentStatus(page)).toContainText('of 1');
+  await page.waitForTimeout(400);
+  expect(errors).toEqual([]);
+});

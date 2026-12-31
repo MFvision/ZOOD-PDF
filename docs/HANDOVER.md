@@ -107,6 +107,20 @@ committed before its fix, failing there and passing after.
   recovery specs, in Chromium on Linux; the desktop ones against a stand-in host. The host's own
   part has unit tests, run on Linux. **Not tried:** the real app on Windows or a Mac, a real network
   share, or a mapped drive that comes back while ZOOD is open.
+## Speed and memory for 1.0 (2026-12-31, draft pull request 158 onto 149)
+
+- **Done:** tab switches take half the time; closing a large file gives its memory back; a file
+  left unsaved is no longer rewritten every minute; search after scrolling through 2,000 pages
+  takes 8 s, not 78; the Mac's engine no longer spends 11 s on the page sizes of such a file. The
+  numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
+- **A fault found on the way:** the viewer's queue could run an edit after the save that was
+  asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
+  Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
+- **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the
+  79 MB scan, because the engine starts anew.
+- **Not tried:** any number on Windows, a Mac or a phone. Export to Word of 2,000 pages, which
+  did not finish in 10 minutes on 2026-12-21, was not tried again.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
