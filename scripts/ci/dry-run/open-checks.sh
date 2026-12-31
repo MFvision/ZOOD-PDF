@@ -18,7 +18,12 @@
 #   a correct app                                  the check must pass
 #   an app that does not bring the second file     the check must fail, at
 #     to the front                                   that step and no other
-#   an app whose save fails                        the same, at step 6
+#   an app whose save fails                        the same, at step 6 (and
+#     "Windows" keeps .pdf for another program: the double-click must be said
+#     to be not proven, never passed)
+# and the Windows one a fourth time:
+#   an app that does not bring a double-clicked    the same, at step 7
+#     file to the front
 #
 # What this proves: the check's own logic, start to finish. What it cannot:
 # the installer, the registry, the shell, Launch Services and the app itself.
@@ -42,12 +47,17 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/zood-open-dry-run.XXXXXX")"
 failures=0
 
 # The stand-in app's faults, and the one step each must fail.
-faults=("" "no-front:second.pdf" "save-fails")
-names=("correct" "second-not-in-front" "save-fails")
-expects=("" "2 warm: the file is the tab in front" "6 save:")
+faults=("" "no-front:second.pdf" "save-fails" "no-front:double click me while running.pdf")
+names=("correct" "second-not-in-front" "save-fails" "double-click-not-in-front")
+expects=("" "2 warm: the file is the tab in front" "6 save:" "7 double-click, app running: the file is the tab in front")
 says=("a correct app: the check passes" \
   "an app that does not bring the second file to the front: the check fails at that step only" \
-  "an app whose save fails: the check fails at step 6 only")
+  "an app whose save fails: the check fails at step 6 only" \
+  "an app that does not bring a double-clicked file to the front: the check fails at step 7 only")
+# Windows only: what the check must say of the double-click in each.
+tried="7 double-click: tried with the mouse"
+clicks=("$tried" "$tried" "7 double-click: NOT PROVEN here" "$tried")
+cases() { if [ "$1" = windows ]; then echo 0 1 2 3; else echo 0 1 2; fi; }
 
 pwsh="${PWSH:-$(command -v pwsh || true)}"
 # What the bundle says it opens, as Tauri's bundler writes it from this file.
@@ -73,7 +83,7 @@ run_mac() { # run_mac <folder> <fault>
   local pid
   for pid in $("$here/mac/pgrep" -f "^$app/Contents/MacOS/"); do kill -9 "$pid" 2>/dev/null; done
 }
-judge() { # judge <folder> <system> <which of the three>
+judge() { # judge <folder> <system> <which of the cases>
   local code failed
   code="$(cat "$1/exit" 2>/dev/null || echo "no exit code")"
   failed="$(grep -a '^FAILED: ' "$1/output.txt" 2>/dev/null | sort -u)"
@@ -84,6 +94,7 @@ judge() { # judge <folder> <system> <which of the three>
     && ! printf '%s\n' "$failed" | grep -vqF -- "FAILED: ${expects[$3]}"; then
     good=1
   fi
+  if [ "$2" = windows ] && ! grep -aqF -- "${clicks[$3]}" "$1/output.txt"; then good=0; fi
   if [ "$good" = 1 ]; then
     echo "ok: $2, ${says[$3]}"
   else
@@ -105,14 +116,14 @@ for system in "$@"; do
     *) echo "usage: $0 [windows] [mac]" >&2; exit 2;;
   esac
   systems+=("$system")
-  for i in 0 1 2; do
+  for i in $(cases "$system"); do
     mkdir -p "$work/$system-${names[$i]}/tmp"
     "run_$system" "$work/$system-${names[$i]}" "${faults[$i]}" &
   done
 done
 wait
 for system in ${systems[@]+"${systems[@]}"}; do
-  for i in 0 1 2; do judge "$work/$system-${names[$i]}" "$system" "$i"; done
+  for i in $(cases "$system"); do judge "$work/$system-${names[$i]}" "$system" "$i"; done
 done
 
 if [ "$failures" -gt 0 ]; then

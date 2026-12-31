@@ -795,6 +795,14 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
                 !step.contains("continue-on-error"),
                 "{workflow}: the step that runs {script} may not carry on after a failure"
             );
+            // A GitHub machine comes with Edge chosen for .pdf, so without
+            // this only "Open with" is tried and never the double-click, the
+            // one thing the owner reported (2026-12-31).
+            let line = source[at..].lines().next().unwrap_or_default();
+            assert!(
+                !script.ends_with(".ps1") || line.contains("-TakeBackChoice"),
+                "{workflow}: the Windows check no longer tries a real double-click"
+            );
         }
     }
 }

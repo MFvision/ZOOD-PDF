@@ -6,7 +6,13 @@
 #                        leave them: the open command WITHOUT quotes round the
 #                        program, in a folder with a space ("ZOOD PDF")
 #   the shell            [Shell]::OpenWithClass starts the registered program
-#                        with the file, as "Open with" does
+#                        with the file, as "Open with" does; Start-Process on
+#                        a PDF does the same once no other program is chosen
+#   the choice for .pdf  another program holds it at first, as Edge does on a
+#                        GitHub machine, and gives it up when it is taken back,
+#                        except beside the fault "save-fails", where "Windows"
+#                        keeps it: so both ways of opening a file are run
+#   the double-click     starts the registered program from "Explorer"
 #   the window list      a window is a file the stand-in app leaves
 #   the process list     the copies of the stand-in app that run
 # and the app is stand-in-app.sh, which writes the lines the real app writes.
@@ -34,19 +40,26 @@ if (-not $env:APPDATA) { $env:APPDATA = "$Work/AppData" }
 Add-Type -TypeDefinition @"
 using System; using System.Diagnostics; using System.IO;
 public static class Shell {
-  public static string Program; public static string State;
+  public static string Program; public static string State; public static bool Keeps; static bool chosen = true;
   public static bool SetProcessDPIAware() { return true; }
   public static bool HasEditorWindow(int pid) { return File.Exists(Path.Combine(State, "window." + pid)); }
   public static int OpenWithClass(string file, string fileClass) {
     var info = new ProcessStartInfo(Program); info.ArgumentList.Add(file); info.UseShellExecute = false;
     Process.Start(info); return 0;
   }
-  // Another program has .pdf on this "machine", as on a person's: files are opened by Open with.
-  public static string CommandFor(string extension) { return "/usr/bin/other-viewer \"%1\""; }
+  public static string CommandFor(string extension) { return (chosen ? "/usr/bin/other-viewer" : Program) + " \"%1\""; }
+  public static string ForgetChoice(string extension) {
+    if (Keeps) return "UserChoice (error 5)";
+    chosen = false; return "";
+  }
 }
 "@
-[Shell]::Program = $program; [Shell]::State = $state
+[Shell]::Program = $program; [Shell]::State = $state; [Shell]::Keeps = $Fault -eq 'save-fails'
 function Add-Type { }
+function Start-Process { param($FilePath, $ArgumentList, [switch]$PassThru, [switch]$Wait)
+  if ("$FilePath" -like '*.pdf') { [Shell]::OpenWithClass($FilePath, '') | Out-Null; return }
+  Microsoft.PowerShell.Management\Start-Process @PSBoundParameters
+}
 
 $registry = @{
   'HKCU:\Software\Classes\ZoodPDF.Document\shell\open\command' = @{ '' = "$program `"%1`"" }
@@ -86,7 +99,8 @@ function Get-Process { param([Parameter(Position = 0)]$Name)
 
 $code = 0
 try {
-  & $check -Installer (Join-Path $PSScriptRoot 'stand-in-installer.sh') -Sample $Sample -Out "$Work/out"
+  & $check -Installer (Join-Path $PSScriptRoot 'stand-in-installer.sh') -Sample $Sample -Out "$Work/out" `
+    -TakeBackChoice -DoubleClick { param($file) [Shell]::OpenWithClass($file, '') | Out-Null }
 } catch {
   Write-Host "the check ended with: $($_.Exception.Message)"; $code = 1
 }
