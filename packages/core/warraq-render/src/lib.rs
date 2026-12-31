@@ -58,7 +58,8 @@ pub fn bitmap_size(width: f32, height: f32, scale: f32) -> Result<(u32, u32), Re
 
 /// The marked-content sequences glyphs were drawn in (`BMC`/`BDC` … `EMC`):
 /// each sequence's tag, in the order they began, and for each glyph the
-/// sequences it is inside, outermost first. The sequences' properties —
+/// sequences it is inside, outermost first (the middle ones left out when
+/// there are more than a page ever has). The sequences' properties —
 /// `/ActualText` among them — are the document's to read (`warraq-pdf`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MarkedGlyphs {
