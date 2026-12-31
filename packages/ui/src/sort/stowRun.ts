@@ -4,7 +4,7 @@ import type { FileState } from '../batch/run';
 import type { Lang, TKey, TParams } from '../i18n/messages';
 import { findQuickTool, startingOptions } from '../quick/plan';
 import { outputFor } from '../quick/output';
-import { runQuick } from '../quick/runQuick';
+import { cutShort, runQuick } from '../quick/runQuick';
 import type { QuickFile } from '../quick/runQuick';
 import { getSettings } from '../state/settings';
 import { extensionFor, fitWithin } from './stow';
@@ -109,7 +109,7 @@ export async function runStow(run: StowRun): Promise<StowResult> {
     },
     onOutput: (_, path) => made.push(path),
   }).catch(() => undefined);
-  failed = [...states.values()].filter((s) => s.state === 'failed').length;
+  failed = [...states.values()].filter((s) => s.state === 'failed' || cutShort(s)).length;
   if (made.length === 0 && failed === 0) failed = files.length;
   return { made, failed };
 }

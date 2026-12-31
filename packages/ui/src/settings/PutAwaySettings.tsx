@@ -3,6 +3,7 @@ import { Archive, BookOpen, Camera, Film, Folder, Image, Inbox, Music, PenTool, 
 import type { LucideIcon } from 'lucide-react';
 import { pickFolder, putAwayGet, putAwayLog, putAwayNow, putAwayPlaces, putAwaySet } from '../core/host-tauri';
 import type { PutAwayRule, PutAwaySettings as Settings } from '../core/host-tauri';
+import { Stepper } from '../components/Stepper';
 import { useI18n } from '../i18n/useT';
 import { ActionRow, Choice, Group, Row, Toggle } from './controls';
 import { defaultRules, shortPlace, typesOf, wordsOf } from './putAwayRules';
@@ -60,14 +61,13 @@ function RuleEditor({ rule, onChange, onRemove, onDone }: { rule: PutAwayRule; o
           <input type="radio" checked={rule.bin} onChange={() => onChange({ ...rule, bin: true })} />
           <span>{t('putAway.edit.bin')}</span>
         </label>
-        <input
+        <Stepper
           className="putaway-days"
-          type="number"
           min={1}
           max={365}
           value={rule.binDays}
           disabled={!rule.bin}
-          onChange={(event) => onChange({ ...rule, binDays: Math.max(1, Math.min(365, Number(event.target.value) || 1)) })}
+          onChange={(binDays) => onChange({ ...rule, binDays: Math.floor(binDays) })}
           aria-label={t('putAway.edit.days')}
         />
         <span>{t('putAway.edit.days')}</span>

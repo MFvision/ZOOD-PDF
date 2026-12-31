@@ -14,8 +14,8 @@ import { startPdfium } from '../batch/pdfium';
 import type { PdfiumTools } from '../batch/pdfium';
 import { friendlyError, rawMessage } from '../batch/friendlyError';
 import type { FailedPhase } from '../batch/friendlyError';
-import { runBatch } from '../batch/run';
-import type { FileState } from '../batch/run';
+import { runBatch, withoutPassword } from '../batch/run';
+import type { FileState, LeftOut } from '../batch/run';
 import type { SequenceStep } from '../batch/steps';
 import { emptyParts, splitGroups } from './plan';
 import type { QuickTool, SplitOptions } from './plan';
@@ -64,6 +64,9 @@ const failure = (error: unknown, phase?: FailedPhase): FileState => ({
 });
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** Whether a file did not open because it asks for a password, or for another one. */
+const asksPassword = (error: unknown) => /^E_PASSWORD/.test(String((error as Error)?.message ?? error));
 
 export async function runQuick(run: QuickRun): Promise<void> {
   const { tool, files, client, lang, t, signal, onState, onOutput } = run;
@@ -144,7 +147,13 @@ async function splitAll({ files, options, client, password, signal, onState, onO
     onState(key, { state: 'working', step: 0 });
     let phase: FailedPhase = 'read';
     try {
-      const open = await client.open(await readBatchFile(file.path), password || undefined);
+      // The password is given only to a file that asks for one: what is said of it below is then true of it.
+      let asked = false;
+      const open = await client.open(await readBatchFile(file.path)).catch(async (error: unknown) => {
+        if (!password || !asksPassword(error)) throw error;
+        asked = true;
+        return client.open(await readBatchFile(file.path), password);
+      });
       phase = 'step';
       try {
         const groups = splitGroups(options as SplitOptions, open.pageCount);
@@ -168,35 +177,22 @@ async function splitAll({ files, options, client, password, signal, onState, onO
         const empty = emptyParts(options as SplitOptions, open.pageCount);
         // Each part keeps its own direction, so "9-" reads the same in an Arabic sentence.
         const parts = empty.map((part) => `\u2066${part}\u2069`).join(', ');
-        const leftOut = empty.length > 0 ? { key: 'quick.split.leftOut' as const, params: { name: file.name, parts, count: open.pageCount } } : undefined;
-        onState(key, signal.aborted ? { state: 'cancelled' } : { state: 'done', output: baseName(first), leftOut });
+        const leftOut: LeftOut[] = [];
+        if (empty.length > 0) leftOut.push({ key: 'quick.split.leftOut', params: { name: file.name, parts, count: open.pageCount }, pages: true });
+        if (asked) leftOut.push(withoutPassword(file.name));
+        onState(key, signal.aborted ? { state: 'cancelled' } : { state: 'done', output: baseName(first), ...(leftOut.length > 0 ? { leftOut } : {}) });
       } finally {
         void open.free();
       }
     } catch (error) {
-      const message = String((error as Error)?.message ?? error);
-      if (/^E_PASSWORD/.test(message)) onState(key, { state: 'failed', step: null, key: password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword' });
+      if (asksPassword(error)) onState(key, { state: 'failed', step: null, key: password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword' });
       else onState(key, failure(error, phase));
     }
   }
 }
 
-/** What a file turned into a PDF went without, the worst of it: Create PDF's panel says the same (`CreatePanel.tsx`). */
-export function leftOutOf(report: CreateReport, lang: Lang): { key: TKey; params?: TParams } | undefined {
-  const names = (list: readonly string[]) => ({ names: [...new Set(list)].join(lang === 'ar' ? '، ' : ', ') });
-  if (report.unreadable.length > 0) return { key: 'create.unreadable', params: names(report.unreadable) };
-  if (report.tooLarge.length > 0) return { key: 'create.tooLarge', params: names(report.tooLarge) };
-  if (report.truncated) return { key: 'create.truncated' };
-  if (report.formulasLeftOut > 0) return { key: 'create.formulasLeftOut', params: { count: report.formulasLeftOut } };
-  if (report.picturesLeftOut > 0) return { key: 'create.picturesLeftOut', params: { count: report.picturesLeftOut } };
-  if (report.embeddedLeftOut > 0) return { key: 'create.embeddedLeftOut', params: { count: report.embeddedLeftOut } };
-  if (report.commentsLeftOut > 0) return { key: 'create.commentsLeftOut', params: { count: report.commentsLeftOut } };
-  if (report.missingGlyphs > 0) return { key: 'create.missingGlyphs', params: { count: report.missingGlyphs } };
-  return undefined;
-}
-
 /** A PDF of each picture or document beside it, or one of them all beside the first. */
-async function convertAll({ files, client, onePdf, lang, signal, t, onState, onOutput }: QuickRun, out: Output) {
+async function convertAll({ files, client, onePdf, signal, t, onState, onOutput }: QuickRun, out: Output) {
   const environment = appCreateEnvironment(client);
   const groups = onePdf ? [files.map((_, key) => key)] : files.map((_, key) => [key]);
   for (const group of groups) {
@@ -206,18 +202,42 @@ async function convertAll({ files, client, onePdf, lang, signal, t, onState, onO
     }
     group.forEach((key) => onState(key, { state: 'working', step: 0 }));
     try {
-      const sources = await Promise.all(group.map(async (key) => ({ name: files[key]!.name, bytes: await readBatchFile(files[key]!.path) })));
+      // The report names files, and two from different folders can share a name.
+      const names = group.map((key, at) => (group.slice(0, at).some((other) => files[other]!.name === files[key]!.name) ? `${at + 1}/${files[key]!.name}` : files[key]!.name));
+      const sources = await Promise.all(group.map(async (key, at) => ({ name: names[at]!, bytes: await readBatchFile(files[key]!.path) })));
       const result = await createPdf(sources, DEFAULT_CREATE_OPTIONS, environment);
       const first = files[group[0]!]!;
       const fileName = out.name(first.name, group.length > 1 ? t('quick.suffix.together') : '', 'pdf');
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));
       onOutput(group[0]!, written);
-      const leftOut = leftOutOf(result.report, lang);
-      group.forEach((key, k) => onState(key, { state: 'done', output: baseName(written), ...(k === 0 && leftOut ? { leftOut: group.length < files.length ? { ...leftOut, of: files[key]!.name } : leftOut } : {}) }));
+      const leftOut = lostIn(result.report).map((what) => (group.length < files.length ? { ...what, of: first.name } : what));
+      group.forEach((key, at) => {
+        if (result.report.tooLarge.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'batch.error.tooBig' });
+        else if (result.report.unreadable.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'create.unreadable', params: { names: files[key]!.name } });
+        // Said once for the PDF, on its first file.
+        else onState(key, { state: 'done', output: baseName(written), ...(leftOut.length > 0 ? { leftOut: leftOut.splice(0) } : {}) });
+      });
     } catch (error) {
       group.forEach((key) => onState(key, failure(error)));
     }
   }
+}
+
+/** What a new PDF does not have of its files, as the Create panel says it. */
+function lostIn(report: CreateReport): LeftOut[] {
+  const lost: LeftOut[] = [];
+  if (report.truncated) lost.push({ key: 'create.truncated', pages: true });
+  if (report.formulasLeftOut > 0) lost.push({ key: 'create.formulasLeftOut', params: { count: report.formulasLeftOut } });
+  if (report.picturesLeftOut > 0) lost.push({ key: 'create.picturesLeftOut', params: { count: report.picturesLeftOut } });
+  if (report.embeddedLeftOut > 0) lost.push({ key: 'create.embeddedLeftOut', params: { count: report.embeddedLeftOut } });
+  if (report.commentsLeftOut > 0) lost.push({ key: 'create.commentsLeftOut', params: { count: report.commentsLeftOut } });
+  if (report.missingGlyphs > 0) lost.push({ key: 'create.missingGlyphs', params: { count: report.missingGlyphs } });
+  return lost;
+}
+
+/** Whether a file ended with pages or rows missing from its result: never to be shown as simply done. */
+export function cutShort(state: FileState): boolean {
+  return state.state === 'done' && (state.leftOut ?? []).some((what) => what.pages);
 }
 
 /** Whether a failed file only wants its password: the quick window can ask for it. */

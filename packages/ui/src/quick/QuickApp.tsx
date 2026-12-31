@@ -275,7 +275,7 @@ function QuickWindow() {
   const doneCount = [...states.values()].filter((s) => s.state === 'done').length;
   const failedCount = [...states.values()].filter((s) => s.state === 'failed').length;
   const allDone = doneCount > 0 && [...states.values()].every(wentWell);
-  const leftOut = [...states.values()].flatMap((s) => (s.state === 'done' && s.leftOut ? [s.leftOut] : []));
+  const leftOut = [...states.values()].flatMap((s) => (s.state === 'done' ? (s.leftOut ?? []) : []));
 
   if (!isQuickWindow() || loadError) {
     return (
@@ -484,7 +484,7 @@ function QuickWindow() {
 }
 
 /** Whether a file came out whole: done, and nothing asked for was left out. Only then is it "All done". */
-const wentWell = (state: FileState) => state.state === 'done' && !state.leftOut;
+const wentWell = (state: FileState) => state.state === 'done' && !state.leftOut?.length;
 
 /** How long a window whose files all went well stays, showing its ticks, before it closes. */
 const AUTO_CLOSE_MS = 1200;
