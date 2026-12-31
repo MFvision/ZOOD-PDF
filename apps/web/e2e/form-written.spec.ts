@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooseTool, openPdf, pageBox, test } from './helpers';
+import { annotationTypes, chooseTool, openPdf, pageBox, test, useAction } from './helpers';
 import { core } from './pdfBytes';
 
 /**
@@ -87,4 +87,64 @@ test('a ✓ typed on the page is in the saved file', async ({ page, stayLocal: _
   // The lower part of the form is empty but for what was typed.
   const ink = await inkIn(await save(page, 'tick-on-page'), [[60, 100, 500, 300]]);
   expect(ink[0], 'ink on the page').toBeGreaterThan(20);
+});
+
+/** Draws a signature and places it at a point of the page, in parts of its size. */
+async function signAt(page: Page, x: number, y: number): Promise<void> {
+  const pane = page.locator('.pane-end');
+  await pane.getByRole('button', { name: 'Create a signature', exact: true }).click();
+  const pad = embed(page).locator('canvas[style*="touch-action"]').first();
+  await expect(pad).toBeVisible();
+  const box = (await pad.boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + 70);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 50, { steps: 6 });
+  await page.mouse.move(box.x + 370, box.y + 70, { steps: 6 });
+  await page.mouse.up();
+  await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await pane.getByRole('button', { name: 'Place signature', exact: true }).click();
+  await embed(page).getByAltText('Signature').first().click();
+  const sheet = await pageBox(page);
+  await page.mouse.move(sheet.x + sheet.width * x, sheet.y + sheet.height * y, { steps: 4 });
+  await page.mouse.click(sheet.x + sheet.width * x, sheet.y + sheet.height * y);
+  await expect(embed(page).locator('[data-epdf-rotation-handle]')).toBeVisible();
+}
+
+test('Flatten makes the signature and the words typed on the page part of it, and leaves a comment', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openPdf(page, HR);
+  // A comment, which is not filling in: it stays one.
+  await chooseTool(page, 'Comment');
+  await useAction(page, 'Rectangle');
+  const sheet = await pageBox(page);
+  await page.mouse.move(sheet.x + sheet.width * 0.7, sheet.y + sheet.height * 0.85);
+  await page.mouse.down();
+  await page.mouse.move(sheet.x + sheet.width * 0.8, sheet.y + sheet.height * 0.9, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => annotationTypes(page)).toContain(5);
+  await chooseTool(page, 'Fill & sign');
+  await type(page, 'plain1', 'Sara');
+  await page.locator('.pane-end').getByRole('button', { name: 'Type on the page', exact: true }).click();
+  await page.mouse.click(sheet.x + sheet.width * 0.15, sheet.y + sheet.height * 0.65);
+  await expect(embed(page).locator('[contenteditable="true"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Riyadh');
+  await page.mouse.click(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.95);
+  await signAt(page, 0.4, 0.8);
+
+  // The words at the left, the signature lower down (points from the foot of the page).
+  const places: [number, number, number, number][] = [[30, 260, 250, 310], [130, 140, 340, 200]];
+  const before = await inkIn(await save(page, 'loose'), places);
+  for (const dots of before) expect(dots).toBeGreaterThan(20);
+
+  await page.locator('.pane-end').getByRole('button', { name: 'Flatten form', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('The form was flattened');
+  // Only the rectangle can still be picked up.
+  await expect.poll(() => annotationTypes(page), { timeout: 5000 }).toEqual([5]);
+  const flat = await save(page, 'flat');
+  const after = await inkIn(flat, places);
+  for (const [i, dots] of after.entries()) expect(Math.abs(dots - before[i]!), `ink ${dots}, was ${before[i]}`).toBeLessThan(before[i]! * 0.1);
+  await page.goto('/');
+  await openPdf(page, flat);
+  await expect.poll(() => annotationTypes(page)).toEqual([5]);
 });
