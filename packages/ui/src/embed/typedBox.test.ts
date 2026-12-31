@@ -20,6 +20,19 @@ function made(words: Words, at = click(100)): Before {
 }
 
 describe('new words on a page', () => {
+  it('end at the click when they are a number beside Arabic, whose lines start at their left all the same', () => {
+    const number = latin('0501234567');
+    const { start, box: file } = newWords(number, click(300), page, 1);
+    // Ten digits, each half as wide as it is high.
+    expect(start).toBe(300 - 60);
+    expect(file.x + file.width).toBeCloseTo(300, 6);
+    expect(newWords(number, click(300), page).start).toBe(300);
+    // Too near the start of the page for all of it: moved, and still whole.
+    const near = newWords(number, click(20), page, 1);
+    expect(near.start).toBeGreaterThanOrEqual(0);
+    expect(near.box.width).toBe(file.width);
+  });
+
   it('start at the click, and the middle of their letters is on it', () => {
     const { start, top, box: file } = newWords(latin('Nora'), click(100), page);
     expect(start).toBe(100);

@@ -14,6 +14,7 @@ import {
   topAround,
   viewAbove,
   widthTo,
+  wayBeside,
 } from './blockGeometry';
 import type { Shift, ToolsSide } from './blockGeometry';
 import { pageScale } from './geometry';
@@ -303,6 +304,24 @@ describe('the tools beside a block', () => {
     expect(at.side).toBe('right');
     expect(viewAbove(view, 900).height).toBe(600);
     expect(viewAbove(view, -10).height).toBe(0);
+  });
+});
+
+describe('a number typed by itself', () => {
+  const said = (text: string, x: number, y: number) => ({ text, x, y, width: 80, height: 12 });
+
+  it('stands as the nearest text that has a letter', () => {
+    const texts = [said('Name', 40, 100), said('الاسم', 460, 100), said('2026-12-31', 40, 130), said('٠٥٠١٢٣٤٥٦٧', 460, 130)];
+    expect(wayBeside({ x: 60, y: 150 }, texts)).toBe('ltr');
+    expect(wayBeside({ x: 480, y: 150 }, texts)).toBe('rtl');
+    // Between the two, the nearer end of each counts, and not its middle.
+    expect(wayBeside({ x: 280, y: 106 }, [said('Name', 40, 100), said('الاسم', 460, 100)])).toBe('ltr');
+    expect(wayBeside({ x: 300, y: 106 }, [said('Name', 40, 100), said('الاسم', 460, 100)])).toBe('rtl');
+  });
+
+  it('has nothing to go by on a page without words', () => {
+    expect(wayBeside({ x: 60, y: 150 }, [])).toBeNull();
+    expect(wayBeside({ x: 60, y: 150 }, [said('2026', 40, 100)])).toBeNull();
   });
 });
 

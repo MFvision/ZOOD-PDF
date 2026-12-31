@@ -2,6 +2,7 @@ import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
 import { DeleteButton } from '../edit/BlockTools';
+import { wayBeside } from '../edit/blockGeometry';
 import { isOutside } from '../edit/followPress';
 import type { ParagraphBox } from '../edit/geometry';
 import { ToolCard } from '../edit/ToolCard';
@@ -13,7 +14,7 @@ import { WidthHandle } from '../edit/WidthHandle';
 import { useI18n } from '../i18n/useT';
 import { shortcutLetter } from '../shell/shortcutEcho';
 import { needsShaping, settingOf } from './textBox';
-import { addTextBox, changeTextBox, deleteTextBox, markOf, nextLook, sideOf, textBox, textsBeside, textToolOn } from './textBoxes';
+import { addTextBox, changeTextBox, deleteTextBox, markOf, nextLook, sideOf, textBox, textsBeside, textsOn, textToolOn } from './textBoxes';
 import type { Sheet, TextObject } from './textBoxes';
 import { cssFor, widthsOf } from './textFace';
 import { hideWords, onBarePage } from './textView';
@@ -72,9 +73,14 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
   const over = useRef(false);
   const { fontSize: size, fontFamily: font } = look;
 
-  // Empty, it waits on the side the interface is read from; a number alone runs left to right.
-  const waits = mark ? (mark.rtl ? 'rtl' : 'ltr') : dir;
+  // Empty, or a number alone, it stands as the text nearest to it does, and on
+  // a page with none, on the side the interface is read from. The digits
+  // themselves are always read left to right.
+  const [beside] = useState(() => wayBeside({ x: (on.at.left + on.at.right) / 2, y: on.at.y }, textsOn(registry, sheet)));
+  const waits = mark ? (mark.rtl ? 'rtl' : 'ltr') : (beside ?? dir);
   const directionFor = (words: string) => (words === '' ? waits : (directionOf(words) ?? 'ltr'));
+  const standsAs = (words: string) => directionOf(words) ?? waits;
+  const sideFor = (words: string) => (standsAs(words) === 'rtl' ? 1 : 0);
   /** Where `words` stand while they are typed, and the box the file gets for them. */
   const standing = (words: string, wide: number | null) => {
     const rtl = directionFor(words) === 'rtl';
@@ -83,14 +89,14 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
     const as = { text: words, size, setting: settingOf(sample, font), widthOf: widthsOf(sample, font), rtl, width: wide };
     const stands = mark
       ? wordsAgain(as, { ...mark, setting: settingOf(mark.text, mark.font), widthOf: widthsOf(mark.text, mark.font), side: sideOf(mark) }, sheet.size)
-      : newWords(as, on.at, sheet.size);
+      : newWords(as, on.at, sheet.size, sideFor(words));
     return { ...stands, sample, rtl, setting: as.setting };
   };
 
   const now = standing(text, width);
   const { setting, rtl } = now;
   const direction = rtl ? 'rtl' : 'ltr';
-  const side = mark ? sideOf(mark) : rtl ? 1 : 0;
+  const side = mark ? sideOf(mark) : sideFor(text);
   const css = cssFor(now.sample, font);
   const face = useFace(css.fontFamily, css.fontWeight === 'bold' ? 700 : 400, css.fontStyle === 'italic');
   const shaped = needsShaping(now.sample);
@@ -140,7 +146,7 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
     }
     // The spaces after a last word, and an empty last line, are not kept; what stays does not move for that.
     const place = { ...own.box, x: own.box.x + asTyped.start - own.start, y: asTyped.box.y + down };
-    addTextBox(registry, sheet, words, look, own.rtl, { box: place, angle: 0 });
+    addTextBox(registry, sheet, words, look, sideFor(words), { box: place, angle: 0 });
   };
 
   const onPress = useEffectEvent((event: PointerEvent) => {
@@ -239,7 +245,7 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
         beside={() => typed.current?.box() ?? null}
         others={others}
         goesOn={textToolOn(registry)}
-        direction={direction}
+        direction={standsAs(text)}
         carried={null}
         arrives={object === null}
         note={null}

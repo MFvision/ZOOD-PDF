@@ -1,5 +1,6 @@
 import type { TextDirection } from '../core/types';
 import type { ParagraphBox } from './geometry';
+import { directionOf } from './typeset';
 
 /**
  * What a hand does to a block of text, worked out apart from the screen: how
@@ -193,6 +194,23 @@ export function lineOnPage(x: number, words: WordsTake, direction: TextDirection
   const most = Math.max(EDGE, page.width - EDGE - start);
   // Just given the room it needs, a line does not go on to another, whatever the last decimal says.
   return { x: start, most, wraps: words.line > most + HAIR };
+}
+
+/**
+ * The way the text nearest to `at` runs, of those that have a letter to say
+ * it; `null` when none has. A number typed by itself (a date, a telephone
+ * number) stands on that text's side: run to the right of the click at the end
+ * of an Arabic blank, it lay over the label.
+ */
+export function wayBeside(at: { x: number; y: number }, texts: readonly (ParagraphBox & { text: string })[]): TextDirection | null {
+  let way: TextDirection | null = null;
+  let near = Infinity;
+  for (const { x, y, width, height, text } of texts) {
+    const away = Math.hypot(Math.max(x - at.x, 0, at.x - x - width), Math.max(y - at.y, 0, at.y - y - height));
+    const its = away < near ? directionOf(text) : null;
+    if (its) [way, near] = [its, away];
+  }
+  return way;
 }
 
 /** Where a line's top is when the middle of its letters is at `y`, kept on the page: a click means the middle of what will stand there. */

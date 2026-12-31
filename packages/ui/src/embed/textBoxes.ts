@@ -257,6 +257,7 @@ export interface TextMark extends SeenPlace {
   text: string;
   size: number;
   font: number;
+  /** Its lines start at the right: Arabic, and a number that stands as Arabic does. */
   rtl: boolean;
   /** Where its lines stand, from the side they start at. */
   alignment: 'start' | 'center' | 'end';
@@ -270,7 +271,8 @@ function alignmentOf(textAlign: number | undefined, rtl: boolean): TextMark['ali
 
 export function markOf(object: TextObject, sheet: Pick<Sheet, 'turns' | 'stored'>): TextMark {
   const text = (object.contents ?? '').replace(/\r\n?/g, '\n');
-  const rtl = directionOf(text) === 'rtl';
+  const way = directionOf(text);
+  const rtl = way === null ? object.textAlign === 2 : way === 'rtl';
   return {
     object,
     text,
@@ -282,20 +284,25 @@ export function markOf(object: TextObject, sheet: Pick<Sheet, 'turns' | 'stored'
   };
 }
 
-/** Where the texts of `sheet` are but the one named `id`, in px on it: what the tools beside that one leave free, to be pressed next. */
-export function textsBeside(registry: PluginRegistry, sheet: Sheet, id: string | null): ParagraphBox[] {
+/** The texts of `sheet` but the one named `id`: their words, and where they are, in points of the page as it is seen. */
+export function textsOn(registry: PluginRegistry, sheet: Sheet, id: string | null = null): (ParagraphBox & { text: string })[] {
   try {
     const state = openIn(registry)?.scope.getState();
     return (state?.pages[sheet.page] ?? []).flatMap((uid) => {
       const object = state?.byUid[uid]?.object;
       if (!object || object.id === id || !isTextBox(object) || !isSound(object)) return [];
-      const { box, angle } = markOf(object, sheet);
-      return [inPx(around(box, angle), sheet.scale)];
+      const { text, box, angle } = markOf(object, sheet);
+      return [{ text, ...around(box, angle) }];
     });
   } catch {
     // As above: the file is on its way in or out.
     return [];
   }
+}
+
+/** The same in px: what the tools beside that one leave free, to be pressed next. */
+export function textsBeside(registry: PluginRegistry, sheet: Sheet, id: string | null): ParagraphBox[] {
+  return textsOn(registry, sheet, id).map((one) => inPx(one, sheet.scale));
 }
 
 /** How wide the lines of `mark` are kept; `null` when a longer line runs on. */
@@ -334,8 +341,8 @@ export function nextLook(registry: PluginRegistry): Look {
   return { fontSize: fontSize > 0 ? fontSize : 12, fontFamily, fontColor, color };
 }
 
-/** Puts a new text on the page and chooses it: one step for Undo. */
-export function addTextBox(registry: PluginRegistry, sheet: Sheet, text: string, look: Look, rtl: boolean, place: SeenPlace): void {
+/** Puts a new text on the page, its lines at the `side` of the box, and chooses it: one step for Undo. */
+export function addTextBox(registry: PluginRegistry, sheet: Sheet, text: string, look: Look, side: 0 | 1, place: SeenPlace): void {
   const open = openIn(registry);
   if (!open) return;
   const id = crypto.randomUUID();
@@ -349,7 +356,7 @@ export function addTextBox(registry: PluginRegistry, sheet: Sheet, text: string,
     created: new Date(),
     flags: ['print'],
     contents: text,
-    textAlign: rtl ? 2 : 0,
+    textAlign: side === 1 ? 2 : 0,
     verticalAlign: 0,
     rect,
     ...(rotation !== undefined && { rotation, unrotatedRect }),

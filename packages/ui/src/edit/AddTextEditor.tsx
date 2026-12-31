@@ -4,7 +4,7 @@ import { useI18n } from '../i18n/useT';
 import { shortcutLetter } from '../shell/shortcutEcho';
 import { useAppState } from '../state/AppContext';
 import type { NewTextPlace } from '../state/appReducer';
-import { lineOnPage, othersOn, topAround } from './blockGeometry';
+import { lineOnPage, othersOn, topAround, wayBeside } from './blockGeometry';
 import type { Extent } from './blockGeometry';
 import { editPreviewStack } from './editFont';
 import { isOutside, scrollerOf } from './followPress';
@@ -24,7 +24,7 @@ interface AddTextEditorProps {
   /** Where the page was clicked. */
   at: NewTextPlace;
   /** The text the page has already. */
-  others: readonly ParagraphBox[];
+  others: readonly (ParagraphBox & { text: string })[];
   /** Points, as chosen in the panel. */
   size: number;
   sheet: Extent;
@@ -56,12 +56,20 @@ export function AddTextEditor({ at, others, size, sheet, scale, layer, settled, 
   const root = useRef<HTMLDivElement | null>(null);
   const typed = useRef<Typed | null>(null);
 
-  // Empty, it waits on the side the interface is read from; a number alone runs left to right.
-  const direction = text === '' ? dir : (directionOf(text) ?? 'ltr');
+  // Empty, or a number alone, it stands as the text nearest to it does, and on
+  // a page with none, on the side the interface is read from. The digits
+  // themselves are always read left to right.
+  const beside = useMemo(() => wayBeside(at, others), [at, others]);
+  const way = directionOf(text);
+  const waits = beside ?? dir;
+  const direction = text === '' ? waits : (way ?? 'ltr');
+  const stands = way ?? waits;
   const stack = editPreviewStack(fontForNewText(font, text));
   const face = useFace(stack);
   const { line, word } = face ? longestIn(text, face.widthOf) : { line: 0, word: 0 };
-  const { x, most, wraps } = lineOnPage(at.x, { line: line * size, word: word * size, size }, direction, sheet);
+  const { x: end, most, wraps } = lineOnPage(at.x, { line: line * size, word: word * size, size }, stands, sheet);
+  // The core has a line of digits start at its left, wherever it is to stand.
+  const x = stands === direction ? end : end - Math.min(line * size, most);
   const y = topAround(at.y, size, sheet);
   const around = useMemo(() => othersOn(others, null, scale), [others, scale]);
 
@@ -126,7 +134,7 @@ export function AddTextEditor({ at, others, size, sheet, scale, layer, settled, 
         set={typeset(size, size * LEADING, 1, face, scale)}
         still={still}
       />
-      <ToolCard beside={() => typed.current?.box() ?? null} others={around} direction={direction} carried={null} note={null}>
+      <ToolCard beside={() => typed.current?.box() ?? null} others={around} direction={stands} carried={null} note={null}>
         <div className="block-tools-row" role="group" aria-label={t('edit.addLabel')}>
           <button type="button" className="icon-btn icon-btn-labeled" onClick={() => !still && onCancel()}>
             {t('edit.cancel')}

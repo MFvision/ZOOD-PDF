@@ -82,21 +82,23 @@ export function askedFor(from: Point, to: Point, size: number): { at: Asked; wid
 /**
  * New words where the page was clicked: they start there, the middle of
  * their letters on the click, and go on to a next line at the edge of the
- * page, or where the drag that asked for them ended.
+ * page, or where the drag that asked for them ended. A number has no way of
+ * its own: `side` says at which end of it the click is.
  */
-export function newWords(words: Words, { left, right, y }: Asked, page: Extent): Standing {
+export function newWords(words: Words, { left, right, y }: Asked, page: Extent, side: 0 | 1 = words.rtl ? 1 : 0): Standing {
   const { text, size, setting, widthOf, rtl } = words;
   const takes = takenBy(words);
-  const line = lineOnPage(rtl ? right : left, words.width === null ? takes : SETTLED, rtl ? 'rtl' : 'ltr', roomFor(words, page));
+  const line = lineOnPage(side === 1 ? right : left, words.width === null ? takes : SETTLED, side === 1 ? 'rtl' : 'ltr', roomFor(words, page));
   const most = words.width === null ? line.most : Math.min(words.width, line.most);
   const { width, height } = boxFor(text, size, setting, widthOf, takes.line > most + HAIR ? most : null);
   const top = topFor(y, size, setting, height, page.height);
+  const shown = words.width === null ? Math.min(takes.line, most) : most;
   return {
-    start: line.x,
+    start: line.x + ((rtl ? 1 : 0) - side) * shown,
     top: top + setting.pad,
     most,
     kept: words.width !== null,
-    box: { x: rtl ? line.x + setting.pad - width : line.x - setting.pad, y: top, width, height },
+    box: { x: side === 1 ? line.x + setting.pad - width : line.x - setting.pad, y: top, width, height },
   };
 }
 
