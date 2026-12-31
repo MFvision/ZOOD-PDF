@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, activeMode, test } from './helpers';
+import { INVOICE, activeMode, showWholePage, test } from './helpers';
 import { ENGLISH, changed, drag, draw, marksOn, press, save, start, tool, words } from './markProof';
 import type { Lang } from './markProof';
 
@@ -36,6 +36,7 @@ for (const lang of ['en', 'ar'] as const) {
 
   test(`${lang === 'ar' ? 'Arabic' : 'English'}: after two saves, each earlier version opens as it was, and one put back is what the next save writes`, async ({ page, stayLocal: _ }) => {
     await start(page, lang, file);
+    await showWholePage(page);
     // Nothing saved yet: it says so.
     await openVersions(page, lang);
     await expect(sheet(page)).toContainText(words(lang, 'versions.none'));
@@ -53,9 +54,9 @@ for (const lang of ['en', 'ar'] as const) {
 
     // The older one opens in a tab of its own: the file with nothing drawn on it.
     await items(page).nth(1).getByRole('button', { name: words(lang, 'versions.open'), exact: true }).click();
-    await expect(page.getByRole('tab')).toHaveCount(2);
+    await expect(page.getByRole('tablist', { name: words(lang, 'tabs.label') }).getByRole('tab')).toHaveCount(2);
     await expect.poll(() => squares(page)).toBe(0);
-    await page.getByRole('tab').first().click();
+    await page.getByRole('tablist', { name: words(lang, 'tabs.label') }).getByRole('tab').first().click();
     await expect.poll(() => squares(page)).toBe(2);
 
     // The newer one put back: one rectangle, and the document says it is not saved.
@@ -87,7 +88,7 @@ test('the oldest version kept is the opened file, byte for byte', async ({ page,
   await openVersions(page, 'en');
   await expect(items(page)).toHaveCount(1);
   await items(page).first().getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tablist', { name: words('en', 'tabs.label') }).getByRole('tab')).toHaveCount(2);
   await expect.poll(() => squares(page)).toBe(0);
   const copy = await save(page, 'versions-bytes-copy');
   expect(readFileSync(copy).equals(readFileSync(ENGLISH))).toBe(true);
