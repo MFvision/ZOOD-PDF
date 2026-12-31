@@ -245,6 +245,24 @@ test.describe('viewing: the file opens at its start', () => {
 });
 
 test.describe('viewing: one page at a time', () => {
+  /**
+   * The strip of pages is a few pixels taller than the window, a margin and not
+   * more of the page: a page key was spent on those, and only every second one
+   * turned the page (2026-12-31). The wheel has allowed for it all along (`MARGIN_PX`).
+   */
+  test('every press of a page key turns a page that is whole on screen', async ({ page, stayLocal: _ }) => {
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    await expect.poll(() => embedPage(page)).toBe(1);
+    await page.waitForTimeout(1500);
+    for (const [key, then] of [['PageDown', 2], ['PageDown', 3], ['Space', 4], ['ArrowDown', 5], ['PageUp', 4], ['Shift+Space', 3], ['ArrowUp', 2]] as const) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(500);
+      expect(await embedPage(page), `after ${key}`).toBe(then);
+    }
+  });
+
   test('the wheel, Page Down and Up, Space, Home and End turn the page', async ({ page, stayLocal: _ }) => {
     await withSettings(page, { pageLayout: 'single' });
     await page.goto('/');
