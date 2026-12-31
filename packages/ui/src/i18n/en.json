@@ -4008,6 +4008,7 @@
   "export.stop": "Stop",
   "export.stopped": "Export stopped. Nothing was saved.",
   "ocr.unread": "No text could be read on these pages: {pages}.",
+  "ocr.unclear": "Some print on these pages was too unclear to read and may be missing: {pages}. Check it against the page, amounts most of all.",
   "ocr.changed": "These pages were changed while they were being read, so their words were not added: {pages}. Press Recognize text again to read them.",
   "ocr.noWords": "No words were found on the pages read ({count}). Try the clean-up options above, or a clearer scan.",
   "ocr.gone": "Text recognition stopped: the document it was reading was closed. No other file was changed.",

@@ -15,6 +15,7 @@ pub mod hidden;
 pub mod images;
 pub mod incremental;
 pub mod layers;
+mod letters;
 mod lex;
 pub mod links;
 pub mod looks;

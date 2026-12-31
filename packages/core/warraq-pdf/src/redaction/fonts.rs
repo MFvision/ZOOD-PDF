@@ -69,6 +69,9 @@ pub(crate) struct Font {
     pub descent: f32,
     /// The advances are guesses: see the module's notes.
     pub unsure: bool,
+    /// ZOOD's own font: codes shown as one string draw one letter
+    /// (`crate::letters`), so they are cut together or not at all.
+    pub whole_strings: bool,
 }
 
 fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
@@ -103,6 +106,7 @@ impl Font {
             ascent: 0.9,
             descent: -0.25,
             unsure: true,
+            whole_strings: false,
         }
     }
 
@@ -190,6 +194,7 @@ impl Font {
             ascent,
             descent,
             unsure,
+            whole_strings: false,
         }
     }
 
@@ -271,6 +276,10 @@ impl Font {
             ascent,
             descent,
             unsure,
+            whole_strings: d
+                .get(b"BaseFont")
+                .and_then(Object::as_name)
+                .is_ok_and(|name| name.starts_with(b"WARRAQ+")),
         }
     }
 

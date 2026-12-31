@@ -68,6 +68,18 @@ describe('a model download', () => {
     expect(downloads.modelNow(model.id)).toEqual({ status: { kind: 'missing' }, failure: null });
   });
 
+  it('is said once when the model has come, so the best one here is looked for again', async () => {
+    let told = 0;
+    downloads.onModelsHere(() => (told += 1));
+    status = { kind: 'downloading', received: 1, total: 10 };
+    await downloads.lookForModel(model);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(told).toBe(0);
+    status = { kind: 'ready', bytes: 10 };
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(told).toBe(1);
+  });
+
   it('stopped in the same breath it was asked for does not go on', async () => {
     const asked = downloads.downloadModel(model);
     downloads.stopDownload(model);

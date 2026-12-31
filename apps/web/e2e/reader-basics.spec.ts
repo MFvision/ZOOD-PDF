@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { desktop } from './desk';
-import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, showWholePage, test } from './helpers';
+import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, runsOn, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
 /**
@@ -318,6 +318,17 @@ test.describe('viewing: one page at a time', () => {
     await press([{ key: ' ', shiftKey: true }, { key: ' ', shiftKey: true }, { key: ' ' }, { key: ' ', shiftKey: true }]);
     await page.waitForTimeout(400);
     expect(await embedPage(page), 'two back, one on, one back').toBe(3);
+    // The arrows to the side are EmbedPDF's own turns, and counted from the old page too: Up to page 1, then Right,
+    // showed page 3 (once in the whole click-through of version 1.0, 2026-12-31).
+    await press([{ key: 'ArrowDown' }, { key: 'ArrowUp' }, { key: 'ArrowRight' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'down, up, right').toBe(4);
+    await press([{ key: 'ArrowUp' }, { key: 'ArrowUp' }, { key: 'ArrowRight' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'up twice, right').toBe(3);
+    await press([{ key: 'ArrowDown' }, { key: 'ArrowDown' }, { key: 'ArrowLeft' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'down twice, left').toBe(4);
   });
 
   test('a page zoomed taller than the window is read to its end before the page turns', async ({ page, stayLocal: _ }) => {
@@ -337,6 +348,51 @@ test.describe('viewing: one page at a time', () => {
     expect(await embedPage(page)).toBe(before + 1);
     expect((await settled(page)).top).toBeLessThanOrEqual(1);
   });
+});
+
+test('End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const slow = await page.context().newCDPSession(page);
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  // About one press in three was lost at these moments of the glide: eight tries of each.
+  for (let round = 0; round < 8; round += 1) {
+    const moment = round % 2 === 0 ? 150 : 250;
+    await page.keyboard.press('Home');
+    await expect.poll(async () => (await settled(page)).top, `Home, round ${round}`).toBe(0);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await settled(page)).top).toBeGreaterThan(100);
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(moment);
+    await page.keyboard.press('End');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }, { message: `End ${moment} ms after Page Up, round ${round}`, timeout: 5_000 }).toBeLessThanOrEqual(1);
+    await page.keyboard.press('PageUp');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }).toBeGreaterThan(100);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(moment);
+    await page.keyboard.press('Home');
+    await expect.poll(async () => (await settled(page)).top, { message: `Home ${moment} ms after Page Down, round ${round}`, timeout: 5_000 }).toBe(0);
+  }
+  // The key straight after End or Home, at every moment of the tenth of a second in which the browser gave it up.
+  for (const wait of [0, 20, 40, 60, 90, 130]) {
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('End');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('PageUp');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }, { message: `Page Up ${wait} ms after End`, timeout: 5_000 }).toBeGreaterThan(100);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await settled(page)).top, { message: `Page Down ${wait} ms after Home`, timeout: 5_000 }).toBeGreaterThan(100);
+  }
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  // The person's next move is theirs: a key straight after End goes on from there.
+  await page.keyboard.press('End');
+  await page.keyboard.press('PageUp');
+  await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }).toBeGreaterThan(100);
 });
 
 for (const layout of ['continuous', 'two', 'book'] as const satisfies readonly Layout[]) {
@@ -431,6 +487,8 @@ test.describe('going to a page', () => {
   });
 
   test('Go to page (Ctrl+G) refuses a page the file does not have, in words, and takes Arabic digits', async ({ page, stayLocal: _ }) => {
+    // On a Mac ⌘G is the next match, and Go to page is ⇧⌘N.
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, READER);
     await page.keyboard.press('Control+g');
@@ -1180,6 +1238,7 @@ test.describe('search', () => {
 
 test.describe('the keys in the list of shortcuts', () => {
   test('each does in the page view what the list says', async ({ page, stayLocal: _ }) => {
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, THREE_PAGES);
     const at = await overPages(page);
@@ -1257,6 +1316,53 @@ test.describe('the keys in the list of shortcuts', () => {
     await page.keyboard.press('ControlOrMeta+w');
     await expect(page.locator('embedpdf-container')).toHaveCount(0);
     await expect(page.getByText('Open PDF', { exact: true })).toBeVisible();
+  });
+
+  test("on a Mac the list has the Mac's own keys, and each does what it says", async ({ page, stayLocal: _ }) => {
+    await runsOn(page, 'MacIntel');
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+    const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    for (const [keys, action] of [
+      ['⌘O', 'Open a file'],
+      ['⌘S', 'Save a copy'],
+      ['⌘A', 'Select all the text, on every page'],
+      ['⇧⌘N', 'Go to page'],
+      ['⌘G', 'Next match'],
+      ['⇧⌘G', 'Previous match'],
+    ] as const) {
+      await expect(list.getByRole('row', { name: new RegExp(`^${keys} ${action}`) }), keys).toBeVisible();
+    }
+    // ⌘W is the system's Close Window there, and Ctrl+G is nothing.
+    await expect(list.getByRole('row', { name: /Ctrl|⌘W/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Meta+o');
+    await chooser;
+
+    const goTo = page.getByRole('dialog', { name: 'Go to page' });
+    await page.keyboard.press('Meta+Shift+N');
+    await expect(goTo).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(goTo).toBeHidden();
+
+    // ⌘G and ⇧⌘G: the next match and the one before.
+    await find(page, 'وراق');
+    await expect.poll(async () => (await searchOf(page)).total).toBe(7);
+    const from = (await searchOf(page)).at;
+    await page.keyboard.press('Meta+g');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from + 1);
+    await page.keyboard.press('Meta+Shift+g');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from);
+    await expect(goTo).toBeHidden();
+
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Meta+s');
+    expect((await download).suggestedFilename()).toBe('chrome-notonaskh-justified-3pages.pdf');
   });
 });
 

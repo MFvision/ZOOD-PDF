@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { chooseTool, corpus, documentStatus, openPdf, test } from './helpers';
+import { chooseTool, corpus, documentStatus, openPdf, runsOn, test } from './helpers';
 
 /**
  * No silent failures (the sweep of 2026-12-21, and the owner's "it does
@@ -59,6 +59,8 @@ interface Stand {
 }
 
 async function desktopApp(page: Page, given: Given) {
+  // The Windows app, with its menus in the page: the Mac app's are the system's own.
+  await runsOn(page, 'Win32');
   await page.addInitScript((start) => {
     // The desktop app opens its welcome tour on a first run: these are not first runs.
     localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 }));

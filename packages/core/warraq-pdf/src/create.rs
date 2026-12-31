@@ -27,11 +27,12 @@ use std::sync::Arc;
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 use warraq_text::normalize::mirror_bracket;
-use warraq_text::{base_direction, clusters, visual_runs_in, Direction, ShapedGlyph, Shaper};
+use warraq_text::{base_direction, visual_runs_in, Direction, ShapedGlyph, Shaper};
 
 use crate::attachments::text_string;
 use crate::drawing::{drawing_ops, DrawingBlock};
 use crate::fonts::{embed_subset_font, FontSubset};
+use crate::letters::letters_of;
 use crate::picture::{add_picture, add_picture_pages, picture_info, upright_matrix, PictureInfo};
 use crate::show::{show_line, ShownLine};
 use crate::{Error, Result};
@@ -494,6 +495,9 @@ fn usable_setup(page: &PageSetup) -> Result<PageSetup> {
     })
 }
 
+/// A letter as it is drawn: each glyph with its moves and advance, as bits.
+type Drawn = Vec<(u16, [u32; 3], String)>;
+
 /// A face and everything drawn with it, for its subset.
 struct Face<'a> {
     bytes: &'a [u8],
@@ -503,9 +507,10 @@ struct Face<'a> {
     ascent: f32,
     descent: f32,
     used: Vec<ShapedGlyph>,
-    /// The clusters in `used`: each is kept once, or a document of thousands
-    /// of pages held every letter it draws twice.
-    noted: HashSet<(Vec<u16>, String)>,
+    /// The letters in `used`: each is kept once, or a document of thousands
+    /// of pages held every letter it draws twice. A letter whose glyphs
+    /// stand elsewhere (a haraka moved for its letter) is another one.
+    noted: HashSet<Drawn>,
     widths: HashMap<String, f32>,
 }
 
@@ -531,10 +536,15 @@ impl<'a> Face<'a> {
 
     /// Keeps `glyphs` for the subset.
     fn note(&mut self, glyphs: &[ShapedGlyph]) {
-        for cluster in clusters(glyphs) {
-            let all = &glyphs[cluster];
-            let Some(first) = all.first() else { continue };
-            let key = (all.iter().map(|g| g.gid).collect(), first.text.clone());
+        for letter in letters_of(glyphs) {
+            let all = &glyphs[letter];
+            let key = all
+                .iter()
+                .map(|g| {
+                    let place = [g.x_offset, g.y_offset, g.x_advance].map(f32::to_bits);
+                    (g.gid, place, g.text.clone())
+                })
+                .collect();
             if self.noted.insert(key) {
                 self.used.extend(all.iter().cloned());
             }

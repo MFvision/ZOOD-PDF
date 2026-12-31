@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { ONE_TIME_CHANGES } from '../../../packages/ui/src/state/settings';
-import { corpus, embedTiles } from './helpers';
+import { corpus, embedTiles, runsOn } from './helpers';
 
 /**
  * What `settings-behaviour.spec.ts` stands on: the app started as a person
@@ -68,6 +68,8 @@ const files = () => (heldFiles ??= Object.fromEntries(DOCS.map((file, n) => [pat
  * the menu, Put away) held in storage as the real host holds it on disk.
  */
 export async function boot(page: Page, given: Boot): Promise<void> {
+  // The keys these tests press and read are Ctrl's, on a Mac too.
+  await runsOn(page, 'Win32');
   await page.addInitScript(
     ({ lang, theme, look, seed, storage, marks }) => {
       if (localStorage.getItem('e2e.seeded')) return;
@@ -88,7 +90,6 @@ export async function boot(page: Page, given: Boot): Promise<void> {
   if (given.host === 'desktop') {
     await page.addInitScript(
       ({ held, session }) => {
-        Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32', configurable: true });
         const w = window as unknown as Record<string, unknown>;
         const callbacks = new Map<number, (payload: unknown) => void>();
         const listening = new Map<string, number[]>();

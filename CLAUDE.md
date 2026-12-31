@@ -401,7 +401,8 @@ Tests:
   Save, another tool or another tab in the same breath as a change, which is where an older
   copy of the file used to be written (0.4.45 passed 14 of the first one's 29 tests).
 - **The owner's method for fix work (2026-12-31)**, from the pstack rules he sent (the method
-  only: the plugin is not installed, and it stays one agent at a time). Write the job's steps
+  only; one agent at a time stays the rule unless he asks for more, as he did for the fixes of
+  version 1.0: builders, checkers and a judge). Write the job's steps
   into the checklist first, and leave a skipped step on it with its reason. Reproduce before
   fixing, and run the same reproduction after. Say of every claim whether it was measured,
   inferred or guessed. Prove a fix on the real thing where the problem showed (his are on

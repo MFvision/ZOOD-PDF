@@ -31,12 +31,15 @@ export interface LeftOut {
   key: TKey;
   params?: TParams;
   pages?: true;
+  /** The file it is said of, where several were made and nothing beside it says which. */
+  of?: string;
 }
 
 /** Where a file is in the batch. */
 export type FileState =
   | { state: 'waiting' }
   | { state: 'working'; step: number; detail?: { key: TKey; params?: TParams } }
+  /** `leftOut`: what was asked for and is not in the result. */
   | { state: 'done'; output: string; leftOut?: LeftOut[] }
   | { state: 'failed'; step: number | null; key: TKey; params?: TParams; message?: string }
   | { state: 'cancelled' };

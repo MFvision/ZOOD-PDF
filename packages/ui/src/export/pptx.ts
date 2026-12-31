@@ -61,6 +61,8 @@ export interface SlideText {
   alignment: TextAlignment;
   /** Points. */
   size: number;
+  /** Points: its largest letters, when they are larger than that. One line only. */
+  largest?: number;
   /** Top of one line to the top of the next, in points; null for one line. */
   pitch: number | null;
   /** `rrggbb`. */

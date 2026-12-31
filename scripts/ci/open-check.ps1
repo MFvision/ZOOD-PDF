@@ -246,7 +246,8 @@ function StopApp {
   }
 }
 # The program a registered open command names. Tauri's installer writes it
-# without quotes, and the folder is "ZOOD PDF": cut at the first space it read
+# without quotes (windows/hooks.nsh writes it again with them, and the check
+# below asks for them), and the folder is "ZOOD PDF": cut at the first space it read
 # C:\...\Local\ZOOD, a program that is not there, and every step after it
 # watched for the wrong one (found with this function run under PowerShell on
 # Linux, 2026-12-26, before the check's first run on Windows). So: what the
@@ -321,6 +322,7 @@ try {
   if (-not $command) { throw 'nothing is registered to open: the other steps cannot run' }
   Write-Host "registered open command: $command"
   Check ($command -match '"%1"') 'the open command hands the file over quoted ("%1"), so a name with spaces stays whole'
+  Check ($command -match '^"[^"]+\.exe" ') "the program's path is in quotes, so no other program in the folder above is started instead"
   $exe = ProgramOf $command
   if ($App) {
     $App = (Resolve-Path $App).Path
