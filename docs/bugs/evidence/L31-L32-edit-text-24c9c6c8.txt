@@ -1,0 +1,18 @@
+L31, L32: Edit text damages the page when one word is corrected (first judge, 12-31 23:05 UTC)
+Rerun with the finder's own script and files, /mnt/project-files/fix-branches-1231/edit-lines/, on the
+engine built from 24c9c6c8 (the 1.0 code with three repairs), Linux, through the engine's text.replace
+(the call Edit text makes), page drawn by the engine at twice its size. Not clicked through in the app.
+Picture: L31-L32-edit-text-24c9c6c8.png (left: the file as it was; right: after the one correction).
+
+1. node try.mjs <checkout> t-13.8-0.pdf 5 6      (a table; the "No." column corrected: 5 -> 6)
+   Edit holds the whole column as one text: "No. 1 2 3 4 5". After the correction the column reads
+   "No." / "1 2" / "3 4" / "6" / (empty) / (empty): three rows hold five numbers, two rows are empty,
+   and each row's number no longer stands beside its item. linesDrawn 4, overflowed false: nothing is said.
+2. node try.mjs <checkout> t-13.8-1.pdf Pens Pencils   (the same table with a dark heading row)
+   The whole "Item" column is gone to the eye: a white box lies over its heading cell and its rules,
+   and none of its words can be seen (the finder: white on white). The other two columns stay.
+3. node try.mjs <checkout> letter.pdf Riyadh Jeddah     (a letter; the address's last line corrected)
+   The address of four lines ("The Yard Company" / "King Road" / "Gate 4" / "Riyadh") becomes three:
+   "King Road Gate 4" on one line. The list and the Date / Ref / Subject block were not touched here.
+   Also seen: the corrected text is drawn in another face (fontSubstituted true).
+L33 (bold and colour lost in the paragraph) is not shown by these three files: not rerun by the checker.
