@@ -70,7 +70,7 @@ released.
   share: `blockGeometry.ts` (the rules, no element in it), `ToolCard.tsx` (the tools' place),
   `useHand.ts` and `followPress.ts` (a drag, with the page pulled along at its edge), `lift.ts`
   and `pageInk.ts` (the text off its page while it is in the hand), `TypingBox.tsx`. The reading
-  view's own layer is `embed/EmbedText.tsx`; two small changes to EmbedPDF's viewer are patched in
+  view's own layer is `embed/EmbedTextLayer.tsx`; two small changes to EmbedPDF's viewer are patched in
   while it is built (`vite/embedPatches.ts`), each with a test that fails when the viewer changes.
 - **Run on Linux:** the engine's own tests, 736, the 48 of `text_blocks.rs` among them; 1,888 unit
   tests of the interface, types and lint clean. In a browser: `added-text.spec.ts`,

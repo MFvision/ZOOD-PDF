@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { writes } from './textView';
 
 /**
- * Which keys start a text where the page was clicked last (`EmbedText.tsx`).
+ * Which keys start a text where the page was clicked last (`EmbedTextLayer.tsx`).
  * One too few and the first letter of a name is lost; one too many and a
  * command, or the Enter that means "done", opens an empty box.
  */

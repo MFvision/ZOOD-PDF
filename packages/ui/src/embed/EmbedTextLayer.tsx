@@ -29,7 +29,7 @@ interface NextPlace {
   after: string;
 }
 
-interface EmbedTextProps {
+interface EmbedTextLayerProps {
   /** Where the viewer is. */
   host: HTMLElement | null;
   registry: PluginRegistry | null;
@@ -46,7 +46,7 @@ interface EmbedTextProps {
  * Under Edit, Organize pages and Home the viewer is still there, hidden, with
  * whatever is chosen in it: nothing here listens then.
  */
-export function EmbedText({ host, registry }: EmbedTextProps) {
+export function EmbedTextLayer({ host, registry }: EmbedTextLayerProps) {
   const { embedShowing } = useServices();
   return host && registry && embedShowing ? <TextLayer host={host} registry={registry} /> : null;
 }
