@@ -118,7 +118,16 @@ const windowOf = (content) => content.split('<window>')[1]?.split('</window>')[0
   await reply(total, '-draft', JSON.stringify({ kind: 'reply', say: 'Confirmed the total.', text: 'Hi Omar,\nI confirm the total of 4,750 SAR for invoice 20431.', ideas: [] }));
   await expect(total.locator('.ask-title')).toHaveText(/Your draft is in Outlook/);
   check((await called(total, 'ask_paste')).length === 1, 'a reply with the window’s own amount was not pasted');
-  console.log('ok: a reply with a made-up amount, or one that speaks to the person, waits to be checked');
+  // A phone number, an address or a calendar date that is in nothing it was given is the model's own too.
+  const call = await island({ window: { app: 'Outlook', title: 'Contract', lines: ['From: Omar Al-Zahrani', 'When will you send the signed contract?'] } });
+  await call.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: true, app: 'Outlook', title: 'Contract' }));
+  await waits(call);
+  await reply(call, '-draft', JSON.stringify({ kind: 'reply', say: 'Replied.', text: 'Hi Omar,\nI will send it on 14 March. Call me on 0551234567.', ideas: [] }));
+  await expect(call.locator('.ask-title')).toHaveText(/Check it first/);
+  await expect(call.locator('.ask-detail')).toContainText('14 March · 0551234567');
+  check((await called(call, 'ask_paste')).length === 0, 'a reply with a made-up phone number was pasted');
+  await call.close();
+  console.log('ok: a reply with a made-up amount, phone number or date, or one that speaks to the person, waits to be checked');
   await total.close();
 }
 

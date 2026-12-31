@@ -10,6 +10,7 @@ import {
   plainLanguage,
   readDraft,
   speaksAsAssistant,
+  unprovenDetails,
   unprovenMoney,
   withoutBorrowedName,
 } from './draft';
@@ -162,6 +163,20 @@ describe('drafting a reply', () => {
     // Times, dates, counts and a detail left open are not amounts.
     expect(unprovenMoney('Thursday at 3 pm works. I will bring 20 copies on 14 December. The price is [price].', mail)).toEqual([]);
     expect(unprovenMoney('Our users and dollars matter.', mail)).toEqual([]);
+  });
+
+  it('finds the phone numbers, addresses, accounts and calendar dates a reply names that nothing it was given holds', () => {
+    const mail = 'Please send us the signed contract before 20/03/2027. My number is 055 987 6543, or omar@example.com. Can we meet on Thursday?';
+    // Seen in the break-test: both were pasted into the email without a word (W3).
+    expect(unprovenDetails('Call me on 0551234567. I will send it on 14 March.', mail)).toEqual(['0551234567', '14 March']);
+    expect(unprovenDetails('Reach me at +966 55 123 4567 or m@zood.example, see https://zood.example/x.', mail)).toEqual(['+966 55 123 4567', 'm@zood.example', 'https://zood.example/x']);
+    expect(unprovenDetails('الحساب SA03 8000 0000 6080 1016 7519، واللقاء يوم ١٤ مارس.', mail)).toEqual(['SA03 8000 0000 6080 1016 7519', '١٤ مارس']);
+    expect(unprovenDetails('We can meet on 2027-04-02, or April 5th.', mail)).toEqual(['2027-04-02', 'April 5th']);
+    // What the window holds, however it is written; days of the week, times, counts, and what is left open.
+    expect(unprovenDetails('I will call +966559876543 or write to Omar@example.com before March 20.', mail)).toEqual([]);
+    expect(unprovenDetails('سأرسله قبل ٢٠ مارس ٢٠٢٧ وأتصل على ٠٥٥٩٨٧٦٥٤٣.', mail)).toEqual([]);
+    expect(unprovenDetails('Thursday at 3:30 pm works, with 20 copies. Invoice 20431 is paid. Call me on [your number].', mail)).toEqual([]);
+    expect(unprovenDetails('You may march on 12 streets, and I may need 5 days.', mail)).toEqual([]);
   });
 
   it('asks for another draft in other words when the person asks again', () => {
