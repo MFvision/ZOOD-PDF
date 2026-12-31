@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 22:45 UTC, 12-31; 248 rows; recounted row by row at 22:45)
+## Count (updated 22:57 UTC, 12-31; 255 rows; recounted row by row at 22:57)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 136 | 4 (J15, J17, K20, K21) | 38 | 58 | 1 (G16) | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (D6, H14, J13, L18) |
+| 140 | 3 (J15, J17, K20) | 37 | 63 | 1 (G16) | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (D6, H14, J13, L18) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -448,6 +448,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2026-12-31 22:57 UTC: **the count block is recounted row by row** (again, after the third judge's fifth batch). 255 rows: 140 passed, 3 sent back and not yet repaired (J15, J17, K20), 37 built and waiting for a judge, 63 being fixed, 1 with nobody (G16), 7 for his devices, 4 closed. Read into it: K21, K25, K26, K27 pass and join only with PR 168's head, which K20 holds back. Whoever changes a row's state moves the block in the same commit.
 
 - 2026-12-31 22:56 UTC: A37 new and proven: on a form with real boxes, two headings that may both be the filler get the person's own details under both, ticked (5 of 24 pairs; 4 of 24 before A35's fix). Found by the iPhone autofill thread. A35's pass at `cb244a63` stands.
 
