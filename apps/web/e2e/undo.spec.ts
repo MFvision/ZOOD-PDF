@@ -1,16 +1,15 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { annotationTypes, chooseTool, corpus, documentStatus, embedDocument, enterEditText, fieldValues, openPdf, pageBox, pendingRedactions, test, useAction } from './helpers';
-import { callOn } from './pdfBytes';
+import { callOn, pagesOf } from './pdfBytes';
 
 /**
  * One undo history for the document, whichever tool made the change
  * (docs/bugs/BUGS.md, E1 to E6, 2026-12-31). Edit text, Organize pages and
  * the page view each kept a history of their own and dropped it when the
  * file changed hands: a page deleted and Done pressed, and Ctrl+Z did nothing.
- * The saved file is read with poppler, not with the app's own engine.
+ * The saved file is read with PDFium, not with the engine that wrote it.
  */
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const FORM = new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url).pathname;
@@ -29,13 +28,13 @@ async function saved(page: Page): Promise<{ pages: number; turns: number[]; text
   // In the test's own folder: two runs side by side wrote over each other's files.
   const path = test.info().outputPath(`undo-${(saves += 1)}.pdf`);
   await download.saveAs(path);
-  const info = execFileSync('pdfinfo', ['-f', '1', '-l', '200', path], { encoding: 'utf8' });
+  const read = await pagesOf(path);
   return {
     path,
     bytes: readFileSync(path),
-    pages: Number(/^Pages:\s+(\d+)/m.exec(info)?.[1]),
-    turns: [...info.matchAll(/^Page\s+\d+ rot:\s+(\d+)/gm)].map((found) => Number(found[1])),
-    text: execFileSync('pdftotext', [path, '-'], { encoding: 'utf8' }),
+    pages: read.length,
+    turns: read.map((one) => one.turn),
+    text: read.map((one) => one.text).join('\n'),
   };
 }
 
