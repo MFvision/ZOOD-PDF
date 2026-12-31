@@ -78,6 +78,17 @@ describe('a journey to a page', () => {
     }
   });
 
+  it('is finished by a press on the pages, and not taken up again while the scroll bar is dragged', () => {
+    vi.stubGlobal('Element', class extends EventTarget { localName = 'embedpdf-container'; });
+    const view = viewer(() => [3]);
+    installJourneys(view.registry);
+    view.scroll.scrollToPage({ pageNumber: 9 });
+    window.dispatchEvent(Object.defineProperty(new Event('pointerdown'), 'target', { value: new Element() }));
+    view.tell('zoom');
+    vi.advanceTimersByTime(10_000);
+    expect(view.went.slice(1)).toEqual([[{ pageNumber: 9, behavior: 'instant' }, 'doc']]);
+  });
+
   it('is over when another page is asked for another way', () => {
     const view = viewer();
     installJourneys(view.registry);

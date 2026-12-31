@@ -85,7 +85,7 @@ import type { OcrLanguage } from '../ocr/engine';
 import { PLAIN_READING, movedTo, readScans, writeRead } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
-import { HOLD_MS, forgetWantedHere, holdPages, pagesHeld, requestPage, wantedHere, wantedPage } from '../home/pendingPage';
+import { HOLD_MS, forgetWantedHere, holdPages, pageGoneTo, pagesHeld, requestPage, wantedHere, wantedPage } from '../home/pendingPage';
 import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, driveOf, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
@@ -3535,7 +3535,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // asked for before the first is reached takes its place.
       const wanted = wantedHere();
       if (!registry || pagesHeld() || (wanted !== null && wanted !== page)) requestPage(page, true);
-      else scrollToPage(registry, page, behavior);
+      else {
+        pageGoneTo();
+        scrollToPage(registry, page, behavior);
+      }
     } else dispatch({ type: 'SCROLL_TO_PAGE', page });
   }, []);
 
