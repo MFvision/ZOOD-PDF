@@ -74,7 +74,9 @@ export const PHRASES: Array<[string, string]> = [
   ['change the reading voice', 'setting:voice'], ['answer in english', 'setting:answerLanguage=en'], ['stop saving chats', 'setting:keepChats=off'],
   ['turn off autosave', 'setting:autosave=off'], ['autosave every minute', 'setting:autosaveMinutes=1|setting:autosave'], ['keep 20 versions', 'setting:versions=20'],
   ['turn off automatic updates', 'setting:checkUpdates=off'], ['check for updates', 'setting:checkNow|book:about|page:about'],
-  ['open with the last files', 'setting:startWith=reopen'], ['default zoom fit page', 'setting:openZoom=fit-page'],
+  ['open with the last files', 'setting:startWith=reopen'], ['open my last files at start', 'setting:startWith=reopen'], ['reopen my last files', 'setting:startWith=reopen'],
+  ['open the last files when ZOOD starts', 'setting:startWith=reopen'], ['افتح آخر الملفات عند التشغيل', 'setting:startWith=reopen'], ['افتح آخر ملف عند التشغيل', 'setting:startWith=reopen'], ['رجع الملفات عند الفتح', 'setting:startWith=reopen'],
+  ['default zoom fit page', 'setting:openZoom=fit-page'],
   ['remove the right click menu', 'setting:shellMenu=off'], ['turn off the explorer menu', 'setting:shellMenu=off'],
   ['change the tools on the ring', 'setting:ringTools'], ['change the drag key', 'setting:ringDragKey'],
   ['save results next to the original', 'setting:output=beside'], ['ask me where to save results', 'setting:output=ask'],
@@ -129,6 +131,8 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  // Words asked for, that share one with a setting ("start with", "list", فتح, تكلم).
+  'start with the first point and explain it', 'make a list of what is done and what is not', 'تكلم عن الحرب العالمية الأولى', 'معلومات عن فتح مكة', 'حدثني عن معركة بدر', 'سو لي جدول بالفواتير',
   'send this file to Ahmed by email', 'email this to Ahmed', 'send the last file to Sara', 'forward this email to my manager',
   'share this file with the team', 'send a message to Omar on WhatsApp', 'message Khalid that I am late', 'reply to Sara and say thank you',
   'open the last file', 'open my recent file', 'open the last document I worked on', 'open the invoice from yesterday',

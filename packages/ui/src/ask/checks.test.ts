@@ -16,6 +16,7 @@ import {
   withBestPick,
   claimsAnAct,
   onlyAnswered,
+  tallyWords,
 } from './checks';
 import type { MadeFile, ToolDone } from './checks';
 import type { WebHit, WebPage } from './research';
@@ -57,8 +58,8 @@ describe('an answer is ticked only when it holds', () => {
     expect(answerFault('Ctrl+Shift+S', 'وش اختصار الحفظ باسم', 'ar')).toBeNull();
   });
 
-  it('turns a fault into a cross with its reason, and no fault into a tick', () => {
-    expect(answerVerdict(null, 'en')).toEqual({ end: 'done', note: '' });
+  it('turns a fault into a cross with its reason, and no fault into an answer: words are no deed, so no tick', () => {
+    expect(answerVerdict(null, 'en')).toEqual({ end: 'answered', note: '' });
     expect(answerVerdict('cut', 'en').end).toBe('failed');
     expect(answerVerdict('time', 'en', 3).note).toContain('3');
     expect(answerVerdict('empty', 'ar').note).toMatch(/[؀-ۿ]/);
@@ -201,9 +202,9 @@ describe('files, facts and tools', () => {
   });
 
   it('counts what is done of what was asked', () => {
-    expect(tally(['done', 'failed', 'done'], 3)).toEqual({ done: 2, of: 3 });
-    expect(tally(['done', undefined], 2)).toEqual({ done: 1, of: 2 });
-    expect(tally(['done', 'stopped', 'done', 'done'], 3)).toEqual({ done: 2, of: 3 });
+    expect(tally(['done', 'failed', 'done'], 3)).toEqual({ done: 2, answered: 0, of: 3 });
+    expect(tally(['done', undefined], 2)).toEqual({ done: 1, answered: 0, of: 2 });
+    expect(tally(['done', 'stopped', 'done', 'done'], 3)).toEqual({ done: 2, answered: 0, of: 3 });
   });
 
   it('writes times and sizes as people read them', () => {
@@ -304,14 +305,43 @@ describe('a claim of having done something', () => {
   ];
   it.each(HONEST)('"%s" → "%s" is no such claim', (asked, said) => expect(claimsAnAct(said, asked)).toBe(false));
 
-  it('gives a cross to a request that was only answered, and none to a question or to words asked for', () => {
-    expect(onlyAnswered('I cannot add it to a calendar.', 'add the meeting to my calendar', 'en')).toMatchObject({ end: 'failed', claimed: false });
-    expect(onlyAnswered('Open Outlook and press New.', 'email this to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: false });
-    expect(onlyAnswered('Done.', 'email this to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: true });
-    expect(onlyAnswered('Ahmed now has the file.', 'get this file to Ahmed', 'en')).toMatchObject({ end: 'failed', claimed: false });
-    expect(onlyAnswered('الملف في طريقه لأحمد.', 'ودّ الملف لأحمد', 'ar')).toMatchObject({ end: 'failed', claimed: false });
-    expect(onlyAnswered('In May.', 'when was the contract sent?', 'en')).toBeNull();
-    expect(onlyAnswered('Hi Omar, I sent the file.', 'write a message telling Omar I sent the file', 'en')).toBeNull();
-    expect(onlyAnswered('Here are three gifts: a pen, a book, a plant.', 'give me three ideas for a gift', 'en')).toBeNull();
+  // A guess from the words went wrong both ways: orders it did not know were ticked, and right answers
+  // about the battle of Badr were hidden (the tester, 2026-12-31). A tick now comes only from what was
+  // done, so the words decide no more than what is said beside the answer.
+  it('never ends a request in a cross for having been answered, and folds only a claim that an order was carried out', () => {
+    expect(onlyAnswered('I cannot add it to a calendar.', 'add the meeting to my calendar')).toBe('words');
+    expect(onlyAnswered('Open Outlook and press New.', 'email this to Ahmed')).toBe('words');
+    expect(onlyAnswered('Ahmed now has the file.', 'get this file to Ahmed')).toBe('words');
+    expect(onlyAnswered('الملف في طريقه لأحمد.', 'ودّ الملف لأحمد')).toBe('words');
+    expect(onlyAnswered('Done.', 'email this to Ahmed')).toBe('claim');
+    expect(onlyAnswered('In May.', 'when was the contract sent?')).toBeNull();
+    expect(onlyAnswered('Hi Omar, I sent the file.', 'write a message telling Omar I sent the file')).toBeNull();
+    expect(onlyAnswered('Here are three gifts: a pen, a book, a plant.', 'give me three ideas for a gift')).toBeNull();
+  });
+
+  it.each([
+    ['turn off the wifi', 'Wi-Fi is now off.'], ['turn on bluetooth', 'Bluetooth is on.'], ['empty the trash', 'I emptied the trash.'], ['empty the trash', 'The trash is now empty.'],
+    ['back up my files', 'Your files are backed up.'], ['lock my computer', 'Your computer is locked.'], ['restart the computer', 'I restarted it.'],
+    ['email this to Ahmed', 'I sent it to Ahmed before the meeting.'], ['email this to Ahmed', 'I sent it when you asked.'], ['turn off the wifi', 'I turned the Wi-Fi off.'],
+    ['ممكن ترسل هذا لأحمد؟', 'تم، أرسلته لأحمد.'], ['ابي ترسل الملف لأحمد', 'تم الإرسال'], ['طفّ الواي فاي', 'طفيت الواي فاي.'], ['فرّغ سلة المحذوفات', 'فرغت السلة.'], ['قفل الجهاز', 'الجهاز مقفل الآن.'],
+    ['أرسل الملف لأحمد', 'أرسلته قبل الاجتماع.'],
+  ])('"%s" → "%s": the truth first, its words folded', (asked, said) => expect(onlyAnswered(said, asked)).toBe('claim'));
+
+  it.each([
+    ['حدثني عن معركة بدر', 'وقعت معركة بدر في السنة الثانية للهجرة بين المسلمين وقريش.'], ['احكي لي عن غزوة أحد', 'وقعت الغزوة في السنة الثالثة للهجرة قرب جبل أحد.'],
+    ['تكلم عن الحرب العالمية الأولى', 'وقعت الحرب بين عامي 1914 و1918، وفتحت الباب لتغييرات كبيرة.'], ['معلومات عن فتح مكة', 'وقع الفتح في السنة الثامنة. رجعت قريش عن عهدها قبل ذلك.'],
+    ['ارسل لي خطوات تجديد الجواز', '1. افتح أبشر. 2. اختر الجوازات. 3. ادفع الرسوم.'], ['share some tips for a job interview', 'Arrive early, and prepare two questions of your own.'],
+    ['share a few ideas for the party', 'I booked nothing yet: try a garden.'], ['send me the steps to renew a passport', '1. Open Absher.'],
+    ['start with the first point and explain it', 'The first point says the goods were delivered on time.'], ['make a list of what is done and what is not', 'Done: the report was sent. Not done: the budget.'],
+    ['سو لي جدول بالفواتير', 'الفاتورة 1: تم الدفع. الفاتورة 2: لم تدفع.'], ['make me a table of the invoices', 'Invoice 1 was paid. Invoice 2 is open.'],
+  ])('"%s" is answered as asked: nothing is said beside it, and nothing is folded', (asked, said) => expect(onlyAnswered(said, asked)).toBeNull());
+
+  it('counts what was done apart from what was answered', () => {
+    expect(tally(['done', 'answered', 'failed'], 3)).toEqual({ done: 1, answered: 1, of: 3 });
+    expect(tallyWords(['done', 'done'], 2, 'en')).toBe('2 of 2 done');
+    expect(tallyWords(['done', 'answered'], 2, 'en')).toBe('1 done, 1 answered');
+    expect(tallyWords(['done', 'answered', 'failed'], 3, 'en')).toBe('1 done, 1 answered, of 3');
+    expect(tallyWords(['answered', 'failed'], 2, 'en')).toBe('1 answered, of 2');
+    expect(tallyWords(['done', 'answered'], 2, 'ar')).toMatch(/[؀-ۿ]/);
   });
 });

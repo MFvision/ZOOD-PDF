@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksForWords, onlyADeed, ordersIt } from './orders';
+import { asksForWords, asksToFind, asksToSayTo, onlyADeed, ordersIt } from './orders';
 
 // Written after the rule, to see what it had not been shown (33 of the first 40 orders were known at first sight).
 const ORDERS: readonly string[] = [
@@ -30,6 +30,9 @@ const WORDS: readonly string[] = [
   'steps to delete my account', 'tips for sending better emails', 'quiz me on history', 'وش يقول الإيميل', 'شوف لي الإيميل الأخير',
   'صحح النص', 'رد مناسب على هذا', 'عطني معلومات عن الرياض', 'خطوات حذف الحساب', 'اقترح عنوان للعرض',
   'كم باقي على رمضان',
+  // Taken for orders before (2026-12-31).
+  'حدثني عن معركة بدر', 'احكي لي عن غزوة أحد', 'تكلم عن الحرب العالمية الأولى', 'كلمني عن الرياض', 'ارسل لي خطوات تجديد الجواز', 'share some tips for a job interview', 'send me the steps to renew a passport',
+  'start with the first point and explain it', 'make a list of what is done and what is not', 'سو لي جدول بالفواتير', 'create a table of the invoices', 'سوي لي قائمة بالمهام',
 ];
 
 describe('what a request is for', () => {
@@ -40,5 +43,16 @@ describe('what a request is for', () => {
   it.each(WORDS)('"%s" is answered in words', (asked) => {
     expect(ordersIt(asked)).toBe(false);
     expect(onlyADeed(asked)).toBe(false);
+  });
+
+  it('knows words for someone, which are written where the cursor is, from a thing to be done, which is not', () => {
+    for (const asked of ['tell Ali I am free on Thursday', 'let Sara know the meeting moved', 'text mom I\'m late', 'message Khalid that I am late', 'ask Omar if he is coming', 'قل لأحمد إن الملف جاهز', 'بلغ سارة إني متأخر', 'خبر خالد إن الاجتماع تأجل'])
+      expect([asked, asksToSayTo(asked)]).toEqual([asked, true]);
+    for (const asked of ['email this to Ahmed', 'text this to Ahmed', 'turn off the wifi', 'ابي ترسل الملف لأحمد', 'book a table', 'tell Ahmed this file']) expect([asked, asksToSayTo(asked)]).toEqual([asked, false]);
+  });
+
+  it('knows a file that is looked for from an order a search cannot carry out', () => {
+    for (const asked of ['find my last invoice', 'where is the contract with Ahmed', 'open the invoice from yesterday', 'show me the last pdf I opened', 'دور على العقد', 'وين عقد الإيجار', 'افتح فاتورة أمس', 'ابحث عن ملف الميزانية']) expect([asked, asksToFind(asked)]).toEqual([asked, true]);
+    for (const asked of ['call Ahmed', 'احجز لي موعد مع الطبيب بكرة', 'اتصل بمحمد', 'email this to Ahmed', 'book a meeting with Sara']) expect([asked, asksToFind(asked)]).toEqual([asked, false]);
   });
 });

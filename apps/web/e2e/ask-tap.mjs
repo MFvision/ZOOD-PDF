@@ -156,7 +156,7 @@ const windowOf = (content) => content.split('<window>')[1]?.split('</window>')[0
   check(first.length > 0 && turn.includes(first.split('\n')[0]), `the window was not kept for the follow-up: ${turn}`);
   await reply(page, '-answer', 'يدفع المستأجر الإيجار شهريًا.');
   await expect(page.locator('.ask-say')).toHaveText('يدفع المستأجر الإيجار شهريًا.');
-  await expect(page.locator('.ask-steps > li')).toHaveClass(/is-done/);
+  await expect(page.locator('.ask-steps > li')).toHaveClass(/is-answered/);
   await shoot(page, '4-summary-ar');
   check((await called(page, 'ask_window_png')).length === 1, 'the window was read twice');
   console.log('ok: away from a conversation, ideas; one asked, with the same window');
@@ -182,7 +182,7 @@ const windowOf = (content) => content.split('<window>')[1]?.split('</window>')[0
   await calls(page, 'ask_paste');
   const [pasted] = await called(page, 'ask_paste');
   check(pasted?.text === 'Yes, I am free on Thursday.', `pasted ${JSON.stringify(pasted)}`);
-  await expect(page.locator('.ask-steps > li')).toHaveClass(/is-done/);
+  await expect(page.locator('.ask-steps > li')).toHaveClass(/is-answered/);
   console.log('ok: one tap, typed, written where the cursor is');
   await page.close();
 }

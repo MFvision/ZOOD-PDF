@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blanksIn,
   asciiDigits,
   draftGrammar,
   draftSystemPrompt,
@@ -177,6 +178,25 @@ describe('drafting a reply', () => {
     expect(unprovenDetails('سأرسله قبل ٢٠ مارس ٢٠٢٧ وأتصل على ٠٥٥٩٨٧٦٥٤٣.', mail)).toEqual([]);
     expect(unprovenDetails('Thursday at 3:30 pm works, with 20 copies. Invoice 20431 is paid. Call me on [your number].', mail)).toEqual([]);
     expect(unprovenDetails('You may march on 12 streets, and I may need 5 days.', mail)).toEqual([]);
+  });
+
+  const thread = 'From: Sara. My number is 0551234567. We meet on 14/03/2027. Invoice INV-20431, order 4500123987, total SAR 4,600. sara@example.com, https://zood.sa. Our office is on King Fahd Road.';
+  // What the tester and the judge found pasted unseen (2026-12-31).
+  it.each([
+    'My number is 050.987.6543.', 'My mobile: 50 987 6543.', 'Call me on 551239999.', 'Call us on 920012345.', 'My ID number is 1023456789.', 'Your order number is 77812345.', 'Pay to account 608010167519 at the bank.',
+    'I will send it by 14/4.', 'I will send it on the 22nd.', 'It will be ready in April 2027.', 'سيكون جاهزًا في أبريل ٢٠٢٧.', 'سيصلك العقد يوم ٥ رجب ١٤٤٩', 'It will reach you on 5 Rajab 1449.',
+    'Our office is at 2457 King Abdullah Road, Riyadh 12271.', 'مكتبنا في شارع التحلية.', 'They are at zood.sa/contract.', 'See contracts.example.com for them.',
+  ])('"%s" is in nothing it was given: it waits', (reply) => expect(unprovenDetails(reply, thread)).not.toEqual([]));
+  it.each([
+    'Yes, 14 March works.', 'Yes, 14/3 works.', 'The 14th works for me.', 'March 2027 is fine.', 'I will look at www.zood.sa.', 'I will look at zood.sa.', 'I will call you on 551234567.', 'I will call +966 55 123 4567.', 'I will call 055.123.4567.',
+    'Order 4500123987 is on its way.', 'We worked together in 2025.', 'I am free 24/7.', 'About 3/4 of it is done, in 2026-2027.', 'I will send 250 copies in 3 days.', 'I will be on King Fahd Road.', 'Please update to version 0.4.45 first.', 'I saw 20 cars on the road.',
+    'Let me know the first and the second choice.', 'The file is report.docx.', 'سأكون في شارع عريض.',
+  ])('"%s" holds nothing made up: it is pasted at once', (reply) => expect(unprovenDetails(reply, thread)).toEqual([]));
+
+  it('finds the blanks a letter was left with, and not the numbers of its sources', () => {
+    expect(blanksIn('Dear Ahmed,\nI am writing about [topic]. Are you free on [date]?\n[Your Name]')).toEqual(['[topic]', '[date]', '[Your Name]']);
+    expect(blanksIn('أصل خلال [عدد] دقائق.')).toEqual(['[عدد]']);
+    expect(blanksIn('Riyadh is the capital [1], as said in [2, 3]. Tick the box [x] or [ ].')).toEqual([]);
   });
 
   it('asks for another draft in other words when the person asks again', () => {

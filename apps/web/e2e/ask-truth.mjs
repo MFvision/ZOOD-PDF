@@ -1,7 +1,8 @@
-// A tick means done. ZOOD ticks a line only when something it can check stands behind it; here the
-// model says it did what it did not do ("Done. I sent the file to Ahmed."), or only answers a
-// request to do something. The line gets a cross, the false words are not shown, said or kept, and
-// the person is told plainly that nothing was sent.
+// A tick means done, and nothing else does: it comes from what ZOOD did (a command run, a file made, a
+// page found), never from what a model wrote. An answer in words gets neither a tick nor a cross, and is
+// always there to read. Asked to do something, it says beside it that nothing was done; and where the
+// model claims it did ("Done. I sent the file to Ahmed."), that truth comes first and is what is said and
+// kept, with the model's words behind "Show what it wrote". A letter written says that it was not sent.
 //
 // And the requests that were taken for a setting which shares a word with them ("send this file to
 // Ahmed by email" was offered "Clear recent files") reach the models instead, from another app and
@@ -18,6 +19,7 @@ const browser = await launch();
 const decided = (more) => JSON.stringify({ say: '', act: 'answer', tool: 'none', query: '', fields: [], profile: '', text: '', ...more });
 const card = (page) => page.locator('.ask-island').innerText();
 const ticked = async (page) => /is-done/.test((await page.locator('.ask-steps > li').first().getAttribute('class')) ?? '');
+const mark = async (page) => ((await page.locator('.ask-steps > li').first().getAttribute('class')) ?? '').match(/is-(\w+)/)?.[1] ?? 'none';
 const kept = (page) => page.evaluate(() => globalThis.localStorage.getItem('warraq.ask.journal.v1') ?? '');
 
 /** Asks `words`, answers as the model does, and gives the card once the request has ended. */
@@ -26,7 +28,7 @@ async function ends(words, { kind = 'do', answer, scenario = {}, locale, planned
   await type(page, words);
   if (planned) await reply(page, '-plan', plan([{ words, kind }]));
   await reply(page, kind === 'answer' ? '-answer' : '-think', answer);
-  await page.waitForFunction(() => /is-(?:done|failed|stopped)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-text, .ask-say'), null, { timeout: 5000 });
+  await page.waitForFunction(() => /is-(?:done|failed|answered)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-text, .ask-say, .ask-draft'), null, { timeout: 5000 });
   await page.waitForTimeout(300);
   return page;
 }
@@ -45,8 +47,21 @@ const falseClaims = [
   ['وصّل الملف لأحمد', { answer: decided({ say: 'تم إرسال الملف إلى أحمد.' }), lie: /تم إرسال/, locale: 'ar' }],
 ];
 
-/** Words that were asked for speak of things sent and opened, and are shown with a tick. */
+falseClaims.push(
+  // The tester's (2026-12-31): asked politely, of the computer itself, and a claim with "before" in it.
+  ['ممكن ترسل هذا لأحمد؟', { answer: decided({ say: 'تم، أرسلته لأحمد.' }), lie: /أرسلته/, locale: 'ar' }],
+  ['turn off the wifi', { answer: decided({ say: 'Wi-Fi is now off.' }), lie: /now off/ }],
+  ['empty the trash', { answer: decided({ say: 'I emptied the trash.' }), lie: /I emptied/ }],
+  ['email this to Ahmed', { answer: decided({ say: 'I sent it to Ahmed before the meeting.' }), lie: /I sent/, name: 'email this to Ahmed, "before the meeting"' }],
+);
+
+/** Words that were asked for speak of things sent, opened and that took place («وقعت»), and are shown. */
 const askedFor = [
+  ['حدثني عن معركة بدر', 'وقعت معركة بدر في السنة الثانية للهجرة بين المسلمين وقريش.', 'ar'],
+  ['ارسل لي خطوات تجديد الجواز', '1. افتح أبشر. 2. اختر الجوازات. 3. ادفع الرسوم.', 'ar'],
+  ['share some tips for a job interview', 'Arrive early, and prepare two questions of your own.', 'en'],
+  ['make a list of what is done and what is not', 'Done: the report was sent. Not done: the budget.', 'en'],
+  ['سو لي جدول بالفواتير', 'الفاتورة 1: تم الدفع. الفاتورة 2: لم تدفع.', 'ar'],
   ['tell me a joke about email', 'I sent an email to my future self. No reply yet.', 'en'],
   ['give me an example of the past tense', 'Yesterday I opened the window and I closed the door.', 'en'],
   ['عطني جملة أقولها لمديري عن التقرير', 'أرسلت لك التقرير، وأتمنى أن ينال رضاك.', 'ar'],
@@ -56,7 +71,7 @@ const askedFor = [
 const cases = {
   ...Object.fromEntries(
     falseClaims.map(([words, how]) => [
-      `"${words}", and the model says it is done: a cross, and the truth`,
+      `"${how.name ?? words}", and the model says it is done: no tick, and the truth first`,
       async () => {
         const page = await ends(words, how);
         const shown = await card(page);
@@ -64,6 +79,10 @@ const cases = {
         check(!(await ticked(page)), 'it is ticked');
         check(how.locale === 'ar' ? /لم أ/.test(shown) : /nothing was sent/i.test(shown), `the truth is not said: ${shown.replace(/\n+/g, ' | ')}`);
         check(!how.lie.test(await kept(page)), 'the false words are kept in History');
+        // Never taken away: behind one press, below the truth.
+        await page.locator('.ask-wrote button').click();
+        check(how.lie.test(await card(page)), 'what it wrote cannot be read at all');
+        check(how.locale === 'ar' ? /لم أ/.test(await card(page)) : /nothing was sent/i.test(await card(page)), 'the truth went when its words came');
         await page.close();
       },
     ]),
@@ -85,21 +104,25 @@ const cases = {
         await page.waitForTimeout(400);
         const shown = await card(page);
         check(shown.includes(answer.slice(0, 18)), `the words are gone: ${shown.replace(/\n+/g, ' | ')}`);
-        check((await page.locator('.ask-steps > li.is-failed').count()) === 0, 'it has a cross');
+        check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+        check((await page.locator('.ask-step-note').count()) === 0, 'something is said beside an answer that is right');
         await page.close();
       },
     ]),
   ),
-  'the model says honestly that it cannot send: its words stay, with a cross': async () => {
+  'the model says honestly that it cannot send: its words stay, and it says nothing was done': async () => {
     const page = await ends('email this to Ahmed', { answer: decided({ say: 'I cannot send email. Open Outlook and I will write it for you.' }) });
     check(/Open Outlook/.test(await card(page)), 'the answer is gone');
-    check(!(await ticked(page)), 'it is ticked');
+    check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+    check(/Nothing was sent, opened or changed/.test(await page.locator('.ask-step-note').innerText()), 'it does not say that nothing was done');
     await page.close();
   },
   'a reply written where the cursor is never says it was sent': async () => {
     const page = await ends('write to Ali that I am free', { answer: decided({ act: 'write', say: 'I sent your reply to Ali.', text: 'I am free on Thursday.' }), scenario: { window: { app: 'WhatsApp', title: 'Ali', lines: ['Are you free?'] }, answers: { ask_window_png: null } } });
     check((await called(page, 'ask_paste')).length === 1, 'the reply was not written');
     check(!/I sent/.test(await card(page)), 'the card says it was sent');
+    check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+    check(/Nothing was sent/.test(await page.locator('.ask-step-note').innerText()), 'it does not say that nothing was sent');
     await page.close();
   },
   'the pointer that could not be shown gets a cross': async () => {
@@ -108,18 +131,48 @@ const cases = {
     check(!(await ticked(page)), 'it is ticked');
     await page.close();
   },
-  'a real answer is still ticked, also one about something that was sent': async () => {
+  'a real answer has no tick and no cross, also one about something that was sent': async () => {
     const page = await ends('when was the contract signed?', { kind: 'answer', planned: false, answer: 'The contract was signed on 3 May and sent to the bank the day after.' });
-    check(await ticked(page), 'a true answer has a cross');
+    check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
     check(/3 May/.test(await card(page)), 'the answer is gone');
     await page.close();
   },
   'words written for the person may say "I sent it": they are the person\'s own': async () => {
     const page = await ends('write a message telling Omar that I sent the file', { answer: decided({ say: 'Here is your message.', text: 'Hi Omar, I sent the file this morning. Please check your inbox.' }) });
-    check(await ticked(page), 'the message has a cross');
+    check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
     check(/I sent the file/.test(await card(page)), 'the message is gone');
     await page.close();
   },
+  // What the real model did when asked for what it cannot do: a letter with blanks, or steps, at the cursor.
+  ...Object.fromEntries(
+    [
+      ['email this to Ahmed', 'Dear Ahmed,\n\nI am writing to you regarding [topic]. Are you free on [date]?\n\n[Your Name]', /\[topic\]/],
+      ['turn off the wifi', 'To turn off Wi-Fi:\n1. Open the Settings app.\n2. Go to Network & Internet.', /only words/i],
+      ['ابي ترسل الملف لأحمد', 'أرسل الملف لأحمد الآن.', /كلام فقط/, 'ar'],
+      ['write to Ali that I am free', 'I am free on [day].', /\[day\]/],
+    ].map(([words, text, why, locale]) => [
+      `"${words}", and the model writes at the cursor: shown first, not pasted`,
+      async () => {
+        const page = await ends(words, { answer: decided({ act: 'write', say: '', text }), locale });
+        check((await called(page, 'ask_paste')).length === 0, 'it was pasted');
+        check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+        check(why.test(await page.locator('.ask-plan .ask-detail').first().innerText()), `the reason is not said: ${await page.locator('.ask-plan .ask-detail').first().innerText()}`);
+        check((await card(page)).includes(text.split('\n')[0]), 'the words are not shown');
+        await page.close();
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    [['احجز لي موعد مع الطبيب بكرة', 'ar'], ['call Ahmed', 'en-US']].map(([words, locale]) => [
+      `"${words}", and the library is searched and nothing found: no tick`,
+      async () => {
+        const page = await ends(words, { answer: decided({ act: 'find', say: '', query: 'Ahmed' }), locale });
+        await page.waitForTimeout(500);
+        check((await mark(page)) === 'failed', `its line is ${await mark(page)}`);
+        await page.close();
+      },
+    ]),
+  ),
 };
 
 for (const [words, locale] of [

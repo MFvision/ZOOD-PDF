@@ -127,6 +127,14 @@ describe('Ask ZOOD reach', () => {
     }
   });
 
+  // "Open … files" with "at start" is about ZOOD opening, not about a file: the rule above took it away for a day.
+  it.each(['open my last files at start', 'reopen my last files', 'open the last files when ZOOD starts', 'افتح آخر ملف عند التشغيل', 'افتح آخر الملفات عند التشغيل', 'رجع الملفات عند الفتح'])(
+    '"%s" finds how ZOOD opens',
+    (words) => {
+      for (const lang of ['en', 'ar'] as const) for (const list of [entries(lang), []]) expect(route(words, list), `${lang}, ${list.length} commands`).toMatch(/^(?:offer.*)?setting:startWith/);
+    },
+  );
+
   it('never does what it was told not to', () => {
     for (const lang of ['en', 'ar'] as const)
       for (const words of [
