@@ -1,0 +1,24 @@
+ok: the app keeps running in the background
+   on the screen after 12 ms, its page drawn after 52 ms more
+ok: Space on a PDF opens the preview
+ok: the PDF is drawn
+ok: File Explorer keeps the keyboard (in front: CabinetWClass)
+ok: the selection is read directly, not the slow way
+ok: the down arrow shows a Word file (178 ms)
+ok: the down arrow does not fail on an Excel file (see its picture)
+ok: the down arrow shows a picture (140 ms)
+ok: the down arrow shows a text file (67 ms)
+ok: the down arrow shows an old Word file (137 ms)
+ok: the down arrow shows a zip (42 ms)
+ok: Space closes it
+ok: Space opens it again (0 ms)
+ok: Esc closes it
+ok: and Space opens it once more
+ok: another program coming to the front closes it
+ok: Space while renaming a file opens nothing
+ok: Space in the middle of typing a file name opens nothing
+ok: Space in the search box opens nothing
+ok: Space on a file on the desktop shows it (50 ms; in front: Progman)
+ok: its button opens the file in the editor
+ok: the editor is drawn, not white
+ok: and the app answers

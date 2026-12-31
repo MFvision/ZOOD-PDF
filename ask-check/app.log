@@ -1,0 +1,14 @@
+warraq: core engine = hayro
+warraq: command line files = []
+warraq: the UI asked which engine it got
+warraq: open requests = []
+warraq: read D:\a\_temp\ring-check\sample.pdf -> 1590 bytes
+warraq: opened #1, 1590 bytes, 1 page(s)
+warraq: open requests = []
+warraq: forms.inspect on no document: 0 blob(s) back
+warraq: ui: embedpdf ready
+warraq: ui: embedpdf opened sample.pdf
+warraq: ui: embedpdf drew 2 tiles of sample.pdf in 519 ms
+warraq: ui: ocr: starting Tesseract (SIMD core) for ara
+warraq: ui: ocr: Tesseract ready in 222 ms
+warraq: open requests = []
