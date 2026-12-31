@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 19:12 UTC, 12-31; 194 rows)
+## Count (updated 19:15 UTC, 12-31; 195 rows)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 102 | 4 (C3, C6, K4, A34) | 13 | 63 | 1 (L10, until it is measured) | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
+| 102 | 4 (C3, C6, K4, A34) | 13 | 64 | 1 (L10, until it is measured) | 7 (B5, H2, H3, H4, H5, H6, H18) | 4 (I6, I7, H14, J13) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -317,6 +317,7 @@ Run 52994363821 on GitHub's Mac, on PR 159's branch at `c8c97f63` with the tests
 | P30 | Small, iPad: English texts say "this iPhone" on an iPad, about 24 sentences (AI screens, Settings, the welcome, Help, Cloud drives, Sort, quick tools); a cloud copy is named "(from iPhone)", in Arabic too | read in the code on PR 165 at `8b8d99f5`; test written, not run: `IPadDocumentUITests/testEveryScreenOfADocumentOnItsSideInEnglish` (only the screens inside a document) | not run | the text catalogue has no iPad wording | thread "Finish the iPhone app's Arabic" | **reported, not proven** (not run) |
 | P31 | Every drag or tap on the page itself does nothing in the older screen tests: Annotate (both, iPhone and iPad), Edit line, link and paragraph (iPhone), Redact tapped word (iPhone). May be serious, may be the tests | the older `AnnotateUITests`, `EditUITests`, `RedactUITests` in the same run | iPhone and iPad simulators on GitHub's Mac | not known | thread "Fix iPhone autofill using wrong details" (run 53021015601) | **reported, open**: not yet known whether the app or the tests are at fault |
 | P32 | Scanning one book spread gave a third page | older `ScanTests` book spread, same run | iPhone and iPad simulators on GitHub's Mac | not known | thread "Fix iPhone cloud copies and scanning" | **reported, open**: the tester's second round prints the pages |
+| P33 | What is left of P18: on iPhone and iPad a PDF made in Quick tools from an old Office file (.doc, .xls, .ppt) or .rtf is drawn by Apple's viewer; it looks right, but its Arabic may read back broken, so it could not be searched or copied. Not a fault on the computer: Create does not take these four kinds (its builder, measured on Linux) | test written, not run: `PageToolsTests.testOldOfficeFilesMadePDFsReadBack`, `04e1711c`, in the shared iPhone run on PR 171 | not run; inferred from P18 | Apple's viewer writes the PDF's text | thread "Fix leftover faults from earlier builds" | **reported, not proven**. Same thread: P12, P13, P16 to P20 and P27 are built and in the same shared run, not compiled on a Mac yet |
 
 ## I. iPhone and iPad: the My details faults in the phone's own code
 
