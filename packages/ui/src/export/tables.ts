@@ -132,7 +132,7 @@ export function parseNumber(raw: string): { value: number; format: NumberFormat 
 function readNumber(raw: string): { value: number; format: NumberFormat } | null {
   let text = western(raw);
   let negative = false;
-  const paren = /^\((.*)\)$/.exec(text);
+  const paren = /^(?:-\s*)?\((.*)\)$/.exec(text);
   if (paren) {
     negative = true;
     text = paren[1]!.trim();
@@ -158,10 +158,17 @@ function readNumber(raw: string): { value: number; format: NumberFormat } | null
     percent = true;
     text = text.replace(/^%|%$/g, '').trim();
   }
+  // "SAR (5)", "(5) SAR", "(5)%"; but "(3) months" is a contract's three.
+  const inner = negative || unit ? null : /^\(([^()]*)\)$/.exec(text);
+  if (inner) {
+    negative = true;
+    text = inner[1]!.trim();
+  }
   const sign = /^([-+])/.exec(text);
   const plus = sign?.[1] === '+' && !negative;
   if (sign) {
-    if (sign[1] === '-') negative = !negative;
+    // "(-450)" is one loss, not a loss undone.
+    if (sign[1] === '-') negative = true;
     text = text.slice(1).trim();
   }
   const m = /^((?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.(\d+))?$/.exec(text);
@@ -239,65 +246,72 @@ export function valueOf(raw: string, loss?: boolean): SheetValue {
 }
 
 /** A column's title that says its numbers are notes', in either language (hamzas aside). */
-const NOTES = /^(?:notes?|note no|ref|refs|references?|(?:رقم )?(?:ال)?(?:ايضاح|ايضاحات|ملاحظة|ملاحظات|مرجع))\.?$/i;
+const NOTES = /^(?:notes?|note no|ref|refs|ref no|references?|(?:رقم )?(?:ال)?(?:ايضاح|ايضاحات|ملاحظة|ملاحظات|مرجع))\.?$/i;
+/** A column's title that says its numbers are amounts: a year, a currency, a percent sign, or a word for one. */
+const AMOUNTS =
+  /(?:^|\D)(?:19|20|13|14)\d\d(?!\d)|[$€£¥﷼%]|\b(?:SAR|SR|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|EGP|amounts?|totals?|loss(?:es)?|changes?|variances?|differences?|deductions?|balance|net)\b|ريال|ر\.س|مبلغ|مبالغ|اجمالي|مجموع|فرق|فروق|خسار|خسائر|تغير|خصم|خصوم|رصيد|صافي/i;
 /** A lettered note: "(a)", "(iv)", "(أ)". */
 const LETTERED = /^\(\s*(?:[a-z]|[ivx]{1,5}|[\u0621-\u064A])\s*\)$/i;
+/** Nothing, as a column of amounts writes it. */
+const NIL = /^[-—]+$/;
 
 /**
- * For each whole number in brackets of a table, whether it is a loss, as in
- * a column of money, or the number of a note, a line or a column. Brackets
- * with decimals, grouping, a currency or a percent sign are always a loss
- * and are not asked about. In order:
+ * For each whole number in brackets of a table, whether it is a loss or a
+ * note's number. A loss left as text makes its column's total wrong, so it
+ * is a loss unless the table says otherwise:
  *
- * 1. A row whose bracketed numbers count up by one, (1) (2) (3), beside no
- *    other number: the columns' own numbers.
- * 2. A column titled Notes or الإيضاح, or with a lettered note in it: notes.
- * 3. Three digits or more, and not a year: a loss.
- * 4. The rest (up to two digits, or a year) only in a column of whole
- *    amounts: one that has another number without decimals that is grouped,
- *    has a currency, or has three digits and is not a year; for a year, one
- *    of four digits that is not grouped. Otherwise a note: its text says
- *    exactly what the page says, and a wrong loss would not.
+ * 1. A row of nothing but (1) (2) (3), in either direction, right under the
+ *    titles: the columns' own numbers.
+ * 2. A column titled Notes or الإيضاح: notes.
+ * 3. A year at the head of its column, "(2024)" beside "2025": a title.
+ * 4. A column that holds no amount but up to two digits (or a year) in
+ *    brackets, and whose title does not speak of amounts: notes. A plain
+ *    year is not an amount; a dash is, being how a nil is written.
  */
 function bracketsAreLosses(rows: readonly (readonly (string | null)[])[]): Map<string, boolean> {
   const out = new Map<string, boolean>();
-  const columns = new Map<number, [row: number, digits: string][]>();
-  rows.forEach((row, r) => {
-    const found = row.flatMap((text, c): [number, string][] => {
-      const digits = text === null ? null : bracketed(text);
-      return digits === null ? [] : [[c, digits]];
-    });
-    if (found.length === 0) return;
-    const step = found.length > 1 ? Number(found[1]![1]) - Number(found[0]![1]) : 0;
-    const counted = Math.abs(step) === 1 && found.every(([, d], k) => k === 0 || Number(d) - Number(found[k - 1]![1]) === step);
-    const others = row.some((text) => text !== null && bracketed(text) === null && readNumber(text) !== null);
-    for (const [c, digits] of found) {
-      if (counted && !others) {
+  const texts = rows.map((row) => row.map((text) => western(text ?? '')));
+  const isYear = (text: string) => YEAR.test(bracketed(text) ?? text);
+  const isNumber = (text: string) => readNumber(text) !== null;
+  // The titles end at the first row with a number that is not a year.
+  let body = texts.findIndex((row) => row.some((text) => isNumber(text) && !isYear(text)));
+  if (body < 0) body = texts.length;
+  const numbering = (row: readonly string[]): boolean => {
+    const filled = row.filter((text) => text !== '' && !LETTERED.test(text));
+    const digits = filled.map(bracketed);
+    if (filled.length < 2 || digits.includes(null)) return false;
+    const numbers = digits.map(Number);
+    const step = numbers[1]! - numbers[0]!;
+    return Math.abs(step) === 1 && Math.min(...numbers) <= 2 && numbers.every((n, k) => k === 0 || n - numbers[k - 1]! === step);
+  };
+  const numbered = body < texts.length && numbering(texts[body]!) ? body : -1;
+  const width = texts.reduce((most, row) => Math.max(most, row.length), 0);
+  for (let c = 0; c < width; c += 1) {
+    const found: [row: number, digits: string][] = [];
+    let amounts = false;
+    let above = false;
+    texts.forEach((row, r) => {
+      const text = row[c] ?? '';
+      if (text === '') return;
+      const digits = bracketed(text);
+      if (digits === null) {
+        if (r > 0 && NIL.test(text)) amounts = true;
+        else if (isNumber(text) && !isYear(text)) amounts = true;
+      } else if (r === numbered || (YEAR.test(digits) && r < body && (!above || row.some((other, k) => k !== c && YEAR.test(other))))) {
         out.set(`${r}:${c}`, false);
-        continue;
+      } else {
+        found.push([r, digits]);
+        if (digits.length > 2 && !YEAR.test(digits)) amounts = true;
       }
-      const column = columns.get(c);
-      if (column) column.push([r, digits]);
-      else columns.set(c, [[r, digits]]);
-    }
-  });
-  for (const [c, found] of columns) {
-    const texts = rows.map((row) => western(row[c] ?? ''));
-    const notes = texts.some((text) => LETTERED.test(text) || NOTES.test(text.replace(/[أإآ]/g, 'ا')));
-    // The column's whole amounts, those in brackets that are losses on their own among them.
-    let small = false;
-    let year = false;
-    if (!notes) {
-      for (const text of texts) {
-        const number = parseNumber(text);
-        if (!number || number.format.decimals > 0 || number.format.percent || number.format.unit) continue;
-        const digits = text.replace(/\D/g, '');
-        const amount = number.format.grouped || number.format.currency !== undefined || (digits.length >= 3 && !YEAR.test(digits));
-        small ||= amount;
-        year ||= amount && digits.length >= 4 && !number.format.grouped;
-      }
-    }
-    for (const [r, digits] of found) out.set(`${r}:${c}`, !notes && (YEAR.test(digits) ? year : digits.length >= 3 || small));
+      above = true;
+    });
+    if (found.length === 0) continue;
+    let titles = texts.slice(0, Math.min(body, found[0]![0])).map((row) => (row[c] ?? '').replace(/[أإآ]/g, 'ا'));
+    // Two years under each other are a column of years, not its title.
+    if (titles.filter((text) => YEAR.test(text)).length > 1) titles = titles.filter((text) => !YEAR.test(text));
+    const notes = titles.some((text) => NOTES.test(text));
+    const losses = !notes && (amounts || titles.some((text) => AMOUNTS.test(text)));
+    for (const [r] of found) out.set(`${r}:${c}`, losses);
   }
   return out;
 }
@@ -376,6 +390,21 @@ export function pageSheet(items: readonly PageItem[], name: string): Sheet {
   const rows: (SheetCell | null)[][] = [];
   const widths: number[] = [];
   let previous: PageItem['kind'] | null = null;
+  // Lines cut into as many columns, one after another, are read together, as the table they likely are.
+  const lines = new Map<PageItem, (SheetValue | null)[]>();
+  const textsOf = (item: LineItem) => (item.cells.length > 1 ? (rtl ? [...item.cells].reverse() : item.cells).map((c) => c.text) : [item.text]);
+  for (let k = 0; k < items.length; ) {
+    const run: LineItem[] = [];
+    for (; k < items.length; k += 1) {
+      const item = items[k]!;
+      if (item.kind !== 'line' || (run.length > 0 && (item.cells.length < 2 || item.cells.length !== run[0]!.cells.length))) break;
+      run.push(item);
+    }
+    if (run.length === 0) k += 1;
+    // Alone on its line, "(123)" is a page's number.
+    else if (run.length === 1 && run[0]!.cells.length < 2) lines.set(run[0]!, [valueOf(run[0]!.text, bracketed(run[0]!.text) !== null ? false : undefined)]);
+    else tableValues(run.map(textsOf)).forEach((values, i) => lines.set(run[i]!, values));
+  }
   for (const item of items) {
     if (item.kind === 'table') {
       if (previous !== null) rows.push([]);
@@ -388,9 +417,7 @@ export function pageSheet(items: readonly PageItem[], name: string): Sheet {
       continue;
     }
     if (previous === 'table') rows.push([]);
-    const cells = item.cells.length > 1 ? (rtl ? [...item.cells].reverse() : item.cells).map((c) => c.text) : [item.text];
-    // Alone on its line, "(123)" is a page's number.
-    rows.push(cells.map((text) => ({ value: valueOf(text, cells.length === 1 && bracketed(text) !== null ? false : undefined) })));
+    rows.push(lines.get(item)!.map((value) => value && { value }));
     previous = 'line';
   }
   return { name, rtl, rows: trim(rows), widths };

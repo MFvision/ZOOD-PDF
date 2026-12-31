@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { TableBlock } from './blocks';
+import { writeText } from './numberFormat';
 import { readXlsx, shapeOf, showNumber } from './xlsx';
 
 const S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -137,6 +138,20 @@ describe('a hostile number format', () => {
       }
     }
     expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it('makes no more of a cell than Excel shows: a thousand @ once took gigabytes', () => {
+    const long = 'x'.repeat(32_000);
+    for (const code of ['@'.repeat(1000), '@'.repeat(255), `${'@" "'.repeat(60)}`]) {
+      expect(writeText(long, shapeOf(code)).text.length, code.slice(0, 5)).toBeLessThanOrEqual(32_000);
+      expect(writeText('x'.repeat(1000), shapeOf(code)).text.length).toBeLessThanOrEqual(1_024);
+    }
+    expect(writeText('ab', shapeOf('@" "@')).text).toBe('ab ab');
+    expect(writeText(long, shapeOf(';;;')).text).toBe('');
+    // 400 cells of 32,000 letters each.
+    const cells = Array.from({ length: 20 }, (_, r) => `<row r="${r + 1}">${`<c s="1" t="inlineStr"><is><t>${long}</t></is></c>`.repeat(20)}</row>`).join('');
+    const letters = rowsOf(workbook(cells, ['@'.repeat(200)])).flat().reduce((sum, c) => sum + c.text.length, 0);
+    expect(letters).toBeLessThanOrEqual(400 * 32_000);
   });
 });
 
