@@ -158,5 +158,11 @@ export const SOMETHING_ELSE: readonly string[] = [
   // Text to be written or worked on (the tester, 2026-12-31): "start with an introduction" opened the setting for how ZOOD starts, the rest were offered one.
   'start with an introduction', 'start with a joke', 'turn this into past tense: I send the file', 'order these numbers: 3 1 2', 'sort these names: Sara, Ali, Omar', 'add a closing line here', 'add a conclusion', 'make a plan for my day', 'make this into bullet points',
   'ضيف مقدمة لهذا التقرير', 'ابدأ بمقدمة قصيرة', 'رتب هذه الأرقام: ٣ ١ ٢', 'حول هذه الجملة للماضي: أرسل الملف', 'ضيف خاتمة', 'سو لي خطة ليومي',
+  // Another program's, or the computer's own (the third judge, 2026-12-31): "open a new window in Excel" set how ZOOD opens files, and
+  // "switch to the English keyboard" its language. The second line of each language was written after, by hand, to see what the rule misses.
+  'switch to the English keyboard', 'open a new window in Excel', 'set my status to away in Teams', 'show the sidebar in Outlook', 'make the picture in this email bigger', 'book me a table at the restaurant',
+  'open a new tab in Chrome', 'change the background in PowerPoint to dark', 'turn on dark mode in WhatsApp', 'make the text bigger in Word', 'reset the router settings', 'turn off the wifi', 'change my desktop wallpaper', 'change the keyboard language to Arabic', 'use dark mode on YouTube', 'zoom in on the picture in this email', 'open Outlook settings', 'close the tabs in Safari', 'who wrote the book of songs',
+  'حوّل الكيبورد للعربي', 'غير خلفية البوربوينت للون داكن', 'رجّع إعدادات الراوتر الافتراضية', 'كبّر الصورة في الإيميل', 'صوتي تعبان وش أشرب', 'من كتب كتاب الأيام', 'افتح نافذة جديدة في الإكسل',
+  'غير لغة لوحة المفاتيح للإنجليزي', 'شغل الوضع الداكن في الواتساب', 'كبر الخط في الوورد', 'افتح تبويب جديد في كروم', 'غير خلفية الجهاز', 'افتح إعدادات الأوتلوك', 'طف البلوتوث', 'مين كتب هذا الكتاب', 'بطني يوجعني وش آكل',
   'get this file to Ahmed', 'وصّل الملف لأحمد', 'عطه الملف', 'بلغ أحمد إن الملفات جاهزة', 'وريني آخر الإيميلات', 'غير كلمة المرور حقت البنك',
 ];

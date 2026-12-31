@@ -4,7 +4,7 @@ import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
 import { FRESH, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
-import { asksSomethingElse } from './elsewhere';
+import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { refusal, settingRefused } from './negation';
 import { SETTINGS_BOOK, settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
@@ -61,7 +61,7 @@ function route(words: string, list: BookEntry[]): string {
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
-  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words);
+  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || asksOfAnother(words);
   if (!question && (about || !settingFirst(words))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));
@@ -113,6 +113,12 @@ describe('Ask ZOOD reach', () => {
     expect((rows.reached + rows.offered) / rows.total).toBeGreaterThanOrEqual(0.88);
     // A wrong pick of a setting's row only shows it; a wrong command would do something.
     expect(rows.wrong.filter((row) => row.includes('→ book:')), rows.wrong.join('\n')).toEqual([]);
+  });
+
+  it('takes none of its own settings for another program\'s', () => {
+    const own = [...SETTINGS_BOOK.flatMap((entry) => [...entry.names, translate('en', entry.label), translate('ar', entry.label)]), ...PHRASES.map(([words]) => words), ...FRESH.filter(([, wanted]) => wanted !== 'MODEL').map(([words]) => words)];
+    expect(own.filter((words) => asksOfAnother(words))).toEqual([]);
+    for (const words of ['turn on dark mode in ZOOD', 'open files in windows', 'the keyboard shortcuts', 'use my phone as a remote', 'convert this to Excel', 'حوله وورد', 'اختصارات لوحة المفاتيح']) expect([words, asksOfAnother(words)]).toEqual([words, false]);
   });
 
   // "Send this file to Ahmed by email" was offered "Clear recent files", and "put the files back as they

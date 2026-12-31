@@ -2,15 +2,19 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AnswerText } from './AnswerText';
+import * as agent from './agent';
 import * as book from './book';
+import * as checks from './checks';
 import * as choices from './choices';
 import * as content from './content';
 import * as deck from './deck';
 import * as draft from './draft';
+import * as elsewhere from './elsewhere';
 import * as followUp from './followUp';
 import * as fuzzy from './fuzzy';
 import * as guide from './guide';
 import { refusal } from './negation';
+import * as orders from './orders';
 import * as plan from './plan';
 import * as quick from './quick';
 import * as research from './research';
@@ -57,6 +61,15 @@ const READERS: Record<string, (s: string) => unknown> = {
   settingsPageAsked: settingsBook.settingsPageAsked,
   unknownSetting: settingsBook.unknownSetting,
   asksAboutWords: content.asksAboutWords,
+  asksForText: content.asksForText,
+  asksForWords: orders.asksForWords,
+  ordersIt: orders.ordersIt,
+  asksToSayTo: orders.asksToSayTo,
+  asksSomethingElse: elsewhere.asksSomethingElse,
+  asksOfAnother: elsewhere.asksOfAnother,
+  asksToBeReminded: agent.asksToBeReminded,
+  unprovenDetails: (words) => draft.unprovenDetails(words, words.slice(5)),
+  answerFault: (words) => checks.answerFault(words, words, 'en', { before: words }),
   asksToReadOut: content.asksToReadOut,
   asksTheWorld: content.asksTheWorld,
   asksAGeneralQuestion: content.asksAGeneralQuestion,
