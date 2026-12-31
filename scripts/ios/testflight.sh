@@ -6,9 +6,18 @@
 # Store Connect with bundle id app.warraq.ios. Signing is automatic: Xcode
 # makes the distribution certificate and profiles itself (-allowProvisioningUpdates).
 #
+# Needs, every time, WARRAQ_GOOGLE_CLIENT_SECRET in the environment (docs/cloud.md):
+# without it people get an app that cannot sign in to Google Drive, so nothing is
+# archived, and an archive that lacks it is not uploaded.
+#
 #   scripts/ios/testflight.sh            # build number = the current UTC minute
 #   BUILD_NUMBER=42 scripts/ios/testflight.sh
 set -euo pipefail
+if [[ -z "${WARRAQ_GOOGLE_CLIENT_SECRET:-}" ]]; then
+  echo "WARRAQ_GOOGLE_CLIENT_SECRET is not set: this build would have no Google Drive (docs/cloud.md). Nothing was built." >&2
+  exit 1
+fi
+export WARRAQ_GOOGLE_CLIENT_SECRET
 repo=${0:A:h:h:h}
 cd "$repo/apps/ios"
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -35,6 +44,8 @@ echo "== archiving build $build"
 xcodebuild -project PDFEditor.xcodeproj -scheme PDFEditor -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$out/PDFEditor.xcarchive" \
   -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$build" archive | tail -20
+
+python3 "$repo/scripts/ios/check-archive.py" "$out/PDFEditor.xcarchive"
 
 echo "== uploading to TestFlight"
 xcodebuild -exportArchive -archivePath "$out/PDFEditor.xcarchive" \

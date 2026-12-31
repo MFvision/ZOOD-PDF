@@ -155,7 +155,8 @@ enum CommandBook {
 
     /// Lowercased, without Arabic's diacritics and with its letter variants folded.
     static func normalize(_ text: String) -> String {
-        var s = text.lowercased()
+        // A hamza stored as a character of its own is part of its letter, not a mark to drop.
+        var s = WordListEngine.joinedLetters(text).precomposedStringWithCanonicalMapping.lowercased()
         s = s.unicodeScalars.filter { !(0x064B...0x065F).contains($0.value) && $0.value != 0x0640 }.map(String.init).joined()
         for (from, to) in [("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه")] { s = s.replacingOccurrences(of: from, with: to) }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)

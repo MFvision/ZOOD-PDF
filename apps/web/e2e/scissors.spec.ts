@@ -229,6 +229,36 @@ test.describe('Extract pages, the scissors', () => {
     await expect(page.getByText(HINT)).toBeVisible();
   });
 
+  test('numbers with only a space between them are each a page, and a hyphen may have spaces round it', async ({ page, stayLocal: _ }) => {
+    const quick = await open(page, { tool: 'extract', files: report(9) });
+    // "2 4" was read as page 2, and page 4 was left out without a word.
+    for (const [list, want] of [
+      ['2 4', [2, 4]],
+      ['٢ ٤', [2, 4]],
+      ['2 4 - 6', [2, 4, 5, 6]],
+      ['1 - 3  8 -', [1, 2, 3, 8, 9]],
+    ] as const) {
+      await typed(page).fill(list);
+      await expect.poll(() => chosen(page), list).toEqual([...want]);
+      await expect(extract(page)).toHaveText(`Extract ${want.length} pages`);
+    }
+    await typed(page).fill('2 4');
+    await extract(page).click();
+    await expect.poll(async () => (await quick.written()).length).toBe(1);
+    expect(await sheets((await quick.written())[0]!.bytes)).toEqual([2, 4]);
+  });
+
+  test('what cannot be page numbers is said in words, and nothing can be pressed by mistake', async ({ page, stayLocal: _ }) => {
+    await open(page, { tool: 'extract', files: report(9) });
+    for (const list of ['0', '3-1', '1.5', '2 0', '9'.repeat(21), 'abc']) {
+      await typed(page).fill('');
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await typed(page).fill(list);
+      await expect(page.getByRole('alert'), list).toHaveText('The page numbers cannot be read. Write them like 1-3, 5, 8-.');
+      await expect(extract(page), list).toBeDisabled();
+    }
+  });
+
   test('Ctrl+A takes every page, and the odd, even and no pages are one press away', async ({ page, stayLocal: _ }) => {
     await open(page, { tool: 'extract', files: report(8) });
     // Straight away, with nothing clicked first.
@@ -504,6 +534,25 @@ test.describe('a file that does not simply open', () => {
     expect(await sheets((await quick.written())[0]!.bytes)).toEqual([3, 6]);
   });
 
+  for (const tool of ['extract', 'split'] as const) {
+    test(`what ${tool} makes of a protected one opens without the password, and the window says so`, async ({ page, stayLocal: _ }) => {
+      const { call_static } = await core();
+      const locked = call_static('protect.set', JSON.stringify({ openPassword: 'pw-123' }), [new Uint8Array(bigPdf(4))]).blobs[0]!;
+      const quick = await openQuick(page, { tool, files: [{ name: 'locked.pdf', bytes: locked }] });
+      await page.getByLabel('Password', { exact: true }).fill('pw-123');
+      await page.getByLabel('Password', { exact: true }).press('Enter');
+      if (tool === 'extract') await one(page, 3).click();
+      else await page.getByRole('option', { name: 'Cut after page 3', exact: true }).click();
+      await page.getByRole('button', { name: tool === 'extract' ? /^Extract/ : /^Split/ }).click();
+      await expect.poll(async () => (await quick.written()).length).toBe(tool === 'extract' ? 1 : 2);
+      expect(await sheets((await quick.written())[0]!.bytes)).toEqual(tool === 'extract' ? [3] : [1, 2, 3]);
+      await expect(page.getByRole('status').filter({ hasText: 'locked.pdf' })).toContainText('“locked.pdf” asks for a password. What was taken from it opens without one.');
+      // It stays to be read: a window whose files simply went well is gone by then.
+      await page.waitForTimeout(1600);
+      expect(await quick.closed()).toBe(false);
+    });
+  }
+
   test('a damaged one is said in words, with nothing to press by mistake', async ({ page, stayLocal: _ }) => {
     await openQuick(page, { tool: 'extract', files: [{ name: 'broken.pdf', bytes: Buffer.from('this was never a PDF') }] });
     await expect(page.getByRole('alert')).toContainText('This is not a PDF ZOOD PDF can open.');
@@ -583,6 +632,15 @@ test.describe('Split: the scissors between two pages', () => {
     expect(await sheets((await quick.written())[3]!.bytes)).toEqual([7, 8]);
   });
 
+  test('parts with only a space between them are parts', async ({ page, stayLocal: _ }) => {
+    const quick = await open(page, { tool: 'split', files: report(6) });
+    await parts(page).fill('1 - 2 3-6');
+    await expect.poll(() => cuts(page)).toEqual([2]);
+    await split(page).click();
+    await expect.poll(async () => (await quick.written()).length).toBe(2);
+    expect(await Promise.all((await quick.written()).map((file) => sheets(file.bytes)))).toEqual([[1, 2], [3, 4, 5, 6]]);
+  });
+
   test('a file for every page is one press, and None joins them all again', async ({ page, stayLocal: _ }) => {
     const quick = await open(page, { tool: 'split', files: report(5) });
     await page.getByRole('button', { name: 'Cut', exact: true }).click();
@@ -604,6 +662,32 @@ test.describe('Split: the scissors between two pages', () => {
 });
 
 test.describe('several files at once', () => {
+  for (const lang of ['en', 'ar'] as const) {
+    test(`Extract says which of the pages chosen a shorter file does not have (${lang})`, async ({ page, stayLocal: _ }) => {
+      const quick = await openQuick(page, {
+        tool: 'extract',
+        lang,
+        files: [
+          { name: 'long.pdf', bytes: bigPdf(8) },
+          { name: 'short.pdf', bytes: bigPdf(3) },
+        ],
+      });
+      const sheet = (number: number) => page.getByRole('option', { name: lang === 'en' ? `Page ${number}` : `الصفحة ${number}`, exact: true });
+      await sheet(2).click();
+      await sheet(7).click();
+      await page.getByRole('button', { name: lang === 'en' ? /^Extract/ : /^استخراج/ }).click();
+      await expect.poll(async () => (await quick.written()).length).toBe(2);
+      expect(await Promise.all((await quick.written()).map((file) => sheets(file.bytes)))).toEqual([[2, 7], [2]]);
+      // It got page 2 only, and the window closed as "All done".
+      await expect(page.getByRole('status').filter({ hasText: 'short.pdf' })).toContainText(
+        lang === 'en' ? /“short\.pdf” ends at page 3, so these pages were not taken from it: \u20667\u2069\./ : /ينتهي «short\.pdf» عند الصفحة 3، لذلك لم تُؤخذ منه هذه الصفحات: \u20667\u2069\./,
+      );
+      await expect(page.getByRole('status').filter({ hasText: 'short.pdf' })).not.toContainText('long.pdf');
+      await page.waitForTimeout(1600);
+      expect(await quick.closed()).toBe(false);
+    });
+  }
+
   test('Split cuts each file where it can, and says which one was too short for the parts', async ({ page, stayLocal: _ }) => {
     const quick = await open(page, {
       tool: 'split',

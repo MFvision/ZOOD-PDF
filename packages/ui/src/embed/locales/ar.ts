@@ -495,6 +495,11 @@ export const arabicHardCoded: Record<string, string> = {
   transparent: 'بلا لون',
   // After a number: "1 بكسل".
   px: ' بكسل',
+  'Another field is already named "{0}". Link the two, so that both always hold the same answer?':
+    'يوجد حقل آخر باسم «{0}». هل تريد ربط الحقلين ليحملا الإجابة نفسها دائمًا؟',
+  'Field name must not be empty.': 'اكتب اسمًا للحقل.',
+  'That field name is used by multiple fields. Choose a unique name.': 'هذا الاسم مستخدم في أكثر من حقل. اختر اسمًا آخر.',
+  'That field name is already used by a different widget type.': 'هذا الاسم مستخدم لحقل من نوع آخر. اختر اسمًا آخر.',
 };
 
 type Translations = Locale['translations'];

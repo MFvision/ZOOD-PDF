@@ -5,6 +5,7 @@ import { isTauriHost } from '../../core/host-tauri';
 import { useI18n } from '../../i18n/useT';
 import type { TKey } from '../../i18n/messages';
 import type { Runtime } from './engine';
+import { unavailableNote } from './failure';
 import { formatBytes, MODEL_LICENCE, modelBytes, shortChecksum } from './models';
 import type { DeviceModelView } from './useDeviceModel';
 
@@ -24,7 +25,7 @@ const RUNTIME: Record<Runtime, TKey> = {
  */
 export function DeviceSection({ view, showDelete = true, compact = false }: { view: DeviceModelView; showDelete?: boolean; compact?: boolean }) {
   const { t } = useI18n();
-  const { model, status, runtime, error } = view;
+  const { model, status, runtime, failure } = view;
   const size = formatBytes(modelBytes(model));
   const facts = (
     <>
@@ -60,9 +61,9 @@ export function DeviceSection({ view, showDelete = true, compact = false }: { vi
           <summary>{t('ai.card.details')}</summary>
           {facts}
         </details>
-        {error && (
+        {failure && (
           <p className="field-error" role="alert">
-            {t('ai.deviceDownloadFailed', { message: error })}
+            {t(failure.key, failure.params)}
           </p>
         )}
       </div>
@@ -78,7 +79,7 @@ export function DeviceSection({ view, showDelete = true, compact = false }: { vi
       )}
       {status?.kind === 'unavailable' && (
         <p className="field-error" role="alert">
-          {t('ai.deviceUnavailable', { reason: status.reason })}
+          {t(unavailableNote(status.reason).key)}
         </p>
       )}
       {status?.kind === 'missing' && (
@@ -108,9 +109,9 @@ export function DeviceSection({ view, showDelete = true, compact = false }: { vi
           )}
         </>
       )}
-      {error && (
+      {failure && (
         <p className="field-error" role="alert">
-          {t('ai.deviceDownloadFailed', { message: error })}
+          {t(failure.key, failure.params)}
         </p>
       )}
     </div>

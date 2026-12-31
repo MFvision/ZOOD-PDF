@@ -64,6 +64,7 @@ jobs:
           brew install xcodegen
           cd apps/ios && xcodegen generate --quiet
       - name: Build the app and its tests
+        id: build
         run: |
           status=0
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
@@ -97,8 +98,11 @@ jobs:
           grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST" test.log | sort -u | head -150 || true
           exit $status
       # Files shared to the app, in the app itself: one opens by itself with its
-      # quick options, several are at the top of Home. The pictures are kept.
-      - name: Shared files in the app
+      # quick options, several are at the top of Home. Then the screens that
+      # spoke English to an Arabic reader. The pictures are kept.
+      - name: Shared files and the Arabic screens, in the app
+        # Also after a failed unit test: a Mac is slow to come by, so one run says all it can.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           status=0
           for kind in iPhone iPad; do
@@ -110,7 +114,7 @@ jobs:
             TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
               xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
               -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
-              -only-testing:PDFEditorUITests/ArrivalsUITests \
+              -only-testing:PDFEditorUITests/ArrivalsUITests -only-testing:PDFEditorUITests/ArabicScreensUITests \
               test-without-building > "ui-test-$kind.log" 2>&1 || status=$?
             grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
             xcrun simctl shutdown "$device" || true
@@ -131,6 +135,11 @@ jobs:
             done
           fi
           exit $status
+      # Every text the compiler found has its Arabic: the same check the web job
+      # runs over the source on Linux, here with the compiler's own exact keys.
+      - name: Every text has its Arabic
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ios/check-arabic.py --stringsdata "$HOME/Library/Developer/Xcode/DerivedData"
       # Small copies in the log itself: a cloud session can read a log but not
       # the artifact store. `base64 -d | tar xz` on the lines between the marks.
       - name: The pictures, small

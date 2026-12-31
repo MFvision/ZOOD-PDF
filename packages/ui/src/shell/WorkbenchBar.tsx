@@ -14,6 +14,7 @@ import type { ToolId } from '../tools/tools';
 import { hasNativeMenuBar } from './menuModel';
 import { ShareButton } from './ShareButton';
 import { matchTools, WORKBENCH_MODES } from './workbench';
+import { openEmbedSearch } from '../embed/embedControl';
 
 /**
  * The Workbench look's mode bar, under the tabs: Home, All tools and the
@@ -95,11 +96,11 @@ export function WorkbenchBar() {
               icon={<Icon of={Search} />}
               disabled={organizing}
               pressed={!organizing && services.viewCommandOn('find')}
-              onClick={() =>
-                services.embedShowing
-                  ? services.viewCommand('find')
-                  : dispatch({ type: state.find.open ? 'FIND_CLOSE' : 'FIND_OPEN' })
-              }
+              onClick={() => {
+                if (!services.embedShowing) dispatch({ type: state.find.open ? 'FIND_CLOSE' : 'FIND_OPEN' });
+                else if (services.viewCommandOn('find')) services.viewCommand('find');
+                else openEmbedSearch(services);
+              }}
             />
             <IconButton
               label={t('readAloud.label')}

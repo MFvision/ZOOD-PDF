@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { FILL_FORM_COMMAND, watchCommand } from '../embed/embedControl';
 import { FormNotices } from '../forms/FormNotices';
-import { useFormRuntime } from '../forms/FormRuntime';
+import { ScanBlanks } from '../forms/ScanBlanks';
 import { WalletFill } from '../ai/profile/WalletFill';
 import { IconButton } from '../components/IconButton';
 import { useT } from '../i18n/useT';
@@ -32,7 +32,6 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
   // A file that opened with a password: Protect's one button also takes it
   // off, which nothing said; it read "Set a password" (First Five, Rami).
   const locked = tool.id === 'protect' && documentPassword !== undefined && documentPassword !== '';
-  const { model } = useFormRuntime();
   const ready =
     state.view === 'viewer' && state.document !== null && !warraqOwnsDocument(state) && state.switching === null;
 
@@ -44,9 +43,7 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
       </h3>
       {!ready && <OpenFirst />}
       {tool.id === 'fillSign' && <FormNotices />}
-      {tool.id === 'fillSign' && ready && model && model.fields.length === 0 && (
-        <p className="tool-panel-note" role="note">{t('tool.fillSign.noFields')}</p>
-      )}
+      {tool.id === 'fillSign' && <ScanBlanks ready={ready} />}
       <div className="tool-actions">
         {(tool.actions ?? []).map((action) => (
           <IconButton

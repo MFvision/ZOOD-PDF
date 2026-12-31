@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { desktop } from './desk';
 import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, pageOnScreen, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
@@ -1481,6 +1482,20 @@ test.describe('settings', () => {
     await expect(sections).toHaveText(['Viewing']);
     await search.fill('zzzz');
     await expect(settings.getByText('No setting matches.')).toBeVisible();
+  });
+
+  test('one of a setting’s choices is found, and the other names people call a setting by', async ({ page, stayLocal: _ }) => {
+    // "Open documents in" has the choice "New windows", in the desktop app.
+    await desktop(page, { files: {} });
+    await expect(page.getByRole('menubar')).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+Comma');
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    const search = settings.getByRole('searchbox', { name: 'Search settings' });
+    const sections = settings.getByRole('navigation').getByRole('button');
+    for (const [words, section] of [['new windows', 'Viewing'], ['نوافذ جديدة', 'Viewing'], ['walnut', 'Appearance'], ['confirm quit', 'General']] as const) {
+      await search.fill(words);
+      await expect(sections, words).toHaveText([section]);
+    }
   });
 
   test('and the other way round, in Arabic', async ({ page, stayLocal: _ }) => {

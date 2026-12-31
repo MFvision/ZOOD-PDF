@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { onlyLogged } from '../../core/failures';
 import { invokeHost, isTauriHost } from '../../core/host-tauri';
+import { downloadModel, lookForModel, modelComes, modelNow, onModels, removeModel, stopDownload } from './downloads';
 import { deviceEngine } from './engine';
-import type { DeviceEngine, ModelState, Runtime } from './engine';
-import { defaultModelFor, deviceModel, modelBytes } from './models';
+import type { ModelState, Runtime } from './engine';
+import type { FailureNote } from './failure';
+import { defaultModelFor, deviceModel } from './models';
 import type { DeviceModel, DeviceModelId } from './models';
 
 /**
@@ -14,8 +17,8 @@ export interface DeviceModelView {
   model: DeviceModel;
   status: ModelState | null;
   runtime: Runtime | null;
-  /** Why the last download failed, in the engine's words. */
-  error: string | null;
+  /** Why the last download or removal failed, in words for the person. */
+  failure: FailureNote | null;
   download(): void;
   cancelDownload(): void;
   remove(): Promise<void>;
@@ -51,82 +54,34 @@ export function useDefaultModel(chosen: DeviceModelId | null): DeviceModel {
   return chosen ? deviceModel(chosen) : fallback;
 }
 
-const DEVICE_MODEL_CHANGED = 'warraq:device-model-changed';
-
-function announceChange(): void {
-  globalThis.dispatchEvent?.(new Event(DEVICE_MODEL_CHANGED));
-}
-
 export function useDeviceModel(chosen: DeviceModelId | null): DeviceModelView {
   const model = useDefaultModel(chosen);
-  const [status, setStatus] = useState<ModelState | null>(null);
+  // One state for every place that shows the model, which outlives each of them (`downloads.ts`).
+  const now = useSyncExternalStore(onModels, () => modelNow(model.id));
   const [runtime, setRuntime] = useState<Runtime | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  const engineRef = useRef<Promise<DeviceEngine> | null>(null);
 
-  const engine = useCallback(() => {
-    engineRef.current = deviceEngine(model);
-    return engineRef.current;
+  const refresh = useCallback(() => lookForModel(model), [model]);
+
+  useEffect(() => {
+    let gone = false;
+    let stop: (() => void) | undefined;
+    void lookForModel(model);
+    void (async () => {
+      const engine = await deviceEngine(model);
+      if (gone) return;
+      stop = engine.onDownload?.((received, total) => modelComes(model, received, total));
+      const where = await engine.runtime();
+      if (!gone) setRuntime(where);
+    })().catch(onlyLogged('asking where the model runs'));
+    return () => {
+      gone = true;
+      stop?.();
+    };
   }, [model]);
 
-  const refresh = useCallback(async () => {
-    try {
-      const current = await engine();
-      const [next, where] = await Promise.all([current.status(), current.runtime()]);
-      setStatus(next);
-      setRuntime(where);
-    } catch (failure) {
-      setStatus({ kind: 'unavailable', reason: failure instanceof Error ? failure.message : String(failure) });
-    }
-  }, [engine]);
+  const download = useCallback(() => void downloadModel(model), [model]);
+  const cancelDownload = useCallback(() => stopDownload(model), [model]);
+  const remove = useCallback(() => removeModel(model), [model]);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  // The model is one thing on the device, but this hook is used in more than
-  // one place at once (the AI panel and Settings): a download or a removal in
-  // one is told to the others, or the panel goes on believing in a model
-  // Settings has just deleted.
-  useEffect(() => {
-    const again = () => void refresh();
-    globalThis.addEventListener?.(DEVICE_MODEL_CHANGED, again);
-    return () => globalThis.removeEventListener?.(DEVICE_MODEL_CHANGED, again);
-  }, [refresh]);
-
-  const download = useCallback(() => {
-    if (abort.current) return;
-    const controller = new AbortController();
-    abort.current = controller;
-    setError(null);
-    setStatus({ kind: 'downloading', received: 0, total: modelBytes(model) });
-    void (async () => {
-      try {
-        const current = await engine();
-        await current.download((received, total) => setStatus({ kind: 'downloading', received, total }), controller.signal);
-      } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure));
-      } finally {
-        abort.current = null;
-        await refresh();
-        announceChange();
-      }
-    })();
-  }, [engine, model, refresh]);
-
-  const cancelDownload = useCallback(() => abort.current?.abort(), []);
-
-  const remove = useCallback(async () => {
-    setError(null);
-    try {
-      await (await engine()).remove();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    }
-    await refresh();
-    announceChange();
-  }, [engine, refresh]);
-
-  return { model, status, runtime, error, download, cancelDownload, remove, refresh };
+  return { model, status: now.status, runtime, failure: now.failure, download, cancelDownload, remove, refresh };
 }

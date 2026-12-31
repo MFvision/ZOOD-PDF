@@ -26,6 +26,8 @@ const ENGLISH = new RegExp(
     String.raw`\bfix (?:my |the |this )?(?:grammar|spelling|typos?|wording)\b`,
     String.raw`\b(?:tone|to-?do|todo|action items?|key points|calendar|reminder|deadlines?)\b`,
     String.raw`\b(?:extract|pull out|get|list|find)\b.*\b(?:dates?|names|numbers|amounts|phone numbers|emails|addresses|points)\b.*\b(?:from|in) (?:this|it|that|the (?:email|message|text|page))\b`,
+    // Another language for a letter is a translation; ZOOD's own language was changed at once (2026-12-31).
+    String.raw`\blanguage (?:of|in) (?:this|that|the|my) (?:\S+ )?(?:e-?mail|message|letter|text|reply|report|document|file)\b`,
     String.raw`\bwhat (?:should|do) i (?:do|say|answer|reply|write)\b`,
     String.raw`\bwhat (?:is|does) (?:this|that|it) (?:email|message|letter|text|say|mean)\b`,
     String.raw`\bwhat do you think\b|\bis (?:this|it) (?:a )?(?:scam|fake|phishing|spam|safe)\b`,
@@ -37,6 +39,7 @@ const ARABIC = new RegExp(
     String.raw`(?:^| )(?:اكتب|اكتبي|اكتبلي|اكتب لي|صيغ|ردلي|رد لي|جاوب|جاوبه|جاوبها|جاوبهم|لخص|لخصلي|ملخص|تلخيص|ترجم|ترجملي|اختصر|صحح|حلل|حللي|انصحني|نسق)(?= |$)`,
     String.raw`(?:^| )رد (?:عليه|عليها|عليهم|على|ع)(?= |$)`,
     String.raw`صياغه|صياغة|نبره|نبرة|رسمي|بلطف|مهذب|المطلوب مني|مهام|تقويم|موعد`,
+    String.raw`(?:^| )لغ[هة] (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رسال[هة]|خطاب|نص|رد|تقرير|مستند|ملف)(?= |$)`,
     String.raw`(?:^| )(?:وش|ايش|ماذا) (?:اسوي|اسويه|افعل|ارد|اكتب|يقول|يقصد|تقصد|رايك)(?= |$)`,
     String.raw`احتيال|نصب|المواعيد|التواريخ`,
   ].join('|'),
@@ -50,6 +53,23 @@ export function asksAboutWords(words: string): boolean {
   const said = simple(words);
   if (!said || SETTING.test(said) || BUTTON_ALONE.test(said)) return false;
   return ENGLISH.test(said) || ARABIC.test(said);
+}
+
+// Named things to be written or said: a joke, a sentence. No setting has such a name.
+const TEXT =
+  /\b(?:sentences?|paragraphs?|jokes?|riddles?|poems?|haikus?|story|stories|essays?|lyrics|captions?|slogans?|headlines?|tweets?|examples?|synonyms?|phrases?|proverbs?|quotes?|excuses?|greetings?)\b|(?:^| )(?:ال)?(?:جمل[هة]|نكت[هة]|نكت|لغز|الغاز|قص[هة]|قصص|قصيد[هة]|شعر|عبار[هة]|عبارات|فقر[هة]|مثال|امثل[هة]|مرادف|حكم[هة]|تهنئ[هة]|معايد[هة]|دعاء|اقتباس|مقال)(?= |$)/;
+
+// Something set out or told in words. "Start with the first point and explain it" opened the setting
+// for how ZOOD starts, and «معلومات عن فتح مكة» was offered the ones with "open" in them (2026-12-31).
+const TOLD =
+  /\b(?:explain|elaborate)\b|^(?:please )?(?:make|create|build|give|write|draw|prepare)(?: me| us)? (?:an? |the )?(?:\S+ )?(?:list|table|summary|outline|timeline|comparison) (?:of|with|for|from) (?!contents\b)|(?:^| )(?:معلومات|نبذ[هة]|تفاصيل) عن (?=\S)|^(?:حدثني|حدثنا|كلمني|خبرني|اخبرني|تكلم|تحدث|سولف|احك|احكي)(?: لي)? (?:عن|على) (?=\S)|^(?:سو|سوي|اعمل|جهز|عطني|اعطني|ابي|ابغى)(?: لي)? (?:ال)?(?:جدول|قائم[هة]|ملخص|مقارن[هة]) (?=\S)/;
+/** Made as a file by a tool, not written in the answer. */
+const AS_FILE = /\b(?:excel|xlsx|word|docx|power ?point|pptx|pdf|file)\b|اكسل|وورد|بوربوينت|ملف/;
+
+/** Whether what is asked for is itself something to write or say: "a polite sentence to…", «عطني نكتة», "a list of what is done". */
+export function asksForText(words: string): boolean {
+  const said = simple(words);
+  return !SETTING.test(said) && (TEXT.test(said) || (TOLD.test(said) && !AS_FILE.test(said)));
 }
 
 const READ_OUT =
@@ -91,5 +111,5 @@ export function asksAGeneralQuestion(words: string): boolean {
   const said = simple(words).replace(/[.!…]+$/, '');
   if (!said || SETTING.test(said) || HERE.test(said)) return false;
   if (asksAboutWords(words) || asksToReadOut(words)) return false;
-  return QUESTION.test(said) || asksTheWorld(words);
+  return QUESTION.test(said) || asksTheWorld(words) || TEXT.test(said);
 }

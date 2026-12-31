@@ -3,6 +3,7 @@ import { Wllama } from '@wllama/wllama/esm/index.js';
 import wllamaWasm from '@wllama/wllama/esm/wasm/wllama.wasm?url';
 import { browserCanRun } from './engine';
 import type { ChatMessage, DeviceEngine, Generated, GenerateOptions, ModelState, Runtime } from './engine';
+import { inert } from './inert';
 import type { DeviceModel } from './models';
 import { sha256Stream } from './sha256';
 
@@ -95,7 +96,7 @@ export function wllamaEngine(model: DeviceModel): DeviceEngine {
       let tokens = 0;
       let cutOff = false;
       await instance().createChatCompletion({
-        messages: messages.map((message) => ({ role: message.role, content: message.content })),
+        messages: messages.map((message) => ({ role: message.role, content: inert(message.content) })),
         stream: true,
         max_tokens: options.maxTokens,
         abortSignal: options.signal,

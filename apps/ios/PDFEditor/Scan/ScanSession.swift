@@ -519,16 +519,15 @@ enum ScanError: Error {
     case noPages
     case noText
     case noFont
-    case core(String)
+    case noPicture
 
-    /// What the interface shows: the app's own message (a key of the
-    /// String Catalog), or the core's.
+    /// What the interface shows: a key of the String Catalog.
     var message: LocalizedStringKey {
         switch self {
         case .noPages: "There are no pages to save yet."
         case .noText: "No text was read."
         case .noFont: "The text layer's font is missing from the app."
-        case let .core(message): LocalizedStringKey(message)
+        case .noPicture: "The page could not be saved as a picture."
         }
     }
 }
@@ -623,13 +622,13 @@ enum ScanExporter {
         guard !pictures.isEmpty else { throw ScanError.noPages }
         var jpegs: [Data] = []
         for picture in pictures {
-            guard let jpeg = ScanPipeline.jpegData(picture) else { throw ScanError.core("E_IMAGE: a page could not be encoded") }
+            guard let jpeg = ScanPipeline.jpegData(picture) else { throw ScanError.noPicture }
             jpegs.append(jpeg)
         }
         let createArgs = CreateArgs(paper: PaperArgs(width: Float(paper.width), height: Float(paper.height)),
                                     orientation: "auto", margin: 0, title: title, created: pdfDate(now))
         let created = try await Core.callStatic(op: "create.images", args: createArgs, blobs: jpegs)
-        guard var bytes = created.blobs.first, !bytes.isEmpty else { throw ScanError.core("create.images answered no file") }
+        guard var bytes = created.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("create.images answered no file") }
         let pageCount = created.object["pages"] as? Int ?? pictures.count
 
         var layerPages: [LayerPage] = []

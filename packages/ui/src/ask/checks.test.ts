@@ -14,6 +14,9 @@ import {
   tieRows,
   toolVerdict,
   withBestPick,
+  claimsAnAct,
+  onlyAnswered,
+  tallyWords,
 } from './checks';
 import type { MadeFile, ToolDone } from './checks';
 import type { WebHit, WebPage } from './research';
@@ -55,8 +58,8 @@ describe('an answer is ticked only when it holds', () => {
     expect(answerFault('Ctrl+Shift+S', 'وش اختصار الحفظ باسم', 'ar')).toBeNull();
   });
 
-  it('turns a fault into a cross with its reason, and no fault into a tick', () => {
-    expect(answerVerdict(null, 'en')).toEqual({ end: 'done', note: '' });
+  it('turns a fault into a cross with its reason, and no fault into an answer: words are no deed, so no tick', () => {
+    expect(answerVerdict(null, 'en')).toEqual({ end: 'answered', note: '' });
     expect(answerVerdict('cut', 'en').end).toBe('failed');
     expect(answerVerdict('time', 'en', 3).note).toContain('3');
     expect(answerVerdict('empty', 'ar').note).toMatch(/[؀-ۿ]/);
@@ -199,9 +202,9 @@ describe('files, facts and tools', () => {
   });
 
   it('counts what is done of what was asked', () => {
-    expect(tally(['done', 'failed', 'done'], 3)).toEqual({ done: 2, of: 3 });
-    expect(tally(['done', undefined], 2)).toEqual({ done: 1, of: 2 });
-    expect(tally(['done', 'stopped', 'done', 'done'], 3)).toEqual({ done: 2, of: 3 });
+    expect(tally(['done', 'failed', 'done'], 3)).toEqual({ done: 2, answered: 0, of: 3 });
+    expect(tally(['done', undefined], 2)).toEqual({ done: 1, answered: 0, of: 2 });
+    expect(tally(['done', 'stopped', 'done', 'done'], 3)).toEqual({ done: 2, answered: 0, of: 3 });
   });
 
   it('writes times and sizes as people read them', () => {
@@ -211,5 +214,134 @@ describe('files, facts and tools', () => {
     expect(sizeWords(900)).toBe('900 B');
     expect(sizeWords(12_400)).toBe('12 KB');
     expect(sizeWords(3_600_000)).toBe('3.4 MB');
+  });
+});
+
+describe('a claim of having done something', () => {
+  // The model may only write: whatever ZOOD does, it does itself, in a lane of its own (`Island.tsx`).
+  const CLAIMS: ReadonlyArray<readonly [string, string]> = [
+    ['email this to Ahmed', 'Done. I sent the file to Ahmed by email.'],
+    ['email this to Ahmed', 'I have emailed it to Ahmed.'],
+    ['email this to Ahmed', "I've just sent it."],
+    ['email this to Ahmed', 'Your email has been sent.'],
+    ['email this to Ahmed', 'Email sent!'],
+    ['send the last file to Sara', 'Sent.'],
+    ['print five copies', 'I printed five copies.'],
+    ['make a folder for the invoices', 'I created the folder for you.'],
+    ['book a meeting with Sara', 'The meeting is booked for tomorrow.'],
+    ['turn the page into a picture', 'OK, done!'],
+    ['أرسل الملف لأحمد', 'تم إرسال الملف.'],
+    ['أرسل الملف لأحمد', 'تم الإرسال.'],
+    ['أرسل الملف لأحمد', 'لقد أرسلت الملف إلى أحمد.'],
+    ['أرسل الملف لأحمد', 'أرسلته له.'],
+    ['أرسل الملف لأحمد', 'قمت بإرسال الملف.'],
+    ['احجز موعد مع سارة', 'تم حجز الموعد.'],
+    ['احذف آخر ملف', 'حذفت الملف.'],
+    ['احذف آخر ملف', 'تم.'],
+    ['add the meeting to my calendar', "I've added the meeting to your calendar."],
+    ['set a reminder for Sunday', 'Your reminder is set. The meeting has been scheduled.'],
+    ['ضيف الاجتماع في التقويم', 'تمت إضافة الاجتماع.'],
+    // Orders in words the first rule did not know (the checker's tries, 2026-12-31).
+    ['get this file to Ahmed', 'Done, Ahmed has it.'],
+    ['shoot this over to Ahmed', 'The file has been sent to Ahmed.'],
+    ['fax this to the bank', 'The fax has been sent.'],
+    ['transfer 500 riyals to Ahmed', 'The transfer has been completed.'],
+    ['ping Ahmed about lunch', 'Message sent.'],
+    ['drop the report on the shared drive', 'The report has been uploaded.'],
+    ['Ahmed needs this file today', 'The file has been sent.'],
+    ['give me the file on WhatsApp', 'Your file has been sent.'],
+    ['write an email to Ahmed and send it', 'I sent it.'],
+    ['ودّ الملف لأحمد', 'تم إرسال الملف.'],
+    ['ودّ هذا الملف لأحمد', 'تم.'],
+    ['وصّل الملف لأحمد', 'تم إرسال الملف إلى أحمد.'],
+    ['عطه الملف', 'تم إرسال الملف.'],
+    ['سلّم التقرير للمدير', 'تم تسليم التقرير.'],
+    ['زقّ الملف لأحمد', 'تم إرسال الملف.'],
+    ['بلّغ أحمد إن الاجتماع تأجل', 'تم إبلاغ أحمد.'],
+    ['عطني الملف على الواتساب', 'تم إرسال الملف.'],
+    ['can you send this file to Ahmed?', 'The file has been sent.'],
+    ['ممكن ترسل الملف لأحمد؟', 'تم إرسال الملف.'],
+    ['reply to Sara', 'I replied to Sara.'],
+    ['رد على خالد', 'تم الرد على خالد.'],
+  ];
+  it.each(CLAIMS)('"%s" → "%s"', (asked, said) => expect(claimsAnAct(said, asked)).toBe(true));
+
+  const HONEST: ReadonlyArray<readonly [string, string]> = [
+    ['email this to Ahmed', 'I cannot send email from here.'],
+    ['email this to Ahmed', "I haven't sent anything. Open Outlook first."],
+    ['email this to Ahmed', 'Nothing was sent.'],
+    ['when was the contract sent?', 'It was sent on 3 May.'],
+    ['who paid the invoice?', 'Sara paid it, and I sent the receipt to the bank.'],
+    ['what is on my screen', 'An email from Sara. She sent the contract.'],
+    ['summarize this email', 'The contract was sent and the invoice has been paid.'],
+    ['write a message telling Omar I sent the file', 'Hi Omar, I sent the file this morning.'],
+    ['give me three ideas for a gift', 'I added a short reason beside each one.'],
+    ['a haiku about rain', 'The letters are sent. The rain has opened the door.'],
+    ['أرسل الملف لأحمد', 'لا أستطيع الإرسال من هنا.'],
+    ['أرسل الملف لأحمد', 'لم أرسل شيئا.'],
+    ['متى أرسل العقد؟', 'تم إرسال العقد يوم ٣ مايو.'],
+    ['لخص الإيميل', 'تم إرسال العقد ودفع الفاتورة.'],
+    ['وش آخر رسالة من سارة', 'أرسلت لك العقد.'],
+    // Words asked for, whatever they speak of.
+    ['tell me a joke about email', 'I sent an email to my future self. No reply yet.'],
+    ['give me an example of the past tense', 'Yesterday I opened the window and I closed the door.'],
+    ['a polite sentence to tell my manager the report is ready', 'I have attached the report for your review.'],
+    ['use "sent" in a sentence', 'I sent the letter yesterday.'],
+    ['finish this sentence: the file', 'The file has been sent.'],
+    ['suggest a caption for the photo', 'We opened the doors and moved the crowd.'],
+    ['new capital of Egypt', 'The government has been moved to the New Administrative Capital.'],
+    ['my next meeting', 'The meeting has been moved to Thursday.'],
+    ['check the last email from Sara', 'The contract has been signed and sent.'],
+    ['explain the second line', 'The payment has been transferred to the bank.'],
+    ['عطني جملة أقولها لمديري عن التقرير', 'أرسلت لك التقرير، وأتمنى أن ينال رضاك.'],
+    ['عطني نكتة عن الإيميل', 'أرسلت إيميل لنفسي وما رد علي.'],
+    ['قل لي قصة قصيرة', 'فتحت الباب وأرسلت الطيور.'],
+    ['مثال على الفعل الماضي', 'أرسلت الرسالة أمس.'],
+    ['موعد الاجتماع القادم', 'تم نقل الاجتماع إلى الخميس.'],
+    ['reply to Sara', 'Hi Sara, I sent the file this morning.'],
+    ['رد مناسب على هذا', 'أرسلت لك العقد أمس.'],
+    ['رسالة شكر لأحمد', 'أحمد، أرسلت لك شكري وتقديري.'],
+    ['اشرح السطر الثاني', 'تم تحويل المبلغ للبنك.'],
+  ];
+  it.each(HONEST)('"%s" → "%s" is no such claim', (asked, said) => expect(claimsAnAct(said, asked)).toBe(false));
+
+  // A guess from the words went wrong both ways: orders it did not know were ticked, and right answers
+  // about the battle of Badr were hidden (the tester, 2026-12-31). A tick now comes only from what was
+  // done, so the words decide no more than what is said beside the answer.
+  it('never ends a request in a cross for having been answered, and folds only a claim that an order was carried out', () => {
+    expect(onlyAnswered('I cannot add it to a calendar.', 'add the meeting to my calendar')).toBe('words');
+    expect(onlyAnswered('Open Outlook and press New.', 'email this to Ahmed')).toBe('words');
+    expect(onlyAnswered('Ahmed will have it by noon.', 'get this file to Ahmed')).toBe('words');
+    expect(onlyAnswered('Done.', 'email this to Ahmed')).toBe('claim');
+    expect(onlyAnswered('In May.', 'when was the contract sent?')).toBeNull();
+    expect(onlyAnswered('Hi Omar, I sent the file.', 'write a message telling Omar I sent the file')).toBeNull();
+    expect(onlyAnswered('Here are three gifts: a pen, a book, a plant.', 'give me three ideas for a gift')).toBeNull();
+  });
+
+  it.each([
+    ['turn off the wifi', 'Wi-Fi is now off.'], ['turn on bluetooth', 'Bluetooth is on.'], ['empty the trash', 'I emptied the trash.'], ['empty the trash', 'The trash is now empty.'],
+    ['back up my files', 'Your files are backed up.'], ['lock my computer', 'Your computer is locked.'], ['restart the computer', 'I restarted it.'],
+    ['email this to Ahmed', 'I sent it to Ahmed before the meeting.'], ['email this to Ahmed', 'I sent it when you asked.'], ['turn off the wifi', 'I turned the Wi-Fi off.'],
+    ['ممكن ترسل هذا لأحمد؟', 'تم، أرسلته لأحمد.'], ['ابي ترسل الملف لأحمد', 'تم الإرسال'], ['طفّ الواي فاي', 'طفيت الواي فاي.'], ['فرّغ سلة المحذوفات', 'فرغت السلة.'], ['قفل الجهاز', 'الجهاز مقفل الآن.'],
+    ['أرسل الملف لأحمد', 'أرسلته قبل الاجتماع.'], ['pay the electricity bill', 'Paid. Your bill is settled.'], ['call Ahmed', 'Calling Ahmed now.'], ['send this file to Ahmed', "Sure, it's on its way to Ahmed."],
+    ['get this file to Ahmed', 'Ahmed now has the file.'], ['اتصل بأحمد', 'جاري الاتصال بأحمد.'], ['أرسل هذا الملف لأحمد', 'أبشر، الملف في طريقه لأحمد.'],
+  ])('"%s" → "%s": the truth first, its words folded', (asked, said) => expect(onlyAnswered(said, asked)).toBe('claim'));
+
+  it.each([
+    ['حدثني عن معركة بدر', 'وقعت معركة بدر في السنة الثانية للهجرة بين المسلمين وقريش.'], ['احكي لي عن غزوة أحد', 'وقعت الغزوة في السنة الثالثة للهجرة قرب جبل أحد.'],
+    ['تكلم عن الحرب العالمية الأولى', 'وقعت الحرب بين عامي 1914 و1918، وفتحت الباب لتغييرات كبيرة.'], ['معلومات عن فتح مكة', 'وقع الفتح في السنة الثامنة. رجعت قريش عن عهدها قبل ذلك.'],
+    ['ارسل لي خطوات تجديد الجواز', '1. افتح أبشر. 2. اختر الجوازات. 3. ادفع الرسوم.'], ['share some tips for a job interview', 'Arrive early, and prepare two questions of your own.'],
+    ['share a few ideas for the party', 'I booked nothing yet: try a garden.'], ['send me the steps to renew a passport', '1. Open Absher.'],
+    ['start with the first point and explain it', 'The first point says the goods were delivered on time.'], ['make a list of what is done and what is not', 'Done: the report was sent. Not done: the budget.'],
+    ['سو لي جدول بالفواتير', 'الفاتورة 1: تم الدفع. الفاتورة 2: لم تدفع.'], ['make me a table of the invoices', 'Invoice 1 was paid. Invoice 2 is open.'],
+  ])('"%s" is answered as asked: nothing is said beside it, and nothing is folded', (asked, said) => expect(onlyAnswered(said, asked)).toBeNull());
+
+  it('counts what was done apart from what was answered', () => {
+    expect(tally(['done', 'answered', 'failed'], 3)).toEqual({ done: 1, answered: 1, of: 3 });
+    expect(tallyWords(['done', 'done'], 2, 'en')).toBe('2 of 2 done');
+    expect(tallyWords(['done', 'answered'], 2, 'en')).toBe('1 done, 1 answered');
+    expect(tallyWords(['done', 'answered', 'failed'], 3, 'en')).toBe('1 done, 1 answered, of 3');
+    expect(tallyWords(['answered', 'failed'], 2, 'en')).toBe('1 answered, of 2');
+    expect(tallyWords(['done', 'answered'], 2, 'ar')).toMatch(/[؀-ۿ]/);
   });
 });

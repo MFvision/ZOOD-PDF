@@ -1,6 +1,7 @@
 import { useCloud } from '../cloud/CloudContext';
 import { isTauriHost } from '../core/host-tauri';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { useFlatten } from '../forms/useFlatten';
 import { LOOK_IDS, PREMIUM_LOOK_IDS } from '../state/preferences';
 import type { ThemeMode, UiLook } from '../state/preferences';
 import { updateSettings, useSettings } from '../state/settings';
@@ -19,6 +20,7 @@ import { useMarkupBar } from './markupBar';
 import { SHEET_QUERY } from './sheetDrag';
 import { undoTyping, useTyping } from './typing';
 import { useMediaQuery } from './useMediaQuery';
+import { openEmbedSearch } from '../embed/embedControl';
 
 export interface MenuItemModel {
   id: string;
@@ -37,7 +39,8 @@ export interface MenuItemModel {
   checked?: boolean;
   role?: 'menuitem' | 'menuitemcheckbox' | 'menuitemradio';
   separatorBefore?: boolean;
-  onSelect?: () => void;
+  /** Work that takes a moment answers whether it was done: Ask ZOOD waits for that before it says so (`askBridge.ts`). */
+  onSelect?: () => void | Promise<boolean>;
 }
 
 export interface MenuModel {
@@ -133,6 +136,7 @@ export function useMenuModel(): MenuModel[] {
   const dispatch = useAppDispatch();
   const services = useServices();
   const cloud = useCloud();
+  const form = useFlatten();
   const t = useT();
   const hasDocument = state.view === 'viewer' && state.document !== null;
   // The page grid has no zoom, find or thumbnails: those would do nothing there.
@@ -196,7 +200,7 @@ export function useMenuModel(): MenuModel[] {
           keys: 'Mod+S',
           disabled: !hasDocument,
           ...(cloud.providers.length > 0 ? { separatorBefore: true } : {}),
-          onSelect: () => void services.saveDocument(),
+          onSelect: () => services.saveDocument(),
         },
         {
           id: 'versions',
@@ -213,7 +217,7 @@ export function useMenuModel(): MenuModel[] {
         })),
         // A file from a drive saves back to it; this keeps a copy here too.
         ...(cloud.binding && hasDocument
-          ? [{ id: 'save-device', label: t('cloud.menu.saveToDevice'), onSelect: () => void services.saveToDevice() }]
+          ? [{ id: 'save-device', label: t('cloud.menu.saveToDevice'), onSelect: () => services.saveToDevice() }]
           : []),
         ...(services.canPrint || !isTauriHost()
           ? [
@@ -265,7 +269,7 @@ export function useMenuModel(): MenuModel[] {
           separatorBefore: true,
           onSelect: () => dispatch({ type: 'EDIT_MODE', active: !edit.active }),
         },
-        { id: 'find', label: t('edit.find'), keys: 'Mod+F', disabled: !hasDocument || organizing, separatorBefore: true, onSelect: () => services.viewCommand('find') },
+        { id: 'find', label: t('edit.find'), keys: 'Mod+F', disabled: !hasDocument || organizing, separatorBefore: true, onSelect: () => (services.embedShowing ? openEmbedSearch(services) : services.viewCommand('find')) },
         {
           id: 'goto',
           label: t('edit.goToPage'),
@@ -273,6 +277,7 @@ export function useMenuModel(): MenuModel[] {
           disabled: !hasDocument,
           onSelect: () => dispatch({ type: 'DIALOG', dialog: 'goto' }),
         },
+        { id: 'flatten', label: t('forms.flatten'), disabled: !hasDocument || !form.can || form.busy, separatorBefore: true, onSelect: form.flatten },
       ],
     },
     {

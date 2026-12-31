@@ -107,12 +107,12 @@ pub async fn ask_open_editor<R: Runtime>(app: AppHandle<R>) -> bool {
     fresh
 }
 
-/// Ends a Show me step that waits for a click.
+/// Ends a step the editor has not run yet: one that waits for the person's
+/// click (Show me), or whose button is lit and about to be pressed. Every
+/// window is told: another may have come forward since the step was sent.
 #[tauri::command]
 pub fn ask_command_stop<R: Runtime>(app: AppHandle<R>) {
-    if let Some(editor) = focused_editor(&app) {
-        let _ = app.emit_to(editor.as_str(), COMMAND_STOP_EVENT, ());
-    }
+    let _ = app.emit(COMMAND_STOP_EVENT, ());
 }
 
 /// The editor's answer to `request`.

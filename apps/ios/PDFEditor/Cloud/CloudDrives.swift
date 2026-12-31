@@ -62,7 +62,7 @@ struct CloudHTTP: Sendable {
         } catch {
             throw CloudError.offline
         }
-        guard let http = response as? HTTPURLResponse else { throw CloudError.server("no answer") }
+        guard let http = response as? HTTPURLResponse else { throw CloudError.server(String(localized: "it gave no answer")) }
         switch http.statusCode {
         case 200...299: return (data, http)
         case 401: throw CloudError.notSignedIn
@@ -262,10 +262,10 @@ struct OneDriveClient: CloudDrive {
         struct Session: Decodable { let uploadUrl: String? }
         let session = try await http.json(Session.self, request)
         guard let address = session.uploadUrl, let url = URL(string: address), url.scheme == "https" else {
-            throw CloudError.server("no upload address")
+            throw CloudError.server(String(localized: "it did not accept the file"))
         }
         let total = bytes.count
-        guard total > 0 else { throw CloudError.server("nothing to upload") }
+        guard total > 0 else { throw CloudError.server(String(localized: "the file is empty")) }
         var start = 0
         while start < total {
             let end = min(start + Self.uploadRange, total)
@@ -281,7 +281,7 @@ struct OneDriveClient: CloudDrive {
             let item = try JSONDecoder().decode(Item.self, from: data)
             return Self.saved(item, drive: nil)
         }
-        throw CloudError.server("the upload never completed")
+        throw CloudError.server(String(localized: "the upload did not finish"))
     }
 
     /// A name OneDrive takes: no reserved letters, ends in .pdf.

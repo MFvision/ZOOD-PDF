@@ -237,4 +237,10 @@ describe('what Ask ZOOD remembers', () => {
     expect(subjectWords('بالعقود')).toEqual(subjectWords('العقود'));
     expect(subjectWords('ميزانيتي')).toEqual(subjectWords('الميزانية'));
   });
+
+  it('keeps a step that was answered in words as that, neither done nor failed', () => {
+    const store = memoryStore();
+    keepTurn({ at: 5, words: 'email this to Ahmed', say: 'I can write it.', text: '', steps: [{ label: 'Do', end: 'answered', note: 'Only words.' }] }, store);
+    expect(readJournal(store).turns[0]!.steps).toEqual([{ label: 'Do', end: 'answered', note: 'Only words.' }]);
+  });
 });

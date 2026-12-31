@@ -3,6 +3,8 @@
 //! Backends: `hayro` (pure Rust, default, compiles to wasm32) and `pdfium`
 //! (feature `pdfium`, native; the reference rasterizer per ADR-0003).
 pub mod hayro_backend;
+mod looks;
+pub use looks::{GlyphLook, LookLine, Looks};
 #[cfg(feature = "pdfium")]
 pub mod pdfium_backend;
 
@@ -88,13 +90,24 @@ pub struct Rule {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Drawing {
     pub rules: Vec<Rule>,
-    /// `[x0, top, x1, bottom]`, page space.
+    /// `[x0, top, x1, bottom]`, page space; the first `MAX_PICTURES` of them.
     pub pictures: Vec<[f32; 4]>,
+    /// Where the letters one can see stand, the first `MAX_LETTERS` of them:
+    /// not a scan's invisible text layer, nor text under a picture.
+    pub letters: Vec<(f32, f32)>,
 }
 
 /// No page yields more rules than this: past it the page is a drawing (a map,
 /// a chart), not a form, and its rules are not read at all.
 pub const MAX_RULES: usize = 4000;
+
+/// Pictures of one page that are kept at most. A scan handed over in strips of
+/// a few rows each has some hundreds.
+pub const MAX_PICTURES: usize = 1000;
+
+/// Letters whose places a `Drawing` keeps at most: some ten pages' worth of
+/// print, and only to tell a page of text from a scan.
+pub const MAX_LETTERS: usize = 20_000;
 
 pub trait RenderDoc {
     fn page_count(&self) -> usize;
@@ -111,6 +124,10 @@ pub trait RenderDoc {
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;
+    /// What each glyph of the page is set in; none where the backend cannot say.
+    fn looks(&self, _index: usize) -> Result<Looks, RenderError> {
+        Ok(Looks::default())
+    }
 }
 
 /// `bytes` are shared, not copied: a 268 MB file was held once by the object

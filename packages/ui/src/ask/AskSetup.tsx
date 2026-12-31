@@ -7,9 +7,7 @@ import { machineMemoryGiB, useDeviceModel } from '../ai/device/useDeviceModel';
 import type { DeviceModelView } from '../ai/device/useDeviceModel';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
-import { downloadNeuralVoice, neuralPacks } from '../speech/neural';
-import type { NeuralPack } from '../speech/neural';
-import { refreshVoices } from '../speech/readAloud';
+import { downloadPack, usePacks } from '../speech/usePacks';
 import { isolate } from '../signatures/model';
 import { noteAskReady } from './ReadyHint';
 import { quickModel } from './quick';
@@ -72,16 +70,16 @@ export function AskSetup({ compact = false }: { compact?: boolean }) {
   // The quick decider: quick asks answer in about half a second.
   const quick = useDeviceModel(quickModel()?.id ?? null);
   // The natural voice answers are said in: part of the same one click.
-  const [voicePack, setVoicePack] = useState<NeuralPack | null>(null);
-  const [voiceShare, setVoiceShare] = useState(0);
-  const [voiceFailed, setVoiceFailed] = useState(false);
+  const voices = usePacks();
+  const voicePack = voices.packs[0] ?? null;
+  const voiceShare = voicePack ? (voices.share[voicePack.id] ?? 0) : 0;
+  const voiceFailed = voicePack !== null && voices.failed === voicePack.id;
   const talks = voicePack !== null && prefs.talkBack !== 'never';
   const voiceReady = !talks || voicePack.state === 'ready';
 
   useEffect(() => {
     live.current = true;
     void machineMemoryGiB().then((value) => live.current && setMemory(value));
-    void neuralPacks().then((packs) => live.current && setVoicePack(packs[0] ?? null));
     const read = () => void askAccess().then((value) => live.current && setAccess(value));
     read();
     window.addEventListener('focus', read);
@@ -107,16 +105,7 @@ export function AskSetup({ compact = false }: { compact?: boolean }) {
     setRunning(true);
     for (const view of views) if (!ready(view) && !downloading(view)) view.download();
     if (talks && voicePack.state === 'missing') {
-      const pack = voicePack;
-      setVoiceFailed(false);
-      setVoicePack({ ...pack, state: 'downloading' });
-      void downloadNeuralVoice(pack.id, (received, total) => setVoiceShare(total > 0 ? received / total : 0))
-        .catch(() => live.current && setVoiceFailed(true))
-        .then(() => neuralPacks())
-        .then((packs) => {
-          refreshVoices();
-          if (live.current) setVoicePack(packs.find((one) => one.id === pack.id) ?? null);
-        });
+      void downloadPack(voicePack);
     }
     // One permission at a time: the system shows one question at a time.
     for (const kind of missingAccess(await askAccess(), prefs, Boolean(brain.sees))) {
@@ -192,7 +181,7 @@ export function AskSetup({ compact = false }: { compact?: boolean }) {
                     value={status.received}
                   />
                 )}
-                {view.error && <span className="ask-setup-error">{view.error}</span>}
+                {view.failure && <span className="ask-setup-error">{t(view.failure.key, view.failure.params)}</span>}
               </span>
             </li>
           );
