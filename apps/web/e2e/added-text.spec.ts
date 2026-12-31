@@ -1047,10 +1047,11 @@ test.describe('under a finger', () => {
     const start = await scrolled();
     await swipe(farEnd(await boxOf(own)), { x: 0, y: 140 });
     await expect.poll(scrolled).toBeLessThan(start - 60);
-    expect(await movedBy(first, own, place)).toEqual([0, 0]);
-    // The page goes on by itself for a moment after a swipe.
+    // The page goes on by itself for a moment after a swipe. The text's place on it is two readings, page and
+    // text, so it is taken once the page stands still: in between, the page's own glide looked like a move.
     let was = -1;
     while (was !== (was = await scrolled())) await page.waitForTimeout(150);
+    expect(await movedBy(first, own, place)).toEqual([0, 0]);
     // Held first, it is taken up.
     await swipe(farEnd(await boxOf(own)), { x: -50, y: -90 }, 700);
     await expect.poll(() => movedBy(first, own, place)).toEqual([-50, -90]);
