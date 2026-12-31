@@ -696,10 +696,10 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   checks may still need fixes in what a stand-in cannot show, and they have no
   `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
   code compiles only on CI; it was read line by line for this branch, which proves nothing.
-  Seen while reading, left as it is: Tauri's installer registers the open command with the
-  program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
-  program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
-  would need our own copy of Tauri's installer template.
+  Seen while reading: Tauri's installer registers the open command with the program's path
+  unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`), so a program named `ZOOD.exe` beside
+  the folder would be started instead. Fixed 2026-12-31: the hook that runs after Tauri's
+  lines writes the command again with quotes, and `open-check.ps1` asks for them.
 - **Fixed since (2026-12-31, below):** Quit pressed in the same breath as a change went unasked.
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real
