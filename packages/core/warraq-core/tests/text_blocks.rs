@@ -1918,6 +1918,34 @@ fn sideways_words_are_moved_scaled_and_changed_as_they_run() {
 /// A layer that is not shown is not read: what is counted on the page and
 /// what is drawn of it are not the same, and a block is found all the same.
 #[test]
+fn a_block_that_another_program_wrote_again_is_whole_after_one_change() {
+    // The words in two parts, each with a place of its own; and the block
+    // written twice under one number.
+    let part = |x: i32, text: &str| format!("q 1 0 0 1 {x} 700 cm BT /F1 14 Tf ({text}) Tj ET Q");
+    let (hello, world) = (part(72, "Hello"), part(110, "world"));
+    let tag = "/WarraqText <</Id 7/L 17>> BDC";
+    for content in [
+        format!("{tag} q {hello} {world} Q EMC"),
+        format!("{tag} {hello} EMC {tag} {world} EMC"),
+    ] {
+        for (op, font) in [("text.move", None), ("text.replace", Some(CAIRO))] {
+            let mut doc = open(page(&content));
+            let blobs: Vec<&[u8]> = font.into_iter().collect();
+            let mut long = vec![];
+            for _ in 0..4 {
+                let (at, _) = paragraph(&doc, "Hello world");
+                let args = json!({ "page": 0, "para": at, "text": "Hello world", "by": [1, 1] });
+                done(&mut doc, op, args, &blobs);
+                let content = content_of(&doc.save().unwrap());
+                assert_eq!(content.matches("/Id 7").count(), 1, "{content}");
+                long.push(content.len());
+            }
+            assert!(long.iter().all(|n| *n == long[0]), "{op}: {long:?}");
+        }
+    }
+}
+
+#[test]
 fn a_block_is_a_block_on_a_page_with_a_layer_that_is_not_shown() {
     let mut doc = open(page_of(
         "/OC /L1 BDC BT /F1 12 Tf 1 0 0 1 100 720 Tm (Not shown) Tj ET EMC \

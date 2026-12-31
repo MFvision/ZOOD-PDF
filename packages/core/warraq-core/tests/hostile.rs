@@ -180,6 +180,15 @@ fn check(name: &str, input_len: usize, outcome: &Outcome, failures: &mut Vec<Str
 
 const AMIRI: &[u8] = include_bytes!("../../../../tests/fonts/Amiri-Regular.ttf");
 
+/// What a file goes through, each with the time and the memory of one run.
+const RUNS: [(&str, fn(Vec<u8>)); 2] = [("", drive), (" (its text)", edit_text)];
+
+fn opened(bytes: &[u8]) -> Option<Document> {
+    Document::open(bytes.to_vec(), Some("warraq"))
+        .or_else(|_| Document::open(bytes.to_vec(), None))
+        .ok()
+}
+
 /// Every entry point the UI calls, on these bytes: opening (with no password,
 /// a wrong one and the corpus's), reading, drawing, searching, editing, saving,
 /// the page tools and every tool that takes the file as bytes.
@@ -187,9 +196,7 @@ fn drive(bytes: Vec<u8>) {
     for password in [None, Some(""), Some("warraq")] {
         let _ = warraq_pdf::PdfDocument::open(bytes.clone(), password);
     }
-    let opened = Document::open(bytes.clone(), Some("warraq"))
-        .or_else(|_| Document::open(bytes.clone(), None));
-    if let Ok(mut doc) = opened {
+    if let Some(mut doc) = opened(&bytes) {
         let count = doc.page_count();
         let _ = doc.metadata();
         for i in (0..count.min(2)).chain([count, usize::MAX]) {
@@ -222,8 +229,6 @@ fn drive(bytes: Vec<u8>) {
         let _ = doc.call("links.list", r#"{"page":0}"#, vec![]);
         let _ = doc.replace_paragraph(0, 0, "نص جديد ﷲ", AMIRI);
         let _ = doc.add_text(0, 10.0, 10.0, 12.0, "مرحبا\u{200D}\u{200D}\u{0651}", AMIRI);
-        let _ = doc.save();
-        edit_text(&mut doc);
         let _ = doc.save();
         let _ = doc.call(
             "pages.rotate",
@@ -312,7 +317,10 @@ fn drive(bytes: Vec<u8>) {
 /// What a person can do in Edit with a paragraph of a page: the last one is
 /// taken up from where it is drawn and put down as a block of its own, which
 /// is then changed again, and goes; and new words are added.
-fn edit_text(doc: &mut Document) {
+fn edit_text(bytes: Vec<u8>) {
+    let Some(mut doc) = opened(&bytes) else {
+        return;
+    };
     let last = doc.paragraphs(0).map_or(0, |p| p.len().saturating_sub(1));
     for (op, more, font) in [
         ("text.room", json!({}), None),
@@ -328,7 +336,12 @@ fn edit_text(doc: &mut Document) {
         ("text.delete", json!({}), None),
         (
             "text.add",
-            json!({ "x": -1.0e30, "y": 1.0e30, "size": 12, "text": "ابجد هوز\na b", "width": 1.0e30 }),
+            json!({ "x": -1.0e30, "y": 1.0e30, "size": 12, "text": "ابجد", "width": 1.0e30 }),
+            Some(AMIRI),
+        ),
+        (
+            "text.add",
+            json!({ "x": 90, "y": 9, "size": 12, "text": "ابجد هوز\na b", "width": 30 }),
             Some(AMIRI),
         ),
     ] {
@@ -339,6 +352,7 @@ fn edit_text(doc: &mut Document) {
         let blobs = font.map(<[u8]>::to_vec).into_iter().collect();
         let _ = doc.call(op, &args.to_string(), blobs);
     }
+    let _ = doc.save();
 }
 
 // ---------------------------------------------------------------- building files
@@ -1484,15 +1498,17 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
 fn run_named(cases: Vec<(String, Vec<u8>)>) -> Vec<String> {
     let mut failures = vec![];
     for (name, bytes) in cases {
-        let size = bytes.len();
-        let outcome = measured(&name, move || drive(bytes));
-        eprintln!(
-            "  -> {:?} {} MB (input {} KB)",
-            outcome.took,
-            outcome.peak >> 20,
-            size >> 10
-        );
-        check(&name, size, &outcome, &mut failures);
+        for (what, run) in RUNS {
+            let (name, size, bytes) = (format!("{name}{what}"), bytes.len(), bytes.clone());
+            let outcome = measured(&name, move || run(bytes));
+            eprintln!(
+                "  -> {:?} {} MB (input {} KB)",
+                outcome.took,
+                outcome.peak >> 20,
+                size >> 10
+            );
+            check(&name, size, &outcome, &mut failures);
+        }
     }
     failures
 }
@@ -1913,9 +1929,12 @@ fn mutation_fuzzer_never_panics_hangs_or_balloons() {
             if let Some(dir) = &crashes {
                 let _ = std::fs::write(format!("{dir}/running.pdf"), &keep);
             }
-            let outcome = measured(&label, move || drive(input));
             let before = failures.len();
-            check(&label, len, &outcome, &mut failures);
+            for (what, run) in RUNS {
+                let (label, input) = (format!("{label}{what}"), input.clone());
+                let outcome = measured(&label, move || run(input));
+                check(&label, len, &outcome, &mut failures);
+            }
             if failures.len() > before {
                 if let Some(dir) = &crashes {
                     let _ = std::fs::write(format!("{dir}/{seed:x}.pdf"), &keep);
