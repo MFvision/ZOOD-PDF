@@ -52,9 +52,9 @@ export interface NumberFormat {
   date?: string;
 }
 
-/** Currency signs a number may carry before or after it, and the riyal's abbreviation. */
+/** Currency signs a number may carry before or after it (\u20C1 is the riyal's own, of 2025), and the riyal's abbreviation. */
 const CURRENCY =
-  /^(\$|€|£|¥|﷼|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)\s*(.+)$|^(.+?)\s*(\$|€|£|¥|﷼|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)$/u;
+  /^(\$|€|£|¥|﷼|\u20C1|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)\s*(.+)$|^(.+?)\s*(\$|€|£|¥|﷼|\u20C1|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)$/u;
 
 /** Units of count, weight, length, area and time a quantity may carry after it. */
 const UNIT = /^(.+?)\s+(units?|pcs|pc|ea|each|nos?\.?|kg|g|m|m2|m²|km|sqm|hrs?|hours?|days?|months?|وحدة|وحدات|حبة|قطعة|كجم|كغ|متر|م²|م2|ساعة|ساعات|يوم|أيام|شهر|أشهر)$/iu;
@@ -249,7 +249,7 @@ export function valueOf(raw: string, loss?: boolean): SheetValue {
 const NOTES = /^(?:notes?|note no|ref|refs|ref no|references?|(?:رقم )?(?:ال)?(?:ايضاح|ايضاحات|ملاحظة|ملاحظات|مرجع))\.?$/i;
 /** A column's title that says its numbers are amounts: a year, a currency, a percent sign, or a word for one. */
 const AMOUNTS =
-  /(?:^|\D)(?:19|20|13|14)\d\d(?!\d)|[$€£¥﷼%]|\b(?:SAR|SR|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|EGP|amounts?|totals?|loss(?:es)?|changes?|variances?|differences?|deductions?|balance|net)\b|ريال|ر\.س|مبلغ|مبالغ|اجمالي|مجموع|فرق|فروق|خسار|خسائر|تغير|خصم|خصوم|رصيد|صافي/i;
+  /(?:^|\D)(?:19|20|13|14)\d\d(?!\d)|[$€£¥﷼\u20C1%]|\b(?:SAR|SR|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|EGP|amounts?|totals?|loss(?:es)?|changes?|variances?|differences?|deductions?|balance|net)\b|ريال|ر\.س|مبلغ|مبالغ|اجمالي|مجموع|فرق|فروق|خسار|خسائر|تغير|خصم|خصوم|رصيد|صافي/i;
 /** A lettered note: "(a)", "(iv)", "(أ)". */
 const LETTERED = /^\(\s*(?:[a-z]|[ivx]{1,5}|[\u0621-\u064A])\s*\)$/i;
 /** Nothing, as a column of amounts writes it. */

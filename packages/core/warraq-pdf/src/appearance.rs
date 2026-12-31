@@ -1713,11 +1713,16 @@ mod tests {
         let faces: &[&[u8]] = &[AMIRI, INTER, SIGNS];
         for (value, count) in [
             ("✓", 1),
-            ("Done ✔", 2),
-            ("تم ✓", 2),
+            ("Done ✔", 1),
+            ("تم ✓", 1),
+            ("\u{20C1} 500", 1),
+            ("المبلغ 500 \u{20C1}", 1),
+            // A sign only the face of signs has.
+            ("Cut ✂", 2),
+            ("تم ✂", 2),
             ("Ayşe", 1),
             ("Иван", 1),
-            ("☑ نعم", 2),
+            ("☑ نعم", 1),
             ("✔\u{FE0F}", 1),
         ] {
             let (doc, id, report) = filled("plain1", value, faces);
