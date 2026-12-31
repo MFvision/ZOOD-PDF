@@ -368,7 +368,7 @@ const WORDS: readonly [Target, readonly string[]][] = [
   ['nameEn', ['english name', 'name in english', 'الاسم بالانجليزي', 'الاسم بالانجليزيه', 'الاسم باللغه الانجليزيه', 'full name english']],
   ['nameAr', ['arabic name', 'name in arabic', 'الاسم بالعربي', 'الاسم بالعربيه', 'الاسم باللغه العربيه']],
   ['nationalId', ['رقم الهويه', 'الهويه الوطنيه', 'رقم الاقامه', 'رقم الهويه الاقامه', 'رقم الهويه الوطنيه', 'رقم السجل المدني', 'السجل المدني', 'رقم الهويه او الاقامه', 'هويه', 'الهويه', 'اقامه', 'iqama', 'iqama no', 'iqama number', 'national id', 'national id number', 'national id no', 'id number', 'id no', 'id iqama', 'civil id', 'nationalid', 'idnumber']],
-  ['passportExpiry', ['passport expiry', 'passport expiration', 'expiry of passport', 'تاريخ انتهاء الجواز', 'انتهاء الجواز']],
+  ['passportExpiry', ['passport expiry', 'passport expiration', 'expiry of passport', 'passport expiry date', 'passport valid until', 'تاريخ انتهاء الجواز', 'انتهاء الجواز', 'تاريخ انتهاء جواز السفر', 'انتهاء جواز السفر', 'صلاحيه الجواز', 'صلاحيه جواز السفر']],
   ['passportNo', ['passport', 'passport no', 'passport number', 'جواز', 'الجواز', 'رقم الجواز', 'جواز السفر', 'رقم جواز السفر']],
   ['nationality', ['nationality', 'الجنسيه', 'جنسيه']],
   ['birthDate', ['date of birth', 'birth date', 'birthdate', 'birthday', 'dob', 'تاريخ الميلاد', 'الميلاد']],
@@ -394,27 +394,168 @@ const WORDS: readonly [Target, readonly string[]][] = [
 
 const hasArabic = (text: string) => /[؀-ۿ]/.test(text);
 
+/** Words split where they stand, for the lists below. */
+const list = (words: string): string[] => words.trim().split(/\s+/);
+
 /**
- * The detail a form label asks for: what the person taught it first, then
- * the longest word above found in it as whole words; a plain "name" is the
- * Arabic name under an Arabic label and the English one under an English
- * label. `null` when nothing matches.
+ * People and bodies other than the person filling the form in, as `bare`
+ * writes them: a detail asked for beside one of these is theirs. "Emergency
+ * contact number" was filled with the person's own number, and "Manager
+ * name" with their own name, because one known word in a label was enough
+ * (2026-12-31).
  */
-export function targetFor(label: string, learned: Readonly<Record<string, Target>>): Target | null {
+const OTHERS = new Set(
+  list(`
+    manager supervisor boss director head chief father mother parent guardian spouse husband wife son daughter child children kid
+    dependent dependant brother sister sibling relative kin emergency guarantor sponsor kafeel witness referee partner
+    approver approved reviewer reviewed verified doctor physician nurse teacher landlord lessor tenant lessee buyer seller owner
+    agent representative delegate deputy lawyer attorney officer signatory companion escort heir inheritor donor
+    supplier vendor contractor subcontractor manufacturer consultant distributor
+    school university college hospital clinic insurance insurer department branch project product item party
+    previous former last old
+    مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء اولاد طفل اطفال قريب اقارب اقرب
+    معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد شهود شريك وكيل ولي وصي وريث مستفيد
+    معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر موجر مستاجر مالك بائع مشتري
+    مورد موردين مقاول استشاري موزع مصنع مدرسه جامعه مستشفي عياده تامين قسم اداره فرع مشروع منتج صنف طرف
+    سابق سابقه قديم قديمه
+  `),
+);
+/** The same, in more than one word, found in the label as `labelKey` writes it. */
+const OTHER_PHRASES = ['contact person', 'person to contact', 'next of kin', 'صاحب العمل', 'رب العمل', 'رب الاسره'];
+
+/** Words that say a date, a place or a paper's own particulars is asked for, not the number or name itself. */
+const PARTICULARS = new Set(list('expiry expiration expires expire valid validity issue issued issuance issuing date place country birth تاريخ انتهاء اصدار صدور مصدر صلاحيه مكان محل بلد جهه دوله ميلاد'));
+
+/**
+ * What may stand beside "name", or a bare "ID number", and leave it the
+ * person's own. Those words name anything at all — a project, a file, an
+ * order — so there it is not enough that no other person is named.
+ */
+const PLAIN = new Set(
+  list(`
+    name full complete legal official your my own the of a an in as per on and or with to is it i s be must for this
+    english arabic latin language print printed block capital letters please enter write type fill here optional required mandatory
+    employee staff applicant candidate customer client member participant student patient visitor guest traveller traveler passenger
+    trainee current present requester requestor undersigned holder person personal individual mr mrs ms miss dr
+    three four triple quadruple parts shown appears appearing written stated given same exactly match matches matching
+    id identity passport card iqama national residence document signature sign title
+    number no digit digits text field txt fld form page input box value
+    اسم اسمك كامل كامله ثنائي ثلاثي رباعي خماسي موظف موظفه متقدم متقدمه مقدم طلب صاحب صاحبه طالب طالبه عميل عميله مريض مريضه زائر ضيف
+    متدرب مرشح عضو مشترك مشارك مسافر موقع ادناه سيد سيده استاذ استاذه حالي حاليه شخص شخصي شخصيه رسمي
+    كما حسب في وفق وفقا طبقا هو هي مدون مكتوب من علي او و لغه عربي عربيه انجليزي انجليزيه عربيه خط واضح يرجي كتابه ادخل اكتب
+    هويه اقامه جواز سفر بطاقه وطنيه احوال رقم توقيع اختياري مطلوب
+  `),
+);
+
+/** Details whose words head many others: «نشاط الشركة», "Bank SWIFT code", "Position applied for". Theirs only beside `PLAIN` words. */
+const HEADS = new Set<Target>(['employer', 'bank.bank', 'jobTitle']);
+/** Phrases that name a number without saying whose or what: see `PLAIN`. */
+const VAGUE = new Set(['id number', 'id no', 'idnumber']);
+const NAME_WORDS = new Set(['name', 'fullname', 'اسم', 'اسمك']);
+/** "Name as in passport", «الاسم حسب الهوية»: the paper says how the name is written; the name is what is asked for. */
+const AS_IN = new Set(list('as per in on كما حسب في وفق وفقا طبقا'));
+
+/** A word of a label as it is looked up: without the Arabic letters joined to its front («وللمدير» is «مدير»), or an English plural's s. */
+function bare(word: string): string[] {
+  const out = [word];
+  if (hasArabic(word)) {
+    let w = word;
+    for (const start of ['و', 'ب', 'ك']) if (w.startsWith(`${start}ال`)) w = w.slice(1);
+    if (/^ولل/.test(w)) w = w.slice(1);
+    if (w.startsWith('لل')) w = w.slice(2);
+    else if (w.startsWith('ال')) w = w.slice(2);
+    out.push(w);
+    // «والدك», «زوجته»: theirs, whoever it is said to.
+    if (w.length > 4) out.push(w.replace(/(?:ك|ه|ها|ي|كم|هم)$/u, ''));
+  } else if (word.length > 3 && word.endsWith('s')) out.push(word.slice(0, -1));
+  return out;
+}
+/** «ام» is also "or", «اب» a month and «اخ» short: read as a relative only with «ال» before them. */
+const NEEDS_THE = new Set(['ام', 'اب', 'اخ', 'ابو']);
+const isOther = (word: string): boolean => (NEEDS_THE.has(word) ? false : bare(word).some((w) => OTHERS.has(w)));
+const isPlain = (word: string): boolean => /^\p{N}+$/u.test(word) || word.length === 1 || bare(word).some((w) => PLAIN.has(w));
+
+/** Every phrase of `WORDS`, the longest first. */
+const PHRASES: readonly { target: Target; phrase: string }[] = WORDS.flatMap(([target, phrases]) => phrases.map((phrase) => ({ target, phrase }))).sort(
+  (a, b) => b.phrase.length - a.phrase.length,
+);
+
+/** Details a company has too: "Company address" is the company's. Its CR and VAT numbers are kept as such, and a job is held in one. */
+const OF_THE_COMPANY: readonly Target[] = ['crNumber', 'vatNumber', 'jobTitle', 'employeeNo'];
+
+/**
+ * How a label reads:
+ * - a detail of the person's own (`Target`);
+ * - `'other'`: it names somebody or something else, whose detail it is;
+ * - `'unsure'`: it holds a word of ours, but asks for something else or
+ *   for the name of something this does not know;
+ * - `null`: nothing here is known.
+ */
+export type Reading = Target | 'other' | 'unsure' | null;
+
+/**
+ * Reads a label: what the person taught it first, then the known phrases in
+ * it, the longest first, and then what is left of it — which decides whose
+ * detail is asked for. A field left empty costs a moment; one filled with
+ * the wrong person's details may be sent.
+ */
+export function readLabel(label: string, learned: Readonly<Record<string, Target>>): Reading {
   const key = labelKey(label);
   if (!key) return null;
   const taught = own(learned, key);
   if (taught) return taught;
-  const padded = ` ${key} `;
-  let best: { target: Target; length: number } | null = null;
-  for (const [target, words] of WORDS) {
-    for (const word of words) {
-      if (word.length > (best?.length ?? 0) && padded.includes(` ${word} `)) best = { target, length: word.length };
-    }
+
+  let rest = ` ${key} `;
+  if (OTHER_PHRASES.some((phrase) => rest.includes(` ${phrase} `))) return 'other';
+  const found: { target: Target; phrase: string }[] = [];
+  for (const { target, phrase } of PHRASES) {
+    if (!rest.includes(` ${phrase} `)) continue;
+    found.push({ target, phrase });
+    // A bar, so that words either side of it do not come to read as a phrase.
+    rest = rest.replaceAll(` ${phrase} `, ' | ');
   }
-  if (best) return best.target;
-  if (/(^| )(name|full name|الاسم|اسم|الاسم الكامل|الاسم الثلاثي|الاسم الرباعي)( |$)/.test(key)) return hasArabic(label) ? 'nameAr' : 'nameEn';
-  return null;
+  const left = rest.split(' ').filter((word) => word !== '' && word !== '|');
+  const named = left.some((word) => NAME_WORDS.has(word) || bare(word).some((w) => NAME_WORDS.has(w)));
+  // «لقب», "last name", "first name": a part of the name, and My details holds the whole.
+  if (named && /(^| )(first|last|middle|family|sur|given|second|الاول|الاخير|الاوسط|العائله|الثاني|الثالث) /.test(`${key} `)) return 'unsure';
+  if (left.some(isOther)) return 'other';
+
+  const best = found[0];
+  const has = (target: Target) => found.some((one) => one.target === target);
+  const asName: Target = hasArabic(label) ? 'nameAr' : 'nameEn';
+  if (!best) return !named ? null : left.every(isPlain) ? asName : 'unsure';
+
+  const papers = has('nationalId') || has('passportNo');
+  if (named && papers) return left.some((word) => bare(word).some((w) => AS_IN.has(w))) && left.every(isPlain) ? asName : 'unsure';
+  if (named && (best.target === 'phone' || best.target === 'phone2' || best.target === 'email')) return 'unsure';
+
+  const particulars = left.some((word) => bare(word).some((w) => PARTICULARS.has(w)));
+  const birth = has('birthDate');
+  if (birth) {
+    // «مكان الميلاد», «مدينة الميلاد»: where, not when.
+    const when = left.some((word) => bare(word).includes('تاريخ') || word === 'date');
+    return (particulars && !when) || found.some((one) => one.target.startsWith('address.')) ? 'unsure' : 'birthDate';
+  }
+  if (has('passportExpiry')) return 'passportExpiry';
+  if (has('employer') && found.length > 1) {
+    const kept = found.find((one) => OF_THE_COMPANY.includes(one.target));
+    return kept && !particulars && left.every(isPlain) ? kept.target : found.every((one) => one.target === 'employer') && left.every(isPlain) ? 'employer' : 'unsure';
+  }
+  if (has('bank.bank') && found.some((one) => !one.target.startsWith('bank.'))) return 'unsure';
+  if (best.target === 'passportNo' && left.some((word) => bare(word).some((w) => /^(expiry|expiration|expires?|valid|validity|انتهاء|صلاحيه)$/.test(w)))) return 'passportExpiry';
+  if (particulars) return 'unsure';
+  if ((VAGUE.has(best.phrase) || HEADS.has(best.target)) && !left.every(isPlain)) return 'unsure';
+  return best.target;
+}
+
+/**
+ * The detail of the person's own a form label asks for: a plain "name" is
+ * the Arabic name under an Arabic label and the English one under an
+ * English label. `null` when it asks for none, or for somebody else's.
+ */
+export function targetFor(label: string, learned: Readonly<Record<string, Target>>): Target | null {
+  const reading = readLabel(label, learned);
+  return reading === 'other' || reading === 'unsure' ? null : reading;
 }
 
 export interface FieldToFill {
@@ -432,13 +573,19 @@ export const nameWords = (name: string): string => name.replace(/([\p{Ll}])([\p{
  * The detail a form field asks for, read from the words printed beside it,
  * then its hint in the file, then its own name: many forms print no label
  * a program can pair with the box, but name the box `email` or `mobile_no`.
+ *
+ * Any of the three naming somebody else settles it: a box labelled "Phone"
+ * and named `emergency_phone` is not the person's. And words that are there
+ * but ask for something else are believed over the box's name.
  */
 export function fieldTarget(field: Pick<FieldToFill, 'name' | 'label' | 'tooltip'>, learned: Readonly<Record<string, Target>>): Target | null {
-  for (const words of [field.label, field.tooltip ?? '', nameWords(field.name)]) {
-    const target = words.trim() ? targetFor(words, learned) : null;
-    if (target) return target;
-  }
-  return null;
+  const sources = [field.label, field.tooltip ?? '', nameWords(field.name)].filter((words) => words.trim() !== '');
+  const taught = own(learned, labelKey(field.label));
+  if (taught) return taught;
+  const readings = sources.map((words) => readLabel(words, learned));
+  if (readings.includes('other')) return null;
+  const first = readings.find((reading) => reading !== null);
+  return first && first !== 'unsure' && first !== 'other' ? first : null;
 }
 
 export interface Proposal {
