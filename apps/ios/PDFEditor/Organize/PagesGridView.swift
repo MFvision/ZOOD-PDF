@@ -72,13 +72,16 @@ struct PagesGridView: View {
                 guard !items.isEmpty else { return }
                 Task {
                     var pictures: [Data] = []
+                    var unreadable = 0
                     for item in items {
                         if let data = try? await item.loadTransferable(type: Data.self) {
                             pictures.append(data)
+                        } else {
+                            unreadable += 1
                         }
                     }
                     photos = []
-                    pages.insert(pictures: pictures, at: insertionPoint)
+                    pages.insert(pictures: pictures, unreadable: unreadable, at: insertionPoint)
                 }
             }
             .sheet(isPresented: $showingCrop) {
@@ -122,6 +125,11 @@ struct PagesGridView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(pages.error ?? "")
+            }
+            .alert("Not everything was added", isPresented: Binding(get: { pages.note != nil }, set: { if !$0 { pages.note = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(pages.note ?? "")
             }
             .sheet(isPresented: Binding(get: { !pages.produced.isEmpty }, set: { if !$0 { pages.produced = [] } })) {
                 ProducedFilesSheet(files: pages.produced)
