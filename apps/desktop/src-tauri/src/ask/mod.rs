@@ -1252,7 +1252,9 @@ pub async fn ask_microphones() -> Vec<ear::Microphone> {
 /// What the person said, as text: the recording made ready (`clean.rs`)
 /// and read by a model that hears, told the person's own `words` first —
 /// names and terms it would not know — then tidied, and any of those words
-/// it still misheard put right (`words.rs`).
+/// it still misheard put right (`words.rs`). `langs` holds it to the
+/// language of a question just asked (`talk::spoken_in`); without it the
+/// model chooses freely, as for any request.
 #[tauri::command]
 pub async fn ask_transcribe<R: Runtime>(
     app: AppHandle<R>,
@@ -1261,6 +1263,7 @@ pub async fn ask_transcribe<R: Runtime>(
     id: String,
     model: String,
     words: Option<Vec<String>>,
+    langs: Option<Vec<String>>,
 ) -> Result<String, String> {
     let sound = state
         .moment
@@ -1268,20 +1271,51 @@ pub async fn ask_transcribe<R: Runtime>(
         .ok()
         .and_then(|m| m.sound.clone())
         .ok_or_else(|| "E_ASK: nothing was heard".to_string())?;
-    words_of(
+    words_in(
         &app,
         &ai_state,
         sound,
         id,
         model,
         words.unwrap_or_default(),
-        None,
+        langs.unwrap_or_default(),
     )
     .await
 }
 
-/// `sound` as text: the island's words, and the chat's (`talk.rs`), which
-/// may hold the model to the languages an answer can be in (`talk::spoken_in`).
+/// `sound` as text, held to the languages an answer can be in when they are
+/// known (`talk::spoken_in`): the island's words, and the chat's (`talk.rs`).
+///
+/// Held to Arabic, an English "no" was once written «نعم» (1 of 12 speakers,
+/// 2026-12-31), and a yes is what lets something be done. So a lone «نعم» is
+/// read once more as English, and where that says "no", nothing was heard:
+/// the person is asked again.
+async fn words_in<R: Runtime>(
+    app: &AppHandle<R>,
+    ai_state: &State<'_, AiState>,
+    sound: ear::Sound,
+    id: String,
+    model: String,
+    words: Vec<String>,
+    langs: Vec<String>,
+) -> Result<String, String> {
+    let held = talk::spoken_in(&langs);
+    let again = (sound.clone(), id.clone(), model.clone(), words.clone());
+    let heard = words_of(app, ai_state, sound, id, model, words, held).await?;
+    if !talk::a_yes_to_check(&langs, &heard) {
+        return Ok(heard);
+    }
+    let (sound, id, model, words) = again;
+    let english = talk::spoken_in(&["en".to_string()]);
+    let other = words_of(app, ai_state, sound, id, model, words, english).await?;
+    Ok(if talk::says_no(&other) {
+        String::new()
+    } else {
+        heard
+    })
+}
+
+/// One reading of `sound`, held to `grammar` when there is one.
 async fn words_of<R: Runtime>(
     app: &AppHandle<R>,
     ai_state: &State<'_, AiState>,

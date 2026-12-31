@@ -47,11 +47,17 @@ details. No cloud, no new download, no change to Ask ZOOD's instructions or mode
 - **A lone Arabic «نعم» or «لا» was misheard** by the hearing model, which guesses the language from
   the sound: 7 of 38 recordings of Arabic speakers were read as said, and 37 (34 with the smaller
   model) once held to the language of the question (`talk::spoken_in`). Telling the model which words
-  to expect was tried and thrown out: it heard «لا» as «نعم». Ask ZOOD's own tap has the same
-  weakness for a single word and was left as it is.
+  to expect was tried and thrown out: it heard «لا» as «نعم». Holding it to Arabic and
+  English at once was no help (12 of 38, and three «نعم» came out as "No."), so a yes or a no is held
+  to the one language it was asked in.
+- **An English "no" to a question asked in Arabic** was once written «نعم» (1 of 12 speakers, on each
+  model). So a lone «نعم» is read again as English, and where that says "no" the person is asked again
+  (`ask::words_in`). By the two sets of readings put together, 34 of the 38 then pass at once and 3
+  are asked again; with the smaller model 28 and 6. The second reading takes about as long as the
+  first. `ask_transcribe` takes the same `langs`, for Ask ZOOD to send while it waits for an answer.
 - **Tried:** `e2e/talk-form.spec.ts` (10 tests, both languages, the saved file read back) with a
   played microphone, voice and hearing model; the real hearing model on Linux with recordings, digits
-  by seven speakers among them (69 of 70 right).
+  by seven speakers among them (69 of 70 right). The two readings in a row were not run inside the app.
 - **Not tried:** a real microphone or voice, Windows, a Mac, and how long an answer takes there. Dates
   and e-mails were only heard from a synthetic voice.
 

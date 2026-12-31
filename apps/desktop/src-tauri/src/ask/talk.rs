@@ -210,14 +210,14 @@ pub async fn talk_transcribe<R: Runtime>(
     let sound = state
         .take(window.label(), turn)
         .ok_or_else(|| "E_ASIDE: that turn is over".to_string())?;
-    super::words_of(
+    super::words_in(
         &app,
         &ai_state,
         sound,
         id,
         model,
         words.unwrap_or_default(),
-        spoken_in(&langs.unwrap_or_default()),
+        langs.unwrap_or_default(),
     )
     .await
 }
@@ -232,6 +232,9 @@ pub async fn talk_transcribe<R: Runtime>(
 ///
 /// The expected words are not given to it as context, which looks like the
 /// easier way: told to expect «نعم», it heard «لا» as «نعم».
+///
+/// A yes or a no is held to the one language it was asked in: with both
+/// allowed only 12 of the 38 were right, and three «نعم» came out as "No.".
 pub fn spoken_in(langs: &[String]) -> Option<String> {
     let names: Vec<&str> = langs
         .iter()
@@ -255,6 +258,21 @@ pub fn spoken_in(langs: &[String]) -> Option<String> {
     ))
 }
 
+/// A lone «نعم» from a model held to Arabic alone: read once more before it
+/// counts (`super::words_in`).
+pub fn a_yes_to_check(langs: &[String], heard: &str) -> bool {
+    langs == ["ar"] && heard.trim_matches(|c: char| !c.is_alphabetic()) == "نعم"
+}
+
+/// An English "no", alone or said twice.
+pub fn says_no(heard: &str) -> bool {
+    let mut words = heard
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|word| !word.is_empty())
+        .peekable();
+    words.peek().is_some() && words.all(|word| word.eq_ignore_ascii_case("no"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +291,22 @@ mod tests {
         assert!(of(&["ar", "en"])
             .unwrap()
             .contains("language English<asr_text>"));
+    }
+
+    #[test]
+    fn a_lone_arabic_yes_is_read_again_and_an_english_no_undoes_it() {
+        let ar = ["ar".to_string()];
+        assert!(a_yes_to_check(&ar, "نعم."));
+        assert!(!a_yes_to_check(&ar, "لا."));
+        assert!(!a_yes_to_check(&ar, "نعم اسمي سارة"));
+        assert!(!a_yes_to_check(&["en".to_string()], "نعم"));
+        assert!(!a_yes_to_check(&[], "نعم"));
+        assert!(says_no("No."));
+        assert!(says_no("no, no"));
+        // What «نعم» itself comes out as when it is read as English.
+        for heard in ["Name.", "Now.", "Nam.", "نعم.", "", "."] {
+            assert!(!says_no(heard), "{heard}");
+        }
     }
 
     fn kept(window: &str, turn: u64) -> TalkState {
