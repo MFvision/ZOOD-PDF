@@ -2897,12 +2897,12 @@
         }
       }
     },
-    "Deletes every document kept by the app, its index and its settings.": {
+    "Deletes every document kept by the app, your signatures and details, and its settings.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يحذف كل مستند يحتفظ به التطبيق، وفهرسه وإعداداته."
+            "value": "يحذف كل مستند يحتفظ به التطبيق، وتواقيعك وبياناتك، وإعداداته."
           }
         }
       }
@@ -3167,12 +3167,12 @@
         }
       }
     },
-    "Every document in My documents, the index, the recents, the thumbnails and the settings will be deleted from this device. Documents in your own folder are not touched.": {
+    "Every document in My documents, the copies of cloud files, your signatures, certificates and details, the recents and the settings will be deleted from this device, and you will be signed out of cloud drives. Files in the cloud and in your own folder are not touched.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "سيُحذف من هذا الجهاز كل مستند في «مستنداتي»، والفهرس، والمستندات الأخيرة، والصور المصغرة، والإعدادات. المستندات في مجلدك الخاص لا تُمَس."
+            "value": "سيُحذف من هذا الجهاز كل مستند في «مستنداتي»، ونُسخ ملفات السحابة، وتواقيعك وشهاداتك وبياناتك، والمستندات الأخيرة، والإعدادات، وسيُسجَّل خروجك من الخدمات السحابية. الملفات في السحابة وفي مجلدك الخاص لا تُمَس."
           }
         }
       }
@@ -13271,6 +13271,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "حُفظت التغييرات غير المحفوظة نسخةً في مستنداتي"
+          }
+        }
+      }
+    },
+    "Some pages were left out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعض الصفحات لم تُضَف"
+          }
+        }
+      }
+    },
+    "A scan holds %lld pages. Pictures left out: %lld. Save this scan, then scan the rest as a new one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الحد الأعلى للمسح الواحد: %1$lld صفحة. الصور التي لم تُضَف: %2$lld. احفظ هذا المسح، ثم امسح الباقي في مسح جديد."
+          }
+        }
+      }
+    },
+    "A scan holds %lld pages. Pictures left out: %lld, and %lld more could not be read. Save this scan, then scan the rest as a new one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الحد الأعلى للمسح الواحد: %1$lld صفحة. الصور التي لم تُضَف: %2$lld، والصور التي تعذّرت قراءتها: %3$lld. احفظ هذا المسح، ثم امسح الباقي في مسح جديد."
+          }
+        }
+      }
+    },
+    "Pictures that could not be read, and were left out: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصور التي تعذّرت قراءتها ولم تُضَف: %lld."
+          }
+        }
+      }
+    },
+    "One of the pages could not be put in the PDF, so nothing was saved. Try again, or delete that page.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر وضع إحدى الصفحات في ملف PDF، فلم يُحفظ شيء. حاول مرة أخرى، أو احذف تلك الصفحة."
+          }
+        }
+      }
+    },
+    "Your last changes to this file are on this iPhone and could not be sent yet. Check the internet and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخر تعديلاتك على هذا الملف محفوظة على هذا الجهاز ولم تُرسَل بعد. تحقق من الإنترنت ثم حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "Someone changed this file in %@, and your version could not be put beside it yet. It is kept on this iPhone.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عدّل شخص آخر هذا الملف في %@، ولم نتمكن بعد من وضع نسختك بجانبه. نسختك محفوظة على هذا الجهاز."
+          }
+        }
+      }
+    },
+    "No connection. Your changes are kept on this iPhone and go to %@ when you next open ZOOD PDF online.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يوجد اتصال. تعديلاتك محفوظة على هذا الجهاز، وستُرسَل إلى %@ عندما تفتح محرر زود PDF والإنترنت متصل."
           }
         }
       }

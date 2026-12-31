@@ -151,7 +151,7 @@ struct ScanView: View {
                 dismiss()
             }
         }
-        .alert("Could not scan", isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
+        .alert(alertTitle, isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.clearError() } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(session.error ?? "")
@@ -170,6 +170,10 @@ struct ScanView: View {
                 }
             }
         }
+    }
+
+    private var alertTitle: LocalizedStringKey {
+        session.isErrorAboutPagesLeftOut ? "Some pages were left out" : "Could not scan"
     }
 
     // MARK: - Pieces
@@ -192,9 +196,9 @@ struct ScanView: View {
     }
 
     private var documentCamera: some View {
-        DocumentCameraView { images in
+        DocumentCameraView { images, beyond, unreadable in
             showingCamera = false
-            take(images, origin: .documentCamera)
+            take(images, origin: .documentCamera, beyond: beyond, unreadable: unreadable)
         } onCancel: {
             cameraCancelled()
         } onError: { message in
@@ -229,7 +233,9 @@ struct ScanView: View {
     }
 
     private var composedLabel: Text {
-        session.passport ? Text("Passport page at real size") : Text("Front and back on one page, at card size")
+        let kind = session.passport ? Text("Passport page at real size") : Text("Front and back on one page, at card size")
+        guard session.outputCount > 1, let index = session.selectedOutput else { return kind }
+        return Text("Page \(index + 1) of \(session.outputCount)") + Text(verbatim: " · ") + kind
     }
 
     private func pageLabel(_ page: ScanPage) -> Text {
@@ -542,14 +548,22 @@ struct ScanView: View {
         session.chosenLanguages = storedLanguages.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    private func take(_ images: [CGImage], origin: ScanOrigin) {
-        guard !images.isEmpty else { return }
+    /// `beyond` and `unreadable`: pictures that were chosen and are not among
+    /// `images`, which the session says.
+    private func take(_ images: [CGImage], origin: ScanOrigin, beyond: Int = 0, unreadable: Int = 0) {
+        guard !images.isEmpty else {
+            session.error = "None of the chosen pictures could be read."
+            retaking = nil
+            return
+        }
         Task {
-            if let retaking, let first = images.first {
-                await session.retake(retaking, with: first, origin: origin)
-            } else {
-                await session.add(images: images, origin: origin, detect: auto)
+            var images = images
+            if let retaking {
+                // The camera can take several where one was to be replaced:
+                // the first takes the page's place, the others follow at the end.
+                await session.retake(retaking, with: images.removeFirst(), origin: origin)
             }
+            await session.add(images: images, origin: origin, detect: auto, beyond: beyond, unreadable: unreadable)
             retaking = nil
             captures += 1
             showingCorners = true
@@ -563,12 +577,8 @@ struct ScanView: View {
                 images.append(image)
             }
         }
-        if images.isEmpty {
-            session.error = "None of the chosen pictures could be read."
-            retaking = nil
-            return
-        }
-        take(images, origin: .picture)
+        let tried = min(items.count, ScanSession.maxPages)
+        take(images, origin: .picture, beyond: items.count - tried, unreadable: tried - images.count)
     }
 
     private func load(_ urls: [URL]) async {
@@ -580,12 +590,8 @@ struct ScanView: View {
                 images.append(image)
             }
         }
-        if images.isEmpty {
-            session.error = "None of the chosen pictures could be read."
-            retaking = nil
-            return
-        }
-        take(images, origin: .picture)
+        let tried = min(urls.count, ScanSession.maxPages)
+        take(images, origin: .picture, beyond: urls.count - tried, unreadable: tried - images.count)
     }
 
     /// A UI test, or a run from the command line: `-warraqScan <path>[,<path>…]`
