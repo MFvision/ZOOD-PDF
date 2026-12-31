@@ -26,14 +26,23 @@ export interface BatchInput {
   read(): Promise<ArrayBuffer>;
 }
 
+/** Something the result does not have, for the person to be told. `pages`: whole pages or rows of it, not a picture. */
+export interface LeftOut {
+  key: TKey;
+  params?: TParams;
+  pages?: true;
+}
+
 /** Where a file is in the batch. */
 export type FileState =
   | { state: 'waiting' }
   | { state: 'working'; step: number; detail?: { key: TKey; params?: TParams } }
-  /** `leftOut`: what was asked for and could not be made, for the person to be told. */
-  | { state: 'done'; output: string; leftOut?: { key: TKey; params?: TParams } }
+  | { state: 'done'; output: string; leftOut?: LeftOut[] }
   | { state: 'failed'; step: number | null; key: TKey; params?: TParams; message?: string }
   | { state: 'cancelled' };
+
+/** Said of new files taken from `name`, which asks for a password: they are as easy to open as any other. */
+export const withoutPassword = (name: string): LeftOut => ({ key: 'batch.leftOut.password', params: { name } });
 
 export interface BatchSummary {
   done: number;
@@ -46,7 +55,7 @@ export interface RunOptions {
   steps: readonly SequenceStep[];
   /** Tried on a file that asks for a password. */
   password?: string;
-  context: Omit<StepContext, 'name' | 'onDetail' | 'signal' | 'now'>;
+  context: Omit<StepContext, 'name' | 'onDetail' | 'onLeftOut' | 'signal' | 'now'>;
   signal: AbortSignal;
   onState: (key: number, state: FileState) => void;
   /** Hands a finished file over; answers what to show for it (its new name or path). */
@@ -97,6 +106,7 @@ export async function runBatch(options: RunOptions): Promise<BatchSummary> {
     }
     let at: number | null = null;
     let phase: 'read' | 'step' | 'write' = 'read';
+    const leftOut: LeftOut[] = [];
     try {
       onState(input.key, { state: 'working', step: -1 });
       const bytes = await input.read();
@@ -116,6 +126,7 @@ export async function runBatch(options: RunOptions): Promise<BatchSummary> {
           signal,
           now: now(),
           onDetail: (key, params) => onState(input.key, { state: 'working', step: index, detail: { key, params } }),
+          onLeftOut: (what) => leftOut.push(what),
         });
       }
       if (signal.aborted) {
@@ -126,7 +137,8 @@ export async function runBatch(options: RunOptions): Promise<BatchSummary> {
       at = null;
       phase = 'write';
       const output = await options.deliver(input, doc);
-      onState(input.key, { state: 'done', output });
+      if (doc.bare && !doc.password) leftOut.push(withoutPassword(input.name));
+      onState(input.key, { state: 'done', output, ...(leftOut.length > 0 ? { leftOut } : {}) });
       summary.done += 1;
     } catch (error) {
       if (error instanceof StepError) {
