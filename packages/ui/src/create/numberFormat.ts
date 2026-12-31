@@ -161,9 +161,9 @@ function readSection(code: string): Section {
     } else parts.push(c);
   }
   // Letters of a date count as such only where no digit is asked for, save after a second's point.
-  const bare = parts.map((p) => (typeof p === 'string' ? p : p.t === 'elapsed' ? '\u0001' : '\u0002')).join('');
+  const bare = parts.map((p) => (typeof p === 'string' ? p : p.t === 'elapsed' ? '\uE000' : '\uE001')).join('');
   const plain = bare.replace(/general/gi, '');
-  const isDate = /[ymdhs\u0001]/i.test(plain) && !/[0#?]/.test(plain.replace(/([s\u0001])\.0+/gi, '$1'));
+  const isDate = /[ymdhs\uE000]/i.test(plain) && !/[0#?]/.test(plain.replace(/([s\uE000])\.0+/gi, '$1'));
   const at = bare.toLowerCase();
   const { tokens } = section;
   for (let k = 0; k < parts.length; k += 1) {
@@ -446,7 +446,8 @@ function writeFraction(value: number, tokens: readonly Token[]): string {
   const under = placesOf(tokens.slice(slash, to));
   let whole = Math.floor(value);
   const rest = value - whole;
-  let [p, q] = fixed ? [Math.floor(rest * fixed + 0.5), fixed] : nearest(rest, 10 ** Math.min(7, under.length) - 1);
+  const [part, q] = fixed ? [Math.floor(rest * fixed + 0.5), fixed] : nearest(rest, 10 ** Math.min(7, under.length) - 1);
+  let p = part;
   if (wholePlaces.length === 0) {
     p += whole * q;
     whole = 0;
