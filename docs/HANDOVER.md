@@ -26,6 +26,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+- **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
+  (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
+- **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
+  typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
