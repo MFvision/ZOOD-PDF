@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, activeMode, fieldValues, pageBox, test } from './helpers';
-import { ENGLISH, changed, darkOnScreen, drag, draw, pane, press, save, start, tool, viewer, words } from './markProof';
+import { INVOICE, activeMode, fieldValues, pageBox, showWholePage, test } from './helpers';
+import { ENGLISH, changed, darkOnScreen, drag, draw, pane, press, save, start as open, tool, viewer, words } from './markProof';
 import type { Lang } from './markProof';
 import { callOn } from './pdfBytes';
 
@@ -26,6 +26,12 @@ interface Field {
 
 /** The fields a saved file holds, read by ZOOD's own engine (PDFium wrote them). */
 const fieldsIn = async (file: string): Promise<Field[]> => (await callOn<{ fields: Field[] }>('forms.inspect', file)).result.fields;
+
+/** Opens a file with its whole page on screen: these fields are near its foot. */
+async function start(page: Page, lang: Lang, file: string): Promise<void> {
+  await open(page, lang, file);
+  await showWholePage(page);
+}
 
 /** What the document on screen holds in its first field, asked of PDFium. */
 const valueNow = async (page: Page) => (await fieldValues(page))[0] ?? '';
