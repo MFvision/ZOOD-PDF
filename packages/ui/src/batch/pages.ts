@@ -68,6 +68,26 @@ export function choosePages(choice: PageChoice, count: number): number[] | null 
   }
 }
 
+/**
+ * The shortest list that says `pages` (zero-based, in any order): "1-3, 7".
+ * `choosePages` reads it back as the same pages. `openAt` is the length of
+ * the file the pages were picked on when the list is for other files too:
+ * a run that reaches its end is then written open ("4-"), so a longer file
+ * is not cut short at this one's last page.
+ */
+export function listOf(pages: Iterable<number>, openAt?: number): string {
+  const sorted = [...new Set(pages)].filter((page) => Number.isInteger(page) && page >= 0).sort((a, b) => a - b);
+  const runs: string[] = [];
+  for (let at = 0; at < sorted.length; ) {
+    let end = at;
+    while (sorted[end + 1] === sorted[end]! + 1) end += 1;
+    const [from, to] = [sorted[at]! + 1, sorted[end]! + 1];
+    runs.push(to === openAt ? `${from}-` : from === to ? `${from}` : `${from}-${to}`);
+    at = end + 1;
+  }
+  return runs.join(', ');
+}
+
 /** A stored choice, checked. */
 export function sanitizeChoice(raw: unknown, fallback: PageChoice = ALL_PAGES): PageChoice {
   const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
