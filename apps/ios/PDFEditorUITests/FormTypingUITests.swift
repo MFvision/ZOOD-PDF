@@ -39,6 +39,7 @@ final class FormTypingUITests: XCTestCase {
             page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y)).tap()
             if app.keyboards.firstMatch.waitForExistence(timeout: 0.7) { opened = y }
         }
+        PartBApp.passKeyboardTip(app)
         print("TYPED box opened at \(opened.map { "\($0)" } ?? "nowhere"); page \(page.frame)")
         try XCTSkipIf(opened == nil, "no box on the page takes typing: only Fill form and Autofill write into a form")
         // The box is PDFKit's own, not in the accessibility tree, so the
@@ -80,11 +81,13 @@ final class FormTypingUITests: XCTestCase {
                 open = ui.app.keyboards.firstMatch.waitForExistence(timeout: 4)
             }
             XCTAssertTrue(open, "the box takes the keyboard: \(ui.tree)")
+            let tip = PartBApp.passKeyboardTip(ui.app)
             for letter in ["c", "a", "t"] {
                 let key = ui.app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch
                 XCTAssertTrue(key.waitForExistence(timeout: 5), "the keyboard has \(letter)")
                 key.tap()
             }
+            print("TYPED several lines, keyboard's tip \(tip), save shown while typing: \(ui.app.buttons["document.save"].waitForExistence(timeout: 5))")
             if leaving {
                 ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
                 let shown = ui.poll(timeout: 20) { ((ui.page.value as? String) ?? "").lowercased().contains("cat") }

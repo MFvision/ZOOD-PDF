@@ -278,6 +278,18 @@ struct PartBApp {
         start.press(forDuration: duration, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
+    /// A new phone covers the keys with a tip the first time its keyboard is
+    /// up: they are there to be found, and a finger on them types nothing.
+    /// (Looked for since a box "lost" the first words typed on a new phone,
+    /// run 53050040904.)
+    @discardableResult
+    static func passKeyboardTip(_ app: XCUIApplication) -> Bool {
+        let tip = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "متابعة"])).firstMatch
+        guard tip.waitForExistence(timeout: 2), tip.isHittable else { return false }
+        tip.tap()
+        return true
+    }
+
     /// The text that a field takes; the keyboard follows the app's language.
     func type(_ text: String, into identifier: String) {
         let field = app.textFields[identifier].exists ? app.textFields[identifier] : (app.secureTextFields[identifier].exists ? app.secureTextFields[identifier] : app.textViews[identifier])

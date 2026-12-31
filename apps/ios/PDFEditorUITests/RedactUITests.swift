@@ -122,7 +122,7 @@ final class RedactUITests: XCTestCase {
         XCTAssertTrue(ui.bringUp(search), "Search, under what the keyboard leaves free on an iPad: \(ui.tree)")
         search.tap()
         let count = ui.app.staticTexts["redact.find.count"]
-        XCTAssertTrue(count.waitForExistence(timeout: 30), "the matches are listed: \(ui.tree)")
+        XCTAssertTrue(ui.bringUp(count, timeout: 30), "the matches are listed: \(ui.tree)")
         XCTAssertEqual(count.label, "Found: 2")
         let mark = ui.app.buttons["redact.find.mark"]
         XCTAssertEqual(mark.label, "Mark 2")
@@ -147,7 +147,8 @@ final class RedactUITests: XCTestCase {
         let search = ui.app.buttons["redact.find.go"]
         XCTAssertTrue(ui.bringUp(search), "Search, under what the keyboard leaves free on an iPad: \(ui.tree)")
         search.tap()
-        XCTAssertTrue(ui.app.buttons["redact.match.ورّاق"].waitForExistence(timeout: 30), "found with its shadda: \(ui.tree)")
+        // On an iPad what is found stands under the fold.
+        XCTAssertTrue(ui.bringUp(ui.app.buttons["redact.match.ورّاق"], timeout: 30), "found with its shadda: \(ui.tree)")
         ui.app.buttons["redact.find.mark"].tap()
         XCTAssertEqual(markLabels(ui, count: 1), ["ورّاق"])
         applyMarks(ui)

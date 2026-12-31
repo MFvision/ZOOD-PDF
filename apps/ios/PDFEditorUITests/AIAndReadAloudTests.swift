@@ -103,7 +103,7 @@ final class AIAndReadAloudTests: XCTestCase {
         XCTAssertTrue(ui.bringUp(fill), "a Fill button under the proposals: \(ui.tree)")
         XCTAssertFalse(ui.app.textFields["autofill.value.الجنسية"].exists, "nothing answers nationality: no proposal")
         fill.tap()
-        let done = ui.app.descendants(matching: .any)["autofill.done"]
+        let done = ui.app.staticTexts["autofill.done"].firstMatch // its picture has the same name
         XCTAssertTrue(done.waitForExistence(timeout: 30), "the fields are written")
         XCTAssertEqual(done.label, "عُبِّئ حقلان. راجعهما في الصفحة ثم احفظ.")
         ui.app.buttons["sheet.done"].tap()
