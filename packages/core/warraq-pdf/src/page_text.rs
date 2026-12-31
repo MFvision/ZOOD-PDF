@@ -20,7 +20,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
-use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId};
 
 use crate::blocks::{Held, Layout, TAG};
@@ -642,9 +641,7 @@ fn properties<'a>(
     }
     let (_, range) = op.operands.get(1)?;
     let bytes = page.sources[at.stream].text.bytes.get(range.clone())?;
-    let parsed = Content::decode(&[bytes, b" BMC".as_slice()].concat()).ok()?;
-    let object = parsed.operations.first()?.operands.first()?;
-    object.as_dict().ok().cloned().map(Cow::Owned)
+    crate::lex::dictionary(bytes).map(Cow::Owned)
 }
 
 impl Walk<'_> {
@@ -999,11 +996,14 @@ impl Edits {
     }
 }
 
-/// `content` with each range replaced by its bytes. Ranges that overlap
-/// cannot both be right: refused.
+/// `content` with each range replaced by its bytes, white space on both
+/// sides: no more of it than is needed, or a block that is moved again and
+/// again would make its page longer. Ranges that overlap cannot both be
+/// right: refused.
 pub(crate) fn splice(content: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>) -> Result<Vec<u8>> {
     edits.sort_by_key(|(range, _)| range.start);
     let mut out = Vec::with_capacity(content.len() + 64);
+    let parted = |byte: Option<&u8>| byte.is_none_or(u8::is_ascii_whitespace);
     let mut at = 0;
     for (range, with) in edits {
         if range.start < at || range.end < range.start || range.end > content.len() {
@@ -1012,9 +1012,13 @@ pub(crate) fn splice(content: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>) ->
             ));
         }
         out.extend_from_slice(&content[at..range.start]);
-        out.push(b' ');
+        if !parted(out.last()) {
+            out.push(b' ');
+        }
         out.extend_from_slice(&with);
-        out.push(b' ');
+        if !parted(out.last()) && !parted(content.get(range.end)) {
+            out.push(b' ');
+        }
         at = range.end;
     }
     out.extend_from_slice(&content[at..]);

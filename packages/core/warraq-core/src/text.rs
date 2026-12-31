@@ -297,6 +297,9 @@ impl Document {
             let bold = was_bold && drawn_weight.is_some_and(|weight| weight < 600);
             let lines: Vec<&TextLine> = how.lines.iter().collect();
             let size = size_matching_width(font, &lines, line_size, para.direction);
+            // To a thousandth: read back from the page it is a hair off, and
+            // each correction would add its own.
+            let size = (size * 1000.0).round() / 1000.0;
             (Face::given(font, bold)?, size)
         };
         drop(fonts);

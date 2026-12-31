@@ -59,7 +59,7 @@ const SYNTHETIC_BOLD_STROKE: f32 = 0.035;
 /// the graphics states made for it: more than any page's own content. Letters
 /// each drawn under a transform of its own, with dozens of states in effect
 /// round every one, came to gigabytes.
-const MAX_LIFTED: usize = 32 << 20;
+const MAX_LIFTED: usize = 8 << 20;
 const MAX_STATES: usize = 256;
 /// What begins the name of a resource brought to the page from a form.
 const BROUGHT: &str = "ZT";
@@ -1009,6 +1009,9 @@ fn carry(
         };
         let tag = op.name(0).map(<[u8]>::to_vec).unwrap_or_default();
         if tag == TAG {
+            // Not the block any more, which stands whole under its number
+            // from now on.
+            edits.put(open.stream, op.range.clone(), format!("{} BMC", name(TAG)));
             continue;
         }
         let text = properties
@@ -1353,7 +1356,9 @@ impl PdfDocument {
 
     /// Puts new content on the page, and lets go of what only the old one
     /// used: its stream, a font embedded for words that are gone.
-    pub(crate) fn put_content(&mut self, page_id: ObjectId, content: Vec<u8>) -> Result<()> {
+    pub(crate) fn put_content(&mut self, page_id: ObjectId, mut content: Vec<u8>) -> Result<()> {
+        // Reading it adds a line end, which every change would keep.
+        content.truncate(content.trim_ascii_end().len());
         let old = self.content_ids(page_id);
         self.replace_page_content(page_id, content)?;
         mark_page_objects(self, page_id);

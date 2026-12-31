@@ -1915,8 +1915,9 @@ fn sideways_words_are_moved_scaled_and_changed_as_they_run() {
     );
 }
 
-/// A layer that is not shown is not read: what is counted on the page and
-/// what is drawn of it are not the same, and a block is found all the same.
+/// Another program may write a block its own way, or the same number twice:
+/// it is one block all the same, and changing it again and again leaves
+/// nothing behind.
 #[test]
 fn a_block_that_another_program_wrote_again_is_whole_after_one_change() {
     // The words in two parts, each with a place of its own; and the block
@@ -1945,6 +1946,8 @@ fn a_block_that_another_program_wrote_again_is_whole_after_one_change() {
     }
 }
 
+/// A layer that is not shown is not read: what is counted on the page and
+/// what is drawn of it are not the same, and a block is found all the same.
 #[test]
 fn a_block_is_a_block_on_a_page_with_a_layer_that_is_not_shown() {
     let mut doc = open(page_of(
