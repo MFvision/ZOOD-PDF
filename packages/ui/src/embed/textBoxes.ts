@@ -100,6 +100,7 @@ interface Scroll {
   forDocument(documentId: string): {
     getRectPositionForPage(page: number, rect: EmbedRect): EmbedRect | null;
     getLayout(): { virtualItems: readonly PageRow[] };
+    getMetrics(): { renderedPageIndexes: readonly number[] };
   };
   onLayoutChange: Hook;
 }
@@ -212,6 +213,17 @@ export function sheetOf(registry: PluginRegistry, page: number): Sheet | null {
   if (!place || !(place.size.width > 0) || !(size.width > 0)) return null;
   const scale = place.size.width / size.width;
   return { document: open.document.id, page, size, stored, turns, scale, x: place.origin.x + turnedRound(row, page) * scale, y: place.origin.y };
+}
+
+/** The pages the viewer has drawn, the ones on screen among them; 0-based. */
+export function drawnPages(registry: PluginRegistry): readonly number[] {
+  const open = openIn(registry);
+  try {
+    return (open && capability<Scroll>(registry, 'scroll')?.forDocument(open.document.id).getMetrics().renderedPageIndexes) ?? [];
+  } catch {
+    // As in `sheetOf`.
+    return [];
+  }
 }
 
 /**

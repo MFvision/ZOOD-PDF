@@ -461,6 +461,24 @@
   pointer-events: auto;
 }
 
+/* The caret where the next text is typed, before there is a box for it: it blinks as the one in a box does. */
+.typing-next {
+  position: absolute;
+  inline-size: 1.5px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .typing-next {
+    animation: typing-next 1.06s step-end infinite;
+  }
+}
+
+@keyframes typing-next {
+  50% {
+    opacity: 0;
+  }
+}
+
 /* Each line of a text box in a file runs its own way. */
 .embed-text :is(.typing-words, .typing-area) {
   unicode-bidi: plaintext;
@@ -472,7 +490,7 @@
 }
 
 /* Night reading turns the page dark, and the words typed on it light. */
-embedpdf-container[data-night] .typing-area {
+embedpdf-container[data-night] :is(.typing-area, .typing-next) {
   filter: invert(92%) hue-rotate(180deg);
 }
 

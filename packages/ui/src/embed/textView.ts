@@ -1,10 +1,11 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { prefersReducedMotion } from '../components/useReducedMotion';
 import { scrollerRound } from '../edit/followPress';
+import { shortcutLetter } from '../shell/shortcutEcho';
 import { isEditable } from '../shell/typing';
 import { embedRoot } from './embedControl';
 import { styleIn } from './embedSettings';
-import { chosenTextBox, FREE_TEXT, sheetOf, watchTextBoxes } from './textBoxes';
+import { chosenTextBox, drawnPages, FREE_TEXT, sheetOf, watchTextBoxes } from './textBoxes';
 import type { Sheet, TextObject } from './textBoxes';
 
 /**
@@ -48,6 +49,16 @@ export function onSheet({ clientX, clientY }: { clientX: number; clientY: number
   return { x: (clientX - corner.left - sheet.x) / sheet.scale, y: (clientY - corner.top - sheet.y) / sheet.scale };
 }
 
+/** The page a place in the window is on, and where on it; `null` between the pages. */
+export function pageUnder(registry: PluginRegistry, place: { clientX: number; clientY: number }): { sheet: Sheet; at: { x: number; y: number } } | null {
+  for (const page of drawnPages(registry)) {
+    const sheet = sheetOf(registry, page);
+    const at = sheet && onSheet(place, sheet);
+    if (at && at.x >= 0 && at.y >= 0 && at.x <= sheet.size.width && at.y <= sheet.size.height) return { sheet, at };
+  }
+  return null;
+}
+
 /* --------------------------------------------------------- what is pressed */
 
 /** What lies on a page and takes a press for itself: a mark, a form's field, a link, and all of ours. */
@@ -82,6 +93,15 @@ export function isForPages(event: KeyboardEvent, layer: HTMLElement | null): boo
   const pages = pagesColumn();
   const view = pages && scrollerRound(pages);
   return !!view && path.includes(view) && at instanceof HTMLElement && !isEditable(at) && !at.closest(OWN_KEYS);
+}
+
+/** A key that writes something: a letter, or what was copied. AltGr, which many letters need, says it is Ctrl and Alt. */
+export function writes(event: KeyboardEvent): boolean {
+  if (event.isComposing) return false;
+  if (event.getModifierState('AltGraph')) return event.key.length === 1;
+  if (event.altKey) return false;
+  if (event.ctrlKey || event.metaKey) return shortcutLetter(event) === 'v';
+  return event.key.length === 1 || event.key === 'Dead';
 }
 
 /* ------------------------------------------------ the viewer's own drawing */

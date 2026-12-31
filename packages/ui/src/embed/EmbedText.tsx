@@ -3,17 +3,31 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useAppDispatch, useServices } from '../state/AppContext';
+import { topAround } from '../edit/blockGeometry';
 import { ChosenText } from './ChosenText';
 import type { Grip } from './ChosenText';
 import { focusPages } from './embedControl';
 import { EmbedTyping } from './EmbedTyping';
 import type { TypedOn } from './EmbedTyping';
-import { choose, isWithOthers, mayType, nextLook, putTextToolDown, textBox } from './textBoxes';
+import { choose, isWithOthers, mayType, nextLook, putTextToolDown, sheetOf, textBox, textToolOn } from './textBoxes';
 import type { TextObject } from './textBoxes';
 import { onPlaceToType } from './textTool';
 import type { PlaceToType } from './textTool';
-import { giveSlot, isForPages, onSheet, TEXT_SLOT, textBoxAt, textViewOf } from './textView';
+import { giveSlot, isForPages, onSheet, pageUnder, TEXT_SLOT, textBoxAt, textViewOf, writes } from './textView';
 import { askedFor } from './typedBox';
+
+/**
+ * Where a click put the last text down: the caret stands there, and a letter
+ * typed next, with no second click, is typed there. Click, type, click, type
+ * is how a form is filled in, and every second place was typed into nothing.
+ */
+interface NextPlace {
+  page: number;
+  /** In points of the page as it is seen. */
+  at: { x: number; y: number };
+  /** The text that was put down: the caret goes when that is no longer the chosen one. */
+  after: string;
+}
 
 interface EmbedTextProps {
   /** Where the viewer is. */
@@ -47,6 +61,7 @@ function TextLayer({ host, registry }: { host: HTMLElement; registry: PluginRegi
   const layer = useRef<HTMLDivElement | null>(null);
   const grip = useRef<Grip | null>(null);
   const boxes = useRef(0);
+  const [next, setNext] = useState<NextPlace | null>(null);
   /** The tools of the chosen text take the place of those beside the box it was typed in. */
   const [swaps, setSwaps] = useState(false);
   /** The press that chose a text has not opened it as well: the click it ends in is not another. */
@@ -91,10 +106,14 @@ function TextLayer({ host, registry }: { host: HTMLElement; registry: PluginRegi
     open({ document: sheet.document, page: object.pageIndex, object, at: { left: 0, right: 0, y: 0 }, width: null, clicked });
   };
 
-  const onDone = (how: 'stays' | 'left') => {
+  const onDone = (how: 'stays' | 'left', on?: PointerEvent) => {
+    // A finger that taps elsewhere has sent the phone's keyboard away, and no letter comes.
+    const under = on && on.pointerType !== 'touch' && textToolOn(registry) ? pageUnder(registry, on) : null;
+    const after = view.chosen()?.id;
     flushSync(() => {
       setSwaps(true);
       setTyping(null);
+      setNext(under && after !== undefined ? { page: under.sheet.page, at: under.at, after } : null);
     });
     if (how === 'left') return;
     // The keyboard goes on from where the typing left off: from the tools of the text, or the pages when there is none.
@@ -102,6 +121,28 @@ function TextLayer({ host, registry }: { host: HTMLElement; registry: PluginRegi
     if (move) move.focus({ preventScroll: true });
     else focusPages();
   };
+
+  const place = next && !typing && next.after === chosen?.id && textToolOn(registry) ? next : null;
+  const nextOn = place && sheetOf(registry, place.page);
+  const onLetter = useEffectEvent((event: KeyboardEvent) => {
+    if (!place || !nextOn || !writes(event) || !isForPages(event, null)) return;
+    // The box is there, with the keyboard in it, before the letter is written.
+    // The app and the viewer have commands on single letters, and this is none.
+    event.stopPropagation();
+    choose(registry, null);
+    setNext(null);
+    open({ document: nextOn.document, page: place.page, object: null, ...askedFor(place.at, place.at, nextLook(registry).fontSize), clicked: null });
+  });
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => onLetter(event);
+    const press = () => setNext(null);
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('pointerdown', press, true);
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('pointerdown', press, true);
+    };
+  }, []);
 
   // Another file came on screen with no press before it (one opened from outside): what was being typed is not that file's.
   if (typing && sheet && typing.document !== sheet.document) setTyping(null);
@@ -160,6 +201,7 @@ function TextLayer({ host, registry }: { host: HTMLElement; registry: PluginRegi
 
   const pages = host.querySelector('embedpdf-container');
   if (!pages || !sheet) return null;
+  const { fontSize, fontColor } = nextLook(registry);
   return createPortal(
     <div
       ref={layer}
@@ -184,6 +226,18 @@ function TextLayer({ host, registry }: { host: HTMLElement; registry: PluginRegi
             onOpen={(clicked) => change(chosen, clicked)}
           />
         )
+      )}
+      {place && nextOn && (
+        <span
+          className="typing-next"
+          aria-hidden="true"
+          style={{
+            insetInlineStart: nextOn.x - sheet.x + place.at.x * nextOn.scale,
+            insetBlockStart: nextOn.y - sheet.y + topAround(place.at.y, fontSize, nextOn.size) * nextOn.scale,
+            blockSize: fontSize * 1.2 * nextOn.scale,
+            background: fontColor ?? 'black',
+          }}
+        />
       )}
     </div>,
     pages,

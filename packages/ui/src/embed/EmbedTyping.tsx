@@ -41,8 +41,8 @@ interface EmbedTypingProps {
   sheet: Sheet;
   on: TypedOn;
   layer: RefObject<HTMLElement | null>;
-  /** Over. `left`: the person has pressed somewhere else, and the keyboard is theirs to put. */
-  onDone: (how: 'stays' | 'left') => void;
+  /** Over. `left`: the person has pressed somewhere else, and the keyboard is theirs to put; `on` is that press when it was on an empty place. */
+  onDone: (how: 'stays' | 'left', on?: PointerEvent) => void;
 }
 
 /** The keys that with Ctrl or Cmd are about the words in the box: every other letter is a command for the app, given with these words on the page. */
@@ -116,11 +116,11 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
 
   /* ----------------------------------------------------- keeping it */
 
-  const commit = (how: 'stays' | 'left') => {
+  const commit = (how: 'stays' | 'left', on?: PointerEvent) => {
     if (over.current) return;
     over.current = true;
     keep();
-    onDone(how);
+    onDone(how, on);
   };
   const keep = () => {
     const wide = getWidth();
@@ -147,8 +147,9 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
     if (!isOutside(event, root.current)) return;
     // On an empty place it only ends the typing, and the text stays chosen,
     // with its tools beside it. With nothing typed the box goes there instead.
-    if (event.button === 0 && getText().trim() !== '' && onBarePage(event.composedPath())) event.stopPropagation();
-    commit('left');
+    const onEmpty = event.button === 0 && getText().trim() !== '' && onBarePage(event.composedPath());
+    if (onEmpty) event.stopPropagation();
+    commit('left', onEmpty ? event : undefined);
   });
   useEffect(() => {
     const listener = (event: PointerEvent) => onPress(event);
