@@ -263,15 +263,39 @@ enum FormLabel {
                 roles.insert(.across)
             }
         }
-        if namesTheFiller(text) { roles.insert(.filler) }
+        // «المؤمن له», «صاحب الحساب»: the person, in two words.
+        if namesTheFiller(text) || (matches(headKey(text), holder) && !namesAnotherPerson(text)) { roles.insert(.filler) }
         return roles
     }
+
+    /// What a heading or a label calls the person: "patient", "insured",
+    /// «موظف»; `you` where it can be nobody but them. Each is theirs on a form
+    /// that has one of them. A form that asks the same of two is asking about
+    /// two people, or of one twice, and does not say which.
+    static func called(in text: String) -> Set<String> {
+        // Whoever signs at the end is the person, whatever they are called
+        // there: "Employee declaration", «توقيع مقدم الطلب».
+        if namesAnotherPerson(text) || matches(labelKey(text), signs) { return [] }
+        let key = headKey(text)
+            .replacingOccurrences(of: " (?:ال|لل|ب)?(?:مقدمه?|صاحبه?) الطلب(?= )", with: " applicant", options: .regularExpression)
+            .replacingOccurrences(of: "(^| )(?:ال)?مؤمن (?:له|عليه)(?= |$)", with: " insured", options: .regularExpression)
+            .replacingOccurrences(of: holder, with: " holder", options: .regularExpression)
+        return Set(key.split(separator: " ").compactMap { word -> String? in
+            guard var one = bare(String(word)).first(where: filler.contains) else { return nil }
+            if one.hasSuffix("ه") { one.removeLast() }
+            return spokenTo.contains(one) ? you : oneOfTheirNames[one] ?? one
+        })
+    }
+
+    static let you = "you"
 
     /// The one of `parties` a heading is about, and nothing else: "Owner
     /// details", not "Owner's agent", "Buyer 2", "Social worker" or «المراجع
     /// الداخلي».
     static func headsAParty(_ text: String) -> Int? {
-        let words = leftOf(headKey(text))
+        let key = headKey(text)
+        if matches(key, ofTheBank) { return nil }
+        let words = leftOf(key)
         let found = Set(words.compactMap(party(of:)))
         return found.count == 1 && words.allSatisfy { party(of: $0) != nil || holds(besideAParty, $0) } ? found.first : nil
     }
@@ -431,7 +455,8 @@ enum FormLabel {
             if w.hasPrefix("لل") || w.hasPrefix("ال") { w.removeFirst(2) }
             out.append(w)
             // «والدك», «زوجته»: theirs, whoever it is said to.
-            if w.count > 4, let ending = ["ها", "كم", "هم", "ك", "ه", "ي"].first(where: w.hasSuffix) {
+            // «رئيسي» is "main", and not "my head".
+            if w.count > 4, w != "رئيسي", let ending = ["ها", "كم", "هم", "ك", "ه", "ي"].first(where: w.hasSuffix) {
                 out.append(String(w.dropLast(ending.count)))
             }
         } else if word.count > 3, word.hasSuffix("s") {
@@ -617,6 +642,11 @@ enum FormLabel {
         "author مولف مولفه",
         "homeowner",
         "entrepreneur",
+        "signatory",
+        "declarant",
+        "نزيل نزيله",
+        "مشتكي مشتكيه",
+        "حاضر حاضره",
     ].map(list)
     /// Which of them a word is.
     private static let partyOfWord: [String: Int] = Dictionary(
@@ -625,13 +655,24 @@ enum FormLabel {
     /// whom to call is not: they are there beside anybody.
     private static let acrossTheTable = list("""
         seller vendor supplier landlord lessor sponsor kafeel agent representative delegate attorney sender payer payee
-        remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir بائع بايع
+        remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir importer exporter بائع بايع
         مورد موجر مؤجر كفيل وكيل ممثل مندوب مفوض مرسل محول مستلم ولي شركه منشاه مؤسسه دائن وريث طرف
         """)
     private static let besideAParty = list("""
         details detail information info data name contact address the current registered of and بيانات معلومات تفاصيل
         اسم عنوان تواصل اتصال حالي حاليه
         """)
+    /// The bank's own, not the person at it: "Buyer bank details" are the
+    /// buyer's.
+    private static let ofTheBank = " bank (?:owner|signatory) | (?:ال)?مالكه? (?:ال)?بنك "
+    private static let signs: String = "(^| )(?:declaration|acknowledge?ment|undertaking|consent|agreement|signature|"
+        + "(?:و|ال|وال)?(?:اقرار|تعهد|توقيع|موافقه))( |$)"
+    /// Who applies, and who is spoken to, is the one with the form in hand.
+    private static let spokenTo = list("applicant requester requestor your my personal متقدم شخصي")
+    /// One person under two of their names.
+    private static let oneOfTheirNames = [
+        "staff": "employee", "client": "customer", "traveler": "traveller", "policyholder": "holder", "cardholder": "holder", "مشترك": "مشارك",
+    ]
     /// «صاحب المنزل», «مقدم الخدمة»: somebody, by what they own or give.
     /// «مقيم الطلب» weighs it, and is no resident.
     private static let byWhat: String = #"(^| )(?:و|لل|ال)?(?:صاحبه?|مقدمه?|حامله?) |(^| )(?:ال)?مقيمه? (?:ال)?(?:طلب|نموذج|استماره)( |$)"#
