@@ -426,4 +426,78 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual([held["d1"], held["t1"]], ["", "Sara"])
         model.close()
     }
+
+    // MARK: - Somebody ZOOD does not know (docs/bugs/BUGS.md, A33)
+
+    /// A one-page English form in `folder`: each line's words and, where it
+    /// has a name, an empty text field beside them.
+    private func form(_ lines: [(words: String, field: String?)]) throws -> URL {
+        func top(_ at: Int) -> Int { 700 - at * 40 }
+        let content = lines.enumerated().map { "BT /F1 12 Tf 50 \(top($0.offset)) Td (\($0.element.words)) Tj ET\n" }.joined()
+        let named = lines.enumerated().filter { $0.element.field != nil }
+        let kids = named.indices.map { "\($0 + 6) 0 R" }.joined(separator: " ")
+        var objects = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [\(kids)] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [\(kids)] >>",
+            "<< /Length \(content.utf8.count) >>\nstream\n\(content)endstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        ]
+        for line in named {
+            objects.append("<< /Type /Annot /Subtype /Widget /FT /Tx /T (\(line.element.field ?? "")) /Rect [200 \(top(line.offset) - 5) 420 \(top(line.offset) + 15)] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) >>")
+        }
+        var pdf = "%PDF-1.7\n"
+        var offsets: [Int] = []
+        for (at, body) in objects.enumerated() {
+            offsets.append(pdf.utf8.count)
+            pdf += "\(at + 1) 0 obj\n\(body)\nendobj\n"
+        }
+        let xref = pdf.utf8.count
+        pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + offsets.map { String(format: "%010d 00000 n \n", $0) }.joined()
+        pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+        let url = folder.appending(path: "form-\(UUID().uuidString).pdf")
+        try Data(pdf.utf8).write(to: url)
+        return url
+    }
+
+    /// The form as Autofill reviews it: what is offered in each box, and
+    /// whether it is turned on.
+    private func review(_ lines: [(words: String, field: String?)], engine: any AIEngine = WordListEngine()) async throws -> [String: Bool] {
+        let model = try DocumentModel(url: try form(lines))
+        await model.load()
+        XCTAssertEqual(model.state, .ready)
+        let fields = await FormAutofill.fields(in: model)
+        XCTAssertEqual(fields.map(\.name), lines.compactMap { $0.field })
+        let proposals = try await FormAutofill.propose(fields: fields, profile: everyDetail, documentText: "", engine: engine)
+        model.close()
+        return Dictionary(proposals.map { ($0.field.name, $0.accepted) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Beside "Uncle mobile" nothing is offered; under a heading about a
+    /// guarantor the person's number is shown and not turned on; after the
+    /// next heading the boxes are the person's again.
+    func testAnotherPersonsNumberIsNeverThePersonsOwn() async throws {
+        let offered = try await review([
+            ("Email address:", "a"), ("Uncle mobile:", "b"), ("Guarantor details", nil), ("Mobile:", "c"), ("Contact details", nil), ("Phone:", "d"),
+        ])
+        XCTAssertEqual(offered, ["a": true, "c": false, "d": true])
+    }
+
+    /// The same under a heading that names nobody ZOOD knows, and for one of
+    /// several applicants.
+    func testUnderAHeadingThatIsNotKnownItIsAsked() async throws {
+        let nanny = try await review([("Full name:", "a"), ("Nanny details", nil), ("Mobile:", "b"), ("Zorgle details", nil), ("Email:", "c")])
+        XCTAssertEqual(nanny, ["a": true, "b": false, "c": false])
+        let second = try await review([("First applicant", nil), ("Mobile:", "a"), ("Second applicant", nil), ("Mobile no.:", "b")])
+        XCTAssertEqual(second, ["a": true, "b": false])
+    }
+
+    /// Whatever the model answers for such a box.
+    func testAModelsPickForSomebodyNotKnownIsDropped() async throws {
+        for (label, key) in [("Uncle mobile", ProfileKey.phone), ("جوال العم", .phone), ("Colleague date of birth", .dateOfBirth), ("Friend address", .address), ("هوية الكفيل", .nationalID)] {
+            let picked = FormAutofill.check([FieldAssignment(field: "Text1", profileKey: key, documentQuote: nil)],
+                                            fields: [labelled(label)], profile: everyDetail, documentText: "")
+            XCTAssertEqual(picked.map(\.value), [], label)
+        }
+    }
 }
