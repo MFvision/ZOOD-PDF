@@ -13,7 +13,8 @@ import type {
 /** Request/response messages between `client.ts` and `worker.ts`. */
 
 export interface RequestMap {
-  init: { mock?: boolean };
+  /** `firstDocument`: the number the worker gives the first document it opens, when it takes another's place. */
+  init: { mock?: boolean; firstDocument?: number };
   open: { bytes: ArrayBuffer; password?: string };
   page_count: { doc: number };
   page_size: { doc: number; index: number };
@@ -59,7 +60,8 @@ export interface ResultMap {
   add_text: null;
   /** Owns its buffer so it can be transferred and wrapped in a Blob. */
   save: Uint8Array<ArrayBuffer>;
-  free: null;
+  /** How many bytes of memory the engine holds now, where that can be told (the browser's), for `client.ts` to act on. */
+  free: number | null;
   call: { json: string; blobs: ArrayBuffer[] };
 }
 

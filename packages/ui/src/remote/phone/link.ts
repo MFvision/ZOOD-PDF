@@ -58,6 +58,17 @@ export function deviceName(): string {
 }
 
 type Incoming = PcMessage | HostMessage;
+type Outgoing = PhoneMessage | PcControl | PhoneToHost;
+
+/**
+ * Every message, either way, is numbered (`s`) and marked with its side
+ * (`d`) before it is sealed. A message with a field of its own called so
+ * would lose it: every letter typed on the phone once travelled in `s`, and
+ * none ever reached the PC. This line does not compile while one has.
+ */
+type FieldsOf<T> = T extends unknown ? keyof T : never;
+type Taken = Extract<FieldsOf<Outgoing | Incoming>, 's' | 'd'>;
+const numbered = <T extends Outgoing>(message: [Taken] extends [never] ? T : never, s: number) => ({ ...message, s, d: 'p' });
 
 /** How often an open link says it is still there, while the page is in view. */
 const BEAT_EVERY = 10_000;
@@ -77,6 +88,12 @@ export class RemoteLink {
   private beat: number | undefined;
   private heardAt = 0;
   private watching = false;
+  /**
+   * This scan of the code, by a name of its own: while the person is asked
+   * "Allow this phone?" on the computer, a phone whose link is cut comes
+   * back to the same question instead of being told the code was used.
+   */
+  private readonly scan = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
   state: LinkState = 'connecting';
 
   constructor(
@@ -128,16 +145,18 @@ export class RemoteLink {
       }, WAKE_ANSWER);
       return;
     }
-    if (this.state === 'connecting') this.again();
+    if (this.state === 'connecting' || this.state === 'waiting') this.again();
   }
 
   /** While in view: a word every few seconds, and a dead link noticed. */
   private tick(): void {
-    if (this.stopped || document.visibilityState !== 'visible' || this.state !== 'open') return;
+    if (this.stopped || document.visibilityState !== 'visible' || (this.state !== 'open' && this.state !== 'waiting')) return;
     if (Date.now() - this.heardAt > SILENT_FOR) {
       this.again();
       return;
     }
+    // The PC says every few seconds that it still waits for the person.
+    if (this.state === 'waiting') return;
     this.send({ t: 'beat' });
   }
 
@@ -233,17 +252,19 @@ export class RemoteLink {
       this.set('unpaired');
       return;
     }
-    const inside = new TextEncoder().encode(JSON.stringify({ c: challenge, name: deviceName() }));
+    // A new scan by a phone paired before takes its old place on the PC.
+    const scan = this.code ? { id: this.scan, was: pairing?.device ?? null } : {};
+    const inside = new TextEncoder().encode(JSON.stringify({ c: challenge, name: deviceName(), ...scan }));
     const hello = { t: 'hello', device: this.code ? null : pairing?.device, box: bytesToBase64(seal(key, inside)) };
     this.session = sessionKey(key, challenge);
     this.socket.send(JSON.stringify(hello));
   }
 
-  /** Sends one message; quietly nothing while not connected. */
-  send(message: PhoneMessage | PcControl | PhoneToHost): boolean {
+  /** Sends one message; false, and nothing sent, while not connected. */
+  send(message: Outgoing): boolean {
     if (!this.socket || !this.session || this.socket.readyState !== WebSocket.OPEN) return false;
     this.outSeq += 1;
-    const plain = new TextEncoder().encode(JSON.stringify({ ...message, s: this.outSeq, d: 'p' }));
+    const plain = new TextEncoder().encode(JSON.stringify(numbered(message, this.outSeq)));
     this.socket.send(seal(this.session, plain));
     return true;
   }

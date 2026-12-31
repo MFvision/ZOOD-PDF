@@ -167,7 +167,17 @@ final class ScanTests: XCTestCase {
         // the scanner's own Photos button carries a symbol, not a photo.
         let images = app.images.matching(NSPredicate(format: "(label BEGINSWITH[c] 'photo,' OR label BEGINSWITH 'صورة' OR identifier CONTAINS 'PXG') AND NOT (identifier CONTAINS 'rectangle') AND NOT (label CONTAINS 'rectangle')"))
         XCTAssertTrue(images.firstMatch.waitForExistence(timeout: 45), "the photo library shows its photos")
-        images.firstMatch.tap()
+        // The picker is another program's window: it can call a photo in
+        // plain sight "not hittable", and a tap by element is then refused.
+        // The spot itself is tapped once the grid has stopped moving.
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let now = images.firstMatch.frame
+            if now == last, !now.isEmpty { break }
+            last = now
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        }
+        images.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label BEGINSWITH 'إضافة' OR label == 'Done' OR label == 'تم'")).firstMatch
         if add.waitForExistence(timeout: 5) {
             add.tap()
@@ -201,6 +211,7 @@ final class ScanTests: XCTestCase {
     func testBookModeSplitsASpreadIntoTwoPages() async throws {
         let app = launch(language: "ar", scan: [try fixture("book-spread")], mode: "book")
         waitForPage(1, in: app)
+        print("BREAK book-spread: one spread gave \((0..<6).filter { app.buttons["scan.page.\($0)"].exists }.map { app.buttons["scan.page.\($0)"].label })")
         XCTAssertFalse(app.buttons["scan.page.2"].exists, "one spread, two pages")
         app.buttons["scan.save"].tap()
         XCTAssertTrue(app.buttons["save.confirm"].waitForExistence(timeout: 10))

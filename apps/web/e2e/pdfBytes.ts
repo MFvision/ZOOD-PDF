@@ -80,3 +80,68 @@ export async function callOn<T>(op: string, path: string, args: object = {}): Pr
   const reply = call_static(op, JSON.stringify(args), [new Uint8Array(readFileSync(path))]);
   return { result: JSON.parse(reply.json) as T, blobs: reply.blobs };
 }
+
+/** The few calls of PDFium used here, by their own names (`fpdfview.h`, `fpdf_text.h`). */
+interface Pdfium {
+  FPDF_InitLibrary(): void;
+  FPDF_LoadMemDocument(at: number, size: number, password: string): number;
+  FPDF_CloseDocument(doc: number): void;
+  FPDF_GetPageCount(doc: number): number;
+  FPDF_LoadPage(doc: number, index: number): number;
+  FPDF_ClosePage(page: number): void;
+  FPDFPage_GetRotation(page: number): number;
+  FPDFText_LoadPage(page: number): number;
+  FPDFText_ClosePage(text: number): void;
+  FPDFText_CountChars(text: number): number;
+  FPDFText_GetText(text: number, start: number, count: number, into: number): number;
+  pdfium: { HEAPU8: Uint8Array; wasmExports: { malloc(size: number): number; free(at: number): void } };
+}
+
+let reader: Promise<Pdfium> | null = null;
+
+/** PDFium, in Node: Chrome's reader, which is not the engine that wrote the file. */
+function pdfium(): Promise<Pdfium> {
+  reader ??= (async () => {
+    const root = new URL('../../../packages/ui/node_modules/@embedpdf/pdfium/dist/', import.meta.url);
+    const { init } = (await import(new URL('index.js', root).href)) as { init(options: { wasmBinary: Buffer }): Promise<Pdfium> };
+    const library = await init({ wasmBinary: readFileSync(new URL('pdfium.wasm', root)) });
+    library.FPDF_InitLibrary();
+    return library;
+  })();
+  return reader;
+}
+
+/**
+ * The pages of a saved file as another reader has them: how far each is
+ * turned (0, 90, 180 or 270) and its text. Not `pdfinfo` and `pdftotext`:
+ * GitHub's machines do not have them, and 16 tests failed there for that alone.
+ */
+export async function pagesOf(path: string, password = ''): Promise<{ turn: number; text: string }[]> {
+  const lib = await pdfium();
+  const { malloc, free } = lib.pdfium.wasmExports;
+  const bytes = readFileSync(path);
+  const at = malloc(bytes.length);
+  lib.pdfium.HEAPU8.set(bytes, at);
+  const doc = lib.FPDF_LoadMemDocument(at, bytes.length, password);
+  try {
+    if (!doc) throw new Error(`PDFium cannot open ${path}`);
+    return Array.from({ length: lib.FPDF_GetPageCount(doc) }, (_, index) => {
+      const page = lib.FPDF_LoadPage(doc, index);
+      if (!page) throw new Error(`PDFium cannot read page ${index + 1} of ${path}`);
+      const turn = lib.FPDFPage_GetRotation(page) * 90;
+      const text = lib.FPDFText_LoadPage(page);
+      const count = lib.FPDFText_CountChars(text);
+      // UTF-16, and a zero at the end.
+      const into = malloc((count + 1) * 2);
+      const written = lib.FPDFText_GetText(text, 0, count, into);
+      const words = Buffer.from(lib.pdfium.HEAPU8.slice(into, into + Math.max(0, written - 1) * 2)).toString('utf16le');
+      free(into);
+      lib.FPDFText_ClosePage(text);
+      lib.FPDF_ClosePage(page);
+      return { turn, text: words };
+    });
+  } finally {
+    if (doc) lib.FPDF_CloseDocument(doc);
+    free(at);
+  }
+}

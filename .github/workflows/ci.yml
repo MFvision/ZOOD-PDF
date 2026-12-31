@@ -263,6 +263,12 @@ jobs:
       - name: cargo test (desktop crate)
         # Dev profile on purpose: the release profile aborts on panic.
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+      # Typing on the phone never reached the PC, and no test on Linux can show
+      # that Windows takes the letters, Enter and the arrow keys: this one
+      # types into a real text box. A minute at most; nothing else is running.
+      - name: typing from the phone reaches a text box (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib typing_enter_and_arrows -- --ignored --nocapture
       - name: tauri build (unsigned)
         run: pnpm --filter @warraq/desktop build
         env:

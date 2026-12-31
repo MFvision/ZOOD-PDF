@@ -170,6 +170,32 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - public.image
+          # More than PDF (the owner, 2026-12-21): shown as they are by the
+          # system's previewer inside the app (Library/OtherFiles.swift).
+          - CFBundleTypeName: Office document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.openxmlformats.wordprocessingml.document
+              - org.openxmlformats.spreadsheetml.sheet
+              - org.openxmlformats.presentationml.presentation
+              - com.microsoft.word.doc
+              - com.microsoft.excel.xls
+              - com.microsoft.powerpoint.ppt
+          - CFBundleTypeName: Text
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.plain-text
+              - public.rtf
+              - public.comma-separated-values-text
+              - public.html
+          - CFBundleTypeName: Sound or film
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+              - public.movie
         # The app's own drag types: a document dragged out of the Library
         # to a new window, and a page moved inside the pages grid.
         UTExportedTypeDeclarations:

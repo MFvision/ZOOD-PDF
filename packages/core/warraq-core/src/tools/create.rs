@@ -7,9 +7,10 @@
 //! - `create.images`: pictures, one to a page (each page of a TIFF).
 use serde::Deserialize;
 use warraq_pdf::create::{
-    create_document, create_from_pictures, Block, BlockAlign, BlockDir, DocumentSource, FileInfo,
-    FrameAnchor, FrameBlock, ImageBlock, PageBlock, PageSetup, PaperTurn, PicturePaper,
-    PictureSetup, TableBlock, TableCell, TextBlock, TextRun,
+    create_document, create_from_pictures, Block, BlockAlign, BlockDir, CellBorders,
+    DocumentSource, FileInfo, FrameAnchor, FrameBlock, Furniture, ImageBlock, PageBlock,
+    PageNumbers, PageSetup, PaperTurn, PicturePaper, PictureSetup, TableBlock, TableCell,
+    TextBlock, TextRun,
 };
 
 use super::{args, Reply};
@@ -153,6 +154,79 @@ struct Cell {
     /// One cell with the cell above it.
     #[serde(default)]
     merge_up: bool,
+    /// What it holds, in place of `text`.
+    #[serde(default)]
+    blocks: Vec<BlockArgs>,
+    /// Room in the row, with no box.
+    #[serde(default)]
+    bare: bool,
+    /// Its rules, in a table with `ownBorders`.
+    #[serde(default)]
+    borders: Borders,
+}
+
+#[derive(Deserialize, Default)]
+struct Borders {
+    #[serde(default)]
+    top: Option<Outline>,
+    #[serde(default)]
+    bottom: Option<Outline>,
+    #[serde(default)]
+    start: Option<Outline>,
+    #[serde(default)]
+    end: Option<Outline>,
+}
+
+impl From<Borders> for CellBorders {
+    fn from(b: Borders) -> Self {
+        let rule = |o: Option<Outline>| o.and_then(|o| Some((colour(&o.color)?, o.width)));
+        CellBorders {
+            top: rule(b.top),
+            bottom: rule(b.bottom),
+            start: rule(b.start),
+            end: rule(b.end),
+        }
+    }
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum Numbers {
+    #[default]
+    Decimal,
+    LowerRoman,
+    UpperRoman,
+    LowerLetter,
+    UpperLetter,
+    ArabicIndic,
+}
+
+impl From<Numbers> for PageNumbers {
+    fn from(n: Numbers) -> Self {
+        match n {
+            Numbers::Decimal => PageNumbers::Decimal,
+            Numbers::LowerRoman => PageNumbers::LowerRoman,
+            Numbers::UpperRoman => PageNumbers::UpperRoman,
+            Numbers::LowerLetter => PageNumbers::LowerLetter,
+            Numbers::UpperLetter => PageNumbers::UpperLetter,
+            Numbers::ArabicIndic => PageNumbers::ArabicIndic,
+        }
+    }
+}
+
+/// A header and a footer.
+#[derive(Deserialize)]
+struct Pair {
+    #[serde(default)]
+    header: Vec<BlockArgs>,
+    #[serde(default)]
+    footer: Vec<BlockArgs>,
+}
+
+impl Pair {
+    fn blocks(self) -> (Vec<Block>, Vec<Block>) {
+        (furniture(self.header), furniture(self.footer))
+    }
 }
 
 #[derive(Deserialize)]
@@ -224,6 +298,9 @@ enum BlockArgs {
         space_after: f32,
         #[serde(default)]
         face: Option<usize>,
+        /// Only the rules its cells list, and no shade behind its header.
+        #[serde(default)]
+        own_borders: bool,
     },
     Image {
         /// Into the pictures listed in `pictures`.
@@ -263,6 +340,24 @@ enum BlockArgs {
         page: Page,
         #[serde(default)]
         background: Option<String>,
+    },
+    /// Other headers and footers from here on.
+    Section {
+        #[serde(default)]
+        header: Vec<BlockArgs>,
+        #[serde(default)]
+        footer: Vec<BlockArgs>,
+        /// In place of the others on its first page.
+        #[serde(default)]
+        first: Option<Pair>,
+        /// In place of the others on pages of an even number.
+        #[serde(default)]
+        even: Option<Pair>,
+        /// Its first page's number.
+        #[serde(default)]
+        start: Option<u32>,
+        #[serde(default)]
+        numbers: Numbers,
     },
     PageBreak,
     Rule,
@@ -337,6 +432,17 @@ fn colour(hex: &str) -> Option<[f32; 3]> {
     Some([channel(0)?, channel(2)?, channel(4)?])
 }
 
+/// What a header or footer holds: a frame may be placed on its page, and
+/// nothing starts one.
+fn furniture(list: Vec<BlockArgs>) -> Vec<Block> {
+    list.into_iter()
+        .filter_map(|b| {
+            let nested = !matches!(b, BlockArgs::Frame { .. });
+            block(b, nested)
+        })
+        .collect()
+}
+
 /// A block; `nested` for the content of a frame, where frames and pages
 /// have no place.
 fn block(b: BlockArgs, nested: bool) -> Option<Block> {
@@ -398,6 +504,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             space_before,
             space_after,
             face,
+            own_borders,
         } => Block::Table(TableBlock {
             widths,
             rows: rows
@@ -414,6 +521,13 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
                             color: c.color.as_deref().and_then(colour),
                             face: c.face,
                             merge_up: c.merge_up,
+                            blocks: c
+                                .blocks
+                                .into_iter()
+                                .filter_map(|b| block(b, true))
+                                .collect(),
+                            bare: c.bare,
+                            borders: c.borders.into(),
                         })
                         .collect()
                 })
@@ -424,6 +538,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             space_before,
             space_after,
             face,
+            own_borders,
         }),
         BlockArgs::Image {
             index,
@@ -471,6 +586,21 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             page: page.setup(),
             background: background.as_deref().and_then(colour),
         }),
+        BlockArgs::Section {
+            header,
+            footer,
+            first,
+            even,
+            start,
+            numbers,
+        } if !nested => Block::Section(Furniture {
+            header: furniture(header),
+            footer: furniture(footer),
+            first: first.map(Pair::blocks),
+            even: even.map(Pair::blocks),
+            start: start.map(|n| n as usize),
+            numbers: numbers.into(),
+        }),
         BlockArgs::PageBreak if !nested => Block::PageBreak,
         BlockArgs::Rule => Block::Rule,
         _ => return None,
@@ -498,12 +628,13 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 .iter()
                 .map(|k| blob(&blobs, *k, "a picture").map(<[u8]>::to_vec))
                 .collect::<Result<Vec<_>, _>>()?;
-            let convert = |list: Vec<BlockArgs>, nested: bool| -> Vec<Block> {
-                list.into_iter().filter_map(|b| block(b, nested)).collect()
-            };
-            let blocks = convert(a.blocks, false);
-            let header = convert(a.header, true);
-            let footer = convert(a.footer, true);
+            let blocks: Vec<Block> = a
+                .blocks
+                .into_iter()
+                .filter_map(|b| block(b, false))
+                .collect();
+            let header = furniture(a.header);
+            let footer = furniture(a.footer);
             let source = DocumentSource {
                 page: a.page.setup(),
                 blocks: &blocks,
@@ -553,6 +684,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             Ok(Reply::of(&serde_json::json!({
                 "pages": report.pages,
                 "leftOut": report.left_out,
+                "cutShort": report.cut_short,
             }))?
             .with_blob(bytes))
         }

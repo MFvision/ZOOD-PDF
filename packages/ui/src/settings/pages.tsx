@@ -710,6 +710,12 @@ export function QuickPage() {
           <Toggle label={t('quick.settings.dropZone')} hint={t('quick.settings.dropZoneNote')} checked={ring.dropZone !== false} onChange={(on) => changeRing({ dropZone: on })} />
         </Group>
       )}
+      {/* Quick View is File Explorer's: a Mac has its own, built in. */}
+      {ring && menu && menu.kind === 'registry' && (
+        <Group title={t('peek.title')}>
+          <Toggle label={t('quick.settings.quickView')} hint={t('quick.settings.quickViewNote')} checked={ring.quickView !== false} onChange={(on) => changeRing({ quickView: on })} />
+        </Group>
+      )}
       {ring && ring.dropZone !== false && <DropPanelSettings />}
       {ring && <PutAwaySettings />}
       <Group title={t('prefs.resultsGroup')}>

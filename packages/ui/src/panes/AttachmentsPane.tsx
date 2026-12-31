@@ -113,7 +113,7 @@ export function AttachmentsPane() {
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
       // The pages' text is as it was: Edit text's undo history stays, with
       // this as its last step.
-      await services.replaceFile(blobs[0], bytes, { textUnchanged: true });
+      await services.replaceFile(blobs[0], bytes);
       return 'attachments.removed';
     });
 
@@ -138,7 +138,7 @@ export function AttachmentsPane() {
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
       // The pages' text is as it was: Edit text's undo history stays, with
       // this as its last step.
-      await services.replaceFile(blobs[0], bytes, { textUnchanged: true });
+      await services.replaceFile(blobs[0], bytes);
       setDescription('');
       return 'attachments.added';
     });

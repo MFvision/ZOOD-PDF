@@ -14,6 +14,10 @@ interface Commands {
   resolve(id: string): { active?: boolean; disabled?: boolean };
   getAllCommands(): { id: string; categories?: string[]; shortcuts?: string[] | null }[];
   setDisabledCategories(categories: string[]): void;
+  getDisabledCategories(): string[];
+  getCommandByShortcut(keys: string): { id: string } | null;
+  /** Takes the place of a command with the same id. */
+  registerCommand(command: { id: string; action: () => void; disabled: () => boolean }): void;
   /** A command's active, disabled or visible state changed, in any document. */
   onCommandStateChanged: Hook<{ commandId: string }>;
 }
@@ -34,6 +38,7 @@ interface History {
 
 interface DocumentManager {
   onActiveDocumentChanged: Hook<unknown>;
+  onDocumentOpened: Hook<{ id: string } | undefined>;
   getActiveDocumentId(): string | null;
 }
 
@@ -116,6 +121,32 @@ export function disabledCategories(desktop: boolean): string[] {
   return desktop ? [...WARRAQ_OWNS, ...DESKTOP_CANNOT] : [...WARRAQ_OWNS];
 }
 
+export type HistoryStep = 'undo' | 'redo';
+
+/**
+ * EmbedPDF's Undo and Redo commands, made the document's: its keys while the
+ * view has the keyboard, and the buttons on its own toolbars. Its history is
+ * of what was done in the view since it was given the file, so a page turned
+ * or a form flattened left its Undo grey (2026-12-31).
+ */
+export function ownHistoryCommands(registry: PluginRegistry, history: { can(step: HistoryStep): boolean; step(step: HistoryStep): void }): void {
+  const commands = capability<Commands>(registry, 'commands');
+  for (const [step, keys] of [
+    ['undo', 'Ctrl+Z'],
+    ['redo', 'Ctrl+Y'],
+  ] as const) {
+    const own = commands?.getCommandByShortcut(keys);
+    if (own?.id !== EMBED_COMMANDS[step]) continue;
+    commands?.registerCommand({ ...own, action: () => history.step(step), disabled: () => !history.can(step) });
+  }
+}
+
+/** Has EmbedPDF ask its commands again whether they are on: it does so when something of its own changes, and this did not. */
+export function recheckCommands(registry: PluginRegistry): void {
+  const commands = capability<Commands>(registry, 'commands');
+  commands?.setDisabledCategories([...commands.getDisabledCategories()]);
+}
+
 export function runCommand(registry: PluginRegistry, id: string): void {
   capability<Commands>(registry, 'commands')?.execute(id, undefined, 'ui');
 }
@@ -139,9 +170,22 @@ export function watchCommand(registry: PluginRegistry, id: string, onActive: (ac
   return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
-/** Calls back each time another file becomes the one on screen; returns the unsubscribe. */
+/**
+ * Calls back each time another file becomes the one on screen, and again once
+ * it has loaded; returns the unsubscribe. EmbedPDF names a file it opens as
+ * the active one before its toolbars are set up for it, so a toolbar shown at
+ * the first call was wiped: a page turned from the page panel, or another tab,
+ * closed the marking toolbar while Comment stayed open (2026-12-31).
+ */
 export function watchActiveDocument(registry: PluginRegistry, onChange: () => void): Unsubscribe {
-  return capability<DocumentManager>(registry, 'document-manager')?.onActiveDocumentChanged(() => onChange()) ?? (() => {});
+  const manager = capability<DocumentManager>(registry, 'document-manager');
+  const subscriptions = [
+    manager?.onActiveDocumentChanged(() => onChange()),
+    manager?.onDocumentOpened((opened) => {
+      if (opened && opened.id === manager.getActiveDocumentId()) onChange();
+    }),
+  ];
+  return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
 /** Whether a toggle — fit width, fit page, the sidebar — is on. */
@@ -446,8 +490,10 @@ const ZOOM_GATE = 'zoom';
  */
 export function whenLaidOut(registry: PluginRegistry, documentId: string): Promise<boolean> {
   const viewport = capability<Partial<Viewport>>(registry, 'viewport');
-  // A viewer that holds nothing back this way is not waited for: as it was before.
-  if (typeof viewport?.hasGate !== 'function' || typeof viewport.onGateChange !== 'function') return Promise.resolve(true);
+  // A viewer that holds nothing back this way gives no sign: a quarter of a second, as it was before.
+  if (typeof viewport?.hasGate !== 'function' || typeof viewport.onGateChange !== 'function') {
+    return new Promise((resolve) => setTimeout(() => resolve(true), 250));
+  }
   const { hasGate, onGateChange } = viewport;
   return new Promise((resolve) => {
     const listening: { stop?: Unsubscribe } = {};

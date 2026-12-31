@@ -68,10 +68,42 @@ export function choosePages(choice: PageChoice, count: number): number[] | null 
   }
 }
 
+/** Pages one after the other, one-based; the end is Infinity when it is open ("8-"). */
+export type PageRun = readonly [from: number, to: number];
+
+/**
+ * The shortest list that says `pages` (zero-based, in any order): "1-3, 7".
+ * `choosePages` reads it back as the same pages. `past` is what the list
+ * says besides about pages after these (`pastEnd`), joined to them where
+ * they meet: "4-8" and "9-" are "4-".
+ */
+export function listOf(pages: Iterable<number>, past: readonly PageRun[] = []): string {
+  const runs: PageRun[] = [...new Set(pages)].filter((page) => Number.isInteger(page) && page >= 0).map((page) => [page + 1, page + 1]);
+  const joined: [number, number][] = [];
+  for (const [from, to] of [...runs, ...past].sort((a, b) => a[0] - b[0])) {
+    const last = joined.at(-1);
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  return joined.map(([from, to]) => (from === to ? `${from}` : `${from}-${to === Infinity ? '' : to}`)).join(', ');
+}
+
+/**
+ * What a choice says about the pages after `count`, which a file of that
+ * length cannot show. One choice serves every file of a job, so when the
+ * pages of the file in view are chosen anew this is kept, and a longer file
+ * loses nothing it was going to have. No list says "odd" for ever, so
+ * nothing is kept of odd and even.
+ */
+export function pastEnd(choice: PageChoice, count: number): PageRun[] {
+  const runs: readonly PageRun[] = choice.which === 'all' ? [[1, Infinity]] : choice.which === 'list' ? (parseList(choice.list) ?? []) : [];
+  return runs.filter(([, to]) => to > count).map(([from, to]) => [Math.max(from, count + 1), to]);
+}
+
 /** A stored choice, checked. */
 export function sanitizeChoice(raw: unknown, fallback: PageChoice = ALL_PAGES): PageChoice {
   const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const which = (['all', 'odd', 'even', 'list'] as const).find((w) => w === given.which) ?? fallback.which;
-  const list = typeof given.list === 'string' ? given.list.slice(0, 200) : fallback.list;
+  const list = typeof given.list === 'string' ? given.list : fallback.list;
   return { which, list };
 }
