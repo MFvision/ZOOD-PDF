@@ -1,0 +1,180 @@
+PR 164 second judge, opening and saving (A11 to A17, B1 to B4). 2026-12-31, Linux, web build in Chromium; 'desktop' tests use a stand-in host.
+base = 3ff0143b, head = 24fd51e5. Engine unchanged by this PR (the 3ff0143b engine build was used for both).
+Tests: the tester's bt-state.spec.ts (T1 to T12, written before the fix) and the fixer's open-save.spec.ts, both run on both commits.
+Row to test: A11=T12, A12=T9, A13=T4, A14=T5, A15=T3, A16=T2, A17=T10, B1=T7, B2=T6, B3=T11, B4=T1. T2b and T8 are controls.
+
+=== base
+  ✘   1 e2e/bt-state.spec.ts:19:1 › T1 two different files, same name and size: the second one opens (7.6s)
+  ✘   2 e2e/bt-state.spec.ts:32:1 › T2 the version kept is the file as it was before the save, though another tab was visited (7.8s)
+  ✓   3 e2e/bt-state.spec.ts:50:1 › T2b control: the same without the other tab (4.4s)
+  ✘   4 e2e/bt-state.spec.ts:61:1 › T3 Versions > Restore over unsaved work asks first, or can be undone (12.0s)
+  ✘   5 e2e/bt-state.spec.ts:83:1 › T4 work restored after a crash survives a second crash straight after (8.0s)
+  ✘   6 e2e/bt-state.spec.ts:107:1 › T5 desktop: Restore does not throw away newer unsaved work in the same file (13.4s)
+  ✘   7 e2e/bt-state.spec.ts:130:1 › T6 desktop: tabs of a network drive that is offline are not thrown away (3.8s)
+  ✘   8 e2e/bt-state.spec.ts:143:1 › T7 desktop: a file changed on disk by someone else, double-clicked again, shows as it is now (6.6s)
+  ✓   9 e2e/bt-state.spec.ts:154:1 › T8 Versions > Restore in a protected file whose password was asked (10.2s)
+  ✘  10 e2e/bt-state.spec.ts:173:1 › T9 Discard of last time's work leaves this time's copies alone (12.6s)
+  ✘  11 e2e/bt-state.spec.ts:204:1 › T12 pages dragged onto a protected document leave it protected (9.9s)
+  ✘  12 e2e/bt-state.spec.ts:235:1 › T10 desktop: saved as a new name, the next Save offers the new name, not the original (9.0s)
+  ✘  13 e2e/bt-state.spec.ts:251:1 › T11 desktop: fourteen documents open last time all come back, or it says which did not (4.2s)
+  ✘  14 e2e/open-save.spec.ts:33:1 › A11: pages dragged onto a protected document leave it protected, with the pages in it (2.8s)
+  ✘  15 e2e/open-save.spec.ts:63:1 › A12: Discard drops last time's work, not the safety copy of a document open now (35.4s)
+  ✘  16 e2e/open-save.spec.ts:89:1 › A13: work brought back after a crash is still there after a second crash straight after (33.5s)
+  ✘  17 e2e/open-save.spec.ts:110:1 › A13: protected work brought back is kept the same way once its password is given (36.5s)
+  ✘  18 e2e/open-save.spec.ts:132:1 › A14: desktop: Restore keeps newer unsaved work in the same file, and brings the older back beside it (36.7s)
+  ✓  19 e2e/open-save.spec.ts:157:1 › A14: with nothing newer in it, the file's own tab still takes the work brought back (4.6s)
+  ✘  20 e2e/open-save.spec.ts:171:1 › A15: Earlier versions, Restore: asks before it takes the place of unsaved work (34.0s)
+  ✘  21 e2e/open-save.spec.ts:208:1 › A16: the earlier version kept at a save is the file as it was, though another tab was looked at (34.5s)
+  ✘  22 e2e/open-save.spec.ts:238:1 › A17: desktop: saved under a new name, the document is that file from then on (31.9s)
+  ✘  23 e2e/open-save.spec.ts:275:1 › B1: desktop: a file changed by someone else and opened again shows as it is now (30.9s)
+  ✘  24 e2e/open-save.spec.ts:290:1 › B1: with unsaved work in the tab, that work stays, and it is said that the file changed (32.0s)
+  ✓  25 e2e/open-save.spec.ts:308:1 › B1: opened again unchanged, or as this app saved it, nothing is said and nothing moves (6.9s)
+  ✘  26 e2e/open-save.spec.ts:326:1 › B4: a second file with the same name and size as an open one opens, and the same file again does not (30.9s)
+  ✘  27 e2e/open-save.spec.ts:350:1 › B2: desktop: tabs of a network drive that is not connected stay, and open once it is (30.6s)
+  ✘  28 e2e/open-save.spec.ts:381:1 › B2: with one drive not connected, the front tab is the next one that can be read; a file really gone still loses its tab (31.4s)
+  ✘  29 e2e/open-save.spec.ts:396:1 › B3: desktop: every document open last time comes back, past twelve of them (30.7s)
+    - Expected  - 3
+    - Array [
+    -   "today.pdf",
+    - ]
+    - Expected  - 3
+    - Array [
+    -   "today.pdf",
+    - ]
+    - Timeout 30000ms exceeded while waiting on the predicate
+    - Expected  - 3
+    - Array [
+    -   "report.pdf",
+    - ]
+    - Timeout 30000ms exceeded while waiting on the predicate
+    - Expected  - 1
+    - Array []
+    - Timeout 30000ms exceeded while waiting on the predicate
+    Error: expect(locator).toHaveCount(expected) failed
+      - Expect "toHaveCount" getByRole('tablist', { name: 'Open documents' }).getByRole('tab') with timeout 30000ms
+      - waiting for getByRole('tablist', { name: 'Open documents' }).getByRole('tab')
+           - unexpected value "1"
+    Error: expect(locator).toContainText(expected) failed
+      - Expect "toContainText" locator('dialog.versions-dialog') with timeout 30000ms
+      - waiting for locator('dialog.versions-dialog')
+        - locator resolved to <dialog open="" tabindex="-1" aria-labelledby="_r_8_" class="dialog versions-dialog">…</dialog>
+          - locator resolved to <dialog tabindex="-1" aria-labelledby="_r_8_" class="dialog versions-dialog">…</dialog>
+           - locator resolved to <dialog tabindex="-1" aria-labelledby="_r_8_" class="dialog versions-dialog">…</dialog>
+        - unexpected value "Earlier versionsreport.pdf as it was before each save, the last 5. Kept in the app on this device.Done"
+    - Expected  - 1
+    -   5,
+    - Timeout 30000ms exceeded while waiting on the predicate
+    Error: expect(locator).toContainText(expected) failed
+      - Expect "toContainText" getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true }) with timeout 30000ms
+      - waiting for getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true })
+        - locator resolved to <button role="tab" tabindex="0" type="button" class="tab-name" aria-selected="true" title="C:\Users\me\Documents\contract.pdf">…</button>
+        - unexpected value "contract•"
+           - unexpected value "contract"
+    Error: expect(locator).toContainText(expected) failed
+      - Expect "toContainText" getByRole('toolbar').getByRole('status', { name: 'Document status' }) with timeout 30000ms
+      - waiting for getByRole('toolbar').getByRole('status', { name: 'Document status' })
+           - unexpected value "Page 1 of 3"
+    Error: expect(locator).toContainText(expected) failed
+      - Expect "toContainText" locator('.banner').filter({ hasText: 'has changed on disk' }) with timeout 30000ms
+      - waiting for locator('.banner').filter({ hasText: 'has changed on disk' })
+    Error: expect(locator).toHaveCount(expected) failed
+      - Expect "toHaveCount" getByRole('tablist', { name: 'Open documents' }).getByRole('tab') with timeout 30000ms
+      - waiting for getByRole('tablist', { name: 'Open documents' }).getByRole('tab')
+           - unexpected value "1"
+    Error: expect(locator).toContainText(expected) failed
+      - Expect "toContainText" locator('.banner-error') with timeout 30000ms
+      - waiting for locator('.banner-error')
+           - unexpected value "“file 3” is no longer where it was (moved, renamed or deleted), so its tab was closed."
+    Error: expect(locator).toHaveCount(expected) failed
+      - Expect "toHaveCount" getByRole('tablist', { name: 'Open documents' }).getByRole('tab') with timeout 30000ms
+      - waiting for getByRole('tablist', { name: 'Open documents' }).getByRole('tab')
+           - unexpected value "1"
+    Error: expect(locator).toContainText(expected) failed
+      - Expect "toContainText" getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true }) with timeout 30000ms
+      - waiting for getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true })
+           - unexpected value "doc 12"
+  25 failed
+  4 passed (9.6m)
+EXIT 1
+
+=== head
+  ✓   1 e2e/bt-state.spec.ts:19:1 › T1 two different files, same name and size: the second one opens (6.7s)
+  ✓   2 e2e/bt-state.spec.ts:32:1 › T2 the version kept is the file as it was before the save, though another tab was visited (7.3s)
+  ✓   3 e2e/bt-state.spec.ts:50:1 › T2b control: the same without the other tab (4.8s)
+  ✘   4 e2e/bt-state.spec.ts:61:1 › T3 Versions > Restore over unsaved work asks first, or can be undone (2.0m)
+  ✓   5 e2e/bt-state.spec.ts:83:1 › T4 work restored after a crash survives a second crash straight after (7.5s)
+  ✓   6 e2e/bt-state.spec.ts:107:1 › T5 desktop: Restore does not throw away newer unsaved work in the same file (12.6s)
+  ✓   7 e2e/bt-state.spec.ts:130:1 › T6 desktop: tabs of a network drive that is offline are not thrown away (3.7s)
+  ✓   8 e2e/bt-state.spec.ts:143:1 › T7 desktop: a file changed on disk by someone else, double-clicked again, shows as it is now (6.4s)
+  ✓   9 e2e/bt-state.spec.ts:154:1 › T8 Versions > Restore in a protected file whose password was asked (10.0s)
+  ✓  10 e2e/bt-state.spec.ts:173:1 › T9 Discard of last time's work leaves this time's copies alone (12.3s)
+  ✓  11 e2e/bt-state.spec.ts:204:1 › T12 pages dragged onto a protected document leave it protected (10.2s)
+  ✓  12 e2e/bt-state.spec.ts:235:1 › T10 desktop: saved as a new name, the next Save offers the new name, not the original (8.4s)
+  ✓  13 e2e/bt-state.spec.ts:251:1 › T11 desktop: fourteen documents open last time all come back, or it says which did not (3.7s)
+  ✓  14 e2e/open-save.spec.ts:33:1 › A11: pages dragged onto a protected document leave it protected, with the pages in it (3.1s)
+  ✓  15 e2e/open-save.spec.ts:63:1 › A12: Discard drops last time's work, not the safety copy of a document open now (5.0s)
+  ✓  16 e2e/open-save.spec.ts:89:1 › A13: work brought back after a crash is still there after a second crash straight after (4.6s)
+  ✓  17 e2e/open-save.spec.ts:110:1 › A13: protected work brought back is kept the same way once its password is given (5.9s)
+  ✓  18 e2e/open-save.spec.ts:132:1 › A14: desktop: Restore keeps newer unsaved work in the same file, and brings the older back beside it (6.3s)
+  ✓  19 e2e/open-save.spec.ts:157:1 › A14: with nothing newer in it, the file's own tab still takes the work brought back (3.4s)
+  ✓  20 e2e/open-save.spec.ts:171:1 › A15: Earlier versions, Restore: asks before it takes the place of unsaved work (7.1s)
+  ✓  21 e2e/open-save.spec.ts:208:1 › A16: the earlier version kept at a save is the file as it was, though another tab was looked at (5.1s)
+  ✓  22 e2e/open-save.spec.ts:238:1 › A17: desktop: saved under a new name, the document is that file from then on (3.5s)
+  ✓  23 e2e/open-save.spec.ts:275:1 › B1: desktop: a file changed by someone else and opened again shows as it is now (2.5s)
+  ✓  24 e2e/open-save.spec.ts:290:1 › B1: with unsaved work in the tab, that work stays, and it is said that the file changed (3.2s)
+  ✓  25 e2e/open-save.spec.ts:308:1 › B1: opened again unchanged, or as this app saved it, nothing is said and nothing moves (6.8s)
+  ✓  26 e2e/open-save.spec.ts:326:1 › B4: a second file with the same name and size as an open one opens, and the same file again does not (4.2s)
+  ✓  27 e2e/open-save.spec.ts:350:1 › B2: desktop: tabs of a network drive that is not connected stay, and open once it is (1.4s)
+  ✓  28 e2e/open-save.spec.ts:381:1 › B2: with one drive not connected, the front tab is the next one that can be read; a file really gone still loses its tab (1.2s)
+  ✓  29 e2e/open-save.spec.ts:396:1 › B3: desktop: every document open last time comes back, past twelve of them (913ms)
+      - waiting for locator('.menubar .menu-button').filter({ hasText: 'Edit' })
+        - locator resolved to <button type="button" role="menuitem" data-menu="edit" class="menu-button" aria-haspopup="menu" aria-expanded="false">Edit</button>
+      - attempting click action
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <dialog open="" tabindex="-1" aria-labelledby="_r_8_" class="dialog versions-dialog">…</dialog> intercepts pointer events
+        - retrying click action
+        - waiting 20ms
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <dialog open="" tabindex="-1" aria-labelledby="_r_8_" class="dialog versions-dialog">…</dialog> intercepts pointer events
+        - retrying click action
+          - waiting 100ms
+            - element is visible, enabled and stable
+            - scrolling into view if needed
+            - done scrolling
+            - <dialog open="" tabindex="-1" aria-labelledby="_r_8_" class="dialog versions-dialog">…</dialog> intercepts pointer events
+          - retrying click action
+            - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+  1 failed
+  28 passed (4.7m)
+EXIT 1
+
+T3 on head stops at its own later step (it clicks the Edit menu while the new question is still open); its claim, 'asks first', holds:
+=== my probes on head (apps/web/e2e/j-164.spec.ts, not committed)
+P1 dialog says: Earlier versions“report” has changes that are not saved. The version from 31 Dec 2026, 15:57 would take their place. To keep them, cancel and save first.CancelRestore this version
+  ✓  1 e2e/j-164.spec.ts:21:1 › P1 T3 as the tester meant it: Restore over unsaved work asks, and Cancel keeps the work (8.8s)
+P2a copies 0 banner 0
+  ✓  2 e2e/j-164.spec.ts:42:1 › P2a work brought back, then saved: nothing is offered again after the next start (8.4s)
+  ✘  3 e2e/j-164.spec.ts:54:1 › P2b work brought back, then its tab closed without saving: it is not offered again (2.0m)
+P3 tabs 1 copies 1
+  ✓  4 e2e/j-164.spec.ts:68:1 › P3 work brought back, more work on top, a second crash: the newest work is what comes back (9.0s)
+P6 tabs 24 [
+  ✓  5 e2e/j-164.spec.ts:80:1 › P6 desktop: thirty documents open last time (told, not asserted) (4.7s)
+  1 failed
+  4 passed (2.6m)
+P2b copies 0 banner 0 []
+  ✓  1 e2e/j-164.spec.ts:54:1 › P2b work brought back, then its tab closed without saving: it is not offered again (9.6s)
+  1 passed (11.3s)
+(P2b failed the first time on my own wrong button name, not on the app; second run above.)
+P6: thirty tabs in a saved session give 24, nothing said; the app never has more than 24 open (MAX_TABS_OUTSIDE), so no session holds more.
+
+=== neighbours on head
+playwright recovery save-integrity lifecycle tabs.spec desktop-files open-from-outside cloud-desktop organize combine home.spec signature-saved:
+  101 passed (8.1m)
+EXIT 0
+packages/ui: npx vitest run src/state src/history src/core -> 22 files, 250 tests passed
+Not run by me: the desktop host's Rust (drives.rs, session.rs) cannot be compiled in this session (no WebKitGTK). GitHub's rust and open-checks jobs passed on 24fd51e5; its Windows and Mac desktop jobs were still running at 15:58 UTC.
