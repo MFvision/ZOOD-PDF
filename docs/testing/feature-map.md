@@ -182,7 +182,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | Only the button is tested. Moving, changing and deleting the text are not; the Delete key does nothing on it (owner's notes of 2026-12-31, N2) | high |
-| Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
+| Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167; one-tool-on.spec (which tool is shown as on) | none found | low |
 | Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (12: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back, two rows of a list clicked quickly), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
 | Create a signature (draw / type / upload) | Fill & sign | **click spec**: signature-saved.spec (drawn, typed), stamp-and-signature-kinds.spec (picture, typed in Arabic) | none found | high |
 | Place signature | Fill & sign | **click spec**: signature-saved.spec, stamp-and-signature-kinds.spec | none found | high |
@@ -253,7 +253,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Add text field | Prepare form | **click spec**: tools.spec:116 | none found | low |
+| Add text field | Prepare form | **click spec**: tools.spec:116; field-properties.spec (Escape, a new name undone) | none found | low |
 | Add check box | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled; ticks were missing from pictures the ZOOD engine draws | medium |
 | Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: two buttons with one name both stayed chosen; missing from pictures like the tick | medium |
 | Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled | medium |
@@ -377,7 +377,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Print in a browser (file framed for the PDF viewer; by pages at 300 dpi) | File > Print | **click spec**: print.spec (2) | none found | low |
+| Print in a browser (file framed for the PDF viewer; by pages at 300 dpi) | File > Print | **click spec**: print.spec (3) | none found | low |
 | Print on the desktop (Windows: page layout + webview dialog; Mac: PDFKit) *(desktop only)* | host: print_* | **unit tests only**: print.rs 1 test; tests/print.rs 0 tests; printPages.test | The print dialog is never opened on Windows or Mac in any workflow | high |
 
 ### Cloud
