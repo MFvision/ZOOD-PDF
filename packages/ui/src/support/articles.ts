@@ -138,9 +138,34 @@ export const ARTICLES: readonly Article[] = [
       { ar: 'اضغط على الفقرة واكتب. تُعاد السطور بنفسها، والعربية تبقى متصلة. Ctrl+Enter يطبّق التغيير، وEsc يلغيه.', en: 'Click the paragraph and type. The lines reflow by themselves and Arabic stays joined. Ctrl+Enter applies the change; Esc cancels it.', pic: 'edit-paragraph' },
       { ar: 'ثم احفظ الملف.', en: 'Then save the file.' },
     ],
-    tips: [{ ar: 'لإضافة سطر جديد في أي مكان استخدم أداة «تحرير».', en: 'To add a new line anywhere, use the Edit tool.' }],
+    tips: [{ ar: 'لإضافة كلام جديد أو نقل نص أو حذفه، انظر «إضافة نص ونقله وحذفه».', en: 'To add words of your own, or to move or delete text, see “Add, move or delete text”.' }],
     keywords: ['edit', 'text', 'change', 'word', 'type', 'تعديل', 'تحرير', 'نص', 'كلام', 'كلمه', 'اكتب', 'غير'],
     guide: { needs: 'document', steps: [{ say: { ar: 'اضغط هنا لتشغيل تحرير النص، ثم اضغط على أي فقرة.', en: 'Press here to turn on Edit text, then click any paragraph.' }, target: { kind: 'label', label: 'edit.mode' } }] },
+  },
+  {
+    id: 'move-text',
+    category: 'edit',
+    title: { ar: 'إضافة نص ونقله وحذفه', en: 'Add, move or delete text' },
+    summary: { ar: 'اكتب في أي مكان من الصفحة، ثم اسحب النص أو كبّره أو احذفه.', en: 'Type anywhere on a page, then drag the text, change its size or delete it.' },
+    steps: [
+      { ar: 'افتح الملف، ثم اختر «تحرير» من قائمة الأدوات.', en: 'Open the file, then choose Edit in the tools list.', pic: 'edit-tool' },
+      { ar: 'اضغط «إضافة نص»، ثم اضغط مكانه في الصفحة واكتب. مفتاح Enter يضعه في الصفحة.', en: 'Press Add text, click where the words go, and type. Enter puts them on the page.', pic: 'text-add' },
+      { ar: 'لنقل النص اسحبه بالفأرة إلى مكانه الجديد. ويمكنك سحب نصوص الملف نفسه أيضًا.', en: 'To move it, drag it to its new place. The text that was already in the file can be dragged too.', pic: 'text-drag' },
+      { ar: 'بجانب النص أزراره: «تحريك»، وتصغير الحروف وتكبيرها، و«حذف النص».', en: 'Beside the text are its buttons: Move, Smaller and Larger, and Delete text.', pic: 'text-tools' },
+      { ar: 'ثم احفظ الملف.', en: 'Then save the file.' },
+    ],
+    tips: [
+      { ar: 'كل خطوة تعود بزر «تراجع».', en: 'Undo takes back each step.' },
+      { ar: 'أداة «اكتب على الصفحة» في «تعبئة وتوقيع» تعمل بالطريقة نفسها: اكتب، ثم اسحب أو احذف.', en: 'Type on the page, in Fill & sign, works the same way: type, then drag or delete.' },
+      { ar: 'كلمات الصفحة الممسوحة ضوئيًا جزء من صورتها: يمكن حذفها، ولا يمكن نقلها.', en: 'The words of a scanned page are part of its picture: they can be deleted, but not moved.' },
+    ],
+    keywords: ['add', 'move', 'drag', 'delete', 'remove', 'text', 'bigger', 'smaller', 'size', 'name', 'إضافه', 'نقل', 'تحريك', 'سحب', 'حذف', 'امسح', 'تكبير', 'تصغير', 'نص', 'اسم'],
+    guide: {
+      needs: 'document',
+      steps: [
+        { say: { ar: 'اضغط هنا، ثم اضغط مكان النص في الصفحة واكتب.', en: 'Press here, then click where the words go and type.' }, target: { kind: 'label', label: 'edit.addText' } },
+      ],
+    },
   },
   {
     id: 'comment',

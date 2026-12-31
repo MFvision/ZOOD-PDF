@@ -588,7 +588,7 @@ export function watchPendingRedactions(registry: PluginRegistry, onCount: (count
 /* ---- The keyboard in the viewer (First Five, 2026-10-31) ------------------ */
 
 /** EmbedPDF's own shadow root, where its search field and page scroller live. */
-function embedRoot(): ShadowRoot | null {
+export function embedRoot(): ShadowRoot | null {
   return globalThis.document?.querySelector('.embed-viewer embedpdf-container')?.shadowRoot ?? null;
 }
 
@@ -683,6 +683,11 @@ export function embedScroller(): HTMLElement | null {
 export function focusPagesIfIdle(): boolean {
   const active = globalThis.document?.activeElement;
   if (active && active !== globalThis.document.body) return false;
+  return focusPages();
+}
+
+/** The keyboard on the pages, whatever has it now. */
+export function focusPages(): boolean {
   const scroller = embedScroller();
   if (!scroller) return false;
   if (!scroller.hasAttribute('tabindex')) scroller.tabIndex = -1;

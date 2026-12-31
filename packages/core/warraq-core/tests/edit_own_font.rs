@@ -223,13 +223,22 @@ fn a_standard_font_is_reused_by_its_encoding() {
     );
 }
 
+/// A line alone on its page has the page to run on into (a name corrected by
+/// three letters used to come back smaller); one with words beside it and
+/// under it has not.
 #[test]
-fn text_too_long_for_its_box_is_shrunk_and_says_so() {
+fn text_too_long_for_its_room_is_shrunk_and_says_so() {
+    let longer = "Considerably longer than the box it was in";
     let mut doc = Document::open(pdf("BT /F1 14 Tf 60 700 Td (Short) Tj ET"), None).unwrap();
-    let r = doc
-        .replace_paragraph(0, 0, "Considerably longer than the box it was in", &[])
-        .unwrap();
-    assert!(r.shrunk, "one line's box cannot hold it at 14 points");
+    let r = doc.replace_paragraph(0, 0, longer, &[]).unwrap();
+    assert!(!r.shrunk && r.font_size == 14.0, "{r:?}");
+
+    let hemmed_in = "BT /F1 14 Tf 60 700 Td (Short) Tj 60 0 Td (beside it) Tj \
+                     -60 -16 Td (and right under both of them, all along) Tj ET";
+    let mut doc = Document::open(pdf(hemmed_in), None).unwrap();
+    let at = texts(&doc).iter().position(|t| t == "Short").unwrap();
+    let r = doc.replace_paragraph(0, at, longer, &[]).unwrap();
+    assert!(r.shrunk, "nothing near it is free");
     assert!(r.font_size < 14.0);
 }
 

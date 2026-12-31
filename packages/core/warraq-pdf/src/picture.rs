@@ -237,6 +237,48 @@ fn exif(tiff: &[u8]) -> (Option<u8>, Option<f32>) {
     (orientation.filter(|o| (1..=8).contains(o)), dpi)
 }
 
+/// Whether a JPEG goes on to its end, with nothing among its pixels that no
+/// encoder writes. The decoder fills what is missing with grey and says
+/// nothing, so a photo that came half way was a page like any other.
+pub(crate) fn jpeg_is_whole(bytes: &[u8]) -> bool {
+    let mut i = 2;
+    let mut in_pixels = false;
+    while let Some(&byte) = bytes.get(i) {
+        if byte != 0xFF {
+            i += 1;
+            continue;
+        }
+        let Some(&marker) = bytes.get(i + 1) else {
+            return false;
+        };
+        match marker {
+            0xD9 => return true,
+            // Padding before a marker.
+            0xFF => i += 1,
+            // An FF that is a pixel's, a restart, or a marker that stands alone.
+            0x00 | 0x01 | 0xD0..=0xD8 => i += 2,
+            // Among the pixels only these come next: tables, another scan, the
+            // number of lines, a comment or an application's own.
+            0xC4 | 0xCC | 0xDA..=0xDD | 0xE0..=0xEF | 0xFE => {
+                let Some(len) = bytes.get(i + 2..i + 4) else {
+                    return false;
+                };
+                in_pixels |= marker == 0xDA;
+                i += 2 + (u16::from_be_bytes([len[0], len[1]]) as usize).max(2);
+            }
+            _ if in_pixels => return false,
+            // The headers: the frame, and what this does not know.
+            _ => {
+                let Some(len) = bytes.get(i + 2..i + 4) else {
+                    return false;
+                };
+                i += 2 + (u16::from_be_bytes([len[0], len[1]]) as usize).max(2);
+            }
+        }
+    }
+    false
+}
+
 fn jpeg_info(bytes: &[u8]) -> Option<PictureInfo> {
     let (width, height, _) = jpeg_frame(bytes)?;
     let (mut orientation, mut dpi) = (None, None);
@@ -470,7 +512,8 @@ pub fn add_picture_pages(doc: &mut Document, bytes: &[u8]) -> Result<PicturePage
     let picture = add_picture(doc, bytes)?;
     Ok(PicturePages {
         pages: vec![(picture, info)],
-        whole: true,
+        // The other kinds are refused when they are not whole.
+        whole: picture_kind(bytes) != Some(PictureKind::Jpeg) || jpeg_is_whole(bytes),
     })
 }
 

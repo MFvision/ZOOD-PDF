@@ -64,6 +64,14 @@ public struct Paragraph: Codable, Sendable, Equatable {
     /// Its own font can draw the text it has now: an edit that keeps to
     /// its letters is drawn in that very font (never for Arabic).
     public let ownFont: Bool?
+    /// Moving the words moves what is seen: false for the invisible text a
+    /// scan carries over its picture.
+    public let movable: Bool?
+    /// The words were added, changed or moved here: a block of their own.
+    public let added: Bool?
+    /// How wide its lines run from their start edge before they wrap; none
+    /// when they run on into the free room beside them.
+    public let run: Float?
 }
 
 /// What replacing a paragraph did, so the interface can warn instead of

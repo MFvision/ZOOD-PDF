@@ -5,10 +5,10 @@
 //! The reader pairs these with the glyphs it collected: the renderer says
 //! which sequences each glyph was drawn in, and their tags, but not their
 //! properties. Where the order cannot be vouched for, there is no answer.
-use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object};
 
 use crate::document::decode_text_string;
+use crate::lex::Operand;
 use crate::PdfDocument;
 
 /// One `BMC` or `BDC`: its tag, the text its content stands for, and the
@@ -21,6 +21,9 @@ pub struct MarkedSequence {
     /// One of Warraq's own page marks: an `/Artifact` whose properties
     /// carry `/WarraqMark` (see `marks`), not another program's artifact.
     pub warraq_mark: bool,
+    /// The number of the block of text of its own it is (see `blocks`): only
+    /// one in the page's own content, as a form's cannot be held.
+    pub block: Option<u32>,
 }
 
 /// The renderer (hayro, as vendored: `vendor/hayro-interpret/ZOOD-PATCHES.md`)
@@ -71,24 +74,31 @@ fn walk<'a>(
     forms: &mut u32,
     out: &mut Vec<MarkedSequence>,
 ) -> Option<()> {
-    for op in Content::decode(content).ok()?.operations {
-        match op.operator.as_str() {
-            "BMC" => out.push(MarkedSequence {
-                tag: op.operands.first()?.as_name().ok()?.to_vec(),
+    // One operation at a time: every reading of a page comes through here,
+    // and all of them at once took fifty times the content's own size.
+    for op in crate::lex::ops(content) {
+        match op.operator.as_slice() {
+            b"BMC" => out.push(MarkedSequence {
+                tag: op.name(0)?.to_vec(),
                 actual_text: None,
                 mcid: None,
                 warraq_mark: false,
+                block: None,
             }),
-            "BDC" => {
-                let tag = op.operands.first()?.as_name().ok()?.to_vec();
+            b"BDC" => {
+                let tag = op.name(0)?.to_vec();
                 if tag == b"OC" {
                     return None;
                 }
+                let written;
                 let properties = match op.operands.get(1)? {
-                    Object::Name(name) => {
+                    (Operand::Name(name), _) => {
                         lookup(doc, resources, b"Properties", name).and_then(|p| p.as_dict().ok())
                     }
-                    other => resolve(doc, other).as_dict().ok(),
+                    (_, range) => {
+                        written = crate::lex::dictionary(content.get(range.clone())?);
+                        written.as_ref()
+                    }
                 };
                 if properties.is_some_and(is_optional_content) {
                     return None;
@@ -102,15 +112,20 @@ fn walk<'a>(
                     .and_then(|m| m.as_i64().ok());
                 let warraq_mark =
                     tag == b"Artifact" && properties.is_some_and(|p| p.has(b"WarraqMark"));
+                let block = properties
+                    .filter(|_| depth == 0 && tag == crate::blocks::TAG)
+                    .and_then(|p| p.get(b"Id").ok()?.as_i64().ok())
+                    .and_then(|id| u32::try_from(id).ok());
                 out.push(MarkedSequence {
                     tag,
                     actual_text,
                     mcid,
                     warraq_mark,
+                    block,
                 });
             }
-            "Do" => {
-                let name = op.operands.first()?.as_name().ok()?;
+            b"Do" => {
+                let name = op.name(0)?;
                 let Some(Object::Stream(form)) = lookup(doc, resources, b"XObject", name) else {
                     continue;
                 };
@@ -183,8 +198,8 @@ fn shown_appearance<'a>(doc: &'a Document, annot: &'a Dictionary) -> Option<&'a 
 impl PdfDocument {
     /// Page `index`'s marked-content sequences, in the order a renderer meets
     /// them. `None` when that order cannot be vouched for: optional content,
-    /// forms nested past the renderer's limit, a content stream that does not
-    /// parse.
+    /// forms nested past the renderer's limit, a sequence or a form without
+    /// a name.
     pub fn marked_content(&self, index: usize) -> Option<Vec<MarkedSequence>> {
         let doc = &self.doc;
         let page_id = self.page_id(index).ok()?;

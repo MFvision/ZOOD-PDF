@@ -28,8 +28,11 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
   `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
   uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
-- **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
-  (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
+- **Known and waiting:** End pressed in book view while a page is still turning can leave the file
+  short of its end (G6); the fix is on #163 and goes in once it is checked.
+- **Pages open at the window's width now (#163), so larger:** a browser test that presses near a
+  page's foot shows the whole page first (`showWholePage`); one that counts tabs names the strip of
+  open documents, as the comments' panel has tabs too.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
@@ -188,7 +191,7 @@ boxes (`forms.detect`), and Fill & sign (`forms/ScanBlanks.tsx`) marks them on t
 My details has for each, and writes nothing until the person presses Fill in. The fields and values
 go in as one change, so one Undo takes both back. "Let me type in them" makes them empty fields.
 
-- **How a label is read** (`forms/scanBlanks.ts`, `forms/blankNames.ts`): up to three readings of the
+- **How a label is read** (`forms/findBlanks.ts`, `forms/blankNames.ts`): up to three readings of the
   page, compared place by place, because no one of them reads every label. Measured on eight
   made-up scans, labels right of 125: 48 as the page is, 66 in black and white, 99 all three
   compared, 105 with the scan reading of PR 152 joined.
@@ -449,12 +452,13 @@ the 50 pass there. What the 10 found:
 Seen, not judged a fault: the stamps are in English only in the Arabic app. Run on Linux, web build
 only; not on Windows, macOS or a phone.
 
-## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
 are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
 any of them.** They are written up, with what was tried and what a fix needs, in
-`docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
+`docs/backlog/owner-notes-2026-12-31.md`. He asked for the list first and said go the same day.
+Built is not released: each part goes into version 1.0 once a checker has passed it.
 
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
   page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
@@ -462,7 +466,9 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
-- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
+  *Built the same day, with N3: "Text on a page is moved, changed and deleted", below.*
+- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job. *Built
+  the same day, with N2.*
 - **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
   pictures that cannot be clicked. He expects to pick the pages themselves. *Built the same day:
   "The scissors open the document", below.*
@@ -474,14 +480,86 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
   "none found, low": they now name the gap, and its count of high-risk features is 27.
 - **The method he asked for the fixes** (same day): the pstack rules for coding agents and five
-  prompts that each end in a check. The method is taken, the plugin is not installed, and it
-  stays one agent at a time. It is written out at the end of the notes file and, in short,
+  prompts that each end in a check. The method is taken. (Later that day he had the plugin
+  installed on his Mac, and for this fix work he asked for many agents that check each other's
+  work, in place of one at a time.) It is written out at the end of the notes file and, in short,
   under "Tests" in `CLAUDE.md`: steps first, reproduce before and after, every claim labelled
   measured, inferred or guessed, proof on Windows where the problems showed, a break-it review
   before "done", and his five checks.
-- **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
-  to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
-  whether N4 is about whole pages or about cutting out part of a page.
+- **Waits on the owner:** a try of each on his PC; what "like Acrobat" should cover beyond what
+  is built; whether N4 can also mean cutting out part of a page.
+
+## Text on a page is moved, changed and deleted (N2 and N3, 2026-12-31, branch `fix/text-screen`)
+
+"After I write it I can't move it, I can't delete it, I can't change anything about it." Not
+released.
+
+- **What a person can do now, in Edit** (text they added and the document's own alike). A click
+  chooses a text and shows its tools beside it: Move, Smaller and Larger with the size between
+  them, Delete text. A drag moves it, and so do the arrow keys (Shift goes further) and Move
+  followed by a click; Delete or Backspace takes it away. A second click opens it: the words are
+  typed on the page itself, in the face, the size and the lines they will have, and a handle on
+  the end edge says how wide the lines run. A longer correction runs on at its own size where it
+  used to shrink. Every step is one Undo. The words of a scan's picture say why they cannot be
+  moved; they can be deleted.
+- **In Fill & sign › Type on the page and Comment › Text box, the same.** What is typed is there
+  from the first letter, starts where the page was clicked, wraps at the edge of the page, and
+  stays chosen with its tools. A form is filled by clicking and typing, place after place: the
+  tools keep above the text, off the place that comes next, and what is typed right after a click
+  on the next place is typed there.
+- **A number alone** (an ID number, a date) has no letter that says which way it runs: it stands as
+  the text nearest to it does, so in an Arabic form it ends at the click and not on the label.
+  "Type on the page" stays on from one text to the next, and its button in the panel says so.
+- **Whose key it is.** The chosen text hears Delete, Backspace, Enter and Escape with the keyboard
+  nowhere in particular, but never while something is open over the pages: a window, a menu, a
+  pop-over, the slides while presenting, or one of the viewer's own menus and windows
+  (`isCovered` in `shell/typing.ts`, `isForPages` in `embed/textView.ts`). Until it asked, Delete
+  took the text away behind the open Print window, and Backspace, which turns back a page while
+  presenting, did the same.
+- **How it is built.** In the file, a text that is added, changed or moved is a marked block of
+  its own at the end of the page (`text.add`, `text.move`, `text.delete`, `text.scale`,
+  `text.replace`, `text.room`: `packages/core/API.md`; `warraq-pdf/src/text_blocks`), so moving it
+  again does not touch the rest of the page. On screen, `edit/` holds what both ways of typing
+  share: `blockGeometry.ts` (the rules, no element in it), `ToolCard.tsx` (the tools' place),
+  `useHand.ts` and `followPress.ts` (a drag, with the page pulled along at its edge), `lift.ts`
+  and `pageInk.ts` (the text off its page while it is in the hand), `TypingBox.tsx`. The reading
+  view's own layer is `embed/EmbedTextLayer.tsx`; two small changes to EmbedPDF's viewer are patched in
+  while it is built (`vite/embedPatches.ts`), each with a test that fails when the viewer changes.
+- **Run on Linux:** the engine's own tests, 736, the 48 of `text_blocks.rs` among them; 1,888 unit
+  tests of the interface, types and lint clean. In a browser: `added-text.spec.ts`,
+  `typed-on-page.spec.ts` and the four specs that share their code, 79 of 79; `save-integrity`,
+  `lifecycle` and `saving`, 50 of 50; ninety deletes in a row; and the 22 specs of everything else
+  that uses Edit or typing, 239 tests. Two of those failed while the machine ran other browsers and
+  a build beside them, and passed 10 of 10 and 5 of 5 alone, as they do without this work: in
+  `read-aloud.spec.ts` Pause was pressed after the short stand-in voice had finished, and in
+  `reader-basics.spec.ts` ("viewing: continuous") End right after Page Up was not followed. The
+  second is an older fault (measured: a slowed browser misses it without this work too), repaired
+  in pull request 163.
+- **Joined with version 1.0** (pull request 165) by hand where both had changed the same place.
+  - Undo is the document's one history ("Undo and Redo", above): a text added, moved, changed, made
+    larger or deleted is one step of it, taken back after Edit was left as well, and Ctrl+Y makes
+    it again. In Edit an Undo takes its turn among the changes asked for around it
+    (`stepHistory` in `AppContext.tsx`), so a move, Undo and another move in one breath are made in
+    that order; Undo's buttons no longer go grey while a change is on its way.
+  - Escape while words are typed on a page in the reading view keeps them and puts the tool away, as
+    it does for every tool there ("Keys on marks" in this file); Cancel gives them up. In Edit,
+    Escape gives up what was typed, as it always has.
+  - A box that is still open, with words typed in it or the text carried off its place, counts as
+    unsaved work when the program is closed (`data-unapplied`, read by `unsavedNow`).
+  - What neither side could test alone is in `e2e/text-in-history.spec.ts` and in
+    `e2e/quit-unsaved.spec.ts`.
+  - Run on Linux on the joined tree, version 1.0 as it was just before the scanned form came in: the
+    engine's tests, 810 passed, 7 left out by design; the interface's unit tests, 2,488 passed; in a
+    browser the 37 specs of text, keys, Undo, saving, forms, signatures and comments, 355 tests. The
+    faults those runs found were in tests: pages open larger in version 1.0, so a press low on a
+    page needs the whole page shown first.
+- **Limits.** An underline or a link box drawn with the words stays where it was when they are
+  moved. Two spaces in a row become one in the document's own text. A block with a set width that
+  is corrected on the iPhone, which sends no width, can still shrink.
+- **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
+  WebView2), a Mac, and the iPhone app, which has the engine's part and none of the screen's; its
+  Swift was not compiled here.
+- **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
 ## Charts on slides, and how fonts and tables come across (2026-12-31, rows H8 and H7)
 

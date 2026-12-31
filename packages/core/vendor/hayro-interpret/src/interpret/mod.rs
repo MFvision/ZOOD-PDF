@@ -666,6 +666,7 @@ fn interpret_inner<'a>(
                     .map(TextStateFont::Fallback);
                 }
 
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, s.0);
             }
             TypedInstruction::ShowTexts(s) => {
@@ -679,6 +680,7 @@ fn interpret_inner<'a>(
                     .map(TextStateFont::Fallback);
                 }
 
+                text::begin_show(context, device);
                 for obj in s.0.iter::<Object<'_>>() {
                     match obj {
                         Object::Number(num) => {
@@ -712,6 +714,7 @@ fn interpret_inner<'a>(
             }
             TypedInstruction::NextLineAndShowText(n) => {
                 text::next_line(context, 0.0, -context.get().text_state.leading as f64);
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, n.0);
             }
             TypedInstruction::TextRenderingMode(r) => {
@@ -819,6 +822,7 @@ fn interpret_inner<'a>(
                 context.get_mut().text_state.word_space = t.0.as_f32();
                 context.get_mut().text_state.char_space = t.1.as_f32();
                 text::next_line(context, 0.0, -context.get().text_state.leading as f64);
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, t.2);
             }
             _ => {
