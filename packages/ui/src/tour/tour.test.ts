@@ -60,12 +60,18 @@ describe('welcome tour', () => {
     // Version 18: Ask ZOOD again (several things at once, memory), for those who have it.
     expect(newChapters(17, true, true)).toEqual(['ask']);
     expect(newChapters(17, false, true)).toEqual([]);
+    // Version 19: Quick View (Space on a file in File Explorer), on Windows only.
+    expect(newChapters(18, true, true, true)).toEqual(['quick']);
+    expect(newChapters(17, true, true, true)).toEqual(['quick', 'ask']);
+    expect(newChapters(18, true, true)).toEqual([]);
+    expect(newChapters(19, true, true, true)).toEqual([]);
     // On the web a tour seen at 11 has nothing new: it does not open.
     expect(newChapters(11, false, false)).toEqual([]);
   });
 
   it("names what the latest update brought for Help › What's new", () => {
     expect(latestChapters(true, true)).toEqual(['ask']);
+    expect(latestChapters(true, true, true)).toEqual(['quick']);
     expect(latestChapters(false, false)).toEqual(['folders']);
   });
 

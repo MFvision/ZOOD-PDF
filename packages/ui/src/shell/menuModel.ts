@@ -357,7 +357,7 @@ export function useMenuModel(): MenuModel[] {
         { id: 'ideas', label: t('help.ideas'), onSelect: () => openSupportAt('ideas', () => dispatch({ type: 'DIALOG', dialog: 'support' })) },
         { id: 'tour', label: t('help.tour'), separatorBefore: true, onSelect: () => dispatch({ type: 'DIALOG', dialog: 'tour' }) },
         // What the latest update brought, laid out as "What's new", whenever it is wanted again.
-        { id: 'whats-new', label: t('help.whatsNew'), onSelect: () => openTourWith(latestChapters(askAvailable(), isTauriHost()), () => dispatch({ type: 'DIALOG', dialog: 'tour' })) },
+        { id: 'whats-new', label: t('help.whatsNew'), onSelect: () => openTourWith(latestChapters(askAvailable(), isTauriHost(), isTauriHost() && !isApplePlatform()), () => dispatch({ type: 'DIALOG', dialog: 'tour' })) },
         // Ask ZOOD's keys work in every app, so they have their own way in: the tour's practice.
         ...(askAvailable() ? [{ id: 'ask-keys', label: t('help.askKeys'), onSelect: () => openTourAt('ask', () => dispatch({ type: 'DIALOG', dialog: 'tour' })) }] : []),
         // The tour's other chapters (Show me and Do it for me, quick asks,

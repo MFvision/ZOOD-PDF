@@ -23,6 +23,8 @@ export interface Chapter {
   askOnly?: boolean;
   /** The tour version that last brought something new to this chapter. */
   since?: number;
+  /** The same, for what came to Windows only (Quick View: a Mac has its own). */
+  sinceWindows?: number;
 }
 
 const ALL: readonly Chapter[] = [
@@ -32,7 +34,7 @@ const ALL: readonly Chapter[] = [
   { id: 'basics', icon: Hand, label: 'tour.ch.basics', title: 'tour.basics.title', body: 'tour.basics.body', hue: '#2f7de1' },
   { id: 'tabs', icon: Layers, label: 'tour.ch.tabs', title: 'tour.tabs.title', body: 'tour.tabs.body', hue: '#2f6fe0', desktopOnly: true, since: 17 },
   { id: 'folders', icon: FolderOpen, label: 'tour.ch.folders', title: 'tour.folders.title', body: 'tour.folders.body', hue: '#3c6db0', since: 11 },
-  { id: 'quick', icon: MousePointerClick, label: 'tour.ch.quick', title: 'tour.quick.title', body: 'tour.quick.body', hue: '#e09a1a', desktopOnly: true },
+  { id: 'quick', icon: MousePointerClick, label: 'tour.ch.quick', title: 'tour.quick.title', body: 'tour.quick.body', hue: '#e09a1a', desktopOnly: true, sinceWindows: 19 },
   { id: 'ask', icon: Keyboard, label: 'tour.ch.ask', title: 'tour.ask.title', body: 'tour.ask.body', hue: '#d4467e', desktopOnly: true, askOnly: true, since: 18 },
   { id: 'quickask', icon: FolderInput, label: 'tour.ch.quickask', title: 'tour.quickask.title', body: 'tour.quickask.body', hue: '#1f9bb4', desktopOnly: true, askOnly: true, since: 6 },
   { id: 'reach', icon: BellRing, label: 'tour.ch.reach', title: 'tour.reach.title', body: 'tour.reach.body', hue: '#c0663a', desktopOnly: true, since: 12 },
@@ -43,12 +45,14 @@ const ALL: readonly Chapter[] = [
   { id: 'done', icon: PartyPopper, label: 'tour.ch.done', title: 'tour.done.title', body: 'tour.done.body', hue: '#ae8b66' },
 ];
 
-export function tourChapters(desktop: boolean, ask = false): Chapter[] {
-  return ALL.filter((chapter) => (desktop || !chapter.desktopOnly) && (ask || !chapter.askOnly));
+export function tourChapters(desktop: boolean, ask = false, windows = false): Chapter[] {
+  return ALL.filter((chapter) => (desktop || !chapter.desktopOnly) && (ask || !chapter.askOnly)).map((chapter) =>
+    windows && chapter.sinceWindows ? { ...chapter, since: Math.max(chapter.since ?? 0, chapter.sinceWindows) } : chapter,
+  );
 }
 
 /** The tour as it was last seen: a newer tour opens once more on its own, at what is new. */
-export const TOUR_VERSION = 18;
+export const TOUR_VERSION = 19;
 /**
  * Where a tour seen before opens, by the version it was seen at: Ask ZOOD
  * came in version 3, one tap to talk (with its setup) in version 4,
@@ -66,7 +70,9 @@ export const TOUR_VERSION = 18;
  * (groups, top or side, back after a restart), and in version 18 the
  * Ask ZOOD chapter again: several things in one request, shown as a list
  * that ticks itself with a timer and Stop on every step, what it remembers
- * from earlier conversations, and the request history. Folders comes
+ * from earlier conversations, and the request history, and in version 19
+ * the quick tools chapter again: Quick View, Space on a file in File
+ * Explorer to see it (Windows). Folders comes
  * right after the basics, before every later chapter, on every platform.
  */
 export function newSince(version: number, ask: boolean, desktop = true): ChapterId {
@@ -83,16 +89,16 @@ export function newSince(version: number, ask: boolean, desktop = true): Chapter
  * new here. A tour never seen (or seen before Ask ZOOD, version 2) is all new,
  * and opens whole: `null`.
  */
-export function newChapters(version: number, ask: boolean, desktop: boolean): ChapterId[] | null {
+export function newChapters(version: number, ask: boolean, desktop: boolean, windows = false): ChapterId[] | null {
   if (version < 2) return null;
-  return tourChapters(desktop, ask)
+  return tourChapters(desktop, ask, windows)
     .filter((chapter) => (chapter.since ?? 0) > version)
     .map((chapter) => chapter.id);
 }
 
 /** What the latest update brought, for Help › What's new: the chapters of the newest tour version here. */
-export function latestChapters(ask: boolean, desktop: boolean): ChapterId[] {
-  const chapters = tourChapters(desktop, ask);
+export function latestChapters(ask: boolean, desktop: boolean, windows = false): ChapterId[] {
+  const chapters = tourChapters(desktop, ask, windows);
   const newest = Math.max(0, ...chapters.map((chapter) => chapter.since ?? 0));
   return chapters.filter((chapter) => (chapter.since ?? 0) === newest && newest > 0).map((chapter) => chapter.id);
 }

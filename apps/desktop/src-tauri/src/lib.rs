@@ -36,6 +36,7 @@ pub mod print;
 pub mod profile;
 pub mod putaway;
 pub mod quick;
+pub mod quick_view;
 pub mod quit;
 pub mod recent;
 pub mod remote;
@@ -682,6 +683,10 @@ pub fn run() {
             ring::ring_done,
             ring::ring_configure,
             ring::ring_settings,
+            quick_view::peek_current,
+            quick_view::peek_close,
+            quick_view::peek_picture,
+            quick_view::peek_open,
             sort::sort_job,
             sort::sort_look,
             sort::sort_made,

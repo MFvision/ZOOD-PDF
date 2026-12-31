@@ -65,7 +65,7 @@ export function cellRef(ref: string): [number, number] | null {
   return column >= 0 && row >= 0 ? [row, column] : null;
 }
 
-const BUILT_IN: Record<number, string> = {
+export const BUILT_IN: Record<number, string> = {
   1: '0',
   2: '0.00',
   3: '#,##0',

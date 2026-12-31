@@ -554,6 +554,8 @@ export interface RingSettings {
   dragKey: RingDragKey;
   /** Files dragged with no key bring ZOOD's drop zone down from the top of the screen (`sort.rs`). */
   dropZone: boolean;
+  /** Space on a file in File Explorer shows it (`quick_view/`; Windows). Missing from an older host: on. */
+  quickView?: boolean;
 }
 
 export type RingDragKey = 'any' | 'ctrl' | 'shift' | 'alt' | 'meta';
@@ -564,7 +566,7 @@ export async function ringSettings(): Promise<RingSettings | null> {
 }
 
 export async function configureRing(settings: RingSettings): Promise<RingSettings> {
-  return (await invoke('ring_configure', { ring: settings.ring, background: settings.background, scale: settings.scale, shortcut: settings.shortcut, dragKey: settings.dragKey, dropZone: settings.dropZone })) as RingSettings;
+  return (await invoke('ring_configure', { ring: settings.ring, background: settings.background, scale: settings.scale, shortcut: settings.shortcut, dragKey: settings.dragKey, dropZone: settings.dropZone, quickView: settings.quickView })) as RingSettings;
 }
 
 /** The ring as it came (`ring.rs`, `RingSettings::default`), keeping whether the app stays ready. */
@@ -572,6 +574,79 @@ export async function resetRing(): Promise<RingSettings | null> {
   const now = await ringSettings();
   if (!now) return null;
   return configureRing({ ...now, ring: true, scale: 1, shortcut: 'CommandOrControl+Alt+Z', dragKey: 'any', dropZone: true });
+}
+
+/* --------------------------------------------------------------- quick view */
+
+/** The file Quick View's window shows (`src-tauri/src/quick_view/`). */
+export interface PeekView {
+  name: string;
+  path: string;
+  size: number;
+  /** When it was last changed, in seconds since 1970. */
+  modified: number | null;
+  folder: boolean;
+  /** A folder's entries. */
+  items: number | null;
+  /** Kept in the cloud, not on this computer: reading it downloads it. */
+  onlineOnly: boolean;
+  /** How many files are selected in all; this is the first. */
+  selected: number;
+}
+
+export const PEEK_SHOW_EVENT = 'peek://show';
+export const PEEK_HIDE_EVENT = 'peek://hide';
+
+/** True in Quick View's window: not the editor. */
+export function isPeekWindow(): boolean {
+  if (!internals()) return false;
+  try {
+    return new URLSearchParams(globalThis.location?.search ?? '').has('peek');
+  } catch {
+    return false;
+  }
+}
+
+/** A view the host sent, checked: a damaged one shows nothing rather than break the window. */
+export function toPeekView(raw: unknown): PeekView | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const one = raw as Record<string, unknown>;
+  if (typeof one.name !== 'string' || typeof one.path !== 'string' || !one.path) return null;
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+  return {
+    name: one.name,
+    path: one.path,
+    size: count(one.size) ?? 0,
+    modified: count(one.modified),
+    folder: one.folder === true,
+    items: count(one.items),
+    onlineOnly: one.onlineOnly === true,
+    selected: Math.max(1, count(one.selected) ?? 1),
+  };
+}
+
+/** The file to show now; null when the window shows nothing. */
+export async function peekCurrent(): Promise<PeekView | null> {
+  if (!internals()) return null;
+  return toPeekView(await invoke('peek_current'));
+}
+
+/** Takes Quick View's window off the screen. */
+export function peekClose(): Promise<void> {
+  return invoke('peek_close').then(() => undefined);
+}
+
+/** The picture Windows has of the file shown, for a kind ZOOD cannot draw; null where it has none. */
+export async function peekPicture(path: string): Promise<Blob | null> {
+  if (!internals()) return null;
+  const answer = await invoke('peek_picture', { path });
+  if (!(answer instanceof ArrayBuffer) || answer.byteLength === 0) return null;
+  return new Blob([answer], { type: 'image/bmp' });
+}
+
+/** The file shown, opened in the editor, or made into a PDF beside it by the quick tool. */
+export function peekOpen(how: 'editor' | 'topdf'): Promise<void> {
+  return invoke('peek_open', { how }).then(() => undefined);
 }
 
 /* --------------------------------------------------------------------- sort */

@@ -116,6 +116,16 @@ describe('the desktop policy replaces the document one', () => {
     }
   });
 
+  /*
+   * Quick View (Space on a file in File Explorer) plays a film or a sound
+   * from the bytes of the file the person selected, held in memory: a blob
+   * the page made itself, never an address on the network.
+   */
+  it('lets the desktop play a sound or a film it holds in memory, and nothing from elsewhere', () => {
+    expect(directives(desktopCsp).get('media-src')).toBe("'self' blob:");
+    expect(directives(EXPECTED_CSP).has('media-src')).toBe(false);
+  });
+
   it('lets the desktop reach its own IPC, which the document policy cannot know about', () => {
     expect(directives(desktopCsp).get('connect-src')).toBe(`'self' ipc: http://ipc.localhost ${AI_SOURCES} ${FONT_SOURCES} ${SUPPORT_SOURCES}`);
   });
