@@ -9,6 +9,29 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Present showed a black screen on AI-made PDFs (2026-12-31)
+
+He pressed Present on PDFs made with AI tools, on the PC and from the phone, and got a black
+screen that turning the phone's black page off did not bring back.
+
+- **Cause (measured):** those files are full of colour gradients, which take ZOOD's own renderer
+  seconds a page. Present drew the page again for every size the window passed through on its way
+  to full screen, threw each away, and showed nothing until the last was done; the phone's page
+  pictures stood in the same line. A Chrome-made slide at 200% was black for 32 s, a plain report
+  0.5 s. A page that could not be drawn stayed black for good, with no words.
+- **Now:** one page at a time, the big screen first, nothing drawn that is no longer wanted
+  (`remote/pageQueue.ts`); a soft picture at once, then sharp (`remote/usePresentedPage.ts`): the
+  same slide shows after 1 s. The pages beside it are ready before they are turned to. Waiting and
+  failing are said on the screen.
+- **Also found:** a soft mask whose group names no colour space was dropped, so gradient headings
+  were solid bars without words. Fixed in the engine (`vendor/hayro-interpret/ZOOD-PATCHES.md`, 5).
+- **Tests:** `e2e/present.spec.ts` (button, phone, a page that fails), `remote/pageQueue.test.ts`,
+  `warraq-core/tests/soft_masks.rs`; the new ones failed before the fix, except the queue's, whose
+  code is new.
+- **Not proven:** the desktop app itself on Windows or a Mac, a real phone, a real second screen
+  (Present fills the screen the window is on; there is no separate second-screen mode). None of his
+  own files was at hand: the cause is measured on files made the same way.
+
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes

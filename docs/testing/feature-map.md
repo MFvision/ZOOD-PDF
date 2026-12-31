@@ -117,7 +117,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
 | Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A) | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
 | Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
-| Present (full screen, keys, black-out) | toolbar, Tools menu | **click spec**: present.spec | none found | low |
+| Present (full screen, keys, black-out, AI-made slides, from the phone's messages) | toolbar, Tools menu | **click spec**: present.spec; pageQueue.test, soft_masks.rs | a real phone, a real second screen | low |
 | Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
 | Looks (13 themes) | View menu, Settings | **click spec**: view.spec:140 (one look), unit styles/premiumThemes | Only one look is clicked | low |
 | Night reading | Settings > Viewing | **nothing** | Driven by hand today | low |
