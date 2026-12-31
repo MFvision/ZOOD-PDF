@@ -96,6 +96,9 @@ final class UnsavedWorkUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-language", "en", "-startScreen", "files"]
         app.launch()
+        // On an iPhone "My files" lists the places; the files are one tap in.
+        let place = app.descendants(matching: .any)["files.documents"].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .phone, place.waitForExistence(timeout: 20) { place.tap() }
         return app
     }
 

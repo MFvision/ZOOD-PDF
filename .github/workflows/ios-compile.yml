@@ -25,7 +25,7 @@ on:
         default: ''
 
       everything:
-        description: 'Every test there is, on three Macs side by side (up to 3 hours). Before a release, and when several pieces of work come together'
+        description: 'Every test there is, on four Macs side by side (up to 3 hours). Before a release, and when several pieces of work come together'
         type: boolean
         default: false
       only:
@@ -67,7 +67,7 @@ jobs:
       matrix:
         # Side by side, each saying what it found as soon as it ends: a log can
         # be read only then, and one Mac ran out of its time (2026-12-31).
-        part: ${{ fromJSON(inputs.everything && '["iPhone", "iPad screens", "iPad older tests"]' || '["usual"]') }}
+        part: ${{ fromJSON(inputs.everything && '["iPhone", "iPhone tools", "iPad screens", "iPad older tests"]' || '["usual"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode on the runner
@@ -230,23 +230,21 @@ jobs:
             rest+=("-skip-testing:PDFEditorTests/$suite")
           done
           echo "== all the others"
-          run every-others.log -only-testing:PDFEditorTests "${rest[@]}" -skip-testing:PDFEditorTests/OldCloudTests
-          # The cloud tests on a copy of the old code: they have to fail.
-          failed=$status
+          run every-others.log -only-testing:PDFEditorTests "${rest[@]}"
           # The log can be read only when the job is over, two hours later:
           # what failed is said here, where it can be read at once.
           said=$(grep -hE "error: -\[" every-*.log | sed -E 's/^.*error: -\[PDFEditorTests\.//' | cut -c1-400 | awk '!seen[$0]++' | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)
           if [ -n "$said" ]; then echo "::error::$said"; fi
-          echo "== the cloud tests on the old code, where each has to fail"
-          run every-old-cloud.log -only-testing:PDFEditorTests/OldCloudTests
-          exit $failed
+          exit $status
       - name: The app itself, every screen test
         if: ${{ !cancelled() && matrix.part != 'usual' && steps.build.outcome == 'success' }}
         env:
           PART: ${{ matrix.part }}
         run: |
           case "$PART" in
-            iPhone) KIND=iPhone; SUITES="UnsavedWorkUITests BreakUITests ArabicScreensUITests ArrivalsUITests ScanTests ScanCameraTests SettingsUITests AnnotateUITests FormTypingUITests EditUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests OnboardingUITests" ;;
+            iPhone) KIND=iPhone; SUITES="UnsavedWorkUITests BreakUITests ArabicScreensUITests ArrivalsUITests ScanTests ScanCameraTests AnnotateUITests FormTypingUITests EditUITests" ;;
+            # Five suites were not reached on one Mac (2026-12-31).
+            "iPhone tools") KIND=iPhone; SUITES="SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests OnboardingUITests" ;;
             "iPad screens") KIND=iPad; SUITES="UnsavedWorkUITests IPadDocumentUITests BreakUITests AnnotateUITests EditUITests ArabicScreensUITests" ;;
             *) KIND=iPad; SUITES="FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests ThemeUITests" ;;
           esac

@@ -295,9 +295,16 @@ final class UnsavedWorkTests: XCTestCase {
 
         // The app goes to the background, and the system ends it there.
         library.keepUnsavedCopies()
-        try await Task.sleep(for: .milliseconds(800))
-        let walker = FileManager.default.enumerator(at: library.unsavedFolder, includingPropertiesForKeys: nil)
-        let copies = (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "pdf" }
+        // The words go into the page first; a busy Mac took more than the
+        // 0.8 seconds this waited (2026-12-31).
+        let left = Date()
+        func kept() -> [URL] {
+            let walker = FileManager.default.enumerator(at: library.unsavedFolder, includingPropertiesForKeys: nil)
+            return (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "pdf" }
+        }
+        _ = try await until { !kept().isEmpty }
+        let copies = kept()
+        print("BREAK typed-words-time: kept \(Date().timeIntervalSince(left)) seconds after the app was left")
         XCTAssertFalse(copies.isEmpty, "the words typed are kept when the app is ended")
 
         // Save while the field is open.
@@ -313,7 +320,7 @@ final class UnsavedWorkTests: XCTestCase {
         edit.begin(editing: more, onPage: 0)
         edit.draft = "كلمات أخرى بعد الحفظ"
         library.opened = nil
-        try await Task.sleep(for: .milliseconds(800))
+        _ = try await until { !library.leftUnsaved.isEmpty }
         XCTAssertEqual(library.leftUnsaved.count, 1, "leaving asks about the words typed")
         library.resolveUnsaved(save: true)
         let saved = try await until { library.leftUnsaved.isEmpty && !model.isEdited }

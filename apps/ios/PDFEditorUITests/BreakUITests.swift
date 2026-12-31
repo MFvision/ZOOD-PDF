@@ -178,6 +178,9 @@ final class BreakUITests: XCTestCase {
         again.terminate()
         again.launchArguments += ["-startScreen", "files"]
         again.launch()
+        // On an iPhone "My files" lists the places; the files are one tap in.
+        let place = again.descendants(matching: .any)["files.documents"].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .phone, place.waitForExistence(timeout: 20) { place.tap() }
         let kept = again.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'recovered'")).firstMatch.waitForExistence(timeout: 20)
         shot("\(picture)-files")
         return (kept, told)
