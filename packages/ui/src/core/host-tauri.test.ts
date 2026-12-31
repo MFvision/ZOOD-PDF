@@ -81,8 +81,8 @@ function fakeHost(overrides: Record<string, unknown> = {}) {
         return Promise.resolve(1);
       case 'doc_page_count':
         return Promise.resolve(1);
-      case 'doc_page_size':
-        return Promise.resolve([595, 842]);
+      case 'doc_page_sizes':
+        return Promise.resolve([[595, 842]]);
       case 'doc_metadata':
         return Promise.resolve(
           '{"title":"فاتورة","pages":1,"encrypted":false,"engine":"pdfium+hayro"}',
@@ -162,33 +162,6 @@ describe('Tauri host adapter', () => {
     expect(calls.find((c) => c.cmd === 'doc_open')?.options).toBeUndefined();
   });
 
-  it('asks for the sizes of many pages at a time, so a long file does not wait a round trip for each', async () => {
-    fakeHost({ doc_page_count: 300 });
-    const host = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } }).__TAURI_INTERNALS__;
-    const { invoke } = host;
-    let trips = 0;
-    let waiting = 0;
-    let most = 0;
-    host.invoke = async (cmd, args, options) => {
-      if (cmd !== 'doc_page_size') return invoke(cmd, args, options);
-      // Everything asked before the first answer came shares one trip.
-      if (waiting === 0) trips += 1;
-      waiting += 1;
-      most = Math.max(most, waiting);
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      waiting -= 1;
-      const { index } = args as { index: number };
-      return [index + 1, 800];
-    };
-    const opened = await handleTauriRequest('open', { bytes: new ArrayBuffer(4) });
-    // Every page's own size, in the order of the pages.
-    expect(opened.pageSizes).toHaveLength(300);
-    expect(opened.pageSizes.every(([width], page) => width === page + 1)).toBe(true);
-    expect(trips).toBeLessThanOrEqual(10);
-    // And the engine is never handed a file of any length in one go.
-    expect(most).toBeLessThanOrEqual(64);
-  });
-
   it('decodes the binary render response into the worker shape', async () => {
     fakeHost({ doc_render_page: bitmapBody(3, 2) });
     const page = (await handleTauriRequest('render_page', {
@@ -218,6 +191,15 @@ describe('Tauri host adapter', () => {
 });
 
 describe('CoreClient host selection', () => {
+  // One trip for each page made 2,000 of them to open a 2,000-page file.
+  it('opens a long file in as many trips as a short one', async () => {
+    const calls = fakeHost({ doc_page_sizes: Array.from({ length: 2000 }, (_, k) => [k + 1, 842]) });
+    const opened = await new CoreClient().open(new ArrayBuffer(8));
+    expect(opened.pageCount).toBe(2000);
+    expect(opened.pageSizes.every(([width], page) => width === page + 1)).toBe(true);
+    expect(calls.map((call) => call.cmd)).toEqual(['doc_open', 'doc_page_sizes', 'doc_metadata']);
+  });
+
   it('uses the native host inside Tauri and never builds a worker', async () => {
     fakeHost();
     const client = new CoreClient();
@@ -381,6 +363,14 @@ describe('printing', () => {
 });
 
 describe('native drag and drop', () => {
+  it('listens as its own window, so a file dropped on another window does not open here too', () => {
+    const calls = fakeHost({ 'plugin:event|listen': 4 });
+    const internals = (globalThis as unknown as { __TAURI_INTERNALS__: { metadata?: unknown } }).__TAURI_INTERNALS__;
+    internals.metadata = { currentWindow: { label: 'doc-1' } };
+    onNativeFileDrop(() => {});
+    expect(calls.find((c) => c.cmd === 'plugin:event|listen')?.args).toMatchObject({ event: FILE_DROP_EVENT, target: { kind: 'WebviewWindow', label: 'doc-1' } });
+  });
+
   it('reads every dropped path the host reports', async () => {
     const calls = fakeHost({
       'plugin:event|listen': 4,
@@ -476,6 +466,8 @@ describe('files opened from outside', () => {
     expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the file specified. (os error 2)'))).toBe('gone');
     expect(openFailureOf(new Error('E_IO: C:\\a.pdf: The system cannot find the path specified. (os error 3)'))).toBe('gone');
     expect(openFailureOf(new Error('E_IO: /a.pdf: No such file or directory (os error 2)'))).toBe('gone');
+    expect(openFailureOf(new Error('E_AWAY: Z:\\a.pdf: The system cannot find the path specified. (os error 3)'))).toBe('away');
+    expect(openFailureOf(new Error('E_IO: \\\\server\\hr\\a.pdf: The network path was not found. (os error 53)'))).toBe('away');
     expect(openFailureOf(new Error('E_TOO_BIG: C:\\a.pdf is larger than the 2047 MB a file may be'))).toBe('tooBig');
     expect(openFailureOf(new Error('E_SCOPE: C:\\a.pdf was not chosen'))).toBe('unread');
     expect(openFailureOf('E_IO: Access is denied. (os error 5)')).toBe('unread');

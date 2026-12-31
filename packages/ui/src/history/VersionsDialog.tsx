@@ -3,6 +3,7 @@ import { Dialog } from '../components/Dialog';
 import { formatBytes } from '../ai/device/models';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { documentStem } from '../state/saveFile';
 import { useSettings } from '../state/settings';
 import { openSettingsAt } from '../settings/SettingsWindow';
 import { deleteVersion, fileKey, listVersions, readVersion } from './versions';
@@ -42,8 +43,13 @@ export function VersionsDialog() {
     };
   }, [open, key, name]);
   const versions = found?.key === key ? found.list : null;
+  /** The version to put back once the person has said what is to become of the work not saved. */
+  const [asked, setAsked] = useState<VersionInfo | null>(null);
 
-  const close = () => dispatch({ type: 'DIALOG', dialog: null });
+  const close = () => {
+    setAsked(null);
+    dispatch({ type: 'DIALOG', dialog: null });
+  };
 
   const view = async (version: VersionInfo) => {
     const kept = await readVersion(version.key);
@@ -53,7 +59,13 @@ export function VersionsDialog() {
     await services.openFile(new File([kept.bytes], `${stem} (${versionTime(version.at, lang).replace(/[\\/:]/g, '.')}).pdf`, { type: 'application/pdf' }), undefined, { recent: false });
   };
 
-  const restore = async (version: VersionInfo) => {
+  // A version takes the place of the document whole. Changes not saved are in
+  // no version, and went without a word (break-test, 2026-12-31): asked first.
+  const restore = async (version: VersionInfo, sure = false) => {
+    if (services.liveEdited && !sure) {
+      setAsked(version);
+      return;
+    }
     const kept = await readVersion(version.key);
     if (!kept) return;
     close();
@@ -65,6 +77,22 @@ export function VersionsDialog() {
     await deleteVersion(version.key);
     setFound((current) => current && { ...current, list: current.list.filter((one) => one.key !== version.key) });
   };
+
+  if (asked) {
+    return (
+      <Dialog open={open} title={t('versions.title')} className="versions-dialog" onClose={close}>
+        <p>{t('versions.unsaved', { name: documentStem(name), when: versionTime(asked.at, lang) })}</p>
+        <div className="dialog-actions">
+          <button type="button" className="icon-btn icon-btn-labeled" onClick={() => setAsked(null)}>
+            {t('confirm.cancel')}
+          </button>
+          <button type="button" className="icon-btn icon-btn-labeled icon-btn-primary" onClick={() => void restore(asked, true)}>
+            {t('versions.restoreAnyway')}
+          </button>
+        </div>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} title={t('versions.title')} className="versions-dialog" onClose={close}>

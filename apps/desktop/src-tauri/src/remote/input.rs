@@ -15,8 +15,11 @@ use serde::Deserialize;
 const MAX_MOVE: i32 = 400;
 /// The most scroll steps in one message.
 const MAX_SCROLL: i32 = 40;
-/// The most characters one message types.
+/// The most characters one message types; the phone sends a longer text in
+/// parts (`TEXT_PER_MESSAGE` in `phone/typing.ts`).
 const MAX_TEXT: usize = 500;
+/// The most times one message presses Backspace (`ERASE_PER_MESSAGE` there).
+const MAX_ERASE: u32 = 500;
 /// The furthest place on a screen a computer's pointer is sent to.
 const MAX_PLACE: i32 = 20_000;
 
@@ -70,7 +73,7 @@ impl Act {
     /// Letters or a key that go to the window in front (not media keys).
     pub fn is_typing(&self) -> bool {
         match self {
-            Act::Text(_) => true,
+            Act::Text(_) | Act::Erase(_) => true,
             Act::Key(named) => !named.is_media(),
             _ => false,
         }
@@ -93,6 +96,8 @@ pub enum Act {
         dy: i32,
     },
     Text(String),
+    /// Backspace, this many times: what the person deleted on the phone.
+    Erase(u32),
     Key(Named),
     /// One of a few everyday shortcuts, in this system's own keys (Ctrl on
     /// Windows, Command on a Mac). None of them opens anything by itself.
@@ -168,8 +173,11 @@ struct Wire {
     dy: f64,
     #[serde(default)]
     b: Option<String>,
+    /// Not `s`: that is the message's own number, taken off before this reads it.
     #[serde(default)]
-    s: Option<String>,
+    text: Option<String>,
+    #[serde(default)]
+    times: Option<u32>,
     #[serde(default)]
     key: Option<String>,
 }
@@ -230,8 +238,10 @@ pub fn parse(message: &serde_json::Value) -> Option<Act> {
         },
         "text" => {
             let text: String = wire
-                .s?
+                .text?
                 .chars()
+                // A Tab would leave the box being typed in.
+                .map(|c| if c == '\t' { ' ' } else { c })
                 .filter(|c| !c.is_control() || *c == '\n')
                 .take(MAX_TEXT)
                 .collect();
@@ -240,6 +250,10 @@ pub fn parse(message: &serde_json::Value) -> Option<Act> {
             }
             Act::Text(text)
         }
+        "erase" => match wire.times? {
+            0 => return None,
+            times => Act::Erase(times.min(MAX_ERASE)),
+        },
         "key" => Act::Key(named(wire.key.as_deref()?)?),
         "shortcut" => Act::Shortcut(shortcut(wire.key.as_deref()?)?),
         "at" => Act::At {
@@ -480,6 +494,12 @@ mod system {
                 Ok(())
             }
             Act::Text(text) => enigo.text(&text),
+            Act::Erase(times) => {
+                for _ in 0..times {
+                    enigo.key(Key::Backspace, Direction::Click)?;
+                }
+                Ok(())
+            }
             Act::Key(named) => enigo.key(key(named), Direction::Click),
             Act::Shortcut(shortcut) => press_chord(enigo, shortcut),
         }
@@ -502,6 +522,7 @@ mod system {
                         let Some(e) = enigo.as_mut() else { continue };
                         let typing = match &act {
                             Act::Text(text) => Some(format!("{} letters", text.chars().count())),
+                            Act::Erase(times) => Some(format!("{times} deletions")),
                             Act::Key(named) => Some(format!("key {named:?}")),
                             _ => None,
                         };
@@ -622,6 +643,107 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// What a phone types, for real: letters, Enter, the arrow keys and ⌫ go
+    /// through Windows into a text box, and come out as typed there. It takes
+    /// the keyboard and the pointer, so it is not in the everyday run; CI
+    /// runs it on Windows (`.github/workflows/ci.yml`).
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore]
+    fn typing_enter_and_arrows_reach_a_windows_text_box() {
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetWindowTextW,
+            PeekMessageW, SetCursorPos, TranslateMessage, ES_MULTILINE, ES_WANTRETURN, MSG,
+            PM_REMOVE, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        };
+
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        // SAFETY: a window of the system's own text box class, made, read and
+        // destroyed on this one thread, with buffers that outlive each call.
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST,
+                wide("EDIT").as_ptr(),
+                wide("").as_ptr(),
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE | (ES_MULTILINE | ES_WANTRETURN) as u32,
+                100,
+                100,
+                500,
+                300,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            )
+        };
+        assert!(!window.is_null(), "no text box");
+        let pump = |until: &dyn Fn() -> bool| {
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(5) && !until() {
+                // SAFETY: as above.
+                unsafe {
+                    let mut message: MSG = std::mem::zeroed();
+                    while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let text = || {
+            let mut buffer = [0u16; 256];
+            // SAFETY: as above.
+            let n = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), 256) };
+            String::from_utf16_lossy(&buffer[..n.max(0) as usize])
+        };
+        // Clicked into, as the person does from the trackpad.
+        // SAFETY: as above.
+        unsafe { SetCursorPos(350, 250) };
+        perform(Act::Click(Click::Left));
+        // SAFETY: as above.
+        pump(&|| unsafe { GetForegroundWindow() } == window);
+        // SAFETY: as above.
+        let front = unsafe { GetForegroundWindow() } == window;
+        assert!(front, "the text box did not come to the front");
+
+        let expect = |acts: Vec<Act>, wanted: &str| {
+            acts.into_iter().for_each(perform);
+            pump(&|| text() == wanted);
+            println!("the text box holds {:?}", text());
+            assert_eq!(text(), wanted);
+        };
+        expect(vec![Act::Text("ab".into())], "ab");
+        expect(
+            vec![Act::Key(Named::Enter), Act::Text("cd".into())],
+            "ab\r\ncd",
+        );
+        expect(
+            vec![Act::Key(Named::Left), Act::Text("X".into())],
+            "ab\r\ncXd",
+        );
+        let key = |name: Named| Act::Key(name);
+        expect(
+            vec![
+                key(Named::Left),
+                key(Named::Left),
+                key(Named::Up),
+                Act::Text("Y".into()),
+            ],
+            "Yab\r\ncXd",
+        );
+        expect(
+            vec![key(Named::Right), key(Named::Right), Act::Erase(3)],
+            "\r\ncXd",
+        );
+        expect(vec![key(Named::Down), Act::Text("Z".into())], "\r\nZcXd");
+        expect(vec![Act::Text("مرحبا 😀".into())], "\r\nZمرحبا 😀cXd");
+        // SAFETY: as above.
+        unsafe { DestroyWindow(window) };
+    }
+
     #[test]
     fn reads_each_action() {
         assert_eq!(
@@ -639,7 +761,7 @@ mod tests {
             Some(Act::Scroll { dx: 0, dy: 3 })
         );
         assert_eq!(
-            parse(&json!({"k":"text","s":"مرحبا"})),
+            parse(&json!({"k":"text","text":"مرحبا"})),
             Some(Act::Text("مرحبا".into()))
         );
         assert_eq!(
@@ -671,12 +793,21 @@ mod tests {
         );
         let long = "a".repeat(5000);
         assert_eq!(
-            parse(&json!({"k":"text","s":long})),
+            parse(&json!({"k":"text","text":long})),
             Some(Act::Text("a".repeat(500)))
         );
         assert_eq!(
-            parse(&json!({"k":"text","s":"\u{1b}[2J"})),
+            parse(&json!({"k":"text","text":"\u{1b}[2J"})),
             Some(Act::Text("[2J".into()))
+        );
+        assert_eq!(
+            parse(&json!({"k":"text","text":"a\tb"})),
+            Some(Act::Text("a b".into()))
+        );
+        assert_eq!(parse(&json!({"k":"erase","times":3})), Some(Act::Erase(3)));
+        assert_eq!(
+            parse(&json!({"k":"erase","times":4_000_000_000u32})),
+            Some(Act::Erase(MAX_ERASE))
         );
     }
 
@@ -723,8 +854,11 @@ mod tests {
             json!({"k":"key","key":"win"}),
             json!({"k":"key"}),
             json!({"k":"click","b":"fourth"}),
-            json!({"k":"text","s":""}),
+            json!({"k":"text","text":""}),
             json!({"k":"text"}),
+            json!({"k":"erase"}),
+            json!({"k":"erase","times":0}),
+            json!({"k":"erase","times":-1}),
             json!("move"),
             json!({}),
         ] {

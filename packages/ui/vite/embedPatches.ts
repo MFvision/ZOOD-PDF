@@ -144,6 +144,24 @@ const DRAWS_ITSELF =
 
 export const EMBED_PATCHES: EmbedPatch[] = [
   {
+    // Nothing of a file is drawn before its first zoom, and that zoom waited until the view had
+    // kept one size for 150 ms: every open and every switch of tab was blank that much longer.
+    // The first size is taken as it comes. A size that changes after it is still waited for; one
+    // that did not is not zoomed again, which could take back a page gone to meanwhile.
+    // By then the file may be closed, and asking its view for a size is an error in the window.
+    why: 'a file on its way in is given its first zoom as soon as its view has a size',
+    find: 'this.viewport.onViewportResize(e=>this.recalcAuto(e.documentId,ns.Top),{',
+    replace:
+      'this.firstSize=new Map,this.viewport.onViewportResize(e=>{const n=e.documentId;' +
+      'if(!this.viewport.hasGate("zoom",n))return;this.recalcAuto(n,ns.Top);' +
+      'if(this.viewport.hasGate("zoom",n))return;const o=this.viewport.forDocument(n).getMetrics();' +
+      'this.firstSize.set(n,o.clientWidth+"x"+o.clientHeight)}),' +
+      'this.viewport.onViewportResize(e=>{const n=e.documentId,o=this.firstSize.get(n);this.firstSize.delete(n);' +
+      'if(!this.getDocumentState(n))return;' +
+      'const i=o&&this.viewport.forDocument(n).getMetrics();' +
+      'i&&o===i.clientWidth+"x"+i.clientHeight||this.recalcAuto(n,ns.Top)},{',
+  },
+  {
     why: 'its loading screens',
     find: 'text:"Initializing PDF engine..."',
     replace: `text:${t('Initializing PDF engine...')}`,
@@ -544,6 +562,25 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace: 'onChangeField:r}),!1&&Be(Bf,{',
   },
   {
+    // A click on a row of a several-choice list wrote "the rows as last
+    // drawn, and this one": a second row clicked before the first write was
+    // drawn left the first out, on the page and in the file. While a list's
+    // own writes are on their way (`Uf.q`, the next patch), and
+    // until the last of them is drawn, a click goes on from what the click
+    // before it asked for (`P`: `f` the rows as drawn then, `t` as asked
+    // for, `over` the write done). A moment after that write is over it is
+    // forgotten: from then on what is drawn is right, whatever it is (a
+    // choice refused, an Undo).
+    why: 'two rows of a several-choice list clicked quickly: the first was lost',
+    find:
+      'v=Re(e=>{if(d)return;const t=c.map((t,n)=>({...t,isSelected:u?n===e?!t.isSelected:t.isSelected:n===e}));null==o||o({...s,options:t})},[d,u,c,s,o]);return Be("div",{ref:r,onBlur:i,style:f,',
+    replace:
+      'P=De(null),v=Re(e=>{if(d)return;const g=P.current,b=g&&(!g.over||g.f===c)?g.t:c,' +
+      't=b.map((t,n)=>({...t,isSelected:u?n===e?!t.isSelected:t.isSelected:n===e}));null==o||o({...s,options:t});' +
+      'const k=P.current={f:c,t,over:!1};Promise.resolve(Uf.q).then(()=>{k.over=!0;setTimeout(()=>{P.current===k&&(P.current=null)},100)})' +
+      '},[d,u,c,s,o]);return Be("div",{ref:r,onBlur:i,style:f,',
+  },
+  {
     // EmbedPDF writes a field's value at every key, each write several steps
     // in its engine, begun before the write of the key before had ended. On a
     // slow or busy computer the steps ran into each other and an earlier
@@ -690,6 +727,48 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
   },
 ];
 
+/**
+ * What the queue in front of the engine's worker needs. Everything the view asks of PDFium waits
+ * there, one call at a time. Scrolling asks for each page's comments and letters as it goes by,
+ * and nothing takes that back when the page has gone: after a scroll through 2,000 pages, 3,938
+ * such reads stood in the queue, ahead of the search and of the page now on screen, and a search
+ * that takes PDFium three seconds took 78 (measured 2026-12-31, `docs/testing/benchmarks.md`).
+ */
+export const QUEUE_PATCHES: EmbedPatch[] = [
+  {
+    why: 'what a page shows on top of itself waits in the background tier, never ahead of an edit or a save',
+    find: 'operation:"getPageGeometry"}},{priority:u.MEDIUM}',
+    replace: 'operation:"getPageGeometry"}},{priority:u.LOW}',
+  },
+  {
+    why: 'the same for the pictures of its comments, asked for alone or through the encoder',
+    find: 'operation:"renderPageAnnotationsRaw"}},{priority:u.MEDIUM}',
+    replace: 'operation:"renderPageAnnotationsRaw"}},{priority:u.LOW}',
+    count: 2,
+  },
+  {
+    why: 'calls asked for in one go are one burst',
+    find: 'const s={id:n,priority:i,',
+    replace:
+      'this.burstOpen||(this.burstOpen=!0,this.burst=(this.burst??0)+1,queueMicrotask(()=>{this.burstOpen=!1}));' +
+      'const s={id:n,burst:this.burst,priority:i,',
+  },
+  {
+    why: 'in the background tier the newest burst goes first: the page on screen, then the search, then pages gone by',
+    find: 'defaultRank(e){return 0}',
+    replace: 'defaultRank(e){return e.priority>0?0:e.burst}',
+  },
+  {
+    // The time was read from the start of the call's id, which is a random UUID in every browser
+    // we ship to. About one id in forty reads as a number, and that call went behind all later
+    // ones of its tier: an edit behind the save that came after it. The sort is stable, so equal
+    // calls keep the order in which they were asked for.
+    why: 'calls of one tier run in the order they were asked for',
+    find: 'return r!==i?i-r:this.extractTime(e.id)-this.extractTime(t.id)',
+    replace: 'return i-r',
+  },
+];
+
 /** Applies every one of `patches` to `code`; throws when one does not match as often as it should. */
 function applyPatches(code: string, patches: EmbedPatch[]): string {
   let out = code;
@@ -714,6 +793,11 @@ export function patchEngine(code: string): string {
   return applyPatches(code, ENGINE_PATCHES);
 }
 
+/** Applies every queue patch to `code`, the chunk that holds the queue; throws like `patchEmbed`. */
+export function patchQueue(code: string): string {
+  return applyPatches(code, QUEUE_PATCHES);
+}
+
 /** The chunk of `@embedpdf/snippet` that holds its interface. */
 export const isEmbedBundle = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]embedpdf-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
@@ -722,9 +806,14 @@ export const isEmbedBundle = (id: string) =>
 export const isEngineWorker = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]worker-engine-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
 
+/** The chunk of `@embedpdf/snippet` that holds the queue in front of the engine. */
+export const isQueue = (id: string) =>
+  /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]browser-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
+
 const transform = (code: string, id: string) => {
   if (isEmbedBundle(id)) return { code: patchEmbed(code), map: null };
   if (isEngineWorker(id)) return { code: patchEngine(code), map: null };
+  if (isQueue(id)) return { code: patchQueue(code), map: null };
   return null;
 };
 
@@ -737,6 +826,7 @@ export function embedPatches(): Plugin {
   let building = false;
   let patched = false;
   let engine = false;
+  let queue = false;
   return {
     name: 'warraq:embedpdf-patches',
     enforce: 'pre',
@@ -746,6 +836,7 @@ export function embedPatches(): Plugin {
     transform(code, id) {
       const out = transform(code, id);
       if (out && isEngineWorker(id)) engine = true;
+      else if (out && isQueue(id)) queue = true;
       else if (out) patched = true;
       return out;
     },
@@ -756,6 +847,9 @@ export function embedPatches(): Plugin {
       }
       if (building && !error && !engine) {
         this.error("EmbedPDF patches: the engine's worker was never seen (@embedpdf/snippet dist/worker-engine-*.js)");
+      }
+      if (building && !error && !queue) {
+        this.error("EmbedPDF patches: the engine's queue was never seen (@embedpdf/snippet dist/browser-*.js)");
       }
     },
   };

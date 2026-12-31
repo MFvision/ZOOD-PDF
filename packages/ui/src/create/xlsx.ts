@@ -1,4 +1,6 @@
 import type { Block, ReadDocument, SourcePage, TableCell } from './blocks';
+import { readFormat, writeText, writeValue } from './numberFormat';
+import type { NumberShape, Shown } from './numberFormat';
 import { attr, childElements, firstChild, parseXml, textOf } from './xml';
 import type { XmlElement } from './xml';
 import { hasPart, partText, readParts, relsPath, resolvePart } from './zip';
@@ -6,9 +8,9 @@ import { hasPart, partText, readParts, relsPath, resolvePart } from './zip';
 /**
  * An Excel workbook (.xlsx) read into blocks: each visible sheet a heading
  * and a table, on pages of their own, turned landscape when the sheet is
- * wide. Cells show what Excel shows for them as far as their number format
- * says — grouping, decimals, percentages, dates — using the value saved
- * with a formula. Merged cells across a row stay merged; a right-to-left
+ * wide. Cells show what Excel shows for them by their number format
+ * (`numberFormat.ts`), using the value saved with a formula; a formula saved
+ * without one is left blank and counted. Merged cells across a row stay merged; a right-to-left
  * sheet is a right-to-left table.
  *
  * Each cell keeps its fill, its text's colour and weight and its font (theme
@@ -63,65 +65,21 @@ export function cellRef(ref: string): [number, number] | null {
   return column >= 0 && row >= 0 ? [row, column] : null;
 }
 
-/** How a number format shows a value. */
-interface NumberShape {
-  kind: 'general' | 'number' | 'percent' | 'date' | 'text';
-  decimals: number;
-  grouped: boolean;
-  /** Dates: with a time of day, or only one. */
-  time?: 'with' | 'only';
-  /** Dates in the Hijri calendar: Excel's `B2` prefix, or a `[$-…]` locale whose calendar is 06. */
-  hijri?: boolean;
-  /** Text the format puts before and after the number: a currency ("SR", "€"), a unit. */
-  prefix?: string;
-  suffix?: string;
-}
-
-/** The literal text a number format's section shows around its number. */
-export function literalsOf(section: string): { prefix: string; suffix: string } {
-  const parts: { literal: string; number: boolean }[] = [];
-  for (let k = 0; k < section.length; k += 1) {
-    const c = section[k]!;
-    if (c === '"') {
-      const end = section.indexOf('"', k + 1);
-      parts.push({ literal: section.slice(k + 1, end < 0 ? section.length : end), number: false });
-      k = end < 0 ? section.length : end;
-    } else if (c === '\\') {
-      parts.push({ literal: section[k + 1] ?? '', number: false });
-      k += 1;
-    } else if (c === '[') {
-      const end = section.indexOf(']', k + 1);
-      const inner = section.slice(k + 1, end < 0 ? section.length : end);
-      // [$SR-401]: a currency's symbol; [Red], [>=100]: nothing shown.
-      if (inner.startsWith('$')) parts.push({ literal: inner.slice(1).split('-')[0] ?? '', number: false });
-      k = end < 0 ? section.length : end;
-    } else if (c === '_' || c === '*') {
-      k += 1;
-    } else if ('0#?.,'.includes(c) || ((c === 'E' || c === 'e') && /[+-]/.test(section[k + 1] ?? ''))) {
-      parts.push({ literal: '', number: true });
-      if (c === 'E' || c === 'e') k += 1;
-    } else if (c !== '%' && c !== '@') {
-      parts.push({ literal: c, number: false });
-    }
-  }
-  const first = parts.findIndex((p) => p.number);
-  if (first < 0) return { prefix: '', suffix: '' };
-  let last = first;
-  parts.forEach((p, k) => {
-    if (p.number) last = k;
-  });
-  const join = (list: typeof parts) => list.map((p) => p.literal).join('');
-  return { prefix: join(parts.slice(0, first)), suffix: join(parts.slice(last + 1)) };
-}
-
-const BUILT_IN: Record<number, string> = {
+export const BUILT_IN: Record<number, string> = {
   1: '0',
   2: '0.00',
   3: '#,##0',
   4: '#,##0.00',
+  // 5–8 and 41–44 have the currency of the computer that opens the file, so no sign is written for it here.
+  5: '#,##0;-#,##0',
+  6: '#,##0;[Red]-#,##0',
+  7: '#,##0.00;-#,##0.00',
+  8: '#,##0.00;[Red]-#,##0.00',
   9: '0%',
   10: '0.00%',
   11: '0.00E+00',
+  12: '# ?/?',
+  13: '# ??/??',
   14: 'yyyy-mm-dd',
   15: 'd-mmm-yy',
   16: 'd-mmm',
@@ -135,46 +93,21 @@ const BUILT_IN: Record<number, string> = {
   38: '#,##0 ;[Red](#,##0)',
   39: '#,##0.00;(#,##0.00)',
   40: '#,##0.00;[Red](#,##0.00)',
+  41: '#,##0;(#,##0);"-"',
+  42: '#,##0;(#,##0);"-"',
+  43: '#,##0.00;(#,##0.00);"-"',
+  44: '#,##0.00;(#,##0.00);"-"',
   45: 'mm:ss',
   46: '[h]:mm:ss',
-  47: 'mmss.0',
+  47: 'mm:ss.0',
+  48: '##0.0E+0',
   49: '@',
 };
 
-/** What a format code says about how numbers look, from its first section. */
-export function shapeOf(code: string | undefined): NumberShape {
-  if (!code || code === 'General') return { kind: 'general', decimals: 0, grouped: false };
-  if (code === '@') return { kind: 'text', decimals: 0, grouped: false };
-  const first = code.split(';')[0]!;
-  // Quoted text, escapes and [colour] or [$-locale] brackets say nothing about the number.
-  const bare = first
-    .replace(/"[^"]*"/g, '')
-    .replace(/\\./g, '')
-    .replace(/\[(?!h\]|m\]|s\])[^\]]*\]/gi, '');
-  if (/[ymdhs]/i.test(bare) && !/[0#?]/.test(bare.replace(/[ymdhs:./\- ]/gi, ''))) {
-    const hasDate = /[yd]/i.test(bare) || /m{3,}/i.test(bare);
-    const hasTime = /[hs]/i.test(bare);
-    const locale = /\[\$[^\]]*?([0-9a-f]{6,8})\]/i.exec(first)?.[1] ?? '';
-    const hijri = /^B2/i.test(bare.trim()) || (locale.length >= 6 && parseInt(locale.slice(-6, -4), 16) === 6);
-    return {
-      kind: 'date',
-      decimals: 0,
-      grouped: false,
-      time: hasTime ? (hasDate ? 'with' : 'only') : undefined,
-      ...(hijri && hasDate ? { hijri: true } : {}),
-    };
-  }
-  const decimals = (/\.([0#?]+)/.exec(bare)?.[1] ?? '').length;
-  const grouped = /[0#?],[0#?]/.test(bare);
-  const { prefix, suffix } = literalsOf(first);
-  return {
-    kind: bare.includes('%') ? 'percent' : 'number',
-    decimals,
-    grouped,
-    ...(prefix.trim() ? { prefix } : {}),
-    ...(suffix.trim() ? { suffix } : {}),
-  };
-}
+/** A format code read into its sections (`numberFormat.ts`). */
+export const shapeOf = readFormat;
+
+const GENERAL = shapeOf(undefined);
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const isoDate = (d: Date) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
@@ -209,33 +142,27 @@ export function excelDate(serial: number, from1904: boolean, time?: 'with' | 'on
   return time === 'with' ? `${date} ${clock}` : date;
 }
 
+/** A number as its format shows it, and the colour its section gives it (`[Red]`). */
+function shownNumber(value: number, shape: NumberShape, from1904: boolean): Shown {
+  return writeValue(value, shape, from1904, (serial, time) => excelDate(serial, from1904, time ? 'with' : undefined, true));
+}
+
 /** A number as its format shows it. */
 export function showNumber(value: number, shape: NumberShape, from1904 = false): string {
-  if (!Number.isFinite(value)) return String(value);
-  switch (shape.kind) {
-    case 'date':
-      return excelDate(value, from1904, shape.time, shape.hijri === true);
-    case 'percent':
-      return `${showNumber(value * 100, { ...shape, kind: 'number', prefix: undefined, suffix: undefined })}%`;
-    case 'number': {
-      const shown = value.toLocaleString('en-US', {
-        minimumFractionDigits: shape.decimals,
-        maximumFractionDigits: shape.decimals,
-        useGrouping: shape.grouped,
-      });
-      return `${shape.prefix ?? ''}${shown}${shape.suffix ?? ''}`.trim();
-    }
-    default: {
-      // General: at most eleven significant digits, as Excel shows in a cell.
-      if (Number.isInteger(value) && Math.abs(value) < 1e11) return String(value);
-      const text = Number(value.toPrecision(11)).toString();
-      return text.includes('e') ? value.toExponential(5).toUpperCase() : text;
-    }
-  }
+  return shownNumber(value, shape, from1904).text;
+}
+
+/** A date written out in the file (`t="d"`: `2026-03-04T10:00:00`) as Excel's day number, or null. */
+function serialOf(iso: string, from1904: boolean): number | null {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)Z?)?$/.exec(iso.trim());
+  const days = m ? Date.parse(`${m[1]}T${m[2] ?? '00:00'}Z`) / 86_400_000 + 25_569 : NaN;
+  if (!Number.isFinite(days)) return null;
+  if (from1904) return days - 1462;
+  return days < 61 ? days - 1 : days;
 }
 
 interface Styles {
-  /** Per cell style index: its number format's shape, alignment, weight, fill, text colour and font. */
+  /** Per cell style index: its number format, alignment, weight, fill, text colour and font. */
   cells: { shape: NumberShape; align?: string; bold: boolean; fill?: string; color?: string; font?: string }[];
   /** The workbook's default font size and family. */
   size: number;
@@ -329,12 +256,15 @@ function readStyles(xml: string | null, theme: readonly string[] = []): Styles {
     const colour = excelColour(firstChild(pattern, 'fgColor'), theme) ?? excelColour(firstChild(pattern, 'bgColor'), theme);
     return colour === '#ffffff' ? undefined : colour;
   });
+  const shapes = new Map<string | undefined, NumberShape>();
   const cells = childElements(firstChild(root, 'cellXfs'), 'xf').map((xf) => {
     const id = Number(attr(xf, 'numFmtId') ?? 0);
     const code = codes.get(id) ?? BUILT_IN[id];
     const font = fonts[Number(attr(xf, 'fontId') ?? 0)];
+    const shape = shapes.get(code) ?? shapeOf(code);
+    shapes.set(code, shape);
     return {
-      shape: shapeOf(code),
+      shape,
       align: attr(firstChild(xf, 'alignment'), 'horizontal'),
       bold: font?.bold ?? false,
       fill: fills[Number(attr(xf, 'fillId') ?? 0)],
@@ -365,6 +295,29 @@ interface SheetCell {
 }
 
 /**
+ * Which side a cell's text stands on and which way it reads.
+ *
+ * A file says left and right, and means the sides of the page; a table here
+ * says start and end, which turn round with the text. A number reads the way
+ * of its sheet, whatever letters its format adds: «1,500.00 ر.س» taken for
+ * Arabic text stood at the left of its cell, away from the other amounts of
+ * its column, with the minus after it.
+ */
+function place(out: TableCell, cell: { text: string; numeric: boolean; align?: string }, sheetRtl: boolean): void {
+  const arabic = /[\u0600-\u06FF]/.test(cell.text);
+  const rtl = cell.numeric ? sheetRtl : arabic || (sheetRtl && !/\p{L}/u.test(cell.text));
+  if (arabic) out.dir = rtl ? 'rtl' : 'ltr';
+  // On a right-to-left sheet a minus is held at the left of its number.
+  if (cell.numeric && rtl && /^[-+]\d/.test(cell.text)) out.text = out.text && `\u200E${out.text}`;
+  if (cell.align === 'center' || cell.align === 'centerContinuous') {
+    out.align = 'center';
+    return;
+  }
+  const side = cell.align === 'left' || cell.align === 'right' ? cell.align : !cell.numeric ? null : sheetRtl ? 'left' : 'right';
+  if (side && (side === 'right') !== rtl) out.align = 'end';
+}
+
+/**
  * A worksheet's XML with only its first `max` rows: the rows past them are
  * cut from the text before it is read, so a sheet of a million rows (a few
  * megabytes zipped) costs no more than one of `max`. Rows come in order in
@@ -392,7 +345,7 @@ function sheetBlocks(
   strings: string[],
   styles: Styles,
   from1904: boolean,
-): { blocks: Block[]; rtl: boolean; width: number; truncated: boolean } | null {
+): { blocks: Block[]; rtl: boolean; width: number; truncated: boolean; formulasLeftOut: number } | null {
   const kept = firstRows(xml, MAX_ROWS);
   const root = parseXml(kept.xml);
   if (!root) return null;
@@ -403,6 +356,8 @@ function sheetBlocks(
   let lastRow = -1;
   let lastColumn = -1;
   const hiddenRows = new Set<number>();
+  /** Where a formula was saved without its result, as cell keys. */
+  const unsaved: number[] = [];
   // `r` is optional on rows and cells: without it, each follows the one before.
   let previousRow = -1;
   for (const row of childElements(firstChild(root, 'sheetData'), 'row')) {
@@ -420,21 +375,29 @@ function sheetBlocks(
       }
       const type = attr(c, 't') ?? 'n';
       const style = styles.cells[Number(attr(c, 's') ?? 0)];
-      const v = textOf(firstChild(c, 'v'));
-      let text = '';
+      const shape = style?.shape ?? GENERAL;
+      const saved = firstChild(c, 'v');
+      const v = textOf(saved);
+      let shown: Shown = { text: '' };
       let numeric = false;
-      if (type === 's') text = strings[Number(v)] ?? '';
-      else if (type === 'inlineStr') text = stringOf(firstChild(c, 'is') ?? c);
-      else if (type === 'str' || type === 'e' || type === 'd') text = v;
-      else if (type === 'b') text = v === '1' ? 'TRUE' : 'FALSE';
-      else if (v !== '') {
-        const value = Number(v);
-        numeric = style?.shape.kind !== 'date' && style?.shape.kind !== 'text';
-        text = Number.isFinite(value) ? showNumber(value, style?.shape ?? shapeOf(undefined), from1904) : v;
+      if (type === 's') shown = writeText(strings[Number(v)] ?? '', shape);
+      else if (type === 'inlineStr') shown = writeText(stringOf(firstChild(c, 'is') ?? c), shape);
+      else if (type === 'e') shown = { text: v };
+      else if (v === '') {
+        // `=IF(A1="","",…)` is saved as an empty text; no result at all is a formula nobody has worked out.
+        if (firstChild(c, 'f') && !(type === 'str' && saved)) unsaved.push(ri * MAX_COLUMNS + ci);
+      } else if (type === 'str') shown = writeText(v, shape);
+      else if (type === 'b') shown = writeText(v === '1' ? 'TRUE' : 'FALSE', shape);
+      else {
+        const value = type === 'd' ? serialOf(v, from1904) : Number(v);
+        numeric = type !== 'd' && shape.kind !== 'date' && shape.kind !== 'text';
+        shown = value !== null && Number.isFinite(value) ? shownNumber(value, shape, from1904) : { text: v };
       }
+      const { text } = shown;
+      const color = shown.colour === undefined ? style?.color : `#${INDEXED[shown.colour]}`;
       // An empty cell with a fill still shows its colour (a banded header).
       if (text === '' && !style?.fill) continue;
-      cells.set(ri * MAX_COLUMNS + ci, { text, numeric, bold: style?.bold ?? false, align: style?.align, fill: style?.fill, color: style?.color, font: style?.font });
+      cells.set(ri * MAX_COLUMNS + ci, { text, numeric, bold: style?.bold ?? false, align: style?.align, fill: style?.fill, color, font: style?.font });
       // Only cells with something in them make the table larger: a whole row
       // coloured to the sheet's edge does not.
       if (text === '') continue;
@@ -442,7 +405,6 @@ function sheetBlocks(
       lastColumn = Math.max(lastColumn, ci);
     }
   }
-  if (lastRow < 0) return null;
   const hiddenColumns = new Set<number>();
   const widths: number[] = [];
   for (const col of childElements(firstChild(root, 'cols'), 'col')) {
@@ -455,6 +417,8 @@ function sheetBlocks(
       if (Number.isFinite(width) && width > 0) widths[k] = width;
     }
   }
+  const formulasLeftOut = unsaved.filter((key) => !hiddenRows.has(Math.floor(key / MAX_COLUMNS)) && !hiddenColumns.has(key % MAX_COLUMNS)).length;
+  if (lastRow < 0) return { blocks: [], rtl, width: 0, truncated, formulasLeftOut };
   // Merged ranges: each row of one is a single cell as wide as the range,
   // its text in the first row only.
   const regions = new Map<number, { r0: number; c0: number; c1: number }>();
@@ -498,9 +462,7 @@ function sheetBlocks(
       if (cell?.fill) out.fill = cell.fill;
       if (cell?.color) out.color = cell.color;
       if (cell?.font && cell.font !== styles.font) out.font = cell.font;
-      if (cell?.align === 'center' || cell?.align === 'centerContinuous') out.align = 'center';
-      else if (cell?.numeric || cell?.align === 'right') out.align = 'end';
-      if (cell && !cell.numeric && /[\u0600-\u06FF]/.test(cell.text)) out.dir = 'rtl';
+      if (cell) place(out, cell, rtl);
       row.push(out);
     }
     rows.push(row);
@@ -526,6 +488,7 @@ function sheetBlocks(
     rtl,
     width: natural,
     truncated,
+    formulasLeftOut,
   };
 }
 
@@ -563,6 +526,7 @@ export function readXlsx(bytes: Uint8Array): ReadDocument {
   // Strings past what could be read leave their cells empty: the reader is told.
   let truncated = shared?.truncated === true;
   let cells = 0;
+  let formulasLeftOut = 0;
   for (const sheet of childElements(firstChild(workbook, 'sheets'), 'sheet')) {
     if ((attr(sheet, 'state') ?? 'visible') !== 'visible') continue;
     // A workbook of hundreds of full sheets: the first ones, and the reader told.
@@ -576,6 +540,8 @@ export function readXlsx(bytes: Uint8Array): ReadDocument {
     if (!xml) continue;
     const read = sheetBlocks(attr(sheet, 'name') ?? '', xml, strings, styles, from1904);
     if (!read) continue;
+    formulasLeftOut += read.formulasLeftOut;
+    if (read.blocks.length === 0) continue;
     truncated ||= read.truncated;
     for (const block of read.blocks) if (block.type === 'table') cells += block.rows.reduce((sum, row) => sum + row.length, 0);
     // A sheet wider than a portrait page goes on landscape pages.
@@ -587,5 +553,5 @@ export function readXlsx(bytes: Uint8Array): ReadDocument {
     blocks.push(...read.blocks);
   }
   const title = textOf(firstChild(parseXml(partText(parts, 'docProps/core.xml') ?? ''), 'title')).trim();
-  return { blocks, pictures: [], page, title: title || undefined, picturesLeftOut: 0, truncated };
+  return { blocks, pictures: [], page, title: title || undefined, picturesLeftOut: 0, formulasLeftOut, truncated };
 }

@@ -1,6 +1,234 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Autofill": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعبئة تلقائية"
+          }
+        }
+      }
+    },
+    "Ask AI": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل الذكاء"
+          }
+        }
+      }
+    },
+    "New": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جديد"
+          }
+        }
+      }
+    },
+    "Just added": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أُضيف للتو"
+          }
+        }
+      }
+    },
+    "Quick options": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خيارات سريعة"
+          }
+        }
+      }
+    },
+    "Turn on": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تشغيل"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس الآن"
+          }
+        }
+      }
+    },
+    "The files stay in My documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبقى الملفات في مستنداتي"
+          }
+        }
+      }
+    },
+    "Get a notification to tap when you share a file here?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد إشعارًا تضغطه عندما تشارك ملفًا هنا؟"
+          }
+        }
+      }
+    },
+    "Notify me when I share a file here": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أشعرني عندما أشارك ملفًا هنا"
+          }
+        }
+      }
+    },
+    "Shared files": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملفات المشاركة"
+          }
+        }
+      }
+    },
+    "After you share a file to ZOOD PDF, a notification opens it with one tap. It is made on this device and does not name the file.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعد أن تشارك ملفًا إلى محرر زود PDF، يظهر إشعار يفتحه بضغطة واحدة. يُنشأ الإشعار على جهازك ولا يذكر اسم الملف."
+          }
+        }
+      }
+    },
+    "Notifications are off": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإشعارات متوقفة"
+          }
+        }
+      }
+    },
+    "Allow notifications for ZOOD PDF in the Settings app, then turn this on again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح بإشعارات محرر زود PDF من تطبيق الإعدادات، ثم شغّل هذا الخيار من جديد."
+          }
+        }
+      }
+    },
+    "Your profile is empty. Add your details, and forms fill themselves from them.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملفك الشخصي فارغ. أضف بياناتك لتُملأ النماذج منها."
+          }
+        }
+      }
+    },
+    "Add my details": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إضافة بياناتي"
+          }
+        }
+      }
+    },
+    "Share a PDF here from any app and it is open when you come in": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شارك ملف PDF من أي تطبيق وستجده مفتوحًا عند دخولك"
+          }
+        }
+      }
+    },
+    "%lld new files are waiting under Just added": {
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملف جديد ينتظرك في «أُضيف للتو»"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملفان جديدان ينتظرانك في «أُضيف للتو»"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملفات جديدة تنتظرك في «أُضيف للتو»"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملفًا جديدًا ينتظرك في «أُضيف للتو»"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملف جديد ينتظرك في «أُضيف للتو»"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "A new file is waiting under Just added"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld new files are waiting under Just added"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Folders for your files, and deleted ones kept for 30 days": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "مجلدات لملفاتك، والمحذوف يبقى 30 يومًا" } }
@@ -7643,16 +7871,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "جوالك جهاز تحكم"
-          }
-        }
-      }
-    },
-    "Your profile is empty. Add your details in Settings first.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ملفك الشخصي فارغ. أضف بياناتك في الإعدادات أولًا."
           }
         }
       }

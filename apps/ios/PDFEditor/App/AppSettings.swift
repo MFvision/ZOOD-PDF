@@ -87,6 +87,8 @@ enum SettingsKey {
     static let menuStyle = "menuStyle"
     /// The screen the app opens on (`StartScreen`).
     static let startScreen = "startScreen"
+    /// The notification for shared files was offered once (`ArrivalNoticeOffer`).
+    static let arrivalNoticeOffered = "arrivalNoticeOffered"
 }
 
 /// Applies the chosen language and appearance to a scene's root view.

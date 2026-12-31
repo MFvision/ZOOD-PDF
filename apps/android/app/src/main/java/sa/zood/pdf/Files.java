@@ -77,6 +77,23 @@ final class Files {
         return dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
     }
 
+    /** The ending a file of this type is named with, for the types whose name must say what they are; else null. */
+    static String endingOf(String type) {
+        if (type == null) return null;
+        switch (type) {
+            case "application/pdf":
+                return ".pdf";
+            case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+                return ".docx";
+            case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+                return ".xlsx";
+            case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+                return ".pptx";
+            default:
+                return null;
+        }
+    }
+
     /** The type of a file by its name, as the page and other apps expect it. */
     static String mimeOf(String name) {
         String ext = extension(name);

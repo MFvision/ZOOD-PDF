@@ -234,12 +234,9 @@ fn packaged_menu_file() -> Option<std::path::PathBuf> {
 #[cfg(target_os = "windows")]
 fn packaged_write(on: bool, lang: &str, tools: &[String]) -> Result<(), String> {
     let file = packaged_menu_file().ok_or("E_IO: no local app data folder")?;
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("E_IO: {e}"))?;
-    }
     let text =
         serde_json::to_string(&packaged_menu(on, lang, tools)).map_err(|e| format!("E_IO: {e}"))?;
-    std::fs::write(&file, text).map_err(|e| format!("E_IO: {}: {e}", file.display()))
+    crate::save::keep(&file, text.as_bytes())
 }
 
 /// Whether the Store copy's menu is on: until the app writes one, the add-on
@@ -550,7 +547,7 @@ pub mod services {
             let items: Option<Retained<AnyObject>> = msg_send![pasteboard, pasteboardItems];
             let Some(items) = items else { return files };
             let count: usize = msg_send![&*items, count];
-            for index in 0..count.min(500) {
+            for index in 0..count {
                 let item: Retained<AnyObject> = msg_send![&*items, objectAtIndex: index];
                 let text: Option<Retained<NSString>> = msg_send![&*item, stringForType: &*file_url];
                 let Some(text) = text else { continue };

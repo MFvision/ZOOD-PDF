@@ -210,6 +210,7 @@ export const ARTICLES: readonly Article[] = [
     tips: [
       { ar: 'توقيعك يُحفظ على جهازك ويظهر في «وضع التوقيع» كل مرة. ولإمالته اسحب المقبض الدائري فوقه، أو استخدم أزرار الزاوية في اللوحة.', en: 'Your signature is remembered on your device and offered under Place signature every time. To tilt it, drag the round handle above it, or use the angle buttons in the panel.' },
       { ar: 'بياناتك (الاسم والعنوان والبنك) في الإعدادات › بياناتي تملأ النماذج بضغطة، وتبقى على جهازك.', en: 'Your details (name, address, bank) in Settings › My details fill forms in one click, and stay on your device.' },
+      { ar: 'لتعبئة نموذج بصوتك على الكمبيوتر: افتح «الذكاء الاصطناعي» واضغط «عبّئ هذا النموذج بالكلام». يسألك زود سؤالًا سؤالًا ويعيد عليك ما سمعه قبل أن يكتبه، ويترك لك التوقيع والإقرارات.', en: 'To fill a form by talking, on a computer: open AI and press Fill this form by talking. ZOOD asks one question at a time, says back what it heard before writing it, and leaves signatures and declarations to you.' },
       { ar: 'زود يتعلّم وأنت تعبّئ: يسألك مرة واحدة هل يحفظ ما كتبته، ثم يعرض تعبئة النموذج التالي عنك. تُوقِف ذلك أو تحذف ما حفظه من الإعدادات › بياناتي.', en: 'ZOOD learns as you fill: it asks once whether to remember what you typed, then offers to fill the next form for you. Turn this off or delete what it kept in Settings › My details.' },
     ],
     keywords: ['sign', 'signature', 'fill', 'form', 'field', 'توقيع', 'وقع', 'تعبئه', 'نموذج', 'حقل', 'امضاء'],
@@ -320,7 +321,10 @@ export const ARTICLES: readonly Article[] = [
       { ar: 'افتح الملف، ثم اختر «الذكاء الاصطناعي» من قائمة الأدوات.', en: 'Open the file, then choose AI in the tools list.', pic: 'ai-tool' },
       { ar: 'أول مرة: نزّل النموذج مرة واحدة (يعمل بعدها دون إنترنت). ثم اكتب سؤالك. الجواب يذكر الصفحة التي جاء منها.', en: 'The first time, download the model once (it then works offline). Then type your question. The answer names the page it came from.', pic: 'ai-ask' },
     ],
-    keywords: ['ai', 'chat', 'ask', 'summary', 'summarize', 'translate', 'ذكاء', 'اصطناعي', 'محادثه', 'اسال', 'سؤال', 'تلخيص', 'لخص', 'ترجمه'],
+    tips: [
+      { ar: 'على الكمبيوتر يمكنك الكلام بدل الكتابة: زر الميكروفون يكتب ما تقوله لتراجعه قبل الإرسال، وزر «تحدّث مع زود» يجيبك بصوته. يعمل كله على جهازك.', en: 'On a computer you can speak instead of typing: the microphone writes what you say for you to read before sending, and Talk with ZOOD answers you aloud. It all runs on your device.' },
+    ],
+    keywords: ['ai', 'chat', 'ask', 'talk', 'speak', 'voice', 'microphone', 'تكلم', 'صوت', 'ميكروفون', 'summary', 'summarize', 'translate', 'ذكاء', 'اصطناعي', 'محادثه', 'اسال', 'سؤال', 'تلخيص', 'لخص', 'ترجمه'],
     tour: 'ai',
     guide: tool('ai', { ar: 'هذه أداة الذكاء الاصطناعي.', en: 'This is the AI tool.' }),
   },
@@ -430,6 +434,32 @@ export const ARTICLES: readonly Article[] = [
     tour: 'sort',
     desktopOnly: true,
     guide: { steps: [{ say: { ar: 'من هنا تشغّل منطقة الإفلات أو توقفها.', en: 'Here you turn the drop zone on or off.' }, run: 'settings:quick' }] },
+  },
+  {
+    id: 'quick-view',
+    category: 'desktop',
+    title: { ar: 'اعرض أي ملف بمفتاح المسافة (ويندوز)', en: 'See any file with the Space key (Windows)' },
+    summary: {
+      ar: 'في مستكشف الملفات حدّد ملفًا واضغط مفتاح المسافة: يعرض لك زود محتواه في نافذة دون أن يفتحه. يعمل مع PDF وWord وExcel وPowerPoint والصور والنصوص والصوت والفيديو والملفات المضغوطة. كل ذلك على جهازك، ولا يتغير الملف.',
+      en: 'In File Explorer, select a file and press Space: ZOOD shows what is in it in a window, without opening it. It works with PDF, Word, Excel, PowerPoint, pictures, text, sound, video and zip files. All on your computer, and the file is never changed.',
+    },
+    steps: [
+      { ar: 'افتح مجلدًا في مستكشف الملفات (أو سطح المكتب) وانقر ملفًا مرة واحدة لتحديده.', en: 'Open a folder in File Explorer (or the desktop) and click a file once to select it.' },
+      { ar: 'اضغط مفتاح المسافة. تظهر نافذة العرض السريع وفيها الملف: صفحات المستند، أو الصورة، أو النص، أو قائمة ما في الملف المضغوط. الفيديو والصوت يبدآن فورًا.', en: 'Press Space. The Quick View window appears with the file in it: the document’s pages, the picture, the text, or the list of what a zip holds. Video and sound start playing.' },
+      { ar: 'اضغط مفاتيح الأسهم لتنتقل إلى ملف آخر، فيتبعك العرض. مرّر بعجلة الفأرة فوق النافذة لقراءة بقية الصفحات.', en: 'Press the arrow keys to move to another file and the window follows. Scroll with the mouse wheel over the window to read the other pages.' },
+      { ar: 'اضغط المسافة مرة أخرى أو Esc لإغلاق العرض. وهو يغلق وحده عندما تنتقل إلى برنامج آخر.', en: 'Press Space again, or Esc, to close it. It also closes by itself when you go to another program.' },
+      { ar: 'من النافذة نفسها: «فتح في محرر زود PDF» يفتح ملف PDF للتحرير، و«تحويل إلى PDF» يصنع PDF من ملف Word أو Excel أو PowerPoint أو صورة ويحفظه بجانب الأصل.', en: 'From the window itself: Open in ZOOD PDF opens a PDF for editing, and Make a PDF turns a Word, Excel or PowerPoint file or a picture into a PDF saved next to the original.' },
+    ],
+    tips: [
+      { ar: 'ملفات Office القديمة (.doc و.xls و.ppt) يظهر نصها وجداولها دون الصور والتنسيق. وصور الآيفون (HEIC) وملفات البرامج الأخرى تظهر صورتها إن كان ويندوز على جهازك يعرف نوعها.', en: 'Older Office files (.doc, .xls, .ppt) show their words and tables, without pictures or layout. iPhone photos (HEIC) and other programs’ files show their picture when Windows on your computer knows the kind.' },
+      { ar: 'يعمل العرض السريع ما دام زود شغّالًا. وهو يبدأ مع ويندوز بهدوء ما لم توقف «إبقاء الأدوات السريعة جاهزة» في الإعدادات › الأدوات السريعة.', en: 'Quick View works while ZOOD is running. It starts quietly with Windows, unless you turn off “Keep the quick tools ready” in Settings › Quick tools.' },
+      { ar: 'المسافة تبقى مسافة عندما تكتب: في خانة البحث، وشريط العنوان، وأثناء تغيير اسم ملف.', en: 'Space stays a space while you type: in the search box, the address bar, and while you rename a file.' },
+      { ar: 'الملف المحفوظ في السحابة فقط (OneDrive) لا يُنزَّل حتى تضغط «تنزيل وعرض».', en: 'A file kept only in the cloud (OneDrive) is not downloaded until you press Download and show.' },
+      { ar: 'لإيقافه: الإعدادات › الأدوات السريعة › «العرض السريع». وجهاز الماك فيه هذه الميزة أصلًا بمفتاح المسافة في Finder.', en: 'To turn it off: Settings › Quick tools › Quick View. A Mac already has this built in, with Space in Finder.' },
+    ],
+    keywords: ['quick view', 'quick look', 'preview', 'space', 'space bar', 'spacebar', 'peek', 'explorer', 'file explorer', 'see a file', 'معاينه', 'معاينة', 'العرض السريع', 'عرض سريع', 'مسافه', 'المسافه', 'مستكشف الملفات', 'عرض الملف'],
+    desktopOnly: true,
+    guide: { steps: [{ say: { ar: 'من هنا تشغّل العرض السريع أو توقفه.', en: 'Here you turn Quick View on or off.' }, run: 'settings:quick' }] },
   },
   {
     id: 'phone-remote',

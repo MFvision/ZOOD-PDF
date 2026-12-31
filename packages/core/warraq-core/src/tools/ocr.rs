@@ -27,7 +27,7 @@ struct Page {
     #[serde(default)]
     replace: bool,
     /// Index into the blobs of the cleaned-up page (PNG or JPEG), the whole
-    /// page as shown, straightened by `angle`, to replace the page's scan.
+    /// page as shown, its slant taken out, to replace the page's scan.
     #[serde(default)]
     image: Option<usize>,
 }
@@ -164,6 +164,38 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 }
             }
             Reply::of(&serde_json::json!({ "pages": pages }))
+        }
+        // blobs: the PDF as it was read, and as it is now. Where each page
+        // read is by now, to write what was read of it there.
+        "find_pages" => {
+            let a: LayerWords = args(json)?;
+            let mut blobs = blobs.into_iter();
+            let (Some(before), Some(now)) = (blobs.next(), blobs.next()) else {
+                return Err(CoreError::Args(
+                    "ocr.find_pages takes the PDF as it was and as it is".into(),
+                ));
+            };
+            let looks =
+                |bytes| warraq_pdf::PdfDocument::open(bytes, a.password.as_deref())?.page_looks();
+            let before = looks(before)?;
+            let places: std::collections::HashMap<_, _> = looks(now)?
+                .into_iter()
+                .enumerate()
+                .map(|(index, (id, look))| (id, (index, look)))
+                .collect();
+            let wanted = a.pages.unwrap_or_else(|| (0..before.len()).collect());
+            let (mut found, mut changed, mut gone) = (Vec::new(), Vec::new(), Vec::new());
+            for page in wanted {
+                let Some((id, look)) = before.get(page) else {
+                    continue;
+                };
+                match places.get(id) {
+                    Some((index, now)) if now == look => found.push([page, *index]),
+                    Some((index, _)) => changed.push(*index),
+                    None => gone.push(page),
+                }
+            }
+            Reply::of(&serde_json::json!({ "found": found, "changed": changed, "gone": gone }))
         }
         _ => Err(CoreError::UnknownOp(format!("ocr.{name}"))),
     }

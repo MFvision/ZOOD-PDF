@@ -19,7 +19,8 @@ struct FillableField: Identifiable, Equatable, Sendable {
     var id: String { name }
 
     var description: FieldDescription {
-        FieldDescription(name: name, label: label.isEmpty ? tooltip : label, current: current, page: page + 1)
+        FieldDescription(name: name, label: label.isEmpty ? tooltip : label, current: current, page: page + 1,
+                         hint: label.isEmpty ? "" : tooltip)
     }
 }
 
@@ -46,6 +47,15 @@ struct FillProposal: Identifiable, Equatable, Sendable {
 enum FormAutofill {
     /// How far from a field its label may be, in points.
     static let near: CGFloat = 160
+
+    /// Whether there is any text field to type into. Looks at the opening
+    /// pages: enough for a form, and quick on a book.
+    static func hasTextFields(_ pdf: PDFDocument?, pages limit: Int = 50) -> Bool {
+        guard let pdf else { return false }
+        return (0..<min(pdf.pageCount, limit)).contains { index in
+            pdf.page(at: index)?.annotations.contains { $0.type == "Widget" && $0.widgetFieldType == .text && !$0.isReadOnly } ?? false
+        }
+    }
 
     /// The text fields a person can type into, each with its label.
     @MainActor
@@ -134,6 +144,9 @@ enum FormAutofill {
             if let key = assignment.profileKey {
                 let value = profile.value(key)
                 guard !value.isEmpty else { continue }
+                // "Manager name", "Emergency phone": never the person's own,
+                // whatever a model says.
+                if WordListEngine.isSomebodyElses(field.description) { continue }
                 proposal = FillProposal(field: field, value: value, source: .profile(key), accepted: field.current.isEmpty)
             } else if let quote = assignment.documentQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty, quote.count <= 200,
                       documentText.contains(quote) {

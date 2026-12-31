@@ -1,4 +1,4 @@
-import { dominantDirection } from './blocks';
+import { dominantDirection, mapInside } from './blocks';
 import type { Block, ReadDocument, SourcePicture } from './blocks';
 import { readCsv } from './csv';
 import { documentFaces } from './faces';
@@ -171,15 +171,23 @@ export interface CreateReport {
   missingGlyphs: number;
   /** Pictures left out: on the network, in a form nothing here draws, or broken. */
   picturesLeftOut: number;
+  /** A workbook's formulas saved without a result, left blank. */
+  formulasLeftOut: number;
+  /** A Word file's comments, not drawn. */
+  commentsLeftOut: number;
+  /** Files embedded whole in a Word file, not read. */
+  embeddedLeftOut: number;
   /** A sheet or presentation was too large to take whole. */
   truncated: boolean;
   /** Files that could not be read at all. */
   unreadable: string[];
   /** Files too large to read here once uncompressed (a zip bomb, or near enough). */
   tooLarge: string[];
+  /** Scans (TIFF) with pages, or parts of pages, that could not be read. */
+  cutShort: string[];
 }
 
-type PartReport = Omit<CreateReport, 'unreadable' | 'tooLarge'>;
+type PartReport = Omit<CreateReport, 'unreadable' | 'tooLarge' | 'cutShort'>;
 
 /** Nothing could be made: which files could not be read, and which were too large to. */
 export class CreateError extends Error {
@@ -253,11 +261,9 @@ async function readablePictures(
 
 /** Image blocks whose picture could not be made readable point at nothing. */
 function dropMissing(blocks: Block[], missing: Set<number>): Block[] {
-  return blocks.flatMap((block): Block[] => {
-    if (block.type === 'image' && missing.has(block.index)) return [];
-    if (block.type === 'frame') return [{ ...block, blocks: dropMissing(block.blocks, missing) }];
-    return [block];
-  });
+  if (missing.size === 0) return blocks;
+  const left = blocks.filter((block) => block.type !== 'image' || !missing.has(block.index));
+  return mapInside(left, (inside) => dropMissing(inside, missing));
 }
 
 async function createDocument(
@@ -269,7 +275,12 @@ async function createDocument(
 ): Promise<{ bytes: ArrayBuffer; report: PartReport }> {
   const { bytes: pictures, leftOut } = await readablePictures(read.pictures, env);
   const missing = new Set(pictures.flatMap((p, k) => (p ? [] : [k])));
-  const faces = await documentFaces(env, dropMissing(read.blocks, missing), read.header ?? [], read.footer ?? []);
+  const faces = await documentFaces(
+    env,
+    dropMissing(read.blocks, missing),
+    dropMissing(read.header ?? [], missing),
+    dropMissing(read.footer ?? [], missing),
+  );
   const fonts = faces.fonts;
   // The document's own page, or the paper asked for, turned as asked.
   const own = read.page;
@@ -307,6 +318,9 @@ async function createDocument(
       pages: result.pages,
       missingGlyphs: result.missingGlyphs,
       picturesLeftOut: result.picturesLeftOut + leftOut + read.picturesLeftOut,
+      formulasLeftOut: read.formulasLeftOut ?? 0,
+      commentsLeftOut: read.commentsLeftOut ?? 0,
+      embeddedLeftOut: read.embeddedLeftOut ?? 0,
       truncated: read.truncated,
     },
   };
@@ -316,7 +330,7 @@ async function createFromPictures(
   files: readonly CreateFile[],
   options: CreateOptions,
   env: CreateEnvironment,
-): Promise<{ bytes: ArrayBuffer; report: PartReport; unreadable: string[] } | null> {
+): Promise<{ bytes: ArrayBuffer; report: PartReport; unreadable: string[]; cutShort: string[] } | null> {
   const unreadable: string[] = [];
   const blobs: ArrayBuffer[] = [];
   const kept: string[] = [];
@@ -330,7 +344,7 @@ async function createFromPictures(
   }
   if (blobs.length === 0) return null;
   const paper = options.paper === 'auto' ? 'own' : { width: PAPER[options.paper][0], height: PAPER[options.paper][1] };
-  const { result, blobs: out } = await env.callStatic<{ pages: number; leftOut: number[] }>(
+  const { result, blobs: out } = await env.callStatic<{ pages: number; leftOut: number[]; cutShort?: number[] }>(
     'create.images',
     {
       paper,
@@ -342,9 +356,10 @@ async function createFromPictures(
     blobs,
   );
   for (const k of result.leftOut) if (kept[k]) unreadable.push(kept[k]);
+  const cutShort = (result.cutShort ?? []).flatMap((k) => kept[k] ?? []);
   const bytes = out[0];
   if (!bytes) return null;
-  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, truncated: false }, unreadable };
+  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false }, unreadable, cutShort };
 }
 
 function mimeOf(name: string): string {
@@ -362,13 +377,16 @@ function mimeOf(name: string): string {
  */
 export async function createPdf(files: readonly CreateFile[], options: CreateOptions, env: CreateEnvironment): Promise<CreateResult> {
   const parts: ArrayBuffer[] = [];
-  const report: CreateReport = { pages: 0, missingGlyphs: 0, picturesLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
+  const report: CreateReport = { pages: 0, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [], cutShort: [] };
   let pictures: CreateFile[] = [];
   const add = (made: { bytes: ArrayBuffer; report: PartReport }) => {
     parts.push(made.bytes);
     report.pages += made.report.pages;
     report.missingGlyphs += made.report.missingGlyphs;
     report.picturesLeftOut += made.report.picturesLeftOut;
+    report.formulasLeftOut += made.report.formulasLeftOut;
+    report.commentsLeftOut += made.report.commentsLeftOut;
+    report.embeddedLeftOut += made.report.embeddedLeftOut;
     report.truncated ||= made.report.truncated;
   };
   const flushPictures = async () => {
@@ -379,6 +397,7 @@ export async function createPdf(files: readonly CreateFile[], options: CreateOpt
     if (made) {
       add(made);
       report.unreadable.push(...made.unreadable);
+      report.cutShort.push(...made.cutShort);
     } else report.unreadable.push(...pictures.map((p) => p.name));
     pictures = [];
   };

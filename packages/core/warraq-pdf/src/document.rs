@@ -2,10 +2,12 @@
 use crate::crypt::{self, CryptError};
 use crate::{Error, Result};
 use lopdf::{Document, LoadOptions, Object, ObjectId};
+use std::sync::Arc;
 
 pub struct PdfDocument {
     pub(crate) doc: Document,
-    original: Vec<u8>,
+    /// Shared with the rasterizer (`shared_bytes`), which reads the same file.
+    original: Arc<Vec<u8>>,
     pub(crate) pages: Vec<ObjectId>,
     /// Highest object id present when the document was opened: everything above
     /// it was added by us and must go into an incremental update.
@@ -79,7 +81,8 @@ pub fn decode_text_string(bytes: &[u8]) -> String {
 }
 
 impl PdfDocument {
-    pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Self> {
+    pub fn open(bytes: impl Into<Arc<Vec<u8>>>, password: Option<&str>) -> Result<Self> {
+        let bytes = bytes.into();
         let password = password.unwrap_or("");
         // lopdf 0.45 authenticates while it parses and keeps a single object of
         // any file it cannot open there and then, so encrypted files are loaded
@@ -135,7 +138,7 @@ impl PdfDocument {
         let base_max_id = doc.max_id;
         Self {
             doc,
-            original: Vec::new(),
+            original: Arc::default(),
             pages,
             base_max_id,
             touched: Default::default(),
@@ -253,6 +256,12 @@ impl PdfDocument {
         &self.original
     }
 
+    /// The file as it was opened, to be read by someone else as well: the same
+    /// bytes, not a copy of them.
+    pub fn shared_bytes(&self) -> Arc<Vec<u8>> {
+        Arc::clone(&self.original)
+    }
+
     pub fn page_count(&self) -> usize {
         self.pages.len()
     }
@@ -273,7 +282,8 @@ impl PdfDocument {
     ) -> Option<&'a Object> {
         // Bounded: a hostile file can make its `/Parent` chain a loop.
         for _ in 0..64 {
-            if let Ok(v) = dict.get(key) {
+            // A key given as `null` is a key not given (ISO 32000 §7.3.9).
+            if let Some(v) = dict.get(key).ok().filter(|v| !v.is_null()) {
                 return Some(v);
             }
             let parent = dict.get(b"Parent").ok()?.as_reference().ok()?;

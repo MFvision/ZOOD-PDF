@@ -256,6 +256,17 @@ In priority order. Each is evidenced in the code and tied to bugs the owner or t
   `docs/testing/conversion-scores.md` carry over as the proof, and the iPhone gets the same
   output.
 - **Effort:** 3 to 5 weeks. **Risk:** medium, well fenced by the existing scores.
+- **Not in version 1.0 (recommendation of 2026-12-31).** Moving it is the right end, not the
+  right moment. (a) What it gains is speed and one place for a fix; it corrects no wrong output
+  by itself. (b) The engine is already 43 to 44 % of an export's time (measured: 65.8 of 152 ms
+  a page of text, 154.6 of 349 ms a scanned page, `docs/testing/benchmarks.md`), so even if all
+  the script's share vanished an export would be a little over twice as fast (inferred). (c) The
+  converters are being corrected right now against the owner's own files; a rewrite would throw
+  away proof that has only just been gained, and 1.0 is meant to stand for months. (d) Much of
+  the script's share is likely one piece of work, writing each page picture as a PNG on the
+  page's own thread (`export/png.ts`; inferred, not profiled): that can be moved on its own, in
+  days, with the same bytes as its test. Take the move up after 1.0, one format at a time, Word
+  first, each switched on only when it scores no lower than the script it replaces.
 
 ### R6. Positions and scales converted in many places
 
@@ -296,7 +307,7 @@ In priority order. Each is evidenced in the code and tied to bugs the owner or t
    minute; the engine's extra copy on open; Organize's undo as whole files; reading the text
    once in the background, and not waiting for the second engine, so that search answers at
    once.
-5. **R5**, Office conversion into the engine (3 to 5 weeks).
+5. **R5**, Office conversion into the engine (3 to 5 weeks), after version 1.0.
 6. **R4**, **R6**, **R7** alongside, as the code is touched.
 
 About three months of one engineer's work in total, shipped in small pieces, each behind a

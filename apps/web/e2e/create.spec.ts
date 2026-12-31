@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { chooseTool, documentStatus, test } from './helpers';
+import { damagedScan } from './quickHost';
+import { openQuick } from './quickWindow';
 
 /** A file of `tests/fixtures/create`, Arabic files written by `make_fixtures.py`. */
 const fixture = (name: string) => fileURLToPath(new URL(`../../../tests/fixtures/create/${name}`, import.meta.url));
@@ -100,6 +102,21 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     expect(await pageCount(page)).toBe(6);
   });
 
+  test('a scan with a damaged page is made into a PDF of the rest, and named', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openCreate(page);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), panel(page).getByRole('button', { name: 'Add files…' }).click()]);
+    await chooser.setFiles([
+      { name: 'whole.gif', mimeType: 'image/gif', buffer: readFileSync(fixture('picture.gif')) },
+      { name: 'scan.tiff', mimeType: 'image/tiff', buffer: damagedScan() },
+    ]);
+    await panel(page).getByRole('button', { name: 'Create PDF', exact: true }).click();
+    await expect(status(page)).toHaveText('Made “whole + 1.pdf”.', { timeout: 60_000 });
+    expect(await pageCount(page)).toBe(2);
+    await expect(panel(page).getByRole('alert')).toContainText('Some pages could not be read');
+    await expect(panel(page).getByRole('alert')).toContainText('scan.tiff');
+  });
+
   test('a scan made into a PDF is then read with Scan & OCR', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openCreate(page);
@@ -114,6 +131,37 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     const text = await readBack(page);
     // As Scan & OCR reads this scan on its own (e2e/ocr.spec.ts).
     expect(words.filter((w) => text.includes(w)).length / words.length).toBeGreaterThan(0.55);
+  });
+
+  test('a workbook whose totals were never worked out is said to have blank ones, in the panel and in the quick window', async ({ page, context, stayLocal: _ }) => {
+    await createFromHome(page, ['unsaved-totals.xlsx']);
+    await expect(panel(page).getByText('Formulas saved without a result, left blank: 1.')).toBeVisible();
+    const text = await readBack(page);
+    for (const said of ['1,500.00', '2,250.50', 'Total']) expect(text).toContain(said);
+
+    // The quick window closes by itself when all went well: here it stays, and says what is missing.
+    const quick = await context.newPage();
+    const window = await openQuick(quick, { tool: 'topdf', files: [{ name: 'rent.xlsx', bytes: readFileSync(fixture('unsaved-totals.xlsx')) }] });
+    await expect(quick.locator('.quick-summary')).toContainText('Formulas saved without a result, left blank: 1.', { timeout: 60_000 });
+    await expect(quick.locator('.quick-summary')).not.toContainText('All done');
+    await quick.waitForTimeout(2_000);
+    expect(await window.closed()).toBe(false);
+    expect((await window.written()).map((file) => file.name)).toHaveLength(1);
+  });
+
+  test('a file that could not be put into the one PDF is named in the quick window', async ({ page, stayLocal: _ }) => {
+    await openQuick(page, {
+      tool: 'topdf',
+      files: [
+        { name: 'rent.xlsx', bytes: readFileSync(fixture('budget-ar.xlsx')) },
+        { name: 'broken.docx', bytes: new TextEncoder().encode('not a document') },
+      ],
+    });
+    await page.getByLabel('Put them all in one PDF').check();
+    await page.getByRole('button', { name: /^(Convert to PDF|Run on 2 files)$/ }).click();
+    // On the file's own line, which is not ticked: the one PDF was made without it.
+    await expect(page.locator('.quick-files li', { hasText: 'broken.docx' })).toContainText('Could not be read: broken.docx.', { timeout: 60_000 });
+    await expect(page.locator('.quick-summary')).not.toContainText('All done');
   });
 
   test('a Word file dropped on the window is made into a PDF, and a file it cannot read is named', async ({ page, stayLocal: _ }) => {

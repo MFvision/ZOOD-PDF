@@ -327,6 +327,7 @@ fn report_json(report: &FormReport) -> Value {
                 "value": f.value,
                 "tooltip": f.tooltip,
                 "readOnly": f.read_only,
+                "maxLength": f.max_length,
                 "widgets": f.widgets.iter().map(|w| json!({ "page": w.page, "rect": w.rect })).collect::<Vec<_>>(),
                 "scripts": {
                     "keystroke": f.keystroke,
@@ -551,6 +552,8 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 .next()
                 .filter(|b| !b.is_empty())
                 .and_then(|b| warraq_pdf::PdfDocument::open(b, a.password.as_deref()).ok());
+            // Shared, not copied: most files need nothing redrawn and go back as they came.
+            let pdf = std::sync::Arc::new(pdf);
             let mut doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
             let more: Vec<Vec<u8>> = blobs.filter(|b| !b.is_empty()).collect();
             let faces: Vec<&[u8]> = std::iter::once(font.as_slice())
@@ -564,13 +567,15 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 })
             };
             if report.fields + report.comments == 0 {
+                drop(doc);
+                let pdf = std::sync::Arc::try_unwrap(pdf).unwrap_or_else(|pdf| pdf.to_vec());
                 return Ok(Reply::of(&answer(false))?.with_blob(pdf));
             }
             let bytes = match doc.save_incremental() {
                 Ok(bytes) => bytes,
                 // Never trade a file's protection for its appearances.
                 Err(_) if doc.was_encrypted() => {
-                    return Ok(Reply::of(&answer(false))?.with_blob(pdf));
+                    return Ok(Reply::of(&answer(false))?.with_blob(pdf.to_vec()));
                 }
                 Err(_) => doc.save_to_vec()?,
             };

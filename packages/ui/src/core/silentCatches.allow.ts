@@ -60,8 +60,8 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Closing or freeing a handle, a recogniser or an engine that is no longer needed: nothing the person did or kept depends on it.",
   },
   "ask/presence.ts": {
-    count: 2,
-    why: "The bubble's settings: `null` is shown as \"not available on this system\" by the settings page.",
+    count: 1,
+    why: "Reading the bubble's settings: `null` is shown as \"not available on this system\" by the settings page.",
   },
   "ask/quick.ts": {
     count: 1,
@@ -72,7 +72,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Reading the screen for a question: without a picture or text of the window the answer says it could not see it.",
   },
   "ask/settingsBook.ts": {
-    count: 4,
+    count: 5,
     why: "Reading the ring's and the menu's present state to word an answer: without it the answer names the setting without its value.",
   },
   "ask/voice.ts": {
@@ -211,10 +211,6 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     count: 1,
     why: "Closing or freeing a handle, a recogniser or an engine that is no longer needed: nothing the person did or kept depends on it.",
   },
-  "remote/PresentMode.tsx": {
-    count: 1,
-    why: "Telling the desktop host about a window's state (move, hide, warm a model, pause, watch clicks): the next call says it again, and nothing is kept.",
-  },
   "remote/TwinCard.tsx": {
     count: 1,
     why: "The card's first read of its status: the status event that follows fills it.",
@@ -264,7 +260,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Speech that is stopped or replaced rejects by design; a real failure is shown by the Read aloud bar's own notice.",
   },
   "state/AppContext.tsx": {
-    count: 5,
+    count: 4,
     why: "Reading a tab's bytes where the fallback (the bytes already held, or the next tab) is on the next line; the queue of files opened from outside, where each file says its own failure; and committing a form field before a save, which the save then checks.",
   },
   "state/underWay.ts": {

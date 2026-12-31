@@ -49,8 +49,7 @@ function AskBubble() {
     const root = document.documentElement;
     root.classList.add('ask-bubble-page');
     const stops = [
-      onHostEvent<unknown>('ask://listen', () => setListening(true)),
-      onHostEvent<unknown>('ask://heard', () => setListening(false)),
+      onHostEvent<boolean>('ask://listen', (on) => setListening(on)),
       onHostEvent<boolean>(BUBBLE_DRAG_EVENT, (over) => setFilesOver(over)),
     ];
     return () => {

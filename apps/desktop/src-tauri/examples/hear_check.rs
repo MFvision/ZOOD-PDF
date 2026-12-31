@@ -7,6 +7,9 @@
 //! cargo run --release --example hear_check -- MODEL.gguf PROJECTOR.gguf WORDS.txt a.wav b.wav …
 //! ```
 //!
+//! HEAR_GRAMMAR holds the answer to a grammar, as the chat's talking does
+//! (`ask::talk::spoken_in`).
+//!
 //! WORDS.txt holds the person's words, one a line. Never part of the app.
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -101,7 +104,7 @@ fn main() {
                 } else {
                     messages
                 },
-                grammar: None,
+                grammar: std::env::var("HEAR_GRAMMAR").ok(),
                 max_tokens: 400,
                 context_tokens: Some(4096),
                 keep_instructions: false,

@@ -118,9 +118,17 @@ export function useKeyboardShortcuts(): void {
 
       // In a text field Undo and Redo are the typing's. Handled here, not left
       // to the browser, so the macOS menu bar's Undo never runs on top of it.
-      if (key === 'z' && isEditable(event.composedPath()[0] as Element)) {
+      // Ctrl+Y redoes too, as in every Windows program: it did so only while
+      // EmbedPDF's view had the keyboard, and did nothing in Edit or Organize.
+      const redoes = key === 'y' && event.ctrlKey && !event.shiftKey && !isApplePlatform();
+      if ((key === 'z' || redoes) && isEditable(event.composedPath()[0] as Element)) {
         event.preventDefault();
-        document.execCommand(event.shiftKey ? 'redo' : 'undo');
+        document.execCommand(event.shiftKey || redoes ? 'redo' : 'undo');
+        return;
+      }
+      if (redoes) {
+        event.preventDefault();
+        if (hasDocument) services.viewCommand('redo');
         return;
       }
 

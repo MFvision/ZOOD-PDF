@@ -3,7 +3,7 @@ import { readJson, writeJson } from '../state/preferences';
 import { SHEET_QUERY } from '../shell/sheetDrag';
 import { getSettings } from '../state/settings';
 import type { OpenZoom, PageLayout } from '../state/settings';
-import { commandActive, runCommand, setZoom, zoomNow } from './embedControl';
+import { capability, commandActive, embedScroller, runCommand, setZoom, zoomNow } from './embedControl';
 import type { EmbedZoom } from './embedControl';
 
 /**
@@ -92,15 +92,54 @@ export function applyOpenSettings(registry: PluginRegistry, file: string): void 
   applyPageLayout(registry, settings.pageLayout);
   // One page at a time fits each page already.
   if (settings.pageLayout !== 'single') setZoom(registry, zoom);
-  // A small page (a receipt photographed and made into a PDF) fitted to the
-  // width came up blurred and cut off at 279 %: the whole page instead
-  // (First Five, Rami, 2026-10-31).
-  if (settings.pageLayout !== 'single' && settings.openZoom === 'fit-width') {
-    setTimeout(() => {
-      const now = zoomNow(registry);
-      if (now !== null && now > FIT_WIDTH_MOST) setZoom(registry, 'fit-page');
-    }, 120);
-  }
+  if (settings.pageLayout !== 'single' && settings.openZoom === 'fit-width') wholeWhenSmall(registry);
+}
+
+/** How often, and how many times, the room a file opens in is looked at. */
+const ROOM_LOOK_MS = 120;
+const ROOM_LOOKS = 9;
+
+/**
+ * A small page (a receipt photographed and made into a PDF) fitted to the
+ * width came up blurred and cut off at 279 %: the whole page instead (First
+ * Five, Rami, 2026-10-31).
+ *
+ * Judged on the room there really is. The thumbnails take theirs a moment
+ * after the width was fitted, sooner or later as the computer is quick or
+ * slow, and it was judged once, on the width from before: an A4 file opened
+ * as the whole page in a window of 1280 px, the desktop app's first one,
+ * where its width fits at 115 % (the settings proof, 2026-12-21). So it is
+ * fitted and judged again whenever the room has changed, until the view has
+ * had time to settle, and not once the zoom is somebody else's: the person's
+ * own, or another file's.
+ */
+function wholeWhenSmall(registry: PluginRegistry): void {
+  const showing = () => capability<{ getActiveDocumentId(): string | null }>(registry, 'document-manager')?.getActiveDocumentId() ?? null;
+  const asked = () => capability<{ getState(): { zoomLevel?: unknown } }>(registry, 'zoom')?.getState().zoomLevel;
+  const file = showing();
+  let set: 'fit-width' | 'fit-page' = 'fit-width';
+  let judged = 0;
+  const look = (left: number) => {
+    try {
+      if (showing() !== file || asked() !== set) return;
+      const room = embedScroller()?.clientWidth ?? 0;
+      if (room !== judged) {
+        judged = room;
+        set = 'fit-width';
+        setZoom(registry, set);
+        const now = zoomNow(registry);
+        if (now !== null && now > FIT_WIDTH_MOST) {
+          set = 'fit-page';
+          setZoom(registry, set);
+        }
+      }
+    } catch {
+      // The file was closed meanwhile: there is nothing left to fit.
+      return;
+    }
+    if (left > 1) setTimeout(() => look(left - 1), ROOM_LOOK_MS);
+  };
+  setTimeout(() => look(ROOM_LOOKS), ROOM_LOOK_MS);
 }
 
 const SIDEBAR = 'panel:toggle-sidebar';
@@ -126,6 +165,15 @@ export function pagePanelOpen(registry: PluginRegistry): boolean {
 
 export function setPagePanel(registry: PluginRegistry, open: boolean): void {
   if (commandActive(registry, SIDEBAR) !== open) runCommand(registry, SIDEBAR);
+}
+
+/**
+ * The page thumbnails of a file that comes back on screen (another tab, then
+ * this one): as they were when it was left. Not where they would cover the
+ * page (`sheetWidth`), as when a file is first opened.
+ */
+export function comeBackPanel(registry: PluginRegistry, open = getSettings().pagePanel): void {
+  setPagePanel(registry, open && !sheetWidth());
 }
 
 /* ---- Night reading and page order --------------------------------------- */

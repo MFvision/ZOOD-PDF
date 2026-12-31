@@ -146,6 +146,9 @@ jobs:
           sha256sum out/*
 
       - uses: actions/upload-artifact@v4
+        # A full artifact store (an account-wide quota) must not stop the pre-release
+        # below; the smoke test, which needs these files, then says it has none.
+        continue-on-error: true
         with:
           name: zood-pdf-android
           path: out/

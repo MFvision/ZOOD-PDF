@@ -15,6 +15,8 @@ export interface CoreRuntime {
   status: CoreStatus;
   documents: Map<number, CoreDocument>;
   nextDocumentId: number;
+  /** The bytes of memory the engine holds: WebAssembly's grows and is never given back while the worker lives. */
+  heldBytes?: () => number;
 }
 
 export function createRuntime(module: CoreModule, status: CoreStatus): CoreRuntime {
@@ -236,7 +238,7 @@ export function handleRequest(runtime: CoreRuntime, request: CoreRequest): Handl
       const doc = runtime.documents.get(request.doc);
       doc?.free();
       runtime.documents.delete(request.doc);
-      return plain(null);
+      return plain(runtime.heldBytes?.() ?? null);
     }
     default: {
       const unknown = request as { kind: string };

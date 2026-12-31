@@ -208,6 +208,7 @@ const SHORTCUT_ROWS: ReadonlyArray<{ keys: string; labelKey: TKey; only?: 'apple
   { keys: 'Mod+A', labelKey: 'shortcuts.selectAll' },
   { keys: 'Mod+Z', labelKey: 'shortcuts.undo', command: 'undo' },
   { keys: 'Mod+Shift+Z', labelKey: 'shortcuts.redo', command: 'redo' },
+  { keys: 'Mod+Y', labelKey: 'shortcuts.redo', only: 'other' },
   { keys: 'Mod+=', labelKey: 'shortcuts.zoomIn', command: 'zoom-in' },
   { keys: 'Mod+-', labelKey: 'shortcuts.zoomOut', command: 'zoom-out' },
   { keys: 'Mod+0', labelKey: 'shortcuts.fitPage', command: 'fit-page' },

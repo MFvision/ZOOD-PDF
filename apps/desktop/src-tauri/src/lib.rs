@@ -20,6 +20,7 @@ pub mod cloud;
 pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
+pub mod drives;
 pub mod fonts;
 pub mod geometry;
 pub mod kept;
@@ -36,6 +37,7 @@ pub mod print;
 pub mod profile;
 pub mod putaway;
 pub mod quick;
+pub mod quick_view;
 pub mod quit;
 pub mod recent;
 pub mod remote;
@@ -411,7 +413,7 @@ fn read_file_bytes<R: Runtime>(
             path.display()
         ));
     }
-    if !app.fs_scope().is_allowed(&path) {
+    if !session::is_chosen(&app, &path) {
         let refused = format!(
             "E_SCOPE: {} was not chosen through the file dialog or dropped on the window",
             path.display()
@@ -430,6 +432,14 @@ fn read_file_bytes<R: Runtime>(
             Err(e) => e.clone(),
         }
     ));
+    // "No such file", for a file whose whole drive is not connected.
+    let read = read.map_err(|e| {
+        if drives::Drives::default().away(&path) {
+            format!("E_AWAY: the drive of {} is not connected", path.display())
+        } else {
+            e
+        }
+    });
     read.map(tauri::ipc::Response::new)
 }
 
@@ -476,9 +486,11 @@ pub fn run() {
         .manage(places::PlacesState::default())
         .manage(updates::UpdateState::default())
         .manage(updates::UnsavedState::default())
+        .manage(quit::AskingState::default())
         .manage(remote::RemoteState::default())
         .manage(remote::twin::TwinState::default())
         .manage(ask::AskState::default())
+        .manage(ask::talk::TalkState::default())
         .on_menu_event(|app, event| match event.id().as_ref() {
             ring::TRAY_OPEN => {
                 quick::show_editor(app);
@@ -597,6 +609,7 @@ pub fn run() {
             core_bridge::doc_close,
             core_bridge::doc_page_count,
             core_bridge::doc_page_size,
+            core_bridge::doc_page_sizes,
             core_bridge::doc_render_page,
             core_bridge::doc_extract_text,
             core_bridge::doc_text_lines,
@@ -663,6 +676,7 @@ pub fn run() {
             updates::update_install,
             updates::unsaved_report,
             quit::open_report,
+            quit::unsaved_answer,
             quit::quit_ask_get,
             quit::quit_ask_set,
             quit::close_words,
@@ -681,6 +695,10 @@ pub fn run() {
             ring::ring_done,
             ring::ring_configure,
             ring::ring_settings,
+            quick_view::peek_current,
+            quick_view::peek_close,
+            quick_view::peek_picture,
+            quick_view::peek_open,
             sort::sort_job,
             sort::sort_look,
             sort::sort_made,
@@ -754,6 +772,10 @@ pub fn run() {
             presence::presence_configure,
             ask::ask_transcribe,
             ask::ask_microphones,
+            ask::talk::talk_listen,
+            ask::talk::talk_stop,
+            ask::talk::talk_drop,
+            ask::talk::talk_transcribe,
             ask::ask_think,
             ask::ask_moment,
             ask::ask_step_tool,
@@ -811,13 +833,21 @@ pub fn run() {
                 quit::close_asking(window, api);
                 return;
             }
+            // The phone remote looks at the document window used last.
+            if let WindowEvent::Focused(true) = event {
+                remote::desk::focused(window.app_handle(), window.label());
+                return;
+            }
             if let WindowEvent::Destroyed = event {
                 let app = window.app_handle();
+                remote::desk::gone(app, window.label());
                 if let Some(bridge) = app.try_state::<core_bridge::CoreBridge>() {
                     bridge.window_closed(window.label());
                 }
                 // A quick tool's window closed by its own button: Ask ZOOD, if it waits on it, is told.
                 quick::window_gone(app, window.label());
+                // Its chat's microphone closes with it.
+                ask::talk::closed(app, window.label());
                 let others = app.webview_windows().keys().any(|label| {
                     label != window.label() && label != ring::LABEL && label != sort::ZONE_LABEL
                 });

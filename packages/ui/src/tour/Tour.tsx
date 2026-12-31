@@ -25,6 +25,7 @@ import { FoldersScene } from './foldersScene';
 import { SortScene } from './sortScene';
 import { TabsScene } from './tabsScene';
 import { showHomeView } from '../home/homeView';
+import { isApplePlatform } from '../shell/menuModel';
 import { openSupportAt } from '../support/open';
 import './tour.css';
 
@@ -77,7 +78,8 @@ export function WelcomeTour() {
     const seen = readJson<{ version?: number }>(SEEN_KEY, {}).version ?? 0;
     if (!desktop || seen >= TOUR_VERSION) return;
     const show = () => dispatch({ type: 'DIALOG', dialog: 'tour' });
-    const fresh = newChapters(seen, ask, desktop);
+    // Quick View came to Windows only: a Mac is not told its quick tools changed.
+    const fresh = newChapters(seen, ask, desktop, desktop && !isApplePlatform());
     if (fresh === null) openTourAt('welcome', show);
     else if (fresh.length > 0) openTourWith(fresh, show);
     else writeJson(SEEN_KEY, { seen: true, version: TOUR_VERSION });

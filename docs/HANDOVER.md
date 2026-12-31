@@ -9,6 +9,161 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Version 1.0, put together in one place (2026-12-31, draft pull request 165)
+
+The owner wants one final version, 1.0, with every known fault fixed and checked. Each fix was made
+on its own branch on top of #149; this branch joins them, one at a time, and only at a commit the
+bug list (`docs/bugs/BUGS.md`, #153) records as passed. The pull request's text says what is in, what
+waits and why, and what was joined by hand. Nothing is released or merged into `app` from here.
+
+- **The base is `app`, not #149's branch,** although the work stands on #149 at `3ff0143b`: that
+  branch moved on with work that has not passed, it then conflicted, and GitHub starts no checks on
+  a pull request that conflicts.
+- **The quick tools (#162)** put every chosen file, page and picture in what they make, or say what
+  they left out: more than 500 files, Accessibility past 2,000 pages, a saved page list, the number
+  boxes. Quick Convert to PDF says the same things as the Create panel.
+- **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
+  can blank a page after a text edit.
+- **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
+  downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+- **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
+  (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
+- **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
+  typed too: a joined spec once did not compile), then the unit tests.
+- **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
+  this version on a real Windows PC, Mac or phone yet.
+
+## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
+
+The owner asked for it for version 1.0: speak instead of typing in the AI chat, hear the answer, and
+have ZOOD ask a form's questions one by one and write the answers in. It is the desktop app's only
+(`canTalk`), built from what was there: Ask ZOOD's microphone, hearing model and voices, and My
+details. No cloud, no new download, no change to Ask ZOOD's instructions or models.
+
+- **Where:** `packages/ui/src/ai/talk/` and `src-tauri/src/ask/talk.rs`. `formQuestions.ts` turns the
+  form into questions, `answers.ts` reads what was said (rules, never a model), `formTalk.ts` is the
+  conversation, `fillForm.ts` writes one answer and reads it back.
+- **What it will not do:** write anything not said back and confirmed (only a choice said in its own
+  words, and a "yes" to a tick box, go straight in); offer My details for somebody else's field;
+  touch a field filled in by hand meanwhile, or another document; tick what agrees or declares; ask
+  for a password, a card or a signature. A box whose words are not clear is left, and counted at the
+  end.
+- **A lone Arabic «نعم» or «لا» was misheard** by the hearing model, which guesses the language from
+  the sound: 7 of 38 recordings of Arabic speakers were read as said, and 37 (34 with the smaller
+  model) once held to the language of the question (`talk::spoken_in`). Telling the model which words
+  to expect was tried and thrown out: it heard «لا» as «نعم». Holding it to Arabic and
+  English at once was no help (12 of 38, and three «نعم» came out as "No."), so a yes or a no is held
+  to the one language it was asked in.
+- **An English "no" to a question asked in Arabic** was once written «نعم» (1 of 12 speakers, on each
+  model). So a lone «نعم» is read again as English, and where that says "no" the person is asked again
+  (`ask::words_in`). By the two sets of readings put together, 34 of the 38 then pass at once and 3
+  are asked again; with the smaller model 28 and 6. The second reading takes about as long as the
+  first. `ask_transcribe` takes the same `langs`, for Ask ZOOD to send while it waits for an answer.
+- **Tried:** `e2e/talk-form.spec.ts` (10 tests, both languages, the saved file read back) with a
+  played microphone, voice and hearing model; the real hearing model on Linux with recordings, digits
+  by seven speakers among them (69 of 70 right). The two readings in a row were not run inside the app.
+- **Not tried:** a real microphone or voice, Windows, a Mac, and how long an answer takes there. Dates
+  and e-mails were only heard from a synthetic voice.
+
+## Mistakes that kept coming back, made impossible (2026-12-31, the owner's `/pstack:correct`)
+
+The owner ran pstack's "correct": find the mistakes that happened twice or more, and make each one
+fail a check rather than add another rule. The table of every rule and what stops it is in
+`CLAUDE.md`, "What stops each mistake". Built on top of the pull request below (#149).
+
+- **Settings that could be lost.** The scan found six places the clean-up of 2026-12-21 had
+  missed: the quick tools ring with the drop panel and "Keep the quick tools ready", Put away, the
+  bubble, "ask before Quit", the Store copy's menu, and Ask ZOOD's list of what it made. Each
+  overwrote its file in place, so the app stopped halfway left it empty and the setting back at
+  its default. They now go through `save::keep`. The bubble's failed write was also hidden; it is
+  now said. A dragged bubble's place is written once it has been still for 0.3 s.
+- **New checks:** `src-tauri/tests/one_way.rs` (settings, positions), `apps/web/e2e/freshBuild.ts`
+  (browser tests refuse an old build or the stand-in engine), `scripts/ci/release-base.sh` (a
+  release lacking merged work is not built), `apps/web/src/workflows.test.ts` (artifact uploads,
+  one Rust version). Each was run on the commits where its mistake was made, and failed there.
+- **Not done, with the reason in the table:** browser tests that act too early, fixes made on the
+  desktop and not on the iPhone, a tool's result kept without its document.
+- **Not tried:** nothing here has run on Windows or a Mac. The lines for the Store copy's menu
+  (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
+  their first proof. The bubble's delayed write was compiled, not watched on a screen. The
+  release's new first job runs at the next release.
+## Undo and Redo: one history for the document (2026-12-31, E1 to E6 of `docs/bugs/BUGS.md`)
+
+Undo was lost on leaving Edit or Organize pages, did nothing for pages changed in the reading view's
+panel or for Flatten, and was emptied by looking at another open file; Ctrl+Y did not redo in Edit.
+Each tool had a history of its own, dropped when the file changed hands. Now there is one, in
+`state.edit.stack`, with copies of the file in `edit/fileCopies.ts` and the background tabs'
+histories in `edit/tabHistories.ts`.
+
+- **On purpose, no Undo:** past a redaction (marked, applied, or hidden information removed), and
+  past leaving a file while layers are shown by choice.
+- **In one step:** what was drawn or filled in before Edit, Organize, a page change or another tab.
+  A short note says so when it is undone.
+- **Tried, and where:** `apps/web/e2e/undo.spec.ts` and the specs around it, in the web build on
+  Linux. Nothing was run on Windows or on a Mac.
+- **Found on the way, and fixed:** Save pressed straight after two quick Undos or Redos could write
+  the file without the last one, and call it saved. The page view is now given a file in one place
+  only (`giveView` in `AppContext.tsx`): never call `truth.viewGiven` from an effect.
+- **For whoever runs `lifecycle.spec.ts` in a cloud session:** set `LANG=C.UTF-8`. Its files have
+  Arabic names, and without it the browser cannot open them.
+## Phone typing, two windows, and "Allow this phone?" (2026-12-31)
+
+- **Typing on the phone never reached the PC (open since 0.4.24).** Cause, measured: every message
+  to the PC carries its number in a field named `s`, and the letters were in a field named `s` too,
+  so the number was written over them. A message can no longer have such a field (it does not
+  compile). Also fixed: an emoji took the letter before it when deleted; more than 50 letters could
+  not be cleared; a paste stopped at 500 letters; letters typed while the link was down were lost
+  without a word (they are now numbered, sent again, and typed once; after 60 s the phone says
+  they were lost). A phone page left open across an update loads itself again.
+- **Two document windows both obeyed the phone,** and one signature went into both files. One
+  window is the phone's now (`remote/desk.rs`: the one presenting, else the one used last), and a
+  signature names the file it was drawn on. The page also heard events meant for other windows
+  (`core/host-tauri.ts` listened to all): a dropped file or a macOS menu command could act in every
+  window. It listens as its own window now.
+- **"Allow this phone?" was not shown in Present mode** and was gone after it. It stays, and no key
+  that turns a page answers it (Esc does, with "Don't allow").
+- **Smaller phone faults, the same day:** a phone whose Wi-Fi blinked before Allow was refused, and
+  remembered with a key it never got (`server::Asking` keeps the question for it); pairing one
+  phone again and again pushed the others out; a damaged list of phones was written over; the
+  trackpad ignored slow fingers, clicked for a touch the phone took away and could leave the
+  mouse button down (`phone/pad.ts`); messages over 240 a second were dropped, the laser's end with
+  them; a sent file was gone from the list after another tab, "Sending" stayed for good, and a copy
+  was called done without the computer's answer. A click lost with the link put the next words in
+  the first box: a click keeps its place among the letters now (`phone/typing.ts`), and what
+  follows a lost one is held back and said. Half an emoji no longer cuts the phone off.
+  PC control or the remote switched off in the middle of a drag left the computer's mouse button
+  down; it is let go now (`Shared::let_go`). A copy of more than 100,000 letters was cut without a
+  word; up to 2,000,000 go whole, and a longer one is refused and said.
+- **Tests:** `e2e/remote-desk.spec.ts` (7), `e2e/remote-typing.mjs` (23, by hand), `remote/desk.rs`.
+  They failed before the fixes (`desk.rs` is new code). The two windows, the question and the signature were also tried in the real
+  desktop app on Linux with a phone page in Chrome.
+- **Not tried:** the app on Windows or macOS, a real phone. Typing into other programs (Word, a browser), Enter
+  and the arrows there: nothing in ZOOD swallows them. Letters, Enter, arrows and delete did reach a
+  real Windows text box on GitHub's machine (2026-12-31,
+  `typing_enter_and_arrows_reach_a_windows_text_box`, run by CI); his own programs need his PC.
+
+## Present showed a black screen on AI-made PDFs (2026-12-31)
+
+He pressed Present on PDFs made with AI tools, on the PC and from the phone, and got a black
+screen that turning the phone's black page off did not bring back.
+
+- **Cause (measured):** those files are full of colour gradients, which take ZOOD's own renderer
+  seconds a page. Present drew the page again for every size the window passed through on its way
+  to full screen, threw each away, and showed nothing until the last was done; the phone's page
+  pictures stood in the same line. A Chrome-made slide at 200% was black for 32 s, a plain report
+  0.5 s. A page that could not be drawn stayed black for good, with no words.
+- **Now:** one page at a time, the big screen first, nothing drawn that is no longer wanted
+  (`remote/pageQueue.ts`); a soft picture at once, then sharp (`remote/usePresentedPage.ts`): the
+  same slide shows after 1 s. The pages beside it are ready before they are turned to. Waiting and
+  failing are said on the screen.
+- **Also found:** a soft mask whose group names no colour space was dropped, so gradient headings
+  were solid bars without words. Fixed in the engine (`vendor/hayro-interpret/ZOOD-PATCHES.md`, 5).
+- **Tests:** `e2e/present.spec.ts` (button, phone, a page that fails), `remote/pageQueue.test.ts`,
+  `warraq-core/tests/soft_masks.rs`; the new ones failed before the fix, except the queue's, whose
+  code is new.
+- **Not proven:** the desktop app itself on Windows or a Mac, a real phone, a real second screen
+  (Present fills the screen the window is on; there is no separate second-screen mode). None of his
+  own files was at hand: the cause is measured on files made the same way.
 ## Keys on marks, signatures and filled forms (2026-12-31, branch `claude/project-thread-v2rmua`)
 
 Rows G1, G2, G4 and G5 of the bug list (`docs/bugs/BUGS.md`), for version 1.0. Each has a test
@@ -41,6 +196,81 @@ committed before its fix, failing there and passing after.
   field there is as before.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
+## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
+
+- **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
+  until it is saved, and never takes the place of newer unsaved work in the same file (it opens
+  beside it as "… (recovered)"); Discard drops only what was offered; restoring an earlier version
+  asks first; Earlier versions keeps the file as it was, whichever tab was looked at; pages dragged
+  onto a protected document leave its password on.
+- **Files and tabs:** on the desktop, a document saved under a new name is that file from then on
+  (its tab, its next Save, Recent); a file someone else changed is read again when it is opened
+  again, or, with unsaved work in the tab, that is said; two different files of the same name and
+  size both open; tabs on a drive that is not connected stay (`src-tauri/src/drives.rs`); up to 24
+  tabs come back, not 12.
+- **Tried, and where:** `apps/web/e2e/open-save.spec.ts` (16 tests) and the save, tab, cloud and
+  recovery specs, in Chromium on Linux; the desktop ones against a stand-in host. The host's own
+  part has unit tests, run on Linux. **Not tried:** the real app on Windows or a Mac, a real network
+  share, or a mapped drive that comes back while ZOOD is open.
+## Speed and memory for 1.0 (2026-12-31, draft pull request 158 onto 149)
+
+- **Done:** tab switches take half the time; closing a large file gives its memory back; a file
+  left unsaved is no longer rewritten every minute; search after scrolling through 2,000 pages
+  takes 8 s, not 78; the Mac's engine no longer spends 11 s on the page sizes of such a file. The
+  numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
+- **A fault found on the way:** the viewer's queue could run an edit after the save that was
+  asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
+  Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
+- **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the
+  79 MB scan, because the engine starts anew.
+- **Not tried:** any number on Windows, a Mac or a phone. Export to Word of 2,000 pages, which
+  did not finish in 10 minutes on 2026-12-21, was not tried again.
+## Files shared to ZOOD (2026-12-31)
+
+- The owner's report: a file shared on the iPhone showed a check mark, then was found low in the
+  list when he opened the app. Cause: the share extension and `takeInbox()` kept the file's own
+  modification date, and My documents sorts newest first by that date. A shared file is now
+  stamped with the time it arrived (`Shared/Arrivals.swift`).
+- iPhone and iPad: one new file opens by itself when ZOOD is opened, unless the person is busy in
+  another; several stand first on Home under "Just added", each marked New until opened. The check
+  mark says to open ZOOD. Apple gives a share extension no supported way to open its app, so it
+  offers an optional notification instead (asked once, off until allowed, also in Settings).
+- Over a file that just came in, on iPhone, iPad and Android: Sign, Autofill, Summarize, Ask AI.
+  Nothing is summarized until the person presses it. On the iPhone, Autofill works with no AI
+  model too (`WordListEngine`, the desktop's word list); before, its button did nothing.
+- Android: several PDFs shared at once each open in a tab; they used to go to Combine
+  (`packages/ui/src/arrivals/`). There is no "Just added" list there: the tabs are that list.
+- Proven in a phone-sized Chromium by `e2e/shared-files.spec.ts`, with a stand-in for the Android
+  host. The iPhone side is checked by `ArrivalsTests` and `ArrivalsUITests` in the `iOS compile`
+  workflow; see the pull request for its result. Not tried on a real iPhone, iPad or Android
+  phone. The share sheet itself is not driven by a test.
+- Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
+  too: a box that names somebody else is never filled with the person's details, whichever model
+  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
+  asks (`fit.ts` on the desktop).
+- Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
+## Faults left over from earlier builds (2026-12-31)
+
+Four entries of the bug list (H10, H12, H13, H14), each tried first on the branch as it was.
+
+- **No longer happen, nothing changed:** typing into a drop-down, a list's Arabic rows after
+  Save, and a session that fails to save without a word. Their tests in `form-fill.spec.ts` and
+  `failures-are-told.spec.ts` pass on the branch before this work.
+- **Two options of a list clicked quickly** are both kept (`vite/embedPatches.ts`): the second
+  click used to start from the list as it was before the first had been written.
+- **Fit width fits the width** in middle-sized windows, the desktop app's first one (1280 px)
+  among them: an A4 page there opens at 123 % and not 82 %. Where fitting would pass 150 % the
+  whole page is still shown, on purpose: at 1500 px, or with the thumbnails hidden.
+- **Quit, close and Update now ask the page about unsaved work at that moment**
+  (`src-tauri/src/quit.rs`, `updates/unsaved.ts`) in place of trusting the last count it sent.
+  Words typed in Edit text or Add text and not yet applied count too. A window that does not
+  answer in 3 seconds is said to be unchecked; it is never taken for "nothing to lose".
+- **Tried, and where:** browser tests in Chromium on Linux; the quit ones against a stand-in
+  host. The real desktop app, built on Linux: a letter typed and the window closed at once asked,
+  Cancel kept the letter, and with nothing changed it closed in under a tenth of a second.
+  **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
+  not pressed.
 
 ## Every feature that had no test now has one (2026-12-31, branch `claude/project-thread-cd0d5e`)
 
@@ -217,9 +447,7 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
   program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
   would need our own copy of Tauri's installer template.
-- **Open, not fixed:** Quit asks about unsaved work from a count an effect reports
-  (`updates/UpdateBanner.tsx`, `src-tauri/src/quit.rs`): a change made and Quit pressed in the
-  same breath may go unasked (seen in the code, not reproduced).
+- **Fixed since (2026-12-31, below):** Quit pressed in the same breath as a change went unasked.
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real
   PC; his word before a release. He agreed to the switch on 2026-12-31. A cloud session
@@ -231,6 +459,70 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   and language files as this one: whichever is merged second takes the other in first. The
   plan he asked for (rebuild or fix, the Rust question) is a document in the project, drawn
   from `docs/architecture-assessment.md`.
+## Quick View, and more kinds of file on the phones (2026-12-26, branch claude/project-thread-e73lo4)
+
+The owner asked on 2026-12-21: what Quick Look does on a Mac, on every Windows PC that has ZOOD
+PDF (most staff are on Windows), and more kinds of file than PDF on iPhone, iPad and Android.
+
+**What was written**
+
+- **Windows: Space on a file shows it.** In File Explorer or on the desktop, with a file picked,
+  Space opens a preview beside it; Space or Esc closes it; the arrow keys and the mouse move to
+  another file and the preview follows. PDFs show as pages; Word, Excel, PowerPoint, web pages,
+  Markdown, CSV and TIFF go through Create PDF in memory and show as pages; pictures, text, sound
+  and film as they are; a zip as its list of names (nothing is unpacked); anything else as a card
+  with its name, size and date. "Open in ZOOD PDF" (or "Make a PDF") is the one button.
+- **Old Office files and the rest** (added 2026-12-31, the owner: "view any type"). `.doc`,
+  `.xls` and `.ppt` of 1997 to 2003 show their words and tables, not pictures or layout
+  (`packages/ui/src/peek/legacy.ts`, written here from Microsoft's published formats; damaged
+  files are fuzzed in its test). What ZOOD cannot draw (HEIC, Photoshop, drawings) shows the
+  picture Windows itself has of it, where that PC knows the kind (`quick_view/thumbnail.rs`).
+  Still a card: RAR and 7z, Office files older than 1997, protected Office files.
+- **How it works** (`apps/desktop/src-tauri/src/quick_view/`, `packages/ui/src/peek/`): the
+  ring's own watcher (`ring.rs`, a look every 15 ms, no hook, no key is ever swallowed) sees
+  Space only when the file list has the keyboard (not a rename box, the search box or the
+  address bar), no modifier is held, and nobody typed a letter in the last second (typing a name
+  to jump to it). The preview window never takes the keyboard, so File Explorer keeps working
+  under it. The selection is read in-process through the shell's COM interfaces (tabs of
+  Windows 11 and the desktop included), with the older PowerShell route as the fallback. Only
+  the one file shown is let into the window's file scope. A file kept only in the cloud
+  (OneDrive) is not downloaded until the person asks. Over 200 MB a card is shown.
+- **Settings › Quick tools › Quick View** (Windows only, on by default), known to Ask ZOOD's
+  settings book; a Help article (no pictures yet); a third part, "Look with Space", with live
+  practice in the tour's quick tools chapter, announced as new on Windows only
+  (`sinceWindows` in `tour/chapters.ts`, `TOUR_VERSION` 19).
+- **Android:** the app now offers itself for Word, Excel, PowerPoint, text, web pages, CSV and
+  Markdown ("Open with" and Share); the web build already turns those into a PDF. The copied
+  file gets its ending from its type when the name has none.
+- **iPhone and iPad:** the app offers itself for Office files, text, sound and film; a file that
+  is neither a PDF nor a picture opens in Apple's own previewer inside the app
+  (`Library/OtherFiles.swift`), from a private copy that is deleted afterwards.
+
+**What was run, and where** (a Linux cloud session)
+
+- Passed: the interface's typecheck and lint; vitest for peek, i18n, tour, support, Ask ZOOD's
+  coverage and settings book, the host bridge and the CSP test; `e2e/quick-view.spec.ts`
+  (4 tests, the real engine, the host stood in) for PDF, Excel, picture, text, zip, cloud-only
+  and damaged answers, in Arabic and English.
+- Compiles, not run: the Windows code was type-checked and passed clippy for
+  `x86_64-pc-windows-gnu` in a scratch crate with the same `windows`/`windows-sys` versions;
+  the portable part of `quick_view` ran its 6 unit tests in a scratch crate. The desktop host
+  itself does not build in a cloud session.
+- **Not run at all:** Windows itself. Nobody has pressed Space in File Explorer with this. The
+  Android and iPhone changes were not built here (no SDK, no Xcode): CI on the pull request is
+  the first proof, a real phone the second.
+
+**The check on real Windows** (`scripts/ci/peek-check.ps1`, 2026-12-31): the Windows build now
+presses Space in File Explorer on a real desktop, goes through the kinds with the arrow keys,
+and tries renaming, searching, the desktop and the editor button. Results and pictures are in
+`peek-check/` on the `ci-logs` branch.
+
+**Known limits:** it works only while ZOOD PDF is running. So on Windows "Keep the quick tools
+ready" (Settings › Quick tools: the app starts quietly at sign-in) is now on unless the person
+turned it off; a PC where that switch was ever saved keeps its saved choice, and a Mac is
+unchanged. It takes effect from the first time the new version is opened; the preview is scrolled with the
+mouse, not the keyboard; the Help guide has no pictures and the website's help was left alone
+until this is proven on Windows; the iPhone share extension still takes PDFs only.
 
 ## Reliability round of 2026-12-21 (PR #147, carrying #146)
 
@@ -368,10 +660,8 @@ without an entry there fails the spec's first test. The table of what is proven,
   their real pages, with the files in hand scripted. The table marks each. On a PC: change each,
   close the app, open it again, and see it in force.
 - **Found and left alone:** five things, listed under "Known, not fixed" in
-  `docs/testing/settings-proof.md`. The one that matters: "Fit width" shows the whole page in a
-  window about 1195 to 1440 px wide, the desktop app's first window (1280) among them; the cure is
-  one line but changes how every file first appears, so it waits on a full run of the browser
-  tests and the owner's yes.
+  `docs/testing/settings-proof.md`. The one that mattered, "Fit width" showing the whole page
+  in a window about 1195 to 1440 px wide, is fixed since (2026-12-31, below).
 
 ## History (written 2026-10-18 to 2026-11-15; not checked again)
 
@@ -893,10 +1183,8 @@ web build with made-up forms (`tests/fixtures/forms/make_choices.py`); what was 
 - Checked, no change needed: Tab goes to the next field in the form's order; a field's set
   length and boxes (comb) hold; a date field refuses what is not a date; a read-only field
   cannot be changed; a required one is marked `required` (nothing stops a Save without it).
-- **Still open**: a drop-down that also takes typed text (`/Ff` Edit) can only be chosen from,
-  not typed into (EmbedPDF has no control for it); a list (not a drop-down) with Arabic
-  options is right on screen but other readers show its rows empty after Save (PDFium draws
-  the saved rows); two options of a several-choice list clicked within a fraction of a second
-  can lose the first; the words of a redrawn Arabic option are in Amiri. Not tried on Windows
+- **Still open**: the words of a redrawn Arabic option are in Amiri. (Typing into a drop-down,
+  a list's Arabic rows after Save, and two options clicked quickly were listed here; all three
+  are fixed since, the last on 2026-12-31.) Not tried on Windows
   itself: a drop-down opens the system's own list there (WebView2), which a Linux session
   cannot show.
