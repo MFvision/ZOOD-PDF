@@ -101,3 +101,75 @@ describe('the changes of a document that has left the screen', () => {
     expect(settled).toBe(true);
   });
 });
+
+describe('changes made in turn', () => {
+  /** A change that ends when told to, and notes when it started. */
+  const slow = (name: string, started: string[]) => {
+    let end = () => {};
+    let fail = () => {};
+    const change = () => {
+      started.push(name);
+      return new Promise<string>((resolve, reject) => {
+        end = () => resolve(name);
+        fail = () => reject(new Error(name));
+      });
+    };
+    return { change, end: () => end(), fail: () => fail() };
+  };
+  const breath = async () => {
+    for (let n = 0; n < 6; n += 1) await Promise.resolve();
+  };
+
+  it('start one after another, in the order they were asked for', async () => {
+    const changes = changesUnderWay();
+    const started: string[] = [];
+    const [move, undo] = [slow('move', started), slow('undo', started)];
+    const first = changes.inTurn(move.change);
+    const second = changes.inTurn(undo.change);
+    await breath();
+    expect(started).toEqual(['move']);
+    move.end();
+    expect(await first).toBe('move');
+    await breath();
+    expect(started).toEqual(['move', 'undo']);
+    undo.end();
+    expect(await second).toBe('undo');
+  });
+
+  it('are waited for by a save from the moment they are asked for, those still waiting too', async () => {
+    const changes = changesUnderWay();
+    const [move, larger] = [slow('move', []), slow('larger', [])];
+    void changes.inTurn(move.change);
+    void changes.inTurn(larger.change);
+    let saved = false;
+    void changes.settled().then(() => (saved = true));
+    await breath();
+    move.end();
+    await breath();
+    expect(saved).toBe(false);
+    larger.end();
+    await breath();
+    expect(saved).toBe(true);
+  });
+
+  it('one that fails says so to whoever asked, and the next has its turn', async () => {
+    const changes = changesUnderWay();
+    const started: string[] = [];
+    const [bad, good] = [slow('bad', started), slow('good', started)];
+    const failed = changes.inTurn(bad.change);
+    const made = changes.inTurn(good.change);
+    await breath();
+    bad.fail();
+    await expect(failed).rejects.toThrow('bad');
+    await breath();
+    good.end();
+    await expect(made).resolves.toBe('good');
+  });
+
+  it('do not wait for those of a document that has left the screen', async () => {
+    const changes = changesUnderWay();
+    void changes.inTurn(() => new Promise<void>(() => {}));
+    changes.forget();
+    await expect(changes.inTurn(() => Promise.resolve('next'))).resolves.toBe('next');
+  });
+});

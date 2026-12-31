@@ -18,6 +18,23 @@ import { getSettings } from '../state/settings';
  * the history that is currently on the page and everything after it is redoable.
  */
 
+/** A block of text by where it is: its page (0-based), and its number in that page's list. */
+export interface BlockRef {
+  page: number;
+  paragraphIndex: number;
+}
+
+/**
+ * The block a change was made to, on either side of it: its number can change
+ * with it (a block moved up the page is listed earlier), and one that was
+ * added or deleted is there on one side only. Undo and redo choose it again,
+ * so the person sees what came back, with its tools beside it.
+ */
+export interface ChosenAround {
+  before: BlockRef | null;
+  after: BlockRef | null;
+}
+
 /** What the paragraph editor asks for. It is applied once and never replayed. */
 export interface EditEntry {
   /** 0-based page index, as the core numbers pages. */
@@ -33,6 +50,8 @@ export interface FileEntry {
   snapshot: number;
   /** The snapshot's size, so the stack can stay within `MAX_SNAPSHOT_BYTES`. */
   bytes: number;
+  /** The block of text it was made to; absent for a picture or a link. */
+  chosen?: ChosenAround;
 }
 
 export type StackEntry = FileEntry;
@@ -46,6 +65,8 @@ export interface EditStack {
 export interface FileChange {
   page: number;
   snapshot: number;
+  /** The block of text to choose once it is done, where the change was to one. */
+  chosen?: BlockRef | null;
 }
 
 export interface StackStep {
@@ -104,7 +125,7 @@ export function undo(stack: EditStack): StackStep | null {
   if (!entry) return null;
   return {
     stack: { entries: stack.entries, cursor: stack.cursor - 1 },
-    change: { page: entry.page, snapshot: entry.snapshot },
+    change: { page: entry.page, snapshot: entry.snapshot, chosen: entry.chosen?.before },
   };
 }
 
@@ -115,6 +136,6 @@ export function redo(stack: EditStack): StackStep | null {
   if (!entry) return null;
   return {
     stack: { entries: stack.entries, cursor: stack.cursor + 1 },
-    change: { page: entry.page, snapshot: entry.snapshot },
+    change: { page: entry.page, snapshot: entry.snapshot, chosen: entry.chosen?.after },
   };
 }

@@ -9,19 +9,26 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
-## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
 are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
 any of them.** They are written up, with what was tried and what a fix needs, in
-`docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
+`docs/backlog/owner-notes-2026-12-31.md`. He asked for the list first and said go the same day.
+Built is not released: each part goes into version 1.0 once a checker has passed it.
 
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
-  page draws, a scan draws one picture, and Fill & sign never runs detection anyway.
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
+  same day, the engine's part only: `forms.detect` looks into the page's picture
+  (`packages/core/API.md`, "Blanks on a scanned form"; its scores are in
+  `docs/testing/scanned-forms.md`). The screen that offers what it finds is made on another
+  branch: nothing of it shows in the app yet.*
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
-- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
+  *Built the same day, with N3: "Text on a page is moved, changed and deleted", below.*
+- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job. *Built
+  the same day, with N2.*
 - **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
   pictures that cannot be clicked. He expects to pick the pages themselves. *Built the same day:
   "The scissors open the document", below.*
@@ -33,14 +40,62 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
   "none found, low": they now name the gap, and its count of high-risk features is 27.
 - **The method he asked for the fixes** (same day): the pstack rules for coding agents and five
-  prompts that each end in a check. The method is taken, the plugin is not installed, and it
-  stays one agent at a time. It is written out at the end of the notes file and, in short,
+  prompts that each end in a check. The method is taken. (Later that day he had the plugin
+  installed on his Mac, and for this fix work he asked for many agents that check each other's
+  work, in place of one at a time.) It is written out at the end of the notes file and, in short,
   under "Tests" in `CLAUDE.md`: steps first, reproduce before and after, every claim labelled
   measured, inferred or guessed, proof on Windows where the problems showed, a break-it review
   before "done", and his five checks.
-- **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
-  to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
-  whether N4 is about whole pages or about cutting out part of a page.
+- **Waits on the owner:** a try of each on his PC; what "like Acrobat" should cover beyond what
+  is built; whether N4 can also mean cutting out part of a page.
+
+## Text on a page is moved, changed and deleted (N2 and N3, 2026-12-31, branch `fix/text-screen`)
+
+"After I write it I can't move it, I can't delete it, I can't change anything about it." Not
+released.
+
+- **What a person can do now, in Edit** (text they added and the document's own alike). A click
+  chooses a text and shows its tools beside it: Move, Smaller and Larger with the size between
+  them, Delete text. A drag moves it, and so do the arrow keys (Shift goes further) and Move
+  followed by a click; Delete or Backspace takes it away. A second click opens it: the words are
+  typed on the page itself, in the face, the size and the lines they will have, and a handle on
+  the end edge says how wide the lines run. A longer correction runs on at its own size where it
+  used to shrink. Every step is one Undo. The words of a scan's picture say why they cannot be
+  moved; they can be deleted.
+- **In Fill & sign › Type on the page and Comment › Text box, the same.** What is typed is there
+  from the first letter, starts where the page was clicked, wraps at the edge of the page, and
+  stays chosen with its tools. A form is filled by clicking and typing, place after place: the
+  tools keep above the text, off the place that comes next, and what is typed right after a click
+  on the next place is typed there.
+- **A number alone** (an ID number, a date) has no letter that says which way it runs: it stands as
+  the text nearest to it does, so in an Arabic form it ends at the click and not on the label.
+  "Type on the page" stays on from one text to the next, and its button in the panel says so.
+- **How it is built.** In the file, a text that is added, changed or moved is a marked block of
+  its own at the end of the page (`text.add`, `text.move`, `text.delete`, `text.scale`,
+  `text.replace`, `text.room`: `packages/core/API.md`; `warraq-pdf/src/text_blocks`), so moving it
+  again does not touch the rest of the page. On screen, `edit/` holds what both ways of typing
+  share: `blockGeometry.ts` (the rules, no element in it), `ToolCard.tsx` (the tools' place),
+  `useHand.ts` and `followPress.ts` (a drag, with the page pulled along at its edge), `lift.ts`
+  and `pageInk.ts` (the text off its page while it is in the hand), `TypingBox.tsx`. The reading
+  view's own layer is `embed/EmbedText.tsx`; two small changes to EmbedPDF's viewer are patched in
+  while it is built (`vite/embedPatches.ts`), each with a test that fails when the viewer changes.
+- **Run on Linux:** the engine's own tests, 736, the 48 of `text_blocks.rs` among them; 1,888 unit
+  tests of the interface, types and lint clean. In a browser: `added-text.spec.ts`,
+  `typed-on-page.spec.ts` and the four specs that share their code, 79 of 79; `save-integrity`,
+  `lifecycle` and `saving`, 50 of 50; ninety deletes in a row; and the 22 specs of everything else
+  that uses Edit or typing, 239 tests. Two of those failed while the machine ran other browsers and
+  a build beside them, and passed 10 of 10 and 5 of 5 alone, as they do without this work: in
+  `read-aloud.spec.ts` Pause was pressed after the short stand-in voice had finished, and in
+  `reader-basics.spec.ts` ("viewing: continuous") End right after Page Up was not followed. The
+  second is an older fault (measured: a slowed browser misses it without this work too), repaired
+  in pull request 163.
+- **Limits.** An underline or a link box drawn with the words stays where it was when they are
+  moved. Two spaces in a row become one in the document's own text. A block with a set width that
+  is corrected on the iPhone, which sends no width, can still shrink.
+- **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
+  WebView2), a Mac, and the iPhone app, which has the engine's part and none of the screen's; its
+  Swift was not compiled here.
+- **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
 ## Conversions and scans (2026-12-31, PR #152)
 

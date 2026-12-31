@@ -23,6 +23,9 @@ pub struct PdfDocument {
     /// numbered again from 1 when it was read: the original's numbers no
     /// longer match, and it can only be saved as a full rewrite.
     pub(crate) renumbered: bool,
+    /// What a change of a page let go of, while it may still be taken back
+    /// (`page_before`).
+    pub(crate) let_go: Option<Vec<(ObjectId, Object)>>,
 }
 
 /// The highest object number PDF allows (ISO 32000-1, Annex C). Every save
@@ -126,6 +129,7 @@ impl PdfDocument {
             protection,
             sealer,
             renumbered,
+            let_go: None,
         })
     }
 
@@ -143,6 +147,7 @@ impl PdfDocument {
             protection: None,
             sealer: None,
             renumbered: false,
+            let_go: None,
         }
     }
 

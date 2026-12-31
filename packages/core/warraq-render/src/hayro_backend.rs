@@ -1,5 +1,5 @@
 //! Pure-Rust backend on `hayro` (raster) and `hayro-interpret` (glyph device).
-use crate::{Bitmap, MarkedGlyphs, RenderDoc, RenderError};
+use crate::{Bitmap, MarkedGlyphs, RenderDoc, RenderError, MAX_NESTED};
 use hayro::vello_cpu::kurbo::{Affine, BezPath, Rect};
 use hayro::{render, RenderCache, RenderSettings};
 use hayro_interpret::font::Glyph;
@@ -507,9 +507,11 @@ impl<'a> Device<'a> for RuleDevice {
 #[derive(Default)]
 struct GlyphDevice {
     glyphs: Vec<PositionedGlyph>,
-    /// The marked-content sequences begun so far, and the ones open now.
+    /// The marked-content sequences begun so far, the ones open now, and how
+    /// many more are open inside those (`MAX_NESTED`).
     marked: MarkedGlyphs,
     open: Vec<u32>,
+    deeper: usize,
     /// A font's id, by the address of its bytes; valid only while `held`
     /// keeps those bytes alive (see `draw_glyph`).
     font_ids: HashMap<usize, u32>,
@@ -774,6 +776,9 @@ impl<'a> Device<'a> for GlyphDevice {
         // baseline direction of this run; device y grows downwards, so negate
         let angle = -(c[1] as f32).atan2(c[0] as f32);
         self.marked.inside.push(self.open.clone());
+        self.marked
+            .drawn_by
+            .push((self.marked.shows.len() as u32).saturating_sub(1));
         self.glyphs.push(PositionedGlyph {
             x: center.map(|p| p.0).unwrap_or(c[4] as f32),
             y: center.map(|p| p.1).unwrap_or(c[5] as f32),
@@ -789,11 +794,24 @@ impl<'a> Device<'a> for GlyphDevice {
     fn pop_clip_path(&mut self) {}
     fn pop_transparency_group(&mut self) {}
     fn begin_marked_content(&mut self, tag: &[u8], _mcid: Option<i32>) {
-        self.open.push(self.marked.tags.len() as u32);
+        if self.open.len() < MAX_NESTED {
+            self.open.push(self.marked.tags.len() as u32);
+        } else {
+            self.deeper += 1;
+        }
         self.marked.tags.push(tag.to_vec());
     }
     fn end_marked_content(&mut self) {
-        self.open.pop();
+        match self.deeper.checked_sub(1) {
+            Some(left) => self.deeper = left,
+            None => {
+                self.open.pop();
+            }
+        }
+    }
+    fn begin_show_text(&mut self, pen: Affine) {
+        let [.., x, y] = pen.as_coeffs();
+        self.marked.shows.push((x as f32, y as f32));
     }
 }
 
@@ -861,6 +879,10 @@ impl RenderDoc for HayroDoc {
         Ok(page.render_dimensions())
     }
 
+    fn content(&self, index: usize) -> Option<&[u8]> {
+        self.pdf.pages().get(index)?.page_stream()
+    }
+
     fn render(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
         let page = self
             .pdf
@@ -924,6 +946,7 @@ impl RenderDoc for HayroDoc {
         // form, 2026-12-21).
         interpret_page(page, &mut ctx, &mut dev);
         dev.marked.page_glyphs = dev.glyphs.len();
+        dev.marked.page_shows = dev.marked.shows.len();
         interpret_annotations(page, &mut ctx, &mut dev);
         let mut glyphs = dev.glyphs;
         shape_recover(&mut glyphs, &dev.font_data, &dev.skeleton_fonts);
