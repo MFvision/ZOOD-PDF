@@ -154,3 +154,22 @@ test('a tool opened while the page view is still on its way to a page lets it ar
   expect(await embedPage(page)).toBe(PAGES);
   await expect.poll(() => fromEnd(page), { timeout: 10_000, message: 'the page the toolbar names is the page on screen' }).toBeLessThan(1);
 });
+
+test('a page number being typed is kept when the page on screen changes meanwhile', async ({ page, stayLocal: _ }) => {
+  const file = 'test-results/fixtures/large-420-typed.pdf';
+  largePdf(file);
+  await page.goto('/');
+  await open(page, file);
+  const number = page.getByRole('textbox', { name: 'Current page' });
+  await number.click({ clickCount: 3 });
+  await page.keyboard.type('42');
+  // The view is still settling, or a hand is on the wheel: another page comes on screen.
+  const box = await pageOnScreen(page);
+  await page.mouse.move(box.x + box.width / 2, Math.max(box.y, 0) + 200);
+  await page.mouse.wheel(0, box.height * 2.5);
+  await expect.poll(() => embedPage(page)).toBeGreaterThan(1);
+  await expect(number).toHaveValue('42');
+  await page.keyboard.type('0');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => fromEnd(page)).toBeLessThan(0.5);
+});
