@@ -342,6 +342,26 @@ export function asksBack(say: string): boolean {
   return /[?؟]\s*$/.test(say.trim());
 }
 
+/** A recording no longer than this can be a lone yes or no: longer ones give the hearing model enough to tell the language by. */
+export const SHORT_ANSWER_S = 3;
+
+/**
+ * The languages a short spoken answer is heard as, or nothing: the hearing
+ * model then chooses, as for any request.
+ *
+ * A lone «نعم» or «لا» gives it too little to tell the language by, and was
+ * written as Hindi or Chinese. An Arabic question is answered in Arabic:
+ * held to it, 37 of 38 recordings were right, and 12 with English allowed
+ * beside it (measured 2026-12-31, `ask/talk.rs`). English "yes" and "no"
+ * were all right with both allowed, so an English question keeps both.
+ */
+export function answerLanguages(turn: LastTurn | null, seconds: number, now: number): string[] | null {
+  if (!stillFresh(turn, now) || !(seconds <= SHORT_ANSWER_S)) return null;
+  if (turn.url === null && !asksBack(turn.say)) return null;
+  const letters = (kind: RegExp) => turn.say.match(kind)?.length ?? 0;
+  return letters(/\p{Script=Arabic}/gu) > letters(/\p{Script=Latin}/gu) ? ['ar'] : ['ar', 'en'];
+}
+
 /**
  * The turn before, as the model is shown it ahead of the new words, so
  * "and in summer?" or "yes" is read as the reply it is. The answer is cut

@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
-import { FRESH, PHRASES } from './coverage.cases';
-import { asksAboutWords, asksTheWorld } from './content';
+import { FRESH, PHRASES, SOMETHING_ELSE } from './coverage.cases';
+import { asksAboutWords, asksForText, asksTheWorld } from './content';
+import { asksSomethingElse } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { refusal, settingRefused } from './negation';
 import { SETTINGS_BOOK, settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
@@ -25,7 +26,7 @@ const MENU: ReadonlyArray<readonly [string, TKey, TKey]> = [
   ['open', 'file.open', 'menu.file'], ['save', 'file.save', 'menu.file'], ['versions', 'versions.menu', 'menu.file'],
   ['save-device', 'cloud.menu.saveToDevice', 'menu.file'], ['print', 'file.print', 'menu.file'], ['close', 'file.close', 'menu.file'],
   ['undo', 'edit.undo', 'menu.edit'], ['redo', 'edit.redo', 'menu.edit'], ['edit-mode', 'edit.mode', 'menu.edit'],
-  ['find', 'edit.find', 'menu.edit'], ['goto', 'edit.goToPage', 'menu.edit'],
+  ['find', 'edit.find', 'menu.edit'], ['goto', 'edit.goToPage', 'menu.edit'], ['flatten', 'forms.flatten', 'menu.edit'],
   ['zoom-in', 'view.zoomIn', 'menu.view'], ['zoom-out', 'view.zoomOut', 'menu.view'], ['fit-width', 'view.fitWidth', 'menu.view'],
   ['fit-page', 'view.fitPage', 'menu.view'], ['actual', 'view.actualSize', 'menu.view'], ['left-pane', 'view.leftPane', 'menu.view'],
   ['pane-bookmarks', 'view.bookmarks', 'menu.view'], ['pane-attachments', 'view.attachments', 'menu.view'], ['pane-layers', 'view.layers', 'menu.view'],
@@ -59,7 +60,8 @@ function route(words: string, list: BookEntry[]): string {
   if (refused === 'some') return 'MODEL';
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
-  const about = asksAboutWords(words);
+  // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
+  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words);
   if (!question && (about || !settingFirst(words))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));
@@ -112,6 +114,26 @@ describe('Ask ZOOD reach', () => {
     // A wrong pick of a setting's row only shows it; a wrong command would do something.
     expect(rows.wrong.filter((row) => row.includes('→ book:')), rows.wrong.join('\n')).toEqual([]);
   });
+
+  // "Send this file to Ahmed by email" was offered "Clear recent files", and "put the files back as they
+  // were" reset every setting (2026-12-31): one word in common was taken for the whole request.
+  it.each(SOMETHING_ELSE)('"%s" is not taken for a setting, nor offered as one', (words) => {
+    for (const lang of ['en', 'ar'] as const) {
+      // In ZOOD PDF itself, and from another app, where only the settings are known.
+      for (const list of [entries(lang), []]) {
+        const got = route(words, list);
+        expect(got, `${lang}, ${list.length} commands`).not.toMatch(/setting:|page:/);
+      }
+    }
+  });
+
+  // "Open … files" with "at start" is about ZOOD opening, not about a file: the rule above took it away for a day.
+  it.each(['open my last files at start', 'reopen my last files', 'open the last files when ZOOD starts', 'افتح آخر ملف عند التشغيل', 'افتح آخر الملفات عند التشغيل', 'رجع الملفات عند الفتح'])(
+    '"%s" finds how ZOOD opens',
+    (words) => {
+      for (const lang of ['en', 'ar'] as const) for (const list of [entries(lang), []]) expect(route(words, list), `${lang}, ${list.length} commands`).toMatch(/^(?:offer.*)?setting:startWith/);
+    },
+  );
 
   it('never does what it was told not to', () => {
     for (const lang of ['en', 'ar'] as const)

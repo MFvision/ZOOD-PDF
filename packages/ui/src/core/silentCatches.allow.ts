@@ -28,7 +28,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Closing or freeing a handle, a recogniser or an engine that is no longer needed: nothing the person did or kept depends on it.",
   },
   "ai/device/tauriEngine.ts": {
-    count: 2,
+    count: 1,
     why: "Cancelling or stopping work that is already ending (a download, a model answer, a sign-in, an upload session): there is nothing to tell.",
   },
   "ai/device/wllamaEngine.ts": {

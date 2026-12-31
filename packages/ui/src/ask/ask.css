@@ -1014,6 +1014,7 @@ html.ask-point-page body {
 }
 
 .ask-steps li.is-done,
+.ask-steps li.is-answered,
 .ask-steps li.is-failed {
   opacity: 1;
 }
@@ -1098,7 +1099,19 @@ html.ask-point-page body {
   font-variant-numeric: tabular-nums;
 }
 
-/* The proof of a tick, or the reason of a cross. */
+/* What a model wrote that is not so, under the truth. */
+.ask-wrote {
+  margin-block: 4px 8px;
+}
+
+.ask-wrote > :not(button) {
+  margin-block-start: 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid color-mix(in srgb, currentcolor 25%, transparent);
+  opacity: 0.8;
+}
+
+/* The proof of a tick, the reason of a cross, or what words are not. */
 .ask-step-note {
   color: var(--ask-muted);
   font-size: 11.5px;

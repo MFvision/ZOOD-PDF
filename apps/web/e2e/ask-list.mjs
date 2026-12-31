@@ -25,7 +25,7 @@ const island = (scenario, options) => openIsland(browser, base, scenario, option
 const steps = (page) => page.locator('.ask-steps > li');
 const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('warraq.ask.journal.v1') ?? 'null'));
 
-// 1. One thing asked is a list of one line: what it is, its clock and limit, Stop, then its tick.
+// 1. One thing asked is a list of one line: what it is, its clock and limit, Stop, then its answer: words, so no tick.
 {
   const page = await island({});
   await type(page, 'what is the capital of Japan?');
@@ -42,18 +42,18 @@ const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('w
   await expect(page.locator('.ask-plan')).toContainText('The capital of Japan is');
   await shoot(page, 'solo-answering');
   await reply(page, '-answer', 'The capital of Japan is Tokyo.');
-  await expect(steps(page).first()).toHaveClass(/is-done/);
+  await expect(steps(page).first()).toHaveClass(/is-answered/);
   await expect(page.locator('.ask-say')).toHaveText('The capital of Japan is Tokyo.');
   await expect(page.locator('.ask-tally')).toHaveCount(0);
   await expect(page.locator('.ask-actions .ask-cancel', { hasText: 'Stop' })).toHaveCount(0);
   await shoot(page, 'solo-answered');
   const kept = await journal(page);
   check(JSON.stringify(kept).includes('Tokyo'), 'the answer was not kept in History');
-  console.log('ok: one thing asked is a list of one line, with its clock, Stop and tick');
+  console.log('ok: one thing asked is a list of one line, with its clock and Stop, and an answer has no tick');
   await page.close();
 }
 
-// 2. Three things in one message: each done in turn, each ticked with its proof, "3 of 3 done", the file with Open.
+// 2. Three things in one message: each done in turn, what was done ticked with its proof, the answer not, "2 done, 1 answered", the file with Open.
 {
   const page = await island({ files: ['/docs/Contract.pdf'] });
   const words = 'compress this file, then tell me the capital of Japan, and remember that my manager is Khalid';
@@ -85,8 +85,8 @@ const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('w
   await expect(steps(page).nth(1)).toHaveClass(/is-done/, { timeout: 10_000 });
   await expect(steps(page).nth(1).locator('.ask-step-note')).toHaveText('Kept, and it reads back from memory.');
   await reply(page, '-answer', 'Tokyo is the capital of Japan.');
-  await expect(steps(page).nth(2)).toHaveClass(/is-done/);
-  await expect(page.locator('.ask-tally')).toHaveText('3 of 3 done');
+  await expect(steps(page).nth(2)).toHaveClass(/is-answered/);
+  await expect(page.locator('.ask-tally')).toHaveText('2 done, 1 answered');
   // Every word that was said is in the list, each part beside its step, and not quoted again under it.
   await expect(steps(page).nth(2).locator('.ask-step-detail')).toHaveText('tell me the capital of Japan');
   await expect(page.locator('.ask-words')).toHaveCount(0);
@@ -100,13 +100,13 @@ const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('w
   check(opened.path === made.path && opened.reveal === false, `opened ${JSON.stringify(opened)}`);
   const kept = await journal(page);
   const turn = kept?.turns?.[kept.turns.length - 1];
-  check(turn?.steps?.length === 3 && turn.steps.every((step) => step.end === 'done'), `History kept ${JSON.stringify(turn?.steps)}`);
+  check(turn?.steps?.map((step) => step.end).join() === 'done,done,answered', `History kept ${JSON.stringify(turn?.steps)}`);
   check(turn.files?.[0]?.path === made.path, `History kept the files ${JSON.stringify(turn?.files)}`);
   check(JSON.stringify(kept.facts ?? kept).includes('Khalid'), 'the fact was not kept');
   // The card stays: there is a file to open.
   await page.waitForTimeout(1500);
   await expect(page.locator('.ask-tally')).toBeVisible();
-  console.log('ok: three things, each ticked with its proof, 3 of 3 done, the file opens, History has it');
+  console.log('ok: three things, ticked where something was done, 2 done and 1 answered, the file opens, History has it');
   await page.close();
 }
 
@@ -119,10 +119,10 @@ const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('w
   await expect(steps(page).nth(0)).toHaveClass(/is-failed/);
   await expect(steps(page).nth(0).locator('.ask-step-note')).not.toBeEmpty();
   await reply(page, '-answer', 'Tokyo.');
-  await expect(steps(page).nth(1)).toHaveClass(/is-done/);
-  await expect(page.locator('.ask-tally')).toHaveText('1 of 2 done');
+  await expect(steps(page).nth(1)).toHaveClass(/is-answered/);
+  await expect(page.locator('.ask-tally')).toHaveText('1 answered, of 2');
   await shoot(page, 'list-cross');
-  console.log(`ok: a cross with its reason ("${await steps(page).nth(0).locator('.ask-step-note').textContent()}"), and the list went on: 1 of 2 done`);
+  console.log(`ok: a cross with its reason ("${await steps(page).nth(0).locator('.ask-step-note').textContent()}"), and the list went on`);
   await page.close();
 }
 
@@ -136,7 +136,7 @@ const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('w
   await expect(steps(page).nth(0)).toHaveClass(/is-failed/);
   await expect(steps(page).nth(0).locator('.ask-step-note')).toHaveText('You stopped it.');
   await reply(page, '-answer', 'Tokyo.');
-  await expect(page.locator('.ask-tally')).toHaveText('1 of 2 done');
+  await expect(page.locator('.ask-tally')).toHaveText('1 answered, of 2');
   // A report that comes after the step was skipped changes nothing.
   await page.evaluate(() => globalThis.__emit('ask://tool-done', { ticket: globalThis.__ticket(), tool: 'compress', made: [], failed: 1, closed: false }));
   await page.waitForTimeout(300);
@@ -309,7 +309,7 @@ const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('w
   check(call.model === 'qwen3.5-2b', `after two restarts the answer came from ${call.model}`);
   await shoot(page, 'struck-notice');
   await reply(page, '-answer', 'Tokyo.');
-  await expect(steps(page).first()).toHaveClass(/is-done/);
+  await expect(steps(page).first()).toHaveClass(/is-answered/);
   await type(page, 'what is the capital of France?');
   await thinks(page, '-answer');
   await expect(page.locator('.ask-notice')).toHaveCount(0);
@@ -328,8 +328,9 @@ const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('w
   await shoot(page, 'arabic-working');
   await page.evaluate(() => globalThis.__emit('ask://tool-done', { ticket: globalThis.__ticket(), tool: 'compress', made: [{ name: 'عقد (أصغر).pdf', path: '/docs/عقد (أصغر).pdf', size: 9000 }], failed: 0, closed: false }));
   await reply(page, '-answer', 'عاصمة اليابان هي طوكيو.');
-  await expect(steps(page).nth(1)).toHaveClass(/is-done/);
-  await expect(page.locator('.ask-tally')).toContainText('2');
+  await expect(steps(page).nth(0)).toHaveClass(/is-done/);
+  await expect(steps(page).nth(1)).toHaveClass(/is-answered/);
+  await expect(page.locator('.ask-tally')).toHaveText('تم 1، وأُجيب عن 1');
   await shoot(page, 'arabic-done');
   console.log(`ok: the list in Arabic: "${await page.locator('.ask-tally').textContent()}"`);
   await page.close();

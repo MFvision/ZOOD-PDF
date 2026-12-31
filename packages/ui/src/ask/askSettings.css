@@ -145,6 +145,7 @@
   background: var(--destructive);
 }
 
+.is-answered > .ask-history-mark,
 .is-stopped > .ask-history-mark {
   background: var(--tertiary-label);
 }

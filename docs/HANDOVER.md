@@ -35,6 +35,52 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Ask ZOOD: stop means stop, and a tick means done (2026-12-31, draft pull request 168 onto 165)
+
+The break-test of the day found that Ask ZOOD pasted a reply after Esc, ticked things it had not
+done, took everyday requests for settings, and froze the AI model's download bar. All of it is
+fixed, each with a test that fails on the commit before its fix.
+
+- **Stop.** In the island only `act()` asks the host to do something, and never for a request that
+  has gone. What the host has already begun (a paste, typing, a click, a tidy, a file tool) looks
+  before each press (`ask/still.rs`, `ask/hands.rs`). `e2e/ask-stop.mjs` presses Esc at every
+  step of each kind of request.
+- **A tick comes only from what ZOOD did**: the host carried out an act for the step (`acted` in
+  `Island.tsx`), or a lane proved its result (a file on the disk, pages found, a fact read back).
+  Words end `answered`, with neither tick nor cross, and are always there to read. Two earlier
+  rules guessed from the words: a list of verbs missed "fax this to the bank" and ticked it, and
+  its successor hid right answers about the battle of Badr («وقعت» is "took place" and "I signed").
+  Now the words (`ask/orders.ts`, `onlyAnswered` in `checks.ts`) decide only what is said beside
+  the answer: "Only words. Nothing was sent, opened or changed.", and where the model claims an
+  order was carried out, the truth first with its words behind "Show what it wrote" (they are not
+  kept in History, which the model reads later). A letter says "I wrote it. Nothing was sent."; what
+  it writes for "email this to Ahmed" or "turn off the Wi-Fi" is shown and not pasted. A library
+  search that finds nothing is a cross. `e2e/ask-truth.mjs`.
+- **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
+  `ask/coverage.cases.ts` lists what must never be one. "Open my last files at start" is one
+  (`AT_START` in `ask/elsewhere.ts`).
+- **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
+  model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
+- **A reply with a phone or other long number, a web, email or street address, or a date (Hijri
+  too) found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
+- **Downloads** of the models and the voices are held by one owner outside the screen that shows
+  them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
+- **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
+  The model's instructions, grammar and model were not changed, so the long exams were not run.
+- **Settings' search** finds a setting by its choices and by the other names people call it ("new
+  windows"), from Ask ZOOD's settings book, when no setting's own name matches.
+- **Save by asking** was answered "done" when the person cancelled the window or the write failed.
+  The command now waits for the save and says how it ended (`shell/askBridge.ts`).
+- **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in
+  `ai.rs`, `ai/device/inert.ts`).
+- **A spoken yes or no**: a short answer is heard in the language of the question
+  (`answerLanguages`); the host reads `langs` (#170). The two were not run together in the real app.
+
+Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
+tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
+the real models, a microphone. Known and left: a chat answer with a wrong amount that names no
+page is not marked.
+
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
 The owner asked for it for version 1.0: speak instead of typing in the AI chat, hear the answer, and
