@@ -35,6 +35,32 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## iPhone and iPad: work that is not saved yet is never lost or written over (2026-12-31)
+
+The break-test of the iPhone app (#166) proved nine ways to lose or spoil work (P1, P3 to P8, P24
+and P25 in its list). All are fixed on one branch on top of #165, each with a test in
+`PDFEditorTests/UnsavedWorkTests.swift` or `PDFEditorUITests/UnsavedWorkUITests.swift`.
+
+- **Signing in dark mode** saved a white signature on a white page: PencilKit turns black ink white
+  there. The canvases and the picture made from them are light always, and a signature an earlier
+  version kept in white is given back in black (`SignatureStore.readable`).
+- **Save over a newer version.** `DocumentModel.save` looks at the file first (`FileStamp`, then the
+  bytes) and throws `DocumentSaveError.changedElsewhere`; the screen asks: save mine as a copy,
+  replace, or cancel. Saving on leaving never asks twice: it keeps both, and says so.
+- **What is in hand counts as work.** Words in Edit PDF's field make `isEdited` true, and
+  `DocumentModel.takeWorkInHand` puts them, the pen's strokes and a change on its way into the
+  document before a save, a share, another tool, or leaving. A new tool that holds something on the
+  pages joins `DocumentScreen.holdsWork` and `takeWorkInHand`, and nothing else.
+- **Safety copies are written while the person works** (`UnsavedCopies`, about two seconds after a
+  change), not only as the app leaves the screen, and go when the document is saved or let go of.
+- **A file with unsaved work, opened again,** is the same document again (`LibraryModel.held(at:)`).
+- **Undo after Save** goes back to the page as it was: a step holds its bytes, never "as the file is".
+- **Deleting a file** lets go of that file's documents only. **Moving several** carries each star and
+  tag even when one is refused. A file in a folder of My documents is known as kept.
+- **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
+  or the document is left; a file another app rewrites in place, without a new file, may not be
+  noticed while it is open. No real iPhone was tried.
+
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
 The owner asked for it for version 1.0: speak instead of typing in the AI chat, hear the answer, and

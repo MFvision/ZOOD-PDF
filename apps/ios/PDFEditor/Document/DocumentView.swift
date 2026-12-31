@@ -823,7 +823,7 @@ struct DocumentView: View {
     /// Markup on iPad shows the numbered strip of pages beside the
     /// document, as the design target does; it goes back with Done.
     private func startMarkup() {
-        guard !editing else { return finishEditing(then: startMarkup) }
+        guard !editing else { return endEditing(then: startMarkup) }
         // Read aloud's highlight is a PDFKit annotation: a mark's commit
         // writes PDFKit's document, so the reading stops first.
         reader.stop()
@@ -847,14 +847,14 @@ struct DocumentView: View {
     /// Redact opens with the other tools put away: they lay their own
     /// gestures over the same pages. Its marks wait in its model.
     private func startRedact() {
-        guard !editing else { return finishEditing(then: startRedact) }
+        guard !editing else { return endEditing(then: startRedact) }
         if markup { finishMarkup() }
         tools?.finishForm(force: true)
         tools?.redacting = true
     }
 
     private func startPrepare() {
-        guard !editing else { return finishEditing(then: startPrepare) }
+        guard !editing else { return endEditing(then: startPrepare) }
         if markup { finishMarkup() }
         tools?.finishRedact(force: true)
         tools?.preparing = true
@@ -870,10 +870,10 @@ struct DocumentView: View {
     /// first, as Apply puts them there; only Cancel throws them away. A page
     /// that does not take them leaves the field open, with the reason.
     private func finishEditing() {
-        finishEditing(then: {})
+        endEditing(then: {})
     }
 
-    private func finishEditing(then next: @escaping () -> Void) {
+    private func endEditing(then next: @escaping () -> Void) {
         guard let edit, edit.hasDraft || edit.working else {
             putEditingAway()
             next()

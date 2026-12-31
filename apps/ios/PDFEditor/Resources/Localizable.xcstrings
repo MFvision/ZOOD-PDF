@@ -13255,6 +13255,66 @@
         }
       }
     },
+    "This file was changed somewhere else": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر هذا الملف في مكان آخر"
+          }
+        }
+      }
+    },
+    "Save mine as a copy": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "احفظ عملي كنسخة"
+          }
+        }
+      }
+    },
+    "Replace the file": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استبدل الملف"
+          }
+        }
+      }
+    },
+    "Another app or another person saved it after you opened it here. Replacing it removes their changes.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظه تطبيق آخر أو شخص آخر بعد أن فتحته هنا. إذا استبدلته فستضيع تغييراتهم."
+          }
+        }
+      }
+    },
+    "The page could not take what you typed. It is copied, so you can paste it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم تقبل الصفحة ما كتبته. نُسخ لك النص، ويمكنك لصقه حيث تريد."
+          }
+        }
+      }
+    },
+    "The file was changed somewhere else, so yours was saved as a copy in My documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر الملف في مكان آخر، فحُفظ عملك كنسخة في مستنداتي"
+          }
+        }
+      }
+    },
     "Saved as a copy in My documents": {
       "localizations": {
         "ar": {
