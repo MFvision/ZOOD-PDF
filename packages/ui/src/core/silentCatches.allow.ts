@@ -203,10 +203,6 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     count: 3,
     why: "Telling the host a quick tool ended and what it made: the window has already shown the person the outcome.",
   },
-  "quick/QuickPreview.tsx": {
-    count: 1,
-    why: "Only a picture or preview on screen (a thumbnail, a rendered page, a symbol set): without it the plain view is shown.",
-  },
   "quick/QuickSettings.tsx": {
     count: 1,
     why: "Keeping the right-click menu's words in step with the language: set again at the next start.",

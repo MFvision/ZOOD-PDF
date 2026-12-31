@@ -194,6 +194,19 @@ export function startingOptions(tool: QuickTool): unknown {
   return options;
 }
 
+/**
+ * What the quick window starts a tool with: the same, but with nothing
+ * chosen yet where choosing is the whole job. Its pages are there to point
+ * at, so a choice made for the person would be the first thing to undo, and
+ * Extract on every page only wrote the file again.
+ */
+export function windowOptions(tool: QuickTool): unknown {
+  const options = startingOptions(tool);
+  if (tool.id === 'extract') return { ...(options as object), pages: { which: 'list', list: '' } };
+  if (tool.id === 'split') return { ...DEFAULT_SPLIT, how: 'ranges' };
+  return options;
+}
+
 /** The ring's slots for these files: the person's choice (Settings › Quick tools) or the ring's own, of those that fit; "All tools" is added by the ring. */
 export function ringToolsFor(names: readonly string[], chosen: readonly string[] = getSettings().ringTools): RingItem[] {
   const fitting = toolsFor(names);

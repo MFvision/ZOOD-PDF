@@ -193,10 +193,10 @@ describe('Tauri host adapter', () => {
 describe('CoreClient host selection', () => {
   // One trip for each page made 2,000 of them to open a 2,000-page file.
   it('opens a long file in as many trips as a short one', async () => {
-    const calls = fakeHost({ doc_page_sizes: Array.from({ length: 2000 }, () => [595, 842]) });
+    const calls = fakeHost({ doc_page_sizes: Array.from({ length: 2000 }, (_, k) => [k + 1, 842]) });
     const opened = await new CoreClient().open(new ArrayBuffer(8));
     expect(opened.pageCount).toBe(2000);
-    expect(opened.pageSizes[1999]).toEqual([595, 842]);
+    expect(opened.pageSizes.every(([width], page) => width === page + 1)).toBe(true);
     expect(calls.map((call) => call.cmd)).toEqual(['doc_open', 'doc_page_sizes', 'doc_metadata']);
   });
 
