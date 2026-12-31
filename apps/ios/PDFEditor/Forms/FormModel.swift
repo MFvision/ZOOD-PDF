@@ -99,6 +99,9 @@ final class FormModel {
         let readOnly: Bool
         let widgets: [Widget]
         let options: [String]?
+        /// What each of a list's options shows, where the form stores
+        /// another value for it.
+        let optionLabels: [String]?
         let states: [String]?
         let editable: Bool?
         /// The most characters a text field takes, where it says.

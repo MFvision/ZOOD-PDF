@@ -156,4 +156,45 @@ final class FormTests: XCTestCase {
         XCTAssertNotNil(form.error)
         XCTAssertEqual(model.bytes, before)
     }
+
+    /// An HR review form carries its own functions: each rating chosen fills
+    /// its label, its score and the total. The iPhone left them all empty
+    /// (docs/bugs/BUGS.md, H11).
+    func testAFormFilledHereWorksItselfOut() async throws {
+        let model = try await PartB.loadedModel("rating-own-scripts", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        let filled = await form.fill(["rate_1": "4", "rate_2": "5"])
+        XCTAssertTrue(filled)
+        XCTAssertNil(form.error)
+        let values = Dictionary(uniqueKeysWithValues: form.fields.map { ($0.name, $0.value) })
+        XCTAssertEqual(values["label_1"], "جيد جداً")
+        XCTAssertEqual(values["score_1"], "2.40")
+        XCTAssertEqual(values["total"], "4.40")
+        XCTAssertEqual(values["percent"], "88%")
+        // A rating changed: what follows it changes too.
+        let again = await form.fill(["rate_1": "2"])
+        XCTAssertTrue(again)
+        XCTAssertEqual(form.fields.first { $0.name == "total" }?.value, "3.20")
+        model.close()
+    }
+
+    /// A list shows the form's words for its options, and choosing one runs
+    /// the list's own script, as on the computer.
+    func testAChoiceShowsItsWordsAndFillsInWhatFollows() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        let branch = try XCTUnwrap(form.fields.first { $0.name == "branch" })
+        XCTAssertEqual(branch.options?.contains("JED"), true)
+        XCTAssertEqual(branch.optionLabels?.contains("Jeddah"), true)
+        let filled = await form.fill(["branch": "JED", "plan": "G", "qty": "3", "price": "250"])
+        XCTAssertTrue(filled)
+        XCTAssertNil(form.error)
+        let values = Dictionary(uniqueKeysWithValues: form.fields.map { ($0.name, $0.value) })
+        XCTAssertEqual(values["branch_code"], "JED")
+        XCTAssertEqual(values["plan_name"], "Gold cover")
+        XCTAssertEqual(values["total"], "750")
+        model.close()
+    }
 }

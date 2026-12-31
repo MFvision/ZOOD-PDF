@@ -31,6 +31,15 @@ enum FormChecks {
         let tooltip: String?
         let maxLength: Int?
         let scripts: Scripts?
+        let options: [String]?
+        let optionLabels: [String]?
+
+        /// What the option `value` stands for shows: a list's own script is
+        /// told of the choice by it.
+        func shown(_ value: String) -> String {
+            guard let at = options?.firstIndex(of: value), let labels = optionLabels, at < labels.count else { return value }
+            return labels[at]
+        }
     }
 
     private struct Form: Decodable {
@@ -46,6 +55,7 @@ enum FormChecks {
         let format: String?
         let validate: String?
         let calculate: String?
+        let chosen: String?
     }
 
     private struct Args: Encodable {
@@ -56,21 +66,23 @@ enum FormChecks {
     }
 
     /// Which of `values` (by field name) the form would not take, in the
-    /// form's order. Text fields only: a list or a button is checked as it
-    /// is filled.
+    /// form's order. Text fields and lists; a button takes only its own
+    /// states, which the core checks as it is filled.
     @MainActor
     static func refused(_ values: [String: String], in model: DocumentModel) async throws -> [Refusal] {
         let inspected = try await Core.callStatic(op: "forms.inspect", args: PasswordArgs(password: model.password), blobs: [model.bytes])
         let form = try inspected.decode(Form.self)
-        let states = form.fields.map { field in
-            State(name: field.name, value: values[field.name] ?? field.value, keystroke: field.scripts?.keystroke,
-                  format: field.scripts?.format, validate: field.scripts?.validate, calculate: field.scripts?.calculate)
+        let states = form.fields.map { field -> State in
+            let value = values[field.name] ?? field.value
+            return State(name: field.name, value: value, keystroke: field.scripts?.keystroke,
+                         format: field.scripts?.format, validate: field.scripts?.validate, calculate: field.scripts?.calculate,
+                         chosen: field.type == "choice" ? field.shown(value) : nil)
         }
         var out: [Refusal] = []
-        for field in form.fields where field.type == "text" {
+        for field in form.fields where field.type == "text" || field.type == "choice" {
             guard let value = values[field.name], !value.isEmpty else { continue }
             let title = field.tooltip.flatMap { $0.isEmpty ? nil : $0 } ?? field.name
-            if FormBox(maxLength: field.maxLength ?? 0).isTooLong(value) {
+            if field.type == "text", FormBox(maxLength: field.maxLength ?? 0).isTooLong(value) {
                 out.append(Refusal(field: field.name, title: title, value: value, limit: field.maxLength))
                 continue
             }

@@ -414,6 +414,11 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/forms/en-form.pdf
         buildPhase: resources
+      # Forms that work themselves out, by their own functions and by lists.
+      - path: ../../tests/fixtures/forms/rating-own-scripts.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/choices-calc.pdf
+        buildPhase: resources
     dependencies:
       - target: PDFEditor
       # The wrapper's code is already inside the host app; the tests need only
