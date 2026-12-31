@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
-import { FRESH, PHRASES, SOMETHING_ELSE } from './coverage.cases';
+import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
 import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
@@ -115,10 +115,14 @@ describe('Ask ZOOD reach', () => {
     expect(rows.wrong.filter((row) => row.includes('→ book:')), rows.wrong.join('\n')).toEqual([]);
   });
 
+  it('reaches a setting asked for in a person\'s own way, with a slip or a please', () => {
+    for (const [words, id] of OWN_WAY) for (const lang of ['en', 'ar'] as const) expect([words, route(words, entries(lang))]).toEqual([words, expect.stringContaining(id)]);
+  });
+
   it('takes none of its own settings for another program\'s', () => {
     const own = [...SETTINGS_BOOK.flatMap((entry) => [...entry.names, translate('en', entry.label), translate('ar', entry.label)]), ...PHRASES.map(([words]) => words), ...FRESH.filter(([, wanted]) => wanted !== 'MODEL').map(([words]) => words)];
     expect(own.filter((words) => asksOfAnother(words))).toEqual([]);
-    for (const words of ['turn on dark mode in ZOOD', 'open files in windows', 'the keyboard shortcuts', 'use my phone as a remote', 'convert this to Excel', 'حوله وورد', 'اختصارات لوحة المفاتيح']) expect([words, asksOfAnother(words)]).toEqual([words, false]);
+    for (const words of ['turn on dark mode in ZOOD', 'open files in windows', 'the keyboard shortcuts', 'use my phone as a remote', 'convert this to Excel', 'حوله وورد', 'اختصارات لوحة المفاتيح', 'من وين أغير اللغة', 'من اليوم خل الوضع داكن', 'open excel files in new tabs']) expect([words, asksOfAnother(words)]).toEqual([words, false]);
   });
 
   // "Send this file to Ahmed by email" was offered "Clear recent files", and "put the files back as they

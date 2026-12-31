@@ -164,5 +164,16 @@ export const SOMETHING_ELSE: readonly string[] = [
   'open a new tab in Chrome', 'change the background in PowerPoint to dark', 'turn on dark mode in WhatsApp', 'make the text bigger in Word', 'reset the router settings', 'turn off the wifi', 'change my desktop wallpaper', 'change the keyboard language to Arabic', 'use dark mode on YouTube', 'zoom in on the picture in this email', 'open Outlook settings', 'close the tabs in Safari', 'who wrote the book of songs',
   'حوّل الكيبورد للعربي', 'غير خلفية البوربوينت للون داكن', 'رجّع إعدادات الراوتر الافتراضية', 'كبّر الصورة في الإيميل', 'صوتي تعبان وش أشرب', 'من كتب كتاب الأيام', 'افتح نافذة جديدة في الإكسل',
   'غير لغة لوحة المفاتيح للإنجليزي', 'شغل الوضع الداكن في الواتساب', 'كبر الخط في الوورد', 'افتح تبويب جديد في كروم', 'غير خلفية الجهاز', 'افتح إعدادات الأوتلوك', 'طف البلوتوث', 'مين كتب هذا الكتاب', 'بطني يوجعني وش آكل',
+  // A word that is in none of ZOOD's settings, in requests that name no other program (`vocabulary.ts`). Written by hand, to try the rule.
+  'turn the brightness down', 'mute the call', 'change my ringtone', 'change the theme in VS Code', 'reset my iPhone', 'the text on this website is tiny', 'clear my browser history', 'remove the background from this photo', 'change language in Duolingo', 'start with a question about sales', 'hide the desktop icons', 'switch windows to dark mode', 'update Windows', 'open two windows side by side',
+  'خفف سطوع الشاشة', 'غير توقيع الإيميل', 'وين أقرب صيدلية', 'بدل لغة الجوال', 'ابدأ بسؤال عن المبيعات', 'امسح سجل المتصفح', 'غير نغمة الجوال',
+  'wake me up at 6', 'set a reminder for 5 pm to send the report', 'نبهني الساعة خمس', 'صحني الساعة ست', 'ذكرني بعد ساعة',
   'get this file to Ahmed', 'وصّل الملف لأحمد', 'عطه الملف', 'بلغ أحمد إن الملفات جاهزة', 'وريني آخر الإيميلات', 'غير كلمة المرور حقت البنك',
+];
+
+/** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
+export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
+  ['can you please make the whole app dark, my eyes hurt', 'theme'], ['switch to drak mode', 'theme'], ['I would like the app in Arabic please', 'lang'], ['bigger icons', 'iconSize'], ['turn off the glow', 'glow'], ['speak the answers aloud', 'talkBack'],
+  ['change your voice', 'voice'], ['reduce motion', 'reduceMotion'], ['where can I change the language?', 'lang'], ['open the privacy settings', 'page'],
+  ['خل التطبيق داكن عشان عيوني توجعني', 'theme'], ['غير الثيم لو سمحت', 'theme'], ['لا تتكلم', 'talkBack'], ['غير الصوت', 'voice'], ['افتح الملفات في نفس النافذة', 'openIn'], ['ابغى البرنامج بالإنجليزي', 'lang'],
 ];

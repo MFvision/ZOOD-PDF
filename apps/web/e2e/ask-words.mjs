@@ -88,6 +88,18 @@ cases['«لا» after an English question, first heard as "La.": read again as A
   await page.close();
 };
 
+cases['«نعم» after an English question, first heard as "No.": neither is taken, and it asks again'] = async () => {
+  const page = await openIsland(browser, base, { words: 'what is the capital of Oman?', heard: { 'ar,en': 'No.', ar: '' } });
+  await say(page);
+  await reply(page, '-answer', 'Muscat is the capital of Oman. Would you like to know more about it?');
+  await page.getByRole('button', { name: 'Reply' }).waitFor();
+  await say(page);
+  await page.waitForTimeout(900);
+  const card = await page.locator('.ask-island').innerText();
+  check(/hear|catch/i.test(card), `it does not ask again: ${card.replace(/\n+/g, ' | ')}`);
+  await page.close();
+};
+
 const heard = (problem) => async () => {
   const page = await openIsland(browser, base, {});
   await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false }));

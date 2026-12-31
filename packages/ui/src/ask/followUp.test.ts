@@ -9,6 +9,7 @@ import {
   linkIn,
   offeredUrl,
   readAgainAs,
+  settledAnswer,
   safeSite,
   siteAsked,
   siteName,
@@ -167,9 +168,21 @@ describe('the languages a short spoken answer is heard as', () => {
   });
   it('an English question answered in Arabic: what was no yes and no no is read once more, as Arabic', () => {
     // «لا» came out as "La." and "Love.", «نعم» as "Nam." and "Now." (the tester's recordings, 2026-12-31).
-    for (const heard of ['La.', 'Love.', 'Nam.', 'name.', 'Now.', '']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, ['ar']]);
-    for (const heard of ['Yes.', 'no', 'Sure, go ahead.', 'لا', 'نعم.', 'open the last file instead']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, null]);
+    for (const heard of ['La.', 'Love.', 'Nam.', 'name.', 'Now.', '', 'No.', 'no']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, ['ar']]);
+    for (const heard of ['Yes.', 'Sure, go ahead.', 'لا', 'نعم.', 'open the last file instead']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, null]);
     expect(readAgainAs(['ar'], 'كلام')).toBeNull();
     expect(readAgainAs(null, 'La.')).toBeNull();
+  });
+  it('takes only a yes or a no from the second reading, and asks again when the two are opposite', () => {
+    expect(settledAnswer('La.', 'لا.')).toBe('لا.');
+    expect(settledAnswer('Name.', 'نعم.')).toBe('نعم.');
+    expect(settledAnswer('Both.', 'بوث')).toBe('Both.');
+    expect(settledAnswer('', '')).toBe('');
+    // An English "no", read as Arabic: «لا» or "no" again.
+    expect(settledAnswer('No.', 'لا.')).toBe('No.');
+    expect(settledAnswer('No.', 'no.')).toBe('No.');
+    // 5 of 30 people saying «نعم» were heard "No.": the host gives nothing for a «نعم» that English hears as "no".
+    expect(settledAnswer('No.', 'نعم.')).toBe('');
+    expect(settledAnswer('No.', '')).toBe('');
   });
 });
