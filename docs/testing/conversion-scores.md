@@ -77,7 +77,8 @@ Said plainly, by direction. None of these is hidden by a test.
 - There is no monospaced face: Courier New is set in Inter.
 - Only PowerPoint's default table style is known. A table in another style keeps its text,
   merges and direction, but loses the style's colours.
-- Charts, SmartArt and gradient fills were not measured.
+- SmartArt and gradient fills were not measured. Charts on slides are, since 2026-12-31: `charts.pptx` in
+  `export/roundtrip.quality.test.ts` (their words, and the size of their bars and slices on the page).
 
 **PDF to PowerPoint**
 - A paragraph has one face, size and colour: a few bold or italic words inside a plain

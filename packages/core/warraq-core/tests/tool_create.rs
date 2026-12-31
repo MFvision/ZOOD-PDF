@@ -1079,3 +1079,72 @@ fn tables_nested_without_end_are_bounded() {
     );
     assert!(report["pages"].as_u64().unwrap() < 200);
 }
+
+/// A slide of 400 by 400 points holding one drawing.
+fn drawing(shapes: Value, clip: Value) -> Vec<u8> {
+    let frame = json!({ "type": "frame", "x": 100, "y": 100, "width": 200, "height": 200,
+        "blocks": [{ "type": "drawing", "shapes": shapes, "clip": clip }] });
+    document_of(
+        json!({ "page": { "width": 400, "height": 400, "margins": [0, 0, 0, 0] }, "blocks": [frame], "fonts": [0] }),
+        vec![],
+    )
+    .0
+}
+
+#[test]
+fn a_drawings_shapes_are_filled_where_they_were_put_and_cut_at_its_edge() {
+    let square =
+        json!([{ "steps": "MLLLZ", "at": [0, 0, 100, 0, 100, 100, 0, 100], "fill": "#e01010" }]);
+    let whole = drawing(square.clone(), Value::Null);
+    assert!(
+        reddish(colour_at(&whole, 0, 0.27, 0.27)),
+        "its corner is the frame's"
+    );
+    assert!(reddish(colour_at(&whole, 0, 0.48, 0.48)));
+    assert!(
+        !reddish(colour_at(&whole, 0, 0.55, 0.55)),
+        "and it ends there"
+    );
+    let cut = drawing(square, json!([0, 0, 50, 100]));
+    assert!(reddish(colour_at(&cut, 0, 0.3, 0.3)));
+    assert!(
+        !reddish(colour_at(&cut, 0, 0.45, 0.3)),
+        "nothing past the edge"
+    );
+}
+
+#[test]
+fn a_drawing_made_to_hurt_leaves_out_the_bad_shape_and_draws_the_rest() {
+    let good =
+        json!({ "steps": "MLLLZ", "at": [0, 0, 100, 0, 100, 100, 0, 100], "fill": "#e01010" });
+    for bad in [
+        json!({ "steps": "", "at": [], "fill": "#0000ff" }),
+        json!({ "steps": "LLZ", "at": [0, 0, 1, 1], "fill": "#0000ff" }),
+        json!({ "steps": "MCCC", "at": [0, 0, 1, 1], "fill": "#0000ff" }),
+        json!({ "steps": "M?L", "at": [0, 0, 1, 1], "fill": "#0000ff" }),
+        json!({ "steps": "ML", "at": [0, 0, 1e38, 1], "line": { "color": "#0000ff", "width": 1 } }),
+        json!({ "steps": "ML", "at": [0, 0, 1, 1], "line": { "color": "#0000ff", "width": -4 } }),
+        json!({ "steps": "ML", "at": [0, 0, 1, 1], "line": { "color": "#0000ff", "width": 1, "dash": [0, 0] } }),
+        json!({ "steps": "Z".repeat(100_000), "at": [], "fill": "#0000ff" }),
+    ] {
+        let pdf = drawing(json!([bad, good]), Value::Null);
+        assert!(reddish(colour_at(&pdf, 0, 0.4, 0.4)), "{bad:.80}");
+    }
+}
+
+#[test]
+fn a_turned_frame_reads_as_typed_and_stands_upright_on_the_page() {
+    let frame = |turn: f32| {
+        json!({ "page": { "width": 400, "height": 400, "margins": [0, 0, 0, 0] }, "fonts": [0], "blocks": [
+            { "type": "frame", "x": 100, "y": 180, "width": 200, "height": 40, "fill": "#e01010", "turn": turn,
+              "blocks": [{ "type": "text", "text": "ألف ريال", "size": 14 }] }] })
+    };
+    let (pdf, _) = document_of(frame(-90.0), vec![]);
+    assert!(reddish(colour_at(&pdf, 0, 0.5, 0.3)), "it stands up");
+    assert!(!reddish(colour_at(&pdf, 0, 0.3, 0.5)), "and no longer lies");
+    assert!(text(&pdf)[0].contains("ألف ريال"), "{:?}", text(&pdf));
+    for turn in [f32::MAX, 1e9, -720.0] {
+        let (pdf, _) = document_of(frame(turn), vec![]);
+        assert!(!text(&pdf)[0].is_empty());
+    }
+}

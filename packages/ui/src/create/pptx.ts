@@ -1,5 +1,9 @@
 import { mergeRuns } from './blocks';
 import type { Block, BlockAlign, FrameBlock, ReadDocument, SourcePicture, TableCell, TextBlock, TextRun } from './blocks';
+import { readChart } from './chart';
+import { drawChart } from './chartDraw';
+import { ARABIC_LETTER, EMU, colourOf, hex, num, readTheme, rgb, typefaceOf } from './drawingml';
+import type { Theme } from './drawingml';
 import { attr, childElements, firstChild, parseXml, textOf } from './xml';
 import type { XmlElement } from './xml';
 import { hasPart, partText, pictureMime, readParts, relsPath, resolvePart } from './zip';
@@ -9,16 +13,15 @@ import { hasPart, partText, pictureMime, readParts, relsPath, resolvePart } from
  * the slide's size with its background colour, and on it, where they were,
  * its text boxes (paragraphs, bullets and numbering, alignment, direction,
  * size, weight, slant, underline, colour, links), filled and outlined
- * shapes, pictures and tables. A placeholder takes its place and its text's
+ * shapes, pictures, tables and charts (`chart.ts`). A placeholder takes its place and its text's
  * size and bullets from the slide's layout and master, and theme colours
  * are resolved.
  *
- * Not read: charts, SmartArt, video and sound, gradients and pictures as
+ * Not read: SmartArt, video and sound, gradients and pictures as
  * fills, shapes other than boxes (drawn as their box), rotation, text that
  * shrinks to fit beyond the scale PowerPoint saved, animations and notes.
  */
 
-const EMU = 1 / 12_700;
 /** PowerPoint's own room around the text of a box: 0.1" at the sides, 0.05" above and below. */
 const INSET = [91_440, 45_720, 91_440, 45_720] as const;
 const MAX_SLIDES = 1_000;
@@ -49,135 +52,6 @@ function relOfType(parts: Record<string, Uint8Array>, part: string, type: string
     }
   }
   return null;
-}
-
-const num = (v: string | undefined): number | undefined => {
-  if (v === undefined) return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
-};
-
-/** RGB from `rrggbb`, and back. */
-function rgb(hex: string): [number, number, number] {
-  return [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)) as [number, number, number];
-}
-function hex([r, g, b]: [number, number, number]): string {
-  return `#${[r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('')}`;
-}
-
-/** A colour's luminance changed as DrawingML's `lumMod` and `lumOff` say (per 100,000). */
-function luminance(color: [number, number, number], mod: number, off: number): [number, number, number] {
-  const [r, g, b] = color.map((v) => v / 255) as [number, number, number];
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  let l = (max + min) / 2;
-  const d = max - min;
-  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  let h = 0;
-  if (d !== 0) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-  }
-  l = Math.min(1, Math.max(0, l * mod + off));
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs((h % 2) - 1));
-  const m = l - c / 2;
-  const [r1, g1, b1] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
-  return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
-}
-
-/** The theme's faces: for headings (major) and for everything else (minor), Latin and Arabic. */
-interface ThemeFonts {
-  majorLatin?: string;
-  minorLatin?: string;
-  majorCs?: string;
-  minorCs?: string;
-}
-
-interface Theme {
-  colors: Map<string, string>;
-  fonts: ThemeFonts;
-}
-
-/**
- * A theme's fonts (`a:majorFont`, `a:minorFont`). The face for Arabic is the
- * complex-script one (`a:cs`), and where that is empty — as in Office's own
- * themes — the one the theme lists for the Arabic script.
- */
-function readThemeFonts(elements: XmlElement | null): ThemeFonts {
-  const scheme = firstChild(elements, 'fontScheme');
-  const face = (kind: 'majorFont' | 'minorFont', which: 'latin' | 'cs'): string | undefined => {
-    const font = firstChild(scheme, kind);
-    const named = attr(firstChild(font, which), 'typeface')?.trim();
-    if (named) return named;
-    if (which === 'latin') return undefined;
-    const arabic = childElements(font, 'font').find((f) => attr(f, 'script') === 'Arab');
-    return attr(arabic ?? null, 'typeface')?.trim() || undefined;
-  };
-  return {
-    majorLatin: face('majorFont', 'latin'),
-    minorLatin: face('minorFont', 'latin'),
-    majorCs: face('majorFont', 'cs'),
-    minorCs: face('minorFont', 'cs'),
-  };
-}
-
-/**
- * A typeface as a run, a list level or a table names it, the theme's
- * references resolved: `+mj-lt` and `+mn-lt` are the theme's heading and
- * body faces, `+mj-cs` and `+mn-cs` their Arabic ones (`ea`, East Asian,
- * falls back on the Latin face).
- */
-function typefaceOf(value: string | undefined, fonts: ThemeFonts): string | undefined {
-  const name = value?.trim();
-  if (!name) return undefined;
-  const reference = /^\+(mj|mn)-(lt|cs|ea)$/.exec(name);
-  if (!reference) return name;
-  const major = reference[1] === 'mj';
-  if (reference[2] === 'cs') return major ? fonts.majorCs : fonts.minorCs;
-  return major ? fonts.majorLatin : fonts.minorLatin;
-}
-
-const ARABIC_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
-
-function readTheme(xml: string | null): Theme {
-  const colors = new Map<string, string>();
-  const elements = firstChild(parseXml(xml ?? ''), 'themeElements');
-  const scheme = firstChild(elements, 'clrScheme');
-  for (const entry of childElements(scheme)) {
-    const srgb = firstChild(entry, 'srgbClr');
-    const sys = firstChild(entry, 'sysClr');
-    const value = attr(srgb, 'val') ?? attr(sys, 'lastClr');
-    if (value && /^[0-9a-f]{6}$/i.test(value)) colors.set(entry.local, value.toLowerCase());
-  }
-  return { colors, fonts: readThemeFonts(elements) };
-}
-
-/** The colour a fill or colour element says, as `#rrggbb`. */
-function colourOf(element: XmlElement | null, theme: Theme): string | undefined {
-  if (!element) return undefined;
-  const choice = childElements(element).find((c) => ['srgbClr', 'schemeClr', 'sysClr', 'prstClr'].includes(c.local));
-  if (!choice) return undefined;
-  let value: string | undefined;
-  if (choice.local === 'srgbClr') value = attr(choice, 'val');
-  else if (choice.local === 'sysClr') value = attr(choice, 'lastClr');
-  else if (choice.local === 'prstClr') value = { black: '000000', white: 'ffffff', red: 'ff0000', blue: '0000ff', green: '008000' }[attr(choice, 'val') ?? ''];
-  else {
-    const name = attr(choice, 'val') ?? '';
-    const mapped = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' }[name] ?? name;
-    value = theme.colors.get(mapped);
-  }
-  if (!value || !/^[0-9a-f]{6}$/i.test(value)) return undefined;
-  let color = rgb(value.toLowerCase());
-  const mod = num(attr(firstChild(choice, 'lumMod'), 'val'));
-  const off = num(attr(firstChild(choice, 'lumOff'), 'val'));
-  if (mod !== undefined || off !== undefined) color = luminance(color, (mod ?? 100_000) / 100_000, (off ?? 0) / 100_000);
-  const shade = num(attr(firstChild(choice, 'shade'), 'val'));
-  if (shade !== undefined) color = color.map((v) => v * (shade / 100_000)) as [number, number, number];
-  const tint = num(attr(firstChild(choice, 'tint'), 'val'));
-  if (tint !== undefined) color = color.map((v) => v + (255 - v) * (1 - tint / 100_000)) as [number, number, number];
-  return hex(color);
 }
 
 /** The text style of a level of a list (`a:lvl1pPr` …) in a style list. */
@@ -333,6 +207,9 @@ function matchPlaceholder(template: Template, ph: Placeholder) {
   );
 }
 
+/** The most letters of charts read from one presentation: one with as many points as can be drawn takes most of it, a usual one a five-hundredth. The same one may be shown on every slide a thousand times. */
+const MAX_CHART_LETTERS = 8_000_000;
+
 interface SlideContext {
   parts: Record<string, Uint8Array>;
   rels: Rels;
@@ -342,6 +219,8 @@ interface SlideContext {
   pictures: SourcePicture[];
   pictureIndex: Map<string, number>;
   leftOut: number;
+  /** Letters of charts that may still be read, for the whole presentation. */
+  chartRoom: number;
 }
 
 function picture(context: SlideContext, id: string | undefined): number | null {
@@ -562,6 +441,18 @@ function tableOf(tbl: XmlElement, context: SlideContext): Block {
   return table;
 }
 
+/** The chart a frame on a slide holds, drawn where the frame is; null where it cannot be. */
+function chartFrames(data: XmlElement | null, at: Box, context: SlideContext): FrameBlock[] | null {
+  const element = firstChild(data, 'chart');
+  const rel = context.rels.get(attr(element, 'id', R) ?? '');
+  const xml = rel && !rel.external ? partText(context.parts, rel.target) : null;
+  if (!xml || xml.length > context.chartRoom) return null;
+  context.chartRoom -= xml.length;
+  const chart = readChart(xml, context.theme);
+  if (!chart || !(at.width >= 1) || !(at.height >= 1)) return null;
+  return drawChart(chart, at.width, at.height, context.theme).map((frame) => ({ ...frame, x: frame.x + at.x, y: frame.y + at.y }));
+}
+
 /** Maps a group's child coordinates onto the slide. */
 type Place = (box: Box) => Box;
 
@@ -607,8 +498,10 @@ function shapes(tree: XmlElement | null, context: SlideContext): FrameBlock[] {
       const xfrm = firstChild(node, 'xfrm');
       const box = boxOf(xfrm ? { ns: '', local: 'spPr', attrs: {}, children: [xfrm] } : null);
       if (!tbl || !box) {
-        // A chart or a diagram: nothing Warraq can draw.
-        context.leftOut += 1;
+        const drawn = box && chartFrames(firstChild(firstChild(node, 'graphic'), 'graphicData'), place(box), context);
+        // A diagram, or a chart of a kind nothing here draws.
+        if (drawn) out.push(...drawn);
+        else context.leftOut += 1;
         continue;
       }
       out.push({ type: 'frame', ...place(box), blocks: [tableOf(tbl, context)] });
@@ -670,7 +563,7 @@ export function readPptx(bytes: Uint8Array): ReadDocument {
     (name) =>
       name === 'ppt/presentation.xml' ||
       name === 'docProps/core.xml' ||
-      /^ppt\/(slides|slideLayouts|slideMasters|theme)\/[^/]+\.xml$/.test(name) ||
+      /^ppt\/(slides|slideLayouts|slideMasters|theme|charts)\/[^/]+\.xml$/.test(name) ||
       /^ppt\/(slides|slideLayouts|slideMasters)?\/?_rels\/[^/]+\.rels$/.test(name) ||
       // Pictures only: a presentation's films and sounds are never drawn.
       (name.startsWith('ppt/media/') && pictureMime(name) !== 'application/octet-stream'),
@@ -685,6 +578,7 @@ export function readPptx(bytes: Uint8Array): ReadDocument {
   const pictures: SourcePicture[] = [];
   const pictureIndex = new Map<string, number>();
   let leftOut = 0;
+  let chartRoom = MAX_CHART_LETTERS;
   const templates = new Map<string, Template>();
   const themes = new Map<string, Theme>();
   const blocks: Block[] = [];
@@ -711,11 +605,12 @@ export function readPptx(bytes: Uint8Array): ReadDocument {
     };
     const layout = template(layoutPart);
     const master = template(masterPart);
-    const context: SlideContext = { parts, rels: slideRels, theme, layout, master, pictures, pictureIndex, leftOut };
+    const context: SlideContext = { parts, rels: slideRels, theme, layout, master, pictures, pictureIndex, leftOut, chartRoom };
     const background = backgroundOf(root, theme) ?? layout.background ?? master.background;
     blocks.push({ type: 'page', width, height, margins: [0, 0, 0, 0], background: background ?? '#ffffff' });
     blocks.push(...shapes(firstChild(firstChild(root, 'cSld'), 'spTree'), context));
     leftOut = context.leftOut;
+    chartRoom = context.chartRoom;
   }
   const title = textOf(firstChild(parseXml(partText(parts, 'docProps/core.xml') ?? ''), 'title')).trim();
   return {

@@ -22,6 +22,7 @@
 //! headers and footers on every page, with its number. It is not Word's or
 //! PowerPoint's layout and does not pretend to be.
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
@@ -29,6 +30,7 @@ use warraq_text::normalize::mirror_bracket;
 use warraq_text::{base_direction, visual_runs_in, Direction, ShapedGlyph, Shaper};
 
 use crate::attachments::text_string;
+use crate::drawing::{drawing_ops, DrawingBlock};
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::picture::{add_picture, add_picture_pages, picture_info, upright_matrix, PictureInfo};
 use crate::show::{show_line, ShownLine};
@@ -271,8 +273,11 @@ pub struct FrameBlock {
     /// Room inside the edges: left, top, right, bottom.
     pub inset: [f32; 4],
     pub anchor: FrameAnchor,
-    /// Text, tables, pictures and rules; a frame or page inside a frame is
-    /// left out.
+    /// Degrees it is turned about its middle, clockwise (a chart's axis
+    /// reads upwards at -90).
+    pub turn: f32,
+    /// Text, tables, pictures, drawings and rules; a frame or page inside a
+    /// frame is left out.
     pub blocks: Vec<Block>,
 }
 
@@ -311,6 +316,8 @@ pub enum Block {
     Table(TableBlock),
     Image(ImageBlock),
     Frame(FrameBlock),
+    /// Shapes, in a frame only.
+    Drawing(DrawingBlock),
     Page(PageBlock),
     /// Other headers and footers from this page on; when text is on the page
     /// already, from the next one.
@@ -521,6 +528,16 @@ enum Draw {
         rect: [f32; 4],
         uri: usize,
     },
+    /// Shapes, from their top-left corner.
+    Shapes {
+        block: Arc<DrawingBlock>,
+        origin: (f32, f32),
+    },
+    /// What follows is turned, to the `Unturn` after it.
+    Turn {
+        matrix: [f32; 6],
+    },
+    Unturn,
 }
 
 impl Draw {
@@ -536,6 +553,9 @@ impl Draw {
                 rect[1] += dy
             }
             Draw::Picture { matrix, .. } => matrix[5] += dy,
+            Draw::Shapes { origin, .. } => origin.1 += dy,
+            // A frame's own, which never moves.
+            Draw::Turn { .. } | Draw::Unturn => {}
         }
     }
 }
@@ -1984,6 +2004,10 @@ impl<'a> Typesetter<'a> {
                 Block::Table(t) => self.table(t),
                 Block::Image(i) => self.image(i),
                 Block::Rule => self.rule(),
+                Block::Drawing(d) => self.draw(Draw::Shapes {
+                    block: Arc::new(d.clone()),
+                    origin: (area.left, self.y),
+                }),
                 Block::Frame(_) | Block::Page(_) | Block::Section(_) | Block::PageBreak => {}
             }
         }
@@ -2015,6 +2039,16 @@ impl<'a> Typesetter<'a> {
         if ![x, top, w, h].iter().all(|v| v.is_finite()) {
             return;
         }
+        let turned = f.turn.is_finite() && f.turn != 0.0;
+        if turned {
+            let (sin, cos) = (-f.turn % 360.0).to_radians().sin_cos();
+            let (cx, cy) = (x + w / 2.0, top - h / 2.0);
+            let across = cx - cos * cx + sin * cy;
+            let up = cy - sin * cx - cos * cy;
+            self.draw(Draw::Turn {
+                matrix: [cos, sin, -sin, cos, across, up],
+            });
+        }
         let rect = [x, top - h, w, h];
         if let Some(color) = f.fill {
             self.draw(Draw::Fill { rect, color });
@@ -2036,6 +2070,9 @@ impl<'a> Typesetter<'a> {
             bottom: top - h + inset[3],
         };
         self.layout_in(area, &f.blocks, f.anchor);
+        if turned {
+            self.draw(Draw::Unturn);
+        }
     }
 
     fn page(&mut self, p: &PageBlock) {
@@ -2230,6 +2267,12 @@ fn page_ops(
                 ops.push(op("Do", vec![Object::Name(name.clone().into_bytes())]));
                 ops.push(op("Q", vec![]));
             }
+            Draw::Shapes { block, origin } => ops.extend(drawing_ops(block, *origin)),
+            Draw::Turn { matrix } => {
+                ops.push(op("q", vec![]));
+                ops.push(op("cm", matrix.iter().map(|v| real(*v)).collect()));
+            }
+            Draw::Unturn => ops.push(op("Q", vec![])),
             Draw::Link { .. } => {}
         }
     }
@@ -2408,6 +2451,7 @@ pub fn create_document(source: &DocumentSource) -> Result<(Vec<u8>, CreateReport
                 }
             }
             Block::Rule => t.rule(),
+            Block::Drawing(_) => {}
         }
     }
     // A break at the very end leaves no empty page behind it.

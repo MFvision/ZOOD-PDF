@@ -205,7 +205,7 @@
   "create.done": "Made “{name}”.",
   "create.earlier": "Move {name} earlier",
   "create.failed": "The PDF could not be made from these files.",
-  "create.fidelity": "ZOOD PDF lays out the content itself, in its own fonts: text and its direction, headings, lists, tables, pictures, headers and footers, and slides’ boxes come across. Complex layouts do not: columns, Word’s text boxes and shapes, charts, SmartArt, animations.",
+  "create.fidelity": "ZOOD PDF lays out the content itself, in its own fonts: text and its direction, headings, lists, tables, pictures, headers and footers, and slides’ boxes and charts come across. Complex layouts do not: columns, Word’s text boxes and shapes, charts in Word and Excel, SmartArt, animations.",
   "create.formulasLeftOut": "Formulas saved without a result, left blank: {count}. Open the file in Excel, save it, then make the PDF again.",
   "create.go": "Create PDF",
   "create.intro": "Make a PDF from Word, Excel and PowerPoint files, web pages, Markdown, text, CSV and pictures, here on this device. Several files become one PDF, in the order listed.",

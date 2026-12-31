@@ -116,8 +116,27 @@ export interface FrameBlock {
   /** Left, top, right, bottom. */
   inset?: [number, number, number, number];
   anchor?: 'top' | 'middle' | 'bottom';
-  /** Text, tables, pictures and rules only. */
+  /** Degrees it is turned about its middle, clockwise. */
+  turn?: number;
+  /** Text, tables, pictures, drawings and rules only. */
   blocks: Block[];
+}
+
+/** One shape of a drawing: `steps` how it goes (`M`, `L`, `C`, `Z`), `at` its places, `x, y` after `x, y`, y down. */
+export interface Shape {
+  steps: string;
+  at: number[];
+  /** `#rrggbb`. */
+  fill?: string;
+  line?: { color: string; width: number; dash?: number[] };
+}
+
+/** Shapes from the top-left corner of the frame they are in (a chart's columns, lines and slices). */
+export interface DrawingBlock {
+  type: 'drawing';
+  shapes: Shape[];
+  /** Nothing is drawn outside it: x, y, width, height. */
+  clip?: [number, number, number, number];
 }
 
 /** A page of its own size from here on (a slide, a landscape section). */
@@ -147,7 +166,7 @@ export interface SectionBlock extends Furniture {
   even?: Furniture;
 }
 
-export type Block = TextBlock | TableBlock | ImageBlock | FrameBlock | PageBlock | SectionBlock | { type: 'pageBreak' } | { type: 'rule' };
+export type Block = TextBlock | TableBlock | ImageBlock | DrawingBlock | FrameBlock | PageBlock | SectionBlock | { type: 'pageBreak' } | { type: 'rule' };
 
 /** In a header or footer's text: the page's number, and the number of pages. */
 export const PAGE_NUMBER = '\uE000';

@@ -79,6 +79,18 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     expect(await readBack(page)).not.toContain('this never runs');
   });
 
+  test('charts on slides are drawn with their words and numbers, and none is reported left out', async ({ page, stayLocal: _ }) => {
+    await createFromHome(page, ['charts.pptx']);
+    await expect(panel(page)).toContainText('PowerPoint');
+    await expect(panel(page)).not.toContainText('left out');
+    expect(await pageCount(page)).toBe(8);
+    const first = await readBack(page);
+    for (const words of ['Sales by quarter', 'Thousand riyals', 'Riyadh', 'Q4', '2,400']) expect(first, words).toContain(words);
+    await page.locator('section[data-page="7"]').scrollIntoViewIfNeeded();
+    const arabic = await readBack(page, 7);
+    for (const words of ['المبيعات الشهرية', 'بآلاف الريالات', 'الرياض']) expect(arabic, words).toContain(words);
+  });
+
   test('pictures in the order listed, a multi-page TIFF each page, on A4', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openCreate(page);

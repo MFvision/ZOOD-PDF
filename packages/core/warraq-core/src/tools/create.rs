@@ -11,6 +11,7 @@ use warraq_pdf::create::{
     FrameAnchor, FrameBlock, Furniture, ImageBlock, PageBlock, PageSetup, PaperTurn, PicturePaper,
     PictureSetup, TableBlock, TableCell, TextBlock, TextRun,
 };
+use warraq_pdf::drawing::{DrawingBlock, Shape, Stroke};
 
 use super::{args, Reply};
 use crate::CoreError;
@@ -276,8 +277,17 @@ enum BlockArgs {
         inset: [f32; 4],
         #[serde(default)]
         anchor: Anchor,
+        /// Degrees, clockwise about its middle.
+        #[serde(default)]
+        turn: f32,
         #[serde(default)]
         blocks: Vec<BlockArgs>,
+    },
+    /// Shapes, in a frame.
+    Drawing {
+        shapes: Vec<ShapeArgs>,
+        #[serde(default)]
+        clip: Option<[f32; 4]>,
     },
     Page {
         #[serde(flatten)]
@@ -369,6 +379,42 @@ fn colour(hex: &str) -> Option<[f32; 3]> {
             .map(|v| v as f32 / 255.0)
     };
     Some([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// A shape of a drawing: `MLLZ` and its places, `x, y` after `x, y`.
+#[derive(Deserialize)]
+struct ShapeArgs {
+    steps: String,
+    at: Vec<f32>,
+    #[serde(default)]
+    fill: Option<String>,
+    #[serde(default)]
+    line: Option<StrokeArgs>,
+}
+
+#[derive(Deserialize)]
+struct StrokeArgs {
+    color: String,
+    width: f32,
+    #[serde(default)]
+    dash: Vec<f32>,
+}
+
+impl ShapeArgs {
+    fn shape(self) -> Shape {
+        Shape {
+            steps: self.steps,
+            at: self.at,
+            fill: self.fill.as_deref().and_then(colour),
+            line: self.line.and_then(|l| {
+                Some(Stroke {
+                    color: colour(&l.color)?,
+                    width: l.width,
+                    dash: l.dash,
+                })
+            }),
+        }
+    }
 }
 
 /// What a header or footer holds: a frame may be placed on its page, and
@@ -502,6 +548,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             line,
             inset,
             anchor,
+            turn,
             blocks,
         } if !nested => Block::Frame(FrameBlock {
             x,
@@ -516,7 +563,12 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
                 Anchor::Middle => FrameAnchor::Middle,
                 Anchor::Bottom => FrameAnchor::Bottom,
             },
+            turn,
             blocks: blocks.into_iter().filter_map(|b| block(b, true)).collect(),
+        }),
+        BlockArgs::Drawing { shapes, clip } if nested => Block::Drawing(DrawingBlock {
+            shapes: shapes.into_iter().map(ShapeArgs::shape).collect(),
+            clip,
         }),
         BlockArgs::Page { page, background } if !nested => Block::Page(PageBlock {
             page: page.setup(),
