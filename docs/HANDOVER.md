@@ -317,6 +317,26 @@ committed before its fix, failing there and passing after.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
   next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
   field there is as before.
+- **Rows L3, L4, L8, J24 and J25** (same day, same branch, on version 1.0 as joined in PR 165):
+  - Marks nested 100,000 deep are read as fast as marks side by side; with text inside them
+    Accessibility had run out of memory (`standards/scan.rs`, `hayro_backend.rs`,
+    `tests/nested_marks.rs`).
+  - A switched-off button can be read in every look, light and dark, and a main one is plain until
+    there is something to do (`e2e/off-buttons.spec.ts`: 3.5 to 1 or better; it was 1.06 at worst).
+  - Fill & sign, Comment and Redact show the tool in the hand as the one that is on; Fill form
+    fields is on when nothing is, and pressing it puts the tool away (`e2e/one-tool-on.spec.ts`).
+  - A box marked not to be shown on screen is not drawn, and is still printed when it is for paper
+    (`pages.for_paper`, `tests/drawn_states.rs`, `e2e/print.spec.ts`).
+  - Escape in a field's properties puts the tool away; a new name is a step of Undo; leaving a box
+    unchanged is not (`e2e/field-properties.spec.ts`). Linking two fields that share a name is
+    asked about first and is still not a step Undo takes back.
+  - Found on the way: since ticks are drawn (row J1), a tick with a mark in its picture cost the
+    whole page its `/ActualText`; `marked.rs` now chooses a box's picture as the renderer does.
+  - Seen, not fixed here: with the machine busy, a page typed right after a search is closed is
+    sometimes not gone to (about 1 in 20). PR 158 has it cured (80 of 80 tries, its own report):
+    keep its `embed/journeys.ts` and page box when the two are joined.
+  - The help guides' pictures were not retaken: one that shows a switched-off main button shows it
+    in its old colour.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)

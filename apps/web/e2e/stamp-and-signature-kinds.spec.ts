@@ -1,8 +1,8 @@
 import { deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, pageBox, pendingRedactions, test } from './helpers';
-import { ENGLISH, changed, drag, draw, expectPart, marksOn, pane, press, save, start, tool, viewer, words } from './markProof';
+import { INVOICE, pageBox, pendingRedactions, showWholePage, test } from './helpers';
+import { ENGLISH, changed, clickFirstStamp, drag, draw, expectPart, marksOn, pane, press, save, start, tool, viewer, words } from './markProof';
 import type { Lang } from './markProof';
 import { textOf } from './pdfBytes';
 
@@ -22,28 +22,6 @@ async function put(page: Page, at: [number, number]): Promise<void> {
   const box = await pageBox(page);
   await page.mouse.move(box.x + box.width * at[0], box.y + box.height * at[1], { steps: 5 });
   await page.mouse.click(box.x + box.width * at[0], box.y + box.height * at[1]);
-}
-
-/**
- * Clicks the first stamp of the list beside the page, which is Approved. The
- * page itself is a picture in the same view, and the only one there until
- * the list has come: the stamp is the first picture under the list's title.
- */
-async function clickFirstStamp(page: Page, lang: Lang): Promise<void> {
-  const title = viewer(page).getByText(lang === 'ar' ? 'الأختام' : 'Rubber Stamps', { exact: true });
-  await expect(title).toBeVisible();
-  const at = () =>
-    title.evaluate((heading) => {
-      const column = heading.getBoundingClientRect();
-      for (const image of (heading.getRootNode() as ShadowRoot).querySelectorAll('img')) {
-        const box = image.getBoundingClientRect();
-        if (image.naturalWidth > 0 && box.width > 0 && box.width < 120 && box.top > column.bottom && Math.abs(box.x - column.x) < 250) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      }
-      return null;
-    });
-  await expect.poll(at).not.toBeNull();
-  const point = (await at())!;
-  await page.mouse.click(point.x, point.y);
 }
 
 /** A PNG with a see-through ground and a thick blue stroke along its middle, as a scanned signature cut out. */
@@ -82,6 +60,7 @@ for (const lang of ['en', 'ar'] as const) {
 
   test(`stamp, ${said}: Approved is put where the page is clicked, drawn in the saved file, and still a stamp when opened again`, async ({ page, stayLocal: _ }) => {
     await start(page, lang, file);
+    await showWholePage(page);
     await tool(page, lang, 'tool.fillSign');
     await button(page, lang, 'action.stamp').click();
     const before = await marksOn(page);
@@ -101,11 +80,13 @@ for (const lang of ['en', 'ar'] as const) {
     expect(await textOf(saved)).toContain((await textOf(file)).trim().slice(0, 12));
 
     await start(page, lang, saved);
+    await showWholePage(page);
     await expect.poll(async () => (await marksOn(page)).map((mark) => mark.type)).toEqual([STAMP]);
   });
 
   test(`signature from a picture, ${said}: placed, saved with a see-through ground, and offered again`, async ({ page, stayLocal: _ }) => {
     await start(page, lang, file);
+    await showWholePage(page);
     await tool(page, lang, 'tool.fillSign');
     await button(page, lang, 'action.createSignature').click();
     await viewer(page).getByRole('button', { name: lang === 'ar' ? 'صورة' : 'Upload', exact: true }).click();
@@ -129,6 +110,7 @@ for (const lang of ['en', 'ar'] as const) {
     expect(seen!.pixels / box, 'only the stroke is drawn').toBeLessThan(0.4);
 
     await start(page, lang, saved);
+    await showWholePage(page);
     await expect.poll(async () => (await marksOn(page)).length).toBe(1);
     await tool(page, lang, 'tool.fillSign');
     await button(page, lang, 'action.placeSignature').click();
@@ -138,6 +120,7 @@ for (const lang of ['en', 'ar'] as const) {
 
 test('a name typed in Arabic as a signature is drawn joined, in the saved file, the way it was offered', async ({ page, stayLocal: _ }) => {
   await start(page, 'ar', INVOICE);
+  await showWholePage(page);
   await tool(page, 'ar', 'tool.fillSign');
   await button(page, 'ar', 'action.createSignature').click();
   await viewer(page).getByRole('button', { name: 'كتابة', exact: true }).click();
@@ -154,6 +137,7 @@ test('a name typed in Arabic as a signature is drawn joined, in the saved file, 
   expect(seen!.pixels).toBeGreaterThan(300);
   expect(seen!.part.width, 'the whole name, not a piece of it').toBeGreaterThan(placed.part.width * 0.6);
   await start(page, 'ar', saved);
+  await showWholePage(page);
   await expect.poll(async () => (await marksOn(page)).length).toBe(1);
 });
 
@@ -161,6 +145,7 @@ for (const lang of ['en', 'ar'] as const) {
   test(`redact, ${lang === 'ar' ? 'Arabic' : 'English'}: Clear all marks takes every mark away and leaves every word in the file`, async ({ page, stayLocal: _ }) => {
     const file = FILES[lang];
     await start(page, lang, file);
+    await showWholePage(page);
     await tool(page, lang, 'tool.redact');
     await press(page, lang, 'action.redactArea');
     await drag(page, [0.05, 0.05], [0.95, 0.12]);
@@ -173,6 +158,7 @@ for (const lang of ['en', 'ar'] as const) {
     expect(await textOf(saved)).toBe(await textOf(file));
     expect(changed(await draw(file), await draw(saved)), 'nothing is left on the page').toBeNull();
     await start(page, lang, saved);
+    await showWholePage(page);
     await expect.poll(() => pendingRedactions(page)).toBe(0);
     expect(await marksOn(page)).toEqual([]);
   });

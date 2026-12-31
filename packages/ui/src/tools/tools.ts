@@ -74,6 +74,11 @@ export interface ToolAction {
   command: string;
   labelKey: TKey;
   icon: LucideIcon;
+  /**
+   * For a command that puts a tool in the hand: EmbedPDF's own names for that
+   * tool, so the panel shows it as on while it is there (`watchToolInHand`).
+   */
+  hand?: readonly string[];
 }
 
 export interface ToolDefinition {
@@ -99,14 +104,14 @@ export const TOOLS: readonly ToolDefinition[] = [
     implemented: true,
     mode: 'mode:annotate',
     actions: [
-      { command: 'annotation:add-highlight', labelKey: 'action.highlight', icon: Highlighter },
-      { command: 'annotation:add-underline', labelKey: 'action.underline', icon: Underline },
-      { command: 'annotation:add-strikeout', labelKey: 'action.strikeout', icon: Strikethrough },
-      { command: 'annotation:add-comment', labelKey: 'action.note', icon: MessageSquarePlus },
-      { command: 'annotation:add-text', labelKey: 'action.textBox', icon: Type },
-      { command: 'annotation:add-ink', labelKey: 'action.draw', icon: PenTool },
-      { command: 'annotation:add-rectangle', labelKey: 'action.rectangle', icon: RectangleHorizontal },
-      { command: 'annotation:add-arrow', labelKey: 'action.arrow', icon: ArrowUpRight },
+      { command: 'annotation:add-highlight', labelKey: 'action.highlight', icon: Highlighter, hand: ['highlight'] },
+      { command: 'annotation:add-underline', labelKey: 'action.underline', icon: Underline, hand: ['underline'] },
+      { command: 'annotation:add-strikeout', labelKey: 'action.strikeout', icon: Strikethrough, hand: ['strikeout'] },
+      { command: 'annotation:add-comment', labelKey: 'action.note', icon: MessageSquarePlus, hand: ['textComment'] },
+      { command: 'annotation:add-text', labelKey: 'action.textBox', icon: Type, hand: ['freeText'] },
+      { command: 'annotation:add-ink', labelKey: 'action.draw', icon: PenTool, hand: ['ink'] },
+      { command: 'annotation:add-rectangle', labelKey: 'action.rectangle', icon: RectangleHorizontal, hand: ['square'] },
+      { command: 'annotation:add-arrow', labelKey: 'action.arrow', icon: ArrowUpRight, hand: ['lineArrow'] },
       { command: 'annotation:add-link', labelKey: 'action.link', icon: Link },
     ],
   },
@@ -119,11 +124,11 @@ export const TOOLS: readonly ToolDefinition[] = [
     actions: [
       // Most forms staff get are flat (drawn lines, no fields): writing on the
       // page comes first, in black (EmbedViewer's freeText defaults).
-      { command: 'annotation:add-text', labelKey: 'action.addText', icon: Type },
+      { command: 'annotation:add-text', labelKey: 'action.addText', icon: Type, hand: ['freeText'] },
       { command: 'form:toggle-fill-mode', labelKey: 'action.fillForm', icon: TextCursorInput },
       { command: 'signature:create', labelKey: 'action.createSignature', icon: FileSignature },
-      { command: 'insert:add-signature', labelKey: 'action.placeSignature', icon: PenLine },
-      { command: 'insert:add-rubber-stamp', labelKey: 'action.stamp', icon: Stamp },
+      { command: 'insert:add-signature', labelKey: 'action.placeSignature', icon: PenLine, hand: ['signatureStamp', 'signatureInk'] },
+      { command: 'insert:add-rubber-stamp', labelKey: 'action.stamp', icon: Stamp, hand: ['rubberStamp'] },
     ],
   },
   {
@@ -140,8 +145,8 @@ export const TOOLS: readonly ToolDefinition[] = [
     implemented: true,
     mode: 'mode:redact',
     actions: [
-      { command: 'redaction:redact-text', labelKey: 'action.redactText', icon: ScanLine },
-      { command: 'redaction:redact-area', labelKey: 'action.redactArea', icon: SquareDashedMousePointer },
+      { command: 'redaction:redact-text', labelKey: 'action.redactText', icon: ScanLine, hand: ['redactSelection'] },
+      { command: 'redaction:redact-area', labelKey: 'action.redactArea', icon: SquareDashedMousePointer, hand: ['marqueeRedact'] },
       { command: 'redaction:apply-all', labelKey: 'action.applyRedactions', icon: Eraser },
       { command: 'redaction:clear-all', labelKey: 'action.clearRedactions', icon: EyeOff },
     ],

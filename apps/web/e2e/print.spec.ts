@@ -50,15 +50,59 @@ test('a browser prints the PDF itself: EmbedPDF frames the file for its PDF view
   expect(outside).toEqual([]);
 });
 
-test('by pages: every page at 300 dpi, on paper of its own size, and nothing else of the app', async ({ page, stayLocal: _ }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('warraq.print', JSON.stringify('pages'));
-    // The print dialog, counted rather than shown: headless Chrome has none.
-    (window as unknown as { printed: number }).printed = 0;
-    window.print = () => {
-      (window as unknown as { printed: number }).printed += 1;
-    };
+/** Prints by pages, the dialog counted rather than shown: headless Chrome has none. */
+const byPages = () => {
+  localStorage.setItem('warraq.print', JSON.stringify('pages'));
+  (window as unknown as { printed: number }).printed = 0;
+  window.print = () => {
+    (window as unknown as { printed: number }).printed += 1;
+  };
+};
+
+/** One page with three black boxes in a row: shown and printed, for paper only (NoView and Print), and hidden. */
+function paperOnly(): Buffer {
+  const box = (flags: number, x: number) =>
+    `<< /Type /Annot /Subtype /Stamp /F ${flags} /Rect [${x} 100 ${x + 50} 150] /AP << /N 7 0 R >> >>`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R 6 0 R] >>',
+    box(4, 25),
+    box(32 | 4, 125),
+    box(2 | 4, 225),
+    '<< /Type /XObject /Subtype /Form /BBox [0 0 50 50] /Length 18 >>\nstream\n0 g 0 0 50 50 re f \nendstream',
+  ];
+  let pdf = '%PDF-1.7\n';
+  const at = objects.map((object, i) => {
+    const start = pdf.length;
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return start;
   });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return Buffer.from(`${pdf}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1');
+}
+
+test('by pages: what a file marks for paper only is on the paper, and what it hides is not', async ({ page, stayLocal: _ }, info) => {
+  const file = info.outputPath('paper-only.pdf');
+  writeFileSync(file, paperOnly());
+  await page.addInitScript(byPages);
+  await page.goto('/');
+  await openPdf(page, file);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
+  await page.getByRole('menuitem', { name: /^Print/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+  const black = await page.locator('.print-sheet img.print-page').evaluate((image: HTMLImageElement) => {
+    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return [50, 150, 250].map((x) => context.getImageData((x / 300) * canvas.width, (175 / 300) * canvas.height, 1, 1).data[0]! < 100);
+  });
+  expect(black).toEqual([true, true, false]);
+});
+
+test('by pages: every page at 300 dpi, on paper of its own size, and nothing else of the app', async ({ page, stayLocal: _ }) => {
+  await page.addInitScript(byPages);
   await page.goto('/');
   await openPdf(page, THREE_PAGES);
   await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();

@@ -433,7 +433,8 @@
 }
 
 .ai-chip:disabled {
-  color: var(--tertiary-label);
+  color: var(--secondary-label);
+  opacity: 1;
 }
 
 /* The input: one rounded field with its button inside, growing to a few lines. */
