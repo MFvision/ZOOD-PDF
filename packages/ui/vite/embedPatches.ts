@@ -574,6 +574,48 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
   },
 ];
 
+/**
+ * What the queue in front of the engine's worker needs. Everything the view asks of PDFium waits
+ * there, one call at a time. Scrolling asks for each page's comments and letters as it goes by,
+ * and nothing takes that back when the page has gone: after a scroll through 2,000 pages, 3,938
+ * such reads stood in the queue, ahead of the search and of the page now on screen, and a search
+ * that takes PDFium three seconds took 78 (measured 2026-12-31, `docs/testing/benchmarks.md`).
+ */
+export const QUEUE_PATCHES: EmbedPatch[] = [
+  {
+    why: 'what a page shows on top of itself waits in the background tier, never ahead of an edit or a save',
+    find: 'operation:"getPageGeometry"}},{priority:u.MEDIUM}',
+    replace: 'operation:"getPageGeometry"}},{priority:u.LOW}',
+  },
+  {
+    why: 'the same for the pictures of its comments, asked for alone or through the encoder',
+    find: 'operation:"renderPageAnnotationsRaw"}},{priority:u.MEDIUM}',
+    replace: 'operation:"renderPageAnnotationsRaw"}},{priority:u.LOW}',
+    count: 2,
+  },
+  {
+    why: 'calls asked for in one go are one burst',
+    find: 'const s={id:n,priority:i,',
+    replace:
+      'this.burstOpen||(this.burstOpen=!0,this.burst=(this.burst??0)+1,queueMicrotask(()=>{this.burstOpen=!1}));' +
+      'const s={id:n,burst:this.burst,priority:i,',
+  },
+  {
+    why: 'in the background tier the newest burst goes first: the page on screen, then the search, then pages gone by',
+    find: 'defaultRank(e){return 0}',
+    replace: 'defaultRank(e){return e.priority>0?0:e.burst}',
+  },
+  {
+    // The time was read from the start of the call's id, which is a random UUID in every browser
+    // we ship to. About one id in forty reads as a number, and that call went behind all later
+    // ones of its tier: an edit behind the save that came after it. The sort is stable, so equal
+    // calls keep the order in which they were asked for.
+    why: 'calls of one tier run in the order they were asked for',
+    find: 'return r!==i?i-r:this.extractTime(e.id)-this.extractTime(t.id)',
+    replace: 'return i-r',
+  },
+];
+
 /** Applies every one of `patches` to `code`; throws when one does not match as often as it should. */
 function applyPatches(code: string, patches: EmbedPatch[]): string {
   let out = code;
@@ -598,6 +640,11 @@ export function patchEngine(code: string): string {
   return applyPatches(code, ENGINE_PATCHES);
 }
 
+/** Applies every queue patch to `code`, the chunk that holds the queue; throws like `patchEmbed`. */
+export function patchQueue(code: string): string {
+  return applyPatches(code, QUEUE_PATCHES);
+}
+
 /** The chunk of `@embedpdf/snippet` that holds its interface. */
 export const isEmbedBundle = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]embedpdf-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
@@ -606,9 +653,14 @@ export const isEmbedBundle = (id: string) =>
 export const isEngineWorker = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]worker-engine-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
 
+/** The chunk of `@embedpdf/snippet` that holds the queue in front of the engine. */
+export const isQueue = (id: string) =>
+  /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]browser-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
+
 const transform = (code: string, id: string) => {
   if (isEmbedBundle(id)) return { code: patchEmbed(code), map: null };
   if (isEngineWorker(id)) return { code: patchEngine(code), map: null };
+  if (isQueue(id)) return { code: patchQueue(code), map: null };
   return null;
 };
 
@@ -621,6 +673,7 @@ export function embedPatches(): Plugin {
   let building = false;
   let patched = false;
   let engine = false;
+  let queue = false;
   return {
     name: 'warraq:embedpdf-patches',
     enforce: 'pre',
@@ -630,6 +683,7 @@ export function embedPatches(): Plugin {
     transform(code, id) {
       const out = transform(code, id);
       if (out && isEngineWorker(id)) engine = true;
+      else if (out && isQueue(id)) queue = true;
       else if (out) patched = true;
       return out;
     },
@@ -640,6 +694,9 @@ export function embedPatches(): Plugin {
       }
       if (building && !error && !engine) {
         this.error("EmbedPDF patches: the engine's worker was never seen (@embedpdf/snippet dist/worker-engine-*.js)");
+      }
+      if (building && !error && !queue) {
+        this.error("EmbedPDF patches: the engine's queue was never seen (@embedpdf/snippet dist/browser-*.js)");
       }
     },
   };
