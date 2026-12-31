@@ -4,7 +4,10 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Pictures read as the pages of a PDF, for the app and its share extension
-/// alike: bounded in size, upright by EXIF, one page to a picture.
+/// alike: bounded in size, upright by EXIF, one page to a picture and one to
+/// every page of a TIFF, the way a scanner or a fax hands over a letter.
+/// What could not become a page is counted, so that whoever asks can say so
+/// (until 2026-12-31 a TIFF gave its first page only, and nothing was said).
 public enum PicturePages {
     /// How much may still be taken: each page is held in memory until the
     /// PDF is made, and a share extension is given very little of it.
@@ -32,6 +35,9 @@ public enum PicturePages {
 
         public var missing: Int { unreadable + over }
     }
+
+    /// A TIFF of more pages than this is not read to its end.
+    private static let maxFrames = 10_000
 
     /// How many pages this file would give; 0 for what is not a picture.
     public static func count(of bytes: Data) -> Int {
@@ -99,8 +105,56 @@ public enum PicturePages {
         return (bytes, try reply.decode(Answer.self).leftOut.count)
     }
 
-    /// Which of the file's images are pages: the first.
+    /// Which of the file's images are pages. A TIFF's all are, except the
+    /// small copies it may keep of them; a GIF's are the moments of one
+    /// moving picture, and a HEIC's are other takes of one photo.
     private static func frames(of source: CGImageSource, bytes: Data) -> [Int] {
-        CGImageSourceGetCount(source) > 0 ? [0] : []
+        let count = min(CGImageSourceGetCount(source), maxFrames)
+        guard count > 0 else { return [] }
+        guard (CGImageSourceGetType(source) as String?) == UTType.tiff.identifier else {
+            return [min(CGImageSourceGetPrimaryImageIndex(source), count - 1)]
+        }
+        let copies = smallCopies(inTIFF: bytes)
+        let pages = (0..<count).filter { !copies.contains($0) }
+        return pages.isEmpty ? [0] : pages
+    }
+
+    /// The images a TIFF marks as reduced copies of another (tag 254, bit 0),
+    /// by their place in the file. ImageIO does not say which those are, and
+    /// the core leaves them out too (`warraq-pdf/src/tiff.rs`). Bounded: the
+    /// file is anyone's, and its list of images may run in a circle.
+    private static func smallCopies(inTIFF bytes: Data) -> Set<Int> {
+        bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Set<Int> in
+            guard raw.count >= 8 else { return [] }
+            let big = raw[0] == 0x4D
+            func number(_ at: Int, _ length: Int) -> Int? {
+                guard at >= 0, at <= raw.count - length else { return nil }
+                var value = 0
+                for k in 0..<length { value = value << 8 | Int(raw[big ? at + k : at + length - 1 - k]) }
+                return value
+            }
+            // The larger kind of TIFF (43) is laid out differently and is left as it is.
+            guard number(2, 2) == 42 else { return [] }
+            var copies: Set<Int> = []
+            var seen: Set<Int> = []
+            var tagsLeft = 200_000
+            var at = number(4, 4) ?? 0
+            var image = 0
+            while at > 0, image < maxFrames, tagsLeft > 0, seen.insert(at).inserted, let tags = number(at, 2) {
+                for k in 0..<tags {
+                    tagsLeft -= 1
+                    // The tags are in order, and this one is the lowest there is.
+                    guard tagsLeft > 0, let tag = number(at + 2 + 12 * k, 2), tag <= 254 else { break }
+                    if tag == 254 {
+                        let short = number(at + 4 + 12 * k, 2) == 3
+                        if (number(at + 10 + 12 * k, short ? 2 : 4) ?? 0) & 1 == 1 { copies.insert(image) }
+                        break
+                    }
+                }
+                image += 1
+                at = number(at + 2 + 12 * tags, 4) ?? 0
+            }
+            return copies
+        }
     }
 }

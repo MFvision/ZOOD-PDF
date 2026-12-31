@@ -308,22 +308,37 @@ final class LibraryModel {
         guard !urls.isEmpty else { return }
         Task {
             var files: [(name: String, bytes: Data)] = []
+            var unreadable: [String] = []
             for url in urls {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 if let bytes = try? Data(contentsOf: url) {
                     files.append((url.lastPathComponent, bytes))
+                } else {
+                    unreadable.append(url.lastPathComponent)
                 }
             }
             do {
-                let bytes = try await PDFMaker.pdf(fromFiles: files)
+                let made = try await PDFMaker.make(fromFiles: files, unreadable: unreadable)
                 let name = urls.count == 1 ? urls[0].deletingPathExtension().lastPathComponent : String(localized: "Combined")
-                _ = try adopt(bytes: bytes, name: name)
+                let url = try adopt(bytes: made.bytes, name: name, open: made.note == nil)
+                // Read first, then the PDF opens: a document coming up at
+                // the same moment would take the message off the screen.
+                if let note = made.note { leftOut = LeftOut(note: note, url: url) }
             } catch {
                 self.error = LocalizedStringKey(error.localizedDescription)
             }
         }
     }
+
+    /// Said when a PDF was made without some of what was chosen for it.
+    struct LeftOut {
+        let note: String
+        /// The PDF that was made, opened once this has been read.
+        let url: URL
+    }
+
+    var leftOut: LeftOut?
 
     // MARK: - Just added
 
@@ -713,15 +728,17 @@ final class LibraryModel {
         }
     }
 
-    /// A picture in the Library opens as a one-page PDF made from it.
+    /// A picture in the Library opens as a PDF made from it: one page, or
+    /// every page of a TIFF.
     private func openPicture(at url: URL, key: String) {
         Task {
             do {
                 let bytes = try chosenFolder?.withAccess { _ in try Data(contentsOf: url) } ?? Data(contentsOf: url)
-                let made = try await PDFMaker.pdf(fromPictures: [bytes])
-                let model = DocumentModel(bytes: made, name: url.deletingPathExtension().lastPathComponent)
+                let made = try await PDFMaker.make(fromFiles: [(url.lastPathComponent, bytes)])
+                let model = DocumentModel(bytes: made.bytes, name: url.deletingPathExtension().lastPathComponent)
                 opened = model
                 await model.load()
+                if let note = made.note { error = LocalizedStringKey(note) }
             } catch {
                 self.error = LocalizedStringKey(error.localizedDescription)
             }

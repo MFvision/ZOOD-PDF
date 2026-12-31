@@ -188,12 +188,3 @@ final class PicturesTests: XCTestCase {
     private static func word(_ value: Int) -> Data { Data([UInt8(value & 255), UInt8(value >> 8 & 255)]) }
     private static func long(_ value: Int) -> Data { word(value & 65_535) + word(value >> 16) }
 }
-
-/// Until the app has places for these, nothing is said there.
-extension LibraryModel {
-    var leftOut: (note: String, url: URL)? { nil }
-}
-
-extension PagesModel {
-    var note: LocalizedStringKey? { nil }
-}
