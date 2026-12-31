@@ -170,6 +170,23 @@ fn draw_form<'a>(
     walk(doc, &content, &resources, depth + 1, forms, out)
 }
 
+/// An annotation's flags (ISO 32000-2, table 167), `None` when it says none,
+/// read as the renderer reads them (`annotation_flags` in
+/// `vendor/hayro-interpret`) and as PDFium does: through a reference, a real
+/// cut to its whole part, a negative number as the bits it stands for, and
+/// what does not fit 32 bits as no flags. Every reader of `/F` asks here. Each
+/// read it alone, and one that did not follow a reference left a paper-only
+/// box out of what was printed (row L28, 2026-12-31).
+pub(crate) fn annotation_flags(doc: &Document, annot: &Dictionary) -> Option<i64> {
+    let number = match resolve(doc, annot.get(b"F").ok()?) {
+        Object::Integer(whole) => *whole,
+        Object::Real(real) => *real as i64,
+        _ => return None,
+    };
+    let bits = u32::try_from(number).or_else(|_| i32::try_from(number).map(|n| n as u32));
+    Some(i64::from(bits.unwrap_or(0)))
+}
+
 /// The appearance an annotation is drawn with, chosen as the renderer chooses
 /// it (`shown_appearance` in `vendor/hayro-interpret`): a check box or radio
 /// button has one for each state. The two must agree, or the marks in a tick
@@ -227,11 +244,7 @@ impl PdfDocument {
             };
             // As the renderer: hidden ones, ones kept off the screen, and ones
             // without a place are not drawn.
-            let flags = annot
-                .get(b"F")
-                .ok()
-                .and_then(|f| f.as_i64().ok())
-                .unwrap_or(0);
+            let flags = annotation_flags(doc, annot).unwrap_or(0);
             if flags & (2 | 32) != 0 || !annot.has(b"Rect") {
                 continue;
             }

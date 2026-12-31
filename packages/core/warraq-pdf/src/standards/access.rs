@@ -298,7 +298,7 @@ impl PdfDocument {
                     )
                 })
                 .filter(|(_, a)| {
-                    a.get(b"F").ok().and_then(|f| f.as_i64().ok()).unwrap_or(0) & 2 == 0
+                    crate::marked::annotation_flags(&self.doc, a).unwrap_or(0) & 2 == 0
                 })
                 .collect();
             if content.is_empty() {

@@ -816,7 +816,7 @@ fn validate(pdf: &PdfDocument, level: Level, scan: &Scan) -> Findings {
                 continue;
             }
             if subtype != b"Popup" {
-                match annot.get(b"F").ok().and_then(|f| f.as_i64().ok()) {
+                match crate::marked::annotation_flags(doc, annot) {
                     None => fail("annotationFlags", label.clone(), Some(index), annot_id),
                     Some(f) if f & 4 == 0 || f & (1 | 2 | 32 | 256) != 0 => {
                         fail("annotationFlags", label.clone(), Some(index), annot_id)
@@ -2413,11 +2413,7 @@ impl PdfDocument {
                     KNOWN_ANNOTATIONS.contains(&subtype.as_slice())
                         && !matches!(subtype.as_slice(), b"3D" | b"Sound" | b"Screen" | b"Movie")
                 };
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, &annot).unwrap_or(0);
                 // Hidden ones show nothing: gone rather than shown.
                 let hidden = flags & (1 | 2 | 32) != 0;
                 if !allowed || (hidden && subtype != b"Popup") {

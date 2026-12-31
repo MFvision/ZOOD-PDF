@@ -1269,7 +1269,7 @@ impl PdfDocument {
                 if !mark {
                     gone.extend(id);
                 }
-                let flags = annot.get(b"F").and_then(|f| f.as_i64()).unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 // Hidden (2) or not shown on screen (32): nothing to draw.
                 if flags & (2 | 32) != 0 {
                     continue;
