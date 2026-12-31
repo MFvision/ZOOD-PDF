@@ -50,7 +50,7 @@ import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedCont
 import { installViewText } from '../embed/embedText';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
-import { editFontName, loadEditFont } from '../edit/editFont';
+import { editFontName, loadEditFont, loadFieldFaces } from '../edit/editFont';
 import { hostFontProviders } from '../edit/fontHosts';
 import { faceOf, fontForNewText, resolveFont } from '../edit/fontMatch';
 import type { FontUsed } from '../edit/fontMatch';
@@ -1896,7 +1896,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (bytes: ArrayBuffer): Promise<ArrayBuffer> => {
       if (nothingToRedraw.current.has(bytes)) return bytes;
       try {
-        const font = await loadEditFont('amiri');
+        const { arabic, more } = await loadFieldFaces();
         // The file as the view opened it: when it is signed, only what
         // changed since is redrawn — a third party's appearances redrawn
         // after the signature would show it changed on every save.
@@ -1904,7 +1904,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const { result, blobs } = await client.callStatic<{ fields: number; comments: number }>(
           'forms.fix_appearances',
           { password: passwordRef.current ?? null },
-          [lent(client, bytes), font.slice().buffer, ...(opened && opened.byteLength <= REBASE_LIMIT ? [lent(client, opened)] : [])],
+          [lent(client, bytes), arabic, opened && opened.byteLength <= REBASE_LIMIT ? lent(client, opened) : new ArrayBuffer(0), ...more],
         );
         if (result.fields + result.comments === 0) {
           nothingToRedraw.current.add(bytes);

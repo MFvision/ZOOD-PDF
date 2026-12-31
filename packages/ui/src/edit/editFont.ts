@@ -17,6 +17,8 @@
  * device without a click" rule intact.
  */
 
+import { onlyLogged } from '../core/failures';
+
 export type EditFontId = 'amiri' | 'cairo' | 'inter';
 
 export interface EditFont {
@@ -94,4 +96,39 @@ export function loadEditFont(id: EditFontId = DEFAULT_EDIT_FONT): Promise<Uint8A
     });
   cache.set(id, pending);
   return pending;
+}
+
+/** Signs no text face has (☐ ☑ ✓ ➢ ✉), from Noto Sans Symbols 2 (OFL), cut to those blocks. */
+const SIGNS_URL = new URL('../../public/fonts/NotoSansSymbols2-Subset.ttf', import.meta.url).href;
+let signs: Promise<Uint8Array> | null = null;
+
+export function loadSignsFont(): Promise<Uint8Array> {
+  signs ??= fetch(SIGNS_URL)
+    .then((response) => {
+      if (!response.ok) throw new Error(`E_NOT_FOUND: symbols (${response.status})`);
+      return response.arrayBuffer();
+    })
+    .then((buffer) => new Uint8Array(buffer))
+    .catch((err: unknown) => {
+      signs = null;
+      throw err;
+    });
+  return signs;
+}
+
+/**
+ * The faces `forms.fix_appearances` draws with, each a copy to hand over:
+ * Amiri for Arabic, then the ones for what it and PDFium's field fonts lack.
+ * Without those a ✓, a Turkish ş or a Cyrillic name typed in a form was
+ * stored and drawn as nothing in the saved file (break-test, 2026-12-31).
+ * One of them missing never costs the Arabic.
+ */
+export async function loadFieldFaces(): Promise<{ arabic: ArrayBuffer; more: ArrayBuffer[] }> {
+  const [arabic, ...more] = await Promise.all([
+    loadEditFont('amiri'),
+    loadEditFont('inter').catch(onlyLogged('the face for other letters in a field')),
+    loadSignsFont().catch(onlyLogged('the face for signs in a field')),
+  ]);
+  const copy = (bytes: Uint8Array) => bytes.slice().buffer as ArrayBuffer;
+  return { arabic: copy(arabic), more: more.filter((bytes) => bytes !== undefined).map(copy) };
 }

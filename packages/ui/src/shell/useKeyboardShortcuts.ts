@@ -9,6 +9,8 @@ import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { selectAllIn } from '../embed/selectAll';
 import { linkJumpsIn } from '../embed/linkJumps';
+import { deleteSelectedMarks, embedLayerOpen, putToolAway } from '../embed/markKeys';
+import { remoteView } from '../remote/store';
 import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
 const isZoomInKey = (event: KeyboardEvent) =>
@@ -35,6 +37,9 @@ export function useKeyboardShortcuts(): void {
   // The commands whose keys the person changed (Settings › Keyboard), read at the key press.
   const menus = useMenuModel();
   const reboundRef = useRef<MenuItemModel[]>([]);
+  // Something for Escape to close was open as the key went down. Asked before
+  // anything has closed: EmbedPDF's own menus close and let the key pass on.
+  const layerOpenRef = useRef(false);
 
   useEffect(() => {
     stateRef.current = state;
@@ -80,6 +85,31 @@ export function useKeyboardShortcuts(): void {
           if (!noSheet) dispatch({ type: 'TOGGLE_RIGHT_PANE' });
         }
         else if (hasDocument) services.viewCommand('sidebar');
+        return;
+      }
+      // Delete and Backspace remove the mark selected on the page, as its bin
+      // button does (embed/markKeys.ts). While words are typed they are the
+      // typing's, and nothing goes from behind a dialog or the slides.
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey && !event.shiftKey) {
+        const target = event.composedPath()[0] as Element | undefined;
+        const registry = services.embedRegistry;
+        if (!hasDocument || !registry || event.defaultPrevented || !services.embedShowing || warraqOwnsDocument(current)) return;
+        if (isEditable(target) || target?.closest?.('select') || document.querySelector('dialog[open]') || remoteView().presenting) return;
+        if (deleteSelectedMarks(registry)) event.preventDefault();
+        return;
+      }
+      // Escape puts the drawing tool away, once nothing is open for it to
+      // close. In a text box on the page the words typed so far stay: leaving
+      // the box keeps them, as a click beside it does.
+      if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey) {
+        const target = event.composedPath()[0] as HTMLElement | undefined;
+        const registry = services.embedRegistry;
+        if (!hasDocument || !registry || event.defaultPrevented || layerOpenRef.current || !services.embedShowing || warraqOwnsDocument(current)) return;
+        const onPage = target?.isContentEditable === true && target.getRootNode() instanceof ShadowRoot;
+        if (isEditable(target) && !onPage) return;
+        if (!putToolAway(registry)) return;
+        event.preventDefault();
+        if (onPage) target.blur();
         return;
       }
       if (!mod || event.altKey) return;
@@ -174,6 +204,12 @@ export function useKeyboardShortcuts(): void {
         event.preventDefault();
         event.stopPropagation();
       };
+      if (event.key === 'Escape') {
+        layerOpenRef.current =
+          document.querySelector('dialog[open], .popover:not([data-leaving]), [role="menu"], .guide-layer') !== null ||
+          remoteView().presenting ||
+          (registry ? embedLayerOpen(registry) : false);
+      }
       const inSearch = (event.composedPath()[0] as Element | undefined) === embedSearchField();
       // F10, as in every Windows program: the keyboard to the menu bar.
       if (event.key === 'F10' && !mod && !event.altKey && !event.shiftKey) {
