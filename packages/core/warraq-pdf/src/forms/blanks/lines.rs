@@ -120,8 +120,11 @@ impl Lines {
             .chain(seen.leaders.iter().map(|l| (l, true)))
             .filter(|(l, _)| !closes(l, &sheet.cells) && !borders(l, &seen.rules))
             .map(|(l, dotted)| Candidate::new(l, dotted))
-            .take(MAX_CANDIDATES)
+            .take(MAX_CANDIDATES + 1)
             .collect();
+        if lines.len() > MAX_CANDIDATES {
+            lines.clear();
+        }
         lines.retain(|l| {
             !closing.iter().any(|r| {
                 !r.horizontal

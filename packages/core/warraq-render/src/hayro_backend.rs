@@ -437,7 +437,7 @@ impl<'a> Device<'a> for RuleDevice {
         // with the scanned forms, 2026-12-31).
         let (w, h) = (f64::from(image.width()), f64::from(image.height()));
         let r = transform.transform_rect_bbox(Rect::new(0.0, 0.0, w, h));
-        if self.pictures.len() < 1000 && r.width() > 2.0 && r.height() > 2.0 {
+        if self.pictures.len() < crate::MAX_PICTURES && r.width() > 2.0 && r.height() > 2.0 {
             let r = [r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32];
             // Text some scanning programs put under their picture is hidden
             // by it.

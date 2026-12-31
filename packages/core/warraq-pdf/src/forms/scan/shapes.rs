@@ -8,6 +8,10 @@ use super::strokes::Stroke;
 const MAX_BLOBS: usize = 400_000;
 /// Places a tick box is looked for at most.
 const MAX_TRIES: usize = 60_000;
+/// Boxes to tick on one page at most, and slashes: an answer sheet has some
+/// thousand circles, and a page with more of either is a pattern.
+const MAX_TICKS: usize = 1500;
+const MAX_SLASHES: usize = 600;
 
 /// Ink that holds together: its box in pixels (`x1`, `y1` just past it) and
 /// how many pixels it has.
@@ -293,6 +297,9 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
         if tries > MAX_TRIES {
             break;
         }
+        if found.len() > MAX_TICKS {
+            return Vec::new();
+        }
         if tick_sized(b.w(), b.h()) {
             let l = look(ink, level, [b.x0, b.y0, b.x1, b.y1]);
             let least = l.sides.iter().copied().fold(1.0f32, f32::min);
@@ -388,6 +395,9 @@ pub(super) fn ticks(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Tick> {
     }
     more.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (_, t) in more {
+        if found.len() > MAX_TICKS {
+            return Vec::new();
+        }
         if !found.iter().any(|f| f.meets(&t)) {
             found.push(t);
         }
@@ -507,6 +517,9 @@ pub(super) fn slashes(ink: &Ink, level: u8, blobs: &[Blob]) -> Vec<Blob> {
             }
         }
         if SLASH.contains(&whole.h()) {
+            if out.len() >= MAX_SLASHES {
+                return Vec::new();
+            }
             out.push(whole);
         }
     }

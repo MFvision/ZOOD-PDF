@@ -128,19 +128,25 @@ fn a_page_of_print_with_figures_and_a_photograph_has_no_blanks() {
     }
 }
 
-/// Real scans of real pages, none of them a form (tests/corpus/arabic).
+/// Real scans of real pages, none of them a form (tests/corpus/arabic). The
+/// last is a bare page of a manuscript, photographed on a dark table: measured
+/// against the table, the stains of its paper were lines to write on.
 #[test]
 fn the_corpus_scans_have_no_blanks() {
-    for name in [
-        "E_commons_qarar193_toshiba_estudio_mfp_scan.pdf",
-        "E_commons_tafsir_surat_alnur_pd_scan_p1-3.pdf",
+    for (name, pages) in [
+        ("E_commons_qarar193_toshiba_estudio_mfp_scan.pdf", "{}"),
+        ("E_commons_tafsir_surat_alnur_pd_scan_p1-3.pdf", "{}"),
+        (
+            "E_ia_bv056_arabic_manuscript_1924_ocr_text_layer.pdf",
+            r#"{"pages":[1]}"#,
+        ),
     ] {
         let pdf = std::fs::read(format!(
             "{}/tests/corpus/arabic/realworld/{name}",
             scanned::repo()
         ))
         .unwrap();
-        let reply = call_static("forms.detect", "{}", vec![pdf]).unwrap();
+        let reply = call_static("forms.detect", pages, vec![pdf]).unwrap();
         for page in json_of(&reply)["pages"].as_array().unwrap() {
             assert!(page["picture"].is_object(), "{name} is a scan");
             assert_eq!(

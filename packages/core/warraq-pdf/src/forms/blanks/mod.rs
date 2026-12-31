@@ -31,7 +31,9 @@ use super::detect::{
 };
 use super::scan::{Line, Seen};
 
-/// Candidates of a kind judged on one page at most; a form has some tens.
+/// Candidates of a kind judged on one page at most, and places proposed; a
+/// form has some tens of them, and one full of boxes some hundreds. A page
+/// with more is a pattern, and gets none.
 const MAX_CANDIDATES: usize = 1500;
 
 /// A page's picture, with what the page has besides. Everything is in points
@@ -79,6 +81,9 @@ pub fn detect_in_picture(page: &PicturePage) -> Vec<Proposal> {
     found.extend(boxes::under_captions(&sheet));
     found.extend(boxes::after_colons(&sheet, &mut votes));
     found.extend(lines.to_write_on(&sheet, &mut votes, &in_a_row));
+    if found.len() > MAX_CANDIDATES {
+        return Vec::new();
+    }
     found.retain(|f| {
         let (x, y) = ((f.rect[0] + f.rect[2]) / 2.0, (f.rect[1] + f.rect[3]) / 2.0);
         page.pictures.iter().any(|p| inside(*p, x, y))

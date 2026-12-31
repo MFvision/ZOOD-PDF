@@ -301,24 +301,20 @@ pub(super) fn settled(
     }
 
     let regions: Vec<[f32; 4]> = kept.iter().map(|k| k.rect).collect();
+    let picture = in_picture.then(|| names::Page::new(marks, glyphs, &regions, cells));
+    let picture = picture.as_ref();
     let named: Vec<(Proposal, Origin)> = kept
         .iter()
         .map(|f| {
-            let (mut p, origin) = name(f, marks, glyphs, &regions, cells, rtl_page, in_picture);
+            let (mut p, origin) = name(f, marks, glyphs, &regions, cells, rtl_page, picture);
             p.in_picture = in_picture;
             (p, origin)
         })
         .collect();
     let (mut proposals, origins): (Vec<Proposal>, Vec<Origin>) = named.into_iter().unzip();
-    if in_picture {
-        let page = names::Page {
-            marks,
-            glyphs,
-            regions: &regions,
-            cells,
-        };
-        names::in_columns(&mut proposals, &page);
-        names::in_parts(&mut proposals, &page);
+    if let Some(page) = picture {
+        names::in_columns(&mut proposals, page);
+        names::in_parts(&mut proposals, page);
     }
     label_checkboxes(&mut proposals, marks, glyphs, &regions);
     // What only looks like a field on a page that is no form: a frame at
@@ -1156,7 +1152,7 @@ fn name(
     regions: &[[f32; 4]],
     cells: &[[f32; 4]],
     rtl_page: bool,
-    in_picture: bool,
+    picture: Option<&names::Page>,
 ) -> (Proposal, Origin) {
     // (label, whether its nearest words are at its logical end)
     let mut label: Option<(String, bool)> = None;
@@ -1225,14 +1221,8 @@ fn name(
             }
         }
     }
-    if f.kind != "checkbox" && in_picture {
-        let page = names::Page {
-            marks,
-            glyphs,
-            regions,
-            cells,
-        };
-        let called = names::called(f, &page);
+    if let (Some(page), true) = (picture, f.kind != "checkbox") {
+        let called = names::called(f, page);
         label = Some((called.label, called.nearest_at_end));
         (origin, column, of_two) = (called.origin, called.row, called.name);
     } else if f.kind != "checkbox" {
@@ -1292,6 +1282,7 @@ fn name(
         }
     }
     let (raw, nearest_at_end) = label.unwrap_or_default();
+    let in_picture = picture.is_some();
     let tooltip = match (of_two, in_picture) {
         (Some(name), _) => name,
         (None, true) => clean(names::unnumbered(&raw), nearest_at_end),

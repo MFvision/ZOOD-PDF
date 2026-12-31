@@ -13,6 +13,9 @@
 //!   further off before they are taken;
 //! * ticks in rows and columns take their question from their row and their
 //!   answer from over their column, lines or no lines.
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use warraq_text::PositionedGlyph;
 
 use super::captioned;
@@ -32,6 +35,9 @@ pub(in crate::forms) struct Page<'a> {
     pub glyphs: &'a [PositionedGlyph],
     pub regions: &'a [[f32; 4]],
     pub cells: &'a [[f32; 4]],
+    /// The words of the cells that were asked for: every blank of a table
+    /// looks along its row and up its column.
+    read: RefCell<HashMap<[u32; 4], Option<String>>>,
 }
 
 /// The words a place is named after.
@@ -100,13 +106,31 @@ pub(in crate::forms) fn unnumbered(label: &str) -> &str {
     rest
 }
 
-impl Page<'_> {
+impl<'a> Page<'a> {
+    pub fn new(
+        marks: &'a [Mark],
+        glyphs: &'a [PositionedGlyph],
+        regions: &'a [[f32; 4]],
+        cells: &'a [[f32; 4]],
+    ) -> Self {
+        Self {
+            marks,
+            glyphs,
+            regions,
+            cells,
+            read: RefCell::default(),
+        }
+    }
+
     fn text(&self, marks: &[&Mark]) -> Option<String> {
         Some(text_of(self.glyphs, marks)).filter(|t| has_letters(t))
     }
 
     fn words_in(&self, cell: [f32; 4]) -> Option<String> {
-        self.text(&within(cell, self.marks))
+        let mut read = self.read.borrow_mut();
+        read.entry(cell.map(f32::to_bits))
+            .or_insert_with(|| self.text(&within(cell, self.marks)))
+            .clone()
     }
 
     /// The words of the nearest cell on one side of a cell that has some.

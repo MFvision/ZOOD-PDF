@@ -81,7 +81,7 @@ impl Shades {
         let mut dark = Vec::with_capacity(w * h);
         for rows in grey.pixels.chunks_exact(grey.width * 2).take(h) {
             let (up, down) = rows.split_at(grey.width);
-            let pairs = up.chunks_exact(2).zip(down.chunks_exact(2));
+            let pairs = up.as_chunks::<2>().0.iter().zip(down.as_chunks::<2>().0);
             dark.extend(pairs.map(|(a, b)| {
                 let sum: usize = a.iter().chain(b).map(|v| usize::from(*v)).sum();
                 darkness.get(sum).copied().unwrap_or(0)

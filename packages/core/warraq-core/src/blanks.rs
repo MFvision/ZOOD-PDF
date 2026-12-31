@@ -12,11 +12,18 @@ use crate::{CoreError, Document};
 /// quarter, which a logo or a photograph beside text does not reach and a
 /// scanned form does.
 const COVERED: f32 = 0.25;
+/// How many times over the pictures of a scan cover its page at most: a
+/// scanner that parts print from paper lays two or three over one another. A
+/// page that lays thousands is no scan, and takes minutes to draw.
+const MAX_LAYERS: f32 = 8.0;
 /// Letters one can see over the pictures at most: a page set on a background
 /// picture has its own text and lines, and its picture is a decoration.
 const MAX_LETTERS_OVER: usize = 800;
-/// Words of a reading taken for one page at most.
+/// Words of a reading taken for one page at most, and letters of each: a label
+/// is some words long, and one without end would be read again for every
+/// blank under it.
 const MAX_WORDS: usize = 20_000;
+const MAX_WORD: usize = 200;
 
 /// What a host has read off a page, for a page with no text of its own.
 pub struct ReadPage {
@@ -124,6 +131,20 @@ fn paper_scale(width: f32, height: f32) -> f32 {
     }
 }
 
+/// Whether pictures make a scan: they cover the page, or a good part of it,
+/// once or a few times over.
+fn is_a_scan(pictures: &[[f32; 4]], width: f32, height: f32) -> bool {
+    let on_page = |r: &[f32; 4]| {
+        let w = r[2].min(width) - r[0].max(0.0);
+        let h = r[3].min(height) - r[1].max(0.0);
+        w.max(0.0) * h.max(0.0)
+    };
+    let all: f32 = pictures.iter().map(on_page).sum();
+    pictures.len() < warraq_render::MAX_PICTURES
+        && all <= MAX_LAYERS * width * height
+        && covered(pictures, width, height) >= COVERED
+}
+
 /// The share of the page its pictures cover together. Scanners hand a page
 /// over in strips, too.
 fn covered(pictures: &[[f32; 4]], width: f32, height: f32) -> f32 {
@@ -158,6 +179,12 @@ fn grey(bitmap: &warraq_render::Bitmap) -> Vec<u8> {
         .collect()
 }
 
+/// As much of a word as a label can have. A letter can stand for a text of any
+/// length (`/ActualText`), and a host can say it read one.
+fn short(text: &str) -> String {
+    text.chars().take(MAX_WORD).collect()
+}
+
 /// What a page's proposals are asked with.
 #[derive(Default)]
 pub struct Asked<'a> {
@@ -187,7 +214,12 @@ impl Document {
             return Err(warraq_pdf::Error::Page(index).into());
         }
         let (width, height) = self.page_size(index)?;
-        let glyphs = self.glyphs(index)?;
+        let mut glyphs = self.glyphs(index)?;
+        for g in &mut glyphs {
+            if let Some(text) = g.text.as_mut().filter(|t| t.len() > MAX_WORD) {
+                *text = short(text);
+            }
+        }
         let drawing = self.render.drawing(index)?;
         let rules: Vec<Rule> = drawing
             .rules
@@ -203,7 +235,7 @@ impl Document {
         let seen_over = drawing.letters.iter().filter(|(x, y)| over(*x, *y)).count();
         let look = asked.pictures
             && seen_over <= MAX_LETTERS_OVER
-            && covered(&drawing.pictures, width, height) >= COVERED;
+            && is_a_scan(&drawing.pictures, width, height);
 
         // A scan's text layer is not drawn: an underscore in it is a line in
         // the picture, read there and not twice.
@@ -266,7 +298,14 @@ impl Document {
         asked: &Asked,
     ) -> Option<(Looked, Vec<Proposal>)> {
         let scale = paper_scale(width, height);
-        let bitmap = self.render.render(index, scale * scan::DENSITY).ok()?;
+        // A strip or a sheet too large to be read is not drawn either.
+        let across = scale * scan::DENSITY;
+        let pixels = f64::from(width * across).ceil() * f64::from(height * across).ceil();
+        let fits = pixels <= scan::MAX_PIXELS as f64;
+        if !fits {
+            return None;
+        }
+        let bitmap = self.render.render(index, across).ok()?;
         let pixels = grey(&bitmap);
         let seen = scan::look(&Grey {
             width: bitmap.width as usize,
@@ -326,7 +365,7 @@ impl Document {
                     angle: 0.0,
                     size: 0.9 * h0,
                     advance: w0,
-                    text: Some(w.text.trim().to_string()),
+                    text: Some(short(w.text.trim())),
                     gid: 0,
                     font: 0,
                 });

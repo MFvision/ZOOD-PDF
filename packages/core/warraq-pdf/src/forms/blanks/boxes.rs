@@ -494,7 +494,10 @@ pub(super) fn to_fill(
     let mut out = Vec::new();
     let empty = empty_cells(cells, print);
     let regions: Vec<[f32; 4]> = empty.iter().filter_map(|f| f.cell).collect();
-    for f in empty.into_iter().take(MAX_CANDIDATES) {
+    if empty.len() > MAX_CANDIDATES {
+        return out;
+    }
+    for f in empty {
         let Some(cell) = f.cell else { continue };
         if in_a_row(cell) || !sheet.seen.even(f.rect) {
             continue;

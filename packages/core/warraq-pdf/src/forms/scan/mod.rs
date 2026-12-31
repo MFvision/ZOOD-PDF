@@ -35,8 +35,12 @@ pub const MAX_PIXELS: usize = 14_000_000;
 /// the side of a small cell.
 pub(super) const SHORTEST_ACROSS: f32 = 12.0;
 pub(super) const SHORTEST_DOWN: f32 = 9.0;
-/// Pieces of print kept at most.
-const MAX_PRINT: usize = 40_000;
+/// Pieces of print on one page at most: an A4 page set in small print has some
+/// eight thousand letters. A picture with more is no form, and one that was
+/// cut short would show bare paper where there is print.
+const MAX_PRINT: usize = 25_000;
+/// Rows of letter boxes on one page at most.
+const MAX_COMBS: usize = 300;
 /// The side of the squares the page's evenness is kept in, in pixels.
 const PATCH: usize = 4;
 /// How dark a box to write in can be tinted: darker is a bar, or what the
@@ -349,7 +353,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         .iter()
         .map(|b| boxed(b.x0, b.y0, b.x1, b.y1))
         .collect();
-    let print = print(&left_over, &slashes, &rules, &combs, grey, &boxed);
+    let print = print(&left_over, &slashes, &rules, &combs, grey, &boxed)?;
 
     let columns = ink.w / PATCH;
     let squares = columns * (ink.h / PATCH);
@@ -524,9 +528,33 @@ fn combs(ink: &paper::Ink, level: u8, across: &[Stroke]) -> Vec<([f32; 4], usize
             let y = s.at + 0.5;
             let height = (1.1 * step).clamp(14.0 * DENSITY, 24.0 * DENSITY).max(tall);
             out.push(([left, y - height, right, y], n as usize));
+            if out.len() > MAX_COMBS {
+                return Vec::new();
+            }
         }
     }
     out
+}
+
+/// Lines by where they lie, for a speck to be held against those near it and
+/// not against all: a picture can have thousands of both.
+struct ByPlace<'a>(Vec<&'a Line>);
+
+impl<'a> ByPlace<'a> {
+    fn of(rules: &'a [Line], horizontal: bool) -> Self {
+        let mut lines: Vec<&Line> = rules
+            .iter()
+            .filter(|l| l.horizontal == horizontal)
+            .collect();
+        lines.sort_by(|a, b| a.at.total_cmp(&b.at));
+        Self(lines)
+    }
+
+    fn near(&self, from: f32, to: f32) -> &[&'a Line] {
+        let first = self.0.partition_point(|l| l.at < from);
+        let end = self.0.partition_point(|l| l.at <= to);
+        self.0.get(first..end).unwrap_or(&[])
+    }
 }
 
 /// What `print` finds.
@@ -539,7 +567,8 @@ struct Print {
 }
 
 /// What is print among the ink that is left. Dust is not: a speck counts only
-/// beside something larger, as the dots of letters are.
+/// beside something larger, as the dots of letters are. `None` when there is
+/// more of it than a page can have.
 fn print(
     blobs: &[shapes::Blob],
     slashes: &[[f32; 4]],
@@ -547,7 +576,8 @@ fn print(
     combs: &[([f32; 4], usize)],
     grey: &Grey,
     boxed: &dyn Fn(i32, i32, i32, i32) -> [f32; 4],
-) -> Print {
+) -> Option<Print> {
+    let (across, down) = (ByPlace::of(rules, true), ByPlace::of(rules, false));
     let (width, height) = (grey.width as f32 / DENSITY, grey.height as f32 / DENSITY);
     let mut large: Vec<[f32; 4]> = slashes.to_vec();
     let mut small: Vec<[f32; 4]> = Vec::new();
@@ -572,19 +602,25 @@ fn print(
         }
         // What is left along a line that was not quite straight.
         let thin = w.min(h) <= 1.5 && w.max(h) >= 3.0 * w.min(h);
-        let along = |l: &Line| {
+        const OFF: f32 = 2.5;
+        let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+        let along = |l: &&Line| {
             let (at, from, to) = if l.horizontal {
-                ((r[1] + r[3]) / 2.0, r[0], r[2])
+                (cy, r[0], r[2])
             } else {
-                ((r[0] + r[2]) / 2.0, r[1], r[3])
+                (cx, r[1], r[3])
             };
             // A piece of its length, or one as thick as it is on its very
             // course.
             let across = if l.horizontal { h } else { w };
             let piece = across <= l.thick + 1.0 && (at - l.at).abs() <= 1.0;
-            ((thin && l.horizontal == (w > h) && (at - l.at).abs() <= 2.5) || piece)
+            ((thin && l.horizontal == (w > h) && (at - l.at).abs() <= OFF) || piece)
                 && from >= l.from - 7.0
                 && to <= l.to + 7.0
+        };
+        let left_of_one = || {
+            across.near(cy - OFF, cy + OFF).iter().any(along)
+                || down.near(cx - OFF, cx + OFF).iter().any(along)
         };
         // The dividers of a row of letter boxes, whole or in pieces.
         let divides = |(c, _): &([f32; 4], usize)| {
@@ -596,24 +632,27 @@ fn print(
         };
         // A rounded corner: from the end of a line across to the end of one
         // down the page.
-        let ends_at = |l: &Line| {
+        let ends_at = |l: &&Line| {
             [l.from, l.to].iter().any(|end| {
                 let (x, y) = if l.horizontal {
                     (*end, l.at)
                 } else {
                     (l.at, *end)
                 };
-                x >= r[0] - 2.5 && x <= r[2] + 2.5 && y >= r[1] - 2.5 && y <= r[3] + 2.5
+                x >= r[0] - OFF && x <= r[2] + OFF && y >= r[1] - OFF && y <= r[3] + OFF
             })
         };
         let turns = || {
             w <= 9.0
                 && h <= 9.0
-                && rules.iter().any(|l| l.horizontal && ends_at(l))
-                && rules.iter().any(|l| !l.horizontal && ends_at(l))
+                && across.near(r[1] - OFF, r[3] + OFF).iter().any(ends_at)
+                && down.near(r[0] - OFF, r[2] + OFF).iter().any(ends_at)
         };
-        if rules.iter().any(along) || combs.iter().any(divides) || turns() {
+        if left_of_one() || combs.iter().any(divides) || turns() {
             continue;
+        }
+        if large.len() >= MAX_PRINT {
+            return None;
         }
         large.push(r);
     }
@@ -649,13 +688,12 @@ fn print(
             .copied()
             .unwrap_or(false)
     });
-    large.truncate(MAX_PRINT);
     let solid = large.len();
+    small.truncate(MAX_PRINT);
     large.extend(small);
-    large.truncate(MAX_PRINT);
-    Print {
+    Some(Print {
         boxes: large,
         solid,
         body,
-    }
+    })
 }
