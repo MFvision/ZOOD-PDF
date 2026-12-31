@@ -90,7 +90,7 @@ struct PagesGridView: View {
             }
             .alert("Split into files", isPresented: $showingSplit) {
                 TextField("Pages per file", value: $splitEvery, format: .number)
-                    .keyboardType(.numberPad)
+                    .keyboardType(.digits)
                 Button("Split") { pages.split(every: splitEvery) }
                 Button("Cancel", role: .cancel) {}
             } message: {
