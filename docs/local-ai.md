@@ -15,7 +15,7 @@ Foundation Models, AVSpeech) is documented with the iOS app.*
 - **The model is not in the installer.** The panel says which model, its
   licence (Apache-2.0), its size and its SHA-256, and offers one button:
   *Download the on-device model*, with its size. Only that click fetches
-  anything — from Qwen's own repository on Hugging Face, following its redirect
+  anything — from the model's repository on Hugging Face, following its redirect
   to Hugging Face's CDN and nowhere else — and the file is kept only once its
   size and SHA-256 match `packages/ui/src/ai/device/models.json`, the one
   catalogue the interface and the desktop host both read. Settings shows the
