@@ -7,7 +7,7 @@
 use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Stretch};
-use super::wraps::{broken_number, mended, starts_by_spacing};
+use super::wraps::{broken_number, ends_in_hyphen, mended, starts_by_spacing};
 use super::{direction_of_all, find, grow, regions, union, FoundTable, Grid, TableCell};
 
 /// Text set this near a rule, in points, is set against it.
@@ -453,7 +453,10 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
         .windows(2)
         .map(|w| (w[1].0 - w[0].0) / w[0].1.max(w[1].1).max(0.1))
         .collect();
-    let texts: Vec<usize> = rows.iter().map(|r| r.2.iter().flatten().count()).collect();
+    let texts: Vec<Vec<bool>> = rows
+        .iter()
+        .map(|r| r.2.iter().map(Option::is_some).collect())
+        .collect();
     if let Some(begins) = starts_by_spacing(&steps, &texts) {
         return part(&begins);
     }
@@ -463,8 +466,15 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
             .iter()
             .filter(|(n, digit)| *digit && *n <= 20)
             .count();
-        // All but a heading over it.
-        (with >= 2 && with + 1 >= filled.len()).then_some(filled.len())
+        // All but a heading over it. The end of a number broken in its cell,
+        // on a line of few texts, begins no row.
+        let held = |(_, _, cells): &(f32, f32, Held)| cells.iter().flatten().count();
+        let most = rows.iter().map(held).max().unwrap_or(0);
+        let ends = rows.windows(2).filter(|w| {
+            let pair = w[0].2[c].zip(w[1].2[c]);
+            pair.is_some_and(|((n, _), (rest, _))| n >= 6 && rest <= 3) && held(&w[1]) * 2 <= most
+        });
+        (with >= 2 && with + 1 >= filled.len()).then_some(filled.len() - ends.count())
     };
     let Some(key) = (0..cols)
         .filter_map(|c| Some((figures(c)?, c)))
@@ -490,7 +500,21 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
     if begins.len() < 3 || beside * 5 < begins.len() * 4 || !most {
         return Vec::new();
     }
-    part(&begins)
+    // A row with no figure in that column: whole figures under those of the
+    // row above it, in two columns or more.
+    let mut all = Vec::with_capacity(begins.len());
+    for k in 0..rows.len() {
+        let begin = begins.binary_search(&k).is_ok();
+        let from = all.last().copied().unwrap_or(k);
+        let under = |c: &usize| {
+            let whole = |r: usize| rows[r].2[*c].is_some_and(|(n, digit)| digit && n > 2);
+            whole(k) && (from..k).any(whole)
+        };
+        if begin || !all.is_empty() && (0..cols).filter(under).count() >= 2 {
+            all.push(k);
+        }
+    }
+    part(&all)
 }
 
 /// The rows of `grid` its rules down do not reach, as far as their text
@@ -849,6 +873,11 @@ pub(super) fn fill(
             let broken: Vec<[String; 3]> = read
                 .windows(2)
                 .filter_map(|w| {
+                    let last = w[0].text.split_whitespace().next_back().unwrap_or("");
+                    let next = w[1].text.split_whitespace().next().unwrap_or("");
+                    if ends_in_hyphen(last, next) {
+                        return Some([last.into(), next.into(), format!("{last}{next}")]);
+                    }
                     let full = room - w[0].width <= 2.0 * PADDING + 0.6 * w[0].height;
                     let whole = broken_number(&w[0].text, &w[1].text, full)?;
                     let [upper, lower] = [&w[0], &w[1]].map(|l| l.text.trim().to_string());

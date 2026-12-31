@@ -133,8 +133,23 @@ pub(super) fn joined(grids: Vec<Grid>, stretches: &[Stretch]) -> Vec<Grid> {
     }
     out.into_iter()
         .map(|(mut grid, plain)| {
-            let foot = grid.ys[grid.ys.len() - 1];
+            let (top, foot) = (grid.ys[0], grid.ys[grid.ys.len() - 1]);
             let cols = grid.xs.len() - 1;
+            // A plain heading over the first stripe.
+            let first = plain.filter(|gap| {
+                columns_filled(&grid.xs, top - gap, top, &by_height)
+                    .is_some_and(|n| n >= 2.max(cols.div_ceil(2)))
+            });
+            if let (Some(gap), true) = (first, grid.ys.len() < MAX_GRID.1) {
+                grid.owner = (0..cols)
+                    .chain(grid.owner.iter().map(|o| o + cols))
+                    .collect();
+                grid.spans = (0..cols)
+                    .map(|k| (k, (1, 1)))
+                    .chain(grid.spans.iter().map(|(o, s)| (o + cols, *s)))
+                    .collect();
+                grid.ys.insert(0, top - gap);
+            }
             let last = plain.filter(|gap| {
                 columns_filled(&grid.xs, foot, foot + gap, &by_height)
                     .is_some_and(|n| n >= 2.max(cols.div_ceil(2)))

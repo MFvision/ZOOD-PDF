@@ -5,7 +5,7 @@ use super::columns::Row;
 /// A row's lines stand closer than its neighbours do, by at least this much.
 const LOOSER: f32 = 1.08;
 /// A cell of more lines than this is prose.
-const MOST_LINES: usize = 12;
+pub(super) const MOST_LINES: usize = 12;
 
 /// The rows, of lines that stand near each other (`rows`, going down): for
 /// each line the row it is of, `None` for one that is of no table. `None`
@@ -50,8 +50,9 @@ pub(super) fn rows_by_spacing(rows: &[Row]) -> Option<Vec<Option<usize>>> {
 }
 
 /// Which lines begin a row, of lines standing `steps` apart (in ems) that
-/// hold `texts` cells each; `None` when their spacing does not tell.
-pub(super) fn starts_by_spacing(steps: &[f32], texts: &[usize]) -> Option<Vec<usize>> {
+/// hold text in the columns `texts` says; `None` when their spacing does not
+/// tell.
+pub(super) fn starts_by_spacing(steps: &[f32], texts: &[Vec<bool>]) -> Option<Vec<usize>> {
     if steps.len() + 1 != texts.len() || steps.iter().any(|s| !s.is_finite()) {
         return None;
     }
@@ -68,19 +69,42 @@ pub(super) fn starts_by_spacing(steps: &[f32], texts: &[usize]) -> Option<Vec<us
             let mut starts = vec![0];
             starts.extend((1..texts.len()).filter(|k| steps[k - 1] > limit));
             let (mut rows, mut several, mut odd) = (0usize, 0usize, 0usize);
+            let mut more = Vec::new();
             for (n, from) in starts.iter().enumerate() {
                 let own = &texts[*from..starts.get(n + 1).copied().unwrap_or(texts.len())];
-                let main = own.iter().copied().max().unwrap_or(0);
+                let count = |line: &Vec<bool>| line.iter().filter(|t| **t).count();
+                let main = own.iter().map(count).max().unwrap_or(0);
                 rows += usize::from(main >= 2);
                 if own.len() > 1 {
                     several += 1;
-                    let as_full = own.iter().filter(|n| **n * 3 > main * 2).count();
-                    odd += usize::from(as_full > 1 || own.len() > MOST_LINES);
+                    let full: Vec<usize> = (0..own.len())
+                        .filter(|k| count(&own[*k]) * 3 > main * 2)
+                        .collect();
+                    let lines = (0..own[0].len()).map(|c| own.iter().filter(|l| l[c]).count());
+                    if full.len() > 1 && !one_row(lines) || own.len() > MOST_LINES {
+                        odd += 1;
+                        // Rows set as close as lines: each full one is a row.
+                        more.extend(full.iter().skip(1).map(|k| from + k));
+                    }
                 }
             }
-            let fits = several > 0 && starts.len() >= 3 && odd * 8 <= several;
+            starts.extend(more);
+            starts.sort_unstable();
+            let fits = several > 0 && starts.len() >= 3 && odd * 4 <= several;
             (fits && rows * 5 >= starts.len() * 4).then_some(starts)
         })
+}
+
+/// Whether lines that each fill most columns can be of one row all the same,
+/// from how many of them each column has text on: its columns of one line
+/// stand beside those of several.
+fn one_row(lines: impl Iterator<Item = usize>) -> bool {
+    let (mut filled, mut single) = (0usize, 0usize);
+    for n in lines.filter(|n| *n > 0) {
+        filled += 1;
+        single += usize::from(n == 1);
+    }
+    filled >= 3 && single < filled && single * 3 >= filled
 }
 
 /// The rows when lines further apart than `limit` part them.
@@ -196,7 +220,8 @@ fn is_row(lines: &[Row]) -> bool {
         }
     }
     // Two whole numbers one over the other are of two rows.
-    for (above, below) in lines.windows(2).map(|w| (&w[0], &w[1])) {
+    let pairs = (0..lines.len()).flat_map(|k| lines[k + 1..].iter().map(move |b| (k, b)));
+    for (above, below) in pairs.map(|(k, below)| (&lines[k], below)) {
         for a in above.cells.iter().filter(|c| is_figures(&c.text)) {
             let under = below.cells.iter().filter(|b| b.x0 < a.x1 && b.x1 > a.x0);
             if under
@@ -208,7 +233,22 @@ fn is_row(lines: &[Row]) -> bool {
         }
     }
     // Two columns of prose fill both on every line.
-    rest * 3 <= count * 2
+    if rest * 3 <= count * 2 {
+        return true;
+    }
+    let mut columns: Vec<(f32, f32, usize)> = Vec::new();
+    let mut all: Vec<(f32, f32)> = texts.into_iter().flatten().collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (x0, x1) in all {
+        match columns.last_mut() {
+            Some((_, end, n)) if x0 < *end => {
+                *end = end.max(x1);
+                *n += 1;
+            }
+            _ => columns.push((x0, x1, 1)),
+        }
+    }
+    one_row(columns.into_iter().map(|c| c.2))
 }
 
 /// Whether two lines of one cell are a number broken where its column ended.
@@ -251,7 +291,26 @@ pub(super) fn broken_number(upper: &str, lower: &str, full: bool) -> Option<Stri
     (is_date(&whole) || well_formed(&whole) && (unfinished || full && long)).then_some(whole)
 }
 
-fn is_figures(text: &str) -> bool {
+/// Whether a line of a cell was broken after the hyphen it ends with, which
+/// has no space on either side.
+pub(super) fn ends_in_hyphen(upper: &str, lower: &str) -> bool {
+    let mut back = upper.chars().rev();
+    back.next() == Some('-')
+        && back.next().is_some_and(char::is_alphanumeric)
+        && lower.chars().next().is_some_and(char::is_alphanumeric)
+}
+
+/// Whether two lines of a cell, `upper` and `lower` points wide, were broken
+/// there: the next word had no room in a column `widest` wide.
+pub(super) fn had_no_room(upper: f32, lower: f32, text: &str, widest: f32) -> bool {
+    let word = text.split_whitespace().next().unwrap_or("").chars().count();
+    let share = word as f32 / text.chars().count().max(1) as f32;
+    // A space, as wide as most fonts have it at least: a third of a letter.
+    let letter = lower / text.chars().count().max(1) as f32;
+    upper + lower * share + letter / 3.0 > widest
+}
+
+pub(super) fn is_figures(text: &str) -> bool {
     text.chars().any(char::is_numeric)
         && !text.chars().any(|c| c.is_alphabetic() || c.is_whitespace())
 }

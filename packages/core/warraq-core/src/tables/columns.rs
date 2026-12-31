@@ -10,7 +10,7 @@
 use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Spaces, Stretch};
-use super::wraps::{broken_number, rows_by_spacing};
+use super::wraps::{broken_number, ends_in_hyphen, had_no_room, is_figures, rows_by_spacing};
 use super::{
     cut_line, direction_of_all, grow, line_cells, FoundTable, Ladder, LineCell, PageItem, TableCell,
 };
@@ -23,6 +23,7 @@ const MOST_COLUMNS: usize = 200;
 const STEPS: usize = 4_000;
 
 /// A line that may be a row.
+#[derive(Clone)]
 pub(super) struct Row {
     pub line: TextLine,
     /// Its cells by its wide gaps alone.
@@ -317,10 +318,18 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
             let Some(to) = out[*first].as_mut() else {
                 continue;
             };
-            if !to.text.is_empty() {
-                to.text.push(' ');
+            // Pieces of one cell read as the line has them, not left to right.
+            let whole = to.bounds.filter(|_| row.apart.is_none());
+            let whole = whole.and_then(|b| cut_line(line, &[(b[0], cell.x1)]).pop());
+            match whole {
+                Some(whole) => to.text = whole.text,
+                None => {
+                    if !to.text.is_empty() {
+                        to.text.push(' ');
+                    }
+                    to.text.push_str(&cell.text);
+                }
             }
-            to.text.push_str(&cell.text);
             to.bounds = grow(to.bounds, bounds);
             to.columns = to.columns.max(last - first + 1);
             for covered in &mut out[first + 1..=*last] {
@@ -338,9 +347,11 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
             }
         }
     }
+    let wrapped = wrapped(rows, &grid, &widest);
     let mut places: Vec<(f32, f32)> = rows.iter().map(|r| (r.line.y, r.line.height)).collect();
     for k in (1..rows.len()).rev() {
-        if rows[k].goes_on(&rows[k - 1]) && goes_under(&grid[k - 1], &grid[k]) {
+        let goes_on = rows[k].goes_on(&rows[k - 1]) || wrapped[k];
+        if goes_on && goes_under(&grid[k - 1], &grid[k]) {
             let lower = grid.remove(k);
             for (c, lower) in lower.into_iter().enumerate() {
                 let over = grid[k - 1][..=c].iter_mut().rev().find_map(Option::as_mut);
@@ -380,6 +391,58 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
     })
 }
 
+/// Which lines go on the cells above them in a table whose rows stand as
+/// close as its lines: those that fill few columns, each text set as the one
+/// over it is and wrapped there for want of room. All such lines must be, or
+/// none is taken for one.
+fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec<bool> {
+    let none = vec![false; grid.len()];
+    let filled = |r: usize| {
+        let texts = grid[r].iter().enumerate();
+        texts.filter_map(|(c, cell)| {
+            let cell = cell.as_ref().filter(|cell| !cell.text.is_empty())?;
+            Some((c, cell, cell.bounds?))
+        })
+    };
+    let most = (0..grid.len())
+        .map(|r| filled(r).count())
+        .max()
+        .unwrap_or(0);
+    if most < 3 {
+        return none;
+    }
+    let mut out = none.clone();
+    for r in 1..grid.len() {
+        let count = filled(r).count();
+        if rows[r].step.is_some() || count * 2 > most {
+            continue;
+        }
+        let goes_on = filled(r).all(|(c, cell, b)| {
+            // The nearest line of the same cell above it.
+            let above = filled(r - 1).find(|(k, ..)| *k == c);
+            above.is_some_and(|(_, over, a)| {
+                let set = (a[0] - b[0]).abs() <= 1.0
+                    || (a[2] - b[2]).abs() <= 1.0
+                    || (a[0] + a[2] - b[0] - b[2]).abs() <= 2.0;
+                let broken = if is_figures(&cell.text) && is_figures(&over.text) {
+                    broken_number(&over.text, &cell.text, true).is_some()
+                } else {
+                    had_no_room(a[2] - a[0], b[2] - b[0], &cell.text, widest[c])
+                };
+                cell.columns == 1 && over.columns == 1 && set && broken
+            })
+        });
+        if !goes_on {
+            return none;
+        }
+        out[r] = true;
+    }
+    if out.iter().filter(|w| **w).count() < 2 {
+        return none;
+    }
+    out
+}
+
 /// Whether each text of `lower`, the next line of a row, goes on one cell of
 /// the line above it.
 fn goes_under(upper: &[Option<TableCell>], lower: &[Option<TableCell>]) -> bool {
@@ -407,7 +470,7 @@ fn take_below(cell: &mut TableCell, lower: TableCell, widest: f32) {
     match broken_number(last, &lower.text, full).filter(|_| last == cell.text) {
         Some(whole) => cell.text = whole,
         None => {
-            if !cell.text.is_empty() {
+            if !cell.text.is_empty() && !ends_in_hyphen(&cell.text, &lower.text) {
                 cell.text.push(' ');
             }
             cell.text.push_str(&lower.text);
@@ -767,22 +830,40 @@ fn under_headings(
     true
 }
 
-/// Whether `rows[at]`, a line of one text between lines of several, is a row
-/// of their table with one cell filled: it stands over one column. Of three
+/// Takes into `run` those of `ones`, the lines of one text after it, that go
+/// on cells of its last row, and says how many: with them the table has no
+/// more rows than without.
+fn ends_with(run: &mut Vec<Row>, ones: &[Row], glyphs: &[PositionedGlyph]) -> usize {
+    let Some(rows) = table(run, glyphs).map(|t| t.grid.len()) else {
+        return 0;
+    };
+    let from = run.len();
+    for n in (1..=ones.len()).rev() {
+        run.extend_from_slice(&ones[..n]);
+        if table(run, glyphs).is_some_and(|t| t.grid.len() == rows) {
+            return n;
+        }
+        run.truncate(from);
+    }
+    0
+}
+
+/// Whether `rows[at]`, lines of one text between lines of several, are of
+/// their table with one cell filled: each stands over one column. Of three
 /// columns or more: two are as likely a page of prose set in two.
-fn sits_in(rows: &[Row], at: usize, glyphs: &[PositionedGlyph]) -> bool {
+fn sits_in(rows: &[Row], at: std::ops::Range<usize>, glyphs: &[PositionedGlyph]) -> bool {
     let Some(whole) = table(rows, glyphs) else {
         return false;
     };
-    let one = |t: &FoundTable, r: usize| {
-        t.grid.get(r).is_some_and(|row| {
-            row.iter()
-                .flatten()
-                .filter(|c| !c.text.is_empty())
-                .all(|c| c.columns == 1)
-        })
+    // Those that go on the cell above them are in its row by now.
+    let one = |t: &FoundTable, at: std::ops::Range<usize>| {
+        t.grid.len() < rows.len()
+            || t.grid[at].iter().all(|row| {
+                let mut cells = row.iter().flatten().filter(|c| !c.text.is_empty());
+                cells.all(|c| c.columns == 1)
+            })
     };
-    let before = table(&rows[..at], glyphs).map_or(0, |t| t.widths.len());
+    let before = table(&rows[..at.start], glyphs).map_or(0, |t| t.widths.len());
     whole.widths.len() >= before.max(3) && one(&whole, at)
 }
 
@@ -897,8 +978,8 @@ pub(super) fn items(
         .collect();
     stand_on(&mut rows, ladders);
     space_out(&mut rows, ladders.len());
-    let mut rows = rows.into_iter().peekable();
-    while let Some(row) = rows.next() {
+    let mut rows = std::collections::VecDeque::from(rows);
+    while let Some(row) = rows.pop_front() {
         // Between the rules of one table every line is of it.
         let ladder = |r: &Row| r.step.map(|s| s.0);
         let last = run.last().and_then(ladder);
@@ -920,27 +1001,43 @@ pub(super) fn items(
             run.push(row);
             continue;
         }
-        // One text, in a row of a table that goes on below.
-        let goes_on = !run.is_empty()
-            && run.len() <= super::MAX_GRID.0
-            && rows
-                .peek()
-                .is_some_and(|next| next.wide() && near(&row.line, &next.line));
-        if goes_on {
-            if let Some(next) = rows.next() {
-                let at = run.len();
+        // Lines of one text, in a table that goes on below.
+        if !run.is_empty() && run.len() <= super::MAX_GRID.0 {
+            let mut before = &row.line;
+            let more = rows
+                .iter()
+                .take(super::wraps::MOST_LINES)
+                .take_while(|next| {
+                    let close = near(before, &next.line) && next.step.is_none();
+                    before = &next.line;
+                    close && !next.wide()
+                });
+            let more = more.count();
+            let last = more.checked_sub(1).map_or(&row, |k| &rows[k]);
+            let goes_on = rows
+                .get(more)
+                .is_some_and(|next| next.wide() && near(&last.line, &next.line));
+            if goes_on {
+                let at = run.len()..run.len() + more + 1;
                 run.push(row);
-                run.push(next);
-                if sits_in(&run, at, glyphs) {
+                run.extend(rows.drain(..more + 1));
+                if sits_in(&run, at.clone(), glyphs) {
                     continue;
                 }
                 let next = run.pop();
-                let row = run.pop();
+                let ones: Vec<Row> = run.drain(at).collect();
                 flush(&mut run, &mut items);
-                items.extend(row.map(|r| as_line(r.line, r.cells)));
+                items.extend(ones.into_iter().map(|r| as_line(r.line, r.cells)));
                 run.extend(next);
                 continue;
             }
+            // Or the last row's, each broken in the cell above it.
+            let ones: Vec<Row> = std::iter::once(row).chain(rows.drain(..more)).collect();
+            let taken = ends_with(&mut run, &ones, glyphs);
+            flush(&mut run, &mut items);
+            let after = ones.into_iter().skip(taken);
+            items.extend(after.map(|r| as_line(r.line, r.cells)));
+            continue;
         }
         flush(&mut run, &mut items);
         items.push(as_line(row.line, row.cells));
