@@ -120,14 +120,16 @@ export function HistoryEffects() {
     // Opened as if saved, it closed without a word and the work was gone for
     // good, its copy already dropped below (break-zood, files-ui).
     // `recovered`: these bytes are shown even when the file is already open
-    // in a tab (the session brings it back as it is on disk). The copy is
-    // dropped only once it is on screen; a failed open keeps it for the next start.
-    const shown = await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
+    // in a tab (the session brings it back as it is on disk). The copy stays
+    // as that tab's own until the work is saved or its tab is closed: dropped
+    // once it was on screen, a second crash before autosave came round again
+    // took the work for good (break-test, 2026-12-31). An open that fails, or
+    // waits for a password, leaves it for the next start.
+    await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
       recent: false,
       unsaved: true,
-      recovered: true,
+      recovered: first.tab,
     });
-    if (shown) await dropRecovery(first.tab);
   };
   // Only what was offered. The store also holds the copies of the documents
   // open now: they went with it, and a crash after that left nothing of

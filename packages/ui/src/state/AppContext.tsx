@@ -66,7 +66,7 @@ import type { ViewWrites } from '../embed/embedWrites';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { ReadAt } from './docTruth';
 import { getSettings, subscribeSettings } from './settings';
-import { fileKey, keepVersion, noteSaved } from '../history/versions';
+import { adoptRecovery, fileKey, keepVersion, noteSaved } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
 import { keepFirstPage } from '../home/recentPicture';
 import { addRecent, clearRecent as clearStoredRecent, forgetRecentThumbnail, readRecent, removeRecent as removeStoredRecent } from './recent';
@@ -175,9 +175,10 @@ export interface OpenOptions {
   /**
    * Work brought back after a crash (`history/HistoryEffects.tsx`): these
    * bytes are the document, even when its file is already open in a tab —
-   * that tab shows them, in place of what the file on disk holds.
+   * that tab shows them, in place of what the file on disk holds. The key of
+   * its safety copy, which becomes the tab's own (`adoptRecovery`).
    */
-  recovered?: boolean;
+  recovered?: string;
   /**
    * Opened from outside the window (double-clicked in Explorer, "Open with",
    * a second launch): the person asked for this file by name, so twelve open
@@ -923,7 +924,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // that tab holds: the session had already opened the file as it is on
         // disk, "already open" was answered, and the recovered copy was then
         // thrown away unread (launch review, 2026-11-15).
-        const recovered = options?.recovered === true;
+        const recovered = options?.recovered;
         if (open) {
           if (open.key === activeTabRef.current) {
             if (!recovered) return true;
@@ -1065,6 +1066,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
         });
         pictureBlocked.current = false;
+        // One that could not be kept again stays where it was, for the next start.
+        if (options?.recovered) {
+          void adoptRecovery(options.recovered, live, { name: file.name, bytes: kept, path: nativePathOf(file) }).catch(onlyLogged('keeping the copy of work brought back'));
+        }
         // A file from a drive is listed with its drive, and pictured there
         // under the drive's own key (`cloud/`) — not among this device's.
         if (options?.recent !== false && getSettings().keepRecent) {
