@@ -737,6 +737,8 @@ struct LibraryShell: View {
             sectionID = LibrarySection.home.rawValue
             let files = (try? FileManager.default.contentsOfDirectory(at: library.documentsFolder, includingPropertiesForKeys: nil)) ?? []
             for file in files { try? FileManager.default.removeItem(at: file) }
+            // What an earlier test left unsaved came back as "… (recovered)".
+            try? FileManager.default.removeItem(at: LibraryModel.defaultUnsavedFolder)
             try? FileManager.default.removeItem(at: library.indexURL.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
             try? library.store.clear()
