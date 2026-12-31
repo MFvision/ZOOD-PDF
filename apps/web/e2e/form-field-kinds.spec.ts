@@ -230,6 +230,25 @@ test('a list whose choices are typed one after another without a pause, and save
   expect(await fieldsIn(saved)).toMatchObject([{ name: 'City', optionLabels: CHOICES.en }]);
 });
 
+test('what is being typed in a field\'s properties is kept while the change before it is written', async ({ page, stayLocal: _ }) => {
+  await start(page, 'en', ENGLISH);
+  await tool(page, 'en', 'tool.prepareForm');
+  await make(page, 'en', 'action.dropdown', [0.3, 0.8], [0.6, 0.83], 'City');
+  const boxes = viewer(page).getByTitle('Remove', { exact: true });
+  await boxes.first().locator('xpath=preceding::input[1]').click({ clickCount: 3 });
+  for (const [n, choice] of CHOICES.en.entries()) {
+    // As a quick typist: each key lands while the choice before is still on its way to the page.
+    await page.keyboard.type(choice, { delay: 40 });
+    await expect(boxes.nth(n).locator('xpath=preceding::input[1]')).toHaveValue(choice);
+    // Past the cross that removes the choice, to the next one, which is then chosen whole.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+  }
+  await pause(page);
+  const saved = await save(page, 'kind-typed-choices');
+  expect(await fieldsIn(saved)).toMatchObject([{ name: 'City', optionLabels: CHOICES.en }]);
+});
+
 /**
  * The page as ZOOD's own engine draws it is what a person gets from Export to
  * pictures, Present, Compare, print by pages and the page under Edit, in the
