@@ -5,9 +5,9 @@ import XCTest
 
 /// A finger on the page reaches the tool in hand: the view PDFKit lays over
 /// each page has the drag that highlights, Edit PDF's boxes and the drawing
-/// canvas on it. On iOS 26.6's simulators a press on the page did nothing for
-/// any of them (the break-test of 2026-12-31), so this asks UIKit itself
-/// whose a touch in the middle of the page is.
+/// canvas on it. On iOS 26.4's simulators a press on the page did nothing for
+/// any of them (the break-test of 2026-12-31): PDFKit kept every touch, so
+/// this asks UIKit itself whose a touch in the middle of the page is.
 @MainActor
 final class PageTouchTests: XCTestCase {
     private func shown(_ pdf: PDFDocument, tool: AnnotationTool?, host: PDFViewHost) -> PDFKitView {
@@ -59,21 +59,35 @@ final class PageTouchTests: XCTestCase {
         }
         print("TOUCH iOS \(UIDevice.current.systemVersion), no tool: \(names(from: touched()))")
         XCTAssertNil(overlay(over: touched()), "with no tool the page is PDFKit's")
+        XCTAssertFalse(view.isInMarkupMode)
+        let scroller = try XCTUnwrap(view.documentView?.superview as? UIScrollView)
+        /// PDFKit's own scrolling, zooming and selecting, as they stand.
+        func ownGestures() -> [String] {
+            [scroller, view.documentView].compactMap { $0 }.flatMap { one in
+                (one.gestureRecognizers ?? []).map { "\(type(of: $0)) \($0.isEnabled)" }
+            }.sorted() + ["scrolls \(scroller.isScrollEnabled)"]
+        }
+        let before = ownGestures()
 
         for tool in [AnnotationTool.highlight, .ink] {
             controller.rootView = shown(pdf, tool: tool, host: host)
             try await Task.sleep(for: .seconds(1))
             let laid = overlays(in: view)
             print("TOUCH \(tool) as it is: \(names(from: touched())); laid over: \(laid.map { "\($0.frame) \(names(from: $0))" })")
-            let reached = overlay(over: touched()) != nil
-            // What would let it through, for whoever reads the log.
-            view.isInMarkupMode = true
-            print("TOUCH \(tool) in markup mode: \(names(from: touched()))")
+            XCTAssertNotNil(overlay(over: touched()), "a press on the page is the \(tool)'s")
+            // Two fingers still scroll and zoom.
+            XCTAssertTrue(scroller.isScrollEnabled && scroller.panGestureRecognizer.isEnabled, "the page scrolls with \(tool)")
+            XCTAssertNotEqual(scroller.pinchGestureRecognizer?.isEnabled, false, "and zooms")
+            // How this iOS would be without markup mode, for whoever reads
+            // the log: which versions of iOS had the fault.
             view.isInMarkupMode = false
-            XCTAssertTrue(reached, "a press on the page is the \(tool)'s")
+            print("TOUCH iOS \(UIDevice.current.systemVersion) \(tool) without markup mode: \(overlay(over: touched()) == nil ? "PDFKit keeps it" : "reaches the tool")")
+            view.isInMarkupMode = true
         }
         controller.rootView = shown(pdf, tool: nil, host: host)
         try await Task.sleep(for: .seconds(1))
         XCTAssertNil(overlay(over: touched()), "the tool put away, the page is PDFKit's again")
+        XCTAssertFalse(view.isInMarkupMode)
+        XCTAssertTrue(Set(before).isSubset(of: ownGestures()), "scrolling, zooming and selecting are as they were: \(before), now \(ownGestures())")
     }
 }

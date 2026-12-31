@@ -101,6 +101,10 @@ joined with PR 160. Each has a test committed before its fix.
   clinic use" is the office's (`headsTheOffice`; the desktop's b553e625).
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
+- **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app
+  too: PDFKit there keeps every touch for itself. While a tool is in hand the view is now in PDFKit's
+  markup mode (`PDFKitView.updateUIView`), and out of it when the tool is put away. Seen on GitHub's
+  iOS 26.4.1 simulators; no real phone tried.
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
   write PDFKit's own copy of the whole file, after which the page's printed Arabic could not be
   searched or copied. They now go in through the core's `file.annotate`, as an update. Never put
