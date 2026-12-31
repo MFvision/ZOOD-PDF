@@ -99,6 +99,9 @@ fn points(ink: &Ink, soft: &[u8]) -> Option<[Vec<Point>; 3]> {
         return Some(found);
     }
     let margin = THICKEST + 2;
+    // The last row of the line each column passed: over a thick one the
+    // darkness wavers, and it would be met twice.
+    let mut passed = vec![0usize; w / 2 + 1];
     for y in margin..h - margin {
         let row = &soft[y * w..(y + 1) * w];
         let up = &soft[(y - 1) * w..y * w];
@@ -119,7 +122,9 @@ fn points(ink: &Ink, soft: &[u8]) -> Option<[Vec<Point>; 3]> {
                 while bottom - y < margin && at(bottom + 1) > half {
                     bottom += 1;
                 }
-                if bottom - top < THICKEST {
+                let before = passed.get_mut(x / 2).filter(|row| **row < top);
+                if let (true, Some(row)) = (bottom - top < THICKEST, before) {
+                    *row = bottom;
                     // Its middle and thickness to a part of a pixel, from
                     // where it crosses that half between two rows.
                     let part = |inner: u8, outer: u8| {
@@ -391,7 +396,18 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
         }
     }
     for (a, b) in joined {
-        if ((b - a) as f32) < SHORTEST {
+        let length = (b - a) as f32;
+        if length < SHORTEST {
+            continue;
+        }
+        // Something beside it all along is no letter: the other line of a
+        // double one, or the shaded area it is the border of.
+        let count = |on: &[bool]| on.iter().filter(|v| **v).count() as f32;
+        if length >= shortest
+            && count(&touched[a..b]) >= 0.85 * length
+            && count(&on[a..b]) >= 0.72 * length
+        {
+            out.push(stroke(Kind::Ruled, a, b, [false; 2]));
             continue;
         }
         // Letters at its ends are not the line's: it begins where it runs
@@ -412,8 +428,8 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
         if length < SHORTEST {
             continue;
         }
-        let inked = on[start..end].iter().filter(|v| **v).count() as f32 / length;
-        let loose = touched[start..end].iter().filter(|v| **v).count() as f32 / length;
+        let inked = count(&on[start..end]) / length;
+        let loose = count(&touched[start..end]) / length;
         // Under a line of Arabic print the letters' feet make a line of
         // their own, but something stands on every tenth point of it at
         // least. A short piece is a line's only when it is no part of a
