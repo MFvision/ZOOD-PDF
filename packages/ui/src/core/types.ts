@@ -47,6 +47,10 @@ export interface ParagraphInfo {
   readonly font_class?: string;
   /** Its own font can draw the text it has now. */
   readonly own_font?: boolean;
+  /** False for the unseen words over a scan's picture: moving them would move nothing a reader sees. */
+  readonly movable?: boolean;
+  /** Added, changed or moved with ZOOD: a block of its own, kept as one through a save. */
+  readonly added?: boolean;
   free(): void;
 }
 
@@ -179,6 +183,14 @@ export interface ParagraphData {
    * keeps to its letters is drawn in that very font (never for Arabic).
    */
   ownFont?: boolean;
+  /**
+   * False when what the reader sees is a scan's picture and these are the
+   * unseen words over it: moving them would leave the page as it was. Absent
+   * (a core that does not say) means they can be moved.
+   */
+  movable?: boolean;
+  /** Added, changed or moved with ZOOD: a block of its own, kept as one through a save. */
+  added?: boolean;
 }
 
 /** Parsed result of `replace_paragraph`. */
