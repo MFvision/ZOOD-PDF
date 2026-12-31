@@ -57,12 +57,12 @@ second window sharing the same storage shows it without being told.
 | outputFolder | two folders | stand-in: the folder picked is kept | yes | desktop only |
 | outputPattern | own pattern, typed letter by letter | stand-in: kept as typed; without `{name}` it is refused, not wiped | yes | field once threw the typing away (fixed) |
 | aiScope | open, library, document | app: the assistant's scope control follows | yes | |
-| keepChats | on, off | kept only | yes | |
-| answerLanguage | ar, en, question | kept only | yes | |
+| keepChats | on, off | app (`kept-settings.spec.ts`; the model is a scripted one) | yes | |
+| answerLanguage | ar, en, question | app (`kept-settings.spec.ts`; the model is a scripted one) | yes | |
 | aiPrompts | two orders | app: Home's assistant chips in that order | yes | |
 | hiddenAiPrompts | three sets | app: those chips gone | yes | |
 | keepRecent | off, on | app: an opened file is or is not added to Recents | yes | |
-| undoSteps | 50, 200, 100 | kept only | yes | |
+| undoSteps | 50, 200, 100 | app for 50 (`kept-settings.spec.ts`); 100 and 200 kept only | yes | |
 | versions | 0, 20, 5 | app: copies really kept in the store: none / up to 20 / cut to 5 | yes | |
 | autosave | off, on | app: a recovery copy is or is not written after the wait | yes | clock driven by the test |
 | autosaveMinutes | 5, 1 | app: the copy is written after that long, not before | yes | |
@@ -166,7 +166,7 @@ Library untouched. "Start the panel again" and "Reset all shortcuts" change thei
 - Settings that live outside `zood.settings`: Quit asks first (Mac), the ring's on/off, drag
   key, background and drop-zone switches, Put away, AI provider and model, voices, Ask ZOOD's
   own settings, the My details editor, fonts, cloud drives, the phone remote.
-- `undoSteps`, `keepChats`, `answerLanguage`: the control and value only.
+- `undoSteps`: 50 is proven in Edit (`kept-settings.spec.ts`); 100 and 200 are the control and value only.
 
 To check on a PC: change Start with, Open documents in, the ring's keys and size, the
 Explorer menu's tools, Save results and its folder and pattern, and Check for updates; close
