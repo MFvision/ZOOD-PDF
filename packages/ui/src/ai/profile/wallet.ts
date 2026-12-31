@@ -406,22 +406,28 @@ const list = (words: string): string[] => words.trim().split(/\s+/);
  * name" with their own name, because one known word in a label was enough
  * (2026-12-31).
  */
-const OTHERS = new Set(
+const PEOPLE = new Set(
   list(`
     manager supervisor boss director head chief father mother parent guardian spouse husband wife son daughter child children kid
     dependent dependant brother sister sibling relative kin emergency guarantor sponsor kafeel witness referee partner
     approver approved reviewer reviewed verified doctor physician nurse teacher landlord lessor tenant lessee buyer seller owner
     agent representative delegate deputy lawyer attorney officer signatory companion escort heir inheritor donor
-    supplier vendor contractor subcontractor manufacturer consultant distributor
-    school university college hospital clinic insurance insurer department branch project product item party
-    previous former last old
     مدير مشرف رئيس مسؤول مسئول والد والده والدين اب ابو ام اخ اخت زوج زوجه زوجت ابن ابنه ابناء اولاد طفل اطفال قريب اقارب اقرب
     معال معالين مرافق مرافقين تابع تابعين طوارئ طواري كفيل ضامن شاهد شهود شريك وكيل ولي وصي وريث مستفيد
     معتمد مراجع مفوض مخول مندوب ممثل نائب محامي محام طبيب ممرض معلم مدرس مؤجر موجر مستاجر مالك بائع مشتري
+  `),
+);
+/** Those people, and the bodies and things a form asks about beside them. */
+const OTHERS = new Set([
+  ...PEOPLE,
+  ...list(`
+    supplier vendor contractor subcontractor manufacturer consultant distributor
+    school university college hospital clinic insurance insurer department branch project product item party
+    previous former last old
     مورد موردين مقاول استشاري موزع مصنع مدرسه جامعه مستشفي عياده تامين قسم اداره فرع مشروع منتج صنف طرف
     سابق سابقه قديم قديمه
   `),
-);
+]);
 /** The same, in more than one word, found in the label as `labelKey` writes it. */
 const OTHER_PHRASES = ['contact person', 'person to contact', 'next of kin', 'صاحب العمل', 'رب العمل', 'رب الاسره'];
 
@@ -475,6 +481,11 @@ function bare(word: string): string[] {
 /** «ام» is also "or", «اب» a month and «اخ» short: read as a relative only with «ال» before them. */
 const NEEDS_THE = new Set(['ام', 'اب', 'اخ', 'ابو']);
 const isOther = (word: string): boolean => (NEEDS_THE.has(word) ? false : bare(word).some((w) => OTHERS.has(w)));
+/** Whether these words name a person other than the one filling the form in: a heading that does says whose the places under it are. */
+export function namesAnotherPerson(text: string): boolean {
+  const key = labelKey(text);
+  return OTHER_PHRASES.some((phrase) => ` ${key} `.includes(` ${phrase} `)) || key.split(' ').some((word) => !NEEDS_THE.has(word) && bare(word).some((w) => PEOPLE.has(w)));
+}
 const isPlain = (word: string): boolean => /^\p{N}+$/u.test(word) || word.length === 1 || bare(word).some((w) => PLAIN.has(w));
 
 /** Every phrase of `WORDS`, the longest first. */
@@ -550,6 +561,69 @@ export function readLabel(label: string, learned: Readonly<Record<string, Target
   if (particulars) return 'unsure';
   if ((VAGUE.has(best.phrase) || HEADS.has(best.target)) && !left.every(isPlain)) return 'unsure';
   return best.target;
+}
+
+/**
+ * Whether every word of a label is one this knows. Read off a scan, a word
+ * may be misread — "Fathcr's mobile" — and the one that is not known may be
+ * the one that says whose number is asked for. So may a run of digits:
+ * "Contact name" was read "001301 name".
+ */
+export function readsWhole(label: string): boolean {
+  let rest = ` ${labelKey(label)} `;
+  for (const { phrase } of PHRASES) rest = rest.replaceAll(` ${phrase} `, ' | ');
+  return rest.split(' ').every((word) => word === '' || word === '|' || (isPlain(word) && !/^\p{N}{3,}$/u.test(word)));
+}
+
+/** Every word of the phrases above and of `PLAIN`, long enough that one letter does not make it another. */
+const KNOWN_WORDS: readonly string[] = [...new Set([...PHRASES.flatMap(({ phrase }) => phrase.split(' ')), ...PLAIN])].filter((word) => word.length >= 4);
+
+/** Ways to put a label right that are tried: more of them, and it is too far gone to guess. */
+const MAX_GUESSES = 20;
+
+/** Whether two words are one letter apart: one changed, missing or too many. */
+function oneLetterApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start += 1;
+  let end = 0;
+  while (end < Math.min(a.length, b.length) - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end += 1;
+  return Math.max(a.length, b.length) - start - end === 1;
+}
+
+/**
+ * A label read off a scan with a letter wrong, as it most likely is on the
+ * paper — «رقم الحوية» is «رقم الهوية» — or `null`: when a word is more than
+ * a letter away from every word this knows, is as near to two of them, or is
+ * as near to one that names somebody else. It is a guess: what comes of it
+ * is shown to the person, never ticked for them.
+ */
+export function nearestLabel(label: string): string | null {
+  if (readsWhole(label)) return null;
+  let phrases = ` ${labelKey(label)} `;
+  for (const { phrase } of PHRASES) phrases = phrases.replaceAll(` ${phrase} `, ' | ');
+  const unknown = new Set(phrases.split(' ').filter((word) => word !== '' && word !== '|' && !isPlain(word)));
+  let guesses: string[][] = [[]];
+  for (const word of label.trim().split(/\s+/)) {
+    const key = labelKey(word);
+    let near = [word];
+    if (unknown.has(key) && !KNOWN_WORDS.includes(key)) {
+      if (key.length < 3 || isOther(key)) return null;
+      // As near to somebody else's word, with its «ال» or without.
+      if ([...OTHERS].some((other) => other.length >= 4 && bare(key).slice(0, 2).some((w) => oneLetterApart(w, other)))) return null;
+      near = KNOWN_WORDS.filter((known) => oneLetterApart(key, known));
+      // The lists are written without the taa marbuta; a label is not.
+      if (/ة[^\p{L}]*$/u.test(word)) near = near.map((known) => (known.endsWith('ه') ? `${known.slice(0, -1)}ة` : known));
+    }
+    guesses = guesses.flatMap((guess) => near.map((one) => [...guess, one]));
+    if (guesses.length === 0 || guesses.length > MAX_GUESSES) return null;
+  }
+  // «الرم البريدي» is as near to «الرقم» as to «الرمز»: only one of them makes a label.
+  const known = guesses.map((guess) => guess.join(' ')).filter((guess) => {
+    const reading = readLabel(guess, {});
+    return readsWhole(guess) && reading !== null && reading !== 'other' && reading !== 'unsure';
+  });
+  return known.length === 1 ? known[0]! : null;
 }
 
 /**
