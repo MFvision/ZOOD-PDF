@@ -63,6 +63,14 @@ fixed, each with a test that fails on the commit before its fix.
 - **A reminder is only a note.** Nothing in ZOOD speaks up at a time, so "remind me at 9" is kept
   as a note, gets no tick, and says so (`asksToBeReminded` in `ask/agent.ts`). Real reminders would
   be a new feature.
+- **What resets, deletes or clears** says exactly what it will do and waits for a yes
+  (`ask/losing.ts`). "Reset all settings", "clear recent files" and "delete chat history" only open
+  Settings at the button, say what it does and that nothing is done yet, and get no tick; the
+  button asks again (Clear recent files did not). Keeping fewer versions, recent files or undo
+  steps, and Flatten form, were done at once: they are said and asked now. Home's own "Clear" link
+  still clears at once, being pressed by hand.
+- **A sentence with a word that no setting has** ("reset my phone") is not a setting
+  (`ask/vocabulary.ts`).
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
 - **An example of its own instructions** ("The capital of France is Paris") given as the answer to
@@ -80,7 +88,12 @@ fixed, each with a test that fails on the commit before its fix.
 - **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in
   `ai.rs`, `ai/device/inert.ts`).
 - **A spoken yes or no**: a short answer is heard in the language of the question
-  (`answerLanguages`); the host reads `langs` (#170). The two were not run together in the real app.
+  (`answerLanguages`); the host reads `langs` (#170). After an English question an answer that is
+  not in Arabic letters is heard a second time as Arabic (`readAgainAs`), and two readings that
+  disagree are asked again (`settledAnswer`). Measured with the app's hearing model (1.7B) on the 137
+  recordings of `artur-muratov/multilingual-speech-commands-15lang` that say yes or no: after an
+  English question 49 of 57 Arabic answers right and 8 asked again (20 right before), 78 of 80
+  English ones right and 2 asked again, none taken for the opposite. Not tried with a microphone.
 
 Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
 tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
