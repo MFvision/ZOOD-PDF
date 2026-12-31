@@ -133,6 +133,158 @@ test('a tab comes back on the page it was left on, really shown', async ({ page,
 });
 
 /**
+ * A page asked for as soon as the page box shows, before the file's own opening zoom is set. That
+ * zoom put the view back on page 1: the box said 2 with page 1 on screen, or went back to 1 by
+ * itself (the break-test of 2026-12-31, O1). Read from where the pages are scrolled to.
+ */
+for (const how of ['the page box', 'Next page, twice'] as const) {
+  test(`a page asked for the moment a file opens is gone to: ${how}`, async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+    const box = page.getByRole('textbox', { name: 'Current page' });
+    const wanted = how === 'the page box' ? 40 : 3;
+    if (how === 'the page box') {
+      await box.fill('40');
+      await box.press('Enter');
+    } else {
+      const next = page.getByRole('button', { name: 'Next page', exact: true });
+      await next.click();
+      await next.click();
+    }
+    await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(wanted);
+    // And it stays there once the view has settled, with the box saying the same.
+    await page.waitForTimeout(2000);
+    expect(await pageOnScreen(page, 100)).toBe(wanted);
+    await expect(box).toHaveValue(String(wanted));
+  });
+}
+
+/**
+ * The next page asked for before the view has settled on the first: the number being typed was
+ * written over by the page the view was passing, and Next and Previous page counted from it.
+ */
+for (const how of ['another number typed', 'Previous page'] as const) {
+  test(`a second page asked for while the first is still on its way is the one gone to: ${how}`, async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+    const box = page.getByRole('textbox', { name: 'Current page' });
+    // The page the view measures on its way, once EmbedPDF says that the jump is over and before the view is
+    // at rest, then a press of Previous page: the worst moment, which a busy computer comes to by itself.
+    const passing = (n: number, press: boolean) =>
+      page.evaluate(
+        async ({ pageNumber, press }) => {
+          type Scroll = { getPageChangeState(): { isChanging: boolean } };
+          const container = document.querySelector('embedpdf-container') as unknown as {
+            registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; provides(): unknown } }>;
+          };
+          const registry = await container.registry;
+          const documentId = (registry.getPlugin('document-manager').provides() as { getActiveDocumentId(): string }).getActiveDocumentId();
+          const scroll = registry.getPlugin('scroll');
+          const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+          while ((scroll.provides() as Scroll).getPageChangeState().isChanging) await pause(5);
+          scroll.pageChange$.emit({ documentId, pageNumber, totalPages: 100 });
+          await pause(30);
+          if (press) document.querySelector<HTMLElement>('.toolbar-pages button')!.click();
+        },
+        { pageNumber: n, press },
+      );
+    await box.fill('40');
+    await box.press('Enter');
+    await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(40);
+    if (how === 'another number typed') {
+      await box.fill('7');
+      await passing(12, false);
+      await box.press('Enter');
+    } else {
+      // Asked for again, so that it is on its way.
+      await box.fill('60');
+      await box.press('Enter');
+      await passing(12, true);
+    }
+    const wanted = how === 'another number typed' ? 7 : 59;
+    await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(wanted);
+    await page.waitForTimeout(1500);
+    expect(await pageOnScreen(page, 100)).toBe(wanted);
+    await expect(box).toHaveValue(String(wanted));
+  });
+}
+
+for (const wait of [390, 840]) {
+  test(`a page turned from elsewhere, as by the phone, just after a file opens is not taken back: ${wait} ms`, async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+    // Once the opening zoom is set, and while the file is still kept at its start; with no key and no click of the person's.
+    await page.evaluate(async (ms) => {
+      const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
+      type Zoom = { getDocumentState(id: string): { zoomLevel: unknown } | undefined };
+      const zoomed = async () => {
+        const registry = await (document.querySelector('embedpdf-container') as unknown as { registry?: Promise<{ getPlugin(id: string): unknown }> } | null)?.registry;
+        const id = (registry?.getPlugin('document-manager') as { provides(): { getActiveDocumentId(): string | null } } | null)?.provides().getActiveDocumentId();
+        return Boolean(id) && (registry!.getPlugin('zoom') as Zoom).getDocumentState(id!)?.zoomLevel === 'fit-width';
+      };
+      while (!(await zoomed().catch(() => false))) await pause(10);
+      await pause(ms);
+      document.querySelector<HTMLButtonElement>('.toolbar-pages button[aria-label="Next page"]')!.click();
+      // EmbedPDF takes the way to be over before it is, as it does on a busy computer: page 1 is still the one seen.
+      const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<{ getPlugin(id: string): unknown }> }).registry;
+      const id = (registry.getPlugin('document-manager') as { provides(): { getActiveDocumentId(): string } }).provides().getActiveDocumentId();
+      await pause(20);
+      (registry.getPlugin('scroll') as { completePageChange(id: string): void }).completePageChange(id);
+    }, wait);
+    await page.waitForTimeout(3000);
+    expect(await pageOnScreen(page, 100)).toBe(2);
+    await expect(page.getByRole('textbox', { name: 'Current page' })).toHaveValue('2');
+  });
+}
+
+test('a page number selected to be typed over stays selected while the view passes other pages', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+  const box = page.getByRole('textbox', { name: 'Current page' });
+  await box.fill('40');
+  await box.press('Enter');
+  await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(40);
+  await page.waitForTimeout(1000);
+  await box.selectText();
+  await page.evaluate(async () => {
+    const container = document.querySelector('embedpdf-container') as unknown as {
+      registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; provides(): unknown } }>;
+    };
+    const registry = await container.registry;
+    const documentId = (registry.getPlugin('document-manager').provides() as { getActiveDocumentId(): string }).getActiveDocumentId();
+    registry.getPlugin('scroll').pageChange$.emit({ documentId, pageNumber: 4, totalPages: 100 });
+  });
+  await page.waitForTimeout(300);
+  await expect(box).toHaveValue('40');
+  await page.keyboard.type('7');
+  await expect(box).toHaveValue('7');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(7);
+  // Selected and left at that: the box says the page on screen again once the pages have stopped.
+  await page.waitForTimeout(1000);
+  await box.selectText();
+  await page.getByRole('button', { name: 'Next page', exact: true }).evaluate((button: HTMLElement) => button.click());
+  await expect(box).toHaveValue('8');
+});
+
+test('a page asked for in a file left at once is kept for its tab, and the other file is not moved', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
+  await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+  const tabs = page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  const box = page.getByRole('textbox', { name: 'Current page' });
+  await box.fill('2');
+  await box.press('Enter');
+  await tabs.nth(0).click();
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await page.waitForTimeout(2500);
+  expect(await pageOnScreen(page, 3), 'the other file stays where it was').toBe(1);
+  await tabs.nth(1).click();
+  await expect.poll(() => pageOnScreen(page, 100), { timeout: 15_000 }).toBe(2);
+});
+
+/**
  * Tabs turned quickly: each file is left the moment its view is laid out, before the size of the
  * view has been the same for 150 ms, which is when EmbedPDF looks at it again. It looked at a file
  * that was closed by then, and the window reported an error (GitHub's run of 2026-12-31).
