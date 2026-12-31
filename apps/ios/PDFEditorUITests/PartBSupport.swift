@@ -128,7 +128,14 @@ struct PartBApp {
             let page = self.page
             return page.exists && words.contains(where: { page.label.contains($0) })
         }
-        XCTAssertTrue(found, "the document says edited: \(status.exists ? status.label : "no status") \(found ? "" : tree)")
+        // What the screen said instead, first: a run's log keeps one line.
+        let said = found ? [] : app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
+        if !found, let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"], !directory.isEmpty {
+            try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(filePath: directory).appending(path: "not-edited-\(Int(Date().timeIntervalSince1970)).png"))
+        }
+        XCTAssertTrue(found, "the document says edited: \(status.exists ? status.label : "no status") alerts: \(said) \(found ? "" : tree)")
     }
 
     /// Runs `condition` every few hundred milliseconds until it holds.

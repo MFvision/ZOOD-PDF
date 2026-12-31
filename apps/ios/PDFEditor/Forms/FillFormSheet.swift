@@ -109,7 +109,8 @@ struct FillFormSheet: View {
             .accessibilityIdentifier("fill.\(field.name)")
         case "radio", "choice":
             let states = field.type == "radio" ? (field.states ?? []) : (field.options ?? [])
-            let labels = field.options ?? states
+            // The words the form shows for each option, not what it stores.
+            let labels = (field.type == "choice" ? field.optionLabels : nil) ?? field.options ?? states
             Picker(selection: value) {
                 Text("None").tag(field.type == "radio" ? "Off" : "")
                 ForEach(Array(states.enumerated()), id: \.offset) { index, state in

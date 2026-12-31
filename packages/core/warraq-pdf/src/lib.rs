@@ -1,4 +1,5 @@
 //! PDF object model, fonts and text operations for Warraq (read, modify, write).
+mod annotate;
 pub mod appearance;
 pub mod attachments;
 pub mod compress;
@@ -36,6 +37,7 @@ pub mod textless;
 pub mod tiff;
 pub mod tounicode;
 
+pub use annotate::MarkAt;
 pub use appearance::{needs_shaping, AppearanceReport};
 pub use attachments::{Attachment, AttachmentPlace, PageNote};
 pub use compress::{CompressOptions, CompressReport, Refusal};

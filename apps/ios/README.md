@@ -33,7 +33,7 @@ apps/ios/
     View/                PageSpace (user/stored/shown conversions), DocumentSearch (view.search + PDFKit
                          highlights), SearchBar, PageThumbnails, OutlineView, ReaderModeView, GoToPageSheet,
                          DocumentCommands, ViewSettings
-    Annotate/            AnnotationTool, AnnotationEditor (PDFKit annotations → file.rebase; the pen's
+    Annotate/            AnnotationTool, AnnotationEditor (PDFKit annotations → file.annotate; the pen's
                          kind/colour/width), PageOverlayView (gestures, PencilKit canvas), MarkupBar (the
                          dark toolbar of the owner's design target, and PenPalette), NoteSheet, StampSheet
                          (marks.add), SignatureStore/Sheet/Placer (images.add), AnnotationsListSheet
@@ -237,11 +237,11 @@ xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
   call answers new bytes for the open document (a page mark, appearances
   redrawn), `model.replace(bytes:undoManager:)` takes them: the core
   reopens on them, PDFKit reloads, undo gets a step.
-- A change PDFKit makes to its own document (an annotation added or
-  removed) is committed with `model.commitPDFKitChanges(undoManager:)`:
-  PDFKit's whole rewrite goes to the core's `file.rebase`, which keeps
-  just the changed objects as an incremental update on the bytes as they
-  stand. `AnnotationEditor` does this for every mark.
+- A mark PDFKit draws goes into the file alone: `AnnotationEditor` has
+  PDFKit write it on a blank page, and `model.annotate(_:undoManager:)`
+  gives that to the core's `file.annotate`, which puts it on the file as an
+  incremental update. Never commit `pdf.dataRepresentation()`: PDFKit writes
+  the pages' fonts again and their Arabic can no longer be read back.
 - The three coordinate spaces a page has — PDFKit's user space, the
   core's stored space (points from the crop box's top-left, y down, before
   `/Rotate`) and the page as shown — meet in `View/PageSpace.swift`; use

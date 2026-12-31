@@ -8,8 +8,8 @@ import UniformTypeIdentifiers
 /// its undo manager).
 ///
 /// A picture handed over the same way (JPEG, PNG, HEIC, TIFF…) opens as a
-/// one-page PDF of itself, the picture fitted on A4, and the document
-/// offers the scanner for it; the picture itself is never written over.
+/// PDF of itself, a page to each page it has, fitted on A4, and a document
+/// of one photo offers the scanner for it; the picture itself is never written over.
 ///
 /// SwiftUI reads and snapshots documents on the main thread and writes them
 /// off it; the model is main-actor state, so the two main-thread steps say so.
@@ -30,9 +30,12 @@ final class PDFEditorDocument: ReferenceFileDocument {
         }
         let name = configuration.file.filename.map { ($0 as NSString).deletingPathExtension } ?? "Document"
         if configuration.contentType.conforms(to: .image) {
-            guard let image = ScanPipeline.loadImage(from: bytes), let pdf = PicturePDF.make(from: image) else {
+            let images = ScanPipeline.loadImages(from: bytes).images
+            guard let pdf = PicturePDF.make(from: images) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
+            // The scanner takes one photo; a TIFF of many pages is a document.
+            let image = images.count == 1 ? images.first : nil
             fromPicture = true
             model = MainActor.assumeIsolated {
                 let model = DocumentModel(bytes: pdf, name: name)

@@ -166,7 +166,7 @@ enum Held {
 }
 
 impl PdfDocument {
-    fn resolved<'a>(&'a self, o: &'a Object) -> &'a Object {
+    pub(crate) fn resolved<'a>(&'a self, o: &'a Object) -> &'a Object {
         match o {
             Object::Reference(id) => self.doc.get_object(*id).unwrap_or(o),
             other => other,
@@ -174,7 +174,7 @@ impl PdfDocument {
     }
 
     /// The page's `/Annots` entries, as they are written.
-    fn annots(&self, page_id: ObjectId) -> Vec<Object> {
+    pub(crate) fn annots(&self, page_id: ObjectId) -> Vec<Object> {
         let Ok(page) = self.doc.get_dictionary(page_id) else {
             return vec![];
         };
@@ -184,7 +184,7 @@ impl PdfDocument {
         }
     }
 
-    fn set_annots(&mut self, page_id: ObjectId, annots: Vec<Object>) -> Result<()> {
+    pub(crate) fn set_annots(&mut self, page_id: ObjectId, annots: Vec<Object>) -> Result<()> {
         // An indirect array is changed where it is; a direct one in the page.
         let held = self
             .doc
