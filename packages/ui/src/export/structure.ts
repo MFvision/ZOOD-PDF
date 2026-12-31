@@ -152,15 +152,31 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
    */
   const take = (line: L, grid: Grid): boolean => {
     const middle = line.y + line.height / 2;
-    const cells = grid.cells.filter(({ box }) => middle >= box.y - 1 && middle <= box.y + box.height + 1).map((cell) => ({ cell, words: [...cell.words] }));
+    // A row between two lines drawn close together is thinner than its own text.
+    const beside = (box: Box) =>
+      (middle >= box.y - 1 && middle <= box.y + box.height + 1) || (box.height < line.height / 2 && box.y >= line.y && box.y + box.height <= line.y + line.height);
+    const cells = grid.cells.filter(({ box }) => beside(box)).map((cell) => ({ cell, words: [...cell.words] }));
     const words = wordsOf(line.text ?? '');
     for (const word of words) {
       const from = cells.find((c) => c.words.includes(word));
-      if (!from) return false;
+      if (!from) return takeLetters(line, cells);
       from.words.splice(from.words.indexOf(word), 1);
     }
     for (const { cell, words: left } of cells) cell.words = left;
     return words.length > 0;
+  };
+  /**
+   * The same by letters, for a line of both directions whose words the page
+   * parts elsewhere than its cells do (`noeditsection'` beside `''`): held
+   * when the cells it runs through still say its very letters, no more and
+   * no fewer.
+   */
+  const takeLetters = (line: L, cells: readonly { cell: Grid['cells'][number] }[]): boolean => {
+    const through = cells.filter(({ cell: { box } }) => box.x < line.x + line.width && box.x + box.width > line.x);
+    const letters = (texts: readonly string[]) => [...texts.join('')].sort().join('');
+    if (letters([squeeze(line.text ?? '')]) !== letters(through.flatMap(({ cell }) => cell.words))) return false;
+    for (const { cell } of through) cell.words = [];
+    return true;
   };
   const isHeld = (line: L, grid: Grid): boolean => {
     if (line.text === undefined) return true;
@@ -170,7 +186,8 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
   };
   return lines.flatMap((line) => {
     const round = grids.filter(({ box }) => inside(line, box));
-    if (round.length === 0) return [line];
+    // The words of a thin last row hang out of the table's foot.
+    if (round.length === 0) return grids.some(({ box }, g) => line.y < box.y + box.height && line.y + line.height > box.y && take(line, grids[g]!)) ? [] : [line];
     if (round.some((grid) => isHeld(line, grid))) return [];
     const middle = line.y + line.height / 2;
     const pieces = cut.filter((piece) => {
