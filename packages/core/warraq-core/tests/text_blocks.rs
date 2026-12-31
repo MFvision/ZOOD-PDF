@@ -1388,8 +1388,8 @@ fn a_width_that_is_given_never_makes_the_letters_smaller() {
         )
     };
     let own = |doc: &mut Document| paragraph(doc, "Hello world").0;
-    let places: [(&dyn Fn(&mut Document) -> usize, f32); 2] = [(&foot, 14.0), (&own, 12.0)];
-    for (place, size) in places {
+    type Place<'a> = &'a dyn Fn(&mut Document) -> usize;
+    for (place, size) in [(&foot as Place<'_>, 14.0), (&own, 12.0)] {
         for font in [vec![CAIRO], vec![]] {
             let mut doc = open(page(TWO_LINES));
             let para = place(&mut doc);

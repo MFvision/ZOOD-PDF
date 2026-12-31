@@ -119,6 +119,9 @@ struct PageGlyphs {
 /// asked for; with, for each page, whether all its text was invisible.
 type Textless = (Box<dyn RenderDoc>, Vec<bool>);
 
+/// A page as it was drawn: its index, whether with its text, and the picture.
+type Seen = ((usize, bool), Rc<Bitmap>);
+
 /// The rasterizer for `bytes`, which are `pdf` as written (or a copy of it
 /// with the same objects): given a tamed copy when the file has a shape that
 /// would make it overflow the stack or allocate without bound
@@ -148,7 +151,7 @@ pub struct Document {
     textless: std::cell::RefCell<Option<Textless>>,
     /// The page last looked at for an edit, as it is drawn (`page_seen`),
     /// with its text and without.
-    seen: std::cell::RefCell<Vec<((usize, bool), Rc<Bitmap>)>>,
+    seen: std::cell::RefCell<Vec<Seen>>,
 }
 
 impl Document {

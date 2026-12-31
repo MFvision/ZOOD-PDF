@@ -996,9 +996,12 @@ fn whole_block(text: &Lexed, open: usize, base: Matrix) -> Option<Whole> {
     })
 }
 
-/// Changes to the page's streams, each in place of a range of bytes.
+/// New bytes in place of a range of a stream's.
+type Edit = (Range<usize>, Vec<u8>);
+
+/// Changes to the page's streams.
 #[derive(Default)]
-pub(crate) struct Edits(BTreeMap<usize, Vec<(Range<usize>, Vec<u8>)>>);
+pub(crate) struct Edits(BTreeMap<usize, Vec<Edit>>);
 
 impl Edits {
     pub fn put(&mut self, stream: usize, range: Range<usize>, with: impl Into<Vec<u8>>) {
@@ -1010,7 +1013,7 @@ impl Edits {
 /// sides: no more of it than is needed, or a block that is moved again and
 /// again would make its page longer. Ranges that overlap cannot both be
 /// right: refused.
-pub(crate) fn splice(content: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>) -> Result<Vec<u8>> {
+fn splice(content: &[u8], mut edits: Vec<Edit>) -> Result<Vec<u8>> {
     edits.sort_by_key(|(range, _)| range.start);
     let mut out = Vec::with_capacity(content.len() + 64);
     let parted = |byte: Option<&u8>| byte.is_none_or(u8::is_ascii_whitespace);

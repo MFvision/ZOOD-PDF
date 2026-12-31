@@ -279,11 +279,9 @@ pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) ->
     let Words { text, size, .. } = *words;
     let (x, first_baseline) = words.at;
     let face = Face::given(words.font, false)?;
-    let width = words.width.map_or_else(
-        // A little more than its width, so that a rounding never wraps it.
-        || face.width(text) * size * 1.001 + 0.1,
-        |width| width,
-    );
+    // A little more than its width, so that a rounding never wraps it.
+    let own = || face.width(text) * size * 1.001 + 0.1;
+    let width = words.width.unwrap_or_else(own);
     let direction = warraq_text::base_direction(text);
     let edges = match direction {
         Direction::Rtl => (x - width, x),

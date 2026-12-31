@@ -180,8 +180,11 @@ fn check(name: &str, input_len: usize, outcome: &Outcome, failures: &mut Vec<Str
 
 const AMIRI: &[u8] = include_bytes!("../../../../tests/fonts/Amiri-Regular.ttf");
 
+/// One way through a file: what the report calls it, and what is done.
+type Run = (&'static str, fn(Vec<u8>));
+
 /// What a file goes through, each with the time and the memory of one run.
-const RUNS: [(&str, fn(Vec<u8>)); 2] = [("", drive), (" (its text)", edit_text)];
+const RUNS: [Run; 2] = [("", drive), (" (its text)", edit_text)];
 
 fn opened(bytes: &[u8]) -> Option<Document> {
     Document::open(bytes.to_vec(), Some("warraq"))

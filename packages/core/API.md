@@ -307,7 +307,9 @@ Words that are added, changed or moved are written after the page's own content
 as one stretch, `/WarraqText <</Id n …>> BDC q … cm … Q EMC`, so they are still
 one block when the file is opened again, here or elsewhere. Text inside a form
 XObject is changed in a copy of the form made for that one place. A call that is
-refused leaves the file exactly as it was. (`warraq-core/src/text.rs`,
+refused leaves the file exactly as it was, and every change of a page that was
+not read whole (a damaged file) is refused with `E_EDIT`: the page is written
+again from what was read of it. (`warraq-core/src/text.rs`,
 `warraq-pdf/src/blocks.rs`; `warraq-core/tests/text_blocks.rs`.)
 
 Signing never reaches the network: the core builds a request and takes the answer; the desktop host sends it (`net_exchange`), and signs on a smart card through `pkcs11_certificates` / `pkcs11_sign`, which call `tools::signatures::sign_with` with a card-backed `warraq_sign::keys::Signer`.

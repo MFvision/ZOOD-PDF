@@ -470,6 +470,9 @@ struct Strength {
     blend: Option<Object>,
 }
 
+/// A form's resource: its category, the stream that names it, and its name.
+type Named = (&'static [u8], usize, Vec<u8>);
+
 /// Text taken up from where it stands: written again as it was drawn, under
 /// `from_user`, the matrix from the page's user space to the block's own.
 struct Lift<'a> {
@@ -480,7 +483,7 @@ struct Lift<'a> {
     /// How the words are about to be moved, in the page's user space.
     change: Matrix,
     /// The names a form's resources have on the page.
-    names: HashMap<(&'static [u8], usize, Vec<u8>), Vec<u8>>,
+    names: HashMap<Named, Vec<u8>>,
     /// The graphics states made for words out of a transparency group.
     states: Vec<(Strength, Vec<u8>)>,
     out: Vec<u8>,

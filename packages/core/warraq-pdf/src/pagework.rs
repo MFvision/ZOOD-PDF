@@ -73,16 +73,19 @@ impl PdfDocument {
                     content.push(b'\n');
                 }
                 // One that the file has, and that was too broken to load.
-                Object::Reference(id) => match self.doc.reference_table.get(id.0) {
-                    Some(XrefEntry::Normal { .. } | XrefEntry::Compressed { .. }) => {
-                        return Err(unread());
-                    }
-                    _ => {}
-                },
+                Object::Reference(id) if self.has_entry(*id) => return Err(unread()),
                 _ => {}
             }
         }
         Ok(content)
+    }
+
+    /// Whether the file says where an object of this number is.
+    fn has_entry(&self, id: ObjectId) -> bool {
+        matches!(
+            self.doc.reference_table.get(id.0),
+            Some(XrefEntry::Normal { .. } | XrefEntry::Compressed { .. })
+        )
     }
 
     /// What a stream holds, when all of it was read.
@@ -323,12 +326,11 @@ impl PdfDocument {
             }
         }
         let mut gone = old;
-        if let Some(resources) = self
+        if let Ok(resources) = self
             .doc
             .get_dictionary_mut(page_id)
             .and_then(|page| page.get_mut(b"Resources"))
             .and_then(Object::as_dict_mut)
-            .ok()
         {
             for (category, group) in resources.iter_mut() {
                 // Written in the page: a group it shares is not its to tidy.
