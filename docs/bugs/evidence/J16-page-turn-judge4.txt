@@ -1,0 +1,130 @@
+J16, J19, G11: a page asked for right after a file opens (PR 158), fourth judge
+==============================================================================
+2026-12-31. Linux only, the web build in Chromium with the tester's stand-in
+host; four cores, other checks of mine running beside it (load is given where
+it matters). Nothing was tried in the real desktop app, on Windows or on a Mac.
+
+Commits of PR 158 (branch claude/project-thread-ixkj01):
+  77ed1564  before any of it (the join the work stands on)
+  6d170b9e  J16: a page asked for right after a PDF opens is gone to, and stays
+  93596d90  J19: a second page asked for before the first is reached
+  be35124b  the page box holds still while its number is selected
+  d948b8cb  the page asked for stays, and the page box says the page on screen
+The same laid on the joined 1.0 branch (PR 165), from the bundle
+/mnt/project-files/page-turn-join/j16-on-pr165.bundle:
+  59804e4f  (= up to 93596d90)        b373949e  (= up to d948b8cb)
+
+The tester's file is apps/web/e2e/bt-open.spec.ts with bt-desk.ts and
+bt.config.ts from /mnt/project-files/break-test-ask-phone/phone/ (53 cases: a
+page is asked for 0, 250, 600 or 1000 ms after the page box shows, by the box,
+the keys, the wheel, a bookmark, the phone; the view is then read each half
+second for 4.5 s). Run as:
+  BT_DIST=<built web app> npx playwright test -c bt.config.ts bt-open --trace off
+
+1. Before the fix, and the fix as first sent
+---------------------------------------------
+  77ed1564                    40 of 53 fail
+  6e5dffa1 (the J7 version)   32 of 53 fail
+  6d170b9e                    3 of 53 fail, twice (2 workers, busy machine)
+  be35124b                    3 of 53, then 1 of 53: every one "box 40, then
+                              scrolled at once" (the builder's named limit)
+The builder's own six tests in tabs.spec.ts: 1 of 6 pass on 77ed1564, 3 of 6 on
+6d170b9e (both J16 tests pass), 5 of 6 on 93596d90, 6 of 6 on be35124b.
+J19 ("box 40, then 7" and "then Previous", no pause, 56 tries, one worker):
+6 fail on 6d170b9e, 0 fail on be35124b.
+
+2. What the first fix still let through (why be35124b was not passed)
+----------------------------------------------------------------------
+"the phone, a page picked, 600 ms after the page box shows", 24 tries each,
+2 workers, load 5 to 7:
+  77ed1564   24 of 24 fail
+  6d170b9e    2 of 24 fail
+  be35124b    1 of 24 fail   (and 2 of 8 in a run of all the phone cases)
+  59804e4f    3 of 8 in a run of all the phone cases, 1 of 2 in the full file
+Each failure the same: "on screen, each half second: 1 1 1 1 1 1 1 1 1; the
+box says 1; before: 149:40 237:1". The page the phone picked was reached and
+then taken back to page 1, which is J16 itself.
+My own file bt-j4.spec.ts (/mnt/project-files/judge4/pr158/): once a file has
+been open 5 s, the wheel or Page Down after a page asked for in the box left
+the box on 40 while the screen showed 48 (wheel) or 43 (Page Down). The same
+on 77ed1564 and 6d170b9e, so older than this work.
+Told to the builder 19:41 and 20:01 UTC; the builder answered with d948b8cb.
+
+
+3. The final commits (d948b8cb, df16fedd, 8275ad71 on PR 158; the joined
+   copies f493131d on PR 165 as it was, fd5ce234 on PR 165's newest head)
+------------------------------------------------------------------------
+d948b8cb was read once (new tests 9 of 15 fail before, 15 of 15 after) and then
+replaced by the builder; the numbers below are for the final commit.
+
+Before = be35124b's code with 8275ad71's tests; after = 8275ad71.
+  unit (embed/journeys, embed/steadyZoom, home/pendingPage)
+                        before 7 fail, 7 pass      after 16 of 16 pass
+  browser, the new tests in tabs.spec.ts and large-file.spec.ts
+                        before 9 fail, 12 pass     after 21 of 21 pass
+  (The pair "turned from elsewhere", the Page Down variant and "several pages"
+  pass before too: they guard, they do not prove.)
+
+The case that sent be35124b back, on 8275ad71:
+  every phone case, 8 times each (64), 2 workers, load 11.7      64 of 64 pass
+  "the phone, 600 ms" and "Next twice, 1000 ms", 24 times each   48 of 48 pass
+  the tester's whole file (53 cases), twice, load 9 to 12        53 of 53, 53 of 53
+  J19, 56 tries                                                  56 of 56 pass
+  my own 18 cases (bt-j4)                                        17 of 18; the page box
+        equals the screen in all 18 (the stale box of section 2 is gone)
+The one that fails: "box 40 asked 0 ms after the box shows, Page Down three
+times 300 ms later" ends on 40 with the box on 40. be35124b ended on 41, the
+wheel at the same moment ends on 40. The keys pressed in the first third of a
+second after a page is asked for at opening are not counted. Nothing is taken
+back and nothing is shown wrong, so it is its own small row (G15), not J16.
+
+The joined copy f493131d:
+  phone cases 64 of 64; the two named cases 48 of 48; the tester's file 53 of
+  53 twice; J19 56 of 56; my own 18 cases 13 of 18.
+The five: after three Page Downs the screen stands halfway between two pages
+(page 41 shows 35 percent, 42 shows 27; the builder measured the same), my
+ruler names 42, the box says 41. With the wheel, box and screen agree in every
+case. PR 163's larger page makes Page Down stop between pages there; it is not
+a stale box.
+
+The joined copy on PR 165's newest head, fd5ce234 (stands on da5bf006; bundle
+/mnt/project-files/page-turn-join/j16-on-pr165-newest.bundle, branch j16-on-165-newest):
+  EmbedViewer.tsx was settled by hand there. Read: against da5bf006 the file takes
+  exactly PR 158's change, less the lines da5bf006 already had (installJourneys).
+  journeys.ts, steadyZoom.ts, pendingPage.ts, PageInput.tsx, journeys.test.ts and
+  tabs.spec.ts are byte for byte the files of 8275ad71.
+  phone cases, 8 times each (load 13)          64 of 64 pass
+  the tester's file, twice (load 17 to 19)     53 of 53, 53 of 53
+  J19, 56 tries (load 17)                      56 of 56 pass
+  my own 18 cases                              13 of 18: four times "42 on screen, box 41"
+        (the ruler, as on f493131d) and once the early keys (G15, below)
+  neighbours (reader-basics, tabs, large-file, toolbar, open-from-outside, view,
+  reading-pages, keyboard, panes, typed-on-page, added-text, edit-pdf, mark-keys,
+  save-integrity)                              224 of 225 pass; the one, save-integrity "a stroke,
+        and the tab closed the moment the pen is lifted", failed on "ENOSPC: no space left on
+        device" when my own build filled the disk; 6 of 6 alone afterwards
+  whole unit suite                             3,362 pass, 11 skipped
+  types                                        clean
+
+4. What is left, as rows of their own
+--------------------------------------
+G15  Keys or the wheel used in the first third of a second after a page is asked
+     for as a file opens are not counted: "box 40 asked 0 ms after the box shows,
+     Page Down three times 300 ms later" ends on 40 (8275ad71, f493131d, fd5ce234;
+     be35124b ended on 41). The builder's fix is ec4bf865, judged apart.
+G16  A wheel turn made in the half second in which the view arrives at a page
+     asked for as a file opens is undone: the view goes on and comes back to the
+     page asked for. The tester's case "box 40, then the person scrolls on" (the
+     wheel 1.5 s after the page is asked for), 5 times at each of 4 waits, three
+     rounds turn about, three browser jobs at once (load 13 to 18):
+       8275ad71   3 of 60 end on 40 (1 in each round)
+       444df99a   1 of 60, and 1 of 4 in the tester's whole file
+     The page box, for one of them, in ms after the watch began: 749:40, 1196:1,
+     then 3 6 19 29 32 35 37 38 39, 2444:40, 2919:50, 2984:40. The view was still
+     travelling to page 40 when the wheel came (a busy machine: 1.7 s on the
+     way), went to 50 and was put back on 40 65 ms later. The next turn of the
+     wheel works. Before J16's fix the same case lost the page itself (77ed1564:
+     3 of 4 end on page 9), so the fix made it much better; this is what is left.
+     In the tester's whole file it passed 2 of 2 on 8275ad71, f493131d, fd5ce234.
+G13  "One page at a time", every second Space: see its row; fix 2310d535 judged
+     apart.
