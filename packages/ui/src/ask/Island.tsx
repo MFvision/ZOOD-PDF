@@ -104,7 +104,7 @@ import { asksAGeneralQuestion, asksAboutWords, asksTheWorld, asksToReadOut, poin
 import { asksSomethingElse } from './elsewhere';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
-import { asksBack, historyMessages, isNo, isYes, offeredUrl, safeSite, siteAsked, siteName, stillFresh } from './followUp';
+import { answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, safeSite, siteAsked, siteName, stillFresh } from './followUp';
 import { refusal, settingRefused } from './negation';
 import type { LastTurn } from './followUp';
 import { DECK_LOOKS, DECK_SIZES, canvasMeasure, deckAsked, deckFile, deckGrammar, deckPrompt, deckRequest, deckTopic, drawBackground, readDeck } from './deck';
@@ -163,7 +163,7 @@ import {
 import type { StepResult } from './run';
 import { findQuickTool } from '../quick/plan';
 import type { AskTool, Decision, Moment } from './plan';
-import { pushLevel, quietEnough, watchQuiet } from './listen';
+import { QUIET_AFTER_START_MS, pushLevel, quietEnough, watchQuiet } from './listen';
 import {
   CERTAIN,
   SURE,
@@ -2855,7 +2855,7 @@ function Island() {
   });
 
   /** Speaking: the recording as words, then the request. */
-  const hear = useEffectEvent(async () => {
+  const hear = useEffectEvent(async (seconds: number) => {
     const mine = era.current;
     asked += 1;
     const id = `ask-${Date.now()}-${asked}-ear`;
@@ -2865,11 +2865,8 @@ function Island() {
       const ear = await still(mine, readyEar(memory).catch(() => undefined));
       if (!ear) return setPhase({ kind: 'problem', message: 'ask.problem.models' });
       request.current = id;
-      // A lone «نعم» or «لا» gives the hearing model too little to tell the language by, and was written as
-      // Hindi or Chinese: while an answer waits for one, the host holds it to Arabic and English (`ask/talk.rs`).
-      const last = lastTurn.current;
-      const answers = stillFresh(last, Date.now()) && last && (last.url !== null || asksBack(last.say)) ? { langs: ['ar', 'en'] } : {};
-      const heard = await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...answers }));
+      const langs = answerLanguages(lastTurn.current, seconds, Date.now());
+      const heard = await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...(langs ? { langs } : {}) }));
       request.current = null;
       const words = (heard as string).trim();
       if (!words) return setPhase({ kind: 'problem', message: 'ask.problem.notHeard' });
@@ -2925,6 +2922,8 @@ function Island() {
       }),
       onHostEvent<{ seconds: number; short: boolean; problem?: string }>('ask://heard', (heard) => {
         const tapped = quiet.current !== null || lastTapped.current;
+        // Ended by the quiet after the words: that wait was not speaking.
+        const waited = quiet.current === null && tapped ? QUIET_AFTER_START_MS / 1000 : 0;
         quiet.current = null;
         // Closed, or typing instead, while the microphone was closing: what it heard is not taken.
         const wanted = listening.current;
@@ -2935,7 +2934,7 @@ function Island() {
           return setPhase({ kind: 'problem', ...problemWords(`E_MIC: ${heard.problem}`) });
         }
         if (heard.short) return setPhase({ kind: 'short', tapped });
-        void hear();
+        void hear(heard.seconds - waited);
       }),
       onHostEvent<{ x: number; y: number }>('ask://clicked', onClicked),
       // A quick tool run as a step of a list says how it ended (`quick.rs`).

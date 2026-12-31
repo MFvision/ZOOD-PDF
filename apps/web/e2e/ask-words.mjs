@@ -57,17 +57,21 @@ cases['no model on this computer: a button opens Settings at the AI'] = async ()
   await page.close();
 };
 
-cases['a spoken answer is held to Arabic and English only while something was asked'] = async () => {
-  const page = await openIsland(browser, base, { words: 'what is the capital of Oman?' });
-  await say(page);
-  await reply(page, '-answer', 'Muscat is the capital of Oman. Would you like to know more about it?');
-  await page.getByRole('button', { name: 'Reply' }).waitFor();
-  await say(page);
-  await page.waitForFunction(() => globalThis.__calls.filter((one) => one.cmd === 'ask_transcribe').length === 2);
-  const langs = (await called(page, 'ask_transcribe')).map((args) => args.langs ?? null);
-  check(JSON.stringify(langs) === '[null,["ar","en"]]', `the languages sent: ${JSON.stringify(langs)}`);
-  await page.close();
-};
+for (const [asked, wanted, question] of [
+  ['what is the capital of Oman?', '["ar","en"]', 'Muscat is the capital of Oman. Would you like to know more about it?'],
+  ['ما عاصمة عمان؟', '["ar"]', 'مسقط هي عاصمة عمان. تبيني أقول لك أكثر عنها؟'],
+])
+  cases[`a short spoken answer is heard as ${wanted}, and only once something was asked: ${asked}`] = async () => {
+    const page = await openIsland(browser, base, { words: asked });
+    await say(page);
+    await reply(page, '-answer', question);
+    await page.getByRole('button', { name: 'Reply' }).waitFor();
+    await say(page);
+    await page.waitForFunction(() => globalThis.__calls.filter((one) => one.cmd === 'ask_transcribe').length === 2);
+    const langs = (await called(page, 'ask_transcribe')).map((args) => args.langs ?? null);
+    check(JSON.stringify(langs) === `[null,${wanted}]`, `the languages sent: ${JSON.stringify(langs)}`);
+    await page.close();
+  };
 
 const heard = (problem) => async () => {
   const page = await openIsland(browser, base, {});
