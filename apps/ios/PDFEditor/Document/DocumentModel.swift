@@ -323,7 +323,9 @@ final class DocumentModel: Identifiable, Hashable {
                                               blobs: change.pages.isEmpty ? [bytes] : [bytes, change.marks])
         guard var result = reply.blobs.first else { throw CoreError.badReply("no file") }
         if let arabicFont {
-            let fixed = try await Core.callStatic(op: "forms.fix_appearances", args: PasswordArgs(password: password), blobs: [result, arabicFont])
+            let fixed = try await Core.callStatic(op: "forms.fix_appearances", args: PasswordArgs(password: password), 
+                                                  // With the file as it stood, only what was just written is drawn.
+                                                  blobs: [result, arabicFont, bytes] + AppFonts.more)
             let redrawn = (fixed.object["comments"] as? Int ?? 0) + (fixed.object["fields"] as? Int ?? 0)
             if redrawn > 0, let bytes = fixed.blobs.first {
                 result = bytes

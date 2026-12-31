@@ -337,7 +337,7 @@ enum FormAutofill {
         struct Value: Encodable { let name: String; let value: String }
         struct Args: Encodable { let password: String?; let values: [Value] }
         let list = values.keys.sorted().map { Value(name: $0, value: values[$0] ?? "") }
-        let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font])
+        let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font] + AppFonts.more)
         guard let bytes = reply.blobs.first else { throw CoreError.badReply("no file") }
         try await model.replace(bytes: bytes, undoManager: undoManager)
         return values.count

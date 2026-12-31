@@ -530,7 +530,12 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             let values: Vec<(String, String)> =
                 a.values.into_iter().map(|v| (v.name, v.value)).collect();
             let redraw = doc.fill_fields(&values)?;
-            let drawn = doc.redraw_appearances(&font, &redraw)?;
+            // Any after the font are faces for signs and letters it lacks.
+            let more: Vec<Vec<u8>> = blobs.filter(|b| !b.is_empty()).collect();
+            let faces: Vec<&[u8]> = std::iter::once(font.as_slice())
+                .chain(more.iter().map(Vec::as_slice))
+                .collect();
+            let drawn = doc.redraw_appearances_with(&faces, &redraw)?;
             let bytes = saved(&mut doc)?;
             Ok(
                 Reply::of(&json!({ "filled": values.len(), "drawn": drawn.fields }))?

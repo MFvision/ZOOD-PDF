@@ -308,4 +308,11 @@ enum AppFonts {
         guard let url = Bundle.main.url(forResource: "Amiri-Regular", withExtension: "ttf") else { return nil }
         return try? Data(contentsOf: url)
     }()
+
+    /// The faces for what the Arabic one lacks: other alphabets (Inter), and
+    /// signs (Noto Sans Symbols 2). A ✓ typed in a field was drawn as the
+    /// empty box of a missing letter (2026-12-31).
+    static let more: [Data] = ["Inter-Variable", "NotoSansSymbols2-Subset"].compactMap { name in
+        Bundle.main.url(forResource: name, withExtension: "ttf").flatMap { try? Data(contentsOf: $0) }
+    }
 }

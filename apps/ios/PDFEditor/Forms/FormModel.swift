@@ -357,7 +357,7 @@ final class FormModel {
                 }
                 return false
             }
-            let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font])
+            let reply = try await Core.callStatic(op: "forms.fill", args: Args(password: model.password, values: list), blobs: [model.bytes, font] + AppFonts.more)
             guard let bytes = reply.blobs.first else { throw CoreError.badReply("no file") }
             try await model.replace(bytes: bytes, undoManager: undoManager)
             changes += 1

@@ -179,6 +179,24 @@ final class FormTests: XCTestCase {
         model.close()
     }
 
+    /// A ✓ typed in a field, or in a text box, is drawn in a face that has
+    /// it; Amiri alone drew the empty box of a missing letter.
+    func testATickIsDrawnInAFaceThatHasIt() async throws {
+        XCTAssertEqual(AppFonts.more.count, 2, "both faces are in the app")
+        let model = try await PartB.loadedModel("rating-own-scripts", in: folder)
+        let form = FormModel(model: model)
+        let filled = await form.fill(["notes": "✓"])
+        XCTAssertTrue(filled)
+        XCTAssertNotNil(model.bytes.range(of: Data("WarraqSigns".utf8)), "in the field")
+        let before = model.bytes.count
+        let editor = AnnotationEditor(model: model)
+        editor.addFreeText("✓", at: PendingPlacement(tool: .freeText, pageIndex: 0, rect: CGRect(x: 60, y: 60, width: 120, height: 30)), size: 14, rightToLeft: false)
+        await editor.settle()
+        XCTAssertNil(editor.error)
+        XCTAssertNotNil(model.bytes.dropFirst(before).range(of: Data("WarraqSigns".utf8)), "in the text box")
+        model.close()
+    }
+
     /// A list shows the form's words for its options, and choosing one runs
     /// the list's own script, as on the computer.
     func testAChoiceShowsItsWordsAndFillsInWhatFollows() async throws {
