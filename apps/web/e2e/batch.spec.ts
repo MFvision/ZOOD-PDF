@@ -2,6 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import { bigPdf } from './bigFile';
 import { ARABIC_FORM, INVOICE, WORD_EXPORT, corpus, test } from './helpers';
 
 /**
@@ -101,6 +102,34 @@ test.describe('Batch runs a sequence of steps over many files', () => {
     const marks = JSON.parse(warraqCore.call_static('marks.list', '{}', [result]).json) as { marks: { kind: string; pages: number[]; spec: { numerals: string } }[] };
     expect(marks.marks).toHaveLength(1);
     expect(marks.marks[0]).toMatchObject({ kind: 'pageNumber', pages: [0, 1], spec: { numerals: 'arabic' } });
+  });
+
+  test('a file with fewer pages than were asked for says which it lacks, and a page of a protected one that it is not protected', async ({ page, stayLocal: _ }) => {
+    const locked = (await warraq()).call_static('protect.set', JSON.stringify({ openPassword: 'pw-123' }), [new Uint8Array(bigPdf(9))]).blobs[0]!;
+    const pdf = (name: string, bytes: Uint8Array) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
+    const batch = await openBatch(page);
+    await batch.locator('input[type="file"][accept]').setInputFiles([pdf('long.pdf', bigPdf(9)), pdf('short.pdf', bigPdf(3)), pdf('locked.pdf', locked)]);
+    const step = await addStep(batch, 'Keep only some pages');
+    await step.getByLabel('Page numbers').fill('2 7-9');
+    await batch.getByLabel('Password for protected files (optional)').fill('pw-123');
+    await batch.getByRole('button', { name: 'Run on 3 files' }).click();
+    await expect(batch.getByText('Done: 3. Failed: 0. Not done: 0.')).toBeVisible();
+
+    const row = (name: string) => batch.locator('.batch-file').filter({ hasText: name });
+    await expect(row('short.pdf').locator('.batch-file-left-out')).toHaveText(/^“short\.pdf” ends at page 3, so these pages were not taken from it: \u20667-9\u2069\.$/);
+    await expect(row('locked.pdf').locator('.batch-file-left-out')).toHaveText('“locked.pdf” asks for a password. What was taken from it opens without one.');
+    await expect(row('long.pdf').locator('.batch-file-left-out')).toHaveCount(0);
+
+    const files = await saveZip(page, batch, 'test-results/batch-extract.zip');
+    const pages = await Promise.all(Object.values(files).map(async (bytes) => {
+      const doc = (await warraq()).Document.open(bytes);
+      try {
+        return Array.from({ length: doc.page_count() }, (_unused, index) => Number(/Sheet (\d+)/.exec(doc.extract_text(index))?.[1]));
+      } finally {
+        doc.free();
+      }
+    }));
+    expect(pages).toEqual([[2, 7, 8, 9], [2], [2, 7, 8, 9]]);
   });
 
   test('a saved action comes back without its password; flatten and protect a form', async ({ page, stayLocal: _ }) => {

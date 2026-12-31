@@ -97,8 +97,7 @@ test.describe('The Library searches across every document that was added', () =>
     // One word, hits in more than one file: what the Library is for.
     const invoices = await search(library, 'فاتورة');
     await expect(invoices.locator('li').first()).toBeVisible();
-    const named = await invoices.locator('.library-hit-name').allInnerTexts();
-    expect(new Set(named).size).toBeGreaterThan(1);
+    await expect.poll(async () => new Set(await invoices.locator('.library-hit-name').allInnerTexts()).size).toBeGreaterThan(1);
   });
 
   test('opens a hit at the page the match is on, and reads a file only once', async ({ page, stayLocal: _ }) => {
@@ -200,14 +199,16 @@ test.describe('The Library searches across every document that was added', () =>
     // rest; the person types neither mark. One word, four kinds of file.
     const hits = await search(library, 'وراق');
     await expect(hits.locator('li').first()).toBeVisible();
-    const named = await hits.locator('.library-hit-name').allInnerTexts();
+    // Read once the list is there: it steps aside while the search that follows
+    // the typing answers, a moment after the one the button asked for.
     for (const name of ['chrome-notonaskh-justified-3pages.pdf', 'scan-notonaskh-300dpi-skewed-jpeg.pdf', 'photo-arabic.jpg', 'report-ar.docx']) {
-      expect(named, name).toContain(name);
+      await expect.poll(() => hits.locator('.library-hit-name').allInnerTexts(), name).toContain(name);
     }
     // And each is named by what it turned out to be, not by its extension:
     // the PDF with no text of its own is a scan, the photograph a picture.
-    const kinds = (await hits.locator('.library-hit-where').allInnerTexts()).join(' ');
-    for (const kind of ['PDF', 'Scan', 'Picture', 'Word']) expect(kinds, kind).toContain(kind);
+    for (const kind of ['PDF', 'Scan', 'Picture', 'Word']) {
+      await expect.poll(async () => (await hits.locator('.library-hit-where').allInnerTexts()).join(' '), kind).toContain(kind);
+    }
 
     // Open one, at the page its match is on.
     const chosen = hits.locator('li', { hasText: 'chrome-notonaskh-justified-3pages.pdf' }).first();

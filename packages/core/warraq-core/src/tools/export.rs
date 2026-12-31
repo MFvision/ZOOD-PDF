@@ -23,7 +23,8 @@ use warraq_pdf::LinkTarget;
 use warraq_text::{Direction, TextLine};
 
 use super::{args, Reply};
-use crate::tables::{page_items, LineCell, PageItem, TableCell};
+use crate::line_looks::{main_run, LineRun, PageLooks};
+use crate::tables::{cut_at_cells, page_items, LineCell, PageItem, TableCell};
 use crate::{CoreError, Document};
 
 #[derive(Deserialize)]
@@ -40,9 +41,18 @@ struct Lines {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Picture {
     page: usize,
     scale: f32,
+    /// Whether the lines under and through words stay in it: not for text
+    /// that is given its own.
+    #[serde(default = "yes")]
+    word_lines: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -108,6 +118,23 @@ fn dir(d: Direction) -> &'static str {
         Direction::Rtl => "rtl",
         Direction::Ltr => "ltr",
     }
+}
+
+/// The editor's lines, those that still run across a table's cells cut there
+/// too: the editor keeps every line of a page whole when one of them cannot be
+/// edited in parts, and cuts none at a narrow gap.
+fn cell_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, CoreError> {
+    let lines = doc.edit_view(page)?.0;
+    let (read, glyphs) = doc.lines_and_glyphs(page)?;
+    let items = page_items(&read, &glyphs, &doc.drawing(page)?.rules);
+    let tables: Vec<_> = items
+        .iter()
+        .filter_map(|item| match item {
+            PageItem::Table(table) => Some(table),
+            PageItem::Line { .. } => None,
+        })
+        .collect();
+    Ok(cut_at_cells(lines, &tables))
 }
 
 pub fn call(
@@ -177,7 +204,7 @@ pub fn call(
             let lines = if a.reading {
                 doc.text_lines(a.page)?
             } else {
-                doc.edit_view(a.page)?.0
+                cell_lines(doc, a.page)?
             };
             let links = web_links(doc, a.page);
             // What each line is set in, as the file names it: a paragraph of
@@ -185,6 +212,8 @@ pub fn call(
             // face and the size are asked of the line's own runs.
             let (_, page_height) = doc.page_size(a.page)?;
             let mut fonts = warraq_pdf::ownfont::PageFonts::read(&doc.pdf, a.page).ok();
+            // Where a word of it is set in something else.
+            let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), fonts.as_ref());
             let lines: Vec<Value> = lines
                 .iter()
                 .map(|l| {
@@ -209,6 +238,19 @@ pub fn call(
                             line["size"] = json!(size);
                         }
                     }
+                    let runs = looks.runs(l);
+                    // By its letters where they are known: the box of a line
+                    // with a raised 2 begins higher, and the 2 alone was
+                    // found in its lower half (a line of 12 said to be of 7).
+                    if let Some(main) = main_run(&l.text, &runs) {
+                        line["size"] = json!(main.size);
+                        if let Some(face) = &main.face {
+                            line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
+                        }
+                    }
+                    if !runs.is_empty() {
+                        line["runs"] = runs.iter().map(run_json).collect();
+                    }
                     let on = links_on(l, &links);
                     if !on.is_empty() {
                         line["links"] = on
@@ -223,7 +265,13 @@ pub fn call(
         }
         "picture" => {
             let a: Picture = args(json)?;
-            let (bitmap, hidden) = doc.render_without_text(a.page, a.scale)?;
+            let (mut bitmap, hidden) = doc.render_without_text(a.page, a.scale)?;
+            if !a.word_lines && !hidden {
+                let lines = cell_lines(doc, a.page)?;
+                let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), None);
+                let (width, _) = doc.page_size(a.page)?;
+                looks.without_word_lines(&lines, &mut bitmap, width);
+            }
             Ok(Reply::of(&serde_json::json!({
                 "width": bitmap.width, "height": bitmap.height, "textHidden": hidden,
             }))?
@@ -287,6 +335,27 @@ mod image_tests {
 
 /// The page's links to web and mail addresses: where they are, and where to.
 /// A file whose links cannot be read still exports, without them.
+fn run_json(run: &LineRun) -> Value {
+    let mut out = json!({ "from": run.from, "to": run.to, "size": run.size });
+    if let Some(face) = &run.face {
+        out["font"] =
+            json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
+    }
+    if let Some([r, g, b]) = run.color {
+        out["color"] = json!(format!("{r:02X}{g:02X}{b:02X}"));
+    }
+    if run.raised != 0 {
+        out["raised"] = json!(run.raised);
+    }
+    if run.under {
+        out["underline"] = json!(true);
+    }
+    if run.through {
+        out["strike"] = json!(true);
+    }
+    out
+}
+
 fn web_links(doc: &mut Document, page: usize) -> Vec<([f32; 4], String)> {
     doc.pdf_mut()
         .list_links(page)

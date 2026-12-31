@@ -163,6 +163,70 @@ fn grow(a: Option<[f32; 4]>, b: [f32; 4]) -> Option<[f32; 4]> {
     })
 }
 
+/// `lines` with each that runs across cells of a table cut into a piece a
+/// cell. The reader makes one line of a row; a word set in bold or underlined
+/// in its last cell is that cell's, and was lost when the row was asked for.
+pub fn cut_at_cells(lines: Vec<TextLine>, tables: &[&FoundTable]) -> Vec<TextLine> {
+    let boxes: Vec<[f32; 4]> = tables
+        .iter()
+        .filter(|t| t.placed && t.widths.len() > 1)
+        .flat_map(|t| t.grid.iter().flatten().flatten())
+        .filter_map(|cell| cell.bounds)
+        .collect();
+    if boxes.is_empty() {
+        return lines;
+    }
+    lines
+        .into_iter()
+        .flat_map(|line| cell_pieces(line, &boxes))
+        .collect()
+}
+
+fn cell_pieces(line: TextLine, boxes: &[[f32; 4]]) -> Vec<TextLine> {
+    let middle = line.y + line.height / 2.0;
+    let (x0, x1) = (line.x, line.x + line.width);
+    let row: Vec<&[f32; 4]> = boxes
+        .iter()
+        .filter(|b| (b[1]..=b[3]).contains(&middle) && b[0] < x1 && b[2] > x0)
+        .collect();
+    let known = line.turned.is_none() && line.spans.len() == line.text.chars().count();
+    if row.len() < 2 || !known {
+        return vec![line];
+    }
+    // Each letter with the cell it stands in, in the order they are read; one
+    // in none stays with the letters before it.
+    type Letters = Vec<(char, (f32, f32))>;
+    let mut pieces: Vec<(usize, Letters)> = vec![];
+    for (c, &span) in line.text.chars().zip(&line.spans) {
+        let at = (span.0 + span.1) / 2.0;
+        let cell = row.iter().position(|b| (b[0]..=b[2]).contains(&at));
+        let last = pieces.last().map(|(cell, _)| *cell);
+        let cell = match cell {
+            Some(cell) if !c.is_whitespace() => cell,
+            _ => last.unwrap_or(0),
+        };
+        match pieces.iter_mut().find(|(own, _)| *own == cell) {
+            Some((_, letters)) => letters.push((c, span)),
+            None => pieces.push((cell, vec![(c, span)])),
+        }
+    }
+    let pieces = pieces.into_iter().filter_map(|(_, letters)| {
+        let first = letters.iter().position(|(c, _)| !c.is_whitespace())?;
+        let last = letters.iter().rposition(|(c, _)| !c.is_whitespace())?;
+        let letters = letters.get(first..=last)?;
+        let x0 = letters.iter().map(|(_, s)| s.0).fold(f32::MAX, f32::min);
+        let x1 = letters.iter().map(|(_, s)| s.1).fold(f32::MIN, f32::max);
+        Some(TextLine {
+            text: letters.iter().map(|(c, _)| *c).collect(),
+            x: x0,
+            width: x1 - x0,
+            spans: letters.iter().map(|(_, span)| *span).collect(),
+            ..line.clone()
+        })
+    });
+    pieces.collect()
+}
+
 /// A table found on a page. Its grid runs left to right and top to bottom as
 /// drawn; a cell covered by a merged one is `None`.
 #[derive(Debug, Clone, PartialEq)]
@@ -861,6 +925,60 @@ mod tests {
 
     fn texts(cells: &[LineCell]) -> Vec<&str> {
         cells.iter().map(|c| c.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_row_read_as_one_line_is_cut_at_its_cells() {
+        // "Desk 450 new" with narrow gaps, and a table whose cells hold its words.
+        let l = line("Desk 450 new", Direction::Ltr, &[]);
+        let cell = |x0: f32, x1: f32| {
+            Some(TableCell {
+                text: String::new(),
+                rows: 1,
+                columns: 1,
+                bounds: Some([x0, 50.0, x1, 62.0]),
+            })
+        };
+        let mut table = FoundTable {
+            top: 48.0,
+            left: 98.0,
+            widths: vec![24.0, 20.0, 20.0],
+            heights: vec![16.0],
+            grid: vec![vec![
+                cell(100.0, 120.0),
+                cell(125.0, 140.0),
+                cell(145.0, 160.0),
+            ]],
+            direction: Direction::Ltr,
+            ruled: true,
+            placed: true,
+        };
+        let cut = |table: &FoundTable, l: &TextLine| -> Vec<(String, f32, f32)> {
+            let pieces = cut_at_cells(vec![l.clone()], &[table]);
+            let said = pieces.into_iter().map(|p| {
+                assert_eq!(p.spans.len(), p.text.chars().count());
+                (p.text, p.x, p.width)
+            });
+            said.collect()
+        };
+        let pieces = [
+            ("Desk", 100.0, 20.0),
+            ("450", 125.0, 15.0),
+            ("new", 145.0, 15.0),
+        ];
+        assert_eq!(
+            cut(&table, &l),
+            pieces.map(|(text, x, width)| (text.to_string(), x, width))
+        );
+        // Another line of the page, a line of unknown letters, a table with no place.
+        let mut far = l.clone();
+        far.y = 90.0;
+        assert_eq!(cut(&table, &far).len(), 1);
+        let mut unknown = l.clone();
+        unknown.spans.clear();
+        assert_eq!(cut_at_cells(vec![unknown], &[&table]).len(), 1);
+        table.placed = false;
+        assert_eq!(cut(&table, &l).len(), 1);
     }
 
     #[test]

@@ -30,14 +30,18 @@ The list comes from the product itself, not from older documents: the tool regis
 
 | | Count |
 |---|---|
-| Features listed | 203 |
-| Proven by a real click in a browser spec | 113 |
-| Clicked, but against a faked desktop host | 9 |
-| Unit tests only | 48 |
-| Nothing | 33 |
+| Features listed | 204 |
+| Proven by a real click in a browser spec | 147 |
+| Clicked, but against a faked desktop host | 8 |
+| Unit tests only | 49 |
+| Nothing | 0 |
 | Desktop-only (cannot run in a browser test) | 50 |
 | Desktop-only with no click proof of any kind | 41 |
 | Rated high risk | 26 |
+
+Recounted 2026-12-31: the rows that said **nothing** now have a click spec. A click spec is a
+proof that the feature was tried, not that it passed: where one found a fault, the row says so,
+and whether it is fixed (the bug list of PR 153, row H20).
 
 The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
 the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
@@ -74,7 +78,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Drop a PDF on the window (open / join Combine / Open instead) | window | **click spec**: combine.spec (6 drop tests) | none found | low |
 | Password-protected file: ask, wrong password, cancel | open dialog | **click spec**: tools.spec Protect, combine.spec, compare.spec | none found | low |
 | Damaged / half-downloaded / not-a-PDF file is named, app stays up | open | **click spec**: organize.spec (unreadable), stored-state.spec; driven by hand today | none found | low |
-| Large file (17 MB, 400+ pages) opens with progress | open | **nothing** | No spec opens anything bigger than a few hundred KB; driven by hand today | medium |
+| Large file (17 MB, 400+ pages) opens with progress | open | **click spec**: large-file.spec | 420 pages, 20 MB. Found and fixed 2026-12-31: opening a tool within a second of a page jump stopped the jump halfway | medium |
 | Non-PDF picked or dropped becomes a PDF (Word, Excel, PowerPoint, picture, text) | Create PDF | **click spec**: create.spec, home.spec | none found | low |
 
 ### Tabs
@@ -120,8 +124,8 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Present (full screen, keys, black-out, AI-made slides, from the phone's messages) | toolbar, Tools menu | **click spec**: present.spec; pageQueue.test, soft_masks.rs | a real phone, a real second screen | low |
 | Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
 | Looks (13 themes) | View menu, Settings | **click spec**: view.spec:140 (one look), unit styles/premiumThemes | Only one look is clicked | low |
-| Night reading | Settings > Viewing | **nothing** | Driven by hand today | low |
-| Reading direction (document / RTL / LTR) | Settings > Viewing | **nothing** | none found | medium |
+| Night reading | Settings > Viewing | **click spec**: settings-behaviour.spec | none found | low |
+| Reading direction (document / RTL / LTR) | Settings > Viewing | **click spec**: settings-behaviour.spec | none found | medium |
 | Language switch Arabic/English, right-to-left | menu bar select | **click spec**: embed-arabic.spec, create.spec:138, support.spec:185 | none found | low |
 | Markup toolbar on/off | toolbar, View menu | **click spec**: phone.spec:26 | none found | low |
 
@@ -134,7 +138,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Save a copy to this device (cloud file) | File menu | **click spec**: cloud.spec | none found | low |
 | Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **click spec**: quit-unsaved.spec (6, a stand-in host: a letter, a pen stroke, a deleted page, words not applied, nothing changed); quit.rs 4 tests, updates/unsaved.test | Web close prompt driven by hand; the desktop one by hand on Linux only (2026-12-31), never on Windows or a Mac | high |
 | Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (2), open-save.spec (A12 to A14), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
-| Versions… (earlier saves, restore) | File menu | **click spec**: open-save.spec (A15, A16) | history/versions.ts has no unit test | medium |
+| Versions… (earlier saves, restore) | File menu | **click spec**: versions.spec, open-save.spec (A15, A16) | English and Arabic | high |
 | Output place and name pattern for tool results *(desktop only)* | Settings > General; quick/output.ts | **unit tests only**: quick/output.test | none found | medium |
 
 ### Edit
@@ -163,14 +167,14 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Highlight | Comment tool | **nothing** | No spec clicks it; driven by hand today (works on text) | medium |
-| Underline | Comment tool | **nothing** | No spec; driven by hand today | medium |
-| Strike out | Comment tool | **nothing** | No spec; driven by hand today | medium |
-| Sticky note | Comment tool | **nothing** | No spec; driven by hand today | medium |
+| Highlight | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
+| Underline | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
+| Strike out | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
+| Sticky note | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
 | Text box (Arabic drawn into the saved file) | Comment tool | **click spec**: tools.spec:66 | none found | low |
 | Draw (ink) | Comment tool | **click spec**: tools.spec:47 | none found | low |
-| Rectangle | Comment tool | **nothing** | No spec; driven by hand today (saved and reopened) | low |
-| Arrow | Comment tool | **nothing** | Driven by hand today | low |
+| Rectangle | Comment tool | **click spec**: comment-marks.spec | none found | low |
+| Arrow | Comment tool | **click spec**: comment-marks.spec | none found | low |
 | Link (Insert Link dialog) | Comment tool | **click spec**: edit-pdf.spec:183 (Edit tool path) | Comment-tool entry point not clicked | low |
 
 ### Fill & sign
@@ -180,9 +184,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | Only the button is tested. Moving, changing and deleting the text are not; the Delete key does nothing on it (owner's notes of 2026-12-31, N2) | high |
 | Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
 | Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (12: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back, two rows of a list clicked quickly), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
-| Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
-| Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
-| Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |
+| Create a signature (draw / type / upload) | Fill & sign | **click spec**: signature-saved.spec (drawn, typed), stamp-and-signature-kinds.spec (picture, typed in Arabic) | none found | high |
+| Place signature | Fill & sign | **click spec**: signature-saved.spec, stamp-and-signature-kinds.spec | none found | high |
+| Stamp | Fill & sign | **click spec**: stamp-and-signature-kinds.spec | The stamps are in English only, in the Arabic app too | medium |
 | Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec:55,99; ai-device.spec:64; ai-extras.spec:130 | Uses a scripted model | medium |
 
 ### Protect
@@ -198,16 +202,16 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
 | Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (7) | none found | low |
-| Redact an area | Redact | **nothing** | No spec draws an area | medium |
-| Clear all marks | Redact | **nothing** | none found | low |
+| Redact an area | Redact | **click spec**: tools.spec | none found | medium |
+| Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
 ### Export
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177 | Table and font fidelity owner-reported; fixed on another branch | high |
+| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look, underlined and crossed-out words) | Not opened in Microsoft Word | medium |
 | Excel (tables, right-to-left) | Export | **click spec**: export-office.spec:36 | none found | medium |
-| PowerPoint | Export | **click spec**: export-office.spec:67 | Fonts owner-reported | high |
+| PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look, underlined and crossed-out words) | Not opened in PowerPoint | medium |
 | Text, Markdown, Web page, Page images | Export | **click spec**: export.spec:113,289 | none found | low |
 | Progress, Stop, runs on after leaving the panel | Export | **click spec**: export.spec:205,227 | none found | low |
 | Redacted / edited / protected content respected | Export | **click spec**: export.spec:252,304,321 | none found | low |
@@ -217,6 +221,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec:47,63,119 | none found | low |
+| Charts on PowerPoint slides are drawn | Create PDF | **click spec**: create.spec ("charts on slides"); `create/chart.test.ts`, `export/roundtrip.quality.test.ts` | Charts in Word and Excel are left out, and counted | high |
 | From pictures and multi-page TIFF | Create PDF | **click spec**: create.spec:82 | none found | low |
 | From a scan, then OCR | Create PDF | **click spec**: create.spec:103 | none found | low |
 
@@ -249,10 +254,10 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Add text field | Prepare form | **click spec**: tools.spec:116 | none found | low |
-| Add check box | Prepare form | **nothing** | none found | medium |
-| Add radio button | Prepare form | **nothing** | none found | medium |
-| Add drop-down | Prepare form | **nothing**: embed-latin.spec only checks its words | none found | medium |
-| Add list box | Prepare form | **nothing** | none found | medium |
+| Add check box | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled; ticks were missing from pictures the ZOOD engine draws | medium |
+| Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: two buttons with one name both stayed chosen; missing from pictures like the tick | medium |
+| Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled | medium |
+| Add list box | Prepare form | **click spec**: form-field-kinds.spec | none found | medium |
 | Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Finds nothing on a scanned page, even after OCR, and Fill & sign never offers it (owner's notes of 2026-12-31, N1) | medium |
 | Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
 
@@ -313,7 +318,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | OCR correction, personal information finder, tables to Excel/CSV | AI extras | **click spec**: ai-extras.spec (4) | none found | low |
 | My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (2), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
 | Memory ("remember that") | AI chat | **click spec**: wallet.spec:131 | Learning from past files does not exist as a feature | medium |
-| Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **nothing**: ask/settingsBook unit for some | none found | low |
+| Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **click spec**: kept-settings.spec, settings-behaviour.spec | none found | low |
 
 ### Settings
 
@@ -324,28 +329,28 @@ Since this map was written, every setting has a click spec of its own: `settings
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Settings window opens, pages, search settings | Ctrl+, | **click spec**: keyboard.spec:86, design-screenshots, support.spec:171 | Search box driven by hand today | low |
-| startWith (Home / reopen last documents) | General | **nothing** | Driven by hand today | medium |
+| startWith (Home / reopen last documents) | General | **click spec**: settings-behaviour.spec | none found | medium |
 | checkUpdates *(desktop only)* | General | **unit tests only**: updates.test | none found | low |
-| Reset all settings | General | **nothing** | Driven by hand today | medium |
+| Reset all settings | General | **click spec**: settings-behaviour.spec | none found | medium |
 | icons (colour/plain), iconSize, accent | Appearance | **unit tests only**: chosenLook.test, settingsBook.test | iconSize driven by hand today | low |
 | reduceTransparency, reduceMotion | Appearance | **unit tests only**: chosenLook.test | none found | low |
-| pageLayout default | Viewing | **nothing**: settingsBook.test words only | Driven by hand today | medium |
+| pageLayout default | Viewing | **click spec**: settings-behaviour.spec | none found | medium |
 | openZoom (fit width / fit page / actual / as last time) | Viewing | **unit tests only**: state/zoom.test | Driven by hand today | medium |
-| tabBar (always / with two or more) | Viewing | **nothing** | Driven by hand today | low |
+| tabBar (always / with two or more) | Viewing | **click spec**: settings-behaviour.spec | none found | low |
 | tabPosition (top / toolbar / side / auto) | Viewing | **click spec**: tabs.spec:45 (side); shell/tabPlace.test | toolbar and auto not clicked | low |
-| pagePanel, toolsPanel shown when a file opens | Viewing | **nothing** | Driven by hand today | low |
+| pagePanel, toolsPanel shown when a file opens | Viewing | **click spec**: settings-behaviour.spec | none found | low |
 | menuBar style (menus / all / custom) and menuBarItems | Appearance | **click spec**: menu-style.spec (2) | none found | low |
-| readingDirection, nightReading | Viewing | **nothing** | none found | low |
-| greeting, userName | Home screen | **nothing** | Driven by hand today | low |
+| readingDirection, nightReading | Viewing | **click spec**: settings-behaviour.spec | none found | low |
+| greeting, userName | Home screen | **click spec**: settings-behaviour.spec | none found | low |
 | homeSections order and hidden sections (drag board) | Home screen | **unit tests only**: settings/LayoutBoard.test | No click test of the drag board; owner-reported layout breakage (fixed on another branch) | high |
-| recentLimit, keepRecent | Home screen, History | **nothing** | keepRecent driven by hand today | medium |
+| recentLimit, keepRecent | Home screen, History | **click spec**: settings-behaviour.spec | none found | medium |
 | sidebarTools (all / grouped) | Home screen | **unit tests only**: state/sidebarTools.test | none found | low |
 | shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7 tests | none found | medium |
 | ringTools, ringShortcut, ringSize *(desktop only)* | Quick tools | **unit tests only**: quick/plan.test, ring.rs 5 tests | none found | medium |
 | Drop panel layout: dropBig, dropSmall, dropPills, dropAuto *(desktop only)* | Quick tools | **unit tests only**: state/dropRows.test | Drag board never clicked; owner-reported | high |
 | output, outputFolder, outputPattern *(desktop only)* | General | **unit tests only**: quick/output.test | none found | medium |
-| undoSteps | History | **unit**: editStack.test (the limit); undo.spec E5 goes back past ten steps | The setting itself is not clicked in a browser | low |
-| versions kept (0 / 5 / 20) | History | **nothing** | none found | medium |
+| undoSteps | History | **click spec**: kept-settings.spec; undo.spec E5 goes back past ten steps; editStack.test (the limit) | none found | low |
+| versions kept (0 / 5 / 20) | History | **click spec**: settings-behaviour.spec, versions.spec | none found | medium |
 | autosave, autosaveMinutes | History | **click spec**: recovery.spec (autosave on) | Turning it off, and the 5-minute choice, untested | medium |
 | Keyboard shortcuts editor | Keyboard shortcuts | **unit tests only**: shell/nativeMenu.test; view.spec uses defaults | Changing a shortcut is never clicked | medium |
 | Fonts page | Fonts | **click spec**: edit-font.spec:228,303 (the question it controls) | none found | low |
@@ -364,8 +369,8 @@ Since this map was written, every setting has a click spec of its own: `settings
 | Report a problem (review, relay or e-mail) | Help menu | **click spec**: support.spec:90,125 | none found | low |
 | Suggest an idea / vote | Help menu | **click spec**: support.spec:137 | none found | low |
 | Welcome tour | Help menu | **click spec**: ai-general.spec:103; tour.test | Only one chapter clicked | low |
-| What's new | Help menu | **nothing**: tour.test | none found | low |
-| Keyboard shortcuts sheet | Help menu | **nothing** | none found | low |
+| What's new | Help menu | **click spec**: help-sheets.spec | English and Arabic | low |
+| Keyboard shortcuts sheet | Help menu | **click spec**: help-sheets.spec | Found and fixed 2026-12-31: it went on teaching the old keys of a command the person gave new ones | low |
 | About | app menu | **click spec**: native-menu.spec:80 | none found | low |
 
 ### Print
