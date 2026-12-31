@@ -18,6 +18,7 @@ import { installExtendSelection, installLineEnds, installLineSelection, installW
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installSinglePageTurns } from './singlePage';
+import { installJourneys } from './journeys';
 import { installUpright } from './turnSelected';
 import { installRadioGroups } from '../forms/radioGroups';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
@@ -470,6 +471,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const lie = installUpright(registry);
         // Radio buttons drawn one after another are one question (radioGroups.ts).
         const radios = installRadioGroups(registry);
+        // A page asked for is reached though the view is resized on the way (journeys.ts).
+        const journeys = installJourneys(registry);
         // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
         const jumps = linkJumpsIn(registry);
         // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
@@ -489,6 +492,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           forget();
           lie();
           radios();
+          journeys();
           jumps.stop();
           reach();
           word();
