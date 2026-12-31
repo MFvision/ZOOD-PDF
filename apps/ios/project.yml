@@ -498,6 +498,8 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/forms/break-hr.pdf
         buildPhase: resources
+      - path: ../../tests/fixtures/forms/notes-box.pdf
+        buildPhase: resources
     dependencies:
       - target: PDFEditor
       # The scanner's tests open the PDF the app saved with the core and

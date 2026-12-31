@@ -23,7 +23,11 @@ extension PartBApp {
             guard let list = frontList else { break }
             move(list)
         }
-        return poll(timeout: timeout) { element.exists && element.isHittable }
+        if poll(timeout: timeout, { element.exists && element.isHittable }) { return true }
+        // What was there instead: a log keeps one line of a failure.
+        print("TOUCH | never in reach: \(element); lists \(app.collectionViews.allElementsBoundByIndex.map { "\($0.identifier) \($0.frame)" })")
+        for line in app.debugDescription.split(separator: "\n").prefix(220) { print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(220))") }
+        return false
     }
 
     /// The list in front: the last one made is the sheet's, over the screen.

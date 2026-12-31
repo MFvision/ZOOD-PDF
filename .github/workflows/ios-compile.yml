@@ -31,7 +31,7 @@ on:
         description: 'Tests to run on an iPhone of every iOS this Mac has, from 18 on (several: with spaces)'
         default: ''
       signed:
-        description: 'Tests that need the Keychain, where My details are kept (several: with spaces): the app is signed for the simulator first. iPhone only'
+        description: 'Tests that need the Keychain, where My details are kept (several: with spaces): the app is signed for the simulator first. On the iPhone and the iPad'
         default: ''
       older:
         description: 'Older commits to run the screen tests named in "only" on as well (with spaces), to see since when they fail'
@@ -238,15 +238,19 @@ jobs:
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 "${sign[@]}" \
             build-for-testing > signed-build.log 2>&1 || { grep 'error:' signed-build.log | sort -u | head -40; exit 1; }
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          xcrun simctl bootstatus "$device" -b > /dev/null
           only=()
           for test in $SIGNED; do only+=("-only-testing:$test"); done
           status=0
-          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination "id=$device" "${sign[@]}" "${only[@]}" \
-            test-without-building > signed-test.log 2>&1 || status=$?
-          grep -E "Test Case .*(passed|failed|skipped)|error:|WARRAQ_AI|Executed [0-9]+ test" signed-test.log | awk '!seen[$0]++' | cut -c1-900 | head -80 || true
+          for kind in iPhone iPad; do
+            echo "== $kind, signed"
+            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            xcrun simctl bootstatus "$device" -b > /dev/null
+            xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" "${sign[@]}" "${only[@]}" \
+              test-without-building > "signed-$kind.log" 2>&1 || status=$?
+            grep -E "Test Case .*(passed|failed|skipped)|error:|WARRAQ_AI|TOUCH|Executed [0-9]+ test" "signed-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -300 || true
+            xcrun simctl shutdown "$device" || true
+          done
           exit $status
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
