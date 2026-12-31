@@ -1,0 +1,99 @@
+import XCTest
+
+/// What is made of a protected file opens without its password, and the
+/// person is told where they see the file (L26): the export, the pages taken
+/// out, and the pages put into a document that asks for no password.
+@MainActor
+final class OpensWithoutUITests: XCTestCase {
+    private static let locked = "variant-encrypted-aes256"
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func openLocked(_ language: String, arguments: [String] = []) throws -> PartBApp {
+        let ui = try PartBApp.launch(language: language, fixture: Self.locked, arguments: arguments)
+        let field = ui.app.secureTextFields["document.password"]
+        XCTAssertTrue(field.waitForExistence(timeout: 40), "it asks for its password: \(ui.tree)")
+        field.tap()
+        field.typeText("warraq")
+        ui.app.buttons["document.password.open"].tap()
+        ui.waitForPage(containing: "الفصل الأول")
+        return ui
+    }
+
+    private func words(_ identifier: String, in ui: PartBApp) -> XCUIElement {
+        ui.app.staticTexts.matching(identifier: identifier).firstMatch
+    }
+
+    /// A row of the bar's menu, by its identifier or its words: iOS does not
+    /// always hand a menu's identifiers on.
+    private func pick(_ identifier: String, or label: String, in ui: PartBApp) {
+        let row = ui.app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", identifier, label)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(identifier): \(ui.tree)")
+        row.tap()
+    }
+
+    private func takeOutTheFirstPage(_ ui: PartBApp, extract: String) {
+        ui.settle()
+        ui.app.buttons["document.pages"].tap()
+        let first = ui.app.buttons["pages.cell.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15), ui.tree)
+        first.tap()
+        ui.app.buttons["pages.more"].firstMatch.tap()
+        pick("pages.extract", or: extract, in: ui)
+        XCTAssertTrue(ui.app.buttons["produced.keep"].waitForExistence(timeout: 30), "the new file: \(ui.tree)")
+    }
+
+    func testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bare-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let ui = try openLocked(PartBApp.english, arguments: ["-warraqExportDir", folder.path])
+        ui.more("document.export", label: "Export…")
+        ui.tapRow("export.text")
+        XCTAssertTrue(ui.poll(timeout: 60) { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).contains { $0.hasSuffix(".txt") } },
+                      "the text file is made")
+        let exported = words("export.opensWithout", in: ui)
+        XCTAssertTrue(ui.bringDown(exported), "said under the file: \(ui.tree)")
+        XCTAssertEqual(exported.label, "“\(Self.locked)” asks for a password. What was taken from it opens without one.")
+        // The PDF as it stands keeps its password.
+        ui.tapRow("export.pdf")
+        XCTAssertTrue(ui.poll(timeout: 30) { !exported.exists }, "nothing is said of the PDF itself: \(ui.tree)")
+        ui.app.buttons["sheet.done"].tap()
+
+        takeOutTheFirstPage(ui, extract: "Extract selected pages")
+        let taken = words("produced.opensWithout", in: ui)
+        XCTAssertTrue(taken.waitForExistence(timeout: 5), "said beside the new file: \(ui.tree)")
+        XCTAssertEqual(taken.label, "“\(Self.locked)” asks for a password. What was taken from it opens without one.")
+    }
+
+    func testPagesTakenOutSayItInArabic() throws {
+        let ui = try openLocked(PartBApp.arabic)
+        takeOutTheFirstPage(ui, extract: "استخراج الصفحات المحددة")
+        let taken = words("produced.opensWithout", in: ui)
+        XCTAssertTrue(taken.waitForExistence(timeout: 5), "said beside the new file: \(ui.tree)")
+        XCTAssertEqual(taken.label, "يطلب «\(Self.locked)» كلمة مرور، أما ما أُخذ منه فيُفتح من دونها.")
+    }
+
+    func testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword() throws {
+        let file = try PartBApp.copyFixture(Self.locked)
+        let ui = try PartBApp.launch(fixture: PartBApp.invoice, arguments: ["-warraqInsert", file.path])
+        ui.waitForPage(containing: "فاتورة")
+        ui.app.buttons["document.pages"].tap()
+        XCTAssertTrue(ui.app.buttons["pages.cell.0"].waitForExistence(timeout: 15), ui.tree)
+        ui.app.buttons["pages.insert"].firstMatch.tap()
+        pick("pages.insertFile", or: "Pages from a PDF…", in: ui)
+        let alert = ui.app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 20), "it asks for the password: \(ui.tree)")
+        let field = alert.secureTextFields.firstMatch
+        field.tap()
+        field.typeText("warraq")
+        alert.buttons["Insert"].tap()
+        XCTAssertTrue(ui.app.buttons["pages.cell.3"].waitForExistence(timeout: 30), "its pages are in: \(ui.tree)")
+        let said = words("pages.opensWithout", in: ui)
+        XCTAssertTrue(said.waitForExistence(timeout: 5), "said over the pages: \(ui.tree)")
+        XCTAssertEqual(said.label, "“\(Self.locked).pdf” asks for a password. Its pages in “\(PartBApp.invoice)” open without one.")
+        // Read, and put away.
+        ui.app.buttons["pages.opensWithout.close"].tap()
+        XCTAssertTrue(ui.poll(timeout: 10) { !said.exists })
+    }
+}

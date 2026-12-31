@@ -11,6 +11,8 @@ struct BatchDoc: Sendable, Equatable {
     var password: String?
     /// "pdf" until Export makes something else of it.
     var fileExtension = "pdf"
+    /// It was made of a file that asks for a password, and opens without one.
+    var opensBare = false
 }
 
 /// Why a file of the batch was not done, in the interface's words. A broken

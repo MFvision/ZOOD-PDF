@@ -58,6 +58,11 @@ final class PagesModel {
     var note: LocalizedStringKey?
     /// A file that came out (extracted or split pages), ready to share.
     var produced: [URL] = []
+    /// The produced files open without the password this document asks for.
+    private(set) var producedOpenBare = false
+    /// The files that ask for a password whose pages were put into this
+    /// document, which asks for none: named on the screen until it is closed.
+    var insertedFrom: [String] = []
     weak var undoManager: UndoManager?
     /// The interface's language, for the words in a produced file's name.
     var locale: Locale = .current

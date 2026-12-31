@@ -373,6 +373,9 @@ targets:
       # and re-protects it, to show a file crosses between the hosts.
       - path: ../../tests/corpus/arabic/generated/variant-encrypted-aes256.pdf
         buildPhase: resources
+      # Protected, and open to everybody: only changing it needs a password.
+      - path: ../../tests/corpus/arabic/generated/variant-encrypted-aes256-owner-only.pdf
+        buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf
         buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/variant-arabic-metadata-outlines-annots.pdf
@@ -491,6 +494,9 @@ targets:
     platform: iOS
     sources:
       - path: PDFEditorUITests
+      # Asks for its password: what is taken from it does not (OpensWithoutUITests).
+      - path: ../../tests/corpus/arabic/generated/variant-encrypted-aes256.pdf
+        buildPhase: resources
       # A small corpus the Library test imports and indexes.
       - path: ../../tests/corpus/arabic/generated/coretext-sfarabic-mixed-invoice.pdf
         buildPhase: resources

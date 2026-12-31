@@ -240,6 +240,13 @@ struct PagesGridView: View {
             Button("Pages from a PDF…", systemImage: "doc.on.doc") {
                 importTarget = nil
                 showingMerge = false
+                #if DEBUG
+                // A UI test names the file: the system's own picker is not its to use.
+                if let path = UserDefaults.standard.string(forKey: "warraqInsert"), !path.isEmpty {
+                    handleImport(.success([URL(filePath: path)]))
+                    return
+                }
+                #endif
                 showingImporter = true
             }
             .accessibilityIdentifier("pages.insertFile")
