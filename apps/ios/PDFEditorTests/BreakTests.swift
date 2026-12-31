@@ -88,6 +88,64 @@ final class BreakTests: XCTestCase {
         }
     }
 
+    // MARK: - Read aloud
+
+    /// Three pages: words, a picture of words (a scan), then words or nothing.
+    private func readAloudFile(_ name: String, last: String?) throws -> URL {
+        let bounds = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let font = UIFont.systemFont(ofSize: 28)
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 120)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 480, height: 120))
+            ("Payment is due in March" as NSString).draw(at: CGPoint(x: 20, y: 40), withAttributes: [.font: font])
+        }
+        let bytes = UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+            context.beginPage()
+            ("The first page has words." as NSString).draw(at: CGPoint(x: 60, y: 80), withAttributes: [.font: font])
+            if last != nil {
+                context.beginPage()
+                picture.draw(at: CGPoint(x: 60, y: 80))
+            }
+            context.beginPage()
+            if let last { (last as NSString).draw(at: CGPoint(x: 60, y: 80), withAttributes: [.font: font]) }
+        }
+        let url = documents.appending(path: "\(name).pdf")
+        try bytes.write(to: url)
+        return url
+    }
+
+    /// Reads from page 1, paused, and steps past its last sentence.
+    private func stepPastPageOne(_ reader: ReadAloudController, _ model: DocumentModel) async throws {
+        reader.start(model, from: 0)
+        _ = try await until { !reader.sentences.isEmpty || reader.state == .idle }
+        reader.pause()
+        for _ in 0..<max(1, reader.sentences.count) { reader.next() }
+    }
+
+    func testReadAloudDoesNotSkipAScannedPageSilently() async throws {
+        let model = try DocumentModel(url: readAloudFile("scan-between", last: "The third page has words."))
+        await model.load()
+        let reader = ReadAloudController()
+        try await stepPastPageOne(reader, model)
+        _ = try await until(30) { reader.page > 0 || reader.state == .idle }
+        say("read-aloud-scan", "after page 1 it is on page \(reader.page + 1), saying \(reader.sentences.map(\.text)); page 2 is a scan")
+        XCTAssertEqual(reader.page, 1, "the scanned page is read, or said to be left out")
+        reader.stop()
+        model.close()
+    }
+
+    func testReadAloudEndsQuietlyOnABlankLastPage() async throws {
+        let model = try DocumentModel(url: readAloudFile("blank-last", last: nil))
+        await model.load()
+        let reader = ReadAloudController()
+        try await stepPastPageOne(reader, model)
+        _ = try await until(30) { reader.state == .idle }
+        say("read-aloud-end", "at the end of a file whose last page is blank: state \(reader.state), message \(reader.error.map { "\($0)" } ?? "none")")
+        XCTAssertNil(reader.error, "a reading that went to the end does not end by saying there is no text")
+        reader.stop()
+        model.close()
+    }
+
     // MARK: - Undo and save
 
     func testUndoAfterSavingGoesBack() async throws {
