@@ -41,7 +41,7 @@ The list comes from the product itself, not from older documents: the tool regis
 
 Recounted 2026-12-31: the rows that said **nothing** now have a click spec. A click spec is a
 proof that the feature was tried, not that it passed: where one found a fault, the row says so,
-and its test stays failing until the fault is fixed (the bug list of PR 153, row H20).
+and whether it is fixed (the bug list of PR 153, row H20).
 
 The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
 the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
@@ -78,7 +78,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Drop a PDF on the window (open / join Combine / Open instead) | window | **click spec**: combine.spec (6 drop tests) | none found | low |
 | Password-protected file: ask, wrong password, cancel | open dialog | **click spec**: tools.spec Protect, combine.spec, compare.spec | none found | low |
 | Damaged / half-downloaded / not-a-PDF file is named, app stays up | open | **click spec**: organize.spec (unreadable), stored-state.spec; driven by hand today | none found | low |
-| Large file (17 MB, 400+ pages) opens with progress | open | **click spec**: large-file.spec | 420 pages, 20 MB. Fault found: opening a tool within a second of a page jump stops the jump halfway | medium |
+| Large file (17 MB, 400+ pages) opens with progress | open | **click spec**: large-file.spec | 420 pages, 20 MB. Found and fixed 2026-12-31: opening a tool within a second of a page jump stopped the jump halfway | medium |
 | Non-PDF picked or dropped becomes a PDF (Word, Excel, PowerPoint, picture, text) | Create PDF | **click spec**: create.spec, home.spec | none found | low |
 
 ### Tabs
@@ -253,9 +253,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Add text field | Prepare form | **click spec**: tools.spec:116 | none found | low |
-| Add check box | Prepare form | **click spec**: form-field-kinds.spec | Faults found: an Arabic name is saved garbled; ticks are missing from pictures the ZOOD engine draws | medium |
-| Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Fault found: two buttons with one name both stay chosen; missing from pictures like the tick | medium |
-| Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Fault found: an Arabic name is saved garbled | medium |
+| Add check box | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled; ticks were missing from pictures the ZOOD engine draws | medium |
+| Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: two buttons with one name both stayed chosen; missing from pictures like the tick | medium |
+| Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled | medium |
 | Add list box | Prepare form | **click spec**: form-field-kinds.spec | none found | medium |
 | Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Finds nothing on a scanned page, even after OCR, and Fill & sign never offers it (owner's notes of 2026-12-31, N1) | medium |
 | Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
@@ -368,7 +368,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 | Suggest an idea / vote | Help menu | **click spec**: support.spec:137 | none found | low |
 | Welcome tour | Help menu | **click spec**: ai-general.spec:103; tour.test | Only one chapter clicked | low |
 | What's new | Help menu | **click spec**: help-sheets.spec | English and Arabic | low |
-| Keyboard shortcuts sheet | Help menu | **click spec**: help-sheets.spec | Fault found: it goes on teaching the old keys of a command the person gave new ones | low |
+| Keyboard shortcuts sheet | Help menu | **click spec**: help-sheets.spec | Found and fixed 2026-12-31: it went on teaching the old keys of a command the person gave new ones | low |
 | About | app menu | **click spec**: native-menu.spec:80 | none found | low |
 
 ### Print

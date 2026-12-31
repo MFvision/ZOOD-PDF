@@ -25,20 +25,32 @@ committed before its fix, failing there and passing after.
   through typed words has its list of fields.
 - **"Remember these for next time?"** steps aside while a signature or mark is being put on the
   page (`e2e/learn-details.spec.ts`).
+- **The seven faults of the section below** (rows J1 to J7), same branch: ticks and chosen options
+  are in exported pictures and every page our own engine draws (`shown_appearance` in the patched
+  hayro); an Arabic field name is saved as typed (`embedPatches.ts`, `rebase.rs`); a radio button
+  given another's name joins it, unasked; a page asked for in a long file is reached though the
+  view is resized on the way (`embed/journeys.ts`); Edit › Find has the cursor in the search; the
+  shortcuts sheet shows the keys the person chose; a field's first button has a name in English.
+- **Four more, found on the way**, each with its own test: letters lost when a field's properties
+  are typed quickly; a page number being typed replaced by the page on screen; a mark lost for good
+  when Undo was pressed while its deletion was being written; a field's name already in use asked
+  about, or refused, in English in the Arabic app.
 - **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
   next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
   field there is as before.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
+
 ## Every feature that had no test now has one (2026-12-31, branch `claude/project-thread-cd0d5e`)
 
 The feature map listed features nothing had ever tested. Seven new browser specs do what a person
 does, save, reopen and look at the file, in Arabic and English where words matter:
 `comment-marks`, `stamp-and-signature-kinds`, `versions`, `form-field-kinds`, `large-file`
 (420 pages, 20 MB), `help-sheets`, `kept-settings`. The rest of the list was already covered by
-`settings-behaviour`, `signature-saved` and `tools`. 50 tests: 40 pass, 10 fail. No product code
-was changed: the 10 are proven faults, left failing for whoever fixes them.
+`settings-behaviour`, `signature-saved` and `tools`. 50 tests: when written, 40 passed and 10
+failed, each on a proven fault. All seven faults were fixed the same day (the section above), and
+the 50 pass there. What the 10 found:
 
 - An Arabic field name is saved garbled (text field, check box, drop-down).
 - Two radio buttons given one name both stay chosen (Arabic and English).
