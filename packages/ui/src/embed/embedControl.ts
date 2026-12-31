@@ -476,8 +476,10 @@ const ZOOM_GATE = 'zoom';
  */
 export function whenLaidOut(registry: PluginRegistry, documentId: string): Promise<boolean> {
   const viewport = capability<Partial<Viewport>>(registry, 'viewport');
-  // A viewer that holds nothing back this way is not waited for: as it was before.
-  if (typeof viewport?.hasGate !== 'function' || typeof viewport.onGateChange !== 'function') return Promise.resolve(true);
+  // A viewer that holds nothing back this way gives no sign: a quarter of a second, as it was before.
+  if (typeof viewport?.hasGate !== 'function' || typeof viewport.onGateChange !== 'function') {
+    return new Promise((resolve) => setTimeout(() => resolve(true), 250));
+  }
   const { hasGate, onGateChange } = viewport;
   return new Promise((resolve) => {
     const listening: { stop?: Unsubscribe } = {};

@@ -81,8 +81,8 @@ function fakeHost(overrides: Record<string, unknown> = {}) {
         return Promise.resolve(1);
       case 'doc_page_count':
         return Promise.resolve(1);
-      case 'doc_page_size':
-        return Promise.resolve([595, 842]);
+      case 'doc_page_sizes':
+        return Promise.resolve([[595, 842]]);
       case 'doc_metadata':
         return Promise.resolve(
           '{"title":"فاتورة","pages":1,"encrypted":false,"engine":"pdfium+hayro"}',
@@ -191,6 +191,15 @@ describe('Tauri host adapter', () => {
 });
 
 describe('CoreClient host selection', () => {
+  // One trip for each page made 2,000 of them to open a 2,000-page file.
+  it('opens a long file in as many trips as a short one', async () => {
+    const calls = fakeHost({ doc_page_sizes: Array.from({ length: 2000 }, () => [595, 842]) });
+    const opened = await new CoreClient().open(new ArrayBuffer(8));
+    expect(opened.pageCount).toBe(2000);
+    expect(opened.pageSizes[1999]).toEqual([595, 842]);
+    expect(calls.map((call) => call.cmd)).toEqual(['doc_open', 'doc_page_sizes', 'doc_metadata']);
+  });
+
   it('uses the native host inside Tauri and never builds a worker', async () => {
     fakeHost();
     const client = new CoreClient();

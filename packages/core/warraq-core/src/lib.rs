@@ -1,5 +1,6 @@
 //! Warraq core façade: the one API every host uses (native and WASM).
 use serde::Serialize;
+use std::sync::Arc;
 use warraq_pdf::PdfDocument;
 use warraq_render::RenderDoc;
 use warraq_text::{
@@ -152,9 +153,10 @@ type Textless = (Box<dyn RenderDoc>, Vec<bool>);
 /// (`PdfDocument::for_rasterizer`).
 pub(crate) fn open_renderer(
     pdf: &PdfDocument,
-    bytes: Vec<u8>,
+    bytes: impl Into<Arc<Vec<u8>>>,
     password: Option<&str>,
 ) -> Result<Box<dyn RenderDoc>, CoreError> {
+    let bytes = bytes.into();
     if let Some(safe) = pdf.for_rasterizer()? {
         // `bytes` can differ from `pdf` (a copy with its text taken out):
         // tame that copy when it opens, else draw from `pdf` itself.
@@ -180,12 +182,13 @@ impl Document {
         // handler, the rasterizers do not. So decrypt first and hand the renderer
         // plaintext, otherwise every encrypted file would fail to render even
         // though we can read it perfectly well.
-        let pdf = PdfDocument::open(bytes.clone(), password)?;
+        // One copy of the file, read by both.
+        let pdf = PdfDocument::open(bytes, password)?;
         let (render_bytes, render_password) = if pdf.was_encrypted() {
-            let mut plain = PdfDocument::open(bytes, password)?;
-            (plain.save_to_vec()?, None)
+            let mut plain = PdfDocument::open(pdf.shared_bytes(), password)?;
+            (Arc::new(plain.save_to_vec()?), None)
         } else {
-            (bytes, password)
+            (pdf.shared_bytes(), password)
         };
         let render = open_renderer(&pdf, render_bytes, render_password)?;
         Ok(Self {

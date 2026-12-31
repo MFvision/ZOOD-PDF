@@ -200,8 +200,12 @@ pub struct HayroDoc {
 }
 
 impl HayroDoc {
-    pub fn open(bytes: Vec<u8>, _password: Option<&str>) -> Result<Self, RenderError> {
-        let pdf = Pdf::new(Arc::new(bytes)).map_err(|e| {
+    pub fn open(
+        bytes: impl Into<Arc<Vec<u8>>>,
+        _password: Option<&str>,
+    ) -> Result<Self, RenderError> {
+        let bytes = bytes.into();
+        let pdf = Pdf::new(bytes).map_err(|e| {
             let msg = format!("{e:?}");
             if msg.contains("Password") || msg.contains("Decryption") {
                 RenderError::Password

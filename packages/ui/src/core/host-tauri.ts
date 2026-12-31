@@ -1296,12 +1296,10 @@ async function openDocument(bytes: ArrayBuffer, password?: string): Promise<Resu
   const options =
     password === undefined ? undefined : { headers: { 'x-warraq-password-hex': toHex(password) } };
   const handle = (await invoke('doc_open', bytes, options)) as number;
-  const pageCount = (await invoke('doc_page_count', { handle })) as number;
-  const pageSizes: PageSize[] = [];
-  for (let index = 0; index < pageCount; index += 1) {
-    const size = (await invoke('doc_page_size', { handle, index })) as [number, number];
-    pageSizes.push([size[0] ?? 0, size[1] ?? 0]);
-  }
+  // In one answer: asked page by page, a long file made a trip to the core for each of its pages.
+  const sizes = (await invoke('doc_page_sizes', { handle })) as [number, number][];
+  const pageSizes: PageSize[] = sizes.map((size) => [size[0] ?? 0, size[1] ?? 0]);
+  const pageCount = pageSizes.length;
   const metadata = toMetadata((await invoke('doc_metadata', { handle })) as string, pageCount);
   return { doc: handle, pageCount, pageSizes, metadata };
 }
