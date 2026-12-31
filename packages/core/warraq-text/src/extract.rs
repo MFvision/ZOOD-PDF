@@ -619,6 +619,7 @@ pub fn recompose_dots(cluster: &str) -> String {
 struct Cluster {
     x: f32,
     adv: f32,
+    size: f32,
     text: String,
     /// Index of its base glyph in content order.
     ci: usize,
@@ -755,6 +756,141 @@ fn lowered_baselines(run: &[((f32, f32), &PositionedGlyph)], base: &mut [f32]) -
         }
     }
     sizes
+}
+
+/// Takes a small line out of the large one it was gathered into.
+///
+/// A large line takes in what stands within half its height, and a caption
+/// set close under a heading was read into it letter by letter ("Adraftn for
+/// nthe uboaard", row H27). Small letters off the large ones' baseline that
+/// stand under or over them are a line of their own; a raised or lowered
+/// figure stands beside its letter, and stays.
+fn small_lines_apart<'a>(
+    lines: Vec<Line<'a>>,
+    frame: &dyn Fn(&PositionedGlyph) -> (f32, f32),
+) -> Vec<Line<'a>> {
+    let mut out: Vec<Line> = Vec::with_capacity(lines.len());
+    // Lines whose large letters were in another's hands: their baselines.
+    let mut freed: Vec<usize> = Vec::new();
+    for (y, size, glyphs) in lines {
+        let large = glyphs.iter().map(|(_, g)| g.size).fold(0.0, f32::max);
+        let is_large = |g: &PositionedGlyph| g.size > 0.85 * large;
+        if glyphs.iter().all(|(_, g)| is_large(g)) {
+            out.push((y, size, glyphs));
+            continue;
+        }
+        let blank = |g: &PositionedGlyph| glyph_text(g).trim().is_empty();
+        let mut levels: Vec<f32> = Vec::new();
+        // What the large letters cover along the line, without overlaps.
+        let mut covers: Vec<(f32, f32)> = Vec::new();
+        for (_, g) in glyphs.iter().filter(|(_, g)| is_large(g) && !blank(g)) {
+            let (x, y) = frame(g);
+            levels.push(y);
+            covers.push((x, x + g.advance.max(0.0)));
+        }
+        levels.sort_by(f32::total_cmp);
+        let Some(&level) = levels.get(levels.len() / 2) else {
+            out.push((y, size, glyphs));
+            continue;
+        };
+        covers.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut apart: Vec<(f32, f32)> = Vec::with_capacity(covers.len());
+        for (from, to) in covers {
+            match apart.last_mut() {
+                Some(last) if from <= last.1 => last.1 = last.1.max(to),
+                _ => apart.push((from, to)),
+            }
+        }
+        // How much of a stretch along the line the large letters cover.
+        let covered = |from: f32, to: f32| -> f32 {
+            let first = apart.partition_point(|c| c.1 <= from);
+            apart[first..]
+                .iter()
+                .take_while(|c| c.0 < to)
+                .map(|c| c.1.min(to) - c.0.max(from))
+                .sum()
+        };
+        let (mut stay, mut small): (LineGlyphs, LineGlyphs) = glyphs
+            .into_iter()
+            .partition(|(_, g)| is_large(g) || (frame(g).1 - level).abs() <= 0.1 * large);
+        small.sort_by(|a, b| frame(a.1).1.total_cmp(&frame(b.1).1));
+        let mut split = false;
+        while !small.is_empty() {
+            // The small letters of one baseline, along it.
+            let (top, height) = (frame(small[0].1).1, small[0].1.size);
+            let end = small.partition_point(|(_, g)| frame(g).1 - top <= 0.3 * height);
+            let mut level: LineGlyphs = small.drain(..end.max(1)).collect();
+            level.sort_by(|a, b| frame(a.1).0.total_cmp(&frame(b.1).0));
+            let ends = |g: &PositionedGlyph| {
+                let x = frame(g).0;
+                (x, x + g.advance.max(0.0))
+            };
+            let mut stretches: Vec<LineGlyphs> = Vec::new();
+            let mut reached = f32::NEG_INFINITY;
+            for one in level {
+                let (from, to) = ends(one.1);
+                match stretches.last_mut() {
+                    Some(last) if from - reached <= height => last.push(one),
+                    _ => stretches.push(vec![one]),
+                }
+                reached = reached.max(to);
+            }
+            let stands_under = |stretch: &LineGlyphs| {
+                let letters = stretch.iter().filter(|(_, g)| !blank(g) && g.advance > 0.0);
+                let (mut all, mut under) = (0, 0);
+                for (_, g) in letters {
+                    let (from, to) = ends(g);
+                    all += 1;
+                    under += usize::from(covered(from, to) > 0.6 * (to - from));
+                }
+                under >= 2 || (under == 1 && all == 1)
+            };
+            // One that touches a large letter is that letter's.
+            let beside = |stretch: &LineGlyphs| {
+                let from = stretch
+                    .iter()
+                    .map(|(_, g)| ends(g).0)
+                    .fold(f32::MAX, f32::min);
+                let to = stretch
+                    .iter()
+                    .map(|(_, g)| ends(g).1)
+                    .fold(f32::MIN, f32::max);
+                covered(from - 0.15 * large, to + 0.15 * large) > 0.0
+            };
+            if !stretches.iter().any(stands_under) {
+                stay.extend(stretches.into_iter().flatten());
+                continue;
+            }
+            split = true;
+            let (own, theirs): (Vec<LineGlyphs>, Vec<LineGlyphs>) = stretches
+                .into_iter()
+                .partition(|stretch| stands_under(stretch) || !beside(stretch));
+            stay.extend(theirs.into_iter().flatten());
+            out.push((top, height, own.into_iter().flatten().collect()));
+        }
+        if split {
+            freed.push(out.len());
+            out.push((level, large, stay));
+        } else {
+            out.push((y, size, stay));
+        }
+    }
+    // The rest of a freed line's words, which the small line had kept it from.
+    for at in freed {
+        let (level, large, _) = out[at];
+        for other in [at.wrapping_sub(1), at + 1] {
+            let same = out
+                .get(other)
+                .is_some_and(|o| (o.0 - level).abs() <= 0.1 * large);
+            if same {
+                let more = std::mem::take(&mut out[other].2);
+                out[at].2.extend(more);
+            }
+        }
+    }
+    out.retain(|line| !line.2.is_empty());
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
 }
 
 /// Where each glyph of a line stands along it, for putting the line in
@@ -927,6 +1063,9 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                 }
             }
         }
+        let gathered = lines.split_off(first_line_of_angle);
+        lines.extend(small_lines_apart(gathered, &|g| frame(g, angle)));
+        line_angles.resize(lines.len(), angle);
     }
     // Along each line's own baseline. Screen x only works for horizontal text:
     // every glyph of a vertical line has the same one.
@@ -1061,6 +1200,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                 x: frame(g, angle).0,
                 adv: g.advance,
                 text: glyph_text(g).to_string(),
+                size: g.size,
                 ci: *ci,
             })
             .collect();
@@ -1111,12 +1251,22 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         let has_space_glyphs = clusters
             .iter()
             .any(|c| c.text.trim().is_empty() && !c.text.is_empty());
-        let gap_threshold = if has_space_glyphs { 0.7 } else { 0.25 } * size.max(1.0);
+        // A gap beside small words is measured by their size, not by that of
+        // the large ones on their line ("1,250 SAR per month", row H27).
+        let least_gap = |a: f32, b: f32| {
+            let own = if has_space_glyphs {
+                0.7 * a.min(b)
+            } else {
+                0.25 * a.max(b)
+            };
+            own.min(if has_space_glyphs { 0.7 } else { 0.25 } * size)
+                .max(0.25)
+        };
         let mut visual: Vec<String> = vec![];
         // Where each entry of `visual` was drawn, along the baseline: a
         // cluster its own advance, an inserted space the gap it stands for.
         let mut drawn: Vec<(f32, f32)> = vec![];
-        let mut prev_end: Option<f32> = None;
+        let mut prev_end: Option<(f32, f32)> = None;
         // A space the pen did not move past is no gap between words: Word
         // draws some with the next letter on top of them, or hangs a
         // paragraph's last one over its full stop, and read on whichever side
@@ -1153,9 +1303,9 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             if is_space(c) && pen_stayed(c) {
                 continue;
             }
-            if let Some(pe) = prev_end {
+            if let Some((pe, before)) = prev_end {
                 let gap = c.x - pe;
-                if gap > gap_threshold
+                if gap > least_gap(before, c.size)
                     && !visual.last().map(|t| t.ends_with(' ')).unwrap_or(true)
                     && !c.text.starts_with(' ')
                 {
@@ -1166,7 +1316,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             visual.push(fold_presentation_forms(&c.text));
             let end = c.x + if c.adv > 0.0 { c.adv } else { median_adv };
             drawn.push((c.x, end));
-            prev_end = Some(end);
+            prev_end = Some((end, c.size));
         }
         let (mapped, direction) = clusters_to_logical_mapped(&visual);
         let (text, spans) = finish_line(&mapped, &drawn);
@@ -1326,6 +1476,72 @@ mod tests {
             let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
             assert_eq!(texts, [says]);
         }
+    }
+
+    /// A caption set close under a large heading was read letter by letter
+    /// into it ("Adraftn for nthe uboaard…", row H27): a large line takes in
+    /// what stands within half its height.
+    #[test]
+    fn a_small_line_close_to_a_large_one_is_a_line_of_its_own() {
+        let small = |text: &str, x: f32, size: f32, below: f32| -> Vec<PositionedGlyph> {
+            let mut line = drawn(&[(text, size, -below)]);
+            line.iter_mut().for_each(|g| g.x += x - 50.0);
+            line
+        };
+        let read = |glyphs: &[PositionedGlyph]| -> Vec<String> {
+            let lines = reconstruct_lines(glyphs);
+            lines.into_iter().map(|l| l.text).collect()
+        };
+        let heading = drawn(&[("Annual Report 2026", 22.0, 0.0)]);
+        let caption = "draft for the board, not for release";
+        // Under it and over it, whichever is drawn first.
+        for (below, order) in [(9.0, [0, 1]), (-9.0, [1, 0])] {
+            let under = small(caption, 50.0, 8.0, below);
+            let want = [
+                ["Annual Report 2026", caption],
+                [caption, "Annual Report 2026"],
+            ];
+            let want = want[order[0]];
+            assert_eq!(read(&[heading.clone(), under.clone()].concat()), want);
+            assert_eq!(read(&[under, heading.clone()].concat()), want);
+        }
+        // Mostly beside the large word, and one letter under one figure.
+        let number = drawn(&[("42", 26.0, 0.0)]);
+        let units = small("units sold in the whole of the year", 50.0, 8.0, 10.0);
+        assert_eq!(
+            read(&[number, units].concat()),
+            ["42", "units sold in the whole of the year"]
+        );
+        let nine = drawn(&[("9", 26.0, 0.0)]);
+        let metre = small("m", 53.0, 8.0, 10.0);
+        assert_eq!(read(&[nine, metre].concat()), ["9", "m"]);
+        // Two of them, with words of its own size going on after a figure
+        // that is truly lowered.
+        let water = drawn(&[
+            ("H", 24.0, 0.0),
+            ("2", 14.0, -5.0),
+            ("O and air", 24.0, 0.0),
+        ]);
+        let under = small("as measured", 50.0, 8.0, 12.0);
+        assert_eq!(
+            read(&[water, under].concat()),
+            ["H2O and air", "as measured"]
+        );
+    }
+
+    /// "1,250 SAR per month" with a large number: the small words' own gap
+    /// was measured by the number's size and lost ("SARper", row H27).
+    #[test]
+    fn a_gap_between_small_words_is_measured_by_their_size() {
+        let mut line = drawn(&[("1,250 of", 18.0, 0.0)]);
+        let mut x = 130.0;
+        for (word, up) in [("SAR", -3.0), ("per month", 0.0)] {
+            let mut word = drawn(&[(word, 8.0, up)]);
+            word.iter_mut().for_each(|g| g.x += x - 50.0);
+            x += 12.0 + 11.5;
+            line.extend(word);
+        }
+        assert_eq!(reconstruct_lines(&line)[0].text, "1,250 of SAR per month");
     }
 
     /// Small print under a word is a line of its own: it is not lowered by
