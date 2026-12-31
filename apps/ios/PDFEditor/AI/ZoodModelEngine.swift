@@ -19,7 +19,7 @@ enum ZoodModel {
     static let fileName = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
     static let sha256 = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
     static let bytes: Int64 = 1_117_320_736
-    static let url = URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf")!
+    static let url = URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/LICENSE")!
     /// The model's name, for Settings.
     static let displayName = "ZOOD AI (Qwen2.5 1.5B)"
 
