@@ -296,6 +296,29 @@ test.describe('viewing: one page at a time', () => {
     await expect.poll(() => embedPage(page)).toBe(2);
   });
 
+  test('keys pressed faster than the view moves each turn one page', async ({ page, stayLocal: _ }) => {
+    // The view reports the page it was on a frame after a turn, and a key
+    // pressed in that frame counted from there: Space, then Shift+Space, went
+    // from page 3 to page 1 (the click-through on GitHub, 2026-12-31).
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, READER);
+    /** One press in each frame the screen draws, which is as fast as a page can be seen to turn. */
+    const press = (keys: { key: string; shiftKey?: boolean }[]) =>
+      page.evaluate(async (list) => {
+        for (const init of list) {
+          await new Promise(requestAnimationFrame);
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true, composed: true }));
+        }
+      }, keys);
+    await press([{ key: ' ' }, { key: ' ' }, { key: ' ' }, { key: ' ' }]);
+    await page.waitForTimeout(400);
+    expect(await embedPage(page), 'four pages on').toBe(5);
+    await press([{ key: ' ', shiftKey: true }, { key: ' ', shiftKey: true }, { key: ' ' }, { key: ' ', shiftKey: true }]);
+    await page.waitForTimeout(400);
+    expect(await embedPage(page), 'two back, one on, one back').toBe(3);
+  });
+
   test('a page zoomed taller than the window is read to its end before the page turns', async ({ page, stayLocal: _ }) => {
     await withSettings(page, { pageLayout: 'single' });
     await page.goto('/');
