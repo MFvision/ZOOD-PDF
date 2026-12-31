@@ -316,7 +316,8 @@ final class CompareBatchUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("Cover")
-        let confirm = app.buttons["batch.save.confirm"]
+        // The first of the two: iPadOS lists an alert's button twice, one inside the other, under one name.
+        let confirm = app.buttons["batch.save.confirm"].firstMatch
         (confirm.exists ? confirm : app.alerts.buttons["Save"].firstMatch).tap()
         app.buttons["batch.close"].tap()
         openBatch(app)
