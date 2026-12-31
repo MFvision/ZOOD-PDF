@@ -11,12 +11,10 @@ import type { Lang } from './markProof';
  * switched the filling off.
  */
 
-/** The names of the panel's buttons that are shown as on. */
+/** The names of the panel's buttons that are shown as on, wherever they stand in it. */
 const on = (page: Page) =>
   pane(page)
-    .locator('.tool-actions')
-    .first()
-    .locator('button[aria-pressed="true"]')
+    .locator('.tool-actions button[aria-pressed="true"]')
     .evaluateAll((all) => all.map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim() ?? ''));
 
 const onlyOn = (page: Page, lang: Lang, key: string | null) => expect.poll(() => on(page), { timeout: 5000 }).toEqual(key ? [words(lang, key)] : []);
