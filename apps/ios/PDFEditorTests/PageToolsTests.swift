@@ -221,6 +221,28 @@ extension BatchTests {
         XCTAssertNil(alone.note)
     }
 
+    /// With one file left to join, it used to be handed back unopened: a
+    /// damaged PDF came out as the combined file, and only the other was named.
+    func testCombiningFilesOfWhichNoneCanBeReadIsRefusedAndNamesEach() async throws {
+        let bad = ("contract.pdf", Data("%PDF-1.7 not really".utf8))
+        let note = ("note.jpg", Data("text".utf8))
+        let locked = ("locked.pdf", try PartB.fixture("variant-encrypted-aes256"))
+        for files in [[bad, note], [bad], [note, locked]] {
+            do {
+                _ = try await PDFMaker.make(fromFiles: files)
+                XCTFail("a PDF was made of \(files.map(\.0))")
+            } catch let refused as PDFMaker.NothingToAdd {
+                let said = try XCTUnwrap(refused.errorDescription)
+                for (name, _) in files { XCTAssertTrue(said.contains(name), "\(name) in: \(said)") }
+            }
+        }
+        // One that can be read is still made, and the damaged one beside it named.
+        let good = try PartB.fixture(Self.invoice)
+        let made = try await PDFMaker.make(fromFiles: [bad, ("a.pdf", good)])
+        XCTAssertEqual(made.unreadable, ["contract.pdf"])
+        XCTAssertEqual(PDFDocument(data: made.bytes)?.pageCount, PDFDocument(data: good)?.pageCount)
+    }
+
     func testAScanOfSeveralPagesInOneTIFFGivesEveryPage() async throws {
         let tiff = NSMutableData()
         let destination = try XCTUnwrap(CGImageDestinationCreateWithData(tiff, UTType.tiff.identifier as CFString, 3, nil))

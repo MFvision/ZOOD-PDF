@@ -515,6 +515,20 @@ final class BreakTests: XCTestCase {
         }
     }
 
+    /// Two files, neither of which can be read: one says it is a PDF and is
+    /// not, the other is no picture. Nothing is left to combine.
+    func testCombiningTwoFilesThatCannotBeReadSaysBoth() async throws {
+        let files = [("contract.pdf", Data("%PDF-1.7 not really".utf8)), ("note.jpg", Data("text".utf8))]
+        do {
+            let made = try await PDFMaker.make(fromFiles: files)
+            say("combine-none", "made \(PDFDocument(data: made.bytes)?.pageCount ?? -1) pages (-1: it does not open), and the person reads: \(made.note ?? "nothing")")
+            XCTAssertNotNil(PDFDocument(data: made.bytes), "what is handed back as a PDF opens")
+            XCTAssertEqual(Set(made.unreadable), ["contract.pdf", "note.jpg"], "both are named")
+        } catch {
+            say("combine-none", "refused, and the person reads: \(error.localizedDescription)")
+        }
+    }
+
     func testMovingSeveralKeepsTheirStars() async throws {
         let file = try put(Self.invoice, as: "Starred")
         let into = documents.appending(path: "Folder", directoryHint: .isDirectory)
@@ -678,6 +692,16 @@ final class BreakTests: XCTestCase {
         }
         say("ask-commands", "\(wrong.count) of \(questions.count) ordinary requests taken for a command: \(wrong.joined(separator: "; "))")
         XCTAssertTrue(wrong.isEmpty, "\(wrong)")
+    }
+
+    /// "Invoice number", "passport number": «رقم» is also what is said to
+    /// number the pages, and one of the words after it is a kind of file.
+    func testAskZoodDoesNotTakeANumberAskedForAsACommand() {
+        let asked = ["رقم الفاتورة", "رقم جواز السفر", "رقم الهوية", "رقم العقد", "رقم البطاقة"]
+        let wrong = asked.compactMap { said in CommandBook.match(said).map { "\(said) → \($0)" } }
+        say("ask-number", "\(wrong.count) of \(asked.count) numbers asked for taken for a command: \(wrong.joined(separator: "; "))")
+        XCTAssertTrue(wrong.isEmpty, "\(wrong)")
+        XCTAssertEqual(CommandBook.match("رقّم الصفحات"), .tool(.quickTools), "numbering the pages stays a command")
     }
 
     func testAskZoodOpensOnlyWhatWasNamed() {
