@@ -377,6 +377,8 @@ describe('the point between the digits', () => {
     expect(read(cell(3, [[35, 30, 3]]), '911')).toBe('91.1');
     expect(read(cell(3, [[19, 30, 3]]), '711')).toBe('7.11');
     expect(read(cell(2, [[19, 30, 3]]), '3:1')).toBe('3.1');
+    // Read as a digit of its own.
+    expect(read(cell(3, [[35, 30, 3]]), '2155')).toBe('21.5');
   });
   it('is a stroke where the shape between the digits leans', () => {
     /** Two digits with a stroke between them, `lean` pixels from its foot to its top. */
@@ -401,7 +403,8 @@ describe('the point between the digits', () => {
     expect(read(cell(2, [[19, 30, 3], [19, 18, 3]]), '3:1')).toBe('3:1');
     expect(read(cell(3, [[35, 18, 3]]), '911')).toBe('911');
     expect(read(cell(3, [[3, 30, 3]]), '911')).toBe('911');
-    expect(read(cell(3, [[35, 30, 3]]), '9111')).toBe('9111');
+    expect(read(cell(3, [[35, 30, 3]]), '91111')).toBe('91111');
+    expect(read(cell(3, []), '9111')).toBe('9111');
     expect(read(cell(3, [[35, 30, 3]]), '9-11')).toBe('9-11');
   });
 });

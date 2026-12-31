@@ -762,7 +762,9 @@ export function withPoint(page: GreyLine, word: LineWord): LineWord {
   const tallest = Math.max(0, ...shapes.map((s) => s.y1 - s.y0));
   const tall = shapes.filter((s) => s.y1 - s.y0 >= 0.7 * tallest).sort((a, b) => a.x0 - b.x0);
   const figures = asSeen(word.text, tall, strokes);
-  if (tall.length !== figures.length) return word;
+  // One digit more than the print has shapes for, all apart: the point itself was read as a digit («2155» for 21.5).
+  const extra = strokes.length === 0 && /^\d{3,}$/.test(word.text) && figures.length === tall.length + 1 && tall.every((s) => s.x1 - s.x0 <= 0.85 * tallest);
+  if (tall.length !== figures.length && !extra) return word;
   if (strokes.length > 0) return { ...word, text: withStrokes(word.text, figures, tall, strokes) };
   const foot = tall.map((s) => s.y1).sort((a, b) => a - b)[tall.length >> 1]!;
   const small = shapes.filter((s) => {
@@ -773,6 +775,7 @@ export function withPoint(page: GreyLine, word: LineWord): LineWord {
   // The one point; a second small shape is a colon's, or dirt, and then nothing is changed.
   if (points.length !== 1 || small.length !== 1) return word;
   const before = tall.filter((s) => s.x1 <= points[0]!.x0 + 1).length;
+  if (extra) return { ...word, text: `${figures.slice(0, before)}.${figures.slice(before + 1)}` };
   let seen = 0;
   let text = '';
   const said = [...word.text.replace(':', '')];
