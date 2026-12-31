@@ -1,4 +1,5 @@
 @testable import PDFEditor
+import PDFKit
 import WarraqCore
 import XCTest
 
@@ -69,6 +70,100 @@ final class ExportTests: XCTestCase {
             XCTAssertTrue(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
         }
         model.close()
+    }
+
+    // MARK: - What a PDF's words and tables look like in Word and PowerPoint
+
+    /// The main part of an export of a fixture, as text.
+    private func part(_ name: String, of fixture: String, _ make: (DocumentModel) async throws -> URL) async throws -> String {
+        let model = try await PartB.loadedModel(fixture, in: folder)
+        defer { model.close() }
+        let url = try await make(model)
+        let bytes = try Data(contentsOf: url)
+        return try XCTUnwrap(ZipReader.entry(named: name, in: bytes).flatMap { String(data: $0, encoding: .utf8) }, "\(name) is in the file")
+    }
+
+    /// The properties of the run that holds exactly `words` in a Word document or on a slide.
+    private func look(_ words: String, in xml: String, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        let text = NSRegularExpression.escapedPattern(for: words)
+        let pattern = xml.contains("<w:document")
+            ? "<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?(?:<w:br/>)?<w:t[^>]*>\\s?\(text)\\s?</w:t>"
+            : "(<a:rPr [^>]*>(?:(?!</a:rPr>).)*)</a:rPr><a:t>\\s?\(text)\\s?</a:t>"
+        let match = try NSRegularExpression(pattern: pattern).firstMatch(in: xml, range: NSRange(xml.startIndex..., in: xml))
+        let found = try XCTUnwrap(match, "“\(words)” is a run of its own", file: file, line: line)
+        return Range(found.range(at: 1), in: xml).map { String(xml[$0]) } ?? ""
+    }
+
+    func testWordKeepsTheLookOfWordsInsideAParagraph() async throws {
+        for layout in [true, false] {
+            let xml = try await part("word/document.xml", of: "mixed-looks") { try await Exporter.word($0, layout: layout) }
+            XCTAssertTrue(try look("heavy words", in: xml).contains("<w:b/>"), "bold, layout \(layout)")
+            XCTAssertFalse(try look("The plain words come first, then", in: xml).contains("<w:b/>"), "plain, layout \(layout)")
+            XCTAssertTrue(try look("larger words", in: xml).contains("<w:sz w:val=\"32\"/>"), "16 points, layout \(layout)")
+            XCTAssertTrue(try look("typewriter words", in: xml).contains("Liberation Mono"), "its own face, layout \(layout)")
+            XCTAssertTrue(try look("كلام عريض", in: xml).contains("<w:b/>"), "bold Arabic, layout \(layout)")
+            XCTAssertTrue(try look("كلام أحمر", in: xml).contains("<w:color w:val=\"C00000\"/>"), "red Arabic, layout \(layout)")
+            XCTAssertTrue(xml.contains("<w:vertAlign w:val=\"superscript\"/>"), "the raised 2 of m², layout \(layout)")
+        }
+    }
+
+    func testWordKeepsUnderlinedAndCrossedOutWords() async throws {
+        for layout in [true, false] {
+            let xml = try await part("word/document.xml", of: "lined-words") { try await Exporter.word($0, layout: layout) }
+            for words in ["Terms of the visit", "Thursday noon", "الخميس ظهرا"] {
+                XCTAssertTrue(try look(words, in: xml).contains("<w:u w:val=\"single\"/>"), "\(words), layout \(layout)")
+            }
+            for words in ["Friday", "الجمعة"] {
+                XCTAssertTrue(try look(words, in: xml).contains("<w:strike/>"), "\(words), layout \(layout)")
+            }
+            XCTAssertFalse(try look("Name: Ahmed", in: xml).contains("<w:u "), "a line to write on, layout \(layout)")
+        }
+    }
+
+    func testWordKeepsATableAsATable() async throws {
+        for layout in [true, false] {
+            let xml = try await part("word/document.xml", of: "mixed-looks") { try await Exporter.word($0, layout: layout) }
+            XCTAssertTrue(xml.contains("<w:tbl>"), "a table, layout \(layout)")
+            XCTAssertTrue(try look("Amount", in: xml).contains("<w:b/>"), "its bold header, layout \(layout)")
+            XCTAssertTrue(try look("(3,400.00)", in: xml).contains("<w:color w:val=\"C00000\"/>"), "its red loss, layout \(layout)")
+            // With the page's picture behind it, the picture has the shades.
+            if !layout { XCTAssertTrue(xml.contains("w:fill=\"1F4E79\""), "its header's shade") }
+        }
+    }
+
+    func testPowerPointKeepsFacesColoursAndTables() async throws {
+        let xml = try await part("ppt/slides/slide1.xml", of: "mixed-looks") { try await Exporter.powerPoint($0) }
+        XCTAssertTrue(try look("heavy words", in: xml).contains(" b=\"1\""), "bold")
+        XCTAssertTrue(try look("The plain words come first, then", in: xml).contains("Liberation Sans"), "the page's own face, not Arial for all")
+        XCTAssertTrue(try look("كلام أحمر", in: xml).contains("C00000"), "red")
+        XCTAssertTrue(xml.contains(" baseline=\"30000\""), "the raised 2 of m²")
+        XCTAssertTrue(xml.contains("<a:tbl>"), "a table")
+        XCTAssertTrue(try look("Item", in: xml).contains("FFFFFF"), "white words on the dark header, not black ones")
+        let lined = try await part("ppt/slides/slide1.xml", of: "lined-words") { try await Exporter.powerPoint($0) }
+        XCTAssertTrue(try look("Thursday noon", in: lined).contains(" u=\"sng\""), "underlined")
+        XCTAssertTrue(try look("Friday", in: lined).contains(" strike=\"sngStrike\""), "crossed out")
+    }
+
+    /// Office files become PDF by the system's own viewer here, not by
+    /// ZOOD's reader: whether a chart is drawn is up to it.
+    func testAChartOnASlideIsDrawnInThePDF() async throws {
+        let source = try XCTUnwrap(Bundle(for: ExportTests.self).url(forResource: "charts", withExtension: "pptx"))
+        let bytes = try await MakePDF.pdf(from: source)
+        let made = try XCTUnwrap(PDFDocument(data: bytes))
+        var coloured = 0
+        for index in 0..<made.pageCount {
+            let page = try XCTUnwrap(made.page(at: index))
+            let image = try XCTUnwrap(page.thumbnail(of: CGSize(width: 300, height: 424), for: .mediaBox).cgImage)
+            var pixels = [UInt8](repeating: 255, count: image.width * image.height * 4)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            for p in stride(from: 0, to: pixels.count, by: 4) where Int(pixels[p...p + 2].max() ?? 0) - Int(pixels[p...p + 2].min() ?? 0) > 60 {
+                coloured += 1
+            }
+        }
+        // Eight slides of columns, bars and slices in colour; their words are black.
+        XCTAssertGreaterThan(coloured, 8 * 500, "coloured dots on \(made.pageCount) pages")
     }
 
     func testLayoutGroupsLinesIntoParagraphs() throws {
