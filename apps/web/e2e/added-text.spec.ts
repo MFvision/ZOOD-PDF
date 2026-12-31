@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { INVOICE, enterEditText, openPdf, test } from './helpers';
+import { lettersOf, turnedCopy } from './pdfBytes';
 import { scannedPage } from './scannedPage';
 
 /**
@@ -511,6 +512,46 @@ test.describe('the tools of a chosen text', () => {
     await openPdf(page, saved);
     expect(await pdfiumFinds(page, 'means library')).toHaveLength(1);
     expect(await pdfiumFinds(page, 'example.sa')).toHaveLength(1);
+  });
+
+  // Row D5: the stop at the edge of the page was exact, and the file keeps a place in shorter numbers than the
+  // screen does. A line put there, or pushed on once more, came out a ten-thousandth of a point past the edge:
+  // whole to look at, but a reader that leaves out what is off the page read "age" for "Page" (the second judge,
+  // with poppler, 2026-12-31). Stored turned, a line stands on end: its first and last letters meet the edges.
+  test('a line dragged to the edge of the page, and dragged there again, keeps every letter for every reader', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, await turnedCopy(INVOICE, 3, 'test-results/added-text-turned-source.pdf'));
+    const first = await enterEditText(page);
+    /** What a reader leaves out that takes only the letters on the page, which is 595.28 points long the way the lines run. */
+    const leftOut = async () => (await lettersOf(await save(page))).filter(({ left, right }) => left < 0 || right > Math.fround(595.28));
+    for (const [words, way] of [['الإجمالي قبل الضريبة', -1], ['شركة زود للتقنية', 1]] as const) {
+      const line = first.locator(`.edit-box[aria-label*="${words}"]`);
+      for (const time of ['once', 'twice']) {
+        const box = await boxOf(line);
+        await dragBy(page, centre(box), { x: 0, y: way * box.height * 3 });
+        expect(await leftOut(), `${words}, dragged past the edge ${time}`).toEqual([]);
+      }
+      const [there, sheet] = [await onPage(first, line), await boxOf(first.locator('canvas.page-canvas'))];
+      expect(way < 0 ? there.y : sheet.height - there.y - there.height).toBeLessThan(1);
+    }
+  });
+
+  // The same rounding: at the edge there was often a hundred-thousandth of a point left to go, so that each push
+  // against it was a change to the file that nobody can see, and one more Undo that seemed to do nothing.
+  test('a line pushed on against the edge of the page is not changed again: one Undo brings it back', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, await turnedCopy(INVOICE, 3, 'test-results/added-text-turned-source.pdf'));
+    const first = await enterEditText(page);
+    const line = first.locator('.edit-box[aria-label*="شركة زود للتقنية"]');
+    const before = await onPage(first, line);
+    for (let push = 0; push < 2; push += 1) await dragBy(page, centre(await boxOf(line)), { x: 0, y: -before.height });
+    await tools(first).getByRole('button', { name: 'Move' }).focus();
+    for (let press = 0; press < 3; press += 1) await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    expect((await onPage(first, line)).y).toBeLessThan(1);
+    await step(page, 'Undo');
+    await expect.poll(() => movedBy(first, line, before)).toEqual([0, 0]);
+    await expect(page.locator('.pane-end').getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
   });
 
   // A press moves the keyboard to the button pressed, and what was said about the keys of Move goes: the tools,
