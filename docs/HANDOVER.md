@@ -87,6 +87,23 @@ fail a check rather than add another rule. The table of every rule and what stop
   (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
   their first proof. The bubble's delayed write was compiled, not watched on a screen. The
   release's new first job runs at the next release.
+## Whose detail is it: a word ZOOD does not know leaves the box empty (A33, 2026-12-31)
+
+"Uncle mobile", «جوال العم» and "Applicant 2 mobile" were read as the person's own phone: the rule
+left a box alone only when it knew the other person's word. It is turned round (`ai/profile/wallet.ts`,
+`readLabel`): beside a phone, email, address or birth date, every word of the label must be one the
+rule knows to be the person's own or to say nothing about whose it is; anything else leaves the box
+empty. A name taught by hand still stands. What that costs: a box with an unusual word beside it stays
+empty until the person fills it once. If one is reported, add its word to `CONTEXT`, not an exception.
+
+- A heading counts too, on ordinary forms as on scans (`forms/blankOffers.ts`, `aboutOthers`): a field
+  under "Guarantor details", or after "Manager's name" on its line, is shown and never ticked.
+- Talking through a form asks for such a box and does not offer the person's own detail, nor remember
+  the answer as theirs (`ai/talk/formQuestions.ts`).
+- Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`.
+- Run on Linux only (web build). Not on Windows or a Mac. The iPhone app fills forms with its own
+  Swift code and was not checked for this.
+
 ## A scanned form is filled in from My details (N1, 2026-12-31, branch `claude/project-thread-si28d2`)
 
 A scan has no fields, so Fill & sign had nothing to offer on it. The engine now finds its lines and

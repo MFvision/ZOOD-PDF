@@ -184,7 +184,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
 | Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
 | Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |
-| Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec:55,99; ai-device.spec:64; ai-extras.spec:130 | Uses a scripted model | medium |
+| Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec (3, another person's boxes among them), ai-device.spec:64; ai-extras.spec:130; whose-unknown.test (whose detail a label asks for) | Uses a scripted model | medium |
 
 ### Protect
 
@@ -312,7 +312,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Other providers: Anthropic key, local server, LM Studio; wrong key; key kept or forgotten | AI tool | **click spec**: ai.spec:120,314,337,389,423,492 | none found | low |
 | Redacted text never sent | AI tool | **click spec**: ai.spec:444 | none found | low |
 | OCR correction, personal information finder, tables to Excel/CSV | AI extras | **click spec**: ai-extras.spec (4) | none found | low |
-| My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (2), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
+| My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (3), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
 | Memory ("remember that") | AI chat | **click spec**: wallet.spec:131 | Learning from past files does not exist as a feature | medium |
 | Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **nothing**: ask/settingsBook unit for some | none found | low |
 
