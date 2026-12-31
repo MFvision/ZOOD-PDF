@@ -156,11 +156,13 @@ final class UnsavedWorkUITests: XCTestCase {
         let edit = ui.app.buttons["document.edit"]
         guard edit.exists, edit.isHittable else { return }
         edit.tap()
-        pause(3)
+        // The words go into the page first, however long this Mac takes: after
+        // three seconds it was still at it (iPad, 2026-12-31).
+        let kept = ui.poll(timeout: 60) {
+            ui.app.alerts.firstMatch.exists || (ui.page.exists && (ui.page.value as? String ?? "").contains("ZQX"))
+        }
         shot("typing-after")
-        let asked = ui.app.alerts.firstMatch.exists
-        let text = ui.page.value as? String ?? ""
-        XCTAssertTrue(asked || text.contains("ZQX"), "the words typed are kept, or asked about")
+        XCTAssertTrue(kept, "the words typed are kept, or asked about: \(ui.tree)")
     }
 
     func testWordsTypedInEditSurviveTheAppClosing() throws {

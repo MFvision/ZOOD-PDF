@@ -61,7 +61,7 @@ jobs:
     runs-on: macos-latest
     # Several older commits in one run are several builds (asked for by hand),
     # and so is every test there is.
-    timeout-minutes: ${{ matrix.part == 'usual' && 120 || 190 }}
+    timeout-minutes: ${{ matrix.part == 'usual' && inputs.only == '' && 120 || 190 }}
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +126,10 @@ jobs:
             fi
           fi
           exit $status
+      # Beside every test from here on: a screen that stops answering is seen as
+      # it happens, with what the app was doing.
+      - name: Watch for a screen that stops answering
+        run: nohup bash scripts/ios/watch-stuck.sh "$RUNNER_TEMP/stuck.txt" > /dev/null 2>&1 &
       # The suites for the parts the iPhone shares with the desktop. The
       # Keychain suites need a signed test host (this build is unsigned): they
       # run with scripts/ios/build.sh on the Mac.
@@ -361,6 +365,13 @@ jobs:
             xcrun simctl shutdown "$device" || true
           done
           exit $status
+      - name: Where the app stopped answering
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/stuck.txt" ] || exit 0
+          echo "$(grep -c 'no answer for' "$RUNNER_TEMP/stuck.txt") times"
+          cat "$RUNNER_TEMP/stuck.txt"
+          grep '^STUCK' "$RUNNER_TEMP/stuck.txt" | head -5 | sed 's/^/::warning::/' || true
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
       - name: Why the app closed
