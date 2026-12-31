@@ -110,7 +110,7 @@ impl Lines {
             .chain(short)
             .map(|l| (l, false))
             .chain(seen.leaders.iter().map(|l| (l, true)))
-            .filter(|(l, _)| !closes(l, &sheet.cells))
+            .filter(|(l, _)| !closes(l, &sheet.cells) && !borders(l, &seen.rules))
             .map(|(l, dotted)| Candidate::new(l, dotted))
             .take(MAX_CANDIDATES)
             .collect();
@@ -292,6 +292,19 @@ impl Lines {
         out.extend(bare_dates(sheet, usual));
         out
     }
+}
+
+/// Whether a line is a piece of the border of something shaded: an edge a
+/// good deal longer runs along it.
+fn borders(l: &Line, rules: &[Line]) -> bool {
+    rules.iter().any(|e| {
+        e.edge
+            && e.horizontal
+            && (e.at - l.at).abs() <= 3.0
+            && e.from <= l.from + 3.0
+            && e.to >= l.to - 3.0
+            && e.to - e.from >= 1.6 * (l.to - l.from)
+    })
 }
 
 /// Whether a line is the drawn-out join of two letters: Arabic is set wide

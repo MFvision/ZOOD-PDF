@@ -15,20 +15,24 @@ const MAX_STEPS: usize = 4_000_000;
 /// Cells of one page at most: a sheet of squared paper has more, and nobody
 /// wants a field in each of its squares.
 const MAX_CELLS: usize = 2000;
+/// Edges of shaded areas that are looked at for a side that was lost at most,
+/// and the longest such side, in points.
+const MAX_EDGES: usize = 600;
+const LONGEST_LOST: f32 = 160.0;
 /// Lines of one table that are looked at for a chart's figures at most.
 const MAX_LEVELS: usize = 60;
 
 /// How far a line may stop short of the one it should meet, in points: a
 /// corner that did not come through, or a rounded one. The side of a long
-/// table may stop a little further off. A shaded area ends where it ends.
+/// table may stop a little further off, and more so the edge of a pale area
+/// that runs into a shadow.
 fn reach(l: &Line) -> f32 {
-    if l.edge {
-        return 4.0;
-    }
-    (0.12 * (l.to - l.from)).clamp(8.0, 14.0)
+    let furthest = if l.edge { 20.0 } else { 14.0 };
+    (0.12 * (l.to - l.from)).clamp(8.0, furthest)
 }
 /// How long a side of a box may be lost for.
 const BROKEN: f32 = 12.0;
+const BROKEN_EDGE: f32 = 30.0;
 /// How exactly two lines meet.
 const MEET: f32 = 1.5;
 
@@ -51,6 +55,9 @@ pub(super) fn closing(seen: &Seen) -> Vec<Vec<(Rule, bool)>> {
     // from side to side.
     across.retain(|l| l.to - l.from >= SHORTEST_ACROSS);
     down.retain(|l| l.to - l.from >= SHORTEST_DOWN);
+    let (more_down, more_across) = (lost_sides(&across, &down), lost_sides(&down, &across));
+    across.extend(more_across);
+    down.extend(more_down);
     for _ in 0..3 {
         carried(&mut across, &down);
         carried(&mut down, &across);
@@ -93,6 +100,47 @@ pub(super) fn closing(seen: &Seen) -> Vec<Vec<(Rule, bool)>> {
         })
         .filter(|g| g.len() >= 4)
         .collect()
+}
+
+/// The fourth sides of shaded areas that show three: two edges that begin and
+/// end together, with a side at one end of them. A pale area is lost first
+/// where a shadow lies over it. The two may stop a little apart, and the
+/// longer one is right: nothing makes an edge longer than it is.
+fn lost_sides(lines: &[Line], others: &[Line]) -> Vec<Line> {
+    let mut edges: Vec<&Line> = lines.iter().filter(|l| l.edge).take(MAX_EDGES).collect();
+    edges.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let mut out = Vec::new();
+    for (i, a) in edges.iter().enumerate() {
+        let near = edges.iter().skip(i + 1);
+        for b in near.filter(|b| (12.0..=LONGEST_LOST).contains(&(b.at - a.at))) {
+            let apart = (0.08 * (a.to - a.from)).clamp(3.0, 18.0);
+            if (a.from - b.from).abs() > apart || (a.to - b.to).abs() > apart {
+                continue;
+            }
+            let closed = |end: f32| {
+                others.iter().any(|o| {
+                    (o.at - end).abs() <= apart
+                        && spans(o, a.at, reach(o))
+                        && spans(o, b.at, reach(o))
+                })
+            };
+            let (from, to) = (a.from.min(b.from), a.to.max(b.to));
+            let at = match (closed(from), closed(to)) {
+                (true, false) => to,
+                (false, true) => from,
+                _ => continue,
+            };
+            out.push(Line {
+                horizontal: !a.horizontal,
+                at,
+                from: a.at,
+                to: b.at,
+                ..**a
+            });
+            break;
+        }
+    }
+    out
 }
 
 /// The sides a table leaves open at its left and right: its rows' lines end
@@ -152,7 +200,12 @@ fn mended(lines: &[Line], others: &[Line]) -> Vec<Line> {
     for l in lines {
         let before = out.iter_mut().rev().take(300).find(|w| {
             ((w.at - l.at).abs() <= 1.2 || (row(w, l.from) - row(&l, l.from)).abs() <= 1.0)
-                && l.from - w.to <= BROKEN
+                && l.from - w.to
+                    <= if l.edge && w.edge {
+                        BROKEN_EDGE
+                    } else {
+                        BROKEN
+                    }
                 && (l.from - w.to <= MEET || !(corner(w.at, w.to) && corner(l.at, l.from)))
         });
         match before {
@@ -175,33 +228,52 @@ fn mended(lines: &[Line], others: &[Line]) -> Vec<Line> {
 /// stops short of, and leaves out the lines that meet fewer than two.
 fn carried(lines: &mut Vec<Line>, others: &[Line]) {
     lines.retain_mut(|l| {
-        let short = reach(l);
-        let crossing: Vec<f32> = others
+        // Where each passes, and how far this one may be carried to it.
+        let crossing: Vec<(f32, f32)> = others
             .iter()
             .filter(|o| spans(o, l.at, reach(o)))
-            .map(|o| o.at)
+            .map(|o| (o.at, reach_to(l, o)))
             .collect();
-        let meets = |end: f32| crossing.iter().any(|at| (at - end).abs() <= MEET);
+        let meets = |end: f32| crossing.iter().any(|(at, _)| (at - end).abs() <= MEET);
         if !meets(l.from) {
-            let to = crossing
-                .iter()
-                .filter(|at| **at < l.from && **at >= l.from - short)
-                .fold(f32::MIN, |a, b| a.max(*b));
-            if to > f32::MIN {
-                l.from = to;
+            let before = crossing.iter().filter(|(at, _)| *at < l.from);
+            if let Some((at, reach)) = before.max_by(|a, b| a.0.total_cmp(&b.0)) {
+                if l.from - at <= *reach {
+                    l.from = *at;
+                }
             }
         }
         if !meets(l.to) {
-            let to = crossing
-                .iter()
-                .filter(|at| **at > l.to && **at <= l.to + short)
-                .fold(f32::MAX, |a, b| a.min(*b));
-            if to < f32::MAX {
-                l.to = to;
+            let after = crossing.iter().filter(|(at, _)| *at > l.to);
+            if let Some((at, reach)) = after.min_by(|a, b| a.0.total_cmp(&b.0)) {
+                if at - l.to <= *reach {
+                    l.to = *at;
+                }
             }
         }
-        crossing.iter().filter(|at| spans(l, **at, MEET)).count() >= 2
+        crossing
+            .iter()
+            .filter(|(at, _)| spans(l, *at, MEET))
+            .count()
+            >= 2
     });
+}
+
+/// How far `l` may be carried to meet `o`. A line that parts a box in two
+/// goes most of the way by itself: a scratch or a letter's stem in the middle
+/// of one does not. And the edge of a pale area can be lost for long, when
+/// the side it should meet begins or ends at its very level.
+fn reach_to(l: &Line, o: &Line) -> f32 {
+    let length = l.to - l.from;
+    if l.edge && o.edge && (o.from - l.at).abs().min((o.to - l.at).abs()) <= 2.0 {
+        return (2.0 * length).min(LONGEST_LOST);
+    }
+    let corner = (l.at - o.from).min(o.to - l.at) <= reach(l);
+    if corner {
+        reach(l)
+    } else {
+        reach(l).min(0.5 * length)
+    }
 }
 
 /// The cells each group of lines closes.

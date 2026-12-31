@@ -19,42 +19,8 @@ pub(super) struct Ink {
     pub dark: Vec<u8>,
     /// How much bare paper wavers, in the same measure (a standard deviation).
     pub noise: f32,
-    pub ground: Ground,
-}
-
-/// What lies under the ink, of the page as it came: a wide shaded area reads
-/// as paper, and this says that it is shaded, and where it has white on it.
-#[derive(Default)]
-pub(super) struct Ground {
-    w: usize,
-    h: usize,
-    /// How light the ground is against the page's paper (255), by `TILE`.
-    shade: Vec<u8>,
-    /// How much lighter than the ground it is, by `BLOCK`.
-    white: Vec<u8>,
-}
-
-/// The side of the squares `Ground::white` is kept in, in pixels.
-const BLOCK: usize = 4;
-
-impl Ground {
-    /// The shade of the ground at a point of the page as it came, and how
-    /// much lighter than it the page is there.
-    pub fn at(&self, x: f32, y: f32) -> (u8, u8) {
-        if !(x >= 0.0 && y >= 0.0 && x < self.w as f32 && y < self.h as f32) {
-            return (255, 0);
-        }
-        let (x, y) = (x as usize, y as usize);
-        let of = |plane: &[u8], side: usize| {
-            plane
-                .get(y / side * self.w.div_ceil(side) + x / side)
-                .copied()
-        };
-        (
-            of(&self.shade, TILE).unwrap_or(255),
-            of(&self.white, BLOCK).unwrap_or(0),
-        )
-    }
+    /// How light most of the page is, as it came.
+    pub paper: u8,
 }
 
 impl Ink {
@@ -72,28 +38,41 @@ impl Ink {
     /// The same page with its rows and columns changed over, so that what
     /// finds lines across finds the ones down the page too.
     pub fn turned_over(&self) -> Ink {
-        let (w, h) = (self.w, self.h);
-        let mut dark = vec![0u8; w * h];
-        // In pieces, or each step down a column leaves the cache.
-        const PIECE: usize = 32;
-        for top in (0..h).step_by(PIECE) {
-            for left in (0..w).step_by(PIECE) {
-                for y in top..(top + PIECE).min(h) {
-                    let row = &self.dark[y * w..(y + 1) * w];
-                    for x in left..(left + PIECE).min(w) {
-                        dark[x * h + y] = row[x];
-                    }
+        Ink {
+            w: self.h,
+            h: self.w,
+            dark: turned_over(self.w, self.h, &self.dark),
+            ..*self
+        }
+    }
+
+    pub fn straightened(&self, angle: f32) -> Ink {
+        let (w, h, dark) = straightened(self.w, self.h, &self.dark, angle, 0);
+        Ink {
+            w,
+            h,
+            dark,
+            ..*self
+        }
+    }
+}
+
+/// A picture `w` by `h` with its rows and columns changed over.
+pub(super) fn turned_over(w: usize, h: usize, dark: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; w * h];
+    // In pieces, or each step down a column leaves the cache.
+    const PIECE: usize = 32;
+    for top in (0..h).step_by(PIECE) {
+        for left in (0..w).step_by(PIECE) {
+            for y in top..(top + PIECE).min(h) {
+                let row = &dark[y * w..(y + 1) * w];
+                for x in left..(left + PIECE).min(w) {
+                    out[x * h + y] = row[x];
                 }
             }
         }
-        Ink {
-            w: h,
-            h: w,
-            dark,
-            noise: self.noise,
-            ground: Ground::default(),
-        }
     }
+    out
 }
 
 /// The value below which `share` of the counted ones lie.
@@ -171,10 +150,6 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
     // black surround stays black, however far it goes.
     let floor = (0.45 * f32::from(paper)) as u8;
     let level = widen(&widen(&level, cols, rows, u8::max), cols, rows, u8::min);
-    let shade = level
-        .iter()
-        .map(|v| (u32::from(*v) * 255 / u32::from(paper)).min(255) as u8)
-        .collect();
     let level: Vec<u32> = level.iter().map(|v| u32::from((*v).max(floor))).collect();
     // Half the squares waver less than this between their 25th and 65th
     // hundredth: 1.06 standard deviations of an even grain.
@@ -193,8 +168,6 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
         *part = (255 << 16) / v as u32;
     }
     let mut dark = vec![0u8; w * h];
-    let across = w.div_ceil(BLOCK);
-    let mut over = vec![0u32; across * h.div_ceil(BLOCK)];
     let mut band = vec![0u32; cols];
     for (y, (row, out)) in grey
         .pixels
@@ -206,25 +179,18 @@ pub(super) fn ink(grey: &Grey) -> Option<Ink> {
         for (c, b) in band.iter_mut().enumerate() {
             *b = level[up * cols + c] * (256 - share) + level[down * cols + c] * share;
         }
-        let over = &mut over[y / BLOCK * across..];
-        for (x, ((v, out), (left, right, share))) in row.iter().zip(out).zip(&columns).enumerate() {
+        for ((v, out), (left, right, share)) in row.iter().zip(out).zip(&columns) {
             let paper = (band[*left] * (256 - share) + band[*right] * share) >> 16;
-            let v = u32::from(*v);
             let part = parts[(paper & 255) as usize];
-            *out = ((paper.saturating_sub(v) * part) >> 16).min(255) as u8;
-            over[x / BLOCK] += (v.saturating_sub(paper) * part) >> 16;
+            *out = ((paper.saturating_sub(u32::from(*v)) * part) >> 16).min(255) as u8;
         }
     }
-    let white = over
-        .iter()
-        .map(|sum| (sum / (BLOCK * BLOCK) as u32).min(255) as u8)
-        .collect();
     Some(Ink {
         w,
         h,
         dark,
         noise,
-        ground: Ground { w, h, shade, white },
+        paper,
     })
 }
 
@@ -307,11 +273,27 @@ pub(super) fn turn(ink: &Ink, level: u8) -> f32 {
     finest
 }
 
-/// The page turned back by `angle` degrees about its middle, on a sheet large
-/// enough to keep its corners. The middle stays the middle.
-pub(super) fn straightened(ink: &Ink, angle: f32) -> Ink {
+/// A picture `width` by `height` turned back by `angle` degrees about its
+/// middle, on a sheet large enough to keep its corners, `bare` beside them,
+/// and that sheet's size. The middle stays the middle.
+pub(super) fn straightened(
+    width: usize,
+    height: usize,
+    dark: &[u8],
+    angle: f32,
+    bare: u8,
+) -> (usize, usize, Vec<u8>) {
     let (sin, cos) = angle.to_radians().sin_cos();
-    let (w, h) = (ink.w as f32, ink.h as f32);
+    let (w, h) = (width as f32, height as f32);
+    let at = |x: i32, y: i32| {
+        let inside = x >= 0 && y >= 0 && (x as usize) < width && (y as usize) < height;
+        let i = || y as usize * width + x as usize;
+        inside
+            .then(i)
+            .and_then(|i| dark.get(i))
+            .copied()
+            .unwrap_or(bare)
+    };
     let (nw, nh) = (
         (w * cos + h * sin.abs()).ceil() as usize,
         (h * cos + w * sin.abs()).ceil() as usize,
@@ -319,8 +301,8 @@ pub(super) fn straightened(ink: &Ink, angle: f32) -> Ink {
     // In 65 536ths of a pixel, stepping along the turned page's own row.
     let fixed = |v: f32| (f64::from(v) * 65536.0) as i64;
     let (step_x, step_y) = (fixed(cos), fixed(-sin));
-    let mut dark = vec![0u8; nw * nh];
-    for (y, row) in dark.chunks_exact_mut(nw).enumerate() {
+    let mut out = vec![bare; nw * nh];
+    for (y, row) in out.chunks_exact_mut(nw).enumerate() {
         let (dx, dy) = (0.5 - nw as f32 / 2.0, y as f32 + 0.5 - nh as f32 / 2.0);
         let mut sx = fixed(dx * cos + dy * sin + w / 2.0 - 0.5);
         let mut sy = fixed(-dx * sin + dy * cos + h / 2.0 - 0.5);
@@ -329,31 +311,20 @@ pub(super) fn straightened(ink: &Ink, angle: f32) -> Ink {
             let (fx, fy) = (((sx >> 8) & 255) as u32, ((sy >> 8) & 255) as u32);
             sx += step_x;
             sy += step_y;
-            let inside = x >= 0 && y >= 0 && (x as usize + 1) < ink.w && (y as usize + 1) < ink.h;
+            let inside = x >= 0 && y >= 0 && (x as usize + 1) < width && (y as usize + 1) < height;
             let (a, b, c, d) = if inside {
-                let i = y as usize * ink.w + x as usize;
-                let (up, down) = (&ink.dark[i..i + 2], &ink.dark[i + ink.w..i + ink.w + 2]);
+                let i = y as usize * width + x as usize;
+                let (up, down) = (&dark[i..i + 2], &dark[i + width..i + width + 2]);
                 (up[0], up[1], down[0], down[1])
-            } else if x < -1 || y < -1 || x > ink.w as i32 || y > ink.h as i32 {
+            } else if x < -1 || y < -1 || x > width as i32 || y > height as i32 {
                 continue;
             } else {
-                (
-                    ink.at(x, y),
-                    ink.at(x + 1, y),
-                    ink.at(x, y + 1),
-                    ink.at(x + 1, y + 1),
-                )
+                (at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1))
             };
             let up = u32::from(a) * (256 - fx) + u32::from(b) * fx;
             let down = u32::from(c) * (256 - fx) + u32::from(d) * fx;
             *out = ((up * (256 - fy) + down * fy) >> 16) as u8;
         }
     }
-    Ink {
-        w: nw,
-        h: nh,
-        dark,
-        noise: ink.noise,
-        ground: Ground::default(),
-    }
+    (nw, nh, out)
 }

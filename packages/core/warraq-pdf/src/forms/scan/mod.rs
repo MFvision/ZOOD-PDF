@@ -11,15 +11,18 @@
 //!
 //! 1. How dark each point is against the paper round it (`paper::ink`).
 //! 2. How far the sheet was turned, and the page turned back (`paper`).
-//! 3. Lines across and down (`strokes`).
+//! 3. Lines across and down (`strokes`), and where shaded areas begin and end
+//!    (`shades`).
 //! 4. Boxes and circles to tick, then what is left: print (`shapes`).
 //!
 //! A picture can be anything, so each step has a limit, and a picture past it
 //! (a weave, dust, a hatched drawing) reads as a page with nothing on it.
 mod paper;
+mod shades;
 mod shapes;
 mod strokes;
 
+use shades::{Shades, PAPER};
 use strokes::{Kind, Stroke};
 
 /// Pixels to a point in the picture `look` takes: 150 to the inch, at which a
@@ -38,12 +41,12 @@ const PATCH: usize = 4;
 /// How dark a box to write in can be tinted: darker is a bar, or what the
 /// sheet lies on.
 const TINTED: usize = 90;
-/// How much lighter than its ground a square is that holds a stroke of white.
-const WHITE: u8 = 36;
-/// How light ground has to be against the page's paper, of 255, for what is
-/// written on it to be read; and under which it is a shaded area.
-const READABLE: u8 = 107;
-const SHADED: u8 = 217;
+/// How dark an area is, against most of the page's paper (`shades`), for it
+/// to be a shaded one; and past which nobody can read what is written on it.
+const SHADED: u8 = PAPER + 38;
+const UNREADABLE: usize = PAPER as usize + 120;
+/// How far the darkness of a square has to vary for a stroke to pass it.
+const STROKE: f32 = 30.0;
 
 /// A page in shades of grey, 0 black to 255 white, row by row, at `DENSITY`.
 pub struct Grey<'a> {
@@ -108,90 +111,106 @@ pub struct Seen {
 #[derive(Debug, Clone, Default)]
 struct Patches {
     columns: usize,
+    /// Against the paper round it: a wide shaded area counts as paper here.
     dark: Vec<u8>,
-    /// The ground's shade under each, and how much lighter it is than that
-    /// (`paper::Ground`).
-    ground: Vec<(u8, u8)>,
+    /// Against most of the page's paper (`shades`).
+    shade: Vec<u8>,
+    /// How far that varies within the square.
+    varies: Vec<u8>,
     /// Points from the page's left edge and top to the first square.
     left: f32,
     top: f32,
     noise: f32,
 }
 
+/// How many squares of an area have which value.
+struct Counts {
+    of: [u32; 256],
+    total: u32,
+}
+
+impl Counts {
+    /// The middle one of the values.
+    fn usual(&self) -> usize {
+        let mut seen = 0;
+        let half = |n: &u32| {
+            seen += n;
+            seen * 2 >= self.total
+        };
+        self.of.iter().position(half).unwrap_or(0)
+    }
+
+    /// Whether nearly all are within `near` of the middle one.
+    fn even(&self, near: usize) -> bool {
+        let usual = self.usual();
+        let (from, to) = (usual.saturating_sub(near), (usual + near).min(255));
+        let alike: u32 = self.of[from..=to].iter().sum();
+        (self.total - alike) * 12 <= self.total
+    }
+
+    fn from(&self, least: usize) -> u32 {
+        self.of[least.min(255)..].iter().sum()
+    }
+}
+
 impl Seen {
     /// Whether an area is bare paper, or evenly tinted as a box to fill in
     /// can be. A photograph, a pattern or a stamp is not.
     pub fn even(&self, area: [f32; 4]) -> bool {
-        let (counts, total) = self.patches.counted(area);
-        if total == 0 {
+        let p = &self.patches;
+        let (dark, shade) = (p.counted(&p.dark, area), p.counted(&p.shade, area));
+        if dark.total == 0 {
             return true;
         }
-        let mut seen = 0;
-        let usual = counts
-            .iter()
-            .position(|n| {
-                seen += n;
-                seen * 2 >= total
-            })
-            .unwrap_or(0);
-        let near = (1.5 * self.patches.noise).max(13.0) as usize;
-        let other: u32 = counts
-            .iter()
-            .enumerate()
-            .filter(|(v, _)| v.abs_diff(usual) > near)
-            .map(|(_, n)| n)
-            .sum();
-        usual <= TINTED
-            && other * 12 <= total
-            && self.patches.shade(area) >= READABLE
+        // A shadow over the page is even against the paper round it, and a
+        // tinted box against the page's.
+        let near = p.near();
+        ((dark.usual() <= TINTED && dark.even(near) && shade.usual() <= UNREADABLE)
+            || (shade.usual() <= PAPER as usize + TINTED && shade.even(near)))
             && !self.light_letters(area)
     }
 
     /// Whether something is written in white, or in lighter ink than its
     /// ground, on a dark or shaded area: a table's headings often are.
     pub fn light_letters(&self, area: [f32; 4]) -> bool {
-        let (counts, total) = self.patches.counted(area);
-        let mut seen = 0;
-        let ground = counts
-            .iter()
-            .position(|n| {
-                seen += n;
-                seen * 2 >= total
-            })
-            .unwrap_or(0);
-        let near = (1.5 * self.patches.noise).max(13.0) as usize;
-        let lighter: u32 = counts[..ground.saturating_sub(near)].iter().sum();
-        let some = |n: u32| n * 60 >= total && n * 10 <= total * 6;
-        let on_shade = || self.patches.shade(area) <= SHADED && some(self.patches.white(area));
-        total > 0 && ((ground >= 2 * near && some(lighter)) || on_shade())
+        let p = &self.patches;
+        let dark = p.counted(&p.dark, area);
+        let some = |n: u32| n * 60 >= dark.total && n * 10 <= dark.total * 6;
+        let (ground, near) = (dark.usual(), p.near());
+        let lighter = || dark.total - dark.from(ground.saturating_sub(near));
+        let on_shade = || {
+            p.counted(&p.shade, area).usual() >= SHADED as usize
+                && some(
+                    p.counted(&p.varies, area)
+                        .from(STROKE.max(2.5 * p.noise) as usize),
+                )
+        };
+        dark.total > 0 && ((ground >= 2 * near && some(lighter())) || on_shade())
     }
 
     /// Whether an area is a good deal darker than the page's paper nearly all
     /// over: a bar of colour, or a shaded heading. Between letters there is
     /// paper.
     pub fn shaded(&self, area: [f32; 4]) -> bool {
-        let ground = self.patches.rows(&self.patches.ground, area);
-        let dark = self.patches.rows(&self.patches.dark, area);
-        let (mut shaded, mut total) = (0u32, 0u32);
-        for (ground, dark) in ground.flatten().zip(dark.flatten()) {
-            let light = u32::from(ground.0) * (255 - u32::from(*dark)) / 255;
-            shaded += u32::from(light <= u32::from(SHADED));
-            total += 1;
-        }
-        total > 0 && shaded * 4 >= total * 3
+        let shade = self.patches.counted(&self.patches.shade, area);
+        shade.total > 0 && shade.from(SHADED as usize) * 4 >= shade.total * 3
     }
 
     /// Whether an area is dark for the most part: what a sheet lies on.
     pub fn dark(&self, area: [f32; 4]) -> bool {
-        let (counts, total) = self.patches.counted(area);
-        let dark: u32 = counts[TINTED + 1..].iter().sum();
-        dark * 2 > total
+        let dark = self.patches.counted(&self.patches.dark, area);
+        dark.from(TINTED + 1) * 2 > dark.total
     }
 }
 
 impl Patches {
-    /// The squares of an area, a row at a time.
-    fn rows<'a, T>(&self, of: &'a [T], area: [f32; 4]) -> impl Iterator<Item = &'a [T]> {
+    /// How far the squares of an even area are apart.
+    fn near(&self) -> usize {
+        (1.5 * self.noise).max(13.0) as usize
+    }
+
+    /// The squares of an area.
+    fn counted(&self, of: &[u8], area: [f32; 4]) -> Counts {
         let side = PATCH as f32 / DENSITY;
         let place = |v: f32, from: f32| ((v - from) / side).max(0.0);
         let columns = self.columns;
@@ -203,41 +222,17 @@ impl Patches {
             place(area[1], self.top).ceil() as usize,
             place(area[3], self.top).floor() as usize,
         );
-        (y0..y1.min(of.len() / columns.max(1)))
-            .map(move |y| of.get(y * columns + x0..y * columns + x1).unwrap_or(&[]))
-    }
-
-    /// How many squares of an area are how dark, and how many there are.
-    fn counted(&self, area: [f32; 4]) -> ([u32; 256], u32) {
-        let mut counts = [0u32; 256];
-        let mut total = 0u32;
-        for v in self.rows(&self.dark, area).flatten() {
-            counts[*v as usize] += 1;
-            total += 1;
-        }
-        (counts, total)
-    }
-
-    /// How light the ground of an area is, for the most part.
-    fn shade(&self, area: [f32; 4]) -> u8 {
-        let mut counts = [0u32; 256];
-        let mut total = 0u32;
-        for (shade, _) in self.rows(&self.ground, area).flatten() {
-            counts[*shade as usize] += 1;
-            total += 1;
-        }
-        let mut seen = 0;
-        let half = |n: &u32| {
-            seen += n;
-            seen * 2 > total
+        let mut counts = Counts {
+            of: [0; 256],
+            total: 0,
         };
-        counts.iter().position(half).unwrap_or(255) as u8
-    }
-
-    /// How many squares of an area have white on them.
-    fn white(&self, area: [f32; 4]) -> u32 {
-        let on = self.rows(&self.ground, area).flatten();
-        on.filter(|(_, white)| *white >= WHITE).count() as u32
+        for y in y0..y1.min(of.len() / columns.max(1)) {
+            for v in of.get(y * columns + x0..y * columns + x1).unwrap_or(&[]) {
+                counts.of[*v as usize] += 1;
+                counts.total += 1;
+            }
+        }
+        counts
     }
 }
 
@@ -253,9 +248,9 @@ pub fn look(grey: &Grey) -> Option<Seen> {
     // Under a sixteenth of a degree a line stays within a pixel over half
     // the page: turning would only blur it.
     let angle = if angle.abs() < 0.06 { 0.0 } else { angle };
-    let ground = std::mem::take(&mut ink.ground);
+    let shades = Shades::of(grey, ink.paper, angle);
     if angle != 0.0 {
-        ink = paper::straightened(&ink, angle);
+        ink = ink.straightened(angle);
     }
     // Where the straightened page lies: both have the same middle.
     let left = (grey.width as f32 - ink.w as f32) / 2.0;
@@ -265,25 +260,18 @@ pub fn look(grey: &Grey) -> Option<Seen> {
 
     let mut across = strokes::across(&ink, level, SHORTEST_ACROSS * DENSITY)?;
     let mut down = strokes::across(&ink.turned_over(), level, SHORTEST_DOWN * DENSITY)?;
-    down.retain(|s| s.kind != Kind::Dotted);
+    across.retain(|s| shades.drawn(s, [ink.w, ink.h], ink.noise, false));
+    down.retain(|s| s.kind != Kind::Dotted && shades.drawn(s, [ink.h, ink.w], ink.noise, true));
     claimed(&mut across, true);
     claimed(&mut down, false);
+    let edges = shades.edges(ink.noise, SHORTEST_ACROSS, SHORTEST_DOWN);
 
     let whole = shapes::blobs(&ink, level)?;
     let ticks = shapes::ticks(&ink, level, &whole);
     let combs = combs(&ink, level, &across);
     shapes::wipe_ticks(&mut ink, &ticks);
-    let drawn = |s: &&Stroke| s.kind != Kind::Edge;
-    shapes::wipe_strokes(
-        &mut ink,
-        &across.iter().filter(drawn).copied().collect::<Vec<_>>(),
-        false,
-    );
-    shapes::wipe_strokes(
-        &mut ink,
-        &down.iter().filter(drawn).copied().collect::<Vec<_>>(),
-        true,
-    );
+    shapes::wipe_strokes(&mut ink, &across, false);
+    shapes::wipe_strokes(&mut ink, &down, true);
     let left_over = shapes::blobs(&ink, level)?;
     let slashes = shapes::slashes(&ink, level, &left_over);
 
@@ -299,7 +287,7 @@ pub fn look(grey: &Grey) -> Option<Seen> {
             to: along(s.to),
             lean: s.lean,
             thick: s.thick / DENSITY,
-            edge: s.kind == Kind::Edge,
+            edge: false,
             tied: s.tied,
         }
     };
@@ -311,9 +299,11 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         match s.kind {
             Kind::Dotted => leaders.push(line(s, true)),
             Kind::Short => dashes.push(line(s, horizontal)),
-            Kind::Ruled | Kind::Edge => rules.push(line(s, horizontal)),
+            Kind::Ruled => rules.push(line(s, horizontal)),
         }
     }
+    let middle = [grey.width as f32, grey.height as f32].map(|v| v / 2.0 / DENSITY);
+    rules.extend(edges.iter().map(|e| e.moved(middle)));
     let boxed = |x0: i32, y0: i32, x1: i32, y1: i32| {
         [x(x0 as f32), y(y0 as f32), x(x1 as f32), y(y1 as f32)]
     };
@@ -332,7 +322,8 @@ pub fn look(grey: &Grey) -> Option<Seen> {
     let print = print(&left_over, &slashes, &rules, &combs, grey, &boxed);
 
     let columns = ink.w / PATCH;
-    let mut patches = Vec::with_capacity(columns * (ink.h / PATCH));
+    let squares = columns * (ink.h / PATCH);
+    let mut dark = Vec::with_capacity(squares);
     for rows in ink.dark.chunks_exact(ink.w * PATCH) {
         for c in 0..columns {
             let sum: u32 = rows
@@ -340,26 +331,10 @@ pub fn look(grey: &Grey) -> Option<Seen> {
                 .flat_map(|row| &row[c * PATCH..(c + 1) * PATCH])
                 .map(|v| u32::from(*v))
                 .sum();
-            patches.push((sum / (PATCH * PATCH) as u32) as u8);
+            dark.push((sum / (PATCH * PATCH) as u32) as u8);
         }
     }
-    // The ground is of the page as it came: each square is looked up where
-    // its middle was.
-    let (sin, cos) = angle.to_radians().sin_cos();
-    let half = PATCH as f32 / 2.0;
-    let middle = |i: usize, n: usize| (i * PATCH) as f32 + half - n as f32 / 2.0;
-    let ground = (0..patches.len())
-        .map(|i| {
-            let (dx, dy) = (
-                middle(i % columns.max(1), ink.w),
-                middle(i / columns.max(1), ink.h),
-            );
-            ground.at(
-                dx * cos + dy * sin + grey.width as f32 / 2.0,
-                dy * cos - dx * sin + grey.height as f32 / 2.0,
-            )
-        })
-        .collect();
+    let (shade, varies) = shades.squares([ink.w, ink.h], PATCH, columns, squares);
     Some(Seen {
         angle,
         rules,
@@ -373,8 +348,9 @@ pub fn look(grey: &Grey) -> Option<Seen> {
         body: print.body,
         patches: Patches {
             columns,
-            dark: patches,
-            ground,
+            dark,
+            shade,
+            varies,
             left: x(0.0),
             top: y(0.0),
             noise: ink.noise,

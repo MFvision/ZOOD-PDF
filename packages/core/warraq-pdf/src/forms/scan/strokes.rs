@@ -1,6 +1,4 @@
-//! The lines on the page: ruled, dotted and dashed ones, and the straight
-//! edges of dark bars and shaded areas, which close a table's cells as a
-//! ruled line does.
+//! The lines on the page: ruled, dotted and dashed ones.
 //!
 //! A ruled line on a scan is a pixel or two of grey, broken in places, with
 //! grain over it. What gives it away is its length: averaged along nine
@@ -24,7 +22,7 @@ const LOST: u32 = 10;
 /// The shortest piece kept, in pixels: a part of a broken line, or a dash
 /// that stands for one letter.
 const SHORTEST: f32 = 13.0;
-const NONE: u32 = u32::MAX;
+pub(super) const NONE: u32 = u32::MAX;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -33,8 +31,6 @@ pub(super) enum Kind {
     Short,
     /// Dots or dashes, evenly apart.
     Dotted,
-    /// Where a dark or shaded area begins or ends.
-    Edge,
 }
 
 /// A line along the rows of the picture it was found in, in pixels.
@@ -64,37 +60,38 @@ impl Stroke {
 
 /// A place where some line passes a column.
 #[derive(Clone, Copy)]
-struct Point {
-    x: u32,
-    y: f32,
-    thick: f32,
-    before: u32,
+pub(super) struct Point {
+    pub x: u32,
+    pub y: f32,
+    pub thick: f32,
+    /// The one before it on its line, once that is known.
+    pub before: u32,
 }
 
-/// Every row averaged along itself.
-fn smeared(ink: &Ink) -> Vec<u8> {
-    let w = ink.w;
-    let mut out = vec![0u8; ink.dark.len()];
-    let share = (65536 / (2 * REACH + 1)) as u32;
-    for (row, out) in ink.dark.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
-        let mut sum: u32 = row.iter().take(REACH).map(|v| u32::from(*v)).sum();
+/// Every row of a page `w` wide averaged along itself, `reach` points either
+/// way.
+pub(super) fn smeared(w: usize, dark: &[u8], reach: usize) -> Vec<u8> {
+    let mut out = vec![0u8; dark.len()];
+    let share = (65536 / (2 * reach + 1)) as u32;
+    for (row, out) in dark.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
+        let mut sum: u32 = row.iter().take(reach).map(|v| u32::from(*v)).sum();
         for (x, out) in out.iter_mut().enumerate() {
-            sum += u32::from(row.get(x + REACH).copied().unwrap_or(0));
+            sum += u32::from(row.get(x + reach).copied().unwrap_or(0));
             *out = ((sum * share) >> 16) as u8;
-            if x >= REACH {
-                sum -= u32::from(row[x - REACH]);
+            if x >= reach {
+                sum -= u32::from(row[x - reach]);
             }
         }
     }
     out
 }
 
-/// Where lines, and the upper and lower edges of dark areas, pass every
-/// second column. `None` when there are too many to be a form's.
-fn points(ink: &Ink, soft: &[u8]) -> Option<[Vec<Point>; 3]> {
+/// Where lines pass every second column. `None` when there are too many to be
+/// a form's.
+fn points(ink: &Ink, soft: &[u8]) -> Option<Vec<Point>> {
     let (w, h) = (ink.w, ink.h);
     let faint = (0.9 * ink.noise).max(16.0) as u8;
-    let mut found: [Vec<Point>; 3] = Default::default();
+    let mut found: Vec<Point> = Vec::new();
     if h < 2 * THICKEST + 4 {
         return Some(found);
     }
@@ -133,7 +130,7 @@ fn points(ink: &Ink, soft: &[u8]) -> Option<[Vec<Point>; 3]> {
                     };
                     let a = top as f32 - part(at(top), at(top - 1));
                     let b = bottom as f32 + part(at(bottom), at(bottom + 1));
-                    found[0].push(Point {
+                    found.push(Point {
                         x: x as u32,
                         y: (a + b) / 2.0,
                         thick: b - a,
@@ -141,28 +138,8 @@ fn points(ink: &Ink, soft: &[u8]) -> Option<[Vec<Point>; 3]> {
                     });
                 }
             }
-            // An edge: light on one side of this row, and evenly dark for
-            // more than a line's thickness on the other.
-            let (below, further) = (at(y + 4), at(y + THICKEST + 1));
-            if below >= faint && up[x] < below / 2 && v >= below / 2 && further >= below / 4 * 3 {
-                found[1].push(Point {
-                    x: x as u32,
-                    y: y as f32 - 0.5,
-                    thick: 0.0,
-                    before: NONE,
-                });
-            }
-            let (above, further) = (at(y - 4), at(y - THICKEST - 1));
-            if above >= faint && down[x] < above / 2 && v >= above / 2 && further >= above / 4 * 3 {
-                found[2].push(Point {
-                    x: x as u32,
-                    y: y as f32 + 0.5,
-                    thick: 0.0,
-                    before: NONE,
-                });
-            }
         }
-        if found.iter().any(|f| f.len() > MAX_POINTS) {
+        if found.len() > MAX_POINTS {
             return None;
         }
     }
@@ -170,12 +147,19 @@ fn points(ink: &Ink, soft: &[u8]) -> Option<[Vec<Point>; 3]> {
 }
 
 /// Points followed from column to column: each list is one line's, from its
-/// start to its end, at least `shortest` columns long.
-fn followed(points: Vec<Point>, w: usize, h: usize, shortest: f32) -> Vec<Vec<Point>> {
+/// start to its end, at least `shortest` columns long. They were looked for
+/// every `step` columns.
+pub(super) fn followed(
+    points: Vec<Point>,
+    w: usize,
+    h: usize,
+    shortest: f32,
+    step: usize,
+) -> Vec<Vec<Point>> {
     // By column, and down each column: they were found row by row.
-    let mut starts = vec![0u32; w / 2 + 2];
+    let mut starts = vec![0u32; w / step + 2];
     for p in &points {
-        if let Some(n) = starts.get_mut(p.x as usize / 2 + 1) {
+        if let Some(n) = starts.get_mut(p.x as usize / step + 1) {
             *n += 1;
         }
     }
@@ -184,7 +168,7 @@ fn followed(points: Vec<Point>, w: usize, h: usize, shortest: f32) -> Vec<Vec<Po
     }
     let mut order = vec![0u32; points.len()];
     for (i, p) in points.iter().enumerate() {
-        let place = &mut starts[p.x as usize / 2];
+        let place = &mut starts[p.x as usize / step];
         order[*place as usize] = i as u32;
         *place += 1;
     }
@@ -245,15 +229,15 @@ fn followed(points: Vec<Point>, w: usize, h: usize, shortest: f32) -> Vec<Vec<Po
 
 /// The row a line passes each column of `from..to` at: straight, or, where a
 /// sheet was not flat, along its own middle.
-struct Course {
-    from: i32,
-    rows: Vec<f32>,
-    lean: f32,
+pub(super) struct Course {
+    pub from: i32,
+    pub rows: Vec<f32>,
+    pub lean: f32,
     /// How far its points are from a straight line, in the mean.
-    off: f32,
+    pub off: f32,
 }
 
-fn course(line: &[Point]) -> Option<Course> {
+pub(super) fn course(line: &[Point]) -> Option<Course> {
     let n = line.len() as f32;
     let (first, last) = (line.first()?, line.last()?);
     let mx = line.iter().map(|p| p.x as f32).sum::<f32>() / n;
@@ -296,7 +280,7 @@ fn course(line: &[Point]) -> Option<Course> {
 }
 
 /// Stretches of `true`, as (start, end).
-fn runs(on: &[bool]) -> Vec<(usize, usize)> {
+pub(super) fn runs(on: &[bool]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = None;
     for (i, v) in on.iter().chain(std::iter::once(&false)).enumerate() {
@@ -312,7 +296,7 @@ fn runs(on: &[bool]) -> Vec<(usize, usize)> {
     out
 }
 
-fn middle(values: &mut [f32]) -> f32 {
+pub(super) fn middle(values: &mut [f32]) -> f32 {
     values.sort_by(f32::total_cmp);
     values.get(values.len() / 2).copied().unwrap_or(0.0)
 }
@@ -395,9 +379,10 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
             _ => joined.push((a, b)),
         }
     }
+    let least = SHORTEST.max(4.0 * thick);
     for (a, b) in joined {
         let length = (b - a) as f32;
-        if length < SHORTEST {
+        if length < least {
             continue;
         }
         // Something beside it all along is no letter: the other line of a
@@ -425,7 +410,7 @@ fn measured(ink: &Ink, level: u8, line: &[Point], shortest: f32) -> Vec<Stroke> 
         };
         let end = end + 1;
         let length = end.saturating_sub(start) as f32;
-        if length < SHORTEST {
+        if length < least {
             continue;
         }
         let inked = count(&on[start..end]) / length;
@@ -605,52 +590,6 @@ fn in_step(pieces: &[(usize, usize)], touched: &[bool]) -> Option<(usize, usize)
     (b - a >= 4 && in_time * 10 >= (b - a + 1) * 7 && stems * 4 <= b - a + 2).then_some((a, b + 1))
 }
 
-/// The straight edge of a dark or shaded area, when that is what it is: the
-/// page itself steps from light to dark along nearly all of it. The rounded
-/// tops of a row of letters do not.
-fn edge(ink: &Ink, line: &[Point], shortest: f32, darker_below: bool) -> Option<Stroke> {
-    let course = course(line)?;
-    let mut steps = Vec::with_capacity(course.rows.len());
-    for (x, row) in (course.from..).zip(&course.rows) {
-        let y = row.floor() as i32;
-        let above: i32 = (0..4).map(|k| i32::from(ink.at(x, y - 1 - k))).sum();
-        let below: i32 = (0..4).map(|k| i32::from(ink.at(x, y + 2 + k))).sum();
-        let step = if darker_below {
-            below - above
-        } else {
-            above - below
-        };
-        steps.push(step as f32 / 4.0);
-    }
-    let usual = middle(&mut steps.clone());
-    if usual < (3.0 * ink.noise).max(11.0) {
-        return None;
-    }
-    let on: Vec<bool> = steps.iter().map(|s| *s >= 0.5 * usual).collect();
-    let (a, b) = runs(&on)
-        .into_iter()
-        .fold(Vec::<(usize, usize)>::new(), |mut out, (a, b)| {
-            match out.last_mut() {
-                Some(last) if a - last.1 <= 3 => last.1 = b,
-                _ => out.push((a, b)),
-            }
-            out
-        })
-        .into_iter()
-        .max_by_key(|(a, b)| b - a)?;
-    let length = (b - a) as f32;
-    let inked = on[a..b].iter().filter(|v| **v).count() as f32;
-    (length >= shortest && inked >= 0.9 * length).then(|| Stroke {
-        kind: Kind::Edge,
-        at: course.rows.get((a + b) / 2).copied().unwrap_or(0.0),
-        from: (course.from + a as i32) as f32,
-        to: (course.from + b as i32) as f32,
-        lean: course.lean,
-        thick: 0.0,
-        tied: [false; 2],
-    })
-}
-
 /// Lines found in pieces put together, and those found twice made one.
 fn joined(ink: &Ink, level: u8, mut strokes: Vec<Stroke>) -> Vec<Stroke> {
     strokes.sort_by(|a, b| a.from.total_cmp(&b.from));
@@ -700,16 +639,11 @@ pub(super) fn across(ink: &Ink, level: u8, shortest: f32) -> Option<Vec<Stroke>>
     if ink.w < 4 * REACH || ink.h < 4 * THICKEST {
         return Some(Vec::new());
     }
-    let soft = smeared(ink);
-    let [ridges, tops, bottoms] = points(ink, &soft)?;
+    let soft = smeared(ink.w, &ink.dark, REACH);
+    let points = points(ink, &soft)?;
     let mut out = Vec::new();
-    for line in followed(ridges, ink.w, ink.h, SHORTEST) {
+    for line in followed(points, ink.w, ink.h, SHORTEST, 2) {
         out.extend(measured(ink, level, &line, shortest));
-    }
-    for (edges, darker_below) in [(tops, true), (bottoms, false)] {
-        for line in followed(edges, ink.w, ink.h, shortest) {
-            out.extend(edge(ink, &line, shortest, darker_below));
-        }
     }
     // A page of print has loose pieces by the hundred, and they are the first
     // to go; lines past the limit are a hatching.
