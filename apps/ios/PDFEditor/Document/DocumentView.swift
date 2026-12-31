@@ -762,7 +762,13 @@ struct DocumentView: View {
             Button("Protect…", systemImage: model.password != nil || model.metadata?.encrypted == true ? "lock.fill" : "lock") { showingProtect = true }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.protect")
-            Button("Compare…", systemImage: "square.split.2x1") { showingCompare = true }
+            Button("Compare…", systemImage: "square.split.2x1") {
+                // It takes the file as it is when it opens.
+                Task {
+                    await model.takeWorkInHand()
+                    showingCompare = true
+                }
+            }
                 .accessibilityIdentifier("document.compare")
             Button("Signatures…", systemImage: "signature") { showingSignatures = true }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
