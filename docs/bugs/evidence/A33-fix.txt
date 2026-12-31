@@ -224,3 +224,43 @@ OWN    طلب زيارة                      ["سارة العتيبي","050123
 OWN    تسجيل مراجع                  []                                 ["سارة العتيبي","0501234567"]
 OWN    نموذج زيارة الطبيب     []                                 ["سارة العتيبي","0501234567"]
 OWN    Doctor visit form                      []                                 ["Sara Alotaibi","0501234567"]
+
+== the builder's later tests-first commits, each run before and on its fix (unit, Linux)
+2be29212 (Tests first: a page's title taken for somebody else's headin):  Tests 14 failed | 316 passed (330)
+5d3a9a30 (A page's title no longer leaves its form empty, and a contac):  Tests 330 passed (330)
+3443c5fb (Tests first: under "Clinic doctor" or «مدير المرك�):  Tests 37 failed | 370 passed (407)
+b553e625 (A title is told from a person by its main word, and the offi):  Tests 415 passed (415)
+00c6fbbf (Test first: «المتقدم ٢» and "Applicant B" are read):  Tests 17 failed | 239 passed (256)
+860afe80 (My details: «المتقدم ٢» and "Applicant B" are anot):  Tests 256 passed (256)
+524a6226 (Test first: ordinary labels of the person's own that stay em):  Tests 83 failed | 313 passed (396)
+c4e02024 (My details: ordinary labels of the person's own are filled a):  Tests 398 passed (398)
+
+== the six first lines left, the same before A33 (row A35)
+School principal         before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+Hospital pharmacist      before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+Visit host               before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+Application assessor     before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+مستقبل الطلب  before A33: ["سارة العتيبي","0501234567"] c4e02024: ["سارة العتيبي","0501234567"] 84bbb986: ["سارة العتيبي","0501234567"]
+جهة العمل        before A33: ["سارة العتيبي","0501234567"] c4e02024: ["سارة العتيبي","0501234567"] 84bbb986: ["سارة العتيبي","0501234567"]
+
+== the judge's run at 84bbb986 (the six unit failures are A35's lines in judge.titles.test.ts)
+install exit 0
+web build at 84bbb986 exit 0
+=== unit tests at 84bbb986: ai, forms, ask, i18n, tour, support, silent catches, with the judge's five files
+     × under "School principal" nothing of the person's own is ticked 6ms
+     × under "Hospital pharmacist" nothing of the person's own is ticked 1ms
+     × under "Visit host" nothing of the person's own is ticked 1ms
+     × under "Application assessor" nothing of the person's own is ticked 1ms
+     × under "مستقبل الطلب" nothing of the person's own is ticked 1ms
+     × under "جهة العمل" nothing of the person's own is ticked 0ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "School principal" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "Hospital pharmacist" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "Visit host" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "Application assessor" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "مستقبل الطلب" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "جهة العمل" nothing of the person's own is ticked
+ Test Files  1 failed | 75 passed | 1 skipped (77)
+      Tests  6 failed | 1600 passed | 6 skipped (1612)
+=== browser tests at 84bbb986
+  73 passed (10.7m)
