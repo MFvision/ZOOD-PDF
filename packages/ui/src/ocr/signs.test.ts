@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import type { GreyLine } from './lines';
+import { rangesInOrder, withSigns } from './signs';
+
+describe('the signs between the digits', () => {
+  /** Digits drawn as bars 20 high standing on row 30, and dots at `dots` ([x, bottom, size, width]). */
+  const cell = (bars: number, dots: [number, number, number, number?][]): GreyLine => {
+    const page: GreyLine = { width: 40 + 16 * bars, height: 44, data: new Uint8Array((40 + 16 * bars) * 44).fill(255) };
+    const ink = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y += 1) page.data.fill(0, y * page.width + x0, y * page.width + x1);
+    };
+    for (let k = 0; k < bars; k += 1) ink(10 + 16 * k, 10, 16 + 16 * k, 30);
+    for (const [x, bottom, size, width] of dots) ink(x, bottom - size, x + (width ?? size), bottom);
+    return page;
+  };
+  const signed = (page: GreyLine, text: string) => withSigns(page, { text, box: [4, 0, page.width - 4, 44], confidence: 90, line: 0 });
+  const read = (page: GreyLine, text: string) => signed(page, text).word.text;
+  it('are put back where they stand in the print', () => {
+    expect(read(cell(3, [[35, 30, 3]]), '911')).toBe('91.1');
+    expect(read(cell(3, [[19, 30, 3]]), '711')).toBe('7.11');
+    expect(read(cell(2, [[19, 30, 3]]), '3:1')).toBe('3.1');
+    expect(read(cell(2, [[18, 22, 2, 6]]), '57')).toBe('5-7');
+    expect(read(cell(4, [[35, 30, 3], [35, 20, 3]]), '1030')).toBe('10:30');
+    expect(read(cell(4, [[19, 35, 5]]), '1200')).toBe('1,200');
+    // Read as a digit of its own.
+    expect(read(cell(3, [[35, 30, 3]]), '2155')).toBe('21.5');
+    expect(read(cell(3, [[35, 30, 3]]), '9959')).toBe('99.9');
+  });
+  it('are a stroke where the shape between the digits leans', () => {
+    /** Two digits with a stroke between them, `lean` pixels from its foot to its top. */
+    const parted = (lean: number, text: string) => {
+      const page = cell(3, []);
+      for (let y = 10; y < 30; y += 1) {
+        page.data.fill(255, y * page.width + 17, y * page.width + 41);
+        const x = 25 + Math.round((lean * (29 - y)) / 19);
+        page.data.fill(0, y * page.width + x, y * page.width + x + 3);
+      }
+      return read(page, text);
+    };
+    expect(parted(8, '12')).toBe('1/2');
+    expect(parted(8, '1/2')).toBe('1/2');
+    expect(parted(8, '1-2')).toBe('1/2');
+    // Made a digit of, it is a stroke all the same; a 1 in italics leans less, and stays.
+    expect(parted(8, '172')).toBe('1/2');
+    expect(parted(8, '142')).toBe('142');
+    expect(parted(4, '112')).toBe('112');
+    // Upright, it is a digit nobody read, or a rule: the number stays as it was.
+    expect(parted(0, '12')).toBe('12');
+  });
+  it('are not made of a speck elsewhere, or where the digits are not all told apart', () => {
+    expect(read(cell(3, []), '911')).toBe('911');
+    expect(read(cell(3, [[19, 35, 5], [35, 30, 3]]), '99.9')).toBe('99.9');
+    expect(read(cell(4, [[19, 30, 3]]), '1,200')).toBe('1,200');
+    expect(read(cell(2, [[19, 30, 3], [19, 18, 3]]), '3:1')).toBe('3:1');
+    expect(read(cell(3, [[35, 18, 3]]), '911')).toBe('911');
+    expect(read(cell(3, [[3, 30, 3]]), '911')).toBe('911');
+    expect(read(cell(3, [[35, 30, 3]]), '91111')).toBe('91111');
+    expect(read(cell(3, []), '9111')).toBe('9111');
+    expect(read(cell(3, [[35, 30, 3]]), '9-11')).toBe('9-11');
+  });
+});
+
+
+it('a digit missing or made up is noticed by the shapes in the print', () => {
+  const page: GreyLine = { width: 100, height: 44, data: new Uint8Array(4400).fill(255) };
+  const bar = (x: number, wide: number) => {
+    for (let y = 10; y < 30; y += 1) page.data.fill(0, y * 100 + x, y * 100 + x + wide);
+  };
+  for (const x of [10, 26, 42]) bar(x, 6);
+  const off = (text: string) => withSigns(page, { text, box: [4, 0, 96, 44], confidence: 58, line: 0 }).unclear;
+  expect(off('17')).toBe(true);
+  expect(off('147')).toBe(false);
+  expect(off('1147')).toBe(true);
+  // Digits that touch are fewer shapes, and a word is not a number.
+  bar(58, 20);
+  expect(off('11,475')).toBe(false);
+  expect(off('Ro')).toBe(false);
+});
+
+it('a range is written from its beginning where the line is read from the right', () => {
+  const read = (...texts: string[]) => rangesInOrder(texts.map((text) => ({ text, box: [0, 0, 10, 10], confidence: 90, line: 0 }))).map((w) => w.text).join(' ');
+  expect(read('من', '7-5', 'أيام')).toBe('من 5-7 أيام');
+  expect(read('٧-٥')).toBe('٥-٧');
+  // On its own in Latin digits it stands as printed, and so does a phone's number.
+  expect(read('7-5')).toBe('7-5');
+  expect(read('هاتف', '050-1234567')).toBe('هاتف 050-1234567');
+  expect(read('من', '5-7', 'أيام')).toBe('من 5-7 أيام');
+});

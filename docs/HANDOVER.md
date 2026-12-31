@@ -131,7 +131,9 @@ unread. Not released.
   to `ocr/lines.ts` done.
 - **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
   not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
-  cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
+  cell is not seen. A V, IV or II alone, or an S that is a 5, can be read as the other; the page is
+  then named. `pdftotext` joins a number to the Arabic word after it («911غرام») in any PDF, one
+  printed by Chrome too; Chrome's own reader and ZOOD give «911 غرام». A number read wrong
   with as many digits as the print has is not noticed: amounts off a poor scan need checking.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)

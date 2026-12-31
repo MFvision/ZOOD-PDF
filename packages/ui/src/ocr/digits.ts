@@ -41,6 +41,7 @@ export const DIGIT_ALONE_SURE = 0.98;
  * it («40,330» on a page of Latin numbers looked like «٤٠،٣٣٠», at 0.63).
  */
 const QUITE_SURE = 0.9;
+const HALF_READ = 0.75;
 /**
  * To the network a speck, a scratch and a ring are ٠, ١, ٥, ٦ and ٩, and dirt
  * beside a good table was written as «٠٠١» (2026-12-31). A number of those
@@ -121,8 +122,8 @@ function settled(run: Said[]): Said[] {
   return run.map((s, i) => {
     if (!s.mark) return s;
     const fraction = i === marks[marks.length - 1] && tail !== 3;
-    // A mark it is sure of stands, unless other marks show it to be of the other kind; the Arabic comma is how many typefaces draw «٬».
-    if (s.sure >= QUITE_SURE && s.sign !== '،' && (groups.length === 2 || !fraction || FRACTION.includes(s.sign))) return s;
+    // A mark it is sure of stands, unless the digits show it to be of the other kind («١٢,٥٠» is no thousand); the Arabic comma is how many typefaces draw «٬».
+    if (s.sure >= QUITE_SURE && s.sign !== '،' && (!fraction || FRACTION.includes(s.sign))) return s;
     return { ...s, sign: fraction ? s.mark.fraction : s.mark.thousands, sure: s.mark.sure };
   });
 }
@@ -263,6 +264,7 @@ function inLine(words: readonly LineWord[]): LineWord[] {
   return out;
 }
 
+const ENGLISH_WORD = /[A-Za-z]{2}/;
 /** Of those, the ones that are no word or name in English either: «vo» is ٧٥ however sure Tesseract was of it. */
 const NO_WORD = /^(?:[Vv][vo]|aq)$/;
 /** The words Tesseract makes of ٧, ٧١, ٧٥, ٨٧ and ٩٩ where nothing beside them says better. */
@@ -273,11 +275,15 @@ const LOOKS_LIKE = /^(?:\u0627?\u0644\u0627|[AVOaqgov0-9]{2,3})$/;
  * table's cell ٧ came back as «لا» at 80 and ٨٧ as «AV» at 92 (2026-12-31).
  * The network tells them apart: over «لا», «إلا» and «AV» in print it saw no
  * number at all. It is not so sure of «OV» and «TV», so letters of English
- * have to be less than sure, and it as sure as it gets.
+ * have to be less than sure, and it as sure as it gets. A number of two digits
+ * or more that fills the place of an unsure word is taken over any («كل» at 66
+ * and «0-لا» at 80, both in place of numbers it was sure of).
  */
 function standsFor(word: LineWord, run: DigitRun, width: number): boolean {
   const said = word.text.replace(/[\u200E\u200F]/g, '');
-  if (!LOOKS_LIKE.test(said) || !/[٢-٩]/.test(run.text) || spread(word.box) > 1.5 * width) return false;
+  if (!/[٢-٩]/.test(run.text) || spread(word.box) > 1.5 * width) return false;
+  if (run.sure >= 0.995 && word.confidence < 85 && !ENGLISH_WORD.test(said) && (run.text.match(DIGITS)?.length ?? 0) >= 2) return true;
+  if (!LOOKS_LIKE.test(said)) return false;
   return /[A-Za-z]/.test(said) && !NO_WORD.test(said) ? run.sure >= 0.995 && word.confidence < 95 : run.sure >= DIGIT_ALONE_SURE;
 }
 
@@ -309,14 +315,17 @@ export function withNumbers(
           // A word, or a longer stretch the number is only a part of.
           (sureArabic(word) ||
           (LETTERS.test(word.text) && (spread(word.box) > 1.5 * spread(box) || word.confidence >= 80)) ||
-          (/[0-9]/.test(word.text) && (plain ? word.confidence >= 80 : run.sure < QUITE_SURE && word.confidence >= 60))),
+          // One number read as several is a number half read.
+          (/[0-9]/.test(word.text) && (plain ? word.confidence >= 80 : run.sure < (under.length > 1 ? HALF_READ : QUITE_SURE) && word.confidence >= 60))),
       )
     )
       continue;
     const number: LineWord = { text: inReadingOrder(run.text), box, confidence: Math.round(run.sure * 100), line: line.number };
     const print = NOT_DIRT.test(run.text);
+    // Tesseract saw digits there too, one by one: «0 2» for a ٠٫٥.
+    const pieces = under.length > 1 && under.every((word) => /[0-9]/.test(word.text));
     // One digit nothing was read under may be a speck: a ٣ is not, a ١ may be.
-    if (run.sure < (digits < 2 ? DIGIT_ALONE_SURE : print ? DIGIT_SURE : DIRT_SURE) || (under.length === 0 && digits < 2 && !print)) {
+    if (run.sure < (digits < 2 ? DIGIT_ALONE_SURE : print || pieces ? DIGIT_SURE : DIRT_SURE) || (under.length === 0 && digits < 2 && !print)) {
       if (run.sure >= (digits < 2 ? SEEN_ALONE : SEEN)) unsure.push(number);
       continue;
     }
@@ -343,5 +352,33 @@ export function settleAlone(byLine: readonly LineWord[][], unsure: readonly Line
     if (alone(word) && mates.length > 0) out[word.line] = inLine([...out[word.line]!, word]);
     else unclear += 1;
   }
+  return { byLine: out, unclear };
+}
+
+/** V, I and o have the shapes of ٧, ١ and ٥: nothing in the print tells «IV» from ١٧. */
+const EITHER = /^[٧١٥]{1,3}$/;
+const AS_LETTER: Record<string, string> = { '٧': 'V', '١': 'I', '٥': 'o' };
+
+/**
+ * Cells that could be a number or a letter, settled by what stands above and
+ * under them: among codes of letters («A4», «XL») a ٧ is a V. Alone on its
+ * line with neither a number nor a code to go by, it stays the number it
+ * likely is, and is one more thing the person is told to look at (`unclear`).
+ */
+export function settleLetters(byLine: readonly LineWord[][]): { byLine: LineWord[][]; unclear: number } {
+  const cells = byLine.flatMap((words) => (words.length === 1 ? words : []));
+  const codes = cells.filter((word) => /^[A-Za-z][A-Za-z0-9]{0,4}$/.test(word.text) && word.confidence >= 80);
+  // Numbers of any length count, and on any line: a page of Arabic digits has no V in its columns.
+  const numbers = byLine.flat().filter((word) => /[٢-٤٦٨٩٠]/.test(word.text) && !/[\p{L}0-9]/u.test(word.text));
+  let unclear = 0;
+  const out = byLine.map((words) => {
+    const [word] = words;
+    if (words.length !== 1 || !word || !EITHER.test(word.text)) return [...words];
+    const beside = (other: LineWord) => shared(other.box, word.box) >= 0.5 * Math.min(spread(word.box), spread(other.box));
+    const [letters, figures] = [codes.filter(beside).length, numbers.filter(beside).length];
+    if (letters > figures) return [{ ...word, text: [...word.text].map((c) => AS_LETTER[c]).join('') }];
+    if (figures === 0 && numbers.length === 0) unclear += 1;
+    return [word];
+  });
   return { byLine: out, unclear };
 }

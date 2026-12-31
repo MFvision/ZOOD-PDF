@@ -33,5 +33,4 @@ jobs:
       - run: uname -m && pnpm install --frozen-lockfile && pnpm build:core && pnpm --filter @warraq/web build
       - run: pnpm --filter @warraq/web exec playwright test e2e/ocr.spec.ts --repeat-each=2
         env:
-          WARRAQ_OCR_TRACE: '1'
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'

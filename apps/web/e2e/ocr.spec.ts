@@ -48,13 +48,6 @@ async function saveAs(page: Page, path: string): Promise<Buffer> {
 test.describe('Scan & OCR gives scanned pages a text layer, on this device', () => {
   test.setTimeout(300_000);
 
-  // WARRAQ_OCR_TRACE=1 prints how lines with a number in an English word were read (`ocr/engine.ts`, traceNumbers).
-  test.beforeEach(async ({ page }) => {
-    if (!process.env.WARRAQ_OCR_TRACE) return;
-    page.on('console', (message) => message.text().startsWith('ocr:') && console.log(message.text()));
-    await page.addInitScript(() => localStorage.setItem('warraq.ocr.trace', '1'));
-  });
-
   test('a 300 dpi Arabic scan reads almost word for word, and the layer is saved', async ({
     page,
     stayLocal: _,
@@ -287,16 +280,32 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(said).toContain('No text could be read on these pages: 2–5.');
   });
 
+  // The items of the lists in list.pdf and signs.pdf, each with its quantity.
+  const ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس'];
+  const rows = (quantities: string[]) => ITEMS.map((item, k) => tight(item + quantities[k]!));
+  const lines = (t: string | undefined) => (t ?? '').split('\n').map(tight).filter(Boolean);
+
   test('a list of short names and small quantities is read line by line, and smudged amounts are told of', async ({ page, stayLocal: _ }) => {
     const { said, text } = await readFixture(page, 'list');
     // Not one of these lines used to be read, on either page, and nothing said so (2026-12-31).
-    const items = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس'];
-    const rows = (quantities: string[]) => items.map((item, k) => tight(item + quantities[k]!));
-    const lines = (t: string | undefined) => (t ?? '').split('\n').map(tight).filter(Boolean);
     expect(lines(text[0])).toEqual(rows(['٣', '٢', '١', '٤', '٥', '٧', '٨٧', '٦', '٩٩', '١٥٠', '٩', '٧٥']));
     expect(lines(text[1])).toEqual(rows(['3', '7.5', '1', '1/2', '75', '7', '1,200', '20', '100', '8', '400', '12']));
     // Two smudged amounts are not guessed at, and the page is named.
     expect(said).toContain('Some print on these pages was too unclear to read and may be missing: 3.');
+  });
+
+  test('points and strokes, yes and no, and codes keep what the page says', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'signs');
+    // 1/2 was saved as 172, 5-7 as 57, most «لا» as nothing, V as ٧ and A4 as «4م», and nothing said so (2026-12-31).
+    expect(lines(text[0])).toEqual(rows(['7.5', '1/2', '3.14', '21.5', '5-7', '10.25', '1,500', '0.5', '99.9', '12.75', '1/4', '2.5']));
+    expect(lines(text[1])).toEqual(rows(['نعم', 'لا', 'لا', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'لا', 'نعم', 'لا', 'لا']));
+    // The 5 of A5 has the shape of an S, and is read as one: the page is named, and it alone.
+    const codes = rows(['V', 'A4', 'IV', 'B12', 'XL', 'V', 'C3', 'VI', 'AB', 'A5', 'IV', 'M6']);
+    expect(lines(text[2]).map((line) => line.replace(/AS$/, 'A5'))).toEqual(codes);
+    if (lines(text[2]).join() !== codes.join()) expect(said).toContain('too unclear to read and may be missing: 3.');
+    else expect(said).not.toMatch(/may be missing: [124]/);
+    // In a line of Arabic a range keeps its order, and a number stands apart from the next word.
+    for (const said of ['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام']) expect(text[3]).toContain(said);
   });
 
   test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {

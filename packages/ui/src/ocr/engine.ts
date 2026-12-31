@@ -16,10 +16,10 @@ import {
   looser,
   maybeEleven,
   mergeEnglish,
-  missesDigit,
   numbersOnly,
   readingOrder,
   sampleLines,
+  saysAnything,
   scaleBoxes,
   sheetChunks,
   sheetLine,
@@ -29,12 +29,12 @@ import {
   toPgm,
   turnedBack,
   unreadLines,
-  withPoint,
 } from './lines';
 import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
-import { digitLine, settleAlone, surest, withNumbers } from './digits';
-import type { DigitRun } from './digits';
+import { CODE_LETTERS, closer, codeCells, settleCodes } from './codes';
+import { rangesInOrder, withSigns } from './signs';
+import { digitLine, settleAlone, settleLetters, surest, withNumbers } from './digits';
 
 /**
  * Tesseract (Apache-2.0) in a worker, with everything it needs served from
@@ -197,11 +197,12 @@ async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readon
     }
     cuts.forEach(({ plain: { box, scale }, number }, k) => {
       const runs = surest(answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
-      traceRuns(number, said[number]!, answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
       said[number] = withNumbers(said[number]!, runs, { number, box, scale }, unsure);
     });
   }
-  const settled = settleAlone(said, unsure);
+  const alone = settleAlone(said, unsure);
+  const letters = settleLetters(alone.byLine);
+  const settled = { byLine: letters.byLine, unclear: alone.unclear + letters.unclear };
   uiLog(`ocr: numbers looked for on ${boxes.length} lines in ${Date.now() - started} ms; ${settled.unclear} unclear`);
   return settled;
 }
@@ -268,11 +269,14 @@ async function tesseract(languages: readonly OcrLanguage[]) {
     });
     uiLog(`ocr: Tesseract ready in ${Date.now() - started} ms`);
     let mode: PSM | null = null;
+    let held = '';
     return {
-      async read(image: HTMLCanvasElement | Uint8Array, next: PSM): Promise<TessPage> {
-        if (mode !== next) {
-          await worker.setParameters({ tessedit_pageseg_mode: next });
+      /** `letters`: the only characters it may read; all of them when left out. */
+      async read(image: HTMLCanvasElement | Uint8Array, next: PSM, letters = ''): Promise<TessPage> {
+        if (mode !== next || held !== letters) {
+          await worker.setParameters({ tessedit_pageseg_mode: next, tessedit_char_whitelist: letters });
           mode = next;
+          held = letters;
         }
         const { data } = await worker.recognize(image as unknown as Blob, {}, { blocks: true });
         return data as TessPage;
@@ -316,43 +320,6 @@ const DOUBTFUL_PAGE = 60;
  * lost words (`models/README.md`, 2026-12-31).
  */
 const UNSURE_LINE = 75;
-
-/**
- * TEMPORARY (2026-12-31), until a run on an Apple-silicon Mac confirms that
- * its doubled invoice number came of two readings laid on each other (seen
- * here for 267 of 2304 cuts of the line, a few pixels apart): where a
- * number stands in an English word, both readings of its line and what was
- * kept go to the debug log — as shapes ("L" a Latin letter, "ع" an Arabic
- * one, "9" a digit), never the document's words. With `warraq.ocr.trace` set
- * in the browser's storage the console says them too.
- */
-function traceNumbers(arabic: readonly LineWord[], english: readonly LineWord[], kept: readonly LineWord[]): void {
-  const shape = (words: readonly LineWord[], line: number) =>
-    words
-      .filter((word) => word.line === line)
-      .map((word) => `${word.text.replace(/\p{Script=Arabic}/gu, (c) => (/\p{N}/u.test(c) ? '9' : 'ع')).replace(/[A-Za-z]/g, 'L').replace(/\p{N}/gu, '9')}·${Math.round(word.confidence)}@${Math.round(word.box[0])}-${Math.round(word.box[2])}`)
-      .join(' ');
-  for (const line of new Set([...kept, ...english].filter((word) => /[A-Za-z]/.test(word.text) && /\d{4}/.test(word.text)).map((word) => word.line))) {
-    const said = `ocr: number in English, line ${line}: arabic [${shape(arabic, line)}] english [${shape(english, line)}] kept [${shape(kept, line)}]`;
-    uiLog(said);
-    try {
-      if (globalThis.localStorage?.getItem('warraq.ocr.trace')) console.info(said);
-    } catch {
-      // No storage here: the debug log has it.
-    }
-  }
-}
-
-/** Temporary, with `traceNumbers`: the Arabic numbers the network read, how sure it was and what stood there, only where the trace is switched on. */
-function traceRuns(line: number, words: readonly LineWord[], plain: readonly DigitRun[], strong: readonly DigitRun[]): void {
-  try {
-    if (plain.length + strong.length === 0 || !globalThis.localStorage?.getItem('warraq.ocr.trace')) return;
-    const say = (runs: readonly DigitRun[]) => runs.map((run) => `${run.text}·${run.sure.toFixed(2)}`).join(' ');
-    console.info(`ocr: Arabic numbers, line ${line}: plain [${say(plain)}] strong [${say(strong)}] words [${words.map((w) => `${w.text}·${Math.round(w.confidence)}`).join(' ')}]`);
-  } catch {
-    // No storage here: nothing to trace.
-  }
-}
 
 /** What a reading is worth: its words, each counted by how sure Tesseract was of it. */
 function weight(words: readonly { confidence: number }[]): number {
@@ -401,9 +368,10 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
   };
   /**
    * `boxes` read off sheets of at most `SHEET_MAX_PIXELS` each: the words,
-   * their `line` the index into the returned placements.
+   * their `line` the index into the returned placements. `print`: the page is
+   * known to have print on it.
    */
-  const readSheets = async (reader: Awaited<ReturnType<typeof tesseract>>, grey: GreyLine, boxes: readonly Box[], strengthen: boolean) => {
+  const readSheets = async (reader: Awaited<ReturnType<typeof tesseract>>, grey: GreyLine, boxes: readonly Box[], strengthen: boolean, print: boolean) => {
     const placed: Placement[] = [];
     const words: LineWord[] = [];
     for (const chunk of sheetChunks(boxes)) {
@@ -422,7 +390,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       if (lost.length > 0) {
         const again = buildSheet(grey, lost.map(({ box }) => box), strengthen);
         const block = sheetWords(await reader.read(toPgm(again.sheet), PSM.SINGLE_BLOCK), again.placements, again.placements.map((_, k) => k));
-        const clear = clearAgain(lost.map((_, k) => block.filter((word) => word.line === k)), words);
+        const clear = clearAgain(lost.map((_, k) => block.filter((word) => word.line === k)), words, print);
         lost.forEach(({ id }, k) => words.push(...clear[k]!.map((word) => ({ ...word, line: id }))));
       }
       placed.push(...placements);
@@ -430,8 +398,8 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     return { words, placed };
   };
   /** The lines read, in English too where the first reading does not bear out Arabic; `null` when no line could be cut. */
-  const readByLines = async (grey: GreyLine, boxes: readonly Box[], strengthen = false): Promise<LineWord[] | null> => {
-    const first = await readSheets(primary, grey, boxes, strengthen);
+  const readByLines = async (grey: GreyLine, boxes: readonly Box[], strengthen = false, print = false): Promise<LineWord[] | null> => {
+    const first = await readSheets(primary, grey, boxes, strengthen, print);
     if (first.placed.length === 0) return null;
     if (others.length === 0) return first.words;
     const byLine: LineWord[][] = first.placed.map(() => []);
@@ -439,11 +407,29 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     const asked = byLine.flatMap((line, k) => (asksEnglish(line) ? [k] : []));
     if (asked.length === 0) return first.words;
     const reader = await (english ??= tesseract(['eng']));
-    const again = await readSheets(reader, grey, asked.map((k) => first.placed[k]!.box), strengthen);
+    const again = await readSheets(reader, grey, asked.map((k) => first.placed[k]!.box), strengthen, print || saysAnything(first.words));
     const read = again.words.flatMap((word) => (asked[word.line] === undefined ? [] : [{ ...word, line: asked[word.line]! }]));
     const merged = mergeEnglish(first.words, withEnglish ? read : numbersOnly(read));
-    traceNumbers(first.words, read, merged);
     return merged;
+  };
+  /** The codes in the page's tables, each read once more as nothing but capitals and digits (`codes.ts`). */
+  const readCodes = async (grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<{ byLine: readonly LineWord[][]; unclear: number }> => {
+    const cells = codeCells(byLine);
+    if (cells.length === 0) return { byLine, unclear: 0 };
+    const reader = others.length === 0 ? primary : await (english ??= tesseract(['eng']));
+    const again: LineWord[][][] = [];
+    // Cut as it was, and a little closer: a code one cut makes something else of, the other mostly reads.
+    for (const cuts of [cells.map((k) => boxes[k]!), cells.map((k) => closer(boxes[k]!))]) {
+      const read: LineWord[][] = cells.map(() => []);
+      for (const chunk of sheetChunks(cuts)) {
+        const { sheet, placements } = buildSheet(grey, cuts.slice(chunk.start, chunk.start + chunk.count));
+        // A closer cut may leave nothing: then no line of the sheet can be told, and none is taken.
+        if (placements.length !== chunk.count) continue;
+        for (const word of sheetWords(await reader.read(toPgm(sheet), PSM.SINGLE_BLOCK, CODE_LETTERS), placements, placements.map((_, k) => chunk.start + k))) read[word.line]?.push(word);
+      }
+      again.push(read);
+    }
+    return settleCodes(grey, byLine, cells, again);
   };
   /** How surely a few lines of the page read, their contrast strengthened, once it is turned upright from `turn`. */
   const surenessFrom = async (grey: GreyLine, boxes: readonly Box[], turn: Turn): Promise<number> => {
@@ -483,10 +469,11 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       // strengthened, then cut wider too, and the surest reading of each kept.
       const byLine: LineWord[][] = boxes.map(() => []);
       for (const word of words) byLine[word.line]?.push(word);
+      const print = saysAnything(words);
       for (const wide of [false, true]) {
         const unsure = byLine.flatMap((line, k) => (sureness(line) < UNSURE_LINE || maybeEleven(line) ? [k] : []));
         if (unsure.length === 0) break;
-        const again = (await readByLines(grey, unsure.map((k) => (wide ? looser(boxes[k]!) : boxes[k]!)), true)) ?? [];
+        const again = (await readByLines(grey, unsure.map((k) => (wide ? looser(boxes[k]!) : boxes[k]!)), true, print)) ?? [];
         let better = 0;
         for (const [n, k] of unsure.entries()) {
           const strong = again.filter((word) => word.line === n);
@@ -499,7 +486,9 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       }
       // The Arabic model does not know Arabic-Indic digits.
       const numbers = languages.includes('ara') ? await readNumbers(grey, boxes, byLine) : { byLine, unclear: 0 };
-      words = numbers.byLine.flat().map((word) => withPoint(grey, word));
+      const codes = await readCodes(grey, boxes, numbers.byLine);
+      const checked = codes.byLine.flatMap(rangesInOrder).map((word) => withSigns(grey, word));
+      words = checked.map(({ word }) => word);
       // A page the lines did not suit (its lines turned, say, where the
       // straightening could not measure it) reads with little confidence:
       // it is read the old way too, and the better reading kept.
@@ -511,7 +500,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
           return upright(whole);
         }
       }
-      const unclear = Math.max(numbers.unclear, unreadLines(boxes, numbers.byLine)) + words.filter((word) => missesDigit(grey, word)).length;
+      const unclear = Math.max(numbers.unclear, unreadLines(boxes, numbers.byLine)) + codes.unclear + checked.filter(({ unclear: off }) => off).length;
       return { ...(await upright(spaced(words))), unclear };
     } catch (error) {
       // Whatever went wrong line by line, the page is still read the old way.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, settleAlone, surest, withNumbers } from './digits';
+import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, settleAlone, settleLetters, surest, withNumbers } from './digits';
 import type { DigitRun } from './digits';
 import type { GreyLine, LineWord } from './lines';
 
@@ -62,12 +62,17 @@ describe('the numbers in what the network says', () => {
         ['٦٦٥,٨٢٦,٩٧', undefined, '٦٦٥٬٨٢٦٫٩٧'],
         ['١٬٢٣٤٬٥٦٧', '٫٬', '١٬٢٣٤٬٥٦٧'],
         ['٤٥٠٬٧٥', '٬٫', '٤٥٠٫٧٥'],
+        ['١٢٬٥٠', '٬٫', '١٢٫٥٠'],
         ['٤٨١٬٣٤١٬٥٩', '،٬٫', '٤٨١٬٣٤١٫٥٩'],
       ] as const) {
         const got = wavering(seen, like);
         expect(got.text).toBe(written);
         expect(got.sure).toBeGreaterThan(0.99);
       }
+    });
+    it('is a fraction before two digits, sure of a comma or not', () => {
+      const seen = [...'١٢,٥٠'].flatMap((c) => [c, null]);
+      expect(digitRuns(scores(seen), seen.length, white(2 * seen.length))[0]!.text).toMatch(/^١٢[٫.]٥٠$/);
     });
     it('is left unsure where a thousand and a fraction look the same, or the digits are no amount', () => {
       for (const seen of ['١٢٬٧٥٠', '١٢٣٤٬٥٦٬٧٨', '١٢٬٣٤٬٥٦', '١٢/٣٬٤']) expect(wavering(seen).sure).toBeLessThan(0.5);
@@ -142,6 +147,13 @@ describe('letters of the same shape', () => {
     for (const [read, confidence, number] of [['\u200Fلا\u200E', 82, '٧'], ['الا', 87, '٧١'], ['AV', 92, '٨٧'], ['Vo', 85, '٧٥'], ['aq', 91, '٩٩'], ['vo', 97, '٧٥']] as const)
       expect(said(withNumbers([word(read, 300, 340, confidence)], [run(number, 300, 338, 1)], line))).toBe(number);
   });
+  it('give way when they are an unsure word in the place of a longer number, or the number in pieces', () => {
+    expect(said(withNumbers([word('كل', 300, 340, 66)], [run('٣٫١٤', 300, 338, 1)], line))).toBe('٣٫١٤');
+    expect(said(withNumbers([word('0-لا', 300, 340, 80)], [run('٧-٥', 300, 338, 1)], line))).toBe('٧-٥');
+    expect(said(withNumbers([word('0', 300, 312, 91), word('2', 320, 340, 86)], [run('٠٫٥', 300, 340, 0.82)], line))).toBe('٠٫٥');
+    expect(said(withNumbers([word('كل', 300, 340, 90)], [run('٣٫١٤', 300, 338, 1)], line))).toBe('كل');
+    expect(said(withNumbers([word('كل', 300, 340, 66)], [run('٣٫١٤', 300, 338, 0.98)], line))).toBe('كل');
+  });
   it('stay where the network is not as sure, or the word is longer than the number', () => {
     for (const [read, confidence, number, sure] of [['OV', 84, '٥٧', 0.97], ['TV', 95, '٤٧', 1], ['Vo', 96, '٧٥', 0.91], ['AV', 96, '٨٧', 1], ['لا', 93, '٧', 0.9], ['لا', 93, '١', 1], ['هو', 90, '٧', 1]] as const) {
       const words = [word(read, 300, 340, confidence)];
@@ -170,6 +182,22 @@ describe('numbers seen and not taken', () => {
     expect(page([['٣', 1], ['١', 0.95], ['١٥٠', 0.8]])).toMatchObject({ byLine: [[{ text: '٣' }], [], []], unclear: 2 });
     // Hardly seen at all: dirt, and nobody is troubled with it.
     expect(page([['٣', 1], ['١', 0.6], ['٠٠', 0.4]]).unclear).toBe(0);
+  });
+});
+
+describe('a cell that could be a number or a letter', () => {
+  const column = (...cells: [string, number?][]) => {
+    const lines = cells.map(([text, x = 300], k): LineWord[] => [{ text, box: [x, 60 * k, x + 40, 60 * k + 40], confidence: 95, line: k }]);
+    const { byLine, unclear } = settleLetters(lines);
+    return [byLine.map(said).join(' '), unclear];
+  };
+  it('is what the others above and under it are', () => {
+    expect(column(['٧'], ['١٧'], ['A4'], ['XL'], ['١٢', 700], ['OK'])).toEqual(['V IV A4 XL ١٢ OK', 0]);
+    expect(column(['٧'], ['١٧'], ['٨'], ['٣٤'], ['A4'])).toEqual(['٧ ١٧ ٨ ٣٤ A4', 0]);
+  });
+  it('is told of where nothing says which', () => {
+    expect(column(['٧'], ['قلم', 700])).toEqual(['٧ قلم', 1]);
+    expect(column(['٧'], ['٢٠٢٦', 700])).toEqual(['٧ ٢٠٢٦', 0]);
   });
 });
 
