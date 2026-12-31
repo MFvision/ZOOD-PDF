@@ -47,6 +47,17 @@ async function boxOf(locator: Locator): Promise<Box> {
 }
 
 /**
+ * The foot of the page on screen, so that there is room for the tools under the text. On a slow machine (GitHub's,
+ * 2026-12-31) the click that placed the text was tried again, which leaves the page half way: there is none there, and
+ * they go above it, over the line before.
+ */
+async function toolsBelow(page: Page, first: Locator, words: string): Promise<void> {
+  await page.locator('.viewer').evaluate((view) => view.scrollTo(0, view.scrollHeight));
+  const text = await boxOf(block(first, words));
+  await expect.poll(async () => (await tools(first).boundingBox())!.y).toBeGreaterThan(text.y + text.height);
+}
+
+/**
  * A block's box measured from the corner of its page, in CSS px. From the
  * page, not the window: a notice opening above the page moves everything on
  * screen down by its height, which is no move of the text.
@@ -544,8 +555,7 @@ test.describe('the tools of a chosen text', () => {
     // A line close above it: the tools are below, where the text grows to.
     await addLine(page, first, 'Received by', { x: 0.1, y: 0.76 });
     await addLine(page, first, 'Sample line', EMPTY);
-    const [beside, text] = [(await tools(first).boundingBox())!, await boxOf(block(first, 'Sample line'))];
-    expect(beside.y).toBeGreaterThan(text.y + text.height);
+    await toolsBelow(page, first, 'Sample line');
     const spot = centre(await boxOf(tools(first).getByRole('button', { name: 'Larger' })));
     await page.mouse.move(spot.x, spot.y);
     for (let press = 0; press < 7; press += 1) {
@@ -566,7 +576,7 @@ test.describe('the tools of a chosen text', () => {
     const first = await enterEditText(page);
     await addLine(page, first, 'Received by', { x: 0.1, y: 0.76 });
     await addLine(page, first, 'Sample line', EMPTY);
-    await expect(tools(first)).toBeVisible();
+    await toolsBelow(page, first, 'Sample line');
     const above = centre(await boxOf(block(first, 'Received by')));
     await page.mouse.click(above.x, above.y);
     await expect(first.locator('.paragraph-editor-area')).toHaveValue('Received by');
