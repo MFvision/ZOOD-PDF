@@ -640,8 +640,8 @@ it." Not released.
   the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
   in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
   in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
-  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
-  own Extract and Split, nor by Combine.
+  without one, as it always has: the window and the batch now say so. The editor's own tools say it
+  since the same day (L10, the next section).
 - **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
 - **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
   the engine's page list loses that page while the renderer still counts and draws it, so a tool
@@ -783,6 +783,32 @@ it." Not released.
   `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
 - **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
   (crop), which the ring does not have.
+## What is taken from a protected file says that it opens without a password (2026-12-31, L10)
+
+A file that asks for a password was opened with it, pages were extracted in Organize, and the new
+file opened for anybody. The only words were "The pages were saved as a new file." The same silence
+was in Split, pages dragged to a new tab, pages inserted from a protected file, Combine, Export (to
+Word and the rest, by itself and as a step of a batch), tables saved from the AI tool, a report on
+two versions, and the archive (PDF/A) and print (PDF/X) copies. Not released.
+
+- **The choice, the same as for the quick window (G10): it is said, the copy is not protected.** The
+  file that was opened keeps its password. A copy with a password nobody asked for is one more file
+  its receiver cannot open.
+- **How it is said.** One line above the pages: "“Contract.pdf” asks for a password. What was taken
+  from it opens without one." It stays until it is closed, whatever tab is open by then
+  (`shell/OpenCopyNotice.tsx`, `state/openCopy.ts`). Undo takes it away with the pages that were
+  inserted. Export and the archive and print copies say it where they say what else changed, and the
+  batch beside the files' names.
+- **Who asks for a password.** `asksForPassword` in `state/openCopy.ts`: a password was typed to open
+  the file, or was given to it in Protect. A file that only limits printing or copying opens for
+  everybody, before and after: nothing is said. Nor for an attachment saved out of a protected file:
+  it is a file of its own, exactly as it was put in. Nor when Save was cancelled.
+- **Flatten form** refuses a protected file, as before, and now says why.
+- **Tests:** `e2e/protected-copies.spec.ts`, 13 (12 failed before), `batch/protectedCopies.test.ts`
+  (every step of a batch on a protected file, with the real engine) and two in the engine
+  (`pdfa.rs`, `pdfx.rs`).
+- **Not tried:** Windows and a Mac. **Not done:** the iPhone and iPad app. Its Extract, Split, Merge
+  and batch are written in Swift, and nothing in them says this (read in the code, not run).
 
 ## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
 

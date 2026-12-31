@@ -9,6 +9,7 @@ import { layerWords, writeTextLayer } from '../../ocr/layer';
 import type { FoundMatch } from '../../redact/findings';
 import { marksOf } from '../../redact/findings';
 import { useAppDispatch, useServices } from '../../state/AppContext';
+import { asksForPassword } from '../../state/openCopy';
 import { documentStem, saveBytes } from '../../state/saveFile';
 import { zipSync, strToU8 } from 'fflate';
 import { fitted, tooLong } from '../profile/fit';
@@ -329,6 +330,7 @@ const ZIP_KIND = { mime: 'application/zip', filter: { name: 'ZIP', extensions: [
 /** Tables read by the model (`answer`) or found on this device (`found`), for review and saving. */
 export function TablesReview({ answer, found, pageCount, name }: { answer?: string; found?: Table[]; pageCount: number; name: string }) {
   const { t } = useI18n();
+  const services = useServices();
   const tables = useMemo(() => found ?? parseTables(answer ?? '', pageCount), [answer, found, pageCount]);
   const [chosen, setChosen] = useState<ReadonlySet<number>>(() => new Set((tables ?? []).map((_, k) => k)));
   if (!tables) return <Unreadable answer={answer ?? ''} />;
@@ -337,14 +339,18 @@ export function TablesReview({ answer, found, pageCount, name }: { answer?: stri
   const stem = `${documentStem(name)} (${t('ai.tables.word')})`;
   const sheetName = (table: Table) => table.title || t('ai.tables.untitled', { n: tables.indexOf(table) + 1 });
 
-  const saveXlsx = () => void saveBytes(toXlsx(picked, sheetName), `${stem}.xlsx`, XLSX_KIND);
+  // Taken out of the open file, into one that anyone can open.
+  const save = async (...file: Parameters<typeof saveBytes>) => {
+    if ((await saveBytes(...file)) && asksForPassword(services.document, services.documentPassword)) services.tellOpen({ made: 'taken', names: [name] });
+  };
+  const saveXlsx = () => void save(toXlsx(picked, sheetName), `${stem}.xlsx`, XLSX_KIND);
   const saveCsv = () => {
     if (picked.length === 1) {
-      void saveBytes(strToU8(toCsv(picked[0]!)) as Uint8Array<ArrayBuffer>, `${stem}.csv`, CSV_KIND);
+      void save(strToU8(toCsv(picked[0]!)) as Uint8Array<ArrayBuffer>, `${stem}.csv`, CSV_KIND);
       return;
     }
     const files = Object.fromEntries(picked.map((table, k) => [`${stem} ${k + 1}.csv`, strToU8(toCsv(table))]));
-    void saveBytes(zipSync(files) as Uint8Array<ArrayBuffer>, `${stem}.zip`, ZIP_KIND);
+    void save(zipSync(files) as Uint8Array<ArrayBuffer>, `${stem}.zip`, ZIP_KIND);
   };
 
   return (
