@@ -11,7 +11,7 @@ use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Spaces, Stretch};
 use super::{
-    cut_line, direction_of_all, grow, line_cells, FoundTable, LineCell, PageItem, TableCell,
+    cut_line, direction_of_all, grow, line_cells, FoundTable, Ladder, LineCell, PageItem, TableCell,
 };
 
 /// Lines further apart than this many line heights end a table.
@@ -32,6 +32,9 @@ struct Row {
     /// Its narrow gaps: between two texts drawn apart, no space between them.
     narrow: Vec<(f32, f32)>,
     apart: Option<Vec<LineCell>>,
+    /// The two rules across it stands between, when they part rows: which
+    /// ladder of them, and which step.
+    step: Option<(usize, usize)>,
 }
 
 /// A text of `line` read from its own glyphs.
@@ -93,6 +96,7 @@ impl Row {
             line,
             cells,
             apart,
+            step: None,
         }
     }
 
@@ -207,7 +211,7 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
         placed = cells.iter().map(|c| places(c, &bands)).collect();
     }
     let cols = bands.len();
-    if !(2..=MOST_COLUMNS).contains(&cols) {
+    if !(2..=MOST_COLUMNS).contains(&cols) || cells.iter().all(|c| is_equation(c)) {
         return None;
     }
     let mut grid: Vec<Vec<Option<TableCell>>> = Vec::with_capacity(rows.len());
@@ -239,16 +243,30 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
         }
         grid.push(out);
     }
+    let mut places: Vec<(f32, f32)> = rows.iter().map(|r| (r.line.y, r.line.height)).collect();
+    for k in (1..rows.len()).rev() {
+        if rows[k].step.is_some() && rows[k].step == rows[k - 1].step && simple(&grid[k - 1..=k]) {
+            // Lines between the same two rules are one row.
+            let lower = grid.remove(k);
+            for (upper, lower) in grid[k - 1].iter_mut().zip(lower) {
+                if let (Some(upper), Some(lower)) = (upper, lower) {
+                    take_below(upper, lower);
+                }
+            }
+            let (y, height) = places.remove(k);
+            places[k - 1].1 = y + height - places[k - 1].0;
+        }
+    }
     let direction = direction_of_all(cells.iter().flatten().map(|c| c.text.as_str()));
     let mut widths: Vec<f32> = bands.windows(2).map(|w| w[1].0 - w[0].0).collect();
     widths.push(bands[cols - 1].1 - bands[cols - 1].0);
     // A row reaches down to the next; the last, to the foot of its line.
-    let heights = rows
+    let heights = places
         .iter()
         .enumerate()
-        .map(|(k, row)| match rows.get(k + 1) {
-            Some(next) => (next.line.y - row.line.y).max(row.line.height),
-            None => row.line.height,
+        .map(|(k, (y, height))| match places.get(k + 1) {
+            Some(next) => (next.0 - y).max(*height),
+            None => *height,
         })
         .collect();
     Some(FoundTable {
@@ -261,6 +279,36 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
         ruled: false,
         placed: true,
     })
+}
+
+/// Whether no cell of these rows spans columns.
+fn simple(rows: &[Vec<Option<TableCell>>]) -> bool {
+    let one = |c: &Option<TableCell>| c.as_ref().is_some_and(|c| c.columns == 1);
+    rows.iter().flatten().all(one)
+}
+
+/// `lower`, the next line of the same cell, made part of it.
+fn take_below(cell: &mut TableCell, lower: TableCell) {
+    if lower.text.is_empty() {
+        return;
+    }
+    if !cell.text.is_empty() {
+        cell.text.push(' ');
+    }
+    cell.text.push_str(&lower.text);
+    if let Some(bounds) = lower.bounds {
+        cell.bounds = grow(cell.bounds, bounds);
+    }
+}
+
+/// Whether a line is "this = that", which is no row of a table.
+fn is_equation(cells: &[LineCell]) -> bool {
+    cells
+        .iter()
+        .flat_map(|c| c.text.split_whitespace())
+        .filter(|word| *word == "=")
+        .count()
+        == 1
 }
 
 /// A text that reaches over its column and touches the next one's, parted
@@ -616,12 +664,43 @@ fn as_line(line: TextLine, cells: Vec<LineCell>) -> PageItem {
     }
 }
 
+/// Tells each row the step of a ladder of rules it stands on, where the
+/// rules part rows: about one line of several cells between each two.
+fn stand_on(rows: &mut [Row], ladders: &[Ladder]) {
+    for (at, ladder) in ladders.iter().enumerate() {
+        let step = |row: &Row| {
+            let middle = row.line.y + row.line.height / 2.0;
+            let k = ladder.ys.partition_point(|y| *y <= middle);
+            let inside = row.line.x >= ladder.from - 2.0
+                && row.line.x + row.line.width <= ladder.to + 2.0
+                && row.line.turned.is_none();
+            (inside && k > 0 && k < ladder.ys.len()).then(|| k - 1)
+        };
+        // For each step: its lines, and those of several cells.
+        let mut steps = vec![(0usize, 0usize); ladder.ys.len() - 1];
+        for row in rows.iter() {
+            if let Some(k) = step(row) {
+                steps[k].0 += 1;
+                steps[k].1 += usize::from(row.wide());
+            }
+        }
+        let rowed = steps.iter().filter(|s| s.1 == 1 && s.0 <= 6).count();
+        if rowed < 2 || rowed * 4 < steps.len() * 3 {
+            continue;
+        }
+        for row in rows.iter_mut().filter(|r| r.step.is_none()) {
+            row.step = step(row).map(|k| (at, k));
+        }
+    }
+}
+
 /// Lines outside every ruled table: runs of lines of several cells, close
 /// together, are tables; everything else is a line.
 pub(super) fn items(
     lines: Vec<TextLine>,
     stretches: &[&Stretch],
     glyphs: &[PositionedGlyph],
+    ladders: &[Ladder],
 ) -> Vec<PageItem> {
     let mut own: Vec<Vec<&Stretch>> = vec![Vec::new(); lines.len()];
     // Without drawn spaces a narrow gap says nothing.
@@ -650,12 +729,23 @@ pub(super) fn items(
     let near =
         |a: &TextLine, b: &TextLine| b.y - (a.y + a.height) <= ROW_GAP * a.height.max(b.height);
     let mut run: Vec<Row> = Vec::new();
-    let mut rows = lines
+    let mut rows: Vec<Row> = lines
         .into_iter()
         .zip(own)
         .map(|(line, own)| Row::of(line, &own, glyphs, spaces, narrow))
-        .peekable();
+        .collect();
+    stand_on(&mut rows, ladders);
+    let mut rows = rows.into_iter().peekable();
     while let Some(row) = rows.next() {
+        // Between the rules of one table every line is of it.
+        let ladder = |r: &Row| r.step.map(|s| s.0);
+        let last = run.last().and_then(ladder);
+        if row.step.is_some()
+            && (last == ladder(&row) || run.last().is_none_or(|l| near(&l.line, &row.line)))
+        {
+            run.push(row);
+            continue;
+        }
         if run.last().is_some_and(|last| !near(&last.line, &row.line)) {
             flush(&mut run, &mut items);
         }

@@ -35,7 +35,7 @@ pub(super) struct Inside {
 }
 
 /// Where `v` falls between `edges`: the index of the band, if inside.
-fn band(edges: &[f32], v: f32) -> Option<usize> {
+pub(super) fn band(edges: &[f32], v: f32) -> Option<usize> {
     if edges.len() < 2 || v < edges[0] || v > edges[edges.len() - 1] {
         return None;
     }
@@ -105,7 +105,7 @@ impl Grid {
 }
 
 /// The parts of `stretch` that the rules at `edges` pass between.
-fn parted(stretch: &Stretch, edges: impl Iterator<Item = f32>) -> Vec<Stretch> {
+pub(super) fn parted(stretch: &Stretch, edges: impl Iterator<Item = f32>) -> Vec<Stretch> {
     let mut parts = vec![stretch.clone()];
     for x in edges {
         let Some(last) = parts.pop() else { break };
@@ -344,10 +344,16 @@ fn unmerge(grid: &mut Grid, stretches: &[&Stretch]) {
         }
         let first = owner % cols;
         let inner = &grid.xs[first + 1..first + columns];
-        if own.iter().any(|p| inner.iter().any(|x| p.cut_at(*x))) {
+        // One text in many may run over into the next column.
+        let cut = own.iter().filter(|p| inner.iter().any(|x| p.cut_at(*x)));
+        if cut.count() * 10 > own.len() {
             continue;
         }
-        own.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        // Line by line, and along each from the left.
+        own.sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
+        for line in own.chunk_by_mut(|a, b| b.baseline - a.baseline <= 0.2 * a.size) {
+            line.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        }
         let shown = own.windows(2).any(|w| {
             (w[0].baseline - w[1].baseline).abs() <= 0.4 * w[0].size
                 && w[1].x0 - w[0].x1 >= APART * w[0].size
@@ -455,7 +461,13 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
         .iter()
         .filter(|k| rows[**k].2.iter().flatten().count() >= 2)
         .count();
-    if begins.len() < 3 || beside * 5 < begins.len() * 4 || begins.len() * 2 < rows.len() {
+    // Or those that begin one fill most columns, which wrapped lines do not.
+    let full = begins
+        .iter()
+        .filter(|k| rows[**k].2.iter().flatten().count() * 3 >= cols * 2)
+        .count();
+    let most = begins.len() * 2 >= rows.len() || full * 5 >= begins.len() * 4;
+    if begins.len() < 3 || beside * 5 < begins.len() * 4 || !most {
         return Vec::new();
     }
     begins
