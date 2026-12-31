@@ -65,8 +65,10 @@ export interface Shown {
   colour?: number;
 }
 
-/** Excel allows 255 characters; a longer code is not one of its own. */
-const MAX_CODE = 1_000;
+/** The longest code Excel allows; a longer one is not one of its own. */
+const MAX_CODE = 255;
+/** The most letters a format may make of one cell: as many as Excel shows in one. */
+const MAX_SHOWN = 1_024;
 /** What Excel fills a cell with when it holds a date it cannot show. */
 const HASHES = '########';
 /** 31 December 9999. */
@@ -593,7 +595,15 @@ export function writeValue(value: number, shape: NumberShape, from1904: boolean,
 export function writeText(text: string, shape: NumberShape): Shown {
   const section = shape.text;
   if (!section) return { text };
-  const shown = section.tokens.map((x) => (x.t === 'literal' ? x.v : x.t === 'text' || x.t === 'general' ? text : '')).join('');
-  const only = section.tokens.length === 1 && section.tokens[0]!.t === 'text';
-  return { text: only ? text : shown.trim(), ...(section.colour !== undefined ? { colour: section.colour } : {}) };
+  const places = section.tokens.filter((x) => x.t === 'text' || x.t === 'general').length;
+  // A long text is shown as it is: a code of many `@` would copy it into every one.
+  const asIs = section.tokens.length === 1 ? places === 1 : places > 0 && text.length > MAX_SHOWN;
+  let shown = '';
+  if (!asIs) {
+    for (const x of section.tokens) {
+      if (shown.length >= MAX_SHOWN) break;
+      shown += x.t === 'literal' ? x.v : x.t === 'text' || x.t === 'general' ? text : '';
+    }
+  }
+  return { text: asIs ? text : shown.slice(0, MAX_SHOWN).trim(), ...(section.colour !== undefined ? { colour: section.colour } : {}) };
 }

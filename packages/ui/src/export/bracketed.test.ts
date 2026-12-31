@@ -17,13 +17,12 @@ function sheetValues(rows: string[][]): (number | string | null)[][] {
 const column = (...texts: string[]) => sheetValues(texts.map((text) => ['x', text])).map((row) => row[1]);
 
 describe('a number in brackets: a loss, or a note', () => {
-  it('keeps a note’s number as text: alone, in a column of notes, beside amounts with decimals', () => {
+  it('keeps a note’s number as text: alone, or in a column of notes', () => {
     expect(parseNumber('(3)')).toBeNull();
     expect(parseNumber('(٣)')).toBeNull();
     expect(parseNumber('(12)')).toBeNull();
     expect(column('Note', '(3)', '(a)', '(12)')).toEqual(['Note', '(3)', '(a)', '(12)']);
     expect(column('إيضاح', '5', '(3)')).toEqual(['إيضاح', 5, '(3)']);
-    expect(column('Amount', '1,250.00', '(3)', '980.00')).toEqual(['Amount', 1250, '(3)', 980]);
     expect(column('Year', '2023', '2024', '(1)')).toEqual(['Year', 2023, 2024, '(1)']);
   });
 
@@ -36,6 +35,41 @@ describe('a number in brackets: a loss, or a note', () => {
     expect(column('Amount', '(1,250.00)', '(450)', '(5.00)', '($7)', '(3%)')).toEqual(['Amount', -1250, -450, -5, -7, -0.03]);
     expect(column('SAR 000', '1,250', '(12)', '(3)')).toEqual(['SAR 000', 1250, -12, -3]);
     expect(column('المبلغ', '١٬٢٥٠', '(٤٥٠)', '(٣)')).toEqual(['المبلغ', 1250, -450, -3]);
+  });
+
+  // A loss left as text makes its column's total wrong: the check of 2026-12-31 found these.
+  it('reads small losses in a small statement, and the two years of one side by side', () => {
+    const rows = [['SAR million', 'FY 2025', 'FY 2024'], ['Revenue', '85', '70'], ['Cost of sales', '(52)', '(48)'], ['Admin', '(12)', '(11)'], ['Zakat', '(5)', '(3)']];
+    expect(sheetValues(rows).slice(2)).toEqual([['Cost of sales', -52, -48], ['Admin', -12, -11], ['Zakat', -5, -3]]);
+    const thousands = [['SAR thousand', '2025', '2024'], ['Revenue', '4,850', '4,170'], ['Cost', '(2,952)', '(2,448)'], ['Admin', '(451)', '(450)'], ['Zakat', '(12)', '(11)']];
+    expect(sheetValues(thousands).slice(3)).toEqual([['Admin', -451, -450], ['Zakat', -12, -11]]);
+    expect(sheetValues([['Item', 'Q1', 'Q2'], ['Loss', '(5)', '(6)'], ['Revenue', '900', '800']])[1]).toEqual(['Loss', -5, -6]);
+    // Only losses, under a year or a word for an amount.
+    expect(column('2025', '(5)', '(3)')).toEqual([2025, -5, -3]);
+    expect(column('الخسارة', '(5)', '(3)')).toEqual(['الخسارة', -5, -3]);
+  });
+
+  it('reads losses beside any other amount: decimals, one small number, a dash', () => {
+    expect(column('الفرق', '(20)', '15', '(8)')).toEqual(['الفرق', -20, 15, -8]);
+    expect(column('x', '12.5', '(5)')).toEqual(['x', 12.5, -5]);
+    expect(column('Amount', '(1350)', '1200.50')).toEqual(['Amount', -1350, 1200.5]);
+    expect(column('x', '-', '(50)')).toEqual(['x', '-', -50]);
+  });
+
+  it('is not put off by one lettered note, or the word Ref. lower down', () => {
+    expect(column('x', '(450)', '(a)', '(i)', '(12)')).toEqual(['x', -450, '(a)', '(i)', -12]);
+    expect(column('Amount', '1,500', '(450)', 'Ref.', '(30)')).toEqual(['Amount', 1500, -450, 'Ref.', -30]);
+  });
+
+  it('reads a loss however its sign and currency stand', () => {
+    expect(['(-450)', '-(450)', 'SAR (5)', '(5) SAR', '(SAR 5)', '(5)%', '(٥) ر.س'].map((text) => parseNumber(text)?.value)).toEqual([-450, -450, -5, -5, -5, -0.05, -5]);
+    expect(parseNumber('(3) months')).toBeNull();
+  });
+
+  it('reads lines with the same columns together, where no table was found', () => {
+    const line = (...texts: string[]): PageItem => ({ kind: 'line', text: texts.join(' '), direction: 'ltr', cells: texts.map((text, k) => ({ text, x0: k * 100, x1: k * 100 + 50, direction: 'ltr' as const })) });
+    const rows = pageSheet([line('Revenue', '(3)', '85'), line('Cost', '(4)', '(52)'), line('Zakat', '(5)', '(5)')], 's').rows;
+    expect(rows.map((row) => row.slice(1).map((c) => (c?.value.kind === 'number' ? c.value.value : c?.value.text)))).toEqual([['(3)', 85], ['(4)', -52], ['(5)', -5]]);
   });
 
   it('does not make a year in brackets a loss', () => {
