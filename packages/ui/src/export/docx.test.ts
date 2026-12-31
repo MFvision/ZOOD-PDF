@@ -97,7 +97,7 @@ describe('Word export', () => {
   const xml = files['word/document.xml']!;
 
   it('is a zip of the parts a .docx needs, all well-formed UTF-8 XML', () => {
-    expect(Object.keys(files).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml']);
+    expect(Object.keys(files).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/fontTable.xml', 'word/styles.xml']);
     for (const [name, content] of Object.entries(files)) {
       expect(content.startsWith('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'), name).toBe(true);
       expect(() => assertWellFormed(content), name).not.toThrow();

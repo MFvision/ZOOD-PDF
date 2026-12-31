@@ -1,9 +1,15 @@
 import { strToU8, zipSync } from 'fflate';
 import type { PageSize, TextAlignment, TextLink } from '../core/types';
-import { linkedPieces, pageBlocks } from './structure';
-import type { ExportCell, ExportTable } from './structure';
+import { joinedRuns, mainLook, readable, readableRuns, styledPieces } from './looks';
+import type { MainLook, OwnLook, OwnRun } from './looks';
+import type { ExportFont } from './paragraphs';
+import { pageBlocks } from './structure';
+import type { ExportCell, ExportTable, LayoutTable } from './structure';
 import { cleanText } from './text';
 import type { ExportPage } from './text';
+import { DOCX_FONT, fontTableXml, wordFamily } from './wordFonts';
+
+export { DOCX_FONT };
 
 /**
  * Word, text only (ADR-0007): the document as flowing paragraphs, never its
@@ -19,9 +25,6 @@ const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-
-/** Installed with Word on Windows and macOS, with Arabic and Latin letters alike. */
-export const DOCX_FONT = 'Arial';
 
 /** A4, when a page's size cannot be used. */
 const FALLBACK_PAGE: PageSize = [595.28, 841.89];
@@ -56,8 +59,15 @@ interface DocxParagraph {
   fontSize: number | null;
   pageBreakBefore: boolean;
   links?: readonly TextLink[];
-  bold?: boolean;
-  italic?: boolean;
+  font?: ExportFont;
+  /** `RRGGBB`; black when absent. */
+  color?: string;
+  /** What is behind it, when not white. */
+  paper?: string;
+  /** Words of another look. */
+  runs?: readonly OwnRun[];
+  /** In a table's cell: no room above or below it, as the page's rows had none. */
+  close?: boolean;
 }
 
 /**
@@ -90,27 +100,29 @@ export class DocxLinks {
  * stretches as Word links. `styled`: a link looks like one (Word's own
  * Hyperlink style, blue and underlined); otherwise it keeps the look it
  * had, as on a page whose picture already draws it. Without `links` to
- * hold them, the text alone.
+ * hold them, the text alone. `runs`: the words of another look, for which
+ * `properties` is asked with it.
  */
 export function linkedRuns(
   text: string,
   textLinks: readonly TextLink[] | undefined,
-  properties: string,
+  properties: string | ((own?: OwnLook) => string),
   links: DocxLinks | undefined,
   content: (text: string) => string,
   styled = true,
+  runs?: readonly OwnRun[],
 ): string {
-  const run = (piece: string, style = '') => {
+  const run = (piece: string, look?: OwnLook, style = '') => {
     // The style comes first in a run's properties.
-    const rPr = `${style}${properties}`;
+    const rPr = `${style}${typeof properties === 'string' ? properties : properties(look)}`;
     return `<w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}${content(piece)}</w:r>`;
   };
-  return linkedPieces(text, links ? textLinks : undefined)
+  return styledPieces(text, links ? textLinks : undefined, runs)
     .filter((piece) => piece.text.length > 0)
     .map((piece) =>
       piece.uri && links
-        ? `<w:hyperlink r:id="${links.id(piece.uri)}">${run(piece.text, styled ? '<w:rStyle w:val="Hyperlink"/>' : '')}</w:hyperlink>`
-        : run(piece.text),
+        ? `<w:hyperlink r:id="${links.id(piece.uri)}">${run(piece.text, piece.look, styled ? '<w:rStyle w:val="Hyperlink"/>' : '')}</w:hyperlink>`
+        : run(piece.text, piece.look),
     )
     .join('');
 }
@@ -122,7 +134,7 @@ export const HYPERLINK_STYLE =
 
 /**
  * One paragraph. Element order inside `w:pPr` and `w:rPr` is fixed by the
- * schema (pageBreakBefore before bidi before jc; sz before szCs before rtl).
+ * schema (pageBreakBefore before bidi before spacing before jc; sz before szCs before rtl).
  *
  * Alignment follows Word's reading of `w:jc`, which is logical: in a
  * right-to-left paragraph "right" is its end, the left edge. Start alignment
@@ -132,13 +144,29 @@ function paragraphXml(p: DocxParagraph, links?: DocxLinks): string {
   const properties = [
     p.pageBreakBefore ? '<w:pageBreakBefore/>' : '',
     p.rtl ? '<w:bidi/>' : '',
+    p.close ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' : '',
     p.alignment === 'center' ? '<w:jc w:val="center"/>' : '',
     p.alignment === 'end' ? '<w:jc w:val="right"/>' : '',
     p.alignment === 'justify' ? '<w:jc w:val="both"/>' : '',
   ].join('');
-  const size = p.fontSize === null ? '' : `<w:sz w:val="${halfPoints(p.fontSize)}"/><w:szCs w:val="${halfPoints(p.fontSize)}"/>`;
-  const runProperties = `${p.bold ? '<w:b/><w:bCs/>' : ''}${p.italic ? '<w:i/><w:iCs/>' : ''}${size}${p.rtl ? '<w:rtl/>' : ''}`;
-  const runs = p.text.length > 0 ? linkedRuns(p.text, p.links, runProperties, links, runContent) : '';
+  const runProperties = (own?: OwnLook) => {
+    const font = own?.font ?? p.font;
+    const points = own?.size ?? p.fontSize;
+    const color = own?.color ?? p.color;
+    const face = font ? xmlAttribute(wordFamily(font.family)) : '';
+    // The schema's order: rFonts, b, i, color, sz, vertAlign, rtl.
+    return [
+      face && face !== DOCX_FONT ? `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:eastAsia="${face}" w:cs="${face}"/>` : '',
+      (font?.weight ?? 400) >= 600 ? '<w:b/><w:bCs/>' : '',
+      font?.italic ? '<w:i/><w:iCs/>' : '',
+      // White words whose dark ground did not come along would be there and not be seen.
+      color && !/^0{6}$/.test(color) && readable(color, p.paper) ? `<w:color w:val="${color}"/>` : '',
+      points === null ? '' : `<w:sz w:val="${halfPoints(points)}"/><w:szCs w:val="${halfPoints(points)}"/>`,
+      own?.raised ? `<w:vertAlign w:val="${own.raised > 0 ? 'superscript' : 'subscript'}"/>` : '',
+      p.rtl ? '<w:rtl/>' : '',
+    ].join('');
+  };
+  const runs = p.text.length > 0 ? linkedRuns(p.text, p.links, runProperties, links, runContent, true, p.runs) : '';
   return `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ''}${runs}</w:p>`;
 }
 
@@ -198,14 +226,15 @@ export function gridColumns(table: ExportTable, width: number): number[] {
  * them), right to left when it reads so (`bidiVisual` puts its first column
  * on the right). Each cell's text is a paragraph in its own direction.
  */
-export function tableXml(table: ExportTable, width: number, links?: DocxLinks, size: number | null = null): string {
+export function tableXml(table: ExportTable | LayoutTable, width: number, links?: DocxLinks, size: number | null = null): string {
   const columns = gridColumns(table, width);
   const rtl = table.direction === 'rtl';
   const border = table.ruled ? 'single' : 'nil';
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
     .map((side) => `<w:${side} w:val="${border}" w:sz="4" w:space="0" w:color="auto"/>`)
     .join('');
-  const rows = wordGrid(table).map((row) => {
+  const looks = 'looks' in table ? table : undefined;
+  const rows = wordGrid(table).map((row, r) => {
     let column = 0;
     const cells = row.map((grid) => {
       const w = columns.slice(column, column + grid.span).reduce((a, b) => a + b, 0);
@@ -215,8 +244,27 @@ export function tableXml(table: ExportTable, width: number, links?: DocxLinks, s
       const merge = grid.rows > 1 ? '<w:vMerge w:val="restart"/>' : '';
       const text = cleanText(grid.cell.text).replace(/[\t\n\r]+/g, ' ').trim();
       const cellRtl = readsRtl(text) ?? rtl;
-      const paragraph = paragraphXml({ text, rtl: cellRtl, alignment: 'start', fontSize: size, pageBreakBefore: false, links: grid.cell.links }, links);
-      return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}${merge}</w:tcPr>${paragraph}</w:tc>`;
+      const look = looks?.looks[r]?.[table.rows[r]!.indexOf(grid.cell)];
+      const { fill } = grid.cell;
+      const paragraph = paragraphXml(
+        {
+          text,
+          rtl: cellRtl,
+          alignment: look?.place.align ?? 'start',
+          fontSize: look?.size ?? looks?.size ?? size,
+          pageBreakBefore: false,
+          links: grid.cell.links,
+          font: look?.font ?? looks?.font,
+          color: look?.color,
+          paper: fill,
+          runs: text === grid.cell.text ? look?.runs : undefined,
+          close: true,
+        },
+        links,
+      );
+      const shade = fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : '';
+      const valign = grid.rows > 1 && look && look.place.valign !== 'top' ? `<w:vAlign w:val="${look.place.valign}"/>` : '';
+      return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}${merge}${shade}${valign}</w:tcPr>${paragraph}</w:tc>`;
     });
     return `<w:tr>${cells.join('')}</w:tr>`;
   });
@@ -268,7 +316,9 @@ export function documentXml(pages: readonly ExportPage[], pageSize?: PageSize, l
       const text = cleanText(p.text).replace(/[\n\r]+/g, ' ').trim();
       // Links only where the text is as the paragraph had it, so their places hold.
       const kept = text === p.text ? p.links : undefined;
-      const look = { bold: (p.font?.weight ?? 400) >= 600, italic: p.font?.italic === true };
+      const main: MainLook = mainLook(p.lines ?? []);
+      const runs = text === p.text && p.lines ? joinedRuns(p.lines, { ...main, font: p.font, size: p.fontSize ?? undefined }) : undefined;
+      const look = { font: p.font, color: main.color, runs: runs && readableRuns(runs) };
       return text.length > 0 ? [{ text, rtl: p.direction === 'rtl', alignment: p.alignment, fontSize: p.fontSize, pageBreakBefore: false, links: kept, ...look }] : [];
     });
     // A page without text, or opening with a table, still gets its Word page: an empty paragraph carries the break.
@@ -314,6 +364,7 @@ function contentTypesXml(): string {
     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
     '<Default Extension="xml" ContentType="application/xml"/>' +
     '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+    '<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>' +
     '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
     '</Types>'
   );
@@ -331,6 +382,7 @@ function documentRelsXml(links: DocxLinks): string {
   return (
     `${DECLARATION}<Relationships xmlns="${PACKAGE_REL}">` +
     `<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/>` +
+    `<Relationship Id="rId2" Type="${REL}/fontTable" Target="fontTable.xml"/>` +
     links.relationships() +
     '</Relationships>'
   );
@@ -345,6 +397,7 @@ export function buildDocx(pages: readonly ExportPage[], pageSize?: PageSize): Ui
     '_rels/.rels': strToU8(packageRelsXml()),
     'word/document.xml': strToU8(document),
     'word/styles.xml': strToU8(stylesXml()),
+    'word/fontTable.xml': strToU8(fontTableXml(new Set([...document.matchAll(/ w:ascii="([^"]*)"/g)].map((m) => m[1]!)))),
     'word/_rels/document.xml.rels': strToU8(documentRelsXml(links)),
   });
 }

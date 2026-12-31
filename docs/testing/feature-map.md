@@ -30,14 +30,14 @@ The list comes from the product itself, not from older documents: the tool regis
 
 | | Count |
 |---|---|
-| Features listed | 205 |
-| Proven by a real click in a browser spec | 150 |
+| Features listed | 206 |
+| Proven by a real click in a browser spec | 151 |
 | Clicked, but against a faked desktop host | 11 |
 | Unit tests only | 44 |
 | Nothing | 0 |
 | Desktop-only (cannot run in a browser test) | 50 |
 | Desktop-only with no click proof of any kind | 38 |
-| Rated high risk | 28 |
+| Rated high risk | 27 |
 
 Recounted 2026-12-31: the rows that said **nothing** now have a click spec. A click spec is a
 proof that the feature was tried, not that it passed: where one found a fault, the row says so,
@@ -209,9 +209,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177 | Table and font fidelity owner-reported; fixed on another branch | high |
+| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look) | Not opened in Microsoft Word | medium |
 | Excel (tables, right-to-left) | Export | **click spec**: export-office.spec:36 | none found | medium |
-| PowerPoint | Export | **click spec**: export-office.spec:67 | Fonts owner-reported | high |
+| PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look) | Not opened in PowerPoint | medium |
 | Text, Markdown, Web page, Page images | Export | **click spec**: export.spec:113,289 | none found | low |
 | Progress, Stop, runs on after leaving the panel | Export | **click spec**: export.spec:205,227 | none found | low |
 | Redacted / edited / protected content respected | Export | **click spec**: export.spec:252,304,321 | none found | low |
@@ -221,6 +221,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec:47,63,119 | none found | low |
+| Charts on PowerPoint slides are drawn | Create PDF | **click spec**: create.spec ("charts on slides"); `create/chart.test.ts`, `export/roundtrip.quality.test.ts` | Charts in Word and Excel are left out, and counted | high |
 | From pictures and multi-page TIFF | Create PDF | **click spec**: create.spec:82 | none found | low |
 | From a scan, then OCR | Create PDF | **click spec**: create.spec:103 | none found | low |
 
@@ -348,7 +349,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 | ringTools, ringShortcut, ringSize *(desktop only)* | Quick tools | **unit tests only**: quick/plan.test, ring.rs 5 tests | none found | medium |
 | Drop panel layout: dropBig, dropSmall, dropPills, dropAuto *(desktop only)* | Quick tools | **unit tests only**: state/dropRows.test | Drag board never clicked; owner-reported | high |
 | output, outputFolder, outputPattern *(desktop only)* | General | **unit tests only**: quick/output.test | none found | medium |
-| undoSteps | History | **click spec**: kept-settings.spec | none found | low |
+| undoSteps | History | **click spec**: kept-settings.spec; undo.spec E5 goes back past ten steps; editStack.test (the limit) | none found | low |
 | versions kept (0 / 5 / 20) | History | **click spec**: settings-behaviour.spec, versions.spec | none found | medium |
 | autosave, autosaveMinutes | History | **click spec**: recovery.spec (autosave on) | Turning it off, and the 5-minute choice, untested | medium |
 | Keyboard shortcuts editor | Keyboard shortcuts | **unit tests only**: shell/nativeMenu.test; view.spec uses defaults | Changing a shortcut is never clicked | medium |

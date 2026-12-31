@@ -34,8 +34,13 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    box is ticked in exported pictures too (2026-12-31).
 7. **Boxes kept off the screen.** `interpret_annotations` skipped an annotation
    flagged Hidden (2) and drew one flagged NoView (32), which no other reader
-   shows. Both are skipped now (2026-12-31). Paper is not touched by it: where
-   ZOOD prints by pictures of the pages (Windows), PDFium draws them.
+   shows. Both are skipped now (2026-12-31). Paper is not touched by
+   it: printing by pages asks `pages.for_paper` first.
+8. **Every font says its name.** `OutlineGlyph::postscript_name`
+   (`src/font/mod.rs`, `outline.rs`, `type1.rs`): only fonts whose program
+   could be handed out had theirs, so words set in a Type 1 or a standard face
+   could not be told from the ones beside them (2026-12-31). Drawing is
+   unchanged.
 
-Tests: `packages/core/warraq-core/tests/hostile.rs`; beside it `soft_masks.rs` for 5 and
-`drawn_states.rs` for 6 and 7.
+Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
+`drawn_states.rs` beside them for 6 and 7.

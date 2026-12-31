@@ -26,6 +26,8 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
+  `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
+  uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
 - **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
   (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
@@ -272,6 +274,21 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
 
+## The iPhone and iPad app in Arabic (2026-12-31, same branch)
+
+- About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
+  guides, Quick tools, Sort with ZOOD, Ask ZOOD, the AI sheet, cloud drives. Xcode does not call
+  that an error. All have it now, in the words the desktop uses.
+- `scripts/ios/check-arabic.py` fails when any text in the Swift source has no Arabic, or when the
+  Arabic takes other values than the English. It needs no Mac: the `web` job runs it on Linux, and
+  `iOS compile` runs it again over the keys the compiler itself found (`--stringsdata`).
+- What the engine refuses was shown as its own English with its code ("E_EDIT: …"). It is said in
+  words now, in both languages (`CoreError.errorDescription`); the code stays for the tests.
+- Signing's "Place" was the Arabic for "put it here"; it is its own text now ("Location", المكان).
+- Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
+- What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
+  in English.
+
 ## Every feature that had no test now has one (2026-12-31, branch `claude/project-thread-cd0d5e`)
 
 The feature map listed features nothing had ever tested. Seven new browser specs do what a person
@@ -327,6 +344,33 @@ any of them.** They are written up, with what was tried and what a fix needs, in
   to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
   whether N4 is about whole pages or about cutting out part of a page.
 
+## Charts on slides, and how fonts and tables come across (2026-12-31, rows H8 and H7)
+
+- **Charts were left out when PowerPoint became PDF**: the page had a gap where one was. They are
+  read now (`create/chart.ts`) and drawn as lines and shapes with real text (`create/chartDraw.ts`,
+  the engine's `drawing` block): columns, bars, lines, areas, pies, rings, points, bubbles, radar,
+  stock, stacks, a second axis, trend lines, error bars, labels, Arabic from right to left.
+  Compared by eye with LibreOffice's drawing of the same 27 charts, on Linux. PowerPoint's own
+  drawing was not at hand. Not drawn, and counted as left out: surface charts, the kinds of 2016
+  (waterfall, treemap, funnel…), charts whose numbers are only in their workbook, and every chart
+  in Word and Excel. 3D charts are drawn flat.
+- **PDF to Word and PowerPoint gave a paragraph one look**: a bold name, a red amount, a larger
+  word or the raised 2 of m² inside it came out plain, and flowing Word and the text-only slides
+  lost a table's shades, colours, bold and sides. The engine tells how each stretch of a line is
+  set (`export.lines`, `runs`; `warraq-core/src/line_looks.rs`, from what `warraq-render` draws),
+  and the exports write it (`export/looks.ts`). An Arabic word is never cut in two, and words are
+  never left in a colour that cannot be read on what is behind them.
+- **PowerPoint to PDF knew one table style.** The styles a file describes are read now
+  (`create/tableStyle.ts`), and the usual one in all six accents: colours, bold, and the lines
+  between cells, a cell's own over its style's. Shades were darker than PowerPoint's and are not
+  any more. A table's rows are as tall as on the slide, and a cell's words stand at its top,
+  middle or foot as they did; before, every table came out shorter than its place.
+- **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
+  table in one of PowerPoint's other built-in styles that the file does not describe (files made
+  by other programs) stays plain with grey lines; underlined and
+  struck words come out without the line; the faces the app does not carry are stood in for; the
+  iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
+
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
 "When you click on the scissors to cut things out, it does not open the document for you to cut
@@ -359,6 +403,13 @@ it." Not released.
 - **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
   only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
   in a small crate of its own with the rest of the app stood in for.
+- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
+  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
+  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
+  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
+  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
+  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
+  own Extract and Split, nor by Combine.
 - **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
 - **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
   the engine's page list loses that page while the renderer still counts and draws it, so a tool

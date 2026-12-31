@@ -62,6 +62,26 @@
     },
     "Opens the document you opened last." : {
       "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "يفتح المستند الذي فتحته آخر مرة." } } }
+    },
+    "Ask ZOOD": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل زود"
+          }
+        }
+      }
+    },
+    "Opens your last document with ZOOD's on-device assistant, ready for a question.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يفتح آخر مستند لك مع مساعد زود على الجهاز، جاهزًا لسؤالك."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

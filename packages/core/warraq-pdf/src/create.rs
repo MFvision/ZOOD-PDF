@@ -22,6 +22,7 @@
 //! headers and footers on every page, with its number. It is not Word's or
 //! PowerPoint's layout and does not pretend to be.
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
@@ -29,6 +30,7 @@ use warraq_text::normalize::mirror_bracket;
 use warraq_text::{base_direction, clusters, visual_runs_in, Direction, ShapedGlyph, Shaper};
 
 use crate::attachments::text_string;
+use crate::drawing::{drawing_ops, DrawingBlock};
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::picture::{add_picture, add_picture_pages, picture_info, upright_matrix, PictureInfo};
 use crate::show::{show_line, ShownLine};
@@ -215,6 +217,8 @@ pub struct TableCell {
     pub bare: bool,
     /// Its rules, in a table that has only those its cells list.
     pub borders: CellBorders,
+    /// Where its words stand when its row is taller than they are.
+    pub anchor: FrameAnchor,
 }
 
 /// A rule: its colour and width.
@@ -250,6 +254,9 @@ pub struct TableBlock {
     /// Only the rules its cells list are drawn, and no shade is put behind
     /// its header; otherwise every cell has a thin grey box.
     pub own_borders: bool,
+    /// Points each row is at least tall; a row without one is as tall as
+    /// its words.
+    pub heights: Vec<f32>,
 }
 
 /// A picture of the document: `index` into the pictures handed over, at its
@@ -291,8 +298,11 @@ pub struct FrameBlock {
     /// Room inside the edges: left, top, right, bottom.
     pub inset: [f32; 4],
     pub anchor: FrameAnchor,
-    /// Text, tables, pictures and rules; a frame or page inside a frame is
-    /// left out.
+    /// Degrees it is turned about its middle, clockwise (a chart's axis
+    /// reads upwards at -90).
+    pub turn: f32,
+    /// Text, tables, pictures, drawings and rules; a frame or page inside a
+    /// frame is left out.
     pub blocks: Vec<Block>,
 }
 
@@ -397,6 +407,8 @@ pub enum Block {
     Table(TableBlock),
     Image(ImageBlock),
     Frame(FrameBlock),
+    /// Shapes, in a frame only.
+    Drawing(DrawingBlock),
     Page(PageBlock),
     /// Other headers and footers from this page on; when text is on the page
     /// already, from the next one.
@@ -623,6 +635,16 @@ enum Draw {
         rect: [f32; 4],
         uri: usize,
     },
+    /// Shapes, from their top-left corner.
+    Shapes {
+        block: Arc<DrawingBlock>,
+        origin: (f32, f32),
+    },
+    /// What follows is turned, to the `Unturn` after it.
+    Turn {
+        matrix: [f32; 6],
+    },
+    Unturn,
 }
 
 impl Draw {
@@ -638,6 +660,9 @@ impl Draw {
                 rect[1] += dy
             }
             Draw::Picture { matrix, .. } => matrix[5] += dy,
+            Draw::Shapes { origin, .. } => origin.1 += dy,
+            // A frame's own, which never moves.
+            Draw::Turn { .. } | Draw::Unturn => {}
         }
     }
 }
@@ -667,6 +692,11 @@ struct LaidCell {
     /// Merged down rows it is taller than the first of: it is drawn over
     /// them all, once they are, and its own row is not made tall for it.
     spread: bool,
+    anchor: FrameAnchor,
+    /// What its row is at least tall, without the room round its words.
+    least: f32,
+    /// The height of the rows under its own that it is merged down.
+    under: f32,
 }
 
 /// A line, a picture or a table row of a cell's blocks: what a page break
@@ -1824,10 +1854,18 @@ impl<'a> Typesetter<'a> {
         } else {
             10.0
         };
+        // How tall a row may be: the page, or what the cell this table is in
+        // may take of one.
+        let tallest = match self.cell_room {
+            Some(room) => room,
+            None => self.area.top - self.area.bottom,
+        };
         let mut laid: Vec<Vec<LaidCell>> = Vec::with_capacity(t.rows.len());
         for (r, row) in t.rows.iter().enumerate() {
             let mut from = 0;
             let mut cells = Vec::new();
+            let least = t.heights.get(r).copied().filter(|h| h.is_finite());
+            let least = least.unwrap_or(0.0).min(tallest) - 2.0 * CELL_PAD.1;
             for c in row {
                 let n = c.span.max(1).min(columns - from.min(columns));
                 if from >= columns || n == 0 {
@@ -1890,6 +1928,9 @@ impl<'a> Typesetter<'a> {
                         })
                     }),
                     spread: false,
+                    anchor: c.anchor,
+                    least,
+                    under: 0.0,
                 });
                 from += n;
             }
@@ -1927,12 +1968,6 @@ impl<'a> Typesetter<'a> {
             self.faces[0].line(size, 1.0).0
         };
         let header_rows = t.header_rows.min(laid.len());
-        // How tall a row may be: the page, or what the cell this table is in
-        // may take of one.
-        let tallest = match self.cell_room {
-            Some(room) => room,
-            None => self.area.top - self.area.bottom,
-        };
         // A heading that would leave little of each page to the rows under it
         // is not repeated: one nearly a page tall left them one line a page.
         let mut repeated = header_rows;
@@ -1981,6 +2016,27 @@ impl<'a> Typesetter<'a> {
             line_h,
             tallest - header_h,
         );
+        // A cell merged down rows that stay on one page has the room of them
+        // all to stand its words in.
+        if self.framed {
+            let tall: Vec<f32> = laid
+                .iter()
+                .zip(&more)
+                .map(|(cells, more)| row_height(cells, line_h) + more)
+                .collect();
+            for r in (1..laid.len()).rev() {
+                let (above, below) = laid.split_at_mut(r);
+                for c in above[r - 1].iter_mut().filter(|c| c.open_bottom) {
+                    let same = |b: &&LaidCell| {
+                        b.open_top && (b.x - c.x).abs() < 0.01 && (b.width - c.width).abs() < 0.01
+                    };
+                    c.under = below[0]
+                        .iter()
+                        .find(same)
+                        .map_or(0.0, |b| tall[r] + b.under);
+                }
+            }
+        }
         let head = &laid[..repeated];
         if !self.at_top() {
             self.y -= t.space_before.max(0.0);
@@ -2018,7 +2074,10 @@ impl<'a> Typesetter<'a> {
                 let needed = laid[r]
                     .iter()
                     .zip(&from)
-                    .map(|(c, f)| c.height(*f, c.len().saturating_sub(*f), line_h))
+                    .map(|(c, f)| {
+                        let least = if *f == 0 { c.least } else { 0.0 };
+                        c.height(*f, c.len().saturating_sub(*f), line_h).max(least)
+                    })
                     .fold(0.0f32, f32::max)
                     + more[r]
                     + 2.0 * CELL_PAD.1;
@@ -2061,7 +2120,8 @@ impl<'a> Typesetter<'a> {
                 if kept == 1 {
                     for (row, k, top) in waiting.drain(..) {
                         let c = &laid[row][k];
-                        self.cell_content(c, 0, usize::MAX, line_h, top);
+                        let room = top - self.y;
+                        self.cell_content(c, 0, usize::MAX, line_h, top, room);
                     }
                     self.cut();
                 }
@@ -2092,12 +2152,34 @@ impl<'a> Typesetter<'a> {
             self.y -= h;
         }
         for (c, top) in waiting {
-            self.cell_content(c, 0, usize::MAX, line_h, top);
+            let room = top - self.y;
+            self.cell_content(c, 0, usize::MAX, line_h, top, room);
         }
     }
 
-    /// `take` of a cell's lines or pieces after `from`, under the row's top edge.
-    fn cell_content(&mut self, c: &LaidCell, from: usize, take: usize, line_h: f32, top: f32) {
+    /// `take` of a cell's lines or pieces after `from`, under the row's top
+    /// edge; all of them in one piece stand in `room` where the cell says.
+    fn cell_content(
+        &mut self,
+        c: &LaidCell,
+        from: usize,
+        take: usize,
+        line_h: f32,
+        top: f32,
+        room: f32,
+    ) {
+        let whole = from == 0 && take >= c.lines.len().max(c.pieces.len());
+        let slack = if whole {
+            (room - c.whole(line_h)).max(0.0)
+        } else {
+            0.0
+        };
+        let top = top
+            - match c.anchor {
+                FrameAnchor::Top => 0.0,
+                FrameAnchor::Middle => slack / 2.0,
+                FrameAnchor::Bottom => slack,
+            };
         if let (Some(first), Some(page)) = (c.pieces.get(from), self.pages.get_mut(self.current)) {
             let dy = top - CELL_PAD.1 - first.top;
             for piece in c.pieces.iter().skip(from).take(take) {
@@ -2147,10 +2229,18 @@ impl<'a> Typesetter<'a> {
         line_h: f32,
         header: bool,
     ) -> f32 {
+        // All of the row in one piece: it is as tall as it asks to be.
+        let whole = cells
+            .iter()
+            .zip(from.iter().zip(take))
+            .all(|(c, (f, n))| *f == 0 && *n >= c.len());
         let height = cells
             .iter()
             .zip(from.iter().zip(take))
-            .map(|(c, (f, n))| c.height(*f, *n, line_h))
+            .map(|(c, (f, n))| {
+                let least = if whole { c.least } else { 0.0 };
+                c.height(*f, *n, line_h).max(least)
+            })
             .fold(line_h, f32::max)
             + 2.0 * CELL_PAD.1
             + more;
@@ -2167,7 +2257,7 @@ impl<'a> Typesetter<'a> {
                 self.draw(Draw::Fill { rect, color });
             }
             if !c.spread {
-                self.cell_content(c, from[k], take[k], line_h, top);
+                self.cell_content(c, from[k], take[k], line_h, top, height + c.under);
             }
             if c.borders.is_none() && !c.open_top && !c.open_bottom {
                 self.draw(Draw::Border {
@@ -2228,6 +2318,10 @@ impl<'a> Typesetter<'a> {
                 Block::Table(t) => self.table(t),
                 Block::Image(i) => self.image(i),
                 Block::Rule => self.rule(),
+                Block::Drawing(d) => self.draw(Draw::Shapes {
+                    block: Arc::new(d.clone()),
+                    origin: (area.left, self.y),
+                }),
                 Block::Frame(_) | Block::Page(_) | Block::Section(_) | Block::PageBreak => {}
             }
         }
@@ -2259,6 +2353,16 @@ impl<'a> Typesetter<'a> {
         if ![x, top, w, h].iter().all(|v| v.is_finite()) {
             return;
         }
+        let turned = f.turn.is_finite() && f.turn != 0.0;
+        if turned {
+            let (sin, cos) = (-f.turn % 360.0).to_radians().sin_cos();
+            let (cx, cy) = (x + w / 2.0, top - h / 2.0);
+            let across = cx - cos * cx + sin * cy;
+            let up = cy - sin * cx - cos * cy;
+            self.draw(Draw::Turn {
+                matrix: [cos, sin, -sin, cos, across, up],
+            });
+        }
         let rect = [x, top - h, w, h];
         if let Some(color) = f.fill {
             self.draw(Draw::Fill { rect, color });
@@ -2280,6 +2384,9 @@ impl<'a> Typesetter<'a> {
             bottom: top - h + inset[3],
         };
         self.layout_in(area, &f.blocks, f.anchor);
+        if turned {
+            self.draw(Draw::Unturn);
+        }
     }
 
     fn page(&mut self, p: &PageBlock) {
@@ -2375,8 +2482,9 @@ fn spread_merged(
         .iter()
         .map(|cells| {
             let own = cells.iter().filter(|c| !c.open_bottom || c.open_top);
+            let row = cells.first().map_or(0.0, |c| c.least);
             own.map(|c| c.whole(line_h))
-                .fold(line_h + 2.0 * CELL_PAD.1, f32::max)
+                .fold(line_h.max(row) + 2.0 * CELL_PAD.1, f32::max)
         })
         .collect();
     let mut r = 0;
@@ -2442,7 +2550,7 @@ fn spread_merged(
 fn row_height(cells: &[LaidCell], line_h: f32) -> f32 {
     cells
         .iter()
-        .map(|c| c.height(0, c.len(), line_h))
+        .map(|c| c.height(0, c.len(), line_h).max(c.least))
         .fold(line_h, f32::max)
         + 2.0 * CELL_PAD.1
 }
@@ -2556,6 +2664,12 @@ fn page_ops(
                 ops.push(op("Do", vec![Object::Name(name.clone().into_bytes())]));
                 ops.push(op("Q", vec![]));
             }
+            Draw::Shapes { block, origin } => ops.extend(drawing_ops(block, *origin)),
+            Draw::Turn { matrix } => {
+                ops.push(op("q", vec![]));
+                ops.push(op("cm", matrix.iter().map(|v| real(*v)).collect()));
+            }
+            Draw::Unturn => ops.push(op("Q", vec![])),
             Draw::Link { .. } => {}
         }
     }
@@ -2735,6 +2849,7 @@ pub fn create_document(source: &DocumentSource) -> Result<(Vec<u8>, CreateReport
                 }
             }
             Block::Rule => t.rule(),
+            Block::Drawing(_) => {}
         }
     }
     // A break at the very end leaves no empty page behind it.
