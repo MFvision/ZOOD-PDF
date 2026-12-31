@@ -174,7 +174,7 @@ the problem. None of these has been rerun by the checker yet, so all are `report
 | H16 | 12 click-through tests fail on his Mac: 3 are C7, 9 "look like tests written for Linux" | the pstack run on his Mac, 12-31 | the 9 are not explained one by one | none | reported; each needs a verdict: test fault or app fault |
 | H17 | iPhone and iPad store pictures show the old code name in the sample documents | project notes | not redone | none | reported |
 | H18 | Convert failed once on Windows (October), never reproduced; his own fonts and the font library never tried by him | `docs/backlog/owner-windows-notes-2026-10-14.md` | unknown file and format | none | reported |
-| H19 | Promised, not released: Quick View on Windows (PR 150, draft, checks passing); more kinds of file on the phone apps (thread P) | owner, 12-21 | built, not checked by the checker, not in a release | their threads | **Shared files (PR 154, `090f008a`), the web part only:** its 7 click-through tests pass and 21 wallet, learn, home and library tests and 49 unit tests pass on it (`evidence/PR154-web-part.txt`). **SENT BACK for joining:** it is based on `app` without PR 149, and collides with the My details fixes of PR 155 in `ai/profile/WalletFill.tsx` (and in `docs/HANDOVER.md`); it must be brought onto PR 149 with PR 155 and rerun. Its iPhone and Android code was not run by anyone here. **Quick View (PR 150):** not judged yet; Windows-only code |
+| H19 | Promised, not released: Quick View on Windows (PR 150, draft, checks passing); more kinds of file on the phone apps (thread P) | owner, 12-21 | built, not checked by the checker, not in a release | their threads | **Shared files (PR 154, `090f008a`), the web part only:** its 7 click-through tests pass and 21 wallet, learn, home and library tests and 49 unit tests pass on it (`evidence/PR154-web-part.txt`). **SENT BACK for joining:** it is based on `app` without PR 149, and collides with the My details fixes of PR 155 in `ai/profile/WalletFill.tsx` (and in `docs/HANDOVER.md`); it must be brought onto PR 149 with PR 155 and rerun. Its iPhone and Android code was not run by anyone here. **Quick View (PR 150, `b2fbbd67`), the window's own part only:** 5 click-through tests of the preview window (against a script standing in for Windows), 8 Office tests and 133 unit tests pass (`evidence/PR150-web-part.txt`); it joins PR 149 and the fix branches with no code conflict (only `docs/HANDOVER.md`, and one iPhone file against PR 154). **Not judged and not judgeable here:** Space on a file in File Explorer itself, the installer adding it, and `scripts/ci/peek-check.ps1`, which are Windows only: GitHub's Windows run and his PC (section Z) |
 | H20 | Features with no test at all: 33 in the feature map (highlight, underline, strike out, sticky note, rectangle, arrow, create and place a signature, stamp, redact an area, Versions, large file, form check box, radio, drop-down and list box, and settings); 50 more with unit tests only | `docs/testing/feature-map.md` | not faults, but for 1.0 each "nothing" needs one click-through test or it is unknown, not working | none | reported |
 | H21 | Speed and memory | owner, 12-31 | thread "Make ZOOD fast and light"; the rule is the committed benchmark run before and after | that thread | **remeasured by the judge** 12-31, `scripts/bench/day.mjs`, 3 runs each, middle value, `10e6b0c7` against `a053e10e`, web build on one Linux machine: memory after closing a 79 MB scan 1,039 to 483 MB; five tabs open 2,060 to 1,613 MB, after closing them 1,510 to 449 MB; slowest tab switch 2.5 to 1.0 s, middle switch 0.94 to 0.53 s; first page of the scan 1.5 to 1.3 s (`evidence/day-*.jsonl`). **Not rerun by the judge:** search in 2,000 pages (78 to 9 s) and the Mac engine's numbers, which are the builder's. Nothing measured on Windows or a Mac |
 
@@ -204,6 +204,8 @@ run on GitHub's Mac or on his MacBook.
 | Phone to PC: typing (H1), Present from the phone (B6), remote, logins | needs his phone and his network |
 | His real company files: HR forms, scans, the bank document | private, never in the repository |
 | Mac download without the warning; Windows without the unknown-publisher warning | waits on Apple and on his Microsoft Store account, not on code |
+| Quick View: Space on a file in File Explorer shows it, after a normal install (PR 150) | Windows-only code; only the preview window's inside was run here |
+| Files shared into the iPhone and Android apps (PR 154) | phone code; only the web part was run here |
 | Each fix above marked `checked`, tried once in the installed app | the last state, `proven in the real app` |
 
 ## Phone apps
@@ -230,6 +232,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2026-12-31 14:31 UTC: Quick View's window passes its tests (PR 150); its Windows side and PR 154's phone side go to section Z.
 
 - 2026-12-31 14:29 UTC: G8 (quick page keys) PASS at `ccd2eede`. PR 154's web part passes its own tests but collides with PR 155 in one file: sent back for joining.
 
