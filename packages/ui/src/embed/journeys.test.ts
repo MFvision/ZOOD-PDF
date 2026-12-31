@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { installJourneys } from './journeys';
@@ -25,8 +24,14 @@ function viewer() {
 }
 
 describe('a journey to a page', () => {
-  beforeEach(() => void vi.useFakeTimers());
-  afterEach(() => void vi.useRealTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', new EventTarget());
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('is finished at once after the view changes size, to the same spot, until the view is at rest', () => {
     const view = viewer();
@@ -48,7 +53,7 @@ describe('a journey to a page', () => {
   it('is over when the person moves the view, another page is asked for, or it is another document', () => {
     for (const end of [
       () => window.dispatchEvent(new Event('wheel')),
-      () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp' })),
+      () => window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'PageUp' })),
     ]) {
       const view = viewer();
       const stop = installJourneys(view.registry);
