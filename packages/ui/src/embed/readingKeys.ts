@@ -97,6 +97,39 @@ export function readingKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaK
 /** One press of an arrow key, as a browser scrolls for it. */
 const LINE = 40;
 
+/** How long the pages lie still before a jump to their edge is taken as done, in milliseconds. */
+const STILL_MS = 300;
+/** What the person does next, which ends the hold below at once. */
+const NEXT_MOVES = ['keydown', 'wheel', 'pointerdown', 'touchstart'] as const;
+
+/**
+ * The first or the last of the pages, and there it stays. A browser glides
+ * for Page Up, and on a slow computer an End pressed during that glide was
+ * lost: the pages stayed at the top (about one try in four at a sixth of the
+ * speed, 2026-12-31). Jumping there was not enough either, as what was left
+ * of the glide then carried the pages a screen back. So the edge is held
+ * until the pages lie still, or the person moves on.
+ */
+function goToEdge(scroller: HTMLElement, down: boolean): void {
+  const edge = () => {
+    if (room(scroller, down) > 1) scroller.scrollTop = down ? scroller.scrollHeight : 0;
+  };
+  let still: ReturnType<typeof setTimeout> | undefined;
+  const done = () => {
+    clearTimeout(still);
+    scroller.removeEventListener('scroll', hold);
+    for (const move of NEXT_MOVES) window.removeEventListener(move, done, true);
+  };
+  const hold = () => {
+    edge();
+    clearTimeout(still);
+    still = setTimeout(done, STILL_MS);
+  };
+  scroller.addEventListener('scroll', hold, { passive: true });
+  for (const move of NEXT_MOVES) window.addEventListener(move, done, { capture: true, passive: true });
+  hold();
+}
+
 /**
  * Does what a reading key asks of the pages; true when it was done here (the
  * key is then taken). `onPages`: the keyboard is already on the pages'
@@ -121,12 +154,14 @@ export function readOn(registry: PluginRegistry, reading: Reading, onPages: bool
     turnPage(registry, down ? 'next' : 'previous');
     return true;
   }
-  // Up and down: the browser scrolls for a key pressed on the pages.
-  if (onPages) return false;
-  if (reading === 'start' || reading === 'end') scroller.scrollTop = down ? scroller.scrollHeight : 0;
-  else {
-    const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
-    scroller.scrollTop += down ? step : -step;
+  // Up and down: Home and End are done here wherever the keyboard is, the
+  // rest by the browser for a key pressed on the pages.
+  if (reading === 'start' || reading === 'end') {
+    goToEdge(scroller, down);
+    return true;
   }
+  if (onPages) return false;
+  const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
+  scroller.scrollTop += down ? step : -step;
   return true;
 }
