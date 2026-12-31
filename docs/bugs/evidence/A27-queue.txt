@@ -1,0 +1,9 @@
+== queue as EmbedPDF ships it (UNPATCHED=1), test of a053e10e
+     × answers the page on screen, then the search, then the pages gone by 16ms
+     × runs an edit before the save that was asked for after it, whatever their ids are 8ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+AssertionError: expected 8 to be less than 7
+AssertionError: expected [ 'busy', 'save', 'edit' ] to deeply equal [ 'busy', 'edit', 'save' ]
+      Tests  2 failed | 1 passed (3)
+== patched
+      Tests  3 passed (3)
