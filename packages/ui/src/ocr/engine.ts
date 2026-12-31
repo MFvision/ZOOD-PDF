@@ -34,7 +34,7 @@ import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
 import { CODE_LETTERS, closer, codeCells, settleCodes } from './codes';
 import { rangesInOrder, withSigns } from './signs';
-import { digitLine, settleAlone, settleLetters, surest, withNumbers } from './digits';
+import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers } from './digits';
 
 /**
  * Tesseract (Apache-2.0) in a worker, with everything it needs served from
@@ -180,6 +180,7 @@ const NUMBER_LINES = 50;
 async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<{ byLine: LineWord[][]; unclear: number }> {
   const said = [...byLine];
   const unsure: LineWord[] = [];
+  const rivals: LineWord[] = [];
   const lines = lineFinder();
   if (!lines) return { byLine: said, unclear: 0 };
   const started = Date.now();
@@ -197,11 +198,11 @@ async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readon
     }
     cuts.forEach(({ plain: { box, scale }, number }, k) => {
       const runs = surest(answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
-      said[number] = withNumbers(said[number]!, runs, { number, box, scale }, unsure);
+      said[number] = withNumbers(said[number]!, runs, { number, box, scale }, unsure, rivals);
     });
   }
   const alone = settleAlone(said, unsure);
-  const letters = settleLetters(alone.byLine);
+  const letters = settleLetters(settleRivals(alone.byLine, rivals));
   const settled = { byLine: letters.byLine, unclear: alone.unclear + letters.unclear };
   uiLog(`ocr: numbers looked for on ${boxes.length} lines in ${Date.now() - started} ms; ${settled.unclear} unclear`);
   return settled;
@@ -467,13 +468,15 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       // Print too faint for Tesseract, a photo's, or a line it lost its way
       // in (a cut a pixel too tight is enough): read again with its contrast
       // strengthened, then cut wider too, and the surest reading of each kept.
+      // Alone, or cut another way, a line is read that was not among the rest.
       const byLine: LineWord[][] = boxes.map(() => []);
       for (const word of words) byLine[word.line]?.push(word);
       const print = saysAnything(words);
-      for (const wide of [false, true]) {
-        const unsure = byLine.flatMap((line, k) => (sureness(line) < UNSURE_LINE || maybeEleven(line) ? [k] : []));
-        if (unsure.length === 0) break;
-        const again = (await readByLines(grey, unsure.map((k) => (wide ? looser(boxes[k]!) : boxes[k]!)), true, print)) ?? [];
+      for (const cut of [(box: Box) => box, looser, closer]) {
+        // Cut closer only where nothing was read at all: a «لا» alone in its cell, mostly.
+        const unsure = byLine.flatMap((line, k) => ((cut === closer ? line.length === 0 : sureness(line) < UNSURE_LINE || maybeEleven(line)) ? [k] : []));
+        if (unsure.length === 0) continue;
+        const again = (await readByLines(grey, unsure.map((k) => cut(boxes[k]!)), true, print)) ?? [];
         let better = 0;
         for (const [n, k] of unsure.entries()) {
           const strong = again.filter((word) => word.line === n);
@@ -482,7 +485,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
           byLine[k] = strong.map((word) => ({ ...word, line: k, box: [word.box[0], top, word.box[2], bottom] }));
           better += 1;
         }
-        uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${wide ? ', cut wider' : ''}; ${better} of them better`);
+        uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${cut === looser ? ', cut wider' : cut === closer ? ', cut closer' : ''}; ${better} of them better`);
       }
       // The Arabic model does not know Arabic-Indic digits.
       const numbers = languages.includes('ara') ? await readNumbers(grey, boxes, byLine) : { byLine, unclear: 0 };

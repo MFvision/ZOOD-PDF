@@ -15,8 +15,11 @@ import { piecesIn } from './signs';
 /** All that a code is made of: the only characters these readings may give. */
 export const CODE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
-/** What a code may have been read as; the Arabic model makes «4م» of A4. */
-const LIKE_CODE = /^(?:[A-Za-z0-9]{1,5}|\d{1,3}[\u0621-\u064A])$/;
+/** What a code may have been read as; the Arabic model makes «4م» of A4 and «كم» of A5. */
+const LIKE_CODE = /^(?:[A-Za-z0-9]{1,5}|\d{0,3}[\u0621-\u064A]{1,3})$/;
+const ARABIC = /[\u0621-\u064A]/;
+/** These fill cells of their own, among codes too. */
+const ANSWER = /^(?:لا|نعم)$/;
 /** So many plain codes above and under a cell make its column one of codes. */
 const LEAST_CODES = 2;
 
@@ -36,6 +39,13 @@ export function codeCells(byLine: readonly LineWord[][]): number[] {
 
 /** Whether `again`, held to capitals and digits, tells better than `word` what stands in the cell. */
 function better(word: LineWord, again: LineWord): boolean {
+  if (ANSWER.test(word.text)) return false;
+  // An Arabic word this short, alone among codes, is seldom one: a fair reading of a code will do («كم» for A5, «الا»
+  // for VI), and a poorer one where it has the 4 of «4م».
+  if (ARABIC.test(word.text) && CODE.test(again.text))
+    return again.confidence >= (word.text.length === 2 && word.text[0] === again.text[1] ? 40 : word.confidence < 95 ? 60 : 90);
+  // «Vi» is VI.
+  if (/^[VIX][vix]+$/.test(word.text) && again.text === word.text.toUpperCase()) return again.confidence >= 40;
   if (!CODE.test(again.text) || !/\d/.test(again.text) || again.text.length !== word.text.length) return false;
   // Digits alone may be a number after all: only a sure reading makes a letter of one, and of one read surely only
   // where it began with a 0, as a C does.
@@ -52,17 +62,19 @@ export function closer([x0, y0, x1, y1]: Box): Box {
 
 /**
  * Whether a code as it was kept may still be another: no code has small
- * letters, and an S that is a 5 («AS» for A5) or an O that is a 0 is read
- * less surely than one that is itself («XL» and «OK» at 93 and more).
+ * letters, and an S that is a 5 («AS» for A5) was read at 90 and less, where
+ * «GS» and «OK» came at 94 and more. An O and a 0 differ as little.
  */
 const doubtful = (word: LineWord) =>
-  !/^\d+$/.test(word.text) && (CODE.test(word.text) ? /[SOZ]/.test(word.text) && word.confidence < 90 : word.confidence < 95);
+  !/^\d+$/.test(word.text) &&
+  !ANSWER.test(word.text) &&
+  (CODE.test(word.text) ? /[SOZ]/.test(word.text) && word.confidence < 93 : word.confidence < 95);
 
 /**
  * The page's words with the code in each of `cells` as its readings tell
  * (`again`: every further one of all the cells), and how many do not say what
- * the print is (`unclear`): one that may be another (`doubtful`), or has
- * fewer characters than the pieces of ink that stand there («I» for II).
+ * the print is (`unclear`): one that may be another (`doubtful`, or two
+ * readings that differ), or has characters than the pieces of ink that stand there («I» for II).
  */
 export function settleCodes(page: GreyLine, byLine: readonly LineWord[][], cells: readonly number[], again: readonly (readonly LineWord[][])[]): { byLine: LineWord[][]; unclear: number } {
   const out = byLine.map((words) => [...words]);
@@ -71,9 +83,11 @@ export function settleCodes(page: GreyLine, byLine: readonly LineWord[][], cells
     const word = byLine[line]![0]!;
     const others = again.flatMap((reading) => (reading[k]?.length === 1 ? reading[k]! : []));
     const [best] = others.filter((other) => better(word, other)).sort((a, b) => b.confidence - a.confidence);
+    // «A5» once and «AS» once: either may be right.
+    const split = new Set([...others, word].filter((other) => CODE.test(other.text) && other.confidence >= 65).map((other) => other.text)).size > 1;
     const kept = best ? { ...word, text: best.text, confidence: Math.max(word.confidence, best.confidence) } : word;
     out[line] = [kept];
-    if (doubtful(kept) || piecesIn(page, kept) > kept.text.length) unclear += 1;
+    if (split || doubtful(kept) || piecesIn(page, kept) > kept.text.length) unclear += 1;
   });
   return { byLine: out, unclear };
 }

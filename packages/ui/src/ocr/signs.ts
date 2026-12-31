@@ -107,7 +107,8 @@ export function withSigns(page: GreyLine, word: LineWord): { word: LineWord; unc
     for (const [at, sign] of seen.signs) {
       const before = said.get(at);
       // A point and a comma differ by a pixel or two on a coarse scan: what was read stands.
-      if (before && '.,'.includes(before) && '.,'.includes(sign)) continue;
+      // Unless no amount is written so: «7,5» with a point in its print is 7.5.
+      if (before && '.,'.includes(before) && '.,'.includes(sign) && WELL_FORMED.test(word.text)) continue;
       signs.set(at, sign);
     }
     return as(written(figures, signs));

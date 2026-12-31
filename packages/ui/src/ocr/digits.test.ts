@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, settleAlone, settleLetters, surest, withNumbers } from './digits';
+import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, settleAlone, settleLetters, settleRivals, surest, withNumbers } from './digits';
 import type { DigitRun } from './digits';
 import type { GreyLine, LineWord } from './lines';
 
@@ -194,11 +194,27 @@ describe('a cell that could be a number or a letter', () => {
   it('is what the others above and under it are', () => {
     expect(column(['٧'], ['١٧'], ['A4'], ['XL'], ['١٢', 700], ['OK'])).toEqual(['V IV A4 XL ١٢ OK', 0]);
     expect(column(['٧'], ['١٧'], ['٨'], ['٣٤'], ['A4'])).toEqual(['٧ ١٧ ٨ ٣٤ A4', 0]);
+    expect(column(['٣'], ['1'], ['٨'])).toEqual(['٣ ١ ٨', 0]);
+    expect(column(['٣'], ['1'], ['٨'], ['25'])).toEqual(['٣ 1 ٨ 25', 0]);
   });
   it('is told of where nothing says which', () => {
     expect(column(['٧'], ['قلم', 700])).toEqual(['٧ قلم', 1]);
     expect(column(['٧'], ['٢٠٢٦', 700])).toEqual(['٧ ٢٠٢٦', 0]);
   });
+});
+
+it('letters the English model was sure of are a number among numbers, and letters among letters', () => {
+  const cell = (text: string, at: number, confidence = 97): LineWord => ({ text, box: [0, at * 100, 60, at * 100 + 40], confidence, line: at });
+  const settle = (...texts: string[]) => {
+    const byLine = texts.map((text, k) => [cell(text, k)]);
+    const rivals: LineWord[] = [];
+    const k = texts.indexOf('AV');
+    byLine[k] = withNumbers(byLine[k]!, [run('٨٧', 0, 60, 0.999)], { number: k, box: [0, k * 100, 60, k * 100 + 40], scale: 1 }, [], rivals);
+    return settleRivals(byLine, rivals).map(said).join(' ');
+  };
+  expect(settle('٣', 'AV', '٩٩')).toBe('٣ ٨٧ ٩٩');
+  expect(settle('XL', 'AV', 'M6')).toBe('XL AV M6');
+  expect(settle('قلم', 'AV')).toBe('قلم AV');
 });
 
 it('a line far too long to be text is not looked at', () => {

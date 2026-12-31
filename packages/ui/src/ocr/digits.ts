@@ -298,6 +298,7 @@ export function withNumbers(
   runs: readonly DigitRun[],
   line: { number: number; box: Box; scale: number },
   unsure: LineWord[] = [],
+  rivals: LineWord[] = [],
 ): LineWord[] {
   const [left, top, right, bottom] = line.box;
   let out = [...words];
@@ -318,15 +319,21 @@ export function withNumbers(
           // One number read as several is a number half read.
           (/[0-9]/.test(word.text) && (plain ? word.confidence >= 80 : run.sure < (under.length > 1 ? HALF_READ : QUITE_SURE) && word.confidence >= 60))),
       )
-    )
+    ) {
+      // «AV» at 95 may be an ٨٧ all the same: what stands above and under it tells (`settleRivals`).
+      const [word] = under;
+      if (under.length === 1 && digits >= 2 && run.sure >= 0.995 && LOOKS_LIKE.test(word!.text) && /^[A-Za-z]+$/.test(word!.text))
+        rivals.push({ text: inReadingOrder(run.text), box, confidence: Math.round(run.sure * 100), line: line.number });
       continue;
+    }
     const number: LineWord = { text: inReadingOrder(run.text), box, confidence: Math.round(run.sure * 100), line: line.number };
     const print = NOT_DIRT.test(run.text);
     // Tesseract saw digits there too, one by one: «0 2» for a ٠٫٥.
     const pieces = under.length > 1 && under.every((word) => /[0-9]/.test(word.text));
     // One digit nothing was read under may be a speck: a ٣ is not, a ١ may be.
     if (run.sure < (digits < 2 ? DIGIT_ALONE_SURE : print || pieces ? DIGIT_SURE : DIRT_SURE) || (under.length === 0 && digits < 2 && !print)) {
-      if (run.sure >= (digits < 2 ? SEEN_ALONE : SEEN)) unsure.push(number);
+      // A Persian ۶ by itself is a comma or a stroke of another sign (at 90 and 92 on pages with none).
+      if (run.sure >= (digits > 1 ? SEEN : /[۴-۶]/.test(run.text) ? DIGIT_ALONE_SURE : SEEN_ALONE)) unsure.push(number);
       continue;
     }
     out = [...out.filter((word) => !under.includes(word)), number];
@@ -355,6 +362,26 @@ export function settleAlone(byLine: readonly LineWord[][], unsure: readonly Line
   return { byLine: out, unclear };
 }
 
+/**
+ * The numbers the network was as sure of as it gets where the English model
+ * was sure of letters of the same shape: each taken where more Arabic numbers
+ * than codes of letters stand above and under it. An ٨٧ in a column of
+ * quantities was «AV» at 95 on a Mac, and right on Linux (2026-12-31).
+ */
+export function settleRivals(byLine: readonly LineWord[][], rivals: readonly LineWord[]): LineWord[][] {
+  const out = byLine.map((words) => [...words]);
+  for (const rival of rivals) {
+    const line = out[rival.line];
+    const over = (word: LineWord) => shared(word.box, rival.box) > 0.5 * Math.min(spread(word.box), spread(rival.box));
+    if (!line || line.filter(over).length !== 1) continue;
+    const mates = byLine.flat().filter((word) => word.line !== rival.line && over(word));
+    const figures = mates.filter((word) => DIGIT.test(word.text) && !/[\p{L}0-9]/u.test(word.text)).length;
+    const letters = mates.filter((word) => /^[A-Za-z][A-Za-z0-9]{0,4}$/.test(word.text)).length;
+    if (figures > letters) out[rival.line] = inLine([...line.filter((word) => !over(word)), rival]);
+  }
+  return out;
+}
+
 /** V, I and o have the shapes of ٧, ١ and ٥: nothing in the print tells «IV» from ١٧. */
 const EITHER = /^[٧١٥]{1,3}$/;
 const AS_LETTER: Record<string, string> = { '٧': 'V', '١': 'I', '٥': 'o' };
@@ -370,12 +397,16 @@ export function settleLetters(byLine: readonly LineWord[][]): { byLine: LineWord
   const codes = cells.filter((word) => /^[A-Za-z][A-Za-z0-9]{0,4}$/.test(word.text) && word.confidence >= 80);
   // Numbers of any length count, and on any line: a page of Arabic digits has no V in its columns.
   const numbers = byLine.flat().filter((word) => /[٢-٤٦٨٩٠]/.test(word.text) && !/[\p{L}0-9]/u.test(word.text));
+  /** Latin numbers, the one asked about among them. */
+  const latin = byLine.flat().filter((word) => /[0-9]/.test(word.text));
   let unclear = 0;
   const out = byLine.map((words) => {
     const [word] = words;
-    if (words.length !== 1 || !word || !EITHER.test(word.text)) return [...words];
+    if (words.length !== 1 || !word || !(EITHER.test(word.text) || word.text === '1')) return [...words];
     const beside = (other: LineWord) => shared(other.box, word.box) >= 0.5 * Math.min(spread(word.box), spread(other.box));
     const [letters, figures] = [codes.filter(beside).length, numbers.filter(beside).length];
+    // ١ and 1 are one stroke: among Arabic numbers it is the Arabic one.
+    if (word.text === '1') return [figures >= 2 && latin.filter(beside).length <= 1 ? { ...word, text: '١' } : word];
     if (letters > figures) return [{ ...word, text: [...word.text].map((c) => AS_LETTER[c]).join('') }];
     if (figures === 0 && numbers.length === 0) unclear += 1;
     return [word];

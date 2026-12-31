@@ -710,14 +710,20 @@ export function clearAgain(lines: readonly LineWord[][], read: readonly LineWord
 /**
  * How many lines of print nothing at all came of: as tall as the lines that
  * were read, and no narrower than tall. A smudged amount is one, a speck, a
- * rule or a logo is not. None on 40 real pages, dirty ones among them.
+ * rule or a logo is not. None on 40 real pages, dirty ones among them. A
+ * narrower one is print where three cells about as narrow were read above and
+ * under it: a «لا» in a column of them.
  */
 export function unreadLines(boxes: readonly Box[], byLine: readonly (readonly LineWord[])[]): number {
   const tall = (box: Box) => box[3] - box[1];
   const read = boxes.filter((_, k) => (byLine[k]?.length ?? 0) > 0).map(tall).sort((a, b) => a - b);
   const usual = read[read.length >> 1];
   if (usual === undefined) return 0;
-  return boxes.filter((box, k) => !byLine[k]?.length && tall(box) >= 0.6 * usual && tall(box) <= 1.6 * usual && box[2] - box[0] >= tall(box)).length;
+  const across = (box: Box) => box[2] - box[0];
+  const inColumn = (box: Box) =>
+    across(box) >= 0.4 * tall(box) &&
+    boxes.filter((other, k) => (byLine[k]?.length ?? 0) > 0 && across(other) <= 2.5 * across(box) && Math.min(box[2], other[2]) - Math.max(box[0], other[0]) >= 0.7 * across(box)).length >= 3;
+  return boxes.filter((box, k) => !byLine[k]?.length && tall(box) >= 0.6 * usual && tall(box) <= 1.6 * usual && (across(box) >= tall(box) || inColumn(box))).length;
 }
 
 /** How sure a reading is, each word counted by its width: 0 when nothing was read. */

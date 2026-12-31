@@ -370,6 +370,10 @@ it('a line of print nothing came of is noticed, a speck, a rule or a heading is 
   const words: LineWord[] = [{ text: 'المبلغ', box: [0, 0, 300, 40], confidence: 93, line: 0 }];
   expect(unreadLines(boxes, [words, words, [], [], [], [], []])).toBe(1);
   expect(unreadLines(boxes, [words, words, words, [], [], [], []])).toBe(0);
+  // A cell as narrow as three read above and under it is a «لا» nobody read; beside no column it is a speck.
+  const cells: Box[] = [0, 1, 2, 3].map((k) => [100, 100 * k, 130, 100 * k + 40]);
+  expect(unreadLines(cells, [words, words, [], words])).toBe(1);
+  expect(unreadLines([...cells.slice(0, 3), [300, 0, 330, 40]], [words, words, words, []])).toBe(0);
   expect(unreadLines(boxes, boxes.map(() => []))).toBe(0);
 });
 

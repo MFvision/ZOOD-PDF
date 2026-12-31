@@ -22,6 +22,8 @@ describe('the signs between the digits', () => {
     expect(read(cell(2, [[18, 22, 2, 6]]), '57')).toBe('5-7');
     expect(read(cell(4, [[35, 30, 3], [35, 20, 3]]), '1030')).toBe('10:30');
     expect(read(cell(4, [[19, 35, 5]]), '1200')).toBe('1,200');
+    // A comma no amount has there.
+    expect(read(cell(2, [[19, 30, 3]]), '7,5')).toBe('7.5');
     // Read as a digit of its own.
     expect(read(cell(3, [[35, 30, 3]]), '2155')).toBe('21.5');
     expect(read(cell(3, [[35, 30, 3]]), '9959')).toBe('99.9');
