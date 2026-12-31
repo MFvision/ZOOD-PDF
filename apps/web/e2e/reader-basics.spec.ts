@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { desktop } from './desk';
-import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, showWholePage, test } from './helpers';
+import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, runsOn, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
 /**
@@ -459,6 +459,8 @@ test.describe('going to a page', () => {
   });
 
   test('Go to page (Ctrl+G) refuses a page the file does not have, in words, and takes Arabic digits', async ({ page, stayLocal: _ }) => {
+    // On a Mac ⌘G is the next match, and Go to page is ⇧⌘N.
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, READER);
     await page.keyboard.press('Control+g');
@@ -1208,6 +1210,7 @@ test.describe('search', () => {
 
 test.describe('the keys in the list of shortcuts', () => {
   test('each does in the page view what the list says', async ({ page, stayLocal: _ }) => {
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, THREE_PAGES);
     const at = await overPages(page);
@@ -1285,6 +1288,53 @@ test.describe('the keys in the list of shortcuts', () => {
     await page.keyboard.press('ControlOrMeta+w');
     await expect(page.locator('embedpdf-container')).toHaveCount(0);
     await expect(page.getByText('Open PDF', { exact: true })).toBeVisible();
+  });
+
+  test("on a Mac the list has the Mac's own keys, and each does what it says", async ({ page, stayLocal: _ }) => {
+    await runsOn(page, 'MacIntel');
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+    const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    for (const [keys, action] of [
+      ['⌘O', 'Open a file'],
+      ['⌘S', 'Save a copy'],
+      ['⌘A', 'Select all the text, on every page'],
+      ['⇧⌘N', 'Go to page'],
+      ['⌘G', 'Next match'],
+      ['⇧⌘G', 'Previous match'],
+    ] as const) {
+      await expect(list.getByRole('row', { name: new RegExp(`^${keys} ${action}`) }), keys).toBeVisible();
+    }
+    // ⌘W is the system's Close Window there, and Ctrl+G is nothing.
+    await expect(list.getByRole('row', { name: /Ctrl|⌘W/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Meta+o');
+    await chooser;
+
+    const goTo = page.getByRole('dialog', { name: 'Go to page' });
+    await page.keyboard.press('Meta+Shift+N');
+    await expect(goTo).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(goTo).toBeHidden();
+
+    // ⌘G and ⇧⌘G: the next match and the one before.
+    await find(page, 'وراق');
+    await expect.poll(async () => (await searchOf(page)).total).toBe(7);
+    const from = (await searchOf(page)).at;
+    await page.keyboard.press('Meta+g');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from + 1);
+    await page.keyboard.press('Meta+Shift+g');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from);
+    await expect(goTo).toBeHidden();
+
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Meta+s');
+    expect((await download).suggestedFilename()).toBe('chrome-notonaskh-justified-3pages.pdf');
   });
 });
 
