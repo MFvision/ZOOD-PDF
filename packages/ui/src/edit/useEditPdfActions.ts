@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import type { RemoteDocument } from '../core/client';
 import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useServices } from '../state/AppContext';
 import type { LinkTo, PageImage, PageLink } from './editPdf';
@@ -15,6 +16,14 @@ interface ChangeOptions<T> {
 }
 
 /**
+ * What a change says to the core: known when it is asked for, or worked out
+ * from the document when its turn comes, because the changes made before it
+ * can have given a block of text another number. `null`: there is nothing
+ * left to change, and nothing is made.
+ */
+type ChangeArgs = object | ((doc: RemoteDocument) => Promise<object | null>);
+
+/**
  * Edit PDF's changes, each one call to the core on the open document. The
  * file as it was is kept first, so the change goes on the undo stack with
  * the text edits (`rememberFileChange`) and Undo puts it back byte for byte.
@@ -28,35 +37,39 @@ interface ChangeOptions<T> {
  * other file's bytes in that tab.
  */
 export function useEngineChange() {
-  const { document, rememberFileChange, stillOpen, changeInTurn } = useServices();
+  const { rememberFileChange, stillOpen, changeInTurn } = useServices();
   const dispatch = useAppDispatch();
 
   const changeNow = useCallback(
-    async <T,>(page: number, op: string, args: object, options: ChangeOptions<T>): Promise<T | null> => {
-      if (!document) return null;
+    async <T,>(doc: RemoteDocument, page: number, op: string, args: ChangeArgs, options: ChangeOptions<T>): Promise<T | null> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
       try {
-        const before = await document.save();
-        const { result } = await document.call<T>(op, { page, ...args }, options.blobs ?? []);
-        if (!stillOpen(document)) return null;
+        const asked = typeof args === 'function' ? await args(doc) : args;
+        if (!asked) {
+          if (stillOpen(doc)) dispatch({ type: 'EDIT_BUSY', busy: false });
+          return null;
+        }
+        const before = await doc.save();
+        const { result } = await doc.call<T>(op, { page, ...asked }, options.blobs ?? []);
+        if (!stillOpen(doc)) return null;
         rememberFileChange(page, before, options.chosen?.(result));
         return result;
       } catch (error) {
-        if (!stillOpen(document)) return null;
+        if (!stillOpen(doc)) return null;
         dispatch({ type: 'EDIT_BUSY', busy: false });
         dispatch({ type: 'DOCUMENT_FAILED', error: options.failed?.(error) ?? 'editPdf.failed' });
         return null;
       }
     },
-    [document, dispatch, rememberFileChange, stillOpen],
+    [dispatch, rememberFileChange, stillOpen],
   );
   // Part of the file from the moment it is asked for, as a text edit is:
   // Save, a tab being left and the hand-over to the view wait for it. A
   // picture moved and Edit closed before the core had answered would be a
   // change the view was never given (`AppContext.tsx`, the hand-over).
   return useCallback(
-    <T,>(page: number, op: string, args: object, options: ChangeOptions<T> = {}): Promise<T | null> =>
-      changeInTurn(() => changeNow<T>(page, op, args, options)),
+    <T,>(page: number, op: string, args: ChangeArgs, options: ChangeOptions<T> = {}): Promise<T | null> =>
+      changeInTurn((doc) => changeNow<T>(doc, page, op, args, options)),
     [changeInTurn, changeNow],
   );
 }

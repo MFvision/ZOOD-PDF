@@ -469,9 +469,11 @@ export interface AppServices {
    * Makes `change` once those asked for before it have ended, and counts it
    * among the changes under way from the moment it is asked for until it has
    * ended, however it ended: Save, a tab being left and the hand-over between
-   * the engines wait for those.
+   * the engines wait for those. It is handed the document as the engine holds
+   * it when its turn comes (Undo puts another copy in its place); `null`, and
+   * nothing is made, when the file it was asked on is not the open one any more.
    */
-  changeInTurn: <T>(change: () => Promise<T>) => Promise<T>;
+  changeInTurn: <T>(change: (doc: RemoteDocument) => Promise<T>) => Promise<T | null>;
   /** A page's edit counter as it is this moment; the state drawn on screen can be a moment behind it. */
   pageRevision: (page: number) => number;
   /** Takes back the last edit: text, a picture or a link. */
@@ -640,7 +642,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [changes] = useState(changesUnderWay);
   const underWay = changes.track;
   /** Changes made in Edit (text, pictures, links, undo): one at a time, in the order they were asked for. */
-  const inTurn = changes.inTurn;
+  const changeInTurn = useCallback(
+    <T,>(change: (doc: RemoteDocument) => Promise<T>): Promise<T | null> => {
+      const askedOn = stateRef.current.document?.id;
+      return changes.inTurn(async () => {
+        const doc = documentRef.current;
+        return doc && stateRef.current.document?.id === askedOn ? change(doc) : null;
+      });
+    },
+    [changes],
+  );
   /**
    * Page changes asked for from the reading view (`changePagesInView`), from
    * the moment they are asked for. Such a change reads the file before it
@@ -2098,17 +2109,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * this", and to move it or run its lines wider in the same call when that
    * was asked with it. Only a commit calls it; undo and redo put back copies of
    * the file (`restoreSnapshot`), because replaying a replace after the text
-   * has wrapped hit the wrong paragraph (sweep 2026-12-21, D6). `busy` keeps a
-   * second click from racing the first, and a failure leaves the stack
-   * untouched so the UI never claims an edit the document does not have.
+   * has wrapped hit the wrong paragraph (sweep 2026-12-21, D6). A failure
+   * leaves the stack untouched so the UI never claims an edit the document
+   * does not have.
    */
   const replaceParagraph = useCallback(
     async (
+      doc: RemoteDocument,
       { page, paragraphIndex, before, after }: EditEntry,
       { by, width }: WithWords,
     ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean } | null> => {
-      const doc = documentRef.current;
-      if (!doc || stateRef.current.edit.busy) return null;
       dispatch({ type: 'EDIT_BUSY', busy: true });
       // A copy of the font each time: the bytes go to the worker, and the app keeps its own.
       const replace = async (font: Uint8Array | null) =>
@@ -2197,9 +2207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * file as it was is kept, as for a picture or a link, and Undo puts it back.
    */
   const addTextNow = useCallback(
-    async (page: number, x: number, y: number, size: number, text: string) => {
-      const doc = documentRef.current;
-      if (!doc || stateRef.current.edit.busy) return;
+    async (doc: RemoteDocument, page: number, x: number, y: number, size: number, text: string) => {
       if (text.trim().length === 0) {
         dispatch({ type: 'EDIT_CANCEL' });
         return;
@@ -2220,8 +2228,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [rememberFileChange, stillOpen],
   );
   const addText = useCallback(
-    (page: number, x: number, y: number, size: number, text: string) => inTurn(() => addTextNow(page, x, y, size, text)),
-    [inTurn, addTextNow],
+    async (page: number, x: number, y: number, size: number, text: string) => {
+      await changeInTurn((doc) => addTextNow(doc, page, x, y, size, text));
+    },
+    [changeInTurn, addTextNow],
   );
 
   /**
@@ -2231,8 +2241,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * last line twice once the new text wrapped (`edit/editStack.ts`).
    */
   const commitParagraph = useCallback(
-    (entry: EditEntry, also: WithWords = {}) =>
-      inTurn(async () => {
+    async (entry: EditEntry, also: WithWords = {}) => {
+      await changeInTurn(async (doc) => {
         const moved = also.by !== undefined && (also.by[0] !== 0 || also.by[1] !== 0);
         if (entry.after === entry.before && !moved && also.width === undefined) {
           dispatch({ type: 'EDIT_CANCEL' });
@@ -2240,8 +2250,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
         // The file as it was, for Undo: see `restoreSnapshot`.
-        const doc = documentRef.current;
-        if (!doc || stateRef.current.edit.busy) return;
         let before: Uint8Array;
         try {
           before = await doc.save();
@@ -2250,7 +2258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (!stillOpen(doc)) return;
-        const done = await replaceParagraph(entry, { ...also, by: moved ? also.by : undefined });
+        const done = await replaceParagraph(doc, entry, { ...also, by: moved ? also.by : undefined });
         if (done === null || !stillOpen(doc)) return;
         const { para, ...applied } = done;
         const block = (paragraphIndex: number) => ({ page: entry.page, paragraphIndex });
@@ -2262,8 +2270,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           chosen: { before: block(entry.paragraphIndex), after: also.leave ? null : block(para) },
           ...applied,
         });
-      }),
-    [inTurn, replaceParagraph, changeDocument, stillOpen, keepSnapshot],
+      });
+    },
+    [changeInTurn, replaceParagraph, changeDocument, stillOpen, keepSnapshot],
   );
 
   /**
@@ -2272,10 +2281,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * the step back. As Organize's undo does, byte for byte.
    */
   const restoreSnapshot = useCallback(
-    async (snapshot: number): Promise<boolean> => {
-      const doc = documentRef.current;
+    async (doc: RemoteDocument, snapshot: number): Promise<boolean> => {
       const target = fileSnapshots.current.get(snapshot);
-      if (!doc || !target || stateRef.current.edit.busy) return false;
+      if (!target) return false;
       dispatch({ type: 'EDIT_BUSY', busy: true });
       try {
         const current = await doc.save();
@@ -2301,18 +2309,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const step = useCallback(
     async (next: (stack: AppState['edit']['stack']) => StackStep | null) => {
-      const taken = next(stateRef.current.edit.stack);
-      if (!taken) return;
-      const { change, stack } = taken;
-      if (await restoreSnapshot(change.snapshot)) {
-        changeDocument({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false, chosen: change.chosen });
-      }
+      await changeInTurn(async (doc) => {
+        const taken = next(stateRef.current.edit.stack);
+        if (!taken) return;
+        const { change, stack } = taken;
+        if (await restoreSnapshot(doc, change.snapshot)) {
+          changeDocument({ type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false, chosen: change.chosen });
+        }
+      });
     },
-    [restoreSnapshot, changeDocument],
+    [changeInTurn, restoreSnapshot, changeDocument],
   );
 
-  const undoEdit = useCallback(() => inTurn(() => step(undoStack)), [inTurn, step]);
-  const redoEdit = useCallback(() => inTurn(() => step(redoStack)), [inTurn, step]);
+  const undoEdit = useCallback(() => step(undoStack), [step]);
+  const redoEdit = useCallback(() => step(redoStack), [step]);
   const pageRevision = useCallback((page: number) => stateRef.current.edit.pageRevisions[page] ?? 0, []);
 
   /** The last ten states of the file before a page change, and the undone ones. */
@@ -3252,12 +3262,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ? !state.organize.busy && organizeSteps.undo > 0
     : embedShowing
       ? embedHistory.canUndo
-      : !state.edit.busy && canUndoStack(state.edit.stack);
+      : canUndoStack(state.edit.stack);
   const canRedo = organizing
     ? !state.organize.busy && organizeSteps.redo > 0
     : embedShowing
       ? embedHistory.canRedo
-      : !state.edit.busy && canRedoStack(state.edit.stack);
+      : canRedoStack(state.edit.stack);
   // A browser prints through EmbedPDF while it is on screen; the desktop
   // prints the file (or its pages), from either view, once no switch is
   // under way and no print is being prepared.
@@ -3493,7 +3503,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       commitParagraph,
       rememberFileChange,
       stillOpen,
-      changeInTurn: inTurn,
+      changeInTurn,
       pageRevision,
       addText,
       undoEdit,
@@ -3587,7 +3597,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       commitParagraph,
       rememberFileChange,
       stillOpen,
-      inTurn,
+      changeInTurn,
       pageRevision,
       addText,
       undoEdit,

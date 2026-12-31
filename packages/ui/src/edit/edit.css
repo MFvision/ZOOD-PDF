@@ -15,20 +15,216 @@
   position: absolute;
   padding: 0;
   cursor: text;
+  user-select: none;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-s);
   transition: background-color var(--motion), border-color var(--motion);
+  -webkit-touch-callout: none;
 }
 
-.edit-box:hover:not(:disabled),
+.edit-box:hover:not([aria-disabled="true"]),
 .edit-box:focus-visible {
   background: var(--accent-soft);
   border-color: var(--accent);
 }
 
-.edit-box:disabled {
+.edit-box[aria-disabled="true"] {
   cursor: default;
+}
+
+/* The chosen text: a line round it, and nothing over its words. It can be taken
+   hold of at once; under a finger, any other text scrolls the page until it is held. */
+.edit-box[data-chosen] {
+  z-index: 2;
+  cursor: move;
+  background: transparent;
+  border-color: transparent;
+}
+
+.edit-box[data-chosen]::after {
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  content: "";
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-6);
+}
+
+.edit-box[data-chosen]:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-color: transparent;
+}
+
+.edit-box[data-chosen]:not([data-fixed]) {
+  touch-action: none;
+}
+
+.edit-box[data-fixed][data-chosen] {
+  cursor: text;
+}
+
+.edit-box[data-held] {
+  cursor: grabbing;
+  background: transparent;
+  will-change: transform;
+}
+
+/* What is carried ---------------------------------------------------------- */
+
+/* The words themselves, as the page shows them, over everything on it. They lie
+   exactly where they will land; only a soft shadow says that they are held. */
+.edit-words {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.edit-words canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.edit-words[data-how="held"] {
+  filter: drop-shadow(0 4px 4px rgb(0 0 0 / 30%));
+  will-change: transform;
+}
+
+.edit-words[data-how="gone"] {
+  opacity: 0;
+}
+
+/* The place they came from. Held, a trace of them is left there: that is where
+   Escape puts them. Let go, it is bare paper, as the page is about to be. */
+.edit-cover {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.edit-cover[data-how="held"] {
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .edit-words {
+    transition:
+      filter var(--duration-quick) var(--ease-out),
+      opacity var(--duration-quick) var(--ease-out);
+  }
+
+  .edit-cover {
+    transition: opacity var(--duration-quick) var(--ease-out);
+  }
+
+  .edit-words[data-how="returning"],
+  .edit-box[data-returning] {
+    transition: transform var(--duration-regular) var(--ease-out);
+  }
+}
+
+/* The tools beside a chosen text ------------------------------------------- */
+
+/* Placed by `BlockTools` in px from the page's corner. */
+.block-tools {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 6;
+  inline-size: max-content;
+}
+
+.block-tools-card {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  background: var(--elevated-background);
+  backdrop-filter: var(--blur-thick);
+  border-radius: var(--radius-10);
+  box-shadow: var(--glass-light), var(--shadow-popover);
+}
+
+/* The row stays next to the text, and what is said under it goes the other way. */
+.block-tools[data-side="above"] .block-tools-card {
+  flex-direction: column-reverse;
+}
+
+.block-tools-row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.block-tools:is([data-side="left"], [data-side="right"]) .block-tools-row {
+  flex-direction: column;
+}
+
+.block-tools-move {
+  cursor: grab;
+  touch-action: none;
+}
+
+.block-tools-move[aria-disabled="true"] {
+  cursor: default;
+}
+
+.block-tools[data-carried] .block-tools-move {
+  cursor: grabbing;
+}
+
+.block-tools-divider {
+  flex: none;
+  align-self: center;
+  inline-size: 1px;
+  block-size: 16px;
+  background: var(--separator);
+}
+
+.block-tools:is([data-side="left"], [data-side="right"]) .block-tools-divider {
+  inline-size: 16px;
+  block-size: 1px;
+}
+
+.block-tools-size {
+  min-inline-size: 26px;
+  font-size: var(--text-callout);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-label);
+  text-align: center;
+}
+
+.block-tools-note {
+  max-inline-size: 236px;
+  padding-block: var(--space-2) var(--space-3);
+  padding-inline: var(--space-4);
+  margin: 0;
+  font-size: var(--text-callout);
+  line-height: 1.4;
+  color: var(--secondary-label);
+}
+
+/* While the text itself is in the hand its tools would lie in its way. */
+.block-tools[data-away] {
+  pointer-events: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .block-tools {
+    transition: opacity var(--duration-quick) var(--ease-out);
+  }
+
+  .block-tools-card {
+    animation: block-tools-in var(--duration-quick) var(--ease-out) backwards;
+  }
+}
+
+@keyframes block-tools-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 
 /* A form field in Edit text: not page text, so no text cursor; a dashed edge
