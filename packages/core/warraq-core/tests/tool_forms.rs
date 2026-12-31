@@ -412,3 +412,57 @@ fn a_text_field_says_how_many_characters_it_takes() {
     assert_eq!(max("t3"), 10);
     assert_eq!(max("t1"), Value::Null);
 }
+
+/// A form filled by name (`forms.fill`: Fill form and Autofill on the phone
+/// apps) works itself out as it does when it is filled by hand.
+fn filled_by_name(name: &str, values: &[(&str, &str)]) -> Value {
+    let values: Vec<Value> = values
+        .iter()
+        .map(|(name, value)| json!({ "name": name, "value": value }))
+        .collect();
+    let reply = call_static(
+        "forms.fill",
+        &json!({ "values": values }).to_string(),
+        vec![fixture(name), amiri()],
+    )
+    .unwrap();
+    let form = json_of(&call_static("forms.inspect", "{}", vec![reply.blobs[0].clone()]).unwrap());
+    form["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["name"].as_str().unwrap().to_string(), f["value"].clone()))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+#[test]
+fn filled_by_name_a_form_runs_the_functions_the_document_holds() {
+    let out = filled_by_name(RATING, &[("rate_1", "4"), ("rate_2", "5")]);
+    assert_eq!(out["label_1"], "جيد جداً", "{out}");
+    assert_eq!(out["score_1"], "2.40");
+    assert_eq!(out["total"], "4.40");
+    assert_eq!(out["percent"], "88%");
+}
+
+#[test]
+fn filled_by_name_a_choice_fills_in_what_follows_from_it() {
+    let out = filled_by_name(
+        "choices-calc.pdf",
+        &[
+            ("qty", "3"),
+            ("price", "250"),
+            ("plan", "G"),
+            ("days", "15"),
+            ("branch", "JED"),
+            ("express", "Yes"),
+            ("ship", "Air"),
+        ],
+    );
+    assert_eq!(out["total"], "750", "{out}");
+    assert_eq!(out["days_twice"], "30", "{out}");
+    assert_eq!(out["fee"], "65", "{out}");
+    // Through the document's function, and the list's own keystroke script.
+    assert_eq!(out["plan_name"], "Gold cover", "{out}");
+    assert_eq!(out["branch_code"], "JED", "{out}");
+}
