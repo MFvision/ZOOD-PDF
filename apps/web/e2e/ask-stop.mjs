@@ -9,14 +9,14 @@
 //
 // Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
 // `vite build --mode tauri`:  node e2e/ask-stop.mjs [words of a case's name]
-import { describe, launch, openIsland, plan, serveDist } from './askHost.mjs';
+import { describe, launch, openEditor, openIsland, openQuick, plan, serveDist } from './askHost.mjs';
 
 const only = process.argv.slice(2).filter((word) => !word.includes('/'));
 const { base, close } = await serveDist();
 const browser = await launch();
 
 /** What may still be asked of the host once the person has stopped: the request let go of, and the island taken away. */
-const LETS_GO = new Set(['ask_hide', 'ask_stop_acting', 'ask_tool_drop', 'ai_cancel', 'ask_guide_end', 'ask_command_stop', 'ask_island_aside', 'ask_resize', 'ui_log', 'speech_engine', 'speech_stop']);
+const LETS_GO = new Set(['ask_hide', 'ask_stop_acting', 'ask_hear_esc', 'ai_cancel', 'ask_guide_end', 'ask_command_stop', 'ask_island_aside', 'ask_resize', 'ui_log', 'speech_engine', 'speech_stop']);
 /** Watching the person's clicks may be turned off, never on. */
 const letsGo = (one) => LETS_GO.has(one.cmd) || one.cmd.startsWith('plugin:') || (one.cmd === 'ask_watch_clicks' && one.args.on === false);
 
@@ -203,6 +203,96 @@ const moments = {
     await page.waitForTimeout(400);
     const title = await page.locator('.ask-title').innerText();
     if (!/Listening/.test(title)) throw new Error(`the microphone is on and the card says "${title}"`);
+    await page.close();
+  },
+  // What the host has begun is the host's to stop: it is told in the same breath, not once the card has faded.
+  'Esc while a paste is on its way: the host is told at once to let go of it': async () => {
+    const page = await openIsland(browser, base, { ...requests['a double tap in an email'].scenario, holds: ['ask_paste'] });
+    await page.evaluate(drive, { replies: { '-draft': draft } });
+    await page.evaluate(tapTwice);
+    await page.waitForFunction(() => globalThis.__held().includes('ask_paste'), null, { timeout: 15_000 });
+    const told = await page.evaluate(() => {
+      const from = globalThis.__calls.length;
+      globalThis.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key: 'Escape' }));
+      return globalThis.__calls.slice(from).find((one) => one.cmd === 'ask_stop_acting')?.args ?? null;
+    });
+    const paste = await page.evaluate(() => globalThis.__calls.find((one) => one.cmd === 'ask_paste').args);
+    if (!told) throw new Error('the host was not told: the reply is pasted all the same');
+    if (!(told.upTo >= paste.act)) throw new Error(`told to stop up to ${told.upTo}, and the paste is ${paste.act}`);
+    await page.close();
+  },
+  'Stop, and Close, while a file tool works: the host is told to stop the tool too': async () => {
+    for (const button of ['.ask-actions .ask-cancel', '.ask-close']) {
+      const page = await openIsland(browser, base, requests['a file tool asked for aloud'].scenario);
+      await page.evaluate(drive, { replies: requests['a file tool asked for aloud'].replies, presses: '.ask-do' });
+      await page.evaluate(speak);
+      await page.waitForFunction(() => globalThis.__calls.some((one) => one.cmd === 'ask_step_tool'), null, { timeout: 15_000 });
+      await page.waitForTimeout(200);
+      await page.locator(button).first().click();
+      const told = await page.evaluate(() => globalThis.__calls.filter((one) => one.cmd === 'ask_stop_acting').pop()?.args ?? null);
+      const tool = await page.evaluate(() => globalThis.__calls.find((one) => one.cmd === 'ask_step_tool').args);
+      if (!told?.tools || !(told.upTo >= tool.act)) throw new Error(`${button}: the tool goes on (${JSON.stringify(told)})`);
+      await page.close();
+    }
+  },
+  // After a double tap the email keeps the keyboard, so the island never sees the key itself.
+  'Esc pressed in the email while the reply is written: the host passes it on, and it stops': async () => {
+    const page = await openIsland(browser, base, requests['a double tap in an email'].scenario);
+    await page.evaluate(tapTwice);
+    await page.waitForFunction(() => globalThis.__pending().some((id) => id.includes('-draft')), null, { timeout: 15_000 });
+    const hears = () => page.evaluate(() => globalThis.__calls.filter((one) => one.cmd === 'ask_hear_esc').pop()?.args.on ?? null);
+    if ((await hears()) !== true) throw new Error('the host is not asked to listen for Esc');
+    await page.evaluate(() => globalThis.__emit('ask://esc', null));
+    await page.waitForTimeout(500);
+    if (await page.locator('.ask-island').isVisible()) throw new Error('the island is still there');
+    if (await page.evaluate(() => globalThis.__calls.some((one) => one.cmd === 'ask_paste'))) throw new Error('the reply was pasted');
+    if ((await hears()) !== false) throw new Error('Esc is still taken from the other apps after it stopped');
+    await page.close();
+  },
+  'a file tool told to stop while it works: nothing is written, and its window goes': async () => {
+    const files = [{ name: 'A.pdf', path: '/docs/A.pdf', size: 1000 }, { name: 'B.pdf', path: '/docs/B.pdf', size: 1000 }];
+    const page = await openQuick(browser, base, { answers: { quick_job: { tool: 'combine', files } }, holds: ['plugin:fs|read_file'] });
+    await page.waitForFunction(() => globalThis.__held().includes('plugin:fs|read_file'), null, { timeout: 15_000 });
+    await page.evaluate(() => globalThis.__emit('quick://stop', null));
+    await page.waitForFunction(() => globalThis.__calls.some((one) => one.cmd === 'quick_close'), null, { timeout: 3000 }).catch(() => {
+      throw new Error('its window is still open and the tool goes on');
+    });
+    if (await page.evaluate(() => globalThis.__calls.some((one) => one.cmd === 'batch_write'))) throw new Error('a file was written');
+    await page.close();
+  },
+  "a file tool's window that waits for the person's choices stays: what they have filled in is theirs": async () => {
+    const page = await openQuick(browser, base, { answers: { quick_job: { tool: 'split', files: [{ name: 'A.pdf', path: '/docs/A.pdf', size: 1000 }] } } });
+    await page.locator('.quick-options').waitFor();
+    await page.evaluate(() => globalThis.__emit('quick://stop', null));
+    await page.waitForTimeout(400);
+    if (await page.evaluate(() => globalThis.__calls.some((one) => one.cmd === 'quick_close'))) throw new Error('the window was closed over the person');
+    await page.close();
+  },
+  "Esc while a button of ZOOD PDF is lit, about to be pressed: it is not": async () => {
+    const page = await openEditor(browser, base, {});
+    const before = await page.evaluate(() => globalThis.document.querySelectorAll('dialog[open]').length);
+    await page.evaluate(() => {
+      const step = { id: 'settings', label: 'Settings…' };
+      globalThis.__emit('ask://command', { request: 1, step, mode: 'do' });
+      globalThis.setTimeout(() => globalThis.__emit('ask://command-stop', null), 200);
+    });
+    await page.waitForTimeout(1200);
+    const answers = await page.evaluate(() => globalThis.__calls.filter((one) => one.cmd === 'ask_relay_reply').map((one) => one.args.answer));
+    const after = await page.evaluate(() => globalThis.document.querySelectorAll('dialog[open]').length);
+    if (after !== before || answers[0]?.ran !== false) throw new Error(`it ran: ${JSON.stringify(answers)}`);
+    await page.close();
+  },
+  'Esc while a setting is about to be changed: it is not': async () => {
+    const page = await openEditor(browser, base, {});
+    const theme = () => page.evaluate(() => globalThis.document.documentElement.dataset.theme ?? '');
+    const before = await theme();
+    await page.evaluate(() => {
+      globalThis.__emit('ask://command', { request: 2, step: { id: 'setting', setting: 'theme', value: 'dark', label: 'Dark' }, mode: 'do' });
+      globalThis.setTimeout(() => globalThis.__emit('ask://command-stop', null), 700);
+    });
+    await page.waitForTimeout(3500);
+    const answers = await page.evaluate(() => globalThis.__calls.filter((one) => one.cmd === 'ask_relay_reply').map((one) => one.args.answer));
+    if ((await theme()) !== before || answers[0]?.ran !== false) throw new Error(`the look went from "${before}" to "${await theme()}": ${JSON.stringify(answers)}`);
     await page.close();
   },
 };

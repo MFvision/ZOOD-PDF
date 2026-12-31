@@ -92,7 +92,7 @@ export function host(scenario) {
   };
   globalThis.__ticket = () => ticket;
   // Counted: the calls that make up a request, not the page's own housekeeping.
-  const housekeeping = (cmd) => cmd.startsWith('plugin:') || ['ask_resize', 'ui_log', 'ask_notch', 'ask_window_ready'].includes(cmd);
+  const housekeeping = (cmd) => cmd.startsWith('plugin:') || ['ask_resize', 'ui_log', 'ask_notch', 'ask_window_ready', 'ask_hear_esc', 'ask_stop_acting'].includes(cmd);
   let armed = false;
   const counted = [];
   let resume = null;
@@ -279,6 +279,16 @@ export async function openIsland(browser, base, scenario, { clock = false, local
   await page.addInitScript(host, scenario);
   await page.goto(`${base}/index.html?ask=1`);
   await page.waitForFunction(() => globalThis.__calls.filter((c) => c.cmd === 'plugin:event|listen').length >= 6);
+  return page;
+}
+
+/** A quick tool's window with that host (`scenario.answers.quick_job` is its work), as Ask ZOOD has it opened for a step. */
+export async function openQuick(browser, base, scenario, { locale = 'en-US' } = {}) {
+  const page = await newWindow(browser, null, 680, 620, locale);
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  await page.addInitScript(host, { ...scenario, label: 'quick-1' });
+  await page.goto(`${base}/index.html?quick=1`);
+  await page.waitForFunction(() => globalThis.__calls.some((c) => c.cmd === 'quick_job'));
   return page;
 }
 
