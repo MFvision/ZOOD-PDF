@@ -228,12 +228,19 @@ test.describe('Edit PDF: pictures and links, like a drawing program, saved into 
     expect(links[1]!.to.page).toBe(2);
     close(links[1]!.rect, [100, 300, 200, 40], 2);
 
-    // In EmbedPDF's view, the same file: Go to Link on the address asks too.
+    // In EmbedPDF's view, the same file: a click on the address asks too
+    // (one click follows a link there since 2026-12-21, `embed/linkJumps.ts`)…
     await page.goto('/');
     await openPdf(page, saved);
     const box = await pageBox(page);
     const scale = box.width / 595.28;
     await page.mouse.click(box.x + 250 * scale, box.y + 180 * scale);
+    await expect(page.getByRole('dialog', { name: 'Open this link?' }).locator('.link-address')).toHaveText('https://example.org/دليل');
+    await page.getByRole('dialog', { name: 'Open this link?' }).getByRole('button', { name: 'Cancel' }).click();
+    // …and Alt+click selects the link, whose bar has Go to Link, which asks as well.
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + 250 * scale, box.y + 180 * scale);
+    await page.keyboard.up('Alt');
     await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     await expect(page.getByRole('dialog', { name: 'Open this link?' }).locator('.link-address')).toHaveText('https://example.org/دليل');
     await page.getByRole('dialog', { name: 'Open this link?' }).getByRole('button', { name: 'Cancel' }).click();
@@ -376,11 +383,21 @@ test.describe('Edit PDF: pictures and links, like a drawing program, saved into 
     await openPdf(page, hostile);
     const box = await pageBox(page);
     const scale = box.width / 595.28;
+    // One click follows a link in the page view (`embed/linkJumps.ts`, since
+    // 2026-12-21), so the click itself is what is refused…
     await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
-    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     const dialog = page.getByRole('dialog', { name: 'This link is not opened' });
     await expect(dialog).toContainText('invisible characters');
     await expect(dialog.locator('.link-address')).toContainText('https://www.bank.com%E2%80%AE@oi.live/');
+    await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
+    // …and so is Go to Link, in the bar of a link picked with Alt+click.
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
+    await page.keyboard.up('Alt');
+    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
+    await expect(dialog).toContainText('invisible characters');
     await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
   });
 
@@ -401,9 +418,18 @@ test.describe('Edit PDF: pictures and links, like a drawing program, saved into 
     await openPdf(page, hostile);
     const box = await pageBox(page);
     const scale = box.width / 595.28;
+    // The click that follows a link is refused, and nothing is run…
     await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
-    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     const dialog = page.getByRole('dialog', { name: 'This link is not opened' });
+    await expect(dialog).toContainText('javascript:');
+    await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
+    // …and Go to Link, in the bar of a link picked with Alt+click, the same.
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + 250 * scale, box.y + 130 * scale);
+    await page.keyboard.up('Alt');
+    await page.locator('embedpdf-container').getByRole('button', { name: 'Go to Link' }).click();
     await expect(dialog).toContainText('javascript:');
     await expect(dialog.getByRole('button', { name: 'Open' })).toHaveCount(0);
   });

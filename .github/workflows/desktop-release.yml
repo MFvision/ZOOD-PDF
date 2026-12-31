@@ -295,6 +295,36 @@ jobs:
           Stop-Process -Id $p.Id -Force
           Write-Output "the Windows app stayed open for 45 s"
 
+      # A PDF opened the way a person opens one, in the app as it will be
+      # installed: a double-clicked PDF did not open on the owner's PC, and on
+      # a Mac never could (docs/testing/regressions.md, entries 2 and 3).
+      # Closed, running, three at once, in the background, an Arabic name,
+      # and open > change > save > open again. No continue-on-error: a build
+      # that cannot open a PDF is not released. A few minutes on each system.
+      - name: open check (PDFs opened from outside, and a save)
+        if: matrix.platform == 'darwin-aarch64'
+        shell: bash
+        run: |
+          app="$(ls -d apps/desktop/src-tauri/target/release/bundle/macos/*.app | head -n 1)"
+          ./scripts/ci/open-check.sh "$app" tests/fixtures/layers/layers.pdf open-check
+
+      - name: open check (PDFs opened from outside, and a save)
+        if: matrix.platform == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+
+      - name: keep the open check's log and screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 14
+          name: open-check-${{ matrix.platform }}
+          path: open-check/
+          if-no-files-found: ignore
+
       # Plain file names: the bundle's own carry spaces, which make awkward URLs.
       - name: collect the files
         shell: bash

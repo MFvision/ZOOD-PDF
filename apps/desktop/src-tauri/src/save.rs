@@ -128,7 +128,7 @@ pub fn keep(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// either file without letting it be replaced (an antivirus reading the new
 /// file, a sync client), often only for a moment, so there the rename is
 /// tried again for about a second.
-fn rename_over(temp: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_over(temp: &Path, target: &Path) -> std::io::Result<()> {
     let mut tries = 0;
     loop {
         match std::fs::rename(temp, target) {

@@ -28,6 +28,8 @@ pub const BUBBLE_LABEL: &str = "ask-bubble";
 const FILE: &str = "presence.json";
 /// The bubble's side, in the window's own units.
 const BUBBLE_SIDE: f64 = 64.0;
+/// How far in from the right edge of the screen a new bubble sits, in points.
+const BUBBLE_MARGIN: f64 = 16.0;
 
 pub const TRAY_ASK: &str = "tray-ask";
 pub const TRAY_SETTINGS: &str = "tray-settings";
@@ -226,17 +228,35 @@ pub fn refresh_tray<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Where a new bubble goes: the right edge of the main screen, a third down.
-fn first_place<R: Runtime>(app: &AppHandle<R>) -> Option<(i32, i32)> {
-    let monitor = app.primary_monitor().ok().flatten()?;
-    let scale = monitor.scale_factor();
-    let side = (BUBBLE_SIDE * scale) as i32;
-    let position = monitor.position();
-    let size = monitor.size();
-    Some((
-        position.x + size.width as i32 - side - (16.0 * scale) as i32,
-        position.y + size.height as i32 / 3,
-    ))
+/// Puts the bubble where it was left, if a screen still holds that place,
+/// else on the right edge of the main screen, a third down. Sized and placed
+/// through `geometry.rs` for the screen it goes on: its size was given in
+/// points by the scale of wherever the window waited, and its place in real
+/// pixels, which a Mac turned to points by the scale of the wrong screen.
+fn place_bubble<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
+    use crate::geometry;
+    let side = (BUBBLE_SIDE, BUBBLE_SIDE);
+    let monitors = app.available_monitors().unwrap_or_default();
+    let kept = load(app).at.and_then(|at| {
+        let place = geometry::kept_place(
+            at,
+            &geometry::monitors_of(&monitors),
+            geometry::Units::native(),
+        )?;
+        let screen = monitors
+            .iter()
+            .map(geometry::screen_of)
+            .find(|screen| geometry::is_on(screen, place.0, place.1))?;
+        Some((place, geometry::sized(side, &screen)))
+    });
+    let first = || {
+        let screen = geometry::screen_of(&app.primary_monitor().ok().flatten()?);
+        let size = geometry::sized(side, &screen);
+        Some((geometry::right_edge(size, &screen, BUBBLE_MARGIN), size))
+    };
+    if let Some((at, size)) = kept.or_else(first) {
+        geometry::place(window, at, size);
+    }
 }
 
 fn show_bubble<R: Runtime>(app: &AppHandle<R>) {
@@ -277,10 +297,7 @@ fn show_bubble<R: Runtime>(app: &AppHandle<R>) {
         crate::parked::made(&window);
         // Windows widened it to that smallest width while making it, before
         // the size above applied: square again now that it does.
-        let _ = window.set_size(tauri::LogicalSize::new(BUBBLE_SIDE, BUBBLE_SIDE));
-        if let Some((x, y)) = load(&handle).at.or_else(|| first_place(&handle)) {
-            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-        }
+        place_bubble(&handle, &window);
         crate::ask::notch::above_menu_bar(&window);
         let kept = handle.clone();
         window.on_window_event(move |event| {

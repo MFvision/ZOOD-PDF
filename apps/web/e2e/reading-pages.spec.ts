@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { corpus, documentStatus, openPdf, test } from './helpers';
+import { corpus, documentStatus, embedDocument, openPdf, test } from './helpers';
 
 /**
  * The reading view's page panel (EmbedPDF's thumbnails) has the page menu
@@ -49,4 +49,7 @@ test('a right-click on a page in the page panel opens the page menu, and Delete 
   await menu.getByRole('menuitem', { name: 'Delete Page' }).click();
   await expect(documentStatus(page)).toContainText('of 4');
   await expect(documentStatus(page)).toContainText('Edited');
+  // And gone from the page on screen, not only from the count beside its
+  // name: the count said 4 with all five pages still shown (2026-12-21).
+  await expect.poll(async () => (await embedDocument(page)).pages).toBe(4);
 });

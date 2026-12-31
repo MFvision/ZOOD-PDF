@@ -625,9 +625,10 @@ pub fn ring_configure<R: Runtime>(
         settings.shortcut = keys;
     }
     SCALE.store((scale * 1000.0) as u32, Ordering::Relaxed);
-    if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.set_size(tauri::LogicalSize::new(SIDE * scale, SIDE * scale));
-    }
+    // The window is not sized here: it waits off the screens (`parked.rs`),
+    // where a size in points is taken by the scale of whichever screen is
+    // nearest that corner. `show` sizes it for the screen under the pointer,
+    // every time, from the scale kept above.
     ENABLED.store(ring, Ordering::Relaxed);
     DRAG_KEY.store(key.code(), Ordering::Relaxed);
     crate::sort::set_zone(settings.drop_zone);

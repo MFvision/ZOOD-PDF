@@ -129,7 +129,7 @@ function AccessibilityTools() {
         [bytes],
       );
       if (!blobs[0]) return;
-      await services.replaceFile(blobs[0].slice(0));
+      await services.replaceFile(blobs[0].slice(0), bytes);
       dispatch({ type: 'TOAST', key: 'access.fixed' });
       const { result } = await client.callStatic<{ checks: Check[] }>('accessibility.check', { password }, [blobs[0]]);
       setChecks(result.checks);
@@ -160,7 +160,7 @@ function AccessibilityTools() {
       );
       if (!blobs[0]) return;
       const tagged = blobs[0];
-      await services.replaceFile(tagged.slice(0));
+      await services.replaceFile(tagged.slice(0), bytes);
       dispatch({ type: 'TOAST', key: 'access.applied' });
       setAnswer((a) => (a ? { ...a, source: 'structure', tagged: true } : a));
       const { result: after } = await client.callStatic<{ checks: Check[] }>('accessibility.check', { password }, [tagged.slice(0)]);
@@ -187,7 +187,7 @@ function AccessibilityTools() {
         [bytes],
       );
       if (!blobs[0]) return;
-      await services.replaceFile(blobs[0].slice(0));
+      await services.replaceFile(blobs[0].slice(0), bytes);
       dispatch({ type: 'TOAST', key: 'access.altSaved' });
     });
 

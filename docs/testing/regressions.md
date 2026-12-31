@@ -85,3 +85,110 @@ owner's PC (display at 200%):
    between tries.
 7. Hold Ctrl (the ring's key) while dragging a PDF: the ring opens under the pointer and the
    tool that lights is the one under the arrow.
+
+## 2. A double-clicked PDF does not open (Windows) (2026-12-21)
+
+**What the owner saw.** He double-clicked a PDF on his PC and it did not open. He pressed
+"restore the previously opened files" and then had to look for his file among the tabs.
+
+**What happened in the code.** Several faults on one path, found by reading (none was
+reproduced on a PC, because none was at hand): the app kept one waiting file, so of several
+only one survived; a second launch built the editor window inside the message Windows was
+waiting on, which can hang when the app runs in the tray with no window; the page was told
+about the file before it listened; twelve restored tabs turned the file away; a file that
+could not be read said nothing. A launch with `--background` and a file dropped the file. With
+"Open documents in: New windows" on, the tool a file was to open at (a quick "Sign" or
+"Print") was applied to the main window's document, not to the file's own window.
+
+It was able to reach him because nothing ever installed the app on a Windows machine and
+opened a file the way Explorer does. Every check started the built program by its path.
+
+**The fix.** `apps/desktop/src-tauri/src/open_queue.rs` (every file waits its turn; when the
+editor shows), `lib.rs` (`second_launch`, `open_requests`, setup), `quick.rs` (`raise`),
+`doc_window.rs` (a document window claims its file and its tool), and in the interface
+`state/AppContext.tsx` (`openFromOutside`).
+
+**The tests that guard it.**
+
+| Test | What fails it |
+| --- | --- |
+| `open_queue.rs` unit tests (`cargo test --lib open_queue`) | One file kept of several; a file lost from a launch's arguments; Arabic names or long paths cut; `--background` with a file showing no editor; a second background launch raising the window. |
+| `doc_window.rs` unit tests (`cargo test --lib doc_window`) | A window other than the main one taking the queue; a document window not getting its own file and tool, or getting them twice. |
+| `apps/web/e2e/open-from-outside.spec.ts` | The file not in front of twelve restored tabs; a file arriving while the app runs; three together; an unreadable file saying nothing; with "New windows" on, the file or its tool staying in the main window. |
+| `scripts/ci/open-check.ps1`, run by `ci.yml` on every pull request, `desktop-release.yml` and `desktop-windows.yml` (no continue-on-error) | On a real Windows machine, with the installer installed: the file class or its `"%1"` command not registered; a PDF opened through the shell not in front when the app is closed, running, in the tray, or started with `--background` and a file; three at once; an Arabic name; a long path; open, change, save, read back and open again (`WARRAQ_SELFCHECK=open-save`). |
+| `tests/desktop_contract.rs`, `files_opened_from_outside_are_heard_and_checked_on_real_machines` | The check unwired from a workflow or given continue-on-error; the words the check waits for no longer said by the app (the interface's, the host's own lines, the viewer's); the program read up to the first space of a command registered without quotes. |
+
+**What a machine cannot prove, and the check on the PC.** `open-check.ps1` ran for the first
+time on a real Windows machine on 2026-12-31 (GitHub's, with the installer that pull request
+149 built) and passed every step. It opened the files as "Open with > ZOOD PDF" does, because
+that machine's account comes with Edge chosen for `.pdf`: so that run did not prove the
+double-click itself. Step 7 was added the same day. It takes the machine's ready-made choice
+back (`-TakeBackChoice`, never on a person's computer), so that Windows gives `.pdf` to ZOOD
+by what the installer registered, and then double-clicks a PDF with the mouse in an Explorer
+window, with the app closed and again while it runs. What the machine cannot do is reported
+as "NOT PROVEN here", with the reason, on the run's page; read that line before saying that
+the double-click works. Before its first real run its own logic had been tried here: on
+2026-12-26 the script ran whole and unchanged under PowerShell 7.4 on Linux, with only the
+Windows calls stood in for (the shell, the registry, the list of programs running) and the
+app played by a script that writes the app's log lines. That run found two mistakes, each of
+which would have failed a correct app on the first real run: the program's path was read up
+to the first space (Tauri's installer registers it without quotes, in the folder `ZOOD PDF`),
+and the last step waited for the saved file to be "opened in front", which the app says only
+of a file from outside. Corrected, the script passes with a correct stand-in and fails with
+one that does not bring a file to the front or cannot save. That run is kept as one command,
+`scripts/ci/dry-run/open-checks.sh` (both checks, three or four stand-in apps each, about
+three minutes), and GitHub runs it on Linux for every pull request: run it after any change to
+a check, or to the words the app writes to its log. Before a release, on the owner's PC with
+ZOOD PDF the default app for PDFs:
+
+1. ZOOD closed: double-click a PDF with an Arabic name. It opens as the tab in front.
+2. ZOOD open behind another program: double-click another PDF. The window comes to the front
+   with that tab.
+3. Select three PDFs and press Enter: three tabs.
+4. With "Keep the quick tools ready" on, sign out and in (tray icon only), then double-click a
+   PDF: the window appears with it.
+5. Settings > Viewing > Open documents in: New windows. Double-click two PDFs one after the
+   other: the second opens in a window of its own.
+
+## 3. A PDF opened from Finder never reaches the app (macOS) (2026-12-21)
+
+**What was wrong.** Not a bug that came back: one that was always there, found while fixing
+entry 2. macOS does not name a double-clicked file in the program's arguments; it sends the
+running app an "open these" event. Nothing listened for it, and the bundle did not say it
+opens PDFs at all, so Finder never offered ZOOD PDF under "Open With". Proven by reading; not
+reproduced on a Mac.
+
+**The fix.** `tauri.macos.conf.json` declares the PDF document type (an editor, ranked
+"Default" as released in 0.4.45; the app the person chose for PDFs stays their choice).
+`lib.rs` handles `RunEvent::Opened` (`opened_from_finder`) and puts the files in the same open
+queue. At a cold start macOS sends the event before the app has set itself up: those files
+only wait in the queue, and setup lets them be read and shows the editor for them, also in a
+run started in the background.
+
+**The tests that guard it.**
+
+| Test | What fails it |
+| --- | --- |
+| `open_queue.rs` unit tests | A `file:` address with Arabic letters or spaces read wrongly; a web address taken for a file; a background launch with a file showing no window. |
+| `tests/desktop_contract.rs`, `the_mac_bundle_offers_itself_for_pdf_files` | The document type removed, written in a way the bundler does not read, or ranked to take PDFs from the person's own choice. |
+| `tests/desktop_contract.rs`, `files_opened_from_outside_are_heard_and_checked_on_real_machines` | The `Opened` handler or the wait for setup removed. |
+| `scripts/ci/open-check.sh`, run by `ci.yml` on every pull request and by `desktop-release.yml`, on the Mac (no continue-on-error) | On a real Mac, with the built app: `open -a` with a PDF not in front when the app is closed, running or in the background; three at once; an Arabic name; open, change, save, read back and open again. |
+
+**What a machine cannot prove, and the check on the Mac.** `open-check.sh` ran for the first
+time on a real Mac on 2026-12-31 (GitHub's, pull request 149). The app opened every file in
+front; the check itself failed one step, the Arabic name, because macOS hands a file's name
+over with its marks apart ("إ" as "ا" and a hamza of its own) and the check looked for it as
+it is typed. It now composes both before comparing, and the stand-in app of the dry run
+writes names the way macOS does, which failed the old script the same way. Before that, its
+own logic had been tried here: on 2026-12-26 the script ran whole and unchanged on Linux,
+with `open`, `plutil`, `pgrep` and Launch Services stood in for and the app played by a
+script that writes the app's log lines. That run found three mistakes, each of which would
+have failed a correct app: it looked for the rank "Alternate" where the released app
+declares "Default", it waited for "opened by the system" where this host says "finder
+opened", and its last step waited for the saved file to be "opened in front". Corrected, it
+passes with a correct stand-in and fails with a faulty one (the same command as for Windows,
+`scripts/ci/dry-run/open-checks.sh`).
+It uses `open -a`, which is the same event Finder sends, but not Finder itself. Before a
+release, on a Mac: right-click a PDF in Finder > Open With > ZOOD PDF, once with the app
+closed and once with it open; then drag a PDF onto the Dock icon. Each time the file is the
+tab in front.

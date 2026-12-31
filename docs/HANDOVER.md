@@ -30,6 +30,132 @@ are of those days.
   phone. The share sheet itself is not driven by a test.
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 
+## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+
+He met four problems while filling in and signing a scanned form on Windows, and said more notes
+are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
+any of them.** They are written up, with what was tried and what a fix needs, in
+`docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
+
+- **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway.
+- **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
+  delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
+  be moved and binned once clicked, but nothing says so and the Delete key does nothing.
+- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
+- **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
+  pictures that cannot be clicked. He expects to pick the pages themselves.
+
+- **Tried, and where:** N1 to N3 in the web build of this branch, in headless Chromium on Linux,
+  with made-up files. N4 was read in the code only: the ring exists only in the desktop app.
+  Nothing was tried on Windows, on a Mac or on a phone. His PC runs at 200% scaling, which may be
+  part of N2 and cannot be reproduced in a cloud session.
+- **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
+  "none found, low": they now name the gap, and its count of high-risk features is 27.
+- **The method he asked for the fixes** (same day): the pstack rules for coding agents and five
+  prompts that each end in a check. The method is taken, the plugin is not installed, and it
+  stays one agent at a time. It is written out at the end of the notes file and, in short,
+  under "Tests" in `CLAUDE.md`: steps first, reproduce before and after, every claim labelled
+  measured, inferred or guessed, proof on Windows where the problems showed, a break-it review
+  before "done", and his five checks.
+- **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
+  to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
+  whether N4 is about whole pages or about cutting out part of a page.
+
+## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
+
+Where things stand: desktop **0.4.45** has been on the stable channel since 2026-12-21
+(`DOWNLOADS` in `website/js/story.js`); the table under "What the owner has in hand" is of
+2026-12-01. Nothing in this section is released: it is one pull request against `app`.
+
+- **What it is.** Six branches of fixes written on 2026-12-21 never reached `app`: the session
+  that wrote them ran out of its allowance, and 0.4.45 was shipped from another thread. They
+  are joined here onto today's `app`, one at a time. Where 0.4.45 had already fixed the same
+  thing, the shipped fix stays and only what the branch adds is brought.
+  - Whole-job browser tests and measurements: `e2e/lifecycle.spec.ts`, `scripts/bench/`,
+    `docs/testing/benchmarks.md`, `docs/architecture-assessment.md` (rebuild or repair).
+  - Settings: every setting proven or fixed (`docs/testing/settings-proof.md`).
+  - Opening a file from outside, Windows and Mac: one decision at start-up from the queue of
+    waiting files. `scripts/ci/open-check.ps1` and `.sh` install the built app and open PDFs
+    through the shell, in `desktop-release.yml`, `desktop-windows.yml` and, since
+    2026-12-31, the Windows and Mac jobs of `ci.yml` on every pull request.
+  - Failures are told: `core/failures.ts`, the guard `core/silentCatches.test.ts`, the host's
+    `kept.rs`.
+  - Reading: Arabic selection, one click follows a link, typed drop-downs, reading keys;
+    Arabic list boxes drawn by the engine (`warraq-pdf/src/appearance.rs`).
+  - Save safety: `state/docTruth.ts`, `readDocument`, `markSaved(generation)`,
+    `embed/embedWrites.ts`. 0.4.45 passed 14 of the 29 tests in `e2e/save-integrity.spec.ts`:
+    a page deleted and saved in the same breath was still in the file, "Edited" was lost
+    between tools, a change was lost when another tab was chosen at once. All 29 pass now.
+- **Found while joining, each fixed with a test that failed first:** pages from another file
+  were refused after any page was deleted or added (`lifecycle.spec.ts` c3); a signature
+  turned and deleted in the same breath stayed in the saved file; saved signatures were
+  written over a store that could not be read; My details saved while unread replaced
+  details that turned out to be readable.
+- **Run on Linux (2026-12-26):** typecheck and lint clean for the whole workspace; the
+  interface's unit suite 1,742 passed, 11 skipped; the 44 conversion checks passed. Every
+  browser spec (70 files, 524 tests): 496 passed, 25 skipped by the specs' own rules (21 are
+  the design pictures, which run only when asked for), 3 failed. All three were the tests,
+  not the app, and pass after being put right: two hostile-link tests still pressed Go to
+  Link first where one click now follows a link, and one clicked a layout tile in hand, which
+  bobs and so is never "still" for Playwright (it passed by luck on the day it was written).
+  Engine, as GitHub's `rust` job runs it: the whole workspace 676 passed, 7 ignored, none
+  failed (29 test programs); fmt, clippy on all targets and the wasm32 check clean. Desktop
+  host (not changed since it was run): 366 passed and 1 failed
+  (`library::tests::an_unreadable_folder…`, which cannot pass as root, the container's
+  user); `desktop_contract` 19 passed; fmt clean; clippy stops on two items in `ring.rs`
+  (`DragKey::from_code`, `drag_key`) that only Windows and macOS use, and is clean beside
+  them (GitHub lints the host on those two systems only). The rest of GitHub's `web` job:
+  the web host's unit tests 20 passed, the extension built and Chrome packed it, and Ask
+  ZOOD's six scripted checks (`e2e:ask`) passed.
+- **A test that failed on GitHub, not here.** `signature-saved.spec.ts` "a typed signature
+  turns by the buttons alone" failed 4 of the 7 builds of 2026-12-21, the last build of `app`
+  (2dd90d54) among them, with no signature offered after a reload. The test reloaded in the
+  same instant the signature was made, before it was written (measured: kept 10 to 30 ms
+  after the press returns; in a browser slowed six to eight times the reload won 1 time in
+  6). No person closes the app that fast, so the app is left as it is and the tests wait
+  until the signature is kept (10 of 10 slowed eight times). A slow store was tried too: the
+  picker opened before the store answered still shows the signature when it does. When the
+  click-through fails on GitHub, each failed test's `error-context.md` is now kept as the
+  `warraq-e2e-failures` artifact: this failure had left one line to read.
+- **The two open checks held five mistakes before their first run.** `open-check.ps1` and
+  `open-check.sh` were written on 2026-12-21 beside another version of the host and have
+  never run on a real machine. Run here whole and unchanged against a stand-in app
+  (2026-12-26), each failed a correct app: the Windows one read the program up to the first
+  space of the command Tauri registers without quotes (`...\Local\ZOOD`), the Mac one
+  looked for the rank "Alternate" (the released app declares "Default") and waited for
+  "opened by the system" (this host says "finder opened"), and both waited for the saved
+  file to be "opened in front", which the app says only of a file from outside. All five
+  are corrected, and `desktop_contract.rs` now holds the checks to the words the app says
+  (it fails with the scripts as they were). The run is kept: `scripts/ci/dry-run/open-checks.sh`
+  runs both checks three times each (a correct app must pass; an app that does not bring
+  the second file to the front, and one whose save fails, must fail at that step only), in
+  about two minutes, as root and as an ordinary user here, and as the new `open-checks` job
+  of `ci.yml` on every pull request. It proves the checks' own logic, not the installer,
+  the registry, the shell, Launch Services or the app.
+- **Not run anywhere:** Windows, macOS, iOS, Android. The first real run of the two open
+  checks may still need fixes in what a stand-in cannot show, and they have no
+  `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
+  code compiles only on CI; it was read line by line for this branch, which proves nothing.
+  Seen while reading, left as it is: Tauri's installer registers the open command with the
+  program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
+  program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
+  would need our own copy of Tauri's installer template.
+- **Open, not fixed:** Quit asks about unsaved work from a count an effect reports
+  (`updates/UpdateBanner.tsx`, `src-tauri/src/quit.rs`): a change made and Quit pressed in the
+  same breath may go unasked (seen in the code, not reproduced).
+- **Waits on the owner:** the repository public for the pull request's checks and a test
+  build (GitHub runs neither while it is private); a hand test of the installer on a real
+  PC; his word before a release. He agreed to the switch on 2026-12-31. A cloud session
+  cannot make it (changing the repository's settings is refused there), so he presses the
+  button himself, and is told the moment the builds are down so it can go private again.
+- **From his ask of 2026-12-21, elsewhere:** Quick View on Windows (Space on a file in
+  Explorer shows it; more kinds of file on the phones) is draft pull request 150, from
+  another thread (branch `claude/project-thread-e73lo4`). It changes the same host, settings
+  and language files as this one: whichever is merged second takes the other in first. The
+  plan he asked for (rebuild or fix, the Rust question) is a document in the project, drawn
+  from `docs/architecture-assessment.md`.
+
 ## Reliability round of 2026-12-21 (PR #147, carrying #146)
 
 - The owner's eight reports (double-click open, form drop-downs, Settings layout, signature
@@ -140,6 +266,36 @@ wasm32 check; then the pull request's own checks on GitHub.
 - The two iPhone picture workflows share 71 lines. Not merged: it could not be run to prove it.
 - 53 of the 68 `claude/**` branches are merged, and there are 86 `release/*` branches. Deleting
   them, and the old `windows-*` and `android-*` test builds, waits on the owner's yes.
+
+## The settings proof of 2026-12-21 (the owner: "I changed settings and it broke down")
+
+Every one of the 46 settings is now driven through the real Settings window by one browser spec,
+`apps/web/e2e/settings-behaviour.spec.ts`: each value does what it says, is still there after a
+restart and in a second window, and leaves the app usable. A setting added to `state/settings.ts`
+without an entry there fails the spec's first test. The table of what is proven, and how, is
+`docs/testing/settings-proof.md`.
+
+- **What it found, now fixed with a test each:** a look and accent that flashed in after the window
+  drew; tiles of every layout picture that could not be picked up by a click or tap; Custom menu
+  buttons pushed out of the window; "Page order: right to left" that changed nothing; a tile thrown
+  well outside its row when it was moved again before its glide had ended; "As last time for that file" that forgot the zoom at every restart; page
+  layout and opening zoom ignored for any file that took over a quarter of a second to load; a
+  recent list that stayed long after a shorter one was chosen; a name longer than 60 letters and a
+  file-name pattern that emptied their fields; the To phone tile moved back up at every start; keys
+  already used by Settings accepted for another command.
+- **Stored settings:** a damaged entry is put right one value at a time, never all at once; a
+  newer version's settings are kept for it (the language and look entry too); no tile is dropped
+  from a layout.
+- **Not tried, on any system:** the installed Windows and Mac apps. Nine desktop-only settings are
+  proven only as far as a script standing in for the desktop app; three more (keep chats, answer
+  language, undo steps) only as a value that is kept; the ring's tools and the drop panel's rows on
+  their real pages, with the files in hand scripted. The table marks each. On a PC: change each,
+  close the app, open it again, and see it in force.
+- **Found and left alone:** five things, listed under "Known, not fixed" in
+  `docs/testing/settings-proof.md`. The one that matters: "Fit width" shows the whole page in a
+  window about 1195 to 1440 px wide, the desktop app's first window (1280) among them; the cure is
+  one line but changes how every file first appears, so it waits on a full run of the browser
+  tests and the owner's yes.
 
 ## History (written 2026-10-18 to 2026-11-15; not checked again)
 

@@ -235,7 +235,7 @@ export function PageMarksPanel() {
       const changed = await run(bytes);
       if (!changed) throw new Error('the core returned no file');
       base.current = changed.slice(0);
-      await services.replaceFile(changed);
+      await services.replaceFile(changed, bytes);
       await list(base.current);
       dispatch({ type: 'TOAST', key: done });
     } catch {

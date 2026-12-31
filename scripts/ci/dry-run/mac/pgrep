@@ -1,0 +1,10 @@
+#!/bin/bash
+# In a dry run: `pgrep -f ^<prefix>`. The stand-in app is a bash script, so the
+# program's path is the second word of its command line, after the interpreter.
+prefix="${2#^}"; found=1
+for d in /proc/[0-9]*; do
+  # (A program can end between being listed and being read: that is not news.)
+  cmd="$({ tr '\0' '\n' < "$d/cmdline"; } 2>/dev/null | sed -n 2p)"
+  case "$cmd" in "$prefix"*) echo "${d#/proc/}"; found=0;; esac
+done
+exit $found

@@ -88,6 +88,18 @@ const t = sayAll([
  */
 export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
 
+/**
+ * The method Warraq puts on the viewer's selection plugin, asked when a
+ * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
+ */
+export const EXTEND_METHOD = '__warraqExtend';
+
+/**
+ * The method the patched viewer asks, on its selection plugin, which letter
+ * a press on text or a move of a drag means (`src/embed/extendSelection.ts`).
+ */
+export const NEAR_METHOD = '__warraqNear';
+
 /** The global holding the locale dates are written in (`src/embed/embedLanguage.ts`). */
 export const LOCALE_GLOBAL = '__warraqEmbedLocale';
 
@@ -107,6 +119,24 @@ const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t
  * field fonts cannot draw.
  */
 const OWN_OPTION = '(!!m[0]&&(m[0]!==a.value||/[^\\u0000-\\u00ff]/.test(m[0])))';
+
+/**
+ * In a drop-down's own drawing of itself (`t` is the field's widget, `e.scale`
+ * the zoom): the frame and background the form gives the field, which
+ * PDFium's picture drew until it was put away.
+ */
+const OWN_FRAME =
+  'borderStyle:"solid",borderColor:t.strokeColor??"transparent",borderWidth:(t.strokeWidth??0)*(e.scale??1),' +
+  'backgroundColor:t.color??"transparent"';
+
+/**
+ * In the frame around a drop-down's fill view (`t` is its widget): whether
+ * the field draws itself — one that can be typed into always does, any other
+ * while PDFium's picture cannot be right (`OWN_OPTION`).
+ */
+const DRAWS_ITSELF =
+  '((e,t)=>!!(e.flag&Qt.CHOICE_EDIT)||!!t&&(t!==e.value||/[^\\u0000-\\u00ff]/.test(t)))' +
+  '(t.field,((t.field.options||[]).find(e=>e.isSelected)||{}).label)';
 
 export const EMBED_PATCHES: EmbedPatch[] = [
   {
@@ -204,15 +234,21 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   // one run in three). The batch now remembers each mark as it took it, and
   // a mark changed since stays to be written by the next batch, which
   // EmbedPDF starts by itself while anything is left.
+  //
+  // What it remembers is the mark's whole record, not only its shape: a mark
+  // deleted while the batch wrote its turn keeps its shape and changes only
+  // its state, so it passed for written and the deletion never reached the
+  // file. A signature turned and deleted in the same breath was still in the
+  // saved file, with "Edited" gone (`e2e/save-integrity.spec.ts`, 2026-12-26).
   {
     why: 'a mark changed while it was being written: remember what the batch took',
     find: 'if(n)switch(i.committedUids.push(e),i.isEmpty=!1,r.commitState){',
-    replace: 'if(n)switch(i.committedUids.push(e),(i.committedObjects||(i.committedObjects={}))[e]=r.object,i.isEmpty=!1,r.commitState){',
+    replace: 'if(n)switch(i.committedUids.push(e),(i.committedAs||(i.committedAs={}))[e]=r,i.isEmpty=!1,r.commitState){',
   },
   {
     why: 'a mark changed while it was being written: tell the state what the batch took',
     find: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a}}',
-    replace: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a,committedObjects:n.committedObjects}}',
+    replace: 'a=n.committedUids,{type:Yc,payload:{documentId:t,committedUids:a,committedAs:n.committedAs}}',
   },
   {
     // Marked written only when it is still what the batch wrote. A new mark
@@ -223,8 +259,8 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'case Yc:{const{documentId:n,committedUids:o}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
       'for(const[e,t]of Object.entries(i.byUid))r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
     replace:
-      'case Yc:{const{documentId:n,committedUids:o,committedObjects:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
-      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t.object)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
+      'case Yc:{const{documentId:n,committedUids:o,committedAs:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
   },
   {
     why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
@@ -312,11 +348,103 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     why: 'a drop-down showed the stored value of the option chosen, or nothing for an Arabic one',
     find: 'onChange:h,onBlur:i,style:{...Gf,opacity:0},children:l.map(',
     replace:
-      `onChange:h,onBlur:i,style:${OWN_OPTION}?{...Gf,opacity:1,border:"none",colorScheme:"light",` +
-      'backgroundColor:t.color??"#FFFFFF",color:t.fontColor??"#000000",...On(t.fontFamily),' +
+      `onChange:h,onBlur:i,style:${OWN_OPTION}?{...Gf,opacity:1,${OWN_FRAME},colorScheme:"light",` +
+      'color:t.fontColor??"#000000",...On(t.fontFamily),' +
       'fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*(e.scale??1),' +
       'paddingInline:2*(e.scale??1),direction:/[\\u0590-\\u08ff]/.test(m[0])?"rtl":"ltr"}' +
       ':{...Gf,opacity:0,colorScheme:"light",backgroundColor:"#FFFFFF",color:"#000000"},children:l.map(',
+  },
+  {
+    // A drop-down the form lets the person type into (its Edit flag) was
+    // only a list to choose from: EmbedPDF shows every drop-down as one, so
+    // a job or a city that was not among the options could not be entered
+    // at all (found with the owner's forms, 2026-12-21). Such a field is now
+    // a box to type in, with the list kept as the arrow at its end, as other
+    // readers show it. The box says the option chosen, or the person's own
+    // words; it is left alone while it is being typed in, and follows the
+    // field the rest of the time. Words that are an option's own choose that
+    // option. The engine writes words of the person's own as the field's
+    // value (`ENGINE_PATCHES`, below). The box is named after the field, as
+    // a text field's box is: the form's scripts check what was typed when
+    // the box is left (`src/forms/FormRuntime.tsx`).
+    why: 'a drop-down that the form lets the person type into could only be chosen from',
+    find: 'm=l.filter(e=>e.isSelected).map(e=>e.label);return Be("select",{ref:r,',
+    replace:
+      'm=l.filter(e=>e.isSelected).map(e=>e.label);if(n&&s&Qt.CHOICE_EDIT){const k=m[0]??a.value??"",x=/[\\u0590-\\u08ff]/.test(k||l.map(e=>e.label).join("")),' +
+      'f=e.scale??1,v=Math.min(18*f,.5*t.rect.size.width*f),' +
+      `y={opacity:1,${OWN_FRAME},colorScheme:"light",color:t.fontColor??"#000000",` +
+      '...On(t.fontFamily),fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*f,direction:x?"rtl":"ltr"};' +
+      'return Be(B,{children:[Be("input",{ref:e=>{null==r||r(e),e&&e.getRootNode().activeElement!==e&&e.value!==k&&(e.value=k)},' +
+      'type:"text",required:u,disabled:d,name:a.name,"aria-label":c,autoComplete:"off",' +
+      'onInput:e=>{const t=e.target.value;null==o||o({...a,value:t,options:l.map(e=>({...e,isSelected:e.label===t}))})},' +
+      'onBlur:i,style:{...Gf,...y,cursor:"text",width:"calc(100% - "+v+"px)",left:x?v:0,paddingInline:2*f,borderInlineEndWidth:0}}),' +
+      'Be("select",{disabled:d,"aria-label":c,tabIndex:-1,value:m[0]||"",onChange:h,onBlur:i,' +
+      'style:{...Gf,...y,width:v,left:x?0:"auto",right:x?"auto":0,borderInlineStartWidth:0},' +
+      'children:l.map((e,t)=>Be("option",{value:e.label,children:e.label},t))})]})}' +
+      'return Be("select",{ref:r,',
+  },
+  {
+    // The words a drop-down shows itself were drawn over PDFium's picture
+    // of the field, which went on showing through: "Finance" over the FIN
+    // stored for it read as both at once, and an Arabic option had the
+    // letter stored for it beside it and the picture's arrow across it
+    // (seen in a picture of the page, 2026-12-21; the test before it asked
+    // only whether the list could be seen). While a drop-down draws itself
+    // the picture is put away, as a text field's is while it is typed in.
+    why: "a drop-down's own words were drawn over PDFium's picture of the value stored for them",
+    find: 'Be(Bf,{pageIndex:o,annotation:t,scaleFactor:n,renderKey:a,style:{pointerEvents:"none"}}),Be(nv,{',
+    replace:
+      `Be(Bf,{pageIndex:o,annotation:t,scaleFactor:n,renderKey:a,style:{pointerEvents:"none",visibility:${DRAWS_ITSELF}?"hidden":"visible"}}),Be(nv,{`,
+  },
+  {
+    // A drop-down that can be typed into has two parts, the box and the
+    // list's arrow. EmbedPDF asks the page which element has the keyboard,
+    // and inside its own shadow tree the page always answers with the
+    // viewer itself: a field with one part never noticed, but here a press
+    // on the arrow was taken from it and given to the box (the list shut as
+    // it opened), and going from one part to the other let go of the field.
+    // It asks its own tree instead. (And, as every kind of field does below,
+    // whether it is still the chosen field at that moment.)
+    why: "a press on the arrow of a drop-down that can be typed into was taken from it: the list shut as it opened",
+    find: 'u&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()',
+    replace:
+      'u&&(!i||i.getSelectedFieldId()===t.id)&&c.current&&!c.current.contains(c.current.getRootNode().activeElement??document.activeElement)&&(d.current??c.current).focus()',
+  },
+  {
+    why: 'going from the box of a drop-down that can be typed into to its arrow let go of the field',
+    find: '(null==(e=c.current)?void 0:e.contains(document.activeElement))||(null==i?void 0:i.getSelectedFieldId())===t.id&&(null==i||i.deselectField())',
+    replace:
+      '(null==(e=c.current)?void 0:e.contains(e.getRootNode().activeElement??document.activeElement))||(null==i?void 0:i.getSelectedFieldId())===t.id&&(null==i||i.deselectField())',
+  },
+  {
+    // A field takes the cursor a moment after it becomes the chosen one,
+    // once the screen has drawn. EmbedPDF gave it the cursor then even when
+    // the person had gone on by that moment, and the cursor came back to the
+    // field just left: of two Tabs pressed quickly the second did nothing,
+    // and so did a Tab that followed quick typing ("text fields keep to
+    // their length" in form-fill.spec.ts failed one run in three on a busy
+    // computer, 2026-12-21; with the screen's frames held back, every
+    // second Tab was lost). Each kind of field now asks, at that moment,
+    // whether it is still the chosen one: a box here, then a tick box and a
+    // radio button, then a list; a drop-down two patches above. (0.4.45
+    // shipped the same four patches under "Tab out of …"; these are those.)
+    why: 'a box left before the screen had drawn took the cursor back: a second Tab pressed quickly did nothing',
+    find: 'Me(()=>{h&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(!i||i.getSelectedFieldId()===t.id)&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+  },
+  {
+    why: 'a tick box or a radio button left before the screen had drawn took the cursor back',
+    find: 'Me(()=>{u&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    replace:
+      'Me(()=>{u&&(!r||r.getSelectedFieldId()===t.id)&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    count: 2,
+  },
+  {
+    why: 'a list left before the screen had drawn took the cursor back',
+    find: 'Me(()=>{h&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
+    replace:
+      'Me(()=>{h&&(!i||i.getSelectedFieldId()===t.id)&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
   },
   {
     // A list is drawn twice in its fill view: EmbedPDF's own rows, and over
@@ -341,44 +469,115 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'const d=Re(e=>{c&&(Uf.q=(Uf.q||Promise.resolve()).then(()=>new Promise(r=>{setTimeout(r,4e3);' +
       'c.setFormFieldValues(o,t,e).wait(()=>r(),()=>r())})).catch(()=>{}))},[c,o,t]);',
   },
-  // A field the cursor enters is selected, and once drawn its own effect puts
-  // the cursor in it. That effect runs after the page is next painted, so on
-  // a busy page it ran after the person had already pressed Tab on to the
-  // next field, and pulled the cursor back: letters meant for the next field
-  // went into the last one (seen in three runs of eight, 2026-12-21, typing
-  // into a form and pressing Tab). Each field takes the cursor only while it
-  // is still the one selected. One patch for each kind of field.
   {
-    why: 'Tab out of a text field: the cursor came back to it',
-    find: 'Me(()=>{h&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
-    replace:
-      'Me(()=>{h&&(null==i?void 0:i.getSelectedFieldId())===t.id&&u.current&&document.activeElement!==u.current&&u.current.focus()},[h])',
+    // A triple click selects the line. EmbedPDF takes the runs of text
+    // around the one clicked that share its height: the overlap had to be
+    // half of the two runs' joined height, so in a line of mixed letters —
+    // Arabic beside a number, a tall space beside a short letter, each a run
+    // of its own in a file a browser printed — the line ended at the first
+    // run of another height ("رة: INV-2026-0042" for the whole of "رقم
+    // الفاتورة: INV-2026-0042", found 2026-12-21). Half of the shorter run
+    // is the same line.
+    why: 'a triple click selected only part of a line of mixed Arabic and Latin',
+    find: 'function Fl(e,t,n,o){const i=Math.max(t,o)-Math.min(e,n),r=Math.max(0,Math.min(t,o)-Math.max(e,n));return 0!==i&&r/i>=.5}',
+    replace: 'function Fl(e,t,n,o){const i=Math.min(t-e,o-n),r=Math.max(0,Math.min(t,o)-Math.max(e,n));return i>0&&r/i>=.5}',
   },
   {
-    why: 'Tab out of a tick box or a round button: the cursor came back to it',
-    find: 'Me(()=>{u&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
+    // Shift+click reaches the selection to the letter clicked. EmbedPDF has
+    // no such gesture: the click cleared the selection. Its handler now asks
+    // Warraq first when Shift is held on a letter, and goes on as before when
+    // there is nothing to reach from (`src/embed/extendSelection.ts`). The
+    // time of the last double click is forgotten with it (`a=0`): a
+    // Shift+click straight after one was taken for a triple click, and
+    // selected the line clicked instead.
+    //
+    // And a press asks Warraq which letter is meant (`onNear`, below):
+    // EmbedPDF's nearest ink favoured the mark over a letter to the tall
+    // letter beside the pointer, and a press on a letter whose box is only
+    // its mark's found no text at all.
+    why: 'Shift+click did not extend the selected text, and a press beside a letter took a mark near it',
+    find: 'const u=Date.now();(0===a||u-a>=500)&&e.onClear(l);const h=e.getGeometry();if(!h)return;const m=Ml(h,t,n);-1!==m&&(o=m,i=t,r=!1,',
     replace:
-      'Me(()=>{u&&(null==r?void 0:r.getSelectedFieldId())===t.id&&d.current&&document.activeElement!==d.current&&d.current.focus()},[u])',
-    count: 2,
+      'const h=e.getGeometry();let m=h?Ml(h,t,n):-1;h&&e.onNear&&(m=e.onNear(t,m,!1));' +
+      'if(s.shiftKey&&-1!==m&&e.onExtend&&e.onExtend(m,l))return a=0,void(null==(d=e.setHasTextAnchor)||d.call(e,!0));' +
+      'const u=Date.now();(0===a||u-a>=500)&&e.onClear(l);if(!h)return;-1!==m&&(o=m,i=t,r=!1,',
   },
   {
-    why: 'Tab out of a drop-down: the cursor came back to it',
-    find: 'Me(()=>{u&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()},[u])',
-    replace:
-      'Me(()=>{u&&(null==i?void 0:i.getSelectedFieldId())===t.id&&c.current&&!c.current.contains(document.activeElement)&&(d.current??c.current).focus()},[u])',
+    // Ctrl and the mouse wheel zoom a step a notch. EmbedPDF multiplies the
+    // zoom by 1 − deltaY/100, which is made for a touchpad's pinch (a stream
+    // of small moves): a mouse wheel's notch is 100, so one notch up doubled
+    // the zoom, and one notch down multiplied it by nothing — the page fell
+    // to its smallest size at once (found 2026-12-21). A move now counts for
+    // at most 18: a fifth larger a notch, and the same back.
+    why: 'Ctrl and one notch of the mouse wheel doubled the zoom, or dropped it to the smallest size',
+    find: 'const t=1-.01*e.deltaY;g*=t,g=Math.max(.1,Math.min(10,g)),E(g)',
+    replace: 'const t=Math.exp(-.01*Math.max(-18,Math.min(18,e.deltaY)));g*=t,g=Math.max(.1,Math.min(10,g)),E(g)',
   },
   {
-    why: 'Tab out of a list: the cursor came back to it',
-    find: 'Me(()=>{h&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
+    // While text is being selected, every move of the pointer asks Warraq
+    // which letter it means: EmbedPDF moved the selection only while the
+    // pointer was on a letter's ink or next to it, so a drag that ended past
+    // the end of a line — in the margin, where a drag usually ends — left
+    // the selection wherever it had last touched ink, and one that ended on
+    // a line's last comma missed it.
+    why: 'a drag that ended beside a line did not select to the end of the line',
+    find: 'const d=Ml(c,a,n);if(e.setCursor(-1!==d?"text":null),null!==o&&i&&!r){',
+    replace: 'let d=Ml(c,a,n);if(e.setCursor(-1!==d?"text":null),e.onNear&&(null!==o||e.isSelecting())&&(d=e.onNear(a,d,!0)),null!==o&&i&&!r){',
+  },
+  {
+    why: 'Shift+click did not extend the selected text; a press and a drag did not find the letter beside the pointer',
+    find: 'onLineSelect:(e,t)=>this.selectLine(n,o,e,t),setHasTextAnchor:',
     replace:
-      'Me(()=>{h&&(null==i?void 0:i.getSelectedFieldId())===t.id&&u.current&&!u.current.contains(document.activeElement)&&u.current.focus()},[h])',
+      `onLineSelect:(e,t)=>this.selectLine(n,o,e,t),onExtend:e=>"function"==typeof this.${EXTEND_METHOD}&&!0===this.${EXTEND_METHOD}(n,o,e),` +
+      `onNear:(e,t,i)=>"function"==typeof this.${NEAR_METHOD}?this.${NEAR_METHOD}(n,o,e,t,i):t,setHasTextAnchor:`,
   },
 ];
 
-/** Applies every patch to `code`, the viewer bundle; throws when one does not match as often as it should. */
-export function patchEmbed(code: string): string {
+/**
+ * The same for EmbedPDF's engine, the code that drives PDFium. It runs in a
+ * worker (`worker: true` in `src/embed/EmbedViewer.tsx`, for every host)
+ * that EmbedPDF starts from its own source, kept as one long string in a
+ * chunk of its own: what is found and replaced here is that string as it is
+ * written there, so a line's end is the two characters `\n`, and nothing
+ * put in may hold a quote mark `'` or a line's end of its own.
+ */
+export const ENGINE_PATCHES: EmbedPatch[] = [
+  {
+    // Words of the person's own in a drop-down that takes them. The engine
+    // sets a drop-down by the number of the option chosen and did nothing
+    // when none was: such words were never written, and Undo could not
+    // bring them back. They are typed into PDFium's own field, the way it
+    // takes them from a keyboard: all its text replaced by the words and a
+    // space, then the Backspace key (8) to take the space back. The key is
+    // what matters: PDFium keeps the option that was chosen before until a
+    // key is pressed, and would throw the words away (seen 2026-12-21:
+    // "Analyst" chosen, then emptied, stayed "Analyst"). A key that types
+    // nothing will not do: PDFium wrote it after the words as a stray
+    // character. 262144 is the Edit flag of a choice field (ISO 32000-1,
+    // table 230).
+    why: "words typed into a drop-down that takes the person's own were never written to the form",
+    find:
+      'const selectedIndex = field.options.findIndex((opt) => opt.isSelected);\\n' +
+      '              if (selectedIndex >= 0) {\\n' +
+      '                if (!this.pdfiumModule.FORM_SetIndexSelected(',
+    replace:
+      'const selectedIndex = field.options.findIndex((opt) => opt.isSelected);\\n' +
+      '              if (selectedIndex < 0 && (field.flag & 262144) !== 0 && typeof field.value === "string" && ' +
+      'this.pdfiumModule.FORM_SelectAllText(formHandle, pageCtx.pagePtr)) { ' +
+      'const typed = field.value + " "; const typedLength = 2 * (typed.length + 1); ' +
+      'const typedPtr = this.memoryManager.malloc(typedLength); ' +
+      'this.pdfiumModule.pdfium.stringToUTF16(typed, typedPtr, typedLength); ' +
+      'this.pdfiumModule.FORM_ReplaceSelection(formHandle, pageCtx.pagePtr, typedPtr); this.memoryManager.free(typedPtr); ' +
+      'this.pdfiumModule.FORM_OnChar(formHandle, pageCtx.pagePtr, 8, 0); }\\n' +
+      '              if (selectedIndex >= 0) {\\n' +
+      '                if (!this.pdfiumModule.FORM_SetIndexSelected(',
+  },
+];
+
+/** Applies every one of `patches` to `code`; throws when one does not match as often as it should. */
+function applyPatches(code: string, patches: EmbedPatch[]): string {
   let out = code;
-  for (const patch of EMBED_PATCHES) {
+  for (const patch of patches) {
     const found = out.split(patch.find).length - 1;
     const expected = patch.count ?? 1;
     if (found !== expected) {
@@ -389,11 +588,29 @@ export function patchEmbed(code: string): string {
   return out;
 }
 
+/** Applies every patch to `code`, the viewer bundle; throws when one does not match as often as it should. */
+export function patchEmbed(code: string): string {
+  return applyPatches(code, EMBED_PATCHES);
+}
+
+/** Applies every engine patch to `code`, the chunk that holds the engine's worker; throws like `patchEmbed`. */
+export function patchEngine(code: string): string {
+  return applyPatches(code, ENGINE_PATCHES);
+}
+
 /** The chunk of `@embedpdf/snippet` that holds its interface. */
 export const isEmbedBundle = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]embedpdf-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
 
-const transform = (code: string, id: string) => (isEmbedBundle(id) ? { code: patchEmbed(code), map: null } : null);
+/** The chunk of `@embedpdf/snippet` that holds its engine's worker, as source. */
+export const isEngineWorker = (id: string) =>
+  /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]worker-engine-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
+
+const transform = (code: string, id: string) => {
+  if (isEmbedBundle(id)) return { code: patchEmbed(code), map: null };
+  if (isEngineWorker(id)) return { code: patchEngine(code), map: null };
+  return null;
+};
 
 /**
  * The patches, for a build and for the dev server's own modules. Add
@@ -403,6 +620,7 @@ const transform = (code: string, id: string) => (isEmbedBundle(id) ? { code: pat
 export function embedPatches(): Plugin {
   let building = false;
   let patched = false;
+  let engine = false;
   return {
     name: 'warraq:embedpdf-patches',
     enforce: 'pre',
@@ -411,13 +629,17 @@ export function embedPatches(): Plugin {
     },
     transform(code, id) {
       const out = transform(code, id);
-      if (out) patched = true;
+      if (out && isEngineWorker(id)) engine = true;
+      else if (out) patched = true;
       return out;
     },
     buildEnd(error) {
       // A new EmbedPDF that splits its bundle differently must not ship unpatched.
       if (building && !error && !patched) {
         this.error('EmbedPDF patches: the viewer bundle was never seen (@embedpdf/snippet dist/embedpdf-*.js)');
+      }
+      if (building && !error && !engine) {
+        this.error("EmbedPDF patches: the engine's worker was never seen (@embedpdf/snippet dist/worker-engine-*.js)");
       }
     },
   };

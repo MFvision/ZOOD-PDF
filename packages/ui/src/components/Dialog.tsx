@@ -24,6 +24,8 @@ interface DialogProps {
 export function Dialog({ open, title, onClose, children, className, closeOnBackdrop = true }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const openRef = useRef(open);
+  /** Closes this component asked for itself, whose `close` events have not arrived yet. */
+  const ownCloses = useRef(0);
   const titleId = useId();
   const t = useT();
 
@@ -47,7 +49,10 @@ export function Dialog({ open, title, onClose, children, className, closeOnBackd
       const field = first?.matches('[autofocus], input, textarea, select') ? first : null;
       (field ?? element).focus();
     }
-    else if (!open && element.open) element.close();
+    else if (!open && element.open) {
+      ownCloses.current += 1;
+      element.close();
+    }
   }, [open]);
 
   // The native `close` event also fires, a task later, when this component
@@ -61,6 +66,14 @@ export function Dialog({ open, title, onClose, children, className, closeOnBackd
   // dialog's own close counts.
   const onNativeClose = (event: SyntheticEvent<HTMLDialogElement>) => {
     if (event.target !== ref.current) return;
+    // The close this component made itself, arriving after the dialog was
+    // opened again (Settings closed and opened at once, 2026-12-21): `open`
+    // is true by now, and taking it for the person's close shut the dialog
+    // that had just been opened.
+    if (ownCloses.current > 0) {
+      ownCloses.current -= 1;
+      return;
+    }
     if (openRef.current) onClose();
   };
 

@@ -151,11 +151,15 @@ export function useRemoteController(): { reading: RemoteDocument | null; page: n
         const reply = await services.client.callStatic<{ id: string }>(
           'images.add',
           { password: services.documentPassword ?? null, page: index, matrix },
-          [bytes, png.buffer.slice(0)],
+          // A copy of the file: the core takes its buffers over, and the file
+          // as it was is what Undo puts back (`replaceFile`).
+          [bytes.slice(0), png.buffer.slice(0)],
         );
         const changed = reply.blobs[0];
         if (!changed) return false;
-        await services.replaceFile(changed, { textUnchanged: true });
+        // The pages' text is as it was: Edit text's undo history stays, with
+        // this as its last step.
+        await services.replaceFile(changed, bytes, { textUnchanged: true });
         return true;
       } catch {
         return false;

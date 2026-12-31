@@ -11,7 +11,7 @@ import { profileStore } from './store';
 import type { ProfileHome } from './store';
 import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, isTarget, newProfile, targetWords } from './wallet';
 import type { Address, BankAccount, Target, Wallet, WalletProfile } from './wallet';
-import { forgetWallet, saveWallet, useWallet } from './walletState';
+import { forgetWallet, loadWallet, saveWallet, useWallet, useWalletUnreadable } from './walletState';
 import './wallet.css';
 
 const WHERE: Record<ProfileHome, TKey> = {
@@ -87,7 +87,40 @@ export function WalletEditor() {
   const [askForget, setAskForget] = useState(false);
   const wallet = draft ?? saved;
   const where = profileStore().where();
+  const unreadable = useWalletUnreadable();
 
+  // Stored and not readable just now: said, with a way to try again and the
+  // person's own way out. Never an empty form whose Save would replace them.
+  if (!wallet && unreadable)
+    return (
+      <div className="profile-editor wallet" data-wallet="unreadable">
+        <p className="tool-panel-note" role="alert">
+          {t('failure.detailsRead')}
+        </p>
+        {note && (
+          <p className="tool-panel-note" role="status">
+            {t(note)}
+          </p>
+        )}
+        <div className="tool-actions">
+          <button type="button" className="prefs-button" onClick={() => void loadWallet(me).catch(() => undefined)}>
+            {t('failure.tryAgain')}
+          </button>
+          <IconButton label={t('wallet.forget')} icon={<Icon of={Trash2} />} showLabel onClick={() => setAskForget(true)} />
+        </div>
+        <ConfirmDialog
+          open={askForget}
+          title={t('wallet.forget')}
+          body={t('wallet.forgetConfirm')}
+          action={t('prefs.delete')}
+          onCancel={() => setAskForget(false)}
+          onConfirm={() => {
+            setAskForget(false);
+            void forgetWallet(me).catch(() => setNote('profile.failed'));
+          }}
+        />
+      </div>
+    );
   if (!wallet) return <p className="tool-panel-note">{t('profile.loading')}</p>;
   const profile = wallet.profiles.find((one) => one.id === chosenId) ?? wallet.profiles[0]!;
 

@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { clearFailure, quietly, reportFailure } from '../../core/failures';
 import { profileStore } from './store';
 import { aboutMe } from './learn';
 import { memoryText, readWallet } from './wallet';
@@ -7,75 +8,84 @@ import type { Wallet } from './wallet';
 /**
  * The Wallet, loaded once and shared: Settings edits it, Fill & sign and the
  * AI read it, and each sees a change the moment it is saved. `null` until it
- * has been read (or when it could not be). The first profile's name, before
- * the person renames it, is the interface's word for "Me".
+ * has been read, and while it cannot be (`unreadable`). The first profile's
+ * name, before the person renames it, is the interface's word for "Me".
+ *
+ * "Could not be read" is never "nothing saved" (the sweep of 2026-12-21,
+ * D2): a credential store that refused once (a locked keychain, a damaged
+ * entry) used to give empty details with no message, and the next thing
+ * typed or learnt was saved over three months of them. Now a failed read
+ * leaves the Wallet unread, is said (`failure.detailsRead`), is tried
+ * again, and `saveWallet` refuses to write until a read has succeeded.
  */
 let current: Wallet | null = null;
 let loading: Promise<Wallet> | null = null;
-/**
- * The saved details exist but could not be read (a locked keychain, a damaged
- * entry). Until they can be, nothing is saved over them: an empty card shown
- * as "no details" and saved on the next entry wiped three months of them
- * (sweep D2, 2026-12-21).
- */
+/** The last read failed: the stored details are there (or may be) and are not known here. */
 let unreadable = false;
+/** Whether the last read found details kept in the store, rather than nothing saved yet. */
+let foundKept = false;
 const listeners = new Set<() => void>();
 
-function publish(next: Wallet | null) {
+function publish(next: Wallet | null, failed = false) {
   current = next;
+  unreadable = failed;
   for (const listener of listeners) listener();
 }
 
-/** Thrown by `saveWallet` while the saved details cannot be read. */
-export const WALLET_UNREADABLE = 'E_WALLET_UNREADABLE';
+/** Thrown by `loadWallet` and `saveWallet` while the stored details cannot be read. */
+export const UNREADABLE = 'E_PROFILE_UNREADABLE';
 
+/**
+ * The Wallet, read once. Rejects when the store cannot be read, after
+ * trying again quietly; nothing is published as the Wallet then, and the
+ * next call reads again.
+ */
 export function loadWallet(firstName: string): Promise<Wallet> {
-  // Details that could not be read are tried again each time they are asked for.
-  if (current && !unreadable) return Promise.resolve(current);
-  loading ??= profileStore()
-    .load()
+  if (current) return Promise.resolve(current);
+  loading ??= quietly(() => profileStore().load())
+    .then((raw) => {
+      // Kept by a newer version of the app: read as the earliest card it
+      // would come out empty, and the next save would replace it.
+      const v = raw !== null && typeof raw === 'object' ? (raw as { v?: unknown }).v : undefined;
+      if (typeof v === 'number' && v > 2) throw new Error('E_PROFILE_DAMAGED: kept by a newer version');
+      return raw;
+    })
     .then(
       (raw) => {
-        unreadable = false;
-        return raw;
+        const wallet = readWallet(raw, firstName);
+        foundKept = raw !== null && raw !== undefined;
+        publish(wallet);
+        clearFailure('detailsRead');
+        return wallet;
       },
-      () => {
-        unreadable = true;
-        return null;
+      (error: unknown) => {
+        publish(null, true);
+        reportFailure('detailsRead', error, { retry: () => void loadWallet(firstName).catch(() => undefined) });
+        throw new Error(`${UNREADABLE}: ${error instanceof Error ? error.message : String(error)}`);
       },
     )
-    .then((raw) => {
-      const wallet = readWallet(raw, firstName);
-      publish(wallet);
-      return wallet;
-    })
     .finally(() => {
       loading = null;
     });
   return loading;
 }
 
-/** Whether the saved details could not be read when last asked for (see `unreadable`). */
-export function walletUnreadable(): boolean {
-  return unreadable;
-}
-
-/** Shows `next` everywhere at once (a switch moves when pressed) and saves it encrypted; back as it was if it cannot be. */
+/**
+ * Shows `next` everywhere at once (a switch moves when pressed) and saves it
+ * encrypted; back as it was if it cannot be. Refused, with nothing written,
+ * while the stored details have not been read: `next` was then not made
+ * from them, and saving it would replace them.
+ */
 export async function saveWallet(next: Wallet): Promise<void> {
-  if (unreadable) {
-    // Perhaps readable now (the keychain was unlocked): then what is stored
-    // shows, and this change, made on an empty card, is not written over it.
-    let raw: unknown;
-    try {
-      raw = await profileStore().load();
-    } catch {
-      throw new Error(`${WALLET_UNREADABLE}: the saved details could not be read`);
-    }
-    unreadable = false;
-    if (raw !== null && raw !== undefined) {
-      publish(readWallet(raw, next.profiles[0]?.name ?? ''));
-      throw new Error(`${WALLET_UNREADABLE}: the saved details can be read again; nothing was replaced`);
-    }
+  if (current === null) {
+    // Not read yet, or the read failed: read first. A failure rejects here
+    // (and is said by `loadWallet`); the store is not touched.
+    await loadWallet(next.profiles[0]?.name ?? '');
+    // Readable after all, and not empty: `next` was made without them (on
+    // the empty card of a read that failed), so it is not written over
+    // them. They show now, and the change can be made again on top of them
+    // (as 0.4.45 shipped it).
+    if (foundKept) throw new Error(`${UNREADABLE}: the stored details can be read again; nothing was replaced`);
   }
   const before = current;
   publish(next);
@@ -87,11 +97,15 @@ export async function saveWallet(next: Wallet): Promise<void> {
   }
 }
 
-/** Takes everything out: every profile, the Memory and what it learnt of labels. */
+/**
+ * Takes everything out: every profile, the Memory and what it learnt of
+ * labels. The person's own way out when the stored details can never be
+ * read again: it works without reading them.
+ */
 export async function forgetWallet(firstName: string): Promise<void> {
   await profileStore().clear();
-  unreadable = false;
   publish(readWallet(null, firstName));
+  clearFailure('detailsRead');
 }
 
 const subscribe = (listener: () => void) => {
@@ -99,13 +113,26 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 const read = () => current;
+const readTrouble = () => unreadable;
 
 export function useWallet(firstName: string): Wallet | null {
   const wallet = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
-    void loadWallet(firstName);
+    // A failed read is said by `loadWallet`; the Wallet stays `null`.
+    void loadWallet(firstName).catch(() => undefined);
   }, [firstName]);
   return wallet;
+}
+
+/** Whether the stored details could not be read (they are not shown as empty). */
+export function useWalletUnreadable(): boolean {
+  return useSyncExternalStore(subscribe, readTrouble, readTrouble);
+}
+
+/** For tests: as at a fresh start. */
+export function resetWalletForTests(): void {
+  loading = null;
+  publish(null);
 }
 
 /** At most this many characters of the Memory go with a question. */
@@ -114,6 +141,8 @@ const MEMORY_ROOM = 2000;
 /** The Memory as the chat gives it to a model, or '' when it may not. */
 export async function memoryFor(provider: 'device' | 'local' | 'claude'): Promise<string> {
   // Read without being kept: the chat has no name for a first profile to give.
+  // A read that fails gives the model no Memory for this question; nothing is
+  // written from here, and the failure is said where the details are used.
   const wallet = current ?? readWallet(await profileStore().load().catch(() => null), '');
   if (!wallet || (provider === 'claude' && !wallet.memoryToCloud)) return '';
   const notes = memoryText(wallet);

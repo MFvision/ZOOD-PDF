@@ -1,0 +1,37 @@
+#!/bin/bash
+# In a dry run (../open-checks.sh), the Mac's `open`:
+#   open [--env NAME=VALUE]... [-g] -a <app> [files...] [--args <arguments>...]
+# As Launch Services does: the app is started without the caller's
+# environment (it gets only what --env names), and files reach it as an event,
+# whether it runs already or not. Here the event is a file in the spool that
+# ../stand-in-app.sh reads.
+envs=(); app=""; args=(); files=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --env) envs+=("$2"); shift 2;;
+    -g) shift;;
+    -a) app="$2"; shift 2;;
+    --args) shift; args=("$@"); break;;
+    *) files+=("$1"); shift;;
+  esac
+done
+state="${STAND_IN_STATE:?the folder the stand-in app keeps its state in}"
+# Running: the program with that number is this app. Not a copy that has ended
+# and that nobody has collected yet (its command line is empty then, though
+# `kill -0` still calls it alive), and not another program given its number.
+running=0
+if [ -f "$state/primary" ] && { tr '\0' '\n' < "/proc/$(cat "$state/primary")/cmdline"; } 2>/dev/null \
+  | grep -qxF "$app/Contents/MacOS/warraq-desktop"; then
+  running=1
+fi
+if [ ${#files[@]} -gt 0 ]; then
+  tmp="$state/spool/.$$"
+  { printf '0\n'; for f in "${files[@]}"; do printf '%s\n' "$f"; done; } > "$tmp"
+  mv "$tmp" "$state/spool/$(date +%s%N).$$"
+fi
+if [ "$running" = 0 ]; then
+  env -i PATH=/usr/bin:/bin HOME="$HOME" ${envs[@]+"${envs[@]}"} \
+    STAND_IN_STATE="$state" STAND_IN_MODE=mac STAND_IN_FAULT="${STAND_IN_FAULT:-}" \
+    setsid "$app/Contents/MacOS/warraq-desktop" ${args[@]+"${args[@]}"} > /dev/null 2>&1 &
+fi
+exit 0

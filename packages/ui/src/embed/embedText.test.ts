@@ -92,6 +92,15 @@ describe("which reading a copy takes", () => {
     // Warraq read nothing there (an artifact it leaves out): PDFium's stands.
     expect(prefersWarraq('ﺔﻴﺑﺮﻌﻟا', ' ')).toBe(false);
   });
+
+  it("is Warraq's where the two read the same characters in another order", () => {
+    // A reference number in an Arabic line: no Arabic letter in it, and PDFium has it as drawn.
+    expect(prefersWarraq('-2026-0042INV', 'INV-2026-0042')).toBe(true);
+    expect(prefersWarraq('00.1,200', '1,200.00')).toBe(true);
+    // Other characters altogether (a running head Warraq leaves out): PDFium's stands.
+    expect(prefersWarraq('Page 3 of 9', 'Page 3')).toBe(false);
+    expect(prefersWarraq('INV-2026-0042', ' INV-2026-0042 ')).toBe(false);
+  });
 });
 
 /** An engine and a registry, as far as the replaced calls go. */
