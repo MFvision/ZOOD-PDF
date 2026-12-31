@@ -66,6 +66,9 @@ pub(crate) struct Source {
     pub resources: Vec<Rc<Dictionary>>,
     /// The `Do` that draws the form, and the form.
     pub from: Option<(At, ObjectId)>,
+    /// The transform its content starts under, to the page's user space: a
+    /// pattern stands in this space, whatever is transformed after.
+    pub base: Matrix,
 }
 
 /// The state a run is painted under, but for the transform.
@@ -77,6 +80,9 @@ pub(crate) struct Ink {
     pub outside: Option<Rc<Ink>>,
     /// `gs`, `w`, `J`, `j`, `M`, `d`, `ri` and `i` in effect, oldest first.
     pub general: Vec<At>,
+    /// The transform in effect where `gs` put on the soft mask it is seen
+    /// through: the mask stands in that space.
+    pub mask: Option<Matrix>,
     /// The operators that chose the fill's colour space and its colour.
     pub fill: [Option<At>; 2],
     pub stroke: [Option<At>; 2],
@@ -99,6 +105,7 @@ impl Default for Ink {
         Self {
             outside: None,
             general: vec![],
+            mask: None,
             fill: [None; 2],
             stroke: [None; 2],
             char_spacing: 0.0,
@@ -294,6 +301,7 @@ impl PageText {
                     text,
                     resources,
                     from: None,
+                    base: Matrix::IDENTITY,
                 }],
                 runs: vec![],
                 sequences: vec![],
@@ -350,17 +358,25 @@ impl PageText {
 
     /// What `name` stands for in a stream's resources, as it is written
     /// there: a reference where the file has one.
-    pub fn find(
-        &self,
-        doc: &lopdf::Document,
+    pub fn find<'a>(
+        &'a self,
+        doc: &'a lopdf::Document,
         stream: usize,
         category: &[u8],
         name: &[u8],
-    ) -> Option<Object> {
+    ) -> Option<&'a Object> {
         self.sources.get(stream)?.resources.iter().find_map(|r| {
             let group = resolve(doc, r.get(category).ok()?).as_dict().ok()?;
-            group.get(name).ok().cloned()
+            group.get(name).ok()
         })
+    }
+
+    /// The graphics state a `gs` names.
+    pub fn state<'a>(&'a self, doc: &'a lopdf::Document, at: At) -> Option<&'a Dictionary> {
+        let name = self.op(at).filter(|op| op.is("gs"))?.name(0)?;
+        resolve(doc, self.find(doc, at.stream, b"ExtGState", name)?)
+            .as_dict()
+            .ok()
     }
 
     /// The properties of a marked-content sequence, written in place or
@@ -479,7 +495,7 @@ fn properties(page: &PageText, doc: &lopdf::Document, at: At) -> Option<Dictiona
     let op = page.op(at).filter(|op| op.is("BDC"))?;
     if let Some(name) = op.name(1) {
         let found = page.find(doc, at.stream, b"Properties", name)?;
-        return resolve(doc, &found).as_dict().ok().cloned();
+        return resolve(doc, found).as_dict().ok().cloned();
     }
     let (_, range) = op.operands.get(1)?;
     let bytes = page.sources[at.stream].text.bytes.get(range.clone())?;
@@ -592,7 +608,7 @@ impl Walk<'_> {
                 b"CS" => Rc::make_mut(&mut ink).stroke = [Some(at), None],
                 b"SC" | b"SCN" => Rc::make_mut(&mut ink).stroke[1] = Some(at),
                 b"gs" | b"w" | b"J" | b"j" | b"M" | b"d" | b"ri" | b"i" => {
-                    self.general(&mut ink, at)
+                    self.general(&mut ink, at, ctm)
                 }
                 b"BMC" | b"BDC" => {
                     let index = self.out.sequences.len();
@@ -626,9 +642,18 @@ impl Walk<'_> {
 
     /// A general graphics-state operator: it stands in for the one of its
     /// kind before it. Of `gs`, the one that named the same state.
-    fn general(&mut self, ink: &mut Rc<Ink>, at: At) {
+    fn general(&mut self, ink: &mut Rc<Ink>, at: At, ctm: Matrix) {
         let page = &self.out;
         let Some(op) = page.op(at) else { return };
+        let mask = page
+            .state(&self.pdf.doc, at)
+            .and_then(|state| state.get(b"SMask").ok())
+            .map(|mask| {
+                resolve(&self.pdf.doc, mask)
+                    .as_dict()
+                    .is_ok()
+                    .then_some(ctm)
+            });
         let same = |other: &At| {
             page.op(*other).is_some_and(|o| {
                 o.operator == op.operator
@@ -636,6 +661,7 @@ impl Walk<'_> {
             })
         };
         let ink = Rc::make_mut(ink);
+        ink.mask = mask.unwrap_or(ink.mask);
         ink.general.retain(|other| !same(other));
         if ink.general.len() >= MAX_GENERAL {
             ink.general.remove(0);
@@ -665,7 +691,8 @@ impl Walk<'_> {
         block: Option<u32>,
     ) {
         let doc = &self.pdf.doc;
-        let Some(Object::Reference(id)) = self.out.find(doc, at.stream, b"XObject", name) else {
+        let found = self.out.find(doc, at.stream, b"XObject", name).cloned();
+        let Some(Object::Reference(id)) = found else {
             return;
         };
         let Ok(form) = doc.get_object(id).and_then(Object::as_stream) else {
@@ -730,16 +757,19 @@ impl Walk<'_> {
             let inside = Rc::make_mut(&mut inner);
             inside.outside = Some(ink.clone());
             inside.general = vec![];
+            inside.mask = None;
         }
+        let base = matrix.then(ctm);
         let stream = self.out.sources.len();
         self.out.sources.push(Source {
             text,
             resources,
             from: Some((at, id)),
+            base,
         });
         self.drawing.push(id);
         let first = self.out.runs.len();
-        self.stream(stream, matrix.then(ctm), inner, depth + 1);
+        self.stream(stream, base, inner, depth + 1);
         self.drawing.pop();
         if block.is_some() {
             for run in &mut self.out.runs[first..] {

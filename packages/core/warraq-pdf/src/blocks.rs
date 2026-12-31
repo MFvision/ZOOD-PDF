@@ -419,6 +419,15 @@ fn no_block(id: u32) -> Error {
     Error::Edit(format!("there is no block of text {id} on the page"))
 }
 
+/// How strongly something is painted, and how it mixes with what it is
+/// painted on; `None` where it simply covers it.
+#[derive(Debug, Clone, PartialEq)]
+struct Strength {
+    fill: f32,
+    stroke: f32,
+    blend: Option<Object>,
+}
+
 /// Text taken up from where it stands: written again as it was drawn, under
 /// `from_user`, the matrix from the page's user space to the block's own.
 struct Lift<'a> {
@@ -426,28 +435,63 @@ struct Lift<'a> {
     pdf: &'a mut PdfDocument,
     page_id: ObjectId,
     from_user: Matrix,
+    /// How the words are about to be moved, in the page's user space.
+    change: Matrix,
     /// The names a form's resources have on the page.
     names: HashMap<(&'static [u8], usize, Vec<u8>), Vec<u8>>,
+    /// The graphics states made for words out of a transparency group.
+    states: Vec<(Strength, Vec<u8>)>,
     out: Vec<u8>,
     /// The outline colour, fill and text state last written in the `q` that is open.
     last: Option<Ink>,
 }
 
-impl Lift<'_> {
+impl<'a> Lift<'a> {
+    fn new(
+        page: &'a PageText,
+        pdf: &'a mut PdfDocument,
+        page_id: ObjectId,
+        from_user: Matrix,
+        change: Matrix,
+    ) -> Lift<'a> {
+        Lift {
+            page,
+            pdf,
+            page_id,
+            from_user,
+            change,
+            names: HashMap::new(),
+            states: vec![],
+            out: vec![],
+            last: None,
+        }
+    }
+
     fn text(&mut self, s: &str) {
         self.out.extend_from_slice(s.as_bytes());
     }
 
     /// The name a resource of stream `stream` has on the page.
+    ///
+    /// A pattern stands on the page, not on what it fills: it is laid again
+    /// where the words are going, or they would leave it.
     fn named(&mut self, category: &'static [u8], stream: usize, held: &[u8]) -> Result<Vec<u8>> {
-        if stream == 0 {
+        let anchor = (category == b"Pattern")
+            .then(|| self.page.sources[stream].base.then(self.change))
+            .filter(|m| *m != Matrix::IDENTITY && finite(*m));
+        if stream == 0 && anchor.is_none() {
             return Ok(held.to_vec());
         }
         let key = (category, stream, held.to_vec());
         if let Some(known) = self.names.get(&key) {
             return Ok(known.clone());
         }
-        let brought = match self.page.find(&self.pdf.doc, stream, category, held) {
+        let found = self.page.find(&self.pdf.doc, stream, category, held);
+        let object = match anchor {
+            Some(anchor) => found.and_then(|o| laid_again(&self.pdf.doc, o, anchor)),
+            None => found.cloned(),
+        };
+        let brought = match object {
             Some(object) => self
                 .pdf
                 .bring_resource(self.page_id, category, BROUGHT, object)?,
@@ -472,7 +516,7 @@ impl Lift<'_> {
         };
         let held = op.operands.len().checked_sub(1).and_then(|k| op.name(k));
         match (category, held) {
-            (Some(category), Some(held)) if at.stream > 0 => {
+            (Some(category), Some(held)) if at.stream > 0 || category == b"Pattern" => {
                 let start = op.operands.last().map_or(op.range.end, |(_, r)| r.start);
                 let before = self.page.sources[at.stream]
                     .text
@@ -492,13 +536,100 @@ impl Lift<'_> {
         Ok(())
     }
 
-    /// The general graphics state a run is painted under.
-    fn general(&mut self, ink: &Ink) -> Result<()> {
-        if let Some(outside) = ink.outside.clone() {
-            self.general(&outside)?;
+    /// The operators of the general graphics state a run is painted under,
+    /// those from outside the groups it is in first.
+    fn operators(&mut self, ink: &Ink) -> Result<()> {
+        if let Some(outside) = &ink.outside {
+            self.operators(outside)?;
         }
         for at in &ink.general {
             self.operator(*at)?;
+        }
+        Ok(())
+    }
+
+    /// How strongly a run is painted. A transparency group is painted as one
+    /// with the strength outside it, and what is in it starts again from
+    /// full.
+    fn strength(&self, ink: &Ink) -> Strength {
+        let mut own = Strength {
+            fill: 1.0,
+            stroke: 1.0,
+            blend: None,
+        };
+        for at in &ink.general {
+            let Some(state) = self.page.state(&self.pdf.doc, *at) else {
+                continue;
+            };
+            let share = |key: &[u8]| {
+                (state.get(key).and_then(Object::as_float).ok()).map(|v| v.clamp(0.0, 1.0))
+            };
+            own.fill = share(b"ca").unwrap_or(own.fill);
+            own.stroke = share(b"CA").unwrap_or(own.stroke);
+            if let Ok(blend) = state.get(b"BM") {
+                let covers =
+                    matches!(blend, Object::Name(n) if n == b"Normal" || n == b"Compatible");
+                own.blend = (!covers).then(|| blend.clone());
+            }
+        }
+        if let Some(outside) = &ink.outside {
+            let outer = self.strength(outside);
+            own.fill *= outer.fill;
+            own.stroke *= outer.fill;
+            own.blend = own.blend.or(outer.blend);
+        }
+        own
+    }
+
+    /// The general graphics state a run is painted under. Faded words out of
+    /// a group are given the strength of both: replayed one after the other,
+    /// the state inside the group would undo the one outside it.
+    fn general(&mut self, ink: &Ink) -> Result<()> {
+        self.operators(ink)?;
+        let Some(outside) = &ink.outside else {
+            return Ok(());
+        };
+        let outer = self.strength(outside);
+        if outer.fill == 1.0 && outer.blend.is_none() {
+            return Ok(());
+        }
+        let strength = self.strength(ink);
+        let known = self.states.iter().find(|(s, _)| *s == strength);
+        let state = match known {
+            Some((_, name)) => name.clone(),
+            None => {
+                let mut state = Dictionary::new();
+                state.set("ca", strength.fill);
+                state.set("CA", strength.stroke);
+                state.set("BM", strength.blend.clone().unwrap_or("Normal".into()));
+                let name =
+                    self.pdf
+                        .bring_resource(self.page_id, b"ExtGState", BROUGHT, state.into())?;
+                self.states.push((strength, name.clone()));
+                name
+            }
+        };
+        self.text(&format!("{} gs\n", name(&state)));
+        Ok(())
+    }
+
+    /// The transform `ctm` and the general state of `ink`, for what is drawn
+    /// next: a soft mask is put on under the transform it was put on under,
+    /// since it stands there.
+    fn under(&mut self, ctm: Matrix, ink: &Ink) -> Result<()> {
+        let mask = std::iter::successors(Some(ink), |ink| ink.outside.as_deref())
+            .find_map(|ink| ink.mask)
+            .map(|at| at.then(self.from_user))
+            .and_then(|at| Some((at, ctm.then(at.invert()?))))
+            .filter(|(at, rest)| finite(*at) && finite(*rest));
+        let (first, then) = mask.unwrap_or((ctm, Matrix::IDENTITY));
+        for (m, state) in [(first, true), (then, false)] {
+            if m != Matrix::IDENTITY {
+                self.text(&format!("{} cm\n", matrix_text(m)));
+            }
+            if state {
+                self.general(ink)?;
+            }
         }
         Ok(())
     }
@@ -590,7 +721,10 @@ impl Lift<'_> {
         };
         let placed = |n: usize| n == 0 || page.runs[runs[n]].lead != page.runs[runs[n - 1]].lead;
         let together = |a: &Run, b: &Run| {
-            a.ctm == b.ctm && a.ink.general == b.ink.general && a.ink.outside == b.ink.outside
+            a.ctm == b.ctm
+                && a.ink.general == b.ink.general
+                && a.ink.mask == b.ink.mask
+                && a.ink.outside == b.ink.outside
         };
         // Where each sequence starts and ends among the runs, and whether
         // one text object holds it.
@@ -649,8 +783,8 @@ impl Lift<'_> {
                 if !finite(ctm) {
                     return Err(Error::Edit("the text cannot be placed".into()));
                 }
-                self.text(&format!("q\n{} cm\n", matrix_text(ctm)));
-                self.general(&run.ink)?;
+                self.text("q\n");
+                self.under(ctm, &run.ink)?;
                 self.text("BT\n");
                 self.last = None;
             } else if !same {
@@ -713,6 +847,36 @@ struct Carried {
     whole: String,
     /// And that opens it again, for the rest of the same words.
     more: String,
+}
+
+/// A pattern that stands under `anchor` as it stood before: a copy of it.
+fn laid_again(doc: &lopdf::Document, pattern: &Object, anchor: Matrix) -> Option<Object> {
+    let mut pattern = match pattern {
+        Object::Reference(id) => doc.get_object(*id).ok()?.clone(),
+        written_in_place => written_in_place.clone(),
+    };
+    let dict = match &mut pattern {
+        Object::Dictionary(dict) => dict,
+        Object::Stream(stream) => &mut stream.dict,
+        _ => return None,
+    };
+    let held = match dict.get(b"Matrix") {
+        Ok(Object::Reference(id)) => doc.get_object(*id).ok(),
+        other => other.ok(),
+    };
+    let numbers: Option<Vec<f32>> = held
+        .and_then(|m| m.as_array().ok())
+        .and_then(|m| m.iter().map(|v| v.as_float().ok()).collect());
+    let matrix = numbers
+        .and_then(|m| <[f32; 6]>::try_from(m).ok())
+        .map_or(Matrix::IDENTITY, Matrix)
+        .then(anchor);
+    if !finite(matrix) {
+        return None;
+    }
+    let numbers: Vec<Object> = matrix.0.iter().map(|v| Object::Real(*v)).collect();
+    dict.set("Matrix", numbers);
+    Some(pattern)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -875,6 +1039,7 @@ impl PdfDocument {
                     }
                     let mut edits = Edits::default();
                     edits.put(0, whole.cm.clone(), format!("{} cm", matrix_text(matrix)));
+                    self.bring_patterns(&page, page_id, *id, change, &mut edits)?;
                     let content = page.apply(self, page_id, edits)?;
                     self.put_content(page_id, content)?;
                     return Ok(*id);
@@ -906,15 +1071,7 @@ impl PdfDocument {
         for &k in &runs {
             page.blank(&page.runs[k], &mut edits);
         }
-        let mut lift = Lift {
-            page: &page,
-            pdf: self,
-            page_id,
-            from_user,
-            names: HashMap::new(),
-            out: vec![],
-            last: None,
-        };
+        let mut lift = Lift::new(&page, self, page_id, from_user, change);
         lift.runs(&runs, &carried)?;
         let inside = lift.out;
         self.put_block(
@@ -925,6 +1082,39 @@ impl PdfDocument {
             &written(id, &layout, matrix, &inside),
         )?;
         Ok(id)
+    }
+
+    /// Lays the patterns a block's words are filled with where its words are
+    /// going.
+    fn bring_patterns(
+        &mut self,
+        page: &PageText,
+        page_id: ObjectId,
+        id: u32,
+        change: Matrix,
+        edits: &mut Edits,
+    ) -> Result<()> {
+        let chosen: BTreeSet<usize> = page
+            .of_block(id)
+            .into_iter()
+            .flat_map(|k| [page.runs[k].ink.fill[1], page.runs[k].ink.stroke[1]])
+            .flatten()
+            .filter(|at| at.stream == 0)
+            .map(|at| at.op)
+            .collect();
+        let mut lift = Lift::new(page, self, page_id, Matrix::IDENTITY, change);
+        for op in chosen {
+            let Some(op) = page.op(At { stream: 0, op }) else {
+                continue;
+            };
+            let last = op.operands.len().checked_sub(1);
+            let held = last.and_then(|k| op.name(k));
+            if let (Some(held), Some((_, range))) = (held, op.operands.last()) {
+                let laid = lift.named(b"Pattern", 0, held)?;
+                edits.put(0, range.clone(), name(&laid));
+            }
+        }
+        Ok(())
     }
 
     /// Takes a paragraph off the page. Returns how many of its show
@@ -990,15 +1180,11 @@ impl PdfDocument {
 
         let runs = held.map_or(vec![], |held| page.held(&self.doc, &frame, held));
         let ink = most_shared_ink(&page, &runs);
-        let mut lift = Lift {
-            page: &page,
-            pdf: self,
-            page_id,
-            from_user: Matrix::IDENTITY,
-            names: HashMap::new(),
-            out: b"q\n".to_vec(),
-            last: None,
-        };
+        let from_user = space
+            .invert()
+            .ok_or_else(|| Error::Edit("the text cannot be placed".into()))?;
+        let mut lift = Lift::new(&page, self, page_id, from_user, Matrix::IDENTITY);
+        lift.text("q\n");
         let drawn = Drawn {
             new,
             size,
@@ -1164,7 +1350,7 @@ impl Drawn<'_, '_> {
     fn write(&self, lift: &mut Lift<'_>, ink: Option<&Ink>) -> Result<Vec<(usize, bool)>> {
         let new = self.new;
         if let Some(ink) = ink {
-            lift.general(ink)?;
+            lift.under(Matrix::IDENTITY, ink)?;
         }
         let fill = |lift: &mut Lift<'_>, outline: bool| -> Result<()> {
             if let Some(rgb) = new.color {

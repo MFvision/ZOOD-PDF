@@ -502,6 +502,7 @@ impl<'a> PageFonts<'a> {
     fn font_object(&self, run: &Run) -> Option<Object> {
         self.page
             .find(&self.pdf.doc, run.ink.font_from, b"Font", &run.ink.font)
+            .cloned()
     }
 
     fn key(&self, run: &Run) -> FontKey {
