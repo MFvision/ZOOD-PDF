@@ -65,6 +65,9 @@ histories in `edit/tabHistories.ts`.
   A short note says so when it is undone.
 - **Tried, and where:** `apps/web/e2e/undo.spec.ts` and the specs around it, in the web build on
   Linux. Nothing was run on Windows or on a Mac.
+- **Found on the way, and fixed:** Save pressed straight after two quick Undos or Redos could write
+  the file without the last one, and call it saved. The page view is now given a file in one place
+  only (`giveView` in `AppContext.tsx`): never call `truth.viewGiven` from an effect.
 - **For whoever runs `lifecycle.spec.ts` in a cloud session:** set `LANG=C.UTF-8`. Its files have
   Arabic names, and without it the browser cannot open them.
 ## Present showed a black screen on AI-made PDFs (2026-12-31)

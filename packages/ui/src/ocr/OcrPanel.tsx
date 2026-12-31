@@ -13,7 +13,8 @@ import type { CleanupStep } from './cleanup';
 import { OCR_LANGUAGES } from './engine';
 import type { OcrLanguage } from './engine';
 import { readOcrOptions, writeOcrOptions } from './run';
-import type { OcrProgress, OcrScope, ReadOptions } from './run';
+import type { OcrProgress, OcrScope, ReadOptions, RecognizedFile } from './run';
+import { pagesLabel } from '../marks/markSpec';
 import './ocr.css';
 import { OpenFirst } from '../tools/OpenFirst';
 
@@ -51,7 +52,7 @@ export function OcrPanel() {
   const [scope, setScope] = useState<OcrScope>('blank');
   const [options, setOptions] = useState<ReadOptions>(readOcrOptions);
   const [progress, setProgress] = useState<OcrProgress | null>(null);
-  const [outcome, setOutcome] = useState<OcrOutcome | null>(null);
+  const [outcome, setOutcome] = useState<(OcrOutcome & Partial<Pick<RecognizedFile, 'unread'>>) | null>(null);
   const [preview, setPreview] = useState<{ page: number; pixels: RenderedPageData } | 'failed' | null>(null);
   const previewRef = useRef<HTMLCanvasElement>(null);
   const running = progress !== null;
@@ -244,6 +245,7 @@ export function OcrPanel() {
                     : t('ocr.nothing')
                 : t('ocr.done', { pages: outcome.pages, words: outcome.words, confidence: Math.round(outcome.confidence) })}
           </p>
+          {(outcome.unread?.length ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.unread', { pages: pagesLabel(outcome.unread ?? []) })}</p>}
           {(outcome.images ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesReplaced', { count: outcome.images ?? 0 })}</p>}
           {(outcome.imagesKept ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesKept', { count: outcome.imagesKept ?? 0 })}</p>}
         </div>

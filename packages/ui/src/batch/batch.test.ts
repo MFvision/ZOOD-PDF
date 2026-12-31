@@ -27,6 +27,14 @@ describe('which pages a step works on', () => {
   });
 });
 
+describe('a list of pages kept with a saved action', () => {
+  it('is kept whole, however long', () => {
+    // It was cut at 200 characters: pages lost, and a cut "123" became page 12.
+    const list = Array.from({ length: 150 }, (_, k) => k + 1).join(', ');
+    expect(sanitizeChoice({ which: 'list', list })).toEqual({ which: 'list', list });
+  });
+});
+
 describe("the results' names", () => {
   it('keep the original, add the suffix and take the new extension', () => {
     expect(resultName('تقرير.pdf', '-معالج', 'pdf')).toBe('تقرير-معالج.pdf');

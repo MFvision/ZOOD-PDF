@@ -7,9 +7,10 @@
 //! - `create.images`: pictures, one to a page (each page of a TIFF).
 use serde::Deserialize;
 use warraq_pdf::create::{
-    create_document, create_from_pictures, Block, BlockAlign, BlockDir, DocumentSource, FileInfo,
-    FrameAnchor, FrameBlock, Furniture, ImageBlock, PageBlock, PageSetup, PaperTurn, PicturePaper,
-    PictureSetup, TableBlock, TableCell, TextBlock, TextRun,
+    create_document, create_from_pictures, Block, BlockAlign, BlockDir, CellBorders,
+    DocumentSource, FileInfo, FrameAnchor, FrameBlock, Furniture, ImageBlock, PageBlock,
+    PageNumbers, PageSetup, PaperTurn, PicturePaper, PictureSetup, TableBlock, TableCell,
+    TextBlock, TextRun,
 };
 use warraq_pdf::drawing::{DrawingBlock, Shape, Stroke};
 
@@ -160,6 +161,58 @@ struct Cell {
     /// Room in the row, with no box.
     #[serde(default)]
     bare: bool,
+    /// Its rules, in a table with `ownBorders`.
+    #[serde(default)]
+    borders: Borders,
+}
+
+#[derive(Deserialize, Default)]
+struct Borders {
+    #[serde(default)]
+    top: Option<Outline>,
+    #[serde(default)]
+    bottom: Option<Outline>,
+    #[serde(default)]
+    start: Option<Outline>,
+    #[serde(default)]
+    end: Option<Outline>,
+}
+
+impl From<Borders> for CellBorders {
+    fn from(b: Borders) -> Self {
+        let rule = |o: Option<Outline>| o.and_then(|o| Some((colour(&o.color)?, o.width)));
+        CellBorders {
+            top: rule(b.top),
+            bottom: rule(b.bottom),
+            start: rule(b.start),
+            end: rule(b.end),
+        }
+    }
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum Numbers {
+    #[default]
+    Decimal,
+    LowerRoman,
+    UpperRoman,
+    LowerLetter,
+    UpperLetter,
+    ArabicIndic,
+}
+
+impl From<Numbers> for PageNumbers {
+    fn from(n: Numbers) -> Self {
+        match n {
+            Numbers::Decimal => PageNumbers::Decimal,
+            Numbers::LowerRoman => PageNumbers::LowerRoman,
+            Numbers::UpperRoman => PageNumbers::UpperRoman,
+            Numbers::LowerLetter => PageNumbers::LowerLetter,
+            Numbers::UpperLetter => PageNumbers::UpperLetter,
+            Numbers::ArabicIndic => PageNumbers::ArabicIndic,
+        }
+    }
 }
 
 /// A header and a footer.
@@ -246,6 +299,9 @@ enum BlockArgs {
         space_after: f32,
         #[serde(default)]
         face: Option<usize>,
+        /// Only the rules its cells list, and no shade behind its header.
+        #[serde(default)]
+        own_borders: bool,
     },
     Image {
         /// Into the pictures listed in `pictures`.
@@ -307,6 +363,11 @@ enum BlockArgs {
         /// In place of the others on pages of an even number.
         #[serde(default)]
         even: Option<Pair>,
+        /// Its first page's number.
+        #[serde(default)]
+        start: Option<u32>,
+        #[serde(default)]
+        numbers: Numbers,
     },
     PageBreak,
     Rule,
@@ -489,6 +550,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             space_before,
             space_after,
             face,
+            own_borders,
         } => Block::Table(TableBlock {
             widths,
             rows: rows
@@ -511,6 +573,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
                                 .filter_map(|b| block(b, true))
                                 .collect(),
                             bare: c.bare,
+                            borders: c.borders.into(),
                         })
                         .collect()
                 })
@@ -521,6 +584,7 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             space_before,
             space_after,
             face,
+            own_borders,
         }),
         BlockArgs::Image {
             index,
@@ -579,11 +643,15 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             footer,
             first,
             even,
+            start,
+            numbers,
         } if !nested => Block::Section(Furniture {
             header: furniture(header),
             footer: furniture(footer),
             first: first.map(Pair::blocks),
             even: even.map(Pair::blocks),
+            start: start.map(|n| n as usize),
+            numbers: numbers.into(),
         }),
         BlockArgs::PageBreak if !nested => Block::PageBreak,
         BlockArgs::Rule => Block::Rule,
