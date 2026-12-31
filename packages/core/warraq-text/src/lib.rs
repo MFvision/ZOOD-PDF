@@ -14,18 +14,19 @@ pub mod paragraph;
 pub mod search;
 pub mod shape;
 
-pub use bidi::{base_direction, visual_runs, visual_runs_in, Direction, VisualRun};
+pub use bidi::{base_direction, is_rtl_char, visual_runs, visual_runs_in, Direction, VisualRun};
 pub use extract::{
-    clusters_to_logical, clusters_to_logical_mapped, reconstruct_lines, with_actual_text,
-    PositionedGlyph, TextLine, Turned,
+    clusters_to_logical, clusters_to_logical_mapped, lines_and_glyphs, reconstruct_lines,
+    with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Turned,
 };
 pub use glyphshape::{best_match, Descriptor, Form, MarkCluster, ShapeSampler, MAX_DISTANCE};
 pub use normalize::{
-    fold_presentation_forms, normalize_for_search, strip_marks, SearchNormalization,
+    fold_presentation_forms, is_mark_or_control, normalize_for_search, strip_marks,
+    SearchNormalization,
 };
 pub use paragraph::{
-    detect_paragraphs, edit_paragraphs, layout_paragraph, Alignment, LaidOutLine, LayoutBox,
-    LayoutStyle, Paragraph,
+    detect_paragraphs, edit_paragraphs, layout_paragraph, typed_lines, whole_paragraph, Alignment,
+    LaidOutLine, LayoutBox, LayoutStyle, Paragraph, Piece,
 };
 pub use search::{find_in_lines, Match};
 pub use shape::{clusters, ShapedGlyph, Shaper};

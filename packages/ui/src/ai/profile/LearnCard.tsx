@@ -134,8 +134,9 @@ export function LearnCard() {
     const labelOf = (name: string) => fields.find((field) => field.name === name)?.label || name;
     const boxOf = (name: string) => fields.find((field) => field.name === name);
     // A value too long for its field is shown with the rest, never ticked: cut, it would be another number.
-    const listed = lines.map((line) => ({ ...line, label: labelOf(line.field), box: boxOf(line.field), chosen: !tooLong(line.value, boxOf(line.field)) }));
-    setOffer(listed.length > 0 ? { document: documentId, lines: listed } : null);
+    const listed = lines.map((line) => ({ ...line, label: labelOf(line.field), box: boxOf(line.field), chosen: !line.asked && !tooLong(line.value, boxOf(line.field)) }));
+    // Only fields that may be somebody else's: nothing to offer unasked (Fill & sign › My details still shows them).
+    setOffer(listed.some((line) => !line.asked) ? { document: documentId, lines: listed } : null);
   }, [fields, profile, wallet, documentId, embedRegistry, embedShowing]);
 
   const fill = async () => {
@@ -228,7 +229,7 @@ export function LearnCard() {
       const field = fieldsRef.current?.find((one) => one.name === name);
       if (!field) return;
       const text = value.trim();
-      if (text && text !== field.current.trim()) typed.current.set(name, { name, label: field.label, tooltip: field.tooltip, datePattern: field.datePattern, maxLength: field.maxLength, value: text });
+      if (text && text !== field.current.trim()) typed.current.set(name, { name, label: field.label, tooltip: field.tooltip, datePattern: field.datePattern, maxLength: field.maxLength, asked: field.asked, value: text });
       else typed.current.delete(name);
       setMarked(null);
       soon();
@@ -381,6 +382,7 @@ export function LearnCard() {
                     {shown(line.target, line.value)}
                   </bdi>
                 </label>
+                {line.asked && !line.chosen && <p className="learn-card-was">{t('blanks.check')}</p>}
                 {tooLong(line.value, line.box) && <p className="learn-card-was">{t('wallet.fill.tooLong', { count: line.box?.maxLength ?? 0 })}</p>}
               </li>
             ))}

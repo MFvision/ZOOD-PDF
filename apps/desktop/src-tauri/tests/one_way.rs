@@ -135,6 +135,29 @@ fn positions_are_converted_in_geometry_only() {
     );
 }
 
+/// Closed or stopped, Ask ZOOD still pasted the reply it had been writing
+/// (2026-12-31): the host waits a fifth of a second for the other app to come
+/// forward, and nothing looked again before the keys were pressed. The hands
+/// take the act they press for, and look (`ask/still.rs`).
+#[test]
+fn ask_zood_presses_keys_and_the_mouse_through_its_hands_only() {
+    let wrong: Vec<String> = sources()
+        .iter()
+        .filter(|(file, _)| file.starts_with("ask/") && *file != "ask/hands.rs")
+        .filter(|(_, text)| {
+            ["perform(", "enigo::", "input::Act"]
+                .iter()
+                .any(|p| text.contains(p))
+        })
+        .map(|(file, _)| file.clone())
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{wrong:?} press keys themselves: add it to src/ask/hands.rs, where every press takes \
+         the act it is for and is not made once the person has stopped it"
+    );
+}
+
 #[test]
 fn the_reader_of_sources_leaves_out_comments_and_tests_only() {
     let text =

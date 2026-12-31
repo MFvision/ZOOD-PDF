@@ -36,6 +36,8 @@ export function ProposalOverlay({
   registry,
   proposals,
   selected,
+  values,
+  locked = false,
   onSelect,
   onChange,
   onRemove,
@@ -43,6 +45,10 @@ export function ProposalOverlay({
   registry: PluginRegistry;
   proposals: readonly Proposal[];
   selected: string | null;
+  /** What will be written in a place, by its id: shown in it. */
+  values?: ReadonlyMap<string, string>;
+  /** Shown and not yet to be touched: their names are still being read. */
+  locked?: boolean;
   onSelect: (id: string) => void;
   onChange: (id: string, rect: PageRect) => void;
   onRemove: (id: string) => void;
@@ -109,7 +115,8 @@ export function ProposalOverlay({
 
   return createPortal(
     <div
-      className="proposal-layer"
+      className={`proposal-layer${locked ? ' is-locked' : ''}`}
+      inert={locked}
       style={{
         left: view.left - origin.left,
         top: view.top - origin.top,
@@ -148,6 +155,11 @@ export function ProposalOverlay({
             <span className="proposal-name" dir="auto">
               {p.name}
             </span>
+            {values?.get(p.id) && (
+              <span className="proposal-value" dir="auto" style={{ fontSize: Math.min((bottom - top) * s * 0.7, 14 * s) }}>
+                {values.get(p.id)}
+              </span>
+            )}
             <span
               className="proposal-handle"
               aria-hidden="true"

@@ -55,7 +55,7 @@ export function Toolbar() {
   const hasDocument = state.view === 'viewer' && state.document !== null;
   const total = state.document?.pageCount ?? 0;
   const activeTool = state.rightPane.activeTool ? findTool(state.rightPane.activeTool) : undefined;
-  const { stack: editStack, active: editActive, busy: editBusy } = state.edit;
+  const { stack: editStack, active: editActive } = state.edit;
   const organizing = hasDocument && state.rightPane.activeTool === 'organize';
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryButton, setGalleryButton] = useState<HTMLButtonElement | null>(null);
@@ -142,13 +142,13 @@ export function Toolbar() {
                 <IconButton
                   label={t('edit.undo')}
                   icon={<Icon of={Undo2} mirror />}
-                  disabled={editBusy || !canUndo(editStack)}
+                  disabled={!canUndo(editStack)}
                   onClick={() => void services.undoEdit()}
                 />
                 <IconButton
                   label={t('edit.redo')}
                   icon={<Icon of={Redo2} mirror />}
-                  disabled={editBusy || !canRedo(editStack)}
+                  disabled={!canRedo(editStack)}
                   onClick={() => void services.redoEdit()}
                 />
               </>

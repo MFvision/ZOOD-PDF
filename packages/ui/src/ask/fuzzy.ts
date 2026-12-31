@@ -48,6 +48,20 @@ export function wordsOf(text: string): string[] {
     .map(stem);
 }
 
+/**
+ * Words that say what to do or to what, and not which setting: on their own
+ * they point to none. "Open WhatsApp" shares "open" with five settings and
+ * was offered three of them.
+ */
+const WEAK = new Set(
+  wordsOf(
+    'on off open show get give find see look bring go put take make set turn switch change use keep save copy move add remove delete clear start stop close lock undo return restore attach ' +
+      'file files document documents pdf folder computer mac pc device app window screen page last latest first new next back again thing things everything all one same way day yesterday today work other ' +
+      'افتح افتحلي اعرض ورني وريني عطني هات جيب حط خل خلي شيل غير بدل حول شغل طف طفي وقف سكر اقفل قفل احفظ انسخ انقل اضف امسح احذف رجع ارجع استرجع اعد سوي اللي سويته ' +
+      'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم',
+  ),
+);
+
 interface Candidate {
   kind: 'book' | 'setting';
   entry: BookEntry | SettingEntry;
@@ -69,6 +83,8 @@ const SURE_COVER = 0.6;
 const SURE_AHEAD = 0.15;
 /** To be offered as a choice: the least share covered. */
 const OFFER_COVER = 0.4;
+/** What a word no command knows ("bluetooth", «واتساب») counts for: it is what the request is about, and none of these. */
+const UNKNOWN = 1;
 /** The most choices offered. */
 const MOST = 3;
 
@@ -95,8 +111,8 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
     return count === 0 ? 0 : Math.log(1 + candidates.length / count);
   };
   const weights = said.map(weight);
-  // Words no command knows ("work", "thing") count a little against all.
-  const whole = weights.reduce((sum, value) => sum + (value || 0.25), 0);
+  // Words no command knows count against all.
+  const whole = weights.reduce((sum, value) => sum + (value || UNKNOWN), 0);
   // How much of what was said each covers, and, between those that cover as much, how little else it is:
   // "save my work" is Save, whose words are few, before "save results", one word of many.
   return candidates
@@ -106,7 +122,7 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
       const cover = matched / whole;
       return { one, cover, score: cover * 0.75 + (own ? matched / own : 0) * 0.25 };
     })
-    .filter((row) => row.cover >= OFFER_COVER)
+    .filter((row) => row.cover >= OFFER_COVER && (row.one.kind === 'book' || said.some((word) => !WEAK.has(word) && row.one.words.has(word))))
     .sort((a, b) => b.score - a.score)
     .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score }));
 }

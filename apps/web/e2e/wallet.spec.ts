@@ -15,17 +15,22 @@ import { installDeviceStub, stubRecord } from './deviceStub';
 
 const ARABIC = corpus('generated/acroform-pdflib-arabic-fields.pdf');
 
-/** A one-page English form: two labelled text fields, empty. */
-function englishForm(): string {
-  const content = 'BT /F1 12 Tf 50 700 Td (Email address:) Tj ET\nBT /F1 12 Tf 50 660 Td (Passport No:) Tj ET\n';
+/** A one-page English form: each line's words and, where `name` is given, an empty text field beside them. */
+function formOf(file: string, lines: readonly { words: string; name?: string }[]): string {
+  const top = (at: number) => 700 - at * 40;
+  const content = lines.map(({ words }, at) => `BT /F1 12 Tf 50 ${top(at)} Td (${words}) Tj ET\n`).join('');
+  const named = lines.flatMap(({ name }, at) => (name ? [{ name, at }] : []));
+  const fields = named.map((_, k) => `${k + 6} 0 R`).join(' ');
   const objects = [
-    '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 7 0 R >> >> >> >>',
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fields}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>`,
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> >> /Annots [5 0 R 6 0 R] >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [${fields}] >>`,
     `<< /Length ${content.length} >>\nstream\n${content}endstream`,
-    '<< /Type /Annot /Subtype /Widget /FT /Tx /T (email) /Rect [160 695 420 715] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) /MK << /BC [0 0 0] >> >>',
-    '<< /Type /Annot /Subtype /Widget /FT /Tx /T (pp) /Rect [160 655 420 675] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) /MK << /BC [0 0 0] >> >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ...named.map(
+      ({ name, at }) =>
+        `<< /Type /Annot /Subtype /Widget /FT /Tx /T (${name}) /Rect [160 ${top(at) - 5} 420 ${top(at) + 15}] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) /MK << /BC [0 0 0] >> >>`,
+    ),
   ];
   let pdf = '%PDF-1.7\n';
   const offsets: number[] = [];
@@ -36,10 +41,16 @@ function englishForm(): string {
   const xref = pdf.length;
   pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  const path = join(tmpdir(), 'wallet-english-form.pdf');
+  const path = join(tmpdir(), file);
   writeFileSync(path, pdf, 'latin1');
   return path;
 }
+
+const englishForm = () =>
+  formOf('wallet-english-form.pdf', [
+    { words: 'Email address:', name: 'email' },
+    { words: 'Passport No:', name: 'pp' },
+  ]);
 
 async function myDetails(page: Page): Promise<Locator> {
   await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
@@ -124,6 +135,33 @@ test.describe('my details fill forms', () => {
     await expect(tool(page).getByLabel('Value for Passport No:')).toHaveValue('0112223333');
     await tool(page).getByRole('button', { name: 'Fill 2 fields' }).click();
     await expect.poll(() => fieldValues(page)).toEqual(['m@zood.sa', '0112223333']);
+  });
+
+  test("another person's number is never the person's own: an uncle's box stays empty, one under a guarantor's heading is asked (A33)", async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    const sheet = await myDetails(page);
+    await sheet.getByLabel('E-mail').fill('home@example.sa');
+    await sheet.getByLabel('Mobile phone').fill('0501234567');
+    await sheet.getByRole('button', { name: 'Save my details' }).click();
+    await expect(sheet).toContainText('Saved on this device.');
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await openPdf(page, formOf('wallet-others-form.pdf', [{ words: 'Email address:', name: 'a' }, { words: 'Uncle mobile:', name: 'b' }, { words: 'Guarantor details' }, { words: 'Mobile:', name: 'c' }]));
+
+    // The card that offers a form's values as it opens ticks only what is the person's.
+    const card = page.getByRole('region', { name: 'Fill from My details' });
+    await expect(card.getByRole('listitem')).toHaveCount(2);
+    await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    await card.getByRole('button', { name: 'Not now' }).click();
+
+    await chooseTool(page, 'Fill & sign');
+    await tool(page).getByRole('button', { name: 'Fill from my details' }).click();
+    const rows = tool(page).getByRole('list', { name: 'Proposed values' }).locator('li');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).getByRole('checkbox')).toBeChecked();
+    await expect(rows.nth(1)).toContainText('ZOOD is not sure about this one');
+    await expect(rows.nth(1).getByRole('checkbox')).not.toBeChecked();
+    await tool(page).getByRole('button', { name: 'Fill 1 fields' }).click();
+    await expect.poll(() => fieldValues(page)).toEqual(['home@example.sa', '', '']);
   });
 });
 

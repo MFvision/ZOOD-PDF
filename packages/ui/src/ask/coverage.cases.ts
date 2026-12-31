@@ -34,6 +34,8 @@ export const PHRASES: Array<[string, string]> = [
   ['suggest an idea', 'book:ideas'], ['start the tour', 'book:tour'], ['keyboard shortcuts', 'book:shortcuts|setting:shortcuts'], ['go home', 'book:home'],
   ['earlier versions of this file', 'book:versions'], ['save a copy', 'book:save-device'], ['two pages side by side', 'book:layout-two|setting:pageLayout=two'],
   ['rotate the pages then compress it', 'book:tool-organize+tool-compress'], ['save and print', 'book:save+print'],
+  ['flatten the form', 'book:flatten'], ['flatten this pdf', 'book:flatten'], ['flatten it', 'book:flatten'], ['make the form final', 'book:flatten'],
+  ['ثبت النموذج', 'book:flatten'], ['ثبت الفورم', 'book:flatten'], ['تثبيت النموذج', 'book:flatten'], ['سطح النموذج', 'book:flatten'],
   // Tools EN
   ['compress', 'book:tool-compress'], ['compress this file', 'book:tool-compress'], ['make the file smaller', 'book:tool-compress'],
   ['merge files', 'book:tool-combine'], ['combine pdfs', 'book:tool-combine'], ['convert to word', 'book:tool-export'], ['export to excel', 'book:tool-export'],
@@ -72,7 +74,9 @@ export const PHRASES: Array<[string, string]> = [
   ['change the reading voice', 'setting:voice'], ['answer in english', 'setting:answerLanguage=en'], ['stop saving chats', 'setting:keepChats=off'],
   ['turn off autosave', 'setting:autosave=off'], ['autosave every minute', 'setting:autosaveMinutes=1|setting:autosave'], ['keep 20 versions', 'setting:versions=20'],
   ['turn off automatic updates', 'setting:checkUpdates=off'], ['check for updates', 'setting:checkNow|book:about|page:about'],
-  ['open with the last files', 'setting:startWith=reopen'], ['default zoom fit page', 'setting:openZoom=fit-page'],
+  ['open with the last files', 'setting:startWith=reopen'], ['open my last files at start', 'setting:startWith=reopen'], ['reopen my last files', 'setting:startWith=reopen'],
+  ['open the last files when ZOOD starts', 'setting:startWith=reopen'], ['افتح آخر الملفات عند التشغيل', 'setting:startWith=reopen'], ['افتح آخر ملف عند التشغيل', 'setting:startWith=reopen'], ['رجع الملفات عند الفتح', 'setting:startWith=reopen'],
+  ['default zoom fit page', 'setting:openZoom=fit-page'],
   ['remove the right click menu', 'setting:shellMenu=off'], ['turn off the explorer menu', 'setting:shellMenu=off'],
   ['change the tools on the ring', 'setting:ringTools'], ['change the drag key', 'setting:ringDragKey'],
   ['save results next to the original', 'setting:output=beside'], ['ask me where to save results', 'setting:output=ask'],
@@ -120,4 +124,36 @@ export const FRESH: Array<[string, string]> = [
   ['use a bigger ai model', 'setting:aiModel'], ['update zood', 'setting:checkNow|book:about'], ['where are my saved details', 'page:wallet|setting:wallet'],
   ['turn on autosave', 'setting:autosave=on'], ['save every 5 minutes', 'setting:autosaveMinutes=5|setting:autosave'], ['forget my recent files', 'setting:clearRecent|setting:keepRecent'],
   ['change the menu bar', 'setting:menuBar'], ['customize the toolbar', 'setting:menuBar|setting:menuBarItems|MODEL'], ['غير شريط القوائم', 'setting:menuBar'],
+];
+
+/**
+ * Requests for something no setting does, in words a setting also has ("files", "email", "last"): each is the
+ * models' or a tool's to do, never a setting changed or offered.
+ */
+export const SOMETHING_ELSE: readonly string[] = [
+  // Words asked for, that share one with a setting ("start with", "list", فتح, تكلم).
+  'start with the first point and explain it', 'make a list of what is done and what is not', 'تكلم عن الحرب العالمية الأولى', 'معلومات عن فتح مكة', 'حدثني عن معركة بدر', 'سو لي جدول بالفواتير',
+  'send this file to Ahmed by email', 'email this to Ahmed', 'send the last file to Sara', 'forward this email to my manager',
+  'share this file with the team', 'send a message to Omar on WhatsApp', 'message Khalid that I am late', 'reply to Sara and say thank you',
+  'open the last file', 'open my recent file', 'open the last document I worked on', 'open the invoice from yesterday',
+  'tidy my downloads by type', 'sort my downloads by date', 'organize my desktop by month', 'clean up my downloads folder',
+  'put the files back as they were', 'put the tidied files back where they were', 'return the files to where they were', 'undo the tidy',
+  'move these files to my documents', 'copy this file to the desktop', 'rename this file to Contract', 'delete the last file',
+  'remember that my national ID is 1012345678', 'remember my phone number is 0500000000', 'note that the meeting is on Sunday',
+  'call Ahmed', 'book a meeting with Sara tomorrow', 'remind me to call the bank', 'pay this invoice', 'order a new keyboard', 'upload this file to OneDrive', 'download this file again',
+  'أرسل هذا الملف لأحمد بالإيميل', 'ارسل الملف لمحمد', 'ابعث الملف لسارة', 'أرسل آخر ملف للمدير', 'حوّل الإيميل هذا للمدير', 'شارك الملف مع الفريق',
+  'أرسل رسالة لعمر على الواتساب', 'رد على سارة وقل شكرا', 'افتح آخر ملف', 'افتح لي آخر ملف اشتغلت عليه', 'افتح الملف الأخير', 'افتح فاتورة أمس',
+  'رتب التنزيلات حسب النوع', 'رتب ملفات سطح المكتب حسب التاريخ', 'نظف مجلد التنزيلات', 'رجع الملفات مثل ما كانت', 'رجّع الملفات مكانها', 'رجع الملفات زي أول',
+  'انقل هذه الملفات للمستندات', 'انسخ الملف لسطح المكتب', 'غير اسم الملف إلى عقد', 'احذف آخر ملف',
+  'احفظ أن رقم هويتي 1012345678', 'تذكر أن رقم جوالي 0500000000', 'سجل عندك أن الاجتماع يوم الأحد',
+  'اتصل بأحمد', 'احجز موعد مع سارة بكرة', 'ذكرني أكلم البنك', 'ادفع الفاتورة', 'اطلب لوحة مفاتيح جديدة', 'ارفع الملف على ون درايف', 'نزل الملف مرة ثانية',
+  // Written after the rule, to see what it had not been shown.
+  'can you send the pdf to HR', 'text my wife I will be late', 'show me the last pdf I opened', "open yesterday's report", 'open the file I closed', 'reopen the last document',
+  'find my last invoice', 'put everything back the way it was', 'undo what you did to my files', 'restore my files', 'make a copy of this file', 'save this file to my desktop',
+  'remember I am allergic to nuts', 'set a timer for 10 minutes', 'turn off bluetooth', 'lock my computer', 'sign me out of outlook', 'attach the file to an email', 'open whatsapp',
+  'وصل الملف لمحمد', 'ودي الملف لأحمد', 'عطني آخر ملف', 'فضي مجلد التنزيلات', 'رجع كل شي مثل ما كان', 'رجع اللي سويته في الملفات', 'استرجع الملف', 'اقفل الجهاز', 'افتح الاوتلوك', 'ارفق الملف في ايميل', 'صور الشاشة',
+  // The checker's (2026-12-31): six of these were still taken for a setting.
+  'a polite sentence to tell my manager the report is ready', 'tell Ahmed the files are ready', 'show me my recent emails', 'reset my password for the bank',
+  'change the language of this email to Arabic', 'غير لغة هذا الإيميل للعربي', 'clear my recent emails', 'change my password on Outlook', 'make the font of this email bigger', 'خل الخط أكبر في الرسالة',
+  'get this file to Ahmed', 'وصّل الملف لأحمد', 'عطه الملف', 'بلغ أحمد إن الملفات جاهزة', 'وريني آخر الإيميلات', 'غير كلمة المرور حقت البنك',
 ];

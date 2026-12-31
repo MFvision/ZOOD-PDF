@@ -30,6 +30,12 @@ impl Matrix {
         (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
     }
 
+    /// A direction and a length, rather than a place: the shift is left out.
+    pub fn apply_vector(self, x: f32, y: f32) -> (f32, f32) {
+        let m = self.0;
+        (m[0] * x + m[2] * y, m[1] * x + m[3] * y)
+    }
+
     /// Inverse of the affine matrix, or `None` when it is degenerate.
     pub fn invert(self) -> Option<Matrix> {
         let m = self.0;

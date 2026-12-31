@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addressesIn,
+  answerLanguages,
   asksBack,
   historyMessages,
   isNo,
@@ -146,5 +147,21 @@ describe('a "yes" never opens what a page or a PDF wrote', () => {
       siteAsked(`open ${text}`);
       expect(performance.now() - start, text.slice(0, 8)).toBeLessThan(100);
     }
+  });
+});
+
+describe('the languages a short spoken answer is heard as', () => {
+  const turn = (say: string, url: string | null = null) => ({ words: 'x', say, text: '', url, at: 1000 });
+  it('an Arabic question is answered in Arabic, an English one in either', () => {
+    expect(answerLanguages(turn('تبيني أفتح موقع amazon.sa؟'), 1.2, 2000)).toEqual(['ar']);
+    expect(answerLanguages(turn('Shall I look up "مطعم" for you?'), 1.2, 2000)).toEqual(['ar', 'en']);
+    expect(answerLanguages(turn('هذا هو الموقع.', 'https://amazon.sa'), 1.2, 2000)).toEqual(['ar']);
+  });
+  it('nothing asked, asked long ago, or a longer answer: the model chooses', () => {
+    expect(answerLanguages(null, 1, 2000)).toBeNull();
+    expect(answerLanguages(turn('مسقط هي عاصمة عمان.'), 1, 2000)).toBeNull();
+    expect(answerLanguages(turn('تبيني أكمل؟'), 1, 1000 + 5 * 60_000)).toBeNull();
+    expect(answerLanguages(turn('تبيني أكمل؟'), 6, 2000)).toBeNull();
+    expect(answerLanguages(turn('تبيني أكمل؟'), Number.NaN, 2000)).toBeNull();
   });
 });

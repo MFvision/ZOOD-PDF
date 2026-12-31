@@ -17,6 +17,8 @@ const DIGITS = corpus('generated/chrome-tajawal-persian-urdu-digits.pdf');
 const FORM = corpus('generated/chrome-notosansarabic-form-layout.pdf');
 const CONTRACT = fileURLToPath(new URL('../../../tests/fixtures/redact/contract.pdf', import.meta.url));
 
+/** Lines whose hamza and madda are characters of their own (tests/fixtures/search/make_two_part_letters.py). */
+const TWO_PARTS = fileURLToPath(new URL('../../../tests/fixtures/search/two-part-letters.pdf', import.meta.url));
 const truth = (name: string) =>
   readFileSync(fileURLToPath(new URL(`../../../tests/corpus/arabic/truth/${name}.txt`, import.meta.url)), 'utf8');
 /** The words of a text in order, however its lines break. */
@@ -106,6 +108,21 @@ test.describe("Search in the page view uses Warraq's Arabic-aware engine", () =>
     // A hit in the list goes to it too.
     await panel(page).getByRole('button', { name: /الفصل الأول/ }).first().click();
     await expect.poll(async () => (await searchState(page, 'وراق')).active).toBe(0);
+  });
+
+  test('a letter the file stores as two characters is found, and so is one typed as two', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, TWO_PARTS);
+    await page.keyboard.press('ControlOrMeta+f');
+    // Once in two characters and once in one; "مبادئ" is only there in two, on the Persian yaa.
+    await search(page, 'شاطئ', 2);
+    expect((await searchState(page, 'شاطئ')).matched).toEqual(['شاطى\u0654', 'شاطئ']);
+    await search(page, 'مبادئ', 1);
+    await search(page, 'رئيس', 2);
+    await search(page, 'شو\u0654ون', 2);
+    // A word without a hamza is still another word.
+    await search(page, 'سؤال', 0);
+    await search(page, 'سوال', 1);
   });
 
   test('taa marbuta, alef and digit forms are one letter to it; case and whole words on request', async ({

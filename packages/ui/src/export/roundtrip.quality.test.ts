@@ -487,18 +487,18 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       const { result, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: 0, scale: 2, wordLines: false });
       const rgba = new Uint8Array(blobs[0]!);
       const { lines } = (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result;
-      /** How many points along the foot of the line of these words the picture is dark. */
-      const inked = (words: string) => {
-        const line = lines.find((l) => l.text.includes(words))!;
+      /** How many points along the foot of the line from these words to those the picture is dark: one line of the editor, or cut between them. */
+      const inked = (words: string, last = words) => {
+        const [line, end] = [words, last].map((some) => lines.find((l) => l.text.includes(some))!) as [TextLineData, TextLineData];
         let count = 0;
-        for (let x = Math.round(line.x * 2); x < (line.x + line.width) * 2; x += 1) {
+        for (let x = Math.round(line.x * 2); x < (end.x + end.width) * 2; x += 1) {
           const rows = Array.from({ length: 16 }, (_, k) => Math.round((line.y + line.height / 1.2 - 1) * 2) + k);
           if (rows.some((y) => rgba[(y * result.width + x) * 4]! < 128)) count += 0.5;
         }
         return count;
       };
       // Four tabs, from the end of "Signature: " on.
-      expect(inked('Signature')).toBeGreaterThan(80);
+      expect(inked('Signature', '(sign above)')).toBeGreaterThan(80);
       expect(inked('يوم')).toBeGreaterThan(5);
     });
   });
