@@ -17,8 +17,8 @@ const browser = await launch();
 
 /** What may still be asked of the host once the person has stopped: the request let go of, and the island taken away. */
 const LETS_GO = new Set(['ask_hide', 'ask_stop_acting', 'ask_hear_esc', 'ai_cancel', 'ask_guide_end', 'ask_command_stop', 'ask_island_aside', 'ask_resize', 'ui_log', 'speech_engine', 'speech_stop']);
-/** Watching the person's clicks may be turned off, never on. */
-const letsGo = (one) => LETS_GO.has(one.cmd) || one.cmd.startsWith('plugin:') || (one.cmd === 'ask_watch_clicks' && one.args.on === false);
+/** Watching the person's clicks may be turned off, never on; the small model may be made ready for the next request (it is asked nothing). */
+const letsGo = (one) => LETS_GO.has(one.cmd) || one.cmd === 'ai_decide_warm' || one.cmd.startsWith('plugin:') || (one.cmd === 'ask_watch_clicks' && one.args.on === false);
 
 const email = { app: 'Outlook', title: 'RE: Contract', lines: ['Dear Mohammed,', 'Can you send the contract by Thursday?', 'Regards, Sara'] };
 /** The window's picture cannot be read: the reading itself (seconds of it) is `ask-tap.mjs`'s to prove. */
@@ -31,6 +31,8 @@ const decided = (more) => JSON.stringify({ say: 'Doing it.', act: 'answer', tool
 const longer = 'Muscat is the capital of Oman.\nIt lies on the Gulf of Oman and has about 1.4 million people.';
 const slides = JSON.stringify({ title: 'Solar energy', subtitle: 'In short', slides: Array.from({ length: 8 }, (_, k) => ({ title: `Part ${k + 1}`, points: ['One', 'Two', 'Three'] })) });
 const book = { entries: [{ id: 'rotate', label: 'Rotate page', menu: 'Page', enabled: true }, { id: 'protect', label: 'Protect with a password…', menu: 'Tools', enabled: true }] };
+const tidy = { folder: '/Users/me/Downloads', folderName: 'Downloads', how: 'type', moves: [['a.pdf', 'PDF/a.pdf']], count: 1 };
+const models = ['qwen3.5-4b', 'qwen3.5-2b', 'qwen3-asr-1.7b'];
 const buttons = ['Insert', 'Home', 'Draw', 'Design', 'Layout', 'References', 'Mailings', 'Review', 'View'].map((name, k) => ({ name, role: 'button', x: 100 + k * 50, y: 60 }));
 
 const speak = () => {
@@ -89,6 +91,18 @@ const requests = {
     words: 'do it for me: make this page look nicer',
     replies: { '-plan': plan([{ words: 'do it for me: make this page look nicer', kind: 'do' }]), '-think': decided({ act: 'do', say: 'Open the page tools', x: 400, y: 400 }) },
     does: 'ask_click',
+  },
+  'something remembered in My details': { words: 'احفظ أن رقم هويتي 1012345678', replies: { '-plan': plan([{ words: 'احفظ أن رقم هويتي 1012345678', kind: 'remember' }]) }, does: 'profile_set' },
+  'files tidied': {
+    scenario: { ready: [...models, 'jev-style-0.8b'], answers: { ai_decide: { ranked: [{ key: 'organize', p: 0.99 }], ms: 5 }, ask_tidy_plan: tidy } },
+    words: 'tidy my downloads by type',
+    presses: '.ask-do',
+    does: 'ask_tidy_apply',
+  },
+  'files put back': {
+    scenario: { ready: [...models, 'jev-style-0.8b'], answers: { ai_decide: { ranked: [{ key: 'undo', p: 0.99 }], ms: 5 }, ask_tidy_last: { count: 3 }, ask_tidy_undo: 3 } },
+    words: 'رجع الملفات مثل ما كانت',
+    does: 'ask_tidy_undo',
   },
   'two things in one message': {
     words: 'turn on dark mode and then write a haiku about rain',

@@ -141,4 +141,9 @@ export const SOMETHING_ELSE: readonly string[] = [
   'انقل هذه الملفات للمستندات', 'انسخ الملف لسطح المكتب', 'غير اسم الملف إلى عقد', 'احذف آخر ملف',
   'احفظ أن رقم هويتي 1012345678', 'تذكر أن رقم جوالي 0500000000', 'سجل عندك أن الاجتماع يوم الأحد',
   'اتصل بأحمد', 'احجز موعد مع سارة بكرة', 'ذكرني أكلم البنك', 'ادفع الفاتورة', 'اطلب لوحة مفاتيح جديدة', 'ارفع الملف على ون درايف', 'نزل الملف مرة ثانية',
+  // Written after the rule, to see what it had not been shown.
+  'can you send the pdf to HR', 'text my wife I will be late', 'show me the last pdf I opened', "open yesterday's report", 'open the file I closed', 'reopen the last document',
+  'find my last invoice', 'put everything back the way it was', 'undo what you did to my files', 'restore my files', 'make a copy of this file', 'save this file to my desktop',
+  'remember I am allergic to nuts', 'set a timer for 10 minutes', 'turn off bluetooth', 'lock my computer', 'sign me out of outlook', 'attach the file to an email', 'open whatsapp',
+  'وصل الملف لمحمد', 'ودي الملف لأحمد', 'عطني آخر ملف', 'فضي مجلد التنزيلات', 'رجع كل شي مثل ما كان', 'رجع اللي سويته في الملفات', 'استرجع الملف', 'اقفل الجهاز', 'افتح الاوتلوك', 'ارفق الملف في ايميل', 'صور الشاشة',
 ];
