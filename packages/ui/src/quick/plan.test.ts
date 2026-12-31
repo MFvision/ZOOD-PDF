@@ -94,10 +94,20 @@ describe('the quick tools', () => {
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '1-2, 4-' }, 6)).toEqual([[0, 1], [3, 4, 5]]);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '١-٢، ٣' }, 3)).toEqual([[0, 1], [2]]);
     expect(splitGroups({ how: 'ranges', every: 1, ranges: '9-' }, 3)).toBeNull();
-    expect(splitGroups({ how: 'every', every: 1, ranges: '' }, 100_000)!.length).toBe(500);
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '' })).toBe('quick.problem.split');
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '1-x' })).toBe('quick.problem.split');
     expect(splitProblem({ how: 'ranges', every: 1, ranges: '1-3, 4-' })).toBeNull();
     expect(partName('C:\\docs\\تقرير.pdf', '-جزء', 2)).toBe('تقرير-جزء2.pdf');
+  });
+
+  it('puts every page in a file, however many files that makes', () => {
+    // It once stopped at 500 files and said "All done": pages 501 to 620 were in none (BUGS.md, A2).
+    for (const [count, every] of [[620, 1], [100_000, 1], [1_501, 3]] as const) {
+      const groups = splitGroups({ how: 'every', every, ranges: '' }, count)!;
+      expect(groups.length).toBe(Math.ceil(count / every));
+      expect(groups.flat()).toEqual(Array.from({ length: count }, (_, k) => k));
+    }
+    const parts = Array.from({ length: 620 }, (_, k) => k + 1);
+    expect(splitGroups({ how: 'ranges', every: 1, ranges: parts.join(', ') }, 620)).toEqual(parts.map((page) => [page - 1]));
   });
 });
