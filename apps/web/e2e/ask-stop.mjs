@@ -9,7 +9,7 @@
 //
 // Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
 // `vite build --mode tauri`:  node e2e/ask-stop.mjs [words of a case's name]
-import { describe, launch, openIsland, serveDist } from './askHost.mjs';
+import { describe, launch, openIsland, plan, serveDist } from './askHost.mjs';
 
 const only = process.argv.slice(2).filter((word) => !word.includes('/'));
 const { base, close } = await serveDist();
@@ -26,6 +26,12 @@ const unread = { ask_window_png: null };
 const written = 'Hello Sara, you will have it by Thursday.';
 const draft = JSON.stringify({ kind: 'reply', say: 'Replying to Sara.', text: written, ideas: [] });
 
+const decided = (more) => JSON.stringify({ say: 'Doing it.', act: 'answer', tool: 'none', query: '', fields: [], profile: 'Me', text: '', ...more });
+
+const speak = () => {
+  globalThis.__emit('ask://listen', { screen: false });
+  globalThis.__emit('ask://heard', { seconds: 1.8, short: false });
+};
 const tapTwice = () => globalThis.__emit('ask://tap', { kind: 'draft', screen: true, app: 'Outlook', title: 'RE: Contract' });
 
 /**
@@ -35,6 +41,14 @@ const tapTwice = () => globalThis.__emit('ask://tap', { kind: 'draft', screen: t
  */
 const requests = {
   'a double tap in an email': { scenario: { window: email, answers: unread }, begins: tapTwice, replies: { '-draft': draft }, does: 'ask_paste' },
+  'a setting asked for aloud': { scenario: { words: 'turn on dark mode' }, begins: speak, does: 'ask_command' },
+  'a file tool asked for aloud': {
+    scenario: { words: 'جهز لي هذين للإرسال بالإيميل', files: ['/docs/A.pdf'] },
+    begins: speak,
+    replies: { '-plan': plan([{ words: 'جهز لي هذين للإرسال بالإيميل', kind: 'do' }]), '-think': decided({ act: 'tool', tool: 'compress' }) },
+    presses: '.ask-do',
+    does: 'ask_step_tool',
+  },
 };
 
 /** Presses the buttons and gives the model's replies as they are waited for, from inside the page. */
@@ -95,11 +109,41 @@ async function stopped(request, at) {
     const there = await page.locator('.ask-island').isVisible();
     if (after.length === 0 && !there) return null;
     const card = there ? `; the card came back: ${(await page.locator('.ask-island').innerText()).replace(/\n+/g, ' | ').slice(0, 120)}` : '';
-    return `Esc while ${cmd} (call ${at}) was waited for, and then: ${after.map((one) => `${one.cmd} ${JSON.stringify(one.args ?? {}).slice(0, 90)}`).join(', ') || 'nothing'}${card}`;
+    return `Esc while ${cmd} (call ${at}) was waited for, and then: ${[...new Set(after.map((one) => one.cmd))].join(', ') || 'nothing'}${card}`;
   } finally {
     await page.close();
   }
 }
+
+/**
+ * Moments the sweep cannot reach, each on its own: what comes from the host by itself around the
+ * time the person stops.
+ */
+const moments = {
+  'Esc while it listens, and the words heard come after': async () => {
+    const page = await openIsland(browser, base, { words: 'turn on dark mode' });
+    await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false, tapped: true }));
+    await page.locator('.ask-listen').waitFor();
+    await page.evaluate(() => globalThis.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key: 'Escape' })));
+    await page.evaluate(() => globalThis.__emit('ask://heard', { seconds: 1.8, short: false }));
+    await page.waitForTimeout(900);
+    const done = (await page.evaluate(() => globalThis.__calls.map((one) => one.cmd))).filter((cmd) => cmd === 'ask_transcribe' || cmd === 'ask_command');
+    if (done.length) throw new Error(`what was said was still taken: ${done.join(', ')}`);
+    if (await page.locator('.ask-island').isVisible()) throw new Error('the card came back');
+    await page.close();
+  },
+  'the keys again while the first words are being worked out: it listens, and says so': async () => {
+    const page = await openIsland(browser, base, { holds: ['ask_transcribe'] });
+    await page.evaluate(speak);
+    await page.waitForFunction(() => globalThis.__held().includes('ask_transcribe'));
+    await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false }));
+    await page.evaluate(() => globalThis.__release('ask_transcribe', 'E_CANCELLED: stopped', true));
+    await page.waitForTimeout(400);
+    const title = await page.locator('.ask-title').innerText();
+    if (!/Listening/.test(title)) throw new Error(`the microphone is on and the card says "${title}"`);
+    await page.close();
+  },
+};
 
 const failed = [];
 /** Runs `jobs`, a few at once: each has an island of its own. */
@@ -134,6 +178,20 @@ for (const [name] of chosen) {
     console.error(`FAILED: ${name}: ${wrong.length} of ${mine.length} places went on after Esc\n     ${wrong.map((place) => place.wrong).join('\n     ')}`);
   }
 }
+
+await together(
+  Object.entries(moments)
+    .filter(([name]) => only.length === 0 || only.some((word) => name.includes(word)))
+    .map(([name, run]) => async () => {
+      try {
+        await run();
+        console.log(`ok: ${name}`);
+      } catch (error) {
+        failed.push(name);
+        console.error(`FAILED: ${name}: ${error.message}`);
+      }
+    }),
+);
 
 await browser.close();
 close();
