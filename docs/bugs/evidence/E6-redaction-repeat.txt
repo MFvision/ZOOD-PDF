@@ -1,0 +1,5 @@
+  ✓  1 e2e/undo.spec.ts:521:3 › one undo history for the document › E6 a file with a redaction waiting has no Undo to before it after another file was looked at (12.1s)
+  ✓  2 e2e/undo.spec.ts:521:3 › one undo history for the document › E6 a file with a redaction waiting has no Undo to before it after another file was looked at (12.0s)
+  ✓  3 e2e/undo.spec.ts:521:3 › one undo history for the document › E6 a file with a redaction waiting has no Undo to before it after another file was looked at (11.9s)
+  ✓  4 e2e/undo.spec.ts:521:3 › one undo history for the document › E6 a file with a redaction waiting has no Undo to before it after another file was looked at (12.2s)
+  4 passed (51.8s)

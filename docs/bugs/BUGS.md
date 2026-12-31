@@ -133,7 +133,7 @@ describes a bug list as such; the list's shape is this project's own.
 | E3 | Flatten cannot be undone though its notice says it can | F `F4` | web, Linux | not known | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
 | E4 | Ctrl+Y does not redo; only Ctrl+Shift+Z does | E `A2`, `M6` | web, Linux | key not bound | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
 | E5 | Organize keeps 10 undo steps whatever Settings › History says | E `O4` | web, Linux | a fixed number in Organize | U | **checked, PASS** at `f8d9eb0a`, same run as E1 |
-| E6 | Switching to another tab and back empties that tab's undo history | seen by builder U; no test yet | web, Linux | not known | U | reported |
+| E6 | Switching to another tab and back empties that tab's undo history | builder's `undo.spec.ts`, four tests named E6 | web, Linux | not known | U | **checked, PASS** 12-31 at `f5862a42` (PR 156): the four E6 tests and "presses faster than the file can follow" fail on `f8d9eb0a`; on the fix 79 of 80 undo, save-integrity, lifecycle, recovery and redact tests pass in one loaded run, and the one that failed (a redaction waiting, a wait for something to show) passes 4 of 4 by itself. **Owed by the builder:** that test rests on fixed 800 ms waits; it should wait for the state instead, so it cannot fail on a busy machine (`evidence/E6-*`). Web build, Linux |
 
 ## F. Keys and smaller faults
 
@@ -229,6 +229,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2026-12-31 14:16 UTC: E6 PASS at `f5862a42` (PR 156), with one load-sensitive test sent back for its waits. Quick View (PR 150) and shared files (PR 154) are next; both are based on `app`, not on PR 149, and are mostly Windows and phone code a Linux session cannot run.
 
 - 2026-12-31 13:56 UTC: PR 158 judged: A27 PASS, speed and memory remeasured (H21). New row G7. E6's fix is pushed and waits for its check.
 
