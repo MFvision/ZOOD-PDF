@@ -683,6 +683,55 @@ fn cascade_baselines(run: &[((f32, f32), &PositionedGlyph)]) -> Vec<f32> {
     base
 }
 
+/// Reads a small glyph lowered beside a letter on that letter's baseline,
+/// in `base` (see `cascade_baselines`; `run` is the same).
+///
+/// A line is gathered from the top of the page down, so a raised 2 is its
+/// first glyph and a lowered one its last; on a line with both ("350 m² of
+/// H₂O") they are further apart than a line is allowed to be, and the
+/// lowered one was a line of its own. It is one of this line's when it is
+/// clearly smaller than the letter drawn just before or after it, touches
+/// it, and is lowered by no more than half that letter's size; the figures
+/// after it ("C₁₂") go with it. Small print under a word is lower than that.
+///
+/// Returns the size each glyph is read at: its letter's, for a lowered one.
+fn lowered_baselines(run: &[((f32, f32), &PositionedGlyph)], base: &mut [f32]) -> Vec<f32> {
+    let mut sizes: Vec<f32> = run.iter().map(|(_, g)| g.size).collect();
+    // The letter each lowered glyph was found beside, for the ones after it.
+    let mut beside: Vec<Option<usize>> = vec![None; run.len()];
+    let mut settle = |i: usize, j: usize| {
+        let ((ix, iy), glyph) = run[i];
+        let letter = beside[j].unwrap_or(j);
+        let ((jx, _), next) = run[j];
+        let ((_, ly), big) = run[letter];
+        let slack = 0.15 * big.size.max(1.0);
+        let drop = iy - ly;
+        if beside[i].is_none()
+            && glyph.size <= 0.85 * big.size
+            && (letter == j || (glyph.size - next.size).abs() <= 0.1 * next.size)
+            && drop > 0.0
+            && drop <= 0.5 * big.size
+            && ix <= jx + next.advance + slack
+            && jx <= ix + glyph.advance + slack
+        {
+            beside[i] = Some(letter);
+        }
+    };
+    for i in 1..run.len() {
+        settle(i, i - 1);
+    }
+    for i in (1..run.len()).rev() {
+        settle(i - 1, i);
+    }
+    for (i, letter) in beside.iter().enumerate() {
+        if let Some(letter) = letter {
+            base[i] = base[*letter];
+            sizes[i] = run[*letter].1.size;
+        }
+    }
+    sizes
+}
+
 /// Where each glyph of a line stands along it, for putting the line in
 /// visual order: its own position along the baseline, except where the order
 /// it was drawn in says otherwise by a kerning slip.
@@ -818,22 +867,23 @@ pub fn reconstruct_lines(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
         // their own `y` except in a cascade (see `cascade_baselines`).
         let framed: Vec<((f32, f32), &PositionedGlyph)> =
             bases.iter().map(|(_, g)| (frame(g, angle), *g)).collect();
-        let baselines = cascade_baselines(&framed);
-        let mut sorted: Vec<(usize, &PositionedGlyph, (f32, f32))> = bases
+        let mut baselines = cascade_baselines(&framed);
+        let sizes = lowered_baselines(&framed, &mut baselines);
+        let mut sorted: Vec<(usize, &PositionedGlyph, (f32, f32), f32)> = bases
             .iter()
             .zip(&framed)
-            .zip(baselines)
-            .map(|(((ci, g), ((x, _), _)), y)| (*ci, *g, (*x, y)))
+            .zip(baselines.into_iter().zip(sizes))
+            .map(|(((ci, g), ((x, _), _)), (y, read))| (*ci, *g, (*x, y), read))
             .collect();
         sorted.sort_by(|a, b| by_position(&a.2, &b.2));
         // A new angle never continues the previous angle's last line: the two
         // `y`s are measured in different frames and only coincide by accident.
         let first_line_of_angle = lines.len();
-        for (ci, g, (_, gy)) in sorted {
+        for (ci, g, (_, gy), read) in sorted {
             let continuing = lines.len() > first_line_of_angle;
             match lines.last_mut() {
                 Some((y, size, v))
-                    if continuing && (gy - *y).abs() <= 0.55 * size.max(g.size).max(1.0) =>
+                    if continuing && (gy - *y).abs() <= 0.55 * size.max(read).max(1.0) =>
                 {
                     v.push((ci, g))
                 }
@@ -1171,6 +1221,83 @@ mod tests {
                 font: 0,
             })
             .collect()
+    }
+
+    /// Words drawn one after the other: text, size, how far off the line
+    /// (up is positive), each letter half its size wide.
+    fn drawn(pieces: &[(&str, f32, f32)]) -> Vec<PositionedGlyph> {
+        let mut x = 50.0;
+        let mut out = Vec::new();
+        for (text, size, up) in pieces {
+            for c in text.chars() {
+                out.push(PositionedGlyph {
+                    x,
+                    y: 100.0 - up,
+                    angle: 0.0,
+                    size: *size,
+                    advance: size * 0.5,
+                    text: Some(c.to_string()),
+                    gid: 0,
+                    font: 0,
+                });
+                x += size * 0.5;
+            }
+        }
+        out
+    }
+
+    /// "350 m² … H₂O" on one line: the raised 2 was the line's first glyph
+    /// down the page, the lowered one was too far under it, and fell out of
+    /// its word as a line of its own ("HO", and a "2" below; row H24).
+    #[test]
+    fn a_lowered_number_stays_in_its_word_beside_a_raised_one() {
+        for (pieces, says) in [
+            (
+                &[
+                    ("350 m", 11.0, 0.0),
+                    ("2", 6.4, 3.7),
+                    (" and H", 11.0, 0.0),
+                    ("2", 6.4, -2.7),
+                    ("O.", 11.0, 0.0),
+                ][..],
+                "350 m2 and H2O.",
+            ),
+            // Two lowered figures, a lowered one first, and a large word.
+            (
+                &[
+                    ("x", 11.0, 0.0),
+                    ("2", 6.4, 4.5),
+                    (" C", 11.0, 0.0),
+                    ("12", 6.4, -3.5),
+                    ("H", 11.0, 0.0),
+                    (" BIG", 20.0, 0.0),
+                ][..],
+                "x2 C12H BIG",
+            ),
+            // Drawn before the letter it belongs to, as a line laid from
+            // right to left is.
+            (
+                &[("2", 6.4, -3.5), ("س م", 11.0, 0.0), ("3", 6.4, 4.0)][..],
+                "3م س2",
+            ),
+        ] {
+            let lines = reconstruct_lines(&drawn(pieces));
+            let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+            assert_eq!(texts, [says]);
+        }
+    }
+
+    /// Small print under a word is a line of its own: it is not lowered by
+    /// less than half the word's height, or does not touch it.
+    #[test]
+    fn small_print_under_a_word_is_not_a_lowered_number() {
+        for (up, gap) in [(-9.0, 0.0), (-6.5, 40.0)] {
+            let mut glyphs = drawn(&[("Total", 11.0, 0.0), ("net", 6.0, up)]);
+            for g in &mut glyphs[5..] {
+                g.x += gap - 40.0 * f32::from(gap == 0.0);
+            }
+            assert_eq!(reconstruct_lines(&glyphs).len(), 2);
+        }
     }
 
     /// A run turned a quarter turn, as sidebars and table headers are. `up`

@@ -249,6 +249,9 @@ pub fn call(
                         }
                     }
                     if !runs.is_empty() {
+                        if let Some(baseline) = looks.baseline(l) {
+                            line["baseline"] = json!(baseline);
+                        }
                         line["runs"] = runs.iter().map(run_json).collect();
                     }
                     let on = links_on(l, &links);
