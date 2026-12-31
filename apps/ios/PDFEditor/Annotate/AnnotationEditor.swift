@@ -42,9 +42,9 @@ struct PendingPlacement: Identifiable, Equatable {
 
 /// The markup state of one document: the tool in hand, its colour, the
 /// Pencil's drawings not yet committed, and the way every mark reaches the
-/// file — PDFKit adds the annotation to its document, the core keeps just
-/// that change as an incremental update (`file.rebase`), undo gets a step,
-/// and the haptic fires on the commit.
+/// file — PDFKit draws the annotation, the core puts it alone on the file as
+/// an incremental update (`file.annotate`), undo gets a step, and the haptic
+/// fires on the commit.
 @MainActor @Observable
 final class AnnotationEditor {
     let model: DocumentModel
@@ -94,36 +94,33 @@ final class AnnotationEditor {
     /// annotation per line, and commits.
     func markup(_ selection: PDFSelection, as tool: AnnotationTool) {
         guard tool.isTextMarkup else { return }
-        var pages = Set<Int>()
+        var marks: [Mark] = []
         for line in selection.selectionsByLine() {
             for page in line.pages {
                 let bounds = line.bounds(for: page)
                 guard bounds.width > 0, bounds.height > 0 else { continue }
                 let annotation = PDFAnnotation(bounds: bounds, forType: tool.subtype, withProperties: nil)
                 annotation.color = color.uiColor
-                page.addAnnotation(annotation)
-                if let index = model.pdf?.index(for: page) { pages.insert(index) }
+                if let index = model.pdf?.index(for: page), index != NSNotFound { marks.append(Mark(page: index, annotation: annotation)) }
             }
         }
-        guard !pages.isEmpty else { return }
-        commit()
+        add(marks)
     }
 
     // MARK: - Shapes
 
     func addShape(_ tool: AnnotationTool, in rect: CGRect, on pageIndex: Int) {
-        guard let page = model.pdf?.page(at: pageIndex), rect.width > 2, rect.height > 2 else { return }
+        guard model.pdf?.page(at: pageIndex) != nil, rect.width > 2, rect.height > 2 else { return }
         let annotation = PDFAnnotation(bounds: rect, forType: tool.subtype, withProperties: nil)
         annotation.color = color.uiColor
         let border = PDFBorder()
         border.lineWidth = lineWidth
         annotation.border = border
-        page.addAnnotation(annotation)
-        commit()
+        add([Mark(page: pageIndex, annotation: annotation)])
     }
 
     func addArrow(from start: CGPoint, to end: CGPoint, on pageIndex: Int) {
-        guard let page = model.pdf?.page(at: pageIndex), hypot(end.x - start.x, end.y - start.y) > 4 else { return }
+        guard model.pdf?.page(at: pageIndex) != nil, hypot(end.x - start.x, end.y - start.y) > 4 else { return }
         let bounds = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
                             width: abs(end.x - start.x), height: abs(end.y - start.y))
             .insetBy(dx: -lineWidth * 3, dy: -lineWidth * 3)
@@ -136,22 +133,20 @@ final class AnnotationEditor {
         let border = PDFBorder()
         border.lineWidth = lineWidth
         annotation.border = border
-        page.addAnnotation(annotation)
-        commit()
+        add([Mark(page: pageIndex, annotation: annotation)])
     }
 
     // MARK: - Notes and text
 
     func addNote(_ text: String, at placement: PendingPlacement) {
-        guard let page = model.pdf?.page(at: placement.pageIndex) else { return }
+        guard model.pdf?.page(at: placement.pageIndex) != nil else { return }
         let side: CGFloat = 22
         let bounds = CGRect(x: placement.rect.midX - side / 2, y: placement.rect.midY - side / 2, width: side, height: side)
         let annotation = PDFAnnotation(bounds: bounds, forType: .text, withProperties: nil)
         annotation.contents = text
         annotation.color = color.uiColor
         annotation.iconType = .comment
-        page.addAnnotation(annotation)
-        commit()
+        add([Mark(page: placement.pageIndex, annotation: annotation)])
     }
 
     /// A text box. PDFKit draws it once; then the core redraws its
@@ -159,7 +154,7 @@ final class AnnotationEditor {
     /// (`forms.fix_appearances`), so every viewer shows the words and every
     /// reader finds them.
     func addFreeText(_ text: String, at placement: PendingPlacement, size: CGFloat, rightToLeft: Bool) {
-        guard let page = model.pdf?.page(at: placement.pageIndex) else { return }
+        guard model.pdf?.page(at: placement.pageIndex) != nil else { return }
         var rect = placement.rect
         if rect.width < 40 || rect.height < size * 1.5 {
             rect = CGRect(x: rect.minX, y: rect.maxY - size * 1.6, width: max(rect.width, 160), height: max(rect.height, size * 1.6))
@@ -170,8 +165,7 @@ final class AnnotationEditor {
         annotation.fontColor = color.uiColor
         annotation.color = .clear
         annotation.alignment = rightToLeft ? .right : .left
-        page.addAnnotation(annotation)
-        commit(thenShapeArabic: true)
+        add([Mark(page: placement.pageIndex, annotation: annotation)], thenShapeArabic: true)
     }
 
     // MARK: - Ink
@@ -183,14 +177,7 @@ final class AnnotationEditor {
         let pending = inkPaths.filter { !$0.value.isEmpty }
         inkDrawings.removeAll()
         inkPaths.removeAll()
-        guard !pending.isEmpty, let pdf = model.pdf else { return }
-        for (index, paths) in pending {
-            guard let page = pdf.page(at: index) else { continue }
-            for ink in paths {
-                page.addAnnotation(Self.inkAnnotation(ink))
-            }
-        }
-        commit()
+        add(pending.flatMap { index, paths in paths.map { Mark(page: index, annotation: Self.inkAnnotation($0)) } })
     }
 
     /// Throws the strokes away instead.
@@ -223,9 +210,13 @@ final class AnnotationEditor {
     // MARK: - Removing
 
     func remove(_ annotation: PDFAnnotation) {
-        guard let page = annotation.page else { return }
+        guard let page = annotation.page, let index = model.pdf?.index(for: page), index != NSNotFound,
+              let subtype = annotation.type else { return }
+        let box = annotation.bounds
         page.removeAnnotation(annotation)
-        commit()
+        commit(DocumentModel.MarkChange(removed: [
+            DocumentModel.RemovedMark(page: index, subtype: subtype, rect: [box.minX, box.minY, box.maxX, box.maxY].map(Double.init)),
+        ]))
     }
 
     /// Every markup annotation in the document, in page order.
@@ -242,17 +233,54 @@ final class AnnotationEditor {
     /// can wait for it.
     private(set) var pendingCommit: Task<Void, Never>?
 
-    /// Commits PDFKit's document to the model — and, for a text box, has
-    /// the core reshape its Arabic in the bundled face on the way, as one
-    /// step of undo.
-    private func commit(thenShapeArabic: Bool = false) {
+    /// A new mark and the page it goes on.
+    private struct Mark {
+        let page: Int
+        let annotation: PDFAnnotation
+    }
+
+    /// Shows new marks on their pages and commits them. PDFKit writes them
+    /// on blank pages first, so the core takes them and nothing of PDFKit's
+    /// own writing of the document (`DocumentModel.annotate`).
+    private func add(_ marks: [Mark], thenShapeArabic: Bool = false) {
+        guard let pdf = model.pdf, !marks.isEmpty else { return }
+        let blank = PDFDocument()
+        var change = DocumentModel.MarkChange()
+        for index in Set(marks.map(\.page)).sorted() {
+            guard let page = pdf.page(at: index) else { continue }
+            let sheet = PDFPage()
+            sheet.setBounds(page.bounds(for: .mediaBox), for: .mediaBox)
+            sheet.setBounds(page.bounds(for: .cropBox), for: .cropBox)
+            sheet.rotation = page.rotation
+            blank.insert(sheet, at: blank.pageCount)
+            for mark in marks where mark.page == index { sheet.addAnnotation(mark.annotation) }
+            change.pages.append(index)
+        }
+        guard !change.pages.isEmpty else { return }
+        guard let written = blank.dataRepresentation() else {
+            error = CoreError.badReply("no marks").localizedDescription
+            return
+        }
+        change.marks = written
+        // On the page itself at once: the file follows in a moment.
+        for mark in marks {
+            mark.annotation.page?.removeAnnotation(mark.annotation)
+            pdf.page(at: mark.page)?.addAnnotation(mark.annotation)
+        }
+        commit(change, thenShapeArabic: thenShapeArabic)
+    }
+
+    /// Commits marks to the model — and, for a text box, has the core
+    /// reshape its Arabic in the bundled face on the way, as one step of
+    /// undo.
+    private func commit(_ change: DocumentModel.MarkChange, thenShapeArabic: Bool = false) {
         let undoManager = self.undoManager
         let previous = pendingCommit
         let font = thenShapeArabic ? AppFonts.arabic : nil
         pendingCommit = Task {
             await previous?.value
             do {
-                try await model.commitPDFKitChanges(undoManager: undoManager, arabicFont: font)
+                try await model.annotate(change, undoManager: undoManager, arabicFont: font)
                 commits += 1
             } catch {
                 self.error = error.localizedDescription

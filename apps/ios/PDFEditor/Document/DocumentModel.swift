@@ -294,23 +294,36 @@ final class DocumentModel: Identifiable, Hashable {
         registerUndo(to: before, passwordBefore: passwordBefore, with: undoManager)
     }
 
-    /// Hands PDFKit's whole rewrite of the document — after annotations it
-    /// added — to the core, which keeps only what changed as an incremental
-    /// update on the bytes as they stand. When the core cannot (the
-    /// protection differs), the rewrite is taken as it is.
-    ///
-    /// With `arabicFont`, the core then redraws text boxes and fields whose
-    /// words PDFKit wrote with a font that has no Arabic — shaped, in that
-    /// face, with a ToUnicode that reads back (`forms.fix_appearances`) —
-    /// before the bytes are taken, so the two are one step of undo.
-    func commitPDFKitChanges(undoManager: UndoManager? = nil, arabicFont: Data? = nil) async throws {
-        guard let pdf, let rewritten = pdf.dataRepresentation() else { throw CoreError.closed }
-        struct Args: Encodable { let password: String? }
-        let reply = try await Core.callStatic(op: "file.rebase", args: Args(password: password), blobs: [bytes, rewritten])
-        let rebased = reply.object["rebased"] as? Bool ?? false
-        var result = rebased ? (reply.blobs.first ?? rewritten) : rewritten
+    /// Marks on their way into the file, or off it.
+    struct MarkChange: Sendable {
+        /// The page the marks of each page of `marks` go on.
+        var pages: [Int] = []
+        /// A small PDF of blank pages holding the new marks alone.
+        var marks = Data()
+        var removed: [RemovedMark] = []
+    }
+
+    struct RemovedMark: Encodable, Sendable {
+        let page: Int
+        let subtype: String
+        /// `[x0, y0, x1, y1]` in the page's user space.
+        let rect: [Double]
+    }
+
+    /// Puts marks on the pages, or takes them off, through the core
+    /// (`file.annotate`): an incremental update of the bytes as they stand,
+    /// and one step of undo. PDFKit's own rewrite of the document never goes
+    /// into the file: it writes the pages' fonts again without what their
+    /// letters mean, and after one highlight a page's printed Arabic could
+    /// not be searched or copied (2026-12-31).
+    func annotate(_ change: MarkChange, undoManager: UndoManager? = nil, arabicFont: Data? = nil) async throws {
+        struct Args: Encodable { let password: String?; let pages: [Int]; let remove: [RemovedMark] }
+        let reply = try await Core.callStatic(op: "file.annotate",
+                                              args: Args(password: password, pages: change.pages, remove: change.removed),
+                                              blobs: change.pages.isEmpty ? [bytes] : [bytes, change.marks])
+        guard var result = reply.blobs.first else { throw CoreError.badReply("no file") }
         if let arabicFont {
-            let fixed = try await Core.callStatic(op: "forms.fix_appearances", args: Args(password: password), blobs: [result, arabicFont])
+            let fixed = try await Core.callStatic(op: "forms.fix_appearances", args: PasswordArgs(password: password), blobs: [result, arabicFont])
             let redrawn = (fixed.object["comments"] as? Int ?? 0) + (fixed.object["fields"] as? Int ?? 0)
             if redrawn > 0, let bytes = fixed.blobs.first {
                 result = bytes
