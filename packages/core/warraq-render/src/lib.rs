@@ -78,6 +78,9 @@ pub struct MarkedGlyphs {
     pub page_glyphs: usize,
     /// The operator that drew each glyph: its place in `shows`.
     pub drawn_by: Vec<u32>,
+    /// Whether each glyph is drawn so that nobody sees it: invisible, as a
+    /// scan's text is, or in no strength at all.
+    pub unseen: Vec<bool>,
     /// The operators that show text, in the order they are met, those that
     /// draw nothing too: where the pen stands as each begins, in page space.
     pub shows: Vec<(f32, f32)>,
