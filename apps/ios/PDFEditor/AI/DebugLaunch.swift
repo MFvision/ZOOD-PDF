@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// What a UI test may set from the command line, in Debug builds only.
 @MainActor
@@ -25,6 +26,25 @@ enum DebugLaunch {
         #endif
     }
 
+    #if DEBUG
+    nonisolated fileprivate static let asks = Asks()
+
+    /// How often the whole window asked to be laid out again.
+    nonisolated fileprivate final class Asks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var total = 0
+
+        var count: Int { lock.withLock { total } }
+        func add() { lock.withLock { total += 1 } }
+    }
+
+    private static func countAsks() {
+        guard let asked = class_getInstanceMethod(UIView.self, #selector(UIView.setNeedsLayout)),
+              let counted = class_getInstanceMethod(UIView.self, #selector(UIView.warraqSetNeedsLayout)) else { return }
+        method_exchangeImplementations(asked, counted)
+    }
+    #endif
+
     /// `-warraqHoldups <file>` writes down each time the screen's own thread
     /// did not answer for a quarter of a second or more: when, for how long,
     /// and how much the app computed meanwhile. A test on a slow Mac timed out
@@ -32,10 +52,13 @@ enum DebugLaunch {
     /// app from a busy Mac: a held thread with little computed is the Mac,
     /// or the app waiting for something. After two seconds it leaves its
     /// number in `/tmp/warraq-held`, and `ios-compile.yml` then writes down
-    /// what the thread was doing.
+    /// what the thread was doing. It also says how often the whole window
+    /// asked to be laid out meanwhile: fewer than 100 times as a file opens,
+    /// and thousands while its columns never settle, on any Mac.
     static func watchHoldups() {
         #if DEBUG
         guard let path = UserDefaults.standard.string(forKey: "warraqHoldups"), !path.isEmpty else { return }
+        countAsks()
         Thread.detachNewThread {
             func computed() -> Double {
                 var usage = rusage()
@@ -51,10 +74,12 @@ enum DebugLaunch {
             while lines.count < 500 {
                 let asked = Date()
                 let before = computed()
+                let already = asks.count
                 let answered = DispatchSemaphore(value: 0)
                 DispatchQueue.main.async { answered.signal() }
                 func said(_ word: String) -> String {
-                    String(format: "at %.1f s %@ %.2f s, computed %.2f s", asked.timeIntervalSince(begun), word, Date().timeIntervalSince(asked), computed() - before)
+                    String(format: "at %.1f s %@ %.2f s, computed %.2f s, laid out %d times",
+                           asked.timeIntervalSince(begun), word, Date().timeIntervalSince(asked), computed() - before, asks.count - already)
                 }
                 if answered.wait(timeout: .now() + 2) == .timedOut {
                     try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8)
@@ -67,3 +92,13 @@ enum DebugLaunch {
         #endif
     }
 }
+
+#if DEBUG
+extension UIView {
+    /// Stands in for `setNeedsLayout` while `-warraqHoldups` listens.
+    @objc fileprivate func warraqSetNeedsLayout() {
+        if window?.rootViewController?.viewIfLoaded === self { DebugLaunch.asks.add() }
+        warraqSetNeedsLayout()
+    }
+}
+#endif

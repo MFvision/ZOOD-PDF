@@ -53,6 +53,23 @@ final class ArrivalsUITests: XCTestCase {
         app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label).joined(separator: " | ")
     }
 
+    /// In the window and drawn there. Not `isHittable`: a sidebar row answers
+    /// to its name with its picture, which never takes a tap itself.
+    private func inSight(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let frame = element.exists ? element.frame : .zero
+        return frame.width > 0 && app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    /// The window was never laid out again and again without an end. It asks
+    /// fewer than 100 times while a file opens and asked thousands of times
+    /// when its columns did not settle. Counted, not timed: a slow Mac is not
+    /// a fault.
+    private func assertSettled() throws {
+        let held = (try? String(contentsOf: XCTUnwrap(holdups), encoding: .utf8)) ?? ""
+        let asked = held.matches(of: /laid out ([0-9]+) times/).compactMap { Int($0.1) }
+        XCTAssertLessThan(asked.max() ?? 0, 250, "the window settles: \(held)")
+    }
+
     private func shot(_ name: String) {
         guard let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"], !directory.isEmpty else { return }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
@@ -75,7 +92,9 @@ final class ArrivalsUITests: XCTestCase {
             shot("shared-one-\(language)")
 
             app.buttons["quick.summarize"].tap()
-            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "the summary starts by itself: \(onScreen(app))")
+            let summarized = element(app, "ai.answer").waitForExistence(timeout: 60)
+            if !summarized { shot("shared-no-summary-\(language)") }
+            XCTAssertTrue(summarized, "the summary starts by itself: \(onScreen(app))")
             shot("shared-summary-\(language)")
             app.buttons["sheet.done"].firstMatch.tap()
 
@@ -86,6 +105,7 @@ final class ArrivalsUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars.element(boundBy: 0).waitForExistence(timeout: 10))
             shot("shared-sign-\(language)")
             app.terminate()
+            try assertSettled()
         }
     }
 
@@ -93,8 +113,7 @@ final class ArrivalsUITests: XCTestCase {
     /// one from the start, and one opened again from the Library. The columns
     /// used to be put right while they were being laid out, which left the
     /// document beside the Library and, about one start in three, kept the app
-    /// laying out for up to 80 seconds (2026-12-31). What counts here is what
-    /// the app computed, not how long it took: a slow Mac is not a fault.
+    /// laying out for up to 80 seconds (2026-12-31).
     func testADocumentTakesTheWholeScreenOnAnIPad() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
         XCUIDevice.shared.orientation = .portrait
@@ -114,9 +133,7 @@ final class ArrivalsUITests: XCTestCase {
                 XCTAssertGreaterThan(page.frame.width, app.windows.firstMatch.frame.width * 0.9, "and it has the whole screen again")
             }
             app.terminate()
-            let held = try String(contentsOf: XCTUnwrap(holdups), encoding: .utf8)
-            let computed = held.matches(of: /computed ([0-9.]+) s/).compactMap { Double($0.1) }
-            XCTAssertLessThan(computed.max() ?? 0, 12, "the screen settles: \(held)")
+            try assertSettled()
         }
     }
 
@@ -131,15 +148,16 @@ final class ArrivalsUITests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 120))
         let sidebar = element(app, "sidebar.home")
         XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
-        XCTAssertTrue(sidebar.isHittable, "on its side the sidebar is in sight")
         shot("columns-started-on-its-side")
+        XCTAssertTrue(inSight(sidebar, in: app), "on its side the sidebar is in sight: \(sidebar.frame)")
         XCUIDevice.shared.orientation = .portrait
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
         XCTAssertGreaterThan(page.frame.width, app.windows.firstMatch.frame.width * 0.9, "upright the document has the whole screen")
         XCUIDevice.shared.orientation = .landscapeLeft
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
-        XCTAssertTrue(sidebar.isHittable, "and the sidebar comes back with the room for it")
+        XCTAssertTrue(inSight(sidebar, in: app), "and the sidebar comes back with the room for it: \(sidebar.frame)")
         app.terminate()
+        try assertSettled()
     }
 
     /// The Library's columns after the document is put away, the sidebar
@@ -160,15 +178,17 @@ final class ArrivalsUITests: XCTestCase {
         let sidebar = element(app, "sidebar.home")
         XCTAssertTrue(sidebar.waitForExistence(timeout: 20), "the sidebar opens")
         shot("columns-sidebar")
-        sidebar.tap()
+        XCTAssertTrue(inSight(sidebar, in: app), "over the Library: \(sidebar.frame)")
+        sidebar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCUIDevice.shared.orientation = .landscapeLeft
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
-        XCTAssertTrue(sidebar.isHittable, "on its side the sidebar stays in sight")
         shot("columns-landscape")
+        XCTAssertTrue(inSight(sidebar, in: app), "on its side the sidebar stays in sight: \(sidebar.frame)")
         XCUIDevice.shared.orientation = .portrait
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
         shot("columns-upright-again")
         app.terminate()
+        try assertSettled()
     }
 
     func testSeveralSharedFilesAreAtTheTopOfHome() throws {
