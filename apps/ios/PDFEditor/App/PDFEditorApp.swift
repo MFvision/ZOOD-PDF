@@ -1,11 +1,28 @@
 import SwiftUI
 
+/// The app starts here, so that one thing is settled before SwiftUI begins.
+///
+/// On iOS 26 SwiftUI works out how to compare the values of its views on a
+/// quiet background queue, and until that is ready it takes the columns of a
+/// `NavigationSplitView` for changed each time it looks at them: the window
+/// is laid out again and again, thousands of times, and the iPad does not
+/// answer until the background queue has had its turn. On a busy iPad that
+/// took from one second to more than a minute as a shared file opened
+/// (2026-12-31, bug P34). With this set the comparison is worked out at once,
+/// where it is needed. A system that does not know the name ignores it.
+@main
+enum Main {
+    static func main() {
+        if !DebugLaunch.trying("async") { setenv("AG_ASYNC_LAYOUTS", "0", 1) }
+        PDFEditorApp.main()
+    }
+}
+
 /// ZOOD PDF (محرر زود PDF). Three kinds of scene: the Library (the first window); a
 /// document in a window of its own, opened from the Library on iPad; and
 /// documents handed to the app from outside — Files, Mail, Safari, "Open
 /// in" — which open in a document scene of their own. All take the chosen
 /// language and appearance from Settings.
-@main
 struct PDFEditorApp: App {
     /// For the Home Screen's quick actions, which UIKit delivers.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
