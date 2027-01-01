@@ -1880,8 +1880,8 @@ async function atRest(page: Page): Promise<void> {
 }
 
 // Page Down and, within a third of a second, a click on another tab (row G23).
-// The turn was gone on coming back (2027-01-01, before the page being turned to
-// was named at once), and the other file's page box said the first one's page.
+// The turn was gone on coming back: the page was noted while the browser still
+// glided to it. And the other file's page box said the first one's page.
 test.describe('another tab, clicked right after Page Down', () => {
   const both = async (page: Page, settings: Record<string, unknown>) => {
     await page.setViewportSize({ width: 1400, height: 1000 });
@@ -1915,7 +1915,7 @@ test.describe('another tab, clicked right after Page Down', () => {
       test.setTimeout(120_000);
       const tabs = await both(page, pageLayout === 'single' ? { pageLayout } : {});
       const seen: Record<string, unknown>[] = [];
-      const waits = [0, 100, 200, 300];
+      const waits = [0, 50, 100, 250];
       for (const wait of waits) {
         await tabs.nth(0).click();
         await expect(documentStatus(page)).toContainText('of 100');
@@ -1923,9 +1923,13 @@ test.describe('another tab, clicked right after Page Down', () => {
         await goTo(page, 10);
         await atRest(page);
         await page.mouse.click(700, 500);
+        // The mouse waits on the other tab: the way there took longer than the pages glide.
+        const other = (await tabs.nth(1).boundingBox())!;
+        await page.mouse.move(other.x + 30, other.y + other.height / 2);
         await page.keyboard.press('PageDown');
         await page.waitForTimeout(wait);
-        await tabs.nth(1).click();
+        await page.mouse.down();
+        await page.mouse.up();
         await expect(documentStatus(page)).toContainText(/of 1$/);
         const there = await saidThere(page);
         await tabs.nth(0).click();
@@ -1992,7 +1996,8 @@ test('the wheel, turned just after a tab is come back to, is not taken back', as
   await chooser.setFiles(INVOICE);
   const tabs = page.getByRole('tablist').first().getByRole('tab');
   const moved: Record<string, unknown>[] = [];
-  const waits = [200, 250, 300, 350, 500];
+  // From the file's first drawing to after its zoom is set, which took the turn back at some of these.
+  const waits = [0, 100, 150, 200, 250, 300, 400];
   for (const wait of waits) {
     await expect(documentStatus(page)).toContainText(/of 1$/);
     await page.waitForTimeout(1500);
@@ -2003,7 +2008,8 @@ test('the wheel, turned just after a tab is come back to, is not taken back', as
     await page.mouse.wheel(0, 500);
     await page.waitForTimeout(2000);
     // At least most of the turn: the zoom set meanwhile may take a little of it.
-    moved.push({ wait, down: (await scrolled(page)).top > 300 });
+    const { top } = await scrolled(page);
+    moved.push({ wait, down: top > 300 ? true : top });
     await page.keyboard.press('Home');
     await atRest(page);
     await tabs.nth(1).click();

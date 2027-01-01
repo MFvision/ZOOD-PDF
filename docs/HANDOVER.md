@@ -19,11 +19,16 @@ are of those days.
   file opened for the first time was put at its start after its zoom (`holdStart` in
   `EmbedViewer.tsx`). One come back to is now too, unless it has a page to go to, or the person has
   moved its pages already (`movedSince` in `embed/readingKeys.ts`).
+- The wheel turned in the first half second of a file on screen could be lost: EmbedPDF moves the
+  view for its opening zoom to a place worked out a moment before (4 of 18 tries without these
+  repairs). Such a turn is kept until the pages have their size, a fifth of a second at most on a
+  fast computer, and then made (`keepWheelWhileSettling` in `embed/embedControl.ts`).
 - A tab clicked with the mouse kept the keyboard: Page Down and Space did nothing for the pages until
   they were clicked. It lets go of it now (`TabBar.tsx`); a tab chosen by key keeps it.
-- G23's other half, the turn gone on coming back, did not happen on this version any more (the work
-  on page turns in PR 158 is the likely cure): 32 of 32 tries kept the turn without these repairs,
-  at full speed, and 16 of 16 with them on a computer slowed 4 and 8 times. It has a test now.
+- G23's other half, the turn gone on coming back: Page Down glides, and a tab clicked within a tenth
+  of a second of it was left with the page the glide started from (every time in the continuous
+  layout). Leaving a tab waits for the glide, half a second at most and only after such a key
+  (`glided` in `embed/readingKeys.ts`), and the page is noted when the other file takes its place.
 
 Tests: `reader-basics.spec.ts`, the last six. Run on Linux only.
 
