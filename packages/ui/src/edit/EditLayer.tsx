@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, RefObject, SyntheticEvent } from 'react';
 import type { RemoteDocument } from '../core/client';
 import { onlyLogged } from '../core/failures';
@@ -108,6 +108,11 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   );
 
   const list = shown?.list ?? [];
+  /** The page's blocks as they are by now, for a press that is followed from an earlier drawing of the screen. */
+  const newest = useRef(shown);
+  useLayoutEffect(() => {
+    newest.current = shown;
+  }, [shown]);
   const editing = shown?.editing ?? null;
   // Typed and applied, new text stays where it was typed until the page is drawn with it.
   const typing = adding ?? shown?.adding ?? null;
@@ -158,14 +163,20 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
 
   const lift = (block: ParagraphData, hold: Hold): number => {
     const already = liftedAs.get(block.index);
-    // Unless the page has it by now, and only the screen does not say so yet: then it is taken up from there.
     if (already && lifts.get(already.id)) {
       lifts.change(already.id, (one) => takeAgain(one, hold));
       return already.id;
     }
-    const others = list.filter((one) => one !== block);
-    const picture = canvas.current && pictureOf(canvas.current, block, others, sheet, scale);
-    return lifts.add(takeUp(block, shown?.at ?? -1, hold), picture);
+    // A press becomes a drag a moment later, and the page may have caught up in between with where the words were put
+    // before: they are taken up from where it has them by now. From where they were when it was pressed they could be
+    // carried off the page, by as much as that move had been (row D8, 2026-12-31).
+    const now = newest.current ?? { list, at: -1 };
+    const meant = { text: block.text, box: already ? placeNow(already.lift) : block };
+    const number = now.list === list ? block.index : whereIs(meant, now.list);
+    const found = now.list.find((one) => one.index === number) ?? block;
+    const others = now.list.filter((one) => one !== found);
+    const picture = canvas.current && pictureOf(canvas.current, found, others, sheet, scale);
+    return lifts.add(takeUp(found, now.at, hold), picture);
   };
 
   /** Let go: what this hold did is one change to the file, and one step for Undo. */
