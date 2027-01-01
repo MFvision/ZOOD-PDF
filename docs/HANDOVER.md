@@ -121,10 +121,20 @@ fixed, each with a test that fails on the commit before its fix.
   "orange juice", «القوائم المالية جاهزة») changed the sidebar, the accent colour or the theme, with a
   tick. A setting known only by a word of one of its choices now has to be asked for ("make it
   green", «ابي الزجاج»), or be all that was said ("purple"): `choiceAskedFor` in `ask/fuzzy.ts`.
-- **An order worded as whether it may be** ("what are the odds of cancelling my membership today",
-  «هل ممكن يتحول المبلغ») and answered as if it were done has the truth beside it: the answer has
-  to say how likely, how, or yes or no (`saysIfItMay` in `ask/checks.ts`). The weather remarked on
-  ("it is hot today") is not looked up on the web.
+- **An order worded as a question** ("why not pay the bill now", "who forgot to water the plants",
+  «متى ترجع سيارتي») and answered as if it were done has the truth beside it. Lists of such wordings
+  held only for the sentences they were made from, so the answer is looked at too: one that only
+  says the thing asked about is done, and tells nothing that was not in the question, is no answer
+  (`onlySaysItIsDone` in `ask/checks.ts`; cases in `ask/questions.cases.ts`). On sentences it had not
+  seen it still missed about one in three, where the rule before missed nearly all; a few ordinary
+  questions carry the line without need.
+- **From the real lighter model** (2027-01-01): a draft that was only "- " was pasted and called the
+  draft; it is asked for again, and said to have failed when it stays empty. A worry answered with its
+  own words is asked again. «صغر حجم الملف» offered the ring's size; a quick tool said of the file is
+  never looked for among the settings. `e2e/ask-answers.mjs` plays all three back.
+- **The weather remarked on** ("it is cold today") is not looked up on the web, "no rush" goes to the
+  model, and what the AI reads is changed only when it is named, never by "open documents from
+  yesterday" or "library" (`byName` in `ask/settingsBook.ts`).
 - **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
   or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
