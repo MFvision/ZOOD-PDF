@@ -385,7 +385,12 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
   Escape, once in 917 tests). EmbedPDF's windows and menus were on the screen for up to 50 ms
   before they listened for Escape, and a key in between was lost. Two patches in `embedPatches.ts`;
   the test in `e2e/mark-keys.spec.ts` presses in that very moment and fails every time without
-  them. That this is what happened on GitHub is inferred: it was not seen to fail here by itself.
+  them. It was not the whole of it: GitHub's run of 08:00 UTC that day stayed open once more, and
+  slowed down here one press in five to ten did. The menu Print was chosen in was still closing and
+  heard the key first; that drew the window again, which took its listener off and put it on anew
+  between the two, and missed the key. Windows and menus listen once now, for as long as they are
+  there. 250 presses in a row closed it; the second test in `mark-keys.spec.ts` fails every time
+  without this. Chromium on Linux only.
 - **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
   side by side one read another's file (seen as "redacted words still there"). Each has its own now.
 - **Not done:** while options are being changed the page view answers with an option's words rather
