@@ -161,6 +161,8 @@ fixed, each with a test that fails on the commit before its fix.
   one). Which way a file is turned is read by `turnedInto` in `ask/agent.ts`: the kind named last is
   what is wanted, or the first when the last stands after "from". Before, any «بي دي اف» was taken for
   "make a PDF", so "compress the PDF" and "a Word file from this PDF" were too.
+- **A file wanted in another language** («خل الملف بالعربي») turned the whole of ZOOD into Arabic. It is
+  now a request about the file (`FILE_IN_A_LANGUAGE` in `ask/elsewhere.ts`).
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
   The model's instructions, grammar and model were not changed, so the long exams were not run.
 - **Settings' search** finds a setting by its choices and by the other names people call it ("new
