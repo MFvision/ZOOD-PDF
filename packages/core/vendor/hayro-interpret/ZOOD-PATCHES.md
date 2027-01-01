@@ -97,6 +97,9 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    (`src/function/type4.rs`): at most 10 000 operators, 32 procedures deep. One
    is worked out for every colour painted, and one nested deep enough ended the
    engine by its stack (2027-01-01).
+18. **How many points a picture unpacks.** `Image::points` (`src/types.rs`,
+   `src/x_object.rs`): its own and its mask's, from their dictionaries, so that
+   the work of a page is known before it is drawn (bug L85, 2027-01-01).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and
