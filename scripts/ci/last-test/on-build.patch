@@ -40,16 +40,17 @@ index a20d43e0..ca7183bc 100644
  
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..8e30766e
+index 00000000..38d761a4
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,105 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
 +#   panel            is a file window of ZOOD's open? "ok none", or "ok <name in its box>"
 +#   fill <text>      writes the name (or several, each in quotes) and presses Save or Open
 +#   cancel           presses Cancel
++#   windows          every window on the screen, and what a file window holds: for a failure's report
 +#   screen <file>    a picture of the whole screen
 +$ErrorActionPreference = 'Stop'
 +$utf8 = New-Object System.Text.UTF8Encoding $false
@@ -130,6 +131,12 @@ index 00000000..8e30766e
 +        $answers.WriteLine('ok')
 +      }
 +      'cancel' { Press (Panel) '2' | Out-Null; $answers.WriteLine('ok') }
++      'windows' {
++        $said = [Panels]::All()
++        $panel = Panel
++        if ($panel) { foreach ($one in $panel.FindAll($scope, [System.Windows.Automation.Condition]::TrueCondition)) { $said += " | $($one.Current.ControlType.ProgrammaticName -replace 'ControlType.') $($one.Current.AutomationId) '$($one.Current.Name)'" } }
++        $answers.WriteLine("ok $($said -replace '\s+', ' ')")
++      }
 +      'screen' {
 +        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 +        $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
@@ -144,15 +151,15 @@ index 00000000..8e30766e
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..bd55921a
+index 00000000..2293f342
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,229 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
 +import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
++import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 +import { tmpdir } from 'node:os';
 +import { basename, dirname, join, resolve } from 'node:path';
 +import { createInterface } from 'node:readline';
@@ -262,6 +269,9 @@ index 00000000..bd55921a
 +      }
 +    }, 20_000);
 +  }
++  // Its signatures' key, My details and sign-ins are in Windows' own store.
++  const kept = execFileSync('cmdkey', ['/list'], { encoding: 'utf8' });
++  for (const [, name] of kept.matchAll(/target=(\S*app\.warraq\.desktop\S*)/g)) execFileSync('cmdkey', [`/delete:${name}`], { stdio: 'ignore' });
 +}
 +
 +function launch(files: string[], log: string): void {
@@ -362,6 +372,9 @@ index 00000000..bd55921a
 +  } finally {
 +    if (info.status !== info.expectedStatus) {
 +      await hands(`screen ${info.outputPath('screen.png')}`).catch(() => undefined);
++      console.log(`windows: ${await hands('windows').catch(String)}`);
++      const log = info.outputPath('app.log');
++      if (existsSync(log)) console.log(readFileSync(log, 'utf8').split('\n').slice(-25).join('\n'));
 +      await page.screenshot({ path: info.outputPath('page.png') }).catch(() => undefined);
 +    }
 +    await browser.close().catch(() => undefined);
@@ -371,6 +384,33 @@ index 00000000..bd55921a
 +    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 +  }
 +}
+diff --git a/apps/web/e2e/signature-saved.spec.ts b/apps/web/e2e/signature-saved.spec.ts
+index 31d4e7fb..2495b6e8 100644
+--- a/apps/web/e2e/signature-saved.spec.ts
++++ b/apps/web/e2e/signature-saved.spec.ts
+@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+ import { expect } from '@playwright/test';
+ import type { Page } from '@playwright/test';
+ import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test } from './helpers';
++import { INSTALLED } from './installed';
+ import { core } from './pdfBytes';
+ 
+ /**
+@@ -51,6 +52,14 @@ async function openFillSign(page: Page, file: string): Promise<void> {
+  * these tests close the app when the signature is kept, as it is for a person.
+  */
+ async function keptSignatures(page: Page): Promise<number> {
++  // The desktop app keeps them in a sealed file of its own, not in the browser's store.
++  if (INSTALLED) {
++    return page.evaluate(async () => {
++      const host = (window as unknown as { __TAURI_INTERNALS__: { invoke(command: string): Promise<string | null> } }).__TAURI_INTERNALS__;
++      const kept = JSON.parse((await host.invoke('saved_signatures_get')) ?? '{}') as { entries?: unknown[] };
++      return kept.entries?.length ?? 0;
++    });
++  }
+   return page.evaluate(
+     () =>
+       new Promise<number>((resolve) => {
 diff --git a/apps/web/installed.config.ts b/apps/web/installed.config.ts
 new file mode 100644
 index 00000000..3cd50f6e
