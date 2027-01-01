@@ -285,6 +285,25 @@ Measured on Linux, in the engine and in the web app; not tried on a Mac, on Wind
   (`vendor/hayro-jpeg2000`).
 - Tests: `warraq-core/tests/turned_pictures.rs`, one in `warraq-render`, `e2e/turned-scan.spec.ts`.
 
+## Redact: pictures of a few large points, and one mask used twice (2027-01-01, L119 and L92 of `docs/bugs/BUGS.md`)
+
+A picture of one point, stretched over a large piece of the page, is how some programs paint a
+plain colour. Redact blanked the whole point wherever the mark touched it, so the colour beside the
+black box turned black; through a mask set in the page it took everything painted there along.
+
+**What it does now.** A point stays when it is really seen beside the marks: the walk
+(`redaction/walk.rs`) passes on the box a picture can be seen in, and `redaction/samples.rs` looks
+there. A point that is under the mark, or is seen only where the clip or a pattern's edge has cut it
+off, goes as before. For a picture inside a soft mask it is not known what is later painted
+through the mask, so it is taken to be seen wherever its surroundings are.
+
+**Found on the way:** a mask that the page and a pattern both use was looked at once, with the
+page's marks, and a word the pattern drew through it stayed in the file under the black box. Each
+pattern now looks for itself.
+
+**Tests.** `redact_pictures.rs`, `hostile.rs`, `redaction/pattern_tests.rs`, `redaction/tests.rs`. Run
+on Linux only; not tried on Windows, a Mac or an iPhone.
+
 ## Find and redact: the word that was asked for, whole, and nothing else (2027-01-01, pull request 176)
 
 Row L56 and what was found around it. All of it was measured on the Arabic files in `tests/corpus`,
