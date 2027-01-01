@@ -1574,6 +1574,17 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
         );
     }
     add(
+        "a function of two hundred thousand procedures in each other",
+        page(
+            "/S gs 0 g BT /F1 40 Tf 72 700 Td (word) Tj ET",
+            "/ExtGState << /S << /TR2 6 0 R >> >>",
+            vec![stream(
+                "/FunctionType 4 /Domain [0 1] /Range [0 1]",
+                format!("{}{}", "{ ".repeat(200_000), "} ".repeat(200_000)).as_bytes(),
+            )],
+        ),
+    );
+    add(
         "text whose patterns, masks and states name themselves",
         page(
             "/S gs /Pattern cs /P scn BT /F1 40 Tf 72 700 Td (word) Tj ET\n\
@@ -1765,6 +1776,216 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
 }
 
 // ---------------------------------------------------------------- tests
+
+/// Pages on which one thing in Edit took from fifteen seconds to minutes
+/// (L85). They are large, so they are only read and changed once each, which is
+/// what a person waits for.
+fn slow_in_edit() -> Vec<(String, Vec<u8>)> {
+    let mut v: Vec<(String, Vec<u8>)> = vec![];
+    let mut add = |name: &str, bytes: Vec<u8>| v.push((name.to_string(), bytes));
+    // Helvetica is object 5, and `objects` are from 6 on.
+    let page = |content: &str, more: &str, objects: Vec<Vec<u8>>| {
+        let mut all = vec![s("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")];
+        all.extend(objects);
+        page_with(
+            content.as_bytes(),
+            &format!("<< /Font << /F1 5 0 R /F2 6 0 R >> {more} >>"),
+            &all,
+        )
+    };
+    let form = |dict: &str, content: &str| {
+        stream(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 595 842] {dict}"),
+            content.as_bytes(),
+        )
+    };
+    {
+        // Each of them is asked where it stands among all the others (L85).
+        let word = "/G0 gs BT /F1 10 Tf 50 700 Td (again) Tj ET /G1 gs\n";
+        add(
+            "forty thousand unseen words at one place, after one shape",
+            page(
+                &format!("50 700 m 54 700 l 54 707 l h f\n{}", word.repeat(40_000)),
+                "/ExtGState << /G0 << /ca 0 >> /G1 << /ca 1 >> >>",
+                vec![],
+            ),
+        );
+        // Each steps back to where it began.
+        let small = |y: u32, c: &str| {
+            let all = c.repeat(50_000);
+            format!("BT /F1 4 Tf -2.224 Tc 50 {y} Td ({all}) Tj ET\n")
+        };
+        add(
+            "a hundred thousand small figures over and under each other on a line",
+            page(
+                &format!(
+                    "BT /F1 12 Tf 50 700 Td (SO) Tj ET {}{}",
+                    small(704, "2"),
+                    small(698, "4")
+                ),
+                "",
+                vec![],
+            ),
+        );
+    }
+    add(
+        "one line of a hundred and fifty thousand letters",
+        page(
+            &format!(
+                "BT /F1 1 Tf .6 Tz 72 700 Td ({}) Tj ET",
+                "letters ".repeat(18_750)
+            ),
+            "",
+            vec![],
+        ),
+    );
+    {
+        // The list is read through for a way that is known: once, not once for
+        // each letter.
+        let mut letters = String::new();
+        for k in 0..20_000 {
+            letters += &format!(
+                "/G{} gs BT /F1 .05 Tf {} 700 Td (a) Tj ET\n",
+                k % 2,
+                k as f32 * 0.02
+            );
+        }
+        add(
+            "twenty thousand letters under states that list a hundred thousand ways to mix",
+            page(
+                &letters,
+                "/ExtGState << /G0 << /ca .5 /BM 6 0 R >> /G1 << /ca .6 /BM 6 0 R >> >>",
+                vec![s(&format!("[{}]", "/Unknown ".repeat(100_000)))],
+            ),
+        );
+    }
+    {
+        let mut steps = String::from("50 300 m\n");
+        for k in 0..2_000_000 {
+            steps += &format!("{} {} l\n", 50 + k % 400, 300 + (k * 7) % 90);
+        }
+        add(
+            "one shape of two million steps beside a line of words",
+            page(
+                &format!("{steps} h f BT /F1 12 Tf 72 700 Td (a few words) Tj ET"),
+                "",
+                vec![],
+            ),
+        );
+    }
+    {
+        // Each covers the page, and is painted through a mask of its own.
+        let count = 1_500;
+        let (mut states, mut pictures, mut forms) = (String::new(), String::new(), vec![]);
+        let mut painted = String::new();
+        for k in 0..count {
+            let at = 6 + 3 * k;
+            states += &format!("/M{k} {} 0 R ", at + 1);
+            pictures += &format!("/X{k} {} 0 R ", at + 2);
+            painted += &format!("q /M{k} gs /X{k} Do Q\n");
+            forms.push(form(
+                "/Group << /S /Transparency /CS /DeviceGray >>",
+                "1 g 20 20 300 300 re f",
+            ));
+            forms.push(s(&format!(
+                "<< /Type /ExtGState /SMask << /S /Luminosity /G {at} 0 R >> >>"
+            )));
+            forms.push(form("", "1 0 0 rg 0 0 595 842 re f"));
+        }
+        add(
+            "words on a page of fifteen hundred pictures, each through its mask",
+            page(
+                &format!("{painted} BT /F1 12 Tf 72 700 Td (a few words) Tj ET"),
+                &format!("/ExtGState << {states} >> /XObject << {pictures} >>"),
+                forms,
+            ),
+        );
+    }
+    {
+        // A font and a mask are read from the file once, not for each letter.
+        let widths = "500 ".repeat(250_000);
+        let mut letters = String::new();
+        for k in 0..5_000 {
+            letters += &format!("BT /F2 .05 Tf {} 700 Td (a) Tj ET\n", k as f32 * 0.02);
+        }
+        let font = format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Helvetica /FirstChar 0 \
+             /LastChar 255 /Widths [{widths}] >>"
+        );
+        add(
+            "five thousand letters in a font with a quarter of a million widths",
+            page(&letters, "", vec![s(&font)]),
+        );
+        let long = stream(
+            "/FunctionType 4 /Domain [0 1] /Range [0 1]",
+            format!("{{ {} }}", "1 mul ".repeat(50_000)).as_bytes(),
+        );
+        let mut letters = String::new();
+        for k in 0..20_000 {
+            letters += &format!("/M gs BT /F1 .05 Tf {} 700 Td (a) Tj ET\n", k as f32 * 0.02);
+        }
+        add(
+            "twenty thousand letters, each through a mask with a long function",
+            page(
+                &letters,
+                "/ExtGState << /M << /SMask << /S /Luminosity /G 6 0 R /TR 7 0 R >> >> >>",
+                vec![
+                    form(
+                        "/Group << /S /Transparency /CS /DeviceGray >>",
+                        "1 g 0 0 595 842 re f",
+                    ),
+                    long.clone(),
+                ],
+            ),
+        );
+        add(
+            "twenty thousand letters, each in a colour put through a long function",
+            page(&letters, "/ExtGState << /M << /TR2 6 0 R >> >>", vec![long]),
+        );
+    }
+    v
+}
+
+/// What a person does in Edit first: the page is opened, and a text put right.
+/// PDF to Word reads the same lines, so it is asked for them too.
+fn put_right(bytes: Vec<u8>) {
+    let mut doc = opened(&bytes).expect("it opens");
+    let texts = doc.paragraphs(0).expect("its texts are read");
+    assert!(!texts.is_empty());
+    doc.call("export.lines", r#"{"page":0}"#, vec![])
+        .expect("its lines are read for Word");
+    let _ = doc.call("text.room", r#"{"page":0,"para":0}"#, vec![]);
+    doc.call(
+        "text.replace",
+        r#"{"page":0,"para":0,"text":"a b"}"#,
+        vec![AMIRI.to_vec()],
+    )
+    .expect("a text is put right");
+}
+
+#[test]
+fn no_page_makes_edit_wait_for_minutes() {
+    if !optimised_or_asked("no_page_makes_edit_wait_for_minutes") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let only = std::env::var("WARRAQ_HOSTILE_ONLY").ok();
+    let mut failures = vec![];
+    for (name, bytes) in slow_in_edit() {
+        if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) {
+            continue;
+        }
+        let len = bytes.len();
+        let outcome = measured(&name, move || put_right(bytes));
+        eprintln!("  took {:?}", outcome.took);
+        check(&name, len, &outcome, &mut failures);
+    }
+    assert!(
+        failures.is_empty(),
+        "Edit waits for these:\n{}",
+        failures.join("\n")
+    );
+}
 
 fn run_named(cases: Vec<(String, Vec<u8>)>) -> Vec<String> {
     let mut failures = vec![];
