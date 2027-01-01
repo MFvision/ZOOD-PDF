@@ -291,7 +291,11 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
   const isElsewhere = placing || edit.adding !== null || edit.editing !== null;
   useEffect(() => {
     if (isElsewhere) goOn.current = false;
-    const move = layer.current?.querySelector<HTMLElement>(':scope > .block-tools .block-tools-move');
+  }, [isElsewhere]);
+  useEffect(() => {
+    // While new words are on their way into the file they are in their box still, and what was deleted
+    // before them may only now be gone from it: the keyboard's turn comes when the box has closed.
+    const move = isElsewhere ? null : layer.current?.querySelector<HTMLElement>(':scope > .block-tools .block-tools-move');
     if (!goOn.current || !move) return;
     goOn.current = false;
     const active = window.document.activeElement;
