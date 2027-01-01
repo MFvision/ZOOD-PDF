@@ -44,6 +44,7 @@ pub mod tiff;
 pub mod tounicode;
 pub mod word_lines;
 pub mod word_looks;
+mod word_shapes;
 
 pub use appearance::{needs_shaping, AppearanceReport};
 pub use attachments::{Attachment, AttachmentPlace, PageNote};

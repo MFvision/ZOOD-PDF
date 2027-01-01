@@ -166,7 +166,7 @@ fn same_strength(page: &PageText, a: (usize, &Strength), b: (usize, &Strength)) 
     let (Some(x), Some(y)) = (page.runs.get(a.0), page.runs.get(b.0)) else {
         return false;
     };
-    let (x, y) = (&x.ink, &y.ink);
+    let (x, y) = (page.seen_in(x), page.seen_in(y));
     let one_mask = x.mask == y.mask
         && Rc::ptr_eq(&x.general, &y.general)
         && match (&x.outside, &y.outside) {
@@ -200,7 +200,7 @@ struct Told {
     manners: Vec<Manner>,
     /// What was found out of a run, and of the state and the lean it has.
     of_run: HashMap<usize, Option<usize>>,
-    of_state: HashMap<(*const Ink, u32), Option<usize>>,
+    of_state: HashMap<(*const Ink, *const Ink, u32), Option<usize>>,
 }
 
 /// Letters of one manner and size, that stand as high.
@@ -293,8 +293,13 @@ impl PageFonts<'_> {
             worn.push(Worn {
                 run: manner.run,
                 font,
-                thickened: matches!(manner.outline, Outline::Same { filled: true, .. })
-                    && own_outline(&self.page, &self.page.runs[manner.run].ink),
+                thickened: match manner.outline {
+                    Outline::Heavier => true,
+                    Outline::Same { filled, .. } => {
+                        filled && own_outline(&self.page, &self.page.runs[manner.run].ink)
+                    }
+                    _ => false,
+                },
                 outline: manner.outline,
                 lean: manner.lean,
                 times: if near(times, 1.0, ONE_SIZE) {
@@ -327,7 +332,8 @@ impl PageFonts<'_> {
         }
         let found = self.page.runs.get(run).and_then(|r| {
             let lean = lean_of(r);
-            let state = (Rc::as_ptr(&r.ink), lean.to_bits());
+            let seen = Rc::as_ptr(self.page.seen_in(r));
+            let state = (Rc::as_ptr(&r.ink), seen, lean.to_bits());
             if let Some(known) = told.of_state.get(&state) {
                 return *known;
             }
@@ -349,11 +355,19 @@ impl PageFonts<'_> {
         drawn: &Run,
         lean: f32,
     ) -> Option<usize> {
-        let (doc, page, ink) = (&self.pdf.doc, &self.page, &drawn.ink);
-        let outline = if ink.hidden() {
+        let (doc, page) = (&self.pdf.doc, &self.page);
+        let ink = page.seen_in(drawn);
+        // Letters are drawn as a path of their own to be made heavier, or to
+        // be outlined.
+        let shape = drawn.shape.and_then(|number| page.shapes.get(number));
+        let path = shape.filter(|shape| shape.path().is_some());
+        let outline = if shape.is_none() && page.hidden(ink) {
             Outline::Unseen
+        } else if path.is_some() && !ink.strokes() {
+            Outline::Heavier
         } else if ink.strokes() {
-            let thick = page.outline_of(doc, drawn) / drawn.size;
+            let under = path.map_or(drawn.ctm, |path| path.ctm);
+            let thick = page.outline_of(doc, ink, under) / drawn.size;
             Outline::Same {
                 thick: if thick.is_finite() {
                     thick.clamp(0.0, 1.0)
@@ -368,12 +382,12 @@ impl PageFonts<'_> {
         let new = Manner {
             run,
             key: self.key(drawn),
-            strength: page.strength(doc, ink),
+            strength: page.strength(ink),
             outline,
             lean,
         };
         let same = |known: &Manner| {
-            let with = &page.runs[known.run].ink;
+            let with = page.seen_in(&page.runs[known.run]);
             let outlined = match (known.outline, new.outline) {
                 (
                     Outline::Same { thick, filled },
