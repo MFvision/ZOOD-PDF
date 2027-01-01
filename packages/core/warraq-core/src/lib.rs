@@ -689,6 +689,8 @@ impl Document {
         Ok(self.pdf.save_to_vec()?)
     }
 
+    /// The document, to change it. Everything read or prepared from it so far
+    /// is forgotten, so what only reads uses `self.pdf` (row J28).
     pub fn pdf_mut(&mut self) -> &mut PdfDocument {
         self.lines_cache.borrow_mut().clear();
         self.textless.borrow_mut().take();

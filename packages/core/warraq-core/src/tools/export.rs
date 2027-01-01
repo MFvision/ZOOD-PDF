@@ -271,8 +271,11 @@ mod image_tests {
 
 /// The page's links to web and mail addresses: where they are, and where to.
 /// A file whose links cannot be read still exports, without them.
-fn web_links(doc: &mut Document, page: usize) -> Vec<([f32; 4], String)> {
-    doc.pdf_mut()
+///
+/// Read from `doc.pdf`, never through `pdf_mut`: that one is for changes, and
+/// forgets everything prepared for the whole file.
+fn web_links(doc: &Document, page: usize) -> Vec<([f32; 4], String)> {
+    doc.pdf
         .list_links(page)
         .unwrap_or_default()
         .into_iter()
@@ -407,5 +410,50 @@ mod tests {
         let l = line("nothing here", 0.0);
         let links = vec![([0.0, 130.0, 60.0, 14.0], "https://zood.sa".to_string())];
         assert!(links_on(&l, &links).is_empty());
+    }
+
+    /// PDF to Word asks these of every page in turn. Each of them only reads,
+    /// so what was prepared for the whole file has to outlive it: the links
+    /// were once read through `pdf_mut`, which threw the copy of the file
+    /// without its text away, and a page of a 2,000-page file took twice as
+    /// long as a page of a short one (row J28).
+    #[test]
+    fn reading_a_page_keeps_what_was_prepared_for_the_whole_file() {
+        let pdf = std::fs::read(format!(
+            "{}/../../../tests/corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let mut doc = Document::open(pdf, None).unwrap();
+        let ask = |doc: &mut Document, op: &str, args: Value| {
+            crate::tools::call(doc, op, &args.to_string(), vec![])
+                .unwrap_or_else(|e| panic!("{op}: {e}"));
+        };
+        ask(&mut doc, "export.picture", json!({"page": 0, "scale": 0.1}));
+        ask(&mut doc, "export.lines", json!({"page": 0}));
+        let mut lost = Vec::new();
+        for op in [
+            "export.lines",
+            "export.tables",
+            "export.picture",
+            "links.list",
+            "images.list",
+        ] {
+            doc.render_without_text(0, 0.1).unwrap();
+            doc.text_lines(0).unwrap();
+            ask(&mut doc, op, json!({"page": 1, "scale": 0.1}));
+            if doc.textless.borrow().is_none() {
+                lost.push(format!("{op}: the file without its text"));
+            }
+            if !doc.lines_cache.borrow().keys().any(|(page, _)| *page == 0) {
+                lost.push(format!("{op}: the lines of a page already read"));
+            }
+        }
+        assert!(lost.is_empty(), "thrown away by reading: {lost:#?}");
+
+        // A change still clears both, or a picture would show the old page.
+        let add = json!({"page": 1, "rect": [10, 10, 50, 20], "to": {"uri": "https://zood.sa"}});
+        ask(&mut doc, "links.add", add);
+        assert!(doc.textless.borrow().is_none());
     }
 }
