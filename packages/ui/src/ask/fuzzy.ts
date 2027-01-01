@@ -67,6 +67,15 @@ const WEAK = new Set(
   ),
 );
 
+/** "mdoe" for "mode", "purpel" for "purple": one letter more, less, other or changed about, in a word of four or more. */
+function slipOf(word: string, meant: string): boolean {
+  if (word.length < 4 || meant.length < 4 || Math.abs(word.length - meant.length) > 1) return false;
+  let at = 0;
+  while (at < word.length && word[at] === meant[at]) at += 1;
+  const [left, right] = [word.slice(at), meant.slice(at)];
+  return left.slice(1) === right.slice(1) || left.slice(1) === right || left === right.slice(1) || (left[0] === right[1] && left[1] === right[0] && left.slice(2) === right.slice(2));
+}
+
 /** Asked for, and not told of: "make it green", "I want purple", «خله اخضر». "I need a glass" is no look of the app. */
 const ASKS_FOR =
   /\b(?:change|set|switch|turn|make|use|enable|show|put|choose|pick|go|want|prefer|would like|d like|give|try|keep|fit|stop|please|automatically|don t|dont)\b(?!(?: me)? (?:an?|some) )|(?:^| )(?:غير|غيري|بدل|عدل|حول|خل|خلي|خله|خليه|خلها|اجعل|شغل|فعل|حط|حطه|اختار|اختر|رجع|رجعه|ابي|ابغي|ابغى|ابيه|استخدم|لون|سوه|سويه|لا|وقف|بدون|تلقائي|لو سمحت|من فضلك|تكفي)(?= |$)/;
@@ -80,7 +89,7 @@ const TELLS_OF = /\b(?:i|he|she|we|they|my|his|her|our|their|an?|is|are|was|were
  * judge, 2027-01-01): the choice's name was the only word any setting had.
  * So it has to be asked for, or be all that was said.
  */
-function choiceAskedFor(one: Candidate, words: string, said: readonly string[]): boolean {
+function choiceAskedFor(one: Candidate, words: string, said: readonly string[], sure: boolean): boolean {
   if (one.kind === 'book') return true;
   if (asksItsOwn(plain(words))) return false;
   const entry = one.entry as SettingEntry;
@@ -90,10 +99,10 @@ function choiceAskedFor(one: Candidate, words: string, said: readonly string[]):
   if (entry.kind !== 'choice' || said.some((word) => own.has(word) && !WEAK.has(word))) return true;
   if (entry.byName) return false;
   const asked = normalize(words);
-  // Two words or more that are not its own are about something else: «ابي نظام يمشي مع الفريق كله» is no look of ZOOD's.
-  if (said.filter((word) => !one.words.has(word) && !WEAK.has(word) && !ASKS_FOR.test(word)).length > 1) return false;
-  // A short word beside it that is not its own is another thing, and not a slip: «ابي شاي اخضر» is a green tea.
-  if (ASKS_FOR.test(asked)) return said.every((word) => word.length > 3 || one.words.has(word) || WEAK.has(word) || ASKS_FOR.test(word));
+  // A word that is not its own, and no slip of one that is, is about something else: «ابي نظام يمشي مع الفريق كله» is no look of ZOOD's.
+  const other = said.filter((word) => !one.words.has(word) && !WEAK.has(word) && !ASKS_FOR.test(word) && ![...one.words].some((own) => slipOf(word, own)));
+  if (other.length > 1 || (sure && other.length === 1 && said.filter((word) => one.words.has(word)).length < 2)) return false;
+  if (ASKS_FOR.test(asked)) return true;
   return !TELLS_OF.test(asked) && said.every((word) => one.words.has(word) || WEAK.has(word));
 }
 
@@ -134,6 +143,8 @@ interface Ranked {
   score: number;
   /** Asked for, where only a choice of it is named (`choiceAskedFor`). */
   meant: boolean;
+  /** And with nothing beside it that is something else, so that it may be done and not only offered. */
+  sure: boolean;
 }
 
 /** The commands and settings the words point to, best first, each with how sure. */
@@ -165,13 +176,13 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
     })
     .filter((row) => row.cover >= OFFER_COVER && (row.one.kind === 'book' || said.some((word) => !WEAK.has(word) && row.one.words.has(word))))
     .sort((a, b) => b.score - a.score)
-    .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score, meant: choiceAskedFor(row.one, words, said) }));
+    .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score, meant: choiceAskedFor(row.one, words, said, false), sure: choiceAskedFor(row.one, words, said, true) }));
 }
 
 /** The one command or setting the words clearly point to, to be done at once; null when none is clearly ahead. */
 export function fuzzyPick(words: string, entries: readonly BookEntry[], desktop = true): Picked | null {
   const [best, next] = fuzzyRank(words, entries, desktop);
-  if (!best || best.cover < SURE_COVER || !best.meant) return null;
+  if (!best || best.cover < SURE_COVER || !best.sure) return null;
   if (next && best.score - next.score < SURE_AHEAD) return null;
   return best.picked;
 }
