@@ -182,3 +182,21 @@ fn redacting_a_shadowed_title_takes_its_copies_out() {
         }
     }
 }
+
+/// Copy takes this engine's words where a selection is drawn twice, and the
+/// screen's own reader's elsewhere: it has to be told which this is.
+#[test]
+fn a_selection_says_when_it_is_drawn_twice() {
+    let mut doc = open(&shadowed());
+    let pages = typed().len();
+    for page in 0..pages {
+        let everything = json!([{ "x": -1e6, "y": -1e6, "width": 2e6, "height": 2e6 }]);
+        let corner = json!([{ "x": 0, "y": 0, "width": 2, "height": 2 }]);
+        for (boxes, twice) in [(everything, page < SHADOWED), (corner, false)] {
+            let asked = json!({ "page": page, "boxes": boxes }).to_string();
+            let said = doc.call("view.text", &asked, vec![]).unwrap().json;
+            let said: Value = serde_json::from_str(&said).unwrap();
+            assert_eq!(said["twice"], twice, "page {}", page + 1);
+        }
+    }
+}
