@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { expect } from '@playwright/test';
@@ -229,6 +229,10 @@ test.describe('the home screen', () => {
   test.describe('the file picked for a hit', () => {
     /** The Library open beside a file, and the picker a hit at page 3 asks with. */
     const pickFor = async (page: Page) => {
+      // Playwright catches the file picker only while something listens, and
+      // turns that off and on between two waits: on a busy machine the second
+      // picker slipped through, though the app had asked for it.
+      page.on('filechooser', () => undefined);
       await home(page);
       const library = await indexFiles(page, [INVOICE, THREE]);
       await page.reload();
@@ -258,6 +262,78 @@ test.describe('the home screen', () => {
       await chooser.setFiles({ name: 'chrome-notonaskh-justified-3pages.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 nothing') });
       await expect(page.getByText(/could not be opened|damaged/i).first()).toBeVisible();
       await opensAtItsStart(page);
+    });
+
+    test('is damaged: the next press on the hit asks for the file again', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const chooser = await pickFor(page);
+      await chooser.setFiles({ name: 'chrome-notonaskh-justified-3pages.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 nothing') });
+      await expect(page.getByText(/could not be opened|damaged/i).first()).toBeVisible();
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), page.locator('.library-hit-open').first().click()]);
+      await again.setFiles(THREE);
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
+
+    test('is a damaged Word file: the next press on the hit asks for the file again', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await home(page);
+      await indexFiles(page, [INVOICE, WORD]);
+      await page.reload();
+      await searchBox(page).fill('المبيعات');
+      const hit = results(page).getByRole('button', { name: /report-ar/ }).first();
+      await expect(hit).toBeVisible({ timeout: 60_000 });
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+      await chooser.setFiles({ name: 'report-ar.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK nothing') });
+      await expect(page.getByText(/could not be (read|made)/i).first()).toBeVisible();
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), hit.click()]);
+      await again.setFiles(WORD);
+      await expect(page.getByRole('toolbar')).toContainText('report-ar', { timeout: 60_000 });
+    });
+
+    /** A copy of the three pages on disk, and the same saved again later by another program. */
+    const onDisk = (name: string) => {
+      const folder = test.info().outputPath(name);
+      mkdirSync(folder, { recursive: true });
+      const path = `${folder}/chrome-notonaskh-justified-3pages.pdf`;
+      copyFileSync(THREE, path);
+      const savedAgain = () => {
+        writeFileSync(path, Buffer.concat([readFileSync(THREE), Buffer.from('\n% saved again\n')]));
+        const later = new Date(Date.now() + 5000);
+        utimesSync(path, later, later);
+      };
+      return { path, savedAgain };
+    };
+
+    test('is saved again by another program: the next press asks for it, and it opens', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const file = onDisk('picked');
+      const chooser = await pickFor(page);
+      await chooser.setFiles(file.path);
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
+      file.savedAgain();
+      const hit = page.locator('.library-hit-open').first();
+      if (!(await hit.isVisible())) await chooseTool(page, 'Library');
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), hit.click()]);
+      await again.setFiles(file.path);
+      await expect(page.getByRole('tab', { name: /3pages/ })).toHaveCount(2);
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
+      await expect(page.getByText(/did not work/i)).toHaveCount(0);
+    });
+
+    test('was added a moment ago and saved again since: the home search asks for it, and it opens', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const file = onDisk('added');
+      await home(page);
+      await indexFiles(page, [INVOICE, file.path]);
+      file.savedAgain();
+      // The Library's own search is open beside it.
+      await page.locator('.home-search').getByRole('searchbox').fill('الثالث');
+      const hit = results(page).getByRole('button', { name: /3pages/ }).first();
+      await expect(hit).toBeVisible({ timeout: 60_000 });
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), hit.click()]);
+      await again.setFiles(file.path);
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
     });
 
     test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {

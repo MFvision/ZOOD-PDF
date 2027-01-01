@@ -204,17 +204,30 @@ pub fn edit_paragraphs(
             Piece { line, of, cut }
         }));
     }
+    // What else stands on the line a piece was cut from: nearest before it and
+    // after it, across the page.
+    let room: Vec<(f32, f32)> = (pieces.iter().enumerate())
+        .map(|(i, own)| room_beside(&pieces, i, own))
+        .collect();
     // Columns, in the order their first piece is met. A piece joins the
     // column whose last piece it follows.
     struct Column {
         members: Vec<usize>,
+        /// The extent of its last text: of the pieces as far apart as the last
+        /// two are, and how far that is.
+        extent: (f32, f32),
+        pitch: Option<f32>,
         /// The extent of its pieces cut from longer lines, when it has any.
         cut_extent: Option<(f32, f32)>,
+        /// The room between what stood beside its pieces.
+        room: (f32, f32),
     }
     let mut columns: Vec<Column> = vec![];
     let loose = evenly_loose(&pieces);
     // The column each piece went into.
     let mut home_of: Vec<usize> = vec![];
+    // Whether a text begins with it, whatever is over it there.
+    let mut begins: Vec<bool> = vec![];
     for (
         i,
         Piece {
@@ -223,6 +236,8 @@ pub fn edit_paragraphs(
     ) in pieces.iter().enumerate()
     {
         let size = (piece.height / 1.2).max(1.0);
+        let own = (piece.x, piece.x + piece.width);
+        let within = |(x0, x1): (f32, f32), (from, to): (f32, f32)| x0 >= from && x1 <= to;
         let follows = |column: &Column, most: f32| {
             let at = *column.members.last().expect("a column has a member");
             let above = &pieces[at];
@@ -230,21 +245,26 @@ pub fn edit_paragraphs(
             // The words of one cell are one column, whatever stands beside
             // them on one line and not on the next.
             let together = cell[i].is_some() && cell[at] == cell[i];
+            // Lines far apart, as the answers of a form are, have room too.
+            let close = most <= CLOSE;
             in_column(last, piece, most)
                 && match (above.cut, *cut) {
                     _ if together => true,
                     (true, true) | (false, false) => true,
                     // A whole line under a column cut from longer lines
-                    // belongs to it only when it fits inside it; a line the
-                    // width of the page does not.
-                    (true, false) => column.cut_extent.is_some_and(|(x0, x1)| {
-                        piece.x >= x0 - size && piece.x + piece.width <= x1 + size
-                    }),
+                    // belongs to it only when it fits inside it, or between
+                    // what stands beside it: the other column has nothing on
+                    // this line. A line the width of the page does neither.
+                    (true, false) => {
+                        let fits = |(x0, x1): (f32, f32)| within(own, (x0 - size, x1 + size));
+                        column.cut_extent.is_some_and(fits) || close && within(own, column.room)
+                    }
                     // A piece of a cut line under a whole one: only when the
-                    // whole one was no wider than the piece's own column.
+                    // whole one was no wider than the piece's own column, or
+                    // nothing over it reaches what stands beside the piece.
                     (false, true) => {
-                        last.x >= piece.x - size
-                            && last.x + last.width <= piece.x + piece.width + size
+                        within((last.x, last.x + last.width), (own.0 - size, own.1 + size))
+                            || close && within(column.extent, room[i])
                     }
                 }
         };
@@ -263,15 +283,41 @@ pub fn edit_paragraphs(
         if home.is_none() {
             columns.push(Column {
                 members: vec![],
+                extent: own,
+                pitch: None,
                 cut_extent: None,
+                room: (f32::MIN, f32::MAX),
             });
         }
         home_of.push(at);
+        // Running text that has the room to itself on some lines stands closer
+        // than this, or as far apart all through; the cells of a table may not.
+        let above = columns[at].members.last();
+        begins.push(above.is_some_and(|&at_above| {
+            let above = &pieces[at_above];
+            let together = above.cut == *cut || cell[i].is_some() && cell[i] == cell[at_above];
+            let gap = piece.y - above.line.y;
+            let even = columns[at].pitch.is_some_and(|pitch| gap <= 1.05 * pitch);
+            !together && !even && gap >= BESIDE * size
+        }));
         let column = &mut columns[at];
+        let wider = |(x0, x1): (f32, f32)| (x0.min(own.0), x1.max(own.1));
+        if let Some(last) = column.members.last().map(|&at| &pieces[at].line) {
+            let gap = piece.y - last.y;
+            (column.extent, column.pitch) = match column.pitch {
+                // More space over it: a text of its own begins.
+                Some(pitch) if gap > FURTHER * pitch => (own, None),
+                // Less than the last one had over it: that one began it.
+                Some(pitch) if pitch > FURTHER * gap => {
+                    (wider((last.x, last.x + last.width)), Some(gap))
+                }
+                _ => (wider(column.extent), Some(gap)),
+            };
+        }
         column.members.push(i);
         if *cut {
-            let (x0, x1) = column.cut_extent.unwrap_or((f32::MAX, f32::MIN));
-            column.cut_extent = Some((x0.min(piece.x), x1.max(piece.x + piece.width)));
+            column.cut_extent = Some(column.cut_extent.map_or(own, wider));
+            column.room = (column.room.0.max(room[i].0), column.room.1.min(room[i].1));
         }
     }
     let ordered: Vec<Piece> = columns
@@ -284,11 +330,41 @@ pub fn edit_paragraphs(
     for column in &columns {
         let end = start + column.members.len();
         for range in paragraphs_in(&lines[start..end], true) {
-            paragraphs.push(paragraph_of(&lines, start + range.start..start + range.end));
+            let mut from = start + range.start;
+            for at in from + 1..start + range.end {
+                if begins[column.members[at - start]] {
+                    paragraphs.push(paragraph_of(&lines, from..at));
+                    from = at;
+                }
+            }
+            paragraphs.push(paragraph_of(&lines, from..start + range.end));
         }
         start = end;
     }
     (ordered, paragraphs)
+}
+
+/// Where a piece of a line has room: up to what stands before it and after it
+/// on the line it was cut from, a letter's width off.
+fn room_beside(pieces: &[Piece], i: usize, own: &Piece) -> (f32, f32) {
+    let mut room = (f32::MIN, f32::MAX);
+    let line = &own.line;
+    let off = (line.height / 1.2).max(1.0);
+    // Pieces of one line stand one after another.
+    let of_it = |piece: &&Piece| piece.of == own.of;
+    let before = pieces[..i].iter().rev().take_while(of_it);
+    for piece in before
+        .chain(pieces[i + 1..].iter().take_while(of_it))
+        .take(MAX_BESIDE)
+    {
+        let (x0, x1) = (piece.line.x, piece.line.x + piece.line.width);
+        if x0 >= line.x + line.width {
+            room.1 = room.1.min(x0 - off);
+        } else if x1 <= line.x {
+            room.0 = room.0.max(x1 + off);
+        }
+    }
+    room
 }
 
 /// The lines that stand further under another than lines do in most texts, but
@@ -402,9 +478,16 @@ fn split_at_gutters(line: &TextLine) -> Vec<TextLine> {
 /// of one that is set loosely all through.
 const CLOSE: f32 = 2.2;
 const LOOSE: f32 = 3.2;
+/// And the lines of running text that is set beside something else.
+const BESIDE: f32 = 1.9;
+/// How many times as far as the lines over them two lines are apart when one
+/// text ends between them.
+const FURTHER: f32 = 1.25;
 /// Lines looked at for the one under another, at most, and the distances kept
 /// that the lines of a page stand apart.
 const MAX_BELOW: usize = 200;
+/// Pieces of one line looked at for what stands beside one of them, at most.
+const MAX_BESIDE: usize = 64;
 const MAX_EVEN: usize = 50;
 
 /// Whether `c` follows `p` down the same column: the same direction and
@@ -1038,7 +1121,9 @@ mod tests {
             paragraphs.into_iter().map(|p| p.text).collect()
         };
         assert_eq!(texts(true), ["Hinge and its pin of steel", "450"]);
-        assert_eq!(texts(false).len(), 3, "no one knows they are a cell's");
+        // Nor does it matter that no one knows they are a cell's: under the
+        // first there is room for the second, up to what stands beside it.
+        assert_eq!(texts(false), ["Hinge and its pin of steel", "450"]);
     }
 
     #[test]
@@ -1262,5 +1347,133 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod columns_side_by_side {
+    use super::*;
+
+    /// The pieces of a line, each with where it begins and ends, and how far
+    /// down the page it is.
+    type Row<'a> = (f32, &'a [(&'a str, (f32, f32))]);
+
+    /// A line of letters as wide as each other, from `x0` to `x1`.
+    fn line(text: &str, (x0, x1): (f32, f32), y: f32) -> TextLine {
+        let count = text.chars().count();
+        let each = (x1 - x0) / count as f32;
+        let at = |k: usize| x0 + each * k as f32;
+        TextLine {
+            text: text.into(),
+            x: x0,
+            y,
+            width: x1 - x0,
+            height: 12.0,
+            direction: Direction::Ltr,
+            spans: (0..count).map(|k| (at(k), at(k + 1))).collect(),
+            turned: None,
+        }
+    }
+
+    /// The texts of a page whose lines are these pieces side by side.
+    fn texts(rows: &[Row<'_>]) -> Vec<String> {
+        let lines: Vec<TextLine> = (rows.iter())
+            .map(|(y, pieces)| {
+                let said: Vec<&str> = pieces.iter().map(|(text, _)| *text).collect();
+                let across = (pieces[0].1 .0, pieces[pieces.len() - 1].1 .1);
+                line(&said.join(" "), across, *y)
+            })
+            .collect();
+        let cuts = |of: usize, _: Vec<TextLine>| {
+            let (y, pieces) = rows[of];
+            let pieces = pieces.iter();
+            pieces.map(|(text, x)| (line(text, *x, y), None)).collect()
+        };
+        let (_, paragraphs) = edit_paragraphs(&lines, |_, _| None, cuts);
+        paragraphs.into_iter().map(|p| p.text).collect()
+    }
+
+    const SIDE: (f32, f32) = (60.0, 130.0);
+
+    /// The side column has nothing beside the second line, which is the widest,
+    /// nor beside the fourth.
+    #[test]
+    fn a_line_with_nothing_beside_it_is_still_its_columns() {
+        let page: [Row<'_>; 4] = [
+            (
+                100.0,
+                &[("Skills", SIDE), ("Led a team of", (200.0, 480.0))],
+            ),
+            (114.0, &[("six and closed the", (200.0, 520.0))]),
+            (
+                128.0,
+                &[("Excel", SIDE), ("books in four days", (200.0, 500.0))],
+            ),
+            (142.0, &[("each month.", (200.0, 300.0))]),
+        ];
+        let work = "Led a team of six and closed the books in four days each month.";
+        assert!(
+            texts(&page).contains(&work.to_string()),
+            "{:?}",
+            texts(&page)
+        );
+    }
+
+    /// The side column begins only beside the second line.
+    #[test]
+    fn a_line_over_one_with_something_beside_it_is_still_its_columns() {
+        let page: [Row<'_>; 3] = [
+            (100.0, &[("Led a team of six", (200.0, 520.0))]),
+            (
+                114.0,
+                &[("Skills", SIDE), ("and closed the", (200.0, 490.0))],
+            ),
+            (128.0, &[("books.", (200.0, 240.0))]),
+        ];
+        let work = "Led a team of six and closed the books.";
+        assert!(
+            texts(&page).contains(&work.to_string()),
+            "{:?}",
+            texts(&page)
+        );
+    }
+
+    /// A line as wide as the page, close over two columns and close under them,
+    /// is neither column's.
+    #[test]
+    fn a_line_across_both_columns_is_neither_ones() {
+        let page: [Row<'_>; 4] = [
+            (100.0, &[("All of the page", (60.0, 520.0))]),
+            (114.0, &[("Skills", SIDE), ("Led a team", (200.0, 490.0))]),
+            (128.0, &[("Excel", SIDE), ("of six.", (200.0, 300.0))]),
+            (142.0, &[("All of it again", (60.0, 520.0))]),
+        ];
+        let found = texts(&page);
+        assert!(
+            found.contains(&"Led a team of six.".to_string()),
+            "{found:?}"
+        );
+        assert!(found.contains(&"All of the page".to_string()), "{found:?}");
+        assert!(found.contains(&"All of it again".to_string()), "{found:?}");
+    }
+
+    /// A text as wide as the page that stands further over a column than the
+    /// column's lines do over each other has no say in how wide that is.
+    #[test]
+    fn a_text_further_up_says_nothing_of_a_columns_width() {
+        let right = (310.0, 530.0);
+        let page: [Row<'_>; 5] = [
+            (100.0, &[("All of the page", (60.0, 520.0))]),
+            (112.0, &[("and all of it", (60.0, 430.0))]),
+            (132.0, &[("The guard keeps", right)]),
+            (144.0, &[("a list of names", right)]),
+            (
+                156.0,
+                &[("Books", (60.0, 200.0)), ("at the gate.", (310.0, 470.0))],
+            ),
+        ];
+        let text = "The guard keeps a list of names at the gate.";
+        let found = texts(&page);
+        assert!(found.iter().any(|own| own.ends_with(text)), "{found:?}");
     }
 }

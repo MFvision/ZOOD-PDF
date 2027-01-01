@@ -200,11 +200,44 @@ const letters = (text: string) => [...text.replace(/\s+/g, '')].sort().join('');
  * or a Latin word inside a right-to-left line has no Arabic letter in it,
  * and PDFium hands it over as "-2026-0042INV" for "INV-2026-0042" (a word
  * double-clicked in an Arabic invoice, 2026-12-21). The order is Warraq's.
+ *
+ * And where a letter is drawn a second time as its own shadow (`twice`):
+ * PDFium copies "AAnnnnuuaall" for a shadowed "Annual", Warraq has it once.
  */
-export function prefersWarraq(pdfium: string, warraq: string): boolean {
+export function prefersWarraq(pdfium: string, warraq: string, twice = false): boolean {
   if (warraq.trim().length === 0) return false;
+  if (twice) return true;
   if (ARABIC.test(warraq) || ARABIC.test(pdfium)) return true;
   return warraq.trim() !== pdfium.trim() && letters(warraq) === letters(pdfium);
+}
+
+/** A line of Warraq's with fewer of its letters than this in PDFium's text of the selection was not selected. */
+const SELECTED_PART = 0.6;
+
+/**
+ * Warraq's reading of a selection with shadows in it, without the lines that
+ * were not selected. A far shadow makes the box of a title's line so tall
+ * that the line below it has its middle in the box too ("Annual report 2026"
+ * copied with the sentence under it, 2027-01-01). PDFium's text has the
+ * selected letters and no others, each as often as it is drawn.
+ */
+export function selectedLines(pdfium: string, warraq: string): string {
+  const left = new Map<string, number>();
+  for (const char of letters(pdfium.normalize('NFKC'))) left.set(char, (left.get(char) ?? 0) + 1);
+  const kept = warraq.split('\n').filter((line) => {
+    const own = letters(line.normalize('NFKC'));
+    const taken: string[] = [];
+    for (const char of own) {
+      const count = left.get(char) ?? 0;
+      if (count === 0) continue;
+      left.set(char, count - 1);
+      taken.push(char);
+    }
+    if (taken.length >= SELECTED_PART * [...own].length) return true;
+    for (const char of taken) left.set(char, (left.get(char) ?? 0) + 1);
+    return false;
+  });
+  return kept.length > 0 ? kept.join('\n') : warraq;
 }
 
 const pending = (task: { state: { stage: TaskStage } }) => task.state.stage === TaskStage.Pending;
@@ -442,8 +475,9 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
                   const geometry = orders[i]?.geometry ?? (await pdfium.geometry(doc, page).toPromise());
                   if (!wholePage(geometry, slice.charIndex, slice.charCount)) boxes = selectedBoxes(geometry, slice.charIndex, slice.charCount);
                 }
-                const { result } = await text.call<{ text: string }>('view.text', { page: slice.pageIndex, boxes });
-                return prefersWarraq(theirs, result.text) ? result.text : theirs;
+                const { result } = await text.call<{ text: string; twice?: boolean }>('view.text', { page: slice.pageIndex, boxes });
+                if (!prefersWarraq(theirs, result.text, result.twice)) return theirs;
+                return result.twice && boxes[0] !== EVERYWHERE ? selectedLines(theirs, result.text) : result.text;
               }),
             );
             if (pending(task)) task.resolve(read);

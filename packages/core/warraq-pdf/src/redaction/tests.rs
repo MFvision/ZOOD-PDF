@@ -265,3 +265,92 @@ fn hostile_content_is_redacted_without_a_panic() {
     let doc = PdfDocument::open(bytes, None).unwrap();
     let _ = doc.redacted(&[mark(0.0, 0.0, 612.0, 792.0)], Some([0.0, 0.0, 0.0]));
 }
+
+/// A font whose letters are half an em wide and whose `.` and `:` move the
+/// pen nowhere: dots drawn apart from their letter.
+fn with_dots() -> String {
+    let w: Vec<&str> = (32..127)
+        .map(|c| match c as u8 {
+            b'.' | b':' => "0",
+            _ => "500",
+        })
+        .collect();
+    FONT.replace("95*500", &w.join(" "))
+}
+
+/// A dot goes with the letter it is drawn for and stays with it, drawn
+/// before the letter or after it, in a string of its own or in one with
+/// others, and whatever says what it stands for goes with it.
+#[test]
+fn a_dot_goes_with_its_letter_and_stays_with_it() {
+    let page = |body: &str| {
+        file_of(&[
+            (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+            (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into()),
+            (
+                3,
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+                 /Resources << /Font << /F1 5 0 R >> >> >>"
+                    .into(),
+            ),
+            (4, stream(body)),
+            (5, with_dots()),
+        ])
+    };
+    // Letters of 10 points, 5 wide: A at 100, B at 105, C at 110. The mark
+    // is over B, its box from 105 to 110, 690 to 702 up the page.
+    let marks = [mark(105.0, 90.0, 5.0, 12.0)];
+    let cases: [(&str, &str, &str); 8] = [
+        (
+            "before its letter, far under the line",
+            "BT /F1 10 Tf 100 692 Td (A) Tj 7 -9 Td (.) Tj -2 9 Td (B) Tj 5 0 Td (C) Tj ET",
+            "AC",
+        ),
+        (
+            "after its letter",
+            "BT /F1 10 Tf 100 692 Td (A) Tj 5 0 Td (B) Tj 2 -9 Td (.) Tj 3 9 Td (C) Tj ET",
+            "AC",
+        ),
+        (
+            "of the letter before the mark",
+            "BT /F1 10 Tf 100 692 Td (A) Tj 4 0 Td (.) Tj 1 0 Td (B) Tj 5 0 Td (C) Tj ET",
+            "A.C",
+        ),
+        (
+            "of the letter behind the mark",
+            "BT /F1 10 Tf 100 692 Td (A) Tj 5 0 Td (B) Tj 6 0 Td (.) Tj -1 0 Td (C) Tj ET",
+            "A.C",
+        ),
+        (
+            "in one string with them",
+            "BT /F1 10 Tf 100 692 Td [(A) 0 (.B) 0 (C)] TJ ET",
+            "AC",
+        ),
+        (
+            "of the line above, hanging into the mark",
+            "BT /F1 10 Tf 100 702 Td (D) Tj 5 0 Td (E) Tj 2 -6 Td (:) Tj -7 -4 Td (A) Tj 5 0 Td (B) Tj ET",
+            "DE:A",
+        ),
+        (
+            "at the very edge, with its letter in one sequence",
+            "BT /F1 10 Tf 100 692 Td (A) Tj /Span <</ActualText (b)>> BDC 5 0 Td (.) Tj (B) Tj EMC 5 0 Td (C) Tj ET",
+            "AC",
+        ),
+        (
+            "alone in a sequence that says what it is",
+            "BT /F1 10 Tf 100 692 Td (A) Tj /Span <</ActualText (secret)>> BDC 7 0 Td (.) Tj EMC -2 0 Td (B) Tj 5 0 Td (C) Tj ET",
+            "AC",
+        ),
+    ];
+    for (what, body, want) in cases {
+        let (out, _) = PdfDocument::open(page(body), None)
+            .unwrap()
+            .redacted(&marks, None)
+            .unwrap();
+        let after = PdfDocument::open(out, None).unwrap();
+        let content = page_content(&after);
+        assert_eq!(shown(&after, &content).replace('|', ""), want, "{what}");
+        let text = String::from_utf8_lossy(&content);
+        assert!(!text.contains("secret"), "{what}: {text}");
+    }
+}

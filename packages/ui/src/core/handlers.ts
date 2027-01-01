@@ -127,6 +127,7 @@ function paragraphs(doc: CoreDocument, index: number): ResultMap['paragraphs'] {
       movable: para.movable ?? true,
       added: para.added ?? false,
       run: para.run ?? null,
+      reach: Array.from(para.reach ?? []),
     };
     para.free();
     return data;

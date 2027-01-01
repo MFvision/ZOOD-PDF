@@ -68,6 +68,13 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    descriptor. Chrome prints every variable font this way, and Edit could not
    tell a heading from the cell under it by their size, weight or colour
    (2027-01-01). Drawing is unchanged.
+13. **A `Q` too many does nothing.** A content stream whose `Q` had no `q` of its
+   own took back what the stream had set at its start, its transform among it
+   (`interpret_inner`, `src/interpret/mod.rs`). PDFium and ZOOD's own walks
+   over a page pass over it, so Find placed a word where the page does not show
+   it, and its redaction cut nothing (2027-01-01). Pages that balance their `q`
+   and `Q` are drawn as before.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
-`drawn_states.rs` beside them for 6 and 7.
+`drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and
+`turned_pages.rs` for 11, `redaction_boxes.rs` for 13.

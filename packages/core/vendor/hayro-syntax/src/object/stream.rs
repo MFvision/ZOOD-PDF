@@ -311,7 +311,14 @@ fn parse_proper<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
 }
 
 fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
-    let stream_offset = find_needle(r.tail()?, b"stream")?;
+    let tail = r.tail()?;
+    let stream_offset = find_needle(tail, b"stream")?;
+    // ZOOD PDF: within this object. Searched for in all of the file, a plain
+    // dictionary was a stream wherever any came after it, with that one's
+    // data (2027-01-01).
+    if find_needle(tail.get(..stream_offset)?, b"endobj").is_some() {
+        return None;
+    }
     r.read_bytes(stream_offset)?;
     r.forward_tag(b"stream")?;
 
@@ -393,5 +400,16 @@ mod tests {
             .unwrap();
 
         assert_eq!(stream.data, b"abcdefghij");
+    }
+
+    #[test]
+    fn a_dictionary_is_not_the_next_objects_stream() {
+        let data =
+            b"<< /Yes 5 0 R >>\nendobj\n5 0 obj << /Length 3 >> stream\nabc\nendstream";
+        let mut r = Reader::new(data);
+        assert!(
+            r.read_with_context::<Stream<'_>>(&ReaderContext::dummy())
+                .is_none()
+        );
     }
 }

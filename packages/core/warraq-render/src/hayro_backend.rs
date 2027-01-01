@@ -523,10 +523,44 @@ fn ends_of(open: &[u32]) -> Vec<u32> {
     [&open[..MAX_OPEN], &open[open.len() - MAX_OPEN..]].concat()
 }
 
+/// The box round what a glyph paints, `[x0, top, x1, bottom]` in page space.
+fn painted<'a>(
+    glyph: &Glyph<'a>,
+    transform: Affine,
+    glyph_transform: Affine,
+    paint: &Paint<'a>,
+) -> Option<[f32; 4]> {
+    use hayro::vello_cpu::kurbo::Shape;
+    let (min, max) = match glyph {
+        Glyph::Outline(g) => {
+            let mut outline = g.outline();
+            if outline.elements().is_empty() {
+                return None;
+            }
+            outline.apply_affine(transform * glyph_transform);
+            let r = outline.bounding_box();
+            ((r.x0, r.y0), (r.x1, r.y1))
+        }
+        Glyph::Type3(g) => {
+            let mut b = BoundsDevice::default();
+            g.interpret(&mut b, transform, glyph_transform, paint);
+            if !b.any {
+                return None;
+            }
+            (b.min, b.max)
+        }
+    };
+    let ink = [min.0 as f32, min.1 as f32, max.0 as f32, max.1 as f32];
+    ink.iter().all(|v| v.is_finite()).then_some(ink)
+}
+
 /// Collects glyph text and positions; advances come from the glyph's own font.
 #[derive(Default)]
 struct GlyphDevice {
     glyphs: Vec<PositionedGlyph>,
+    /// The box round what each of them paints, where it is asked for
+    /// (`RenderDoc::inked_glyphs`): it costs drawing every letter.
+    inks: Option<Vec<Option<[f32; 4]>>>,
     /// The marked-content sequences begun so far, the ones open now, and how
     /// many more are open inside those (`MAX_NESTED`).
     marked: MarkedGlyphs,
@@ -651,6 +685,13 @@ impl GlyphDevice {
     }
 }
 
+impl GlyphDevice {
+    fn finish(mut self) -> crate::InkedGlyphs {
+        shape_recover(&mut self.glyphs, &self.font_data, &self.skeleton_fonts);
+        (self.glyphs, self.marked, self.inks.unwrap_or_default())
+    }
+}
+
 impl<'a> Device<'a> for GlyphDevice {
     fn set_soft_mask(&mut self, _: Option<SoftMask<'a>>) {}
     fn set_blend_mode(&mut self, _: BlendMode) {}
@@ -749,11 +790,20 @@ impl<'a> Device<'a> for GlyphDevice {
                 }
             }
             Glyph::Type3(g) => {
+                // Measured along the line it is drawn on: on a page turned by a
+                // quarter, the page's x ran across the line, and a letter was
+                // taken to be as wide as it is tall.
+                let turn = if c[1] == 0.0 && c[0] > 0.0 {
+                    Affine::IDENTITY
+                } else {
+                    Affine::rotate(-c[1].atan2(c[0]))
+                };
                 let mut b = BoundsDevice::default();
-                g.interpret(&mut b, transform, glyph_transform, paint);
+                g.interpret(&mut b, turn * transform, glyph_transform, paint);
                 // The pen moves as far as the font's `/Widths` say. What a
                 // glyph paints is narrower or wider than that ("1"), and a
-                // space paints nothing.
+                // space paints nothing. Guessed from the ink, the box of a thin
+                // letter ended inside it, and a redacted word left its ا.
                 let said = g
                     .advance_width()
                     .filter(|w| *w < 10_000.0)
@@ -767,10 +817,12 @@ impl<'a> Device<'a> for GlyphDevice {
                         if let Some(m) = dot_mark_from_bounds(w, h) {
                             text = Some(m.to_string());
                             self.skeleton_fonts.insert(u32::MAX);
-                            center = Some((
-                                ((b.min.0 + b.max.0) / 2.0) as f32,
-                                ((b.min.1 + b.max.1) / 2.0) as f32,
-                            ));
+                            let middle = turn.inverse()
+                                * hayro::vello_cpu::kurbo::Point::new(
+                                    (b.min.0 + b.max.0) / 2.0,
+                                    (b.min.1 + b.max.1) / 2.0,
+                                );
+                            center = Some((middle.x as f32, middle.y as f32));
                         }
                     }
                     let is_dot = text
@@ -802,10 +854,23 @@ impl<'a> Device<'a> for GlyphDevice {
         };
         // baseline direction of this run; device y grows downwards, so negate
         let angle = -(c[1] as f32).atan2(c[0] as f32);
+        if let Some(inks) = self.inks.as_mut() {
+            inks.push(match mode {
+                // A scan's own text layer is drawn so that nobody sees it.
+                GlyphDrawMode::Invisible => None,
+                _ => painted(glyph, transform, glyph_transform, paint),
+            });
+        }
         self.marked.inside.push(ends_of(&self.open));
         self.marked
             .drawn_by
             .push((self.marked.shows.len() as u32).saturating_sub(1));
+        self.marked.pens.push((c[4] as f32, c[5] as f32));
+        self.marked.unseen.push(match (mode, paint) {
+            (GlyphDrawMode::Invisible, _) => true,
+            (_, Paint::Color(color)) => color.to_rgba().components()[3] <= 0.0,
+            _ => false,
+        });
         self.glyphs.push(PositionedGlyph {
             x: center.map(|p| p.0).unwrap_or(c[4] as f32),
             y: center.map(|p| p.1).unwrap_or(c[5] as f32),
@@ -892,6 +957,40 @@ fn shape_recover(
     }
 }
 
+impl HayroDoc {
+    /// Page `index` drawn on `dev`, which keeps its letters.
+    fn read(&self, index: usize, mut dev: GlyphDevice) -> Result<GlyphDevice, RenderError> {
+        let page = self
+            .pdf
+            .pages()
+            .get(index)
+            .ok_or(RenderError::Page(index))?;
+        let (w, h) = page.render_dimensions();
+        let cache = InterpreterCache::new();
+        let mut ctx = Context::new(
+            page.initial_transform(true).to_kurbo(),
+            Rect::new(0.0, 0.0, w as f64, h as f64),
+            &cache,
+            page.xref(),
+            InterpreterSettings {
+                render_annotations: false,
+                ..InterpreterSettings::default()
+            },
+        );
+        // The page's content first, then its annotations, with where one
+        // ends and the other begins kept: Edit reads the page's own text
+        // only. A form filled in another editor draws its values in its
+        // fields' appearances, and those were read as page text, merged
+        // with the labels beside them into one paragraph (the owner's HR
+        // form, 2026-12-21).
+        interpret_page(page, &mut ctx, &mut dev);
+        dev.marked.page_glyphs = dev.glyphs.len();
+        dev.marked.page_shows = dev.marked.shows.len();
+        interpret_annotations(page, &mut ctx, &mut dev);
+        Ok(dev)
+    }
+}
+
 impl RenderDoc for HayroDoc {
     fn page_count(&self) -> usize {
         self.pdf.pages().len()
@@ -947,37 +1046,17 @@ impl RenderDoc for HayroDoc {
         &self,
         index: usize,
     ) -> Result<(Vec<PositionedGlyph>, MarkedGlyphs), RenderError> {
-        let page = self
-            .pdf
-            .pages()
-            .get(index)
-            .ok_or(RenderError::Page(index))?;
-        let (w, h) = page.render_dimensions();
-        let cache = InterpreterCache::new();
-        let mut ctx = Context::new(
-            page.initial_transform(true).to_kurbo(),
-            Rect::new(0.0, 0.0, w as f64, h as f64),
-            &cache,
-            page.xref(),
-            InterpreterSettings {
-                render_annotations: false,
-                ..InterpreterSettings::default()
-            },
-        );
-        let mut dev = GlyphDevice::default();
-        // The page's content first, then its annotations, with where one
-        // ends and the other begins kept: Edit reads the page's own text
-        // only. A form filled in another editor draws its values in its
-        // fields' appearances, and those were read as page text, merged
-        // with the labels beside them into one paragraph (the owner's HR
-        // form, 2026-12-21).
-        interpret_page(page, &mut ctx, &mut dev);
-        dev.marked.page_glyphs = dev.glyphs.len();
-        dev.marked.page_shows = dev.marked.shows.len();
-        interpret_annotations(page, &mut ctx, &mut dev);
-        let mut glyphs = dev.glyphs;
-        shape_recover(&mut glyphs, &dev.font_data, &dev.skeleton_fonts);
-        Ok((glyphs, dev.marked))
+        let dev = self.read(index, GlyphDevice::default())?;
+        let (glyphs, marked, _) = dev.finish();
+        Ok((glyphs, marked))
+    }
+
+    fn inked_glyphs(&self, index: usize) -> Result<crate::InkedGlyphs, RenderError> {
+        let dev = GlyphDevice {
+            inks: Some(Vec::new()),
+            ..GlyphDevice::default()
+        };
+        Ok(self.read(index, dev)?.finish())
     }
 
     fn looks(&self, index: usize) -> Result<crate::Looks, RenderError> {

@@ -478,8 +478,8 @@ export function LibraryPanel() {
     void (async () => {
       setMissing(null);
       try {
-        if (mustChooseAgain(meta, hit.key)) {
-          // Added by itself, in a browser that has since been reloaded: asked for again.
+        if (await mustChooseAgain(meta, hit.key)) {
+          // Added by itself, in a browser since reloaded, or saved again since: asked for again.
           const chosen = await chooseAgain(hit.key, hit.name);
           if (!chosen) return;
           await services.openFile(chosen, undefined, { page: hit.page });

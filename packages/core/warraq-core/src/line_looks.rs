@@ -1,6 +1,8 @@
 //! The stretches of a line that are set alike (`export.lines`): a bold word, a
 //! red one, a raised 2. The line keeps saying what most of it is set in; this
 //! says where that is not so.
+use std::collections::BTreeMap;
+
 use warraq_pdf::face::OriginalFace;
 use warraq_pdf::ownfont::PageFonts;
 use warraq_render::{Bitmap, GlyphLook, LookLine, Looks};
@@ -470,22 +472,32 @@ fn alike(a: &LineRun, b: &LineRun) -> bool {
 /// Lines from the top down, those that carry on from each other as one: a
 /// table's rule is drawn a cell at a time, and an underline a word at a time.
 fn joined(mut lines: Vec<LookLine>) -> Vec<LookLine> {
+    let row = |l: &LookLine| (l.y * 4.0).round() as i64;
     lines.sort_by(|a, b| {
-        let row = |l: &LookLine| (l.y * 4.0).round() as i64;
-        row(a).cmp(&row(b)).then(a.from.total_cmp(&b.from))
+        let across = a.from.total_cmp(&b.from);
+        across.then(row(a).cmp(&row(b)))
     });
     let mut out: Vec<LookLine> = Vec::with_capacity(lines.len());
+    // The line met last in each row. Two that stand side by side at nearly one
+    // height may be in two rows, and pieces of one line too.
+    let mut last: BTreeMap<(Option<[u8; 3]>, i64), usize> = BTreeMap::new();
     for l in lines {
-        match out.last_mut() {
-            Some(last)
-                if (last.y - l.y).abs() < 0.3
-                    && l.from - last.to < 0.6
-                    && last.color == l.color =>
-            {
-                last.to = last.to.max(l.to);
-                last.thick = last.thick.max(l.thick);
-            }
-            _ => out.push(l),
+        let at = row(&l);
+        let goes_on = |k: &usize| {
+            let before: &LookLine = &out[*k];
+            (before.y - l.y).abs() < 0.3 && l.from - before.to < 0.6
+        };
+        let near = (-2..=2).filter_map(|off| last.get(&(l.color, at + off)).copied());
+        let nearest = near.filter(goes_on).min_by(|a, b| {
+            let off = |k: &usize| (out[*k].y - l.y).abs();
+            off(a).total_cmp(&off(b))
+        });
+        if let Some(k) = nearest {
+            out[k].to = out[k].to.max(l.to);
+            out[k].thick = out[k].thick.max(l.thick);
+        } else {
+            last.insert((l.color, at), out.len());
+            out.push(l);
         }
     }
     out.sort_by(|a, b| a.y.total_cmp(&b.y));
@@ -597,6 +609,38 @@ mod tests {
             },
             None,
         )
+    }
+
+    #[test]
+    fn lines_side_by_side_are_two_at_any_height() {
+        let drawn = |(from, to, y): (f32, f32, f32)| LookLine {
+            from,
+            to,
+            y,
+            thick: 0.6,
+            color: Some([0, 0, 0]),
+        };
+        let found = |lines: &[(f32, f32, f32)]| -> Vec<(f32, f32)> {
+            let mut all = joined(lines.iter().copied().map(drawn).collect());
+            all.sort_by(|a, b| a.from.total_cmp(&b.from));
+            all.iter().map(|l| (l.from, l.to)).collect()
+        };
+        // A little higher, level or a little lower than the one beside it.
+        for k in -12..=12 {
+            let y = 218.625 + k as f32 / 20.0;
+            let two = [(207.0, 251.7, 218.625), (140.0, 177.3, y)];
+            assert_eq!(found(&two), [(140.0, 177.3), (207.0, 251.7)], "at {y}");
+            // And each of them drawn a word at a time.
+            let words = [
+                (207.0, 230.0, 218.625),
+                (140.0, 160.0, y),
+                (230.2, 251.7, 218.625),
+                (160.1, 177.3, y + 0.1),
+            ];
+            assert_eq!(found(&words), [(140.0, 177.3), (207.0, 251.7)], "at {y}");
+        }
+        // Further apart than one line's pieces are they are two.
+        assert_eq!(found(&[(10.0, 20.0, 50.0), (20.0, 30.0, 50.5)]).len(), 2);
     }
 
     #[test]

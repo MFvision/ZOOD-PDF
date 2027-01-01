@@ -3,6 +3,7 @@
 //!
 //! Everything here is pure Rust and compiles to native and wasm32 identically.
 pub mod bidi;
+pub mod copies;
 pub mod extract;
 pub mod fontfile;
 pub mod glyphshape;
@@ -15,6 +16,7 @@ pub mod search;
 pub mod shape;
 
 pub use bidi::{base_direction, is_rtl_char, visual_runs, visual_runs_in, Direction, VisualRun};
+pub use copies::second_copies;
 pub use extract::{
     clusters_to_logical, clusters_to_logical_mapped, lines_and_glyphs, reconstruct_lines,
     with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Turned,
