@@ -34,6 +34,8 @@ const DIGIT_LEVEL = 0.88;
 const ONE_WIDE = 0.48;
 /** A digit that is no 1 is this much wider than a 1, or more, in a face with a plain one. */
 const WIDER = 1.3;
+/** Two digits less unlike than this in their width are as wide as each other. */
+const ALIKE = 1.15;
 /** From the middle of one digit to the middle of the next it is less than this, in parts of their height, unless a space or a sign stands between: 0.94 at most in 74 faces upright, 1.02 and more with a space in most. */
 const SPACED = 0.97;
 /** A phone number in groups has more digits: it is the same without its spaces. */
@@ -44,6 +46,9 @@ const BRACKET_TALL = 1.08;
 /** A rule of a table is this thin beside its length, and runs through all of the line, or nearly. */
 const RULE_THIN = 0.1;
 const RULE_LONG = 0.8;
+/** Two rules that meet reach through this much of the cell or more both ways, and this little of their box is ink; of a digit's a quarter is, or more. */
+const CORNER_LONG = 0.6;
+const CORNER_INK = 0.15;
 /** How large a dot is, and how far from the digits' feet it stands; a comma hangs lower. */
 const DOT_LEAST = 0.05;
 const DOT_MOST = 0.3;
@@ -163,7 +168,10 @@ export function withSigns(page: GreyLine, word: LineWord, cell: Box = word.box):
   // Arabic turns brackets round, and «(1,100)» came back as «)1100(»: both are seen, so the number stands in them.
   const [open, close] = /[[\]]/.test(word.text) ? '[]' : '()';
   const text = opens && closes ? open + inner.word.text + close! : inner.word.text === bare ? word.text : '';
-  return { word: text && text !== word.text ? { ...word, text } : word, unclear: inner.unclear || !text };
+  // «(01)» came of (11): a 0 is wider than a 1 in any face.
+  const ones = seen?.wide.filter((_, k) => bare[k] === '1') ?? [];
+  const alike = /^\d+$/.test(bare) && bare.length === seen?.digits && ones.length > 0 && seen.wide.some((wide, k) => bare[k] === '0' && wide < ALIKE * Math.max(...ones));
+  return { word: text && text !== word.text ? { ...word, text } : word, unclear: inner.unclear || alike || !text };
 }
 
 /** `word`, a number or what came of one, checked against what its print shows (`withSigns`). */
@@ -223,7 +231,9 @@ function checked(word: LineWord, seen: Skeleton | null, shapes: readonly Shape[]
     // A 1 in italics leans a little and stands no taller than its neighbours: it is no stroke, and the number stays.
     const slashes = shapes.filter((s) => s.leans).every((s) => height(s) > 1.05 * tall || s.x1 - s.x0 >= 0.4 * height(s));
     const read = [...seen.signs].sort(([a], [b]) => a - b).every(([, sign], k) => sign !== '/' || '17'.includes(figures[places[k]!]!));
-    if (slashes && read) return as(written([...figures].filter((_, k) => !places.includes(k)).join(''), seen.signs));
+    const text = written([...figures].filter((_, k) => !places.includes(k)).join(''), seen.signs);
+    // What is left is checked like any other: «212110» came of 211.10, and was 212.10 (2027-01-01).
+    if (slashes && read && WELL_FORMED.test(text)) return checked({ ...word, text }, seen, shapes, 0, false);
   }
   const filled = figures.length < seen.digits && seen.apart && said.size <= seen.signs.size ? withOnes(figures, seen.thin) : null;
   if (filled) {
@@ -239,6 +249,9 @@ function checked(word: LineWord, seen: Skeleton | null, shapes: readonly Shape[]
 /** Whether a piece of ink is a line of the table, and none of the number's. */
 function isRule(shape: Shape, { width, height: high }: GreyLine): boolean {
   const wide = shape.x1 - shape.x0;
+  // Two lines that meet are one piece, as large as the cell: beside it the digits were too small to be any, and the 7 that came of 71 stood (2027-01-01).
+  const atEdges = (shape.x0 === 0 || shape.x1 === width) && (shape.y0 === 0 || shape.y1 === high);
+  if (atEdges && wide >= CORNER_LONG * width && height(shape) >= CORNER_LONG * high && shape.ink <= CORNER_INK * wide * height(shape)) return true;
   return (height(shape) >= RULE_LONG * high && wide <= RULE_THIN * height(shape)) || (wide >= RULE_LONG * width && height(shape) <= RULE_THIN * wide && (shape.y0 === 0 || shape.y1 === high));
 }
 
@@ -258,7 +271,7 @@ function withoutBrackets(shapes: readonly Shape[]): { shapes: readonly Shape[]; 
 export function piecesIn(page: GreyLine, word: LineWord): number {
   const cut = cutLine(page, [word.box[0] - 2, word.box[1], word.box[2] + 2, word.box[3]], false);
   if (!cut || cut.line.data.length > MOST_PIXELS) return 0;
-  const shapes = shapesOf(cut.line);
+  const shapes = shapesOf(cut.line).filter((shape) => !isRule(shape, cut.line));
   const tallest = Math.max(0, ...shapes.map(height));
   return shapes.filter((s) => height(s) >= DIGIT_TALL * tallest).length;
 }
@@ -293,6 +306,8 @@ interface Shape {
   leans: boolean;
   /** How far its middle lies to the left of its ends, beside its height, where it is one thin line from top to foot; 0 elsewhere. */
   bow: number;
+  /** How many pixels it has. */
+  ink: number;
 }
 
 const height = (s: Shape) => s.y1 - s.y0;
@@ -314,13 +329,14 @@ function shapesOf(line: GreyLine): Shape[] {
   for (let start = 0; start < ink.length; start += 1) {
     if (ink[start] !== 1) continue;
     const mark = out.length + 2;
-    const shape: Shape = { x0: width, y0: height, x1: 0, y1: 0, leans: false, bow: 0 };
+    const shape: Shape = { x0: width, y0: height, x1: 0, y1: 0, leans: false, bow: 0, ink: 0 };
     ink[start] = mark;
     queue.push(start);
     while (queue.length > 0) {
       const at = queue.pop()!;
       const x = at % width;
       const y = (at - x) / width;
+      shape.ink += 1;
       shape.x0 = Math.min(shape.x0, x);
       shape.x1 = Math.max(shape.x1, x + 1);
       shape.y0 = Math.min(shape.y0, y);
