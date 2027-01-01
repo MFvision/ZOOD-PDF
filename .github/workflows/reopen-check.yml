@@ -171,6 +171,18 @@ jobs:
           path: ${{ runner.temp }}/plain
           retention-days: 7
 
+  # Which screens and scales GitHub's Windows can be given.
+  scales:
+    needs: what
+    if: ${{ contains(inputs.parts, 'scales') }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci/last-test
+      - shell: pwsh
+        run: ./scripts/ci/last-test/scale.ps1
+
   # An update as a person lives it: 0.4.45 used for a while, then the new one
   # over it, as the app's own updater puts it there.
       - if: always()
