@@ -9,6 +9,31 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit: a CV beside its side column, and underlines at one height (2027-01-01, L54 and L59 of `docs/bugs/BUGS.md`)
+
+**L54.** In a CV with a side column a paragraph came apart into a text for each of its lines, so a longer correction of one
+ran into the margin and the others made no room. Three causes, all measured:
+
+- A line with nothing beside it in the other column counted as a line across the page, and the next one as another
+  column's. It is its column's now when it fits between what stands beside the column (`edit_paragraphs`).
+- Two columns at one line spacing look like a table without rules. A sentence that goes on through the "rows" of such a
+  table, in lines that had no room for the next word, is one text (`runs_through` in `line_ends.rs`). A table whose rows
+  are drawn keeps its cells whatever they say.
+- What stands beside one line of a text ends the room of its other lines too: a narrow text lost its line ends when a
+  correction beside it took another line.
+
+On 192 made-up pages (CVs, news, tables; 1,440 paragraphs) 258 were cut before and 102 are now: 46 on pages with no space
+between the paragraphs, 48 in tables (the same as before), 8 in Arabic CVs where the first line ends with its sentence and
+fills its column, which a cell may do too. Of 770 other PDFs 22 read differently, each better, seven of our own help
+guides among them, where a picture stands beside the text.
+
+**L59.** An underline was lost when its words were moved to within a hair of the height of another underline, to the left of
+it, and then corrected: the two were read as one long line, under nobody's words (`joined` in `line_looks.rs`). 16 of 704
+tries before, none now.
+
+Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
+letters' size from the next is read as running lines (older; 124 cells on the same pages).
+
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 
 Correcting the first cell of a table without rules could set the heading over it anew, in another
