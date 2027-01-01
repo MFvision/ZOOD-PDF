@@ -1,0 +1,51 @@
+L75: a file whose index is wrong in places converts to Word and PowerPoint as a picture with hidden words
+Fourth judge, 2027-01-01 about 05:10 to 05:50 UTC, Linux. Found while comparing the joined version's Word files with the passed ones.
+
+1. How it was found
+   143-file Word sweep (conv2.sh; 185 Word files with the chart pages) on the joined 00faca8d against PR 169's 35e84284:
+   184 of 185 the same byte for byte in every document part. One differs:
+   tests/corpus/arabic/realworld/C_lo_bug119606_seventeen_macos_arabic_fonts_lo7.5dev.pdf
+     35e84284: 15 text boxes, 935 letters, no picture.
+     00faca8d: the same 935 letters, but a page picture (word/media/page1.png, the whole page with all 17 lines drawn)
+               behind them and 32 runs with <w14:textFill><w14:noFill/> (words there to find and copy, not to see).
+
+2. The engine call behind it: export.picture = "the page without its text"
+   /mnt/project-files/judge4/pr174/pic.mjs <core-wasm dir> <pdf>   dark dots (under 128) at scale 1
+     file                                   35e84284   00faca8d   the whole page
+     C_lo_bug119606_seventeen...pdf                 0     13,322       13,322
+     chrome-sound.pdf (a Chrome page)               0          0        6,745
+     chrome-one-entry.pdf (one entry 3 too large)   0      6,783        6,745
+     chrome-all-entries.pdf (all 40 too large)  refused    6,783        6,745
+   Every other build I have (PR 160, 163, 169, 176, page turns: 12 builds) gives 0 for the first file.
+
+3. Which commit
+   native example bare_ink.rs (same folder; run.sh) over 408 pages of the 252 sample PDFs, pages whose picture without
+   text has as many dark dots as the whole page:
+     2987134a (the joined branch before PR 174)      109 pages (pages with no text of their own)
+     33d39f5b (the join of PR 174)                   110: the 17-fonts file added
+     229d2988 (PR 174's own head)                    110
+     00faca8d                                        110
+   So it comes with PR 174 itself, not with the joining.
+
+4. Cause, read in the code (not a repair, for the fixer)
+   The file has 17 of 94 index entries that point at a remark line ("% PDFWriterImpl: ...") in front of the object, so since
+   L34's repair it counts as mended. warraq-core/src/lib.rs, open_renderer (commit 8078b649):
+       if let Some(safe) = pdf.for_rasterizer()? {
+           let safe = match PdfDocument::open(bytes, password) {
+               Ok(copy) => copy.for_rasterizer()?.unwrap_or(safe),
+   `bytes` is the copy with the text taken out. It was written afresh, so it is sound, for_rasterizer answers None for it,
+   and unwrap_or(safe) draws the ORIGINAL with all its text. warraq-pdf/src/rasterizer.rs: for_rasterizer answers for
+   every file with `self.mended`.
+   The stripped copy itself is right: bare_dump.rs writes it out; 420 text operations cut, and PDFium, poppler and both
+   engines draw no letter of it.
+
+5. What people get
+   PDF to Word with the layout kept, and PDF to PowerPoint: each page is a picture with its words unseen over it. Nothing
+   is lost and the words can be found and copied, but they cannot be seen to be changed, which is what the conversion is
+   for. The same picture gives Word and PowerPoint the colour of the text and the colours behind table cells.
+   Edit text: the saved file is the same before and after PR 174 in 22 corrections on two such files (not looked at on
+   the screen).
+   Who meets it: files whose index is wrong in places. The repository has one real one (made by a LibreOffice test
+   build); PR 174's own rows L34 and L35 are about such files.
+
+Not tried: Windows, Mac, the iPhone converter, the real app's Convert window (the sweep runs the app's export code in Node).
