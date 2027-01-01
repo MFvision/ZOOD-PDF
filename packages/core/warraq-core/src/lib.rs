@@ -6,7 +6,7 @@ use std::sync::Arc;
 use warraq_pdf::PdfDocument;
 use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
-    find_in_lines, reconstruct_lines, with_actual_text_and_homes, PositionedGlyph,
+    find_in_lines, reconstruct_lines, second_copies, with_actual_text_and_homes, PositionedGlyph,
     SearchNormalization, TextLine,
 };
 
@@ -120,6 +120,23 @@ struct PageGlyphs {
     /// the pen stood as each operator began.
     drawn_by: Vec<u32>,
     shows: Vec<(f32, f32)>,
+    /// Glyphs left out as second copies of others (`second_copies`): where
+    /// the middle of the one that is read is, and the copy.
+    copies: Vec<((f32, f32), PositionedGlyph)>,
+}
+
+/// The corners of the box a letter stands in: as far as it moves the pen, and
+/// as high as `reconstruct_lines` gives a line.
+pub(crate) fn glyph_corners(g: &PositionedGlyph) -> [(f32, f32); 4] {
+    let (s, c) = g.angle.sin_cos();
+    let at = |on: f32, down: f32| (g.x + on * c + down * s, g.y + down * c - on * s);
+    let (end, top, foot) = (g.advance.max(0.0), -g.size, 0.2 * g.size);
+    [at(0.0, top), at(end, top), at(end, foot), at(0.0, foot)]
+}
+
+fn glyph_middle(g: &PositionedGlyph) -> (f32, f32) {
+    let [(ax, ay), _, (bx, by), _] = glyph_corners(g);
+    ((ax + bx) / 2.0, (ay + by) / 2.0)
 }
 
 /// The document drawn without its text (`export.picture`), made once when
@@ -269,6 +286,23 @@ impl Document {
         }
     }
 
+    /// `mark_lines`, and the glyphs of the page that no reading takes, as
+    /// they are second copies of others (a title's shadow), from one reading
+    /// of the page. Each comes with the middle of the one that is read, from
+    /// the top of the page down by those: what is found in the text is there
+    /// as well.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn mark_lines_and_copies(
+        &self,
+        index: usize,
+    ) -> Result<(Vec<TextLine>, Vec<((f32, f32), PositionedGlyph)>), CoreError> {
+        let mut page = self.read_glyph_sets(index, &[Reading::Marks])?;
+        let marks = page.sets.pop().unwrap_or_default();
+        page.copies
+            .sort_by(|((_, a), _), ((_, b), _)| a.total_cmp(b));
+        Ok((reconstruct_lines(&marks.glyphs), page.copies))
+    }
+
     /// What the page draws besides text: its lines along the axes (table
     /// rules, form boxes) and its pictures, in the same space as `text_lines`.
     pub fn drawing(&self, index: usize) -> Result<warraq_render::Drawing, CoreError> {
@@ -395,12 +429,17 @@ impl Document {
             })
             .collect();
         let page_glyphs = marked.page_glyphs.min(glyphs.len());
+        // Words drawn twice, for a shadow or to look bold, are read once.
+        let copies = second_copies(&glyphs, &marked.unseen, |n| {
+            let block = held[n].map_or(0, |id| u64::from(id) + 1);
+            block << 2 | u64::from(is_mark[n]) << 1 | u64::from(n < page_glyphs)
+        });
         // Glyphs inside `/ActualText` read as that text — when the sequences
         // pair; otherwise as they are.
         let texts: Option<Vec<Option<String>>> =
             sequences.map(|s| s.into_iter().map(|s| s.actual_text).collect());
         let take = |wanted: &mut dyn Iterator<Item = usize>| {
-            let members: Vec<usize> = wanted.collect();
+            let members: Vec<usize> = wanted.filter(|&n| copies[n].is_none()).collect();
             let (glyphs, inside): (Vec<_>, Vec<_>) = members
                 .iter()
                 .map(|&n| (glyphs[n].clone(), inside[n].clone()))
@@ -446,6 +485,10 @@ impl Document {
             .into_iter()
             .map(|(id, members)| (id, take(&mut members.into_iter()).glyphs))
             .collect();
+        let copies = (copies.iter().enumerate())
+            .filter_map(|(n, twin)| Some((glyph_middle(&glyphs[(*twin)?]), glyphs[n].clone())))
+            .filter(|(_, copy)| copy.text.as_ref().is_none_or(|t| !t.trim().is_empty()))
+            .collect();
         let (mut drawn_by, mut shows) = (marked.drawn_by, marked.shows);
         drawn_by.truncate(page_glyphs);
         shows.truncate(marked.page_shows);
@@ -455,6 +498,7 @@ impl Document {
             blocks,
             drawn_by,
             shows,
+            copies,
         })
     }
 
