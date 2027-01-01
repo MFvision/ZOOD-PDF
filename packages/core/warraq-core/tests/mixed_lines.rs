@@ -22,6 +22,7 @@ const FOLDER: &str = concat!(
 const PAPERS: &str = "office-papers";
 const TWO_LANGUAGES: &str = "two-languages";
 const NUMBERS: &str = "numbers";
+const SET_FROM_THE_LEFT: &str = "set-from-the-left";
 
 /// What was typed on the page: what it is, which way it runs, its words.
 struct Typed {
@@ -50,6 +51,7 @@ fn typed(name: &str) -> Vec<Typed> {
     let texts = match name {
         PAPERS => 227,
         NUMBERS => 192,
+        SET_FROM_THE_LEFT => 87,
         _ => 146,
     };
     assert_eq!(typed.len(), texts);
@@ -112,6 +114,19 @@ fn a_number_that_stands_by_itself_is_read_as_it_was_typed() {
         let blanks = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
         let lines = &pages[typed.page];
         lines.iter().any(|line| blanks(line) == typed.text)
+    });
+    assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
+}
+
+/// A careful writer sets "050 555 0134" from the left in an Arabic page, and the
+/// foot of a letter has its addresses at the left edge. They were read from
+/// their other end for a day: the number because its last group begins with a 0
+/// as well, the addresses for the edge they begin at.
+#[test]
+fn what_an_arabic_page_has_set_from_the_left_is_read_as_it_was_typed() {
+    let pages = lines_of(&open(SET_FROM_THE_LEFT));
+    let wrong = missing(&typed(SET_FROM_THE_LEFT), |typed| {
+        pages[typed.page].contains(&typed.text)
     });
     assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
 }
