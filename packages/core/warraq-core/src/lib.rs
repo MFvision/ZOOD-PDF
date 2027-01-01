@@ -125,6 +125,62 @@ struct GlyphSet {
     from: Vec<(usize, Option<usize>)>,
 }
 
+/// How much nearer, in ems, a sign stands to its own letter than to another.
+const NEARER: f32 = 0.05;
+
+/// `places` with each dot or vowel sign given the place of the letter it is
+/// drawn for: the nearest of the two that were drawn before and after it. One
+/// that stands as near to both keeps none.
+///
+/// Told by its own ink, the tanween at the end of «كِتَابٍ» hangs out of the
+/// word by a thirtieth of its size in Amiri: taken for the next word's, it was
+/// left out of the mark, and how a compiler rounds could decide it (L114,
+/// 2027-01-01).
+fn signs_with_their_letters(
+    glyphs: &[warraq_text::PositionedGlyph],
+    inks: &[Option<[f32; 4]>],
+    mut places: Vec<Option<(f32, f32)>>,
+) -> Vec<Option<(f32, f32)>> {
+    let blank = |k: usize| {
+        glyphs[k]
+            .text
+            .as_deref()
+            .is_some_and(|t| t.trim().is_empty())
+    };
+    let letters: Vec<usize> = (0..glyphs.len())
+        .filter(|k| places[*k].is_some() && !blank(*k))
+        .collect();
+    for k in 0..glyphs.len() {
+        let (None, Some(Some(ink))) = (places[k], inks.get(k)) else {
+            continue;
+        };
+        let sign = ((ink[0] + ink[2]) / 2.0, (ink[1] + ink[3]) / 2.0);
+        let next = letters.partition_point(|l| *l < k);
+        let near = [next.checked_sub(1), Some(next)];
+        let near = near.into_iter().flatten().filter_map(|n| letters.get(n));
+        // How far outside the letter's room the sign stands, along its line.
+        let mut near: Vec<(f32, usize)> = near
+            .filter_map(|l| {
+                let g = &glyphs[*l];
+                let (s, c) = g.angle.sin_cos();
+                let (dx, dy) = (sign.0 - g.x, sign.1 - g.y);
+                let (along, across) = (dx * c - dy * s, dx * s + dy * c);
+                let (from, to) = (g.advance.min(0.0), g.advance.max(0.0));
+                let away = (from - along).max(along - to).max(0.0) / g.size;
+                (away <= 1.0 && across.abs() <= 1.5 * g.size).then_some((away, *l))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let own = match near[..] {
+            [(_, l)] => Some(l),
+            [(a, l), (b, _)] if b - a > NEARER => Some(l),
+            _ => None,
+        };
+        places[k] = own.and_then(|l| places[l]);
+    }
+    places
+}
+
 /// One reading of a page's glyphs.
 #[derive(Default)]
 struct PageGlyphs {
@@ -390,6 +446,7 @@ impl Document {
                 wide.then(|| (g.x + half * g.angle.cos(), g.y - half * g.angle.sin()))
             })
             .collect();
+        let places = signs_with_their_letters(&glyphs, &inks, places);
         let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
         let mut out = vec![];
         for set in page.sets {
