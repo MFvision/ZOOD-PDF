@@ -70,7 +70,7 @@ pub use ops::{append_line, append_line_in_color, erase_area, replace_paragraph, 
 pub use outline::Bookmark;
 pub use pages::{combine, Margins};
 pub use pagework::PageBefore;
-pub use redaction::{RedactMark, RedactReport, WaitingRedaction};
+pub use redaction::{RedactMark, RedactReport, SignOf, WaitingRedaction};
 pub use text_walk::{locate_show_runs, Matrix, ShowRun};
 
 #[derive(Debug, thiserror::Error)]

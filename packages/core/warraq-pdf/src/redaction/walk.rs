@@ -76,6 +76,7 @@ pub(super) struct Counts {
     pub images: usize,
     pub images_removed: usize,
     pub paths: usize,
+    pub between: usize,
 }
 
 /// The resource groups whose members are redrawn from copies, and the fonts,
@@ -152,6 +153,8 @@ pub(super) struct Marks {
     /// Points in letters that go though no box holds enough of them, from the
     /// left: a page has a hundred thousand letters to ask about.
     letters: Vec<(f32, f32)>,
+    /// The signs whose letter is known, from the left.
+    signs: Vec<Sign>,
 }
 
 impl Marks {
@@ -159,6 +162,7 @@ impl Marks {
         Marks {
             boxes,
             letters: Vec::new(),
+            signs: Vec::new(),
         }
     }
 
@@ -251,6 +255,10 @@ enum Placing {
     Shown(Box<Shown>),
 }
 
+/// Where the pen stood before a dot or a vowel sign, and before the letter it
+/// belongs to.
+pub(super) type Sign = ((f32, f32), (f32, f32));
+
 /// A glyph that moves the pen, as the dots beside it see it.
 #[derive(Clone, Copy)]
 struct Letter {
@@ -300,7 +308,16 @@ fn neighbours(letters: &[Option<Letter>]) -> Vec<(Option<usize>, Option<usize>)>
 /// lie well under the line. Judged by that point alone, the dots of a
 /// redacted word stayed on the page, and the word above it lost its own
 /// (2027-01-01).
-fn goes(g: &Placed, inside: Option<usize>, beside: [Option<&Letter>; 2]) -> bool {
+///
+/// One that stands right between a letter that goes and one that stays goes
+/// too, unless `signs` says whose it is; each that went so adds to `between`.
+fn goes(
+    g: &Placed,
+    inside: Option<usize>,
+    beside: [Option<&Letter>; 2],
+    signs: &[Sign],
+    between: &mut usize,
+) -> bool {
     let em = (g.em.0 * g.em.0 + g.em.1 * g.em.1).sqrt();
     if em.is_nan() || em <= 1e-6 {
         return g.cut;
@@ -336,8 +353,63 @@ fn goes(g: &Placed, inside: Option<usize>, beside: [Option<&Letter>; 2]) -> bool
     let Some(least) = near.iter().map(|(_, d)| *d).reduce(f32::min) else {
         return g.cut;
     };
-    let taken = near.iter().any(|(l, d)| *d <= least + 0.05 && l.cut);
+    let over: Vec<&Letter> = near
+        .iter()
+        .filter(|(_, d)| *d <= least + 0.05)
+        .map(|(l, _)| *l)
+        .collect();
+    let mut taken = over.iter().any(|l| l.cut);
+    if taken && over.iter().any(|l| !l.cut) {
+        match owner(g.at, &over, signs) {
+            Some(own) => taken = own.cut,
+            None => *between += 1,
+        }
+    }
     taken || (least > 0.05 && g.cut)
+}
+
+/// Two points of a page within this, in points, are one: the reader that
+/// draws the letters and this one each add up the same advances.
+const SAME_POINT: f32 = 0.05;
+/// Signs looked at for one place. A letter carries two or three.
+const MAX_SIGNS_AT: usize = 8;
+
+/// Which of `over` the sign drawn at `at` belongs to, as `signs` (from the
+/// left) has it; none when it is not told there, or not plainly.
+fn owner<'l>(at: (f32, f32), over: &[&'l Letter], signs: &[Sign]) -> Option<&'l Letter> {
+    let same = |a: (f32, f32), b: (f32, f32)| {
+        (a.0 - b.0).abs() <= SAME_POINT && (a.1 - b.1).abs() <= SAME_POINT
+    };
+    let first = signs.partition_point(|s| s.0 .0 < at.0 - SAME_POINT);
+    let mut own: Option<&'l Letter> = None;
+    for (k, (sign, letter)) in signs[first..]
+        .iter()
+        .take_while(|s| s.0 .0 <= at.0 + SAME_POINT)
+        .enumerate()
+    {
+        if k >= MAX_SIGNS_AT {
+            return None;
+        }
+        if !same(*sign, at) {
+            continue;
+        }
+        let mut of = over.iter().filter(|l| same(l.at, *letter));
+        let (Some(l), None) = (of.next(), of.next()) else {
+            return None;
+        };
+        // Drawn from where its letter begins or ends, as every program that
+        // moves the pen to the letter first does. From anywhere else (the dots
+        // of Nastaliq hang far from their letter), its ink alone is no proof.
+        if !same(at, l.at) && !same(at, l.end) {
+            return None;
+        }
+        // Two signs at one place that are not one letter's: not told.
+        if own.is_some_and(|o| !same(o.at, l.at)) {
+            return None;
+        }
+        own = Some(l);
+    }
+    own
 }
 
 /// How text is set.
@@ -572,15 +644,19 @@ impl<'a> Walker<'a> {
         pdf: &'a mut PdfDocument,
         marks: &[Rect],
         letters: &[(f32, f32)],
+        signs: &[Sign],
         seen: Rect,
     ) -> Self {
         let mut letters = letters.to_vec();
         letters.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut signs = signs.to_vec();
+        signs.sort_by(|a, b| a.0 .0.total_cmp(&b.0 .0));
         Self {
             pdf,
             marks: Marks {
                 boxes: marks.to_vec(),
                 letters,
+                signs,
             },
             masked: false,
             around: Around {
@@ -1444,7 +1520,8 @@ impl<'a> Walker<'a> {
             }
             let of = |k: Option<usize>| k.and_then(|k| letters[k].as_ref());
             let owner = [of(at.0).or(before), of(at.1).or(after)];
-            shown.glyphs[i].cut = goes(g, own, owner);
+            let between = &mut self.counts.between;
+            shown.glyphs[i].cut = goes(g, own, owner, &self.marks.signs, between);
         }
         for range in &shown.whole {
             if shown.glyphs[range.clone()].iter().any(|g| g.cut) {

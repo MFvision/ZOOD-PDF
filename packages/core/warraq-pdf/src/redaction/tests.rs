@@ -586,14 +586,14 @@ fn redactions_that_wait_in_the_file_are_applied_and_the_rest_left_waiting() {
 
     // The feet of "Bravo" alone are under its mark: without a point in each
     // letter they stay.
-    let (bytes, report) = doc.waiting_applied(&all[..2], &[]).unwrap();
+    let (bytes, report) = doc.waiting_applied(&all[..2], &[], &[]).unwrap();
     assert_eq!((report.glyphs, report.annotations), (5, 2), "{report:?}");
     assert!(readable(&bytes).contains("Bravo Keep"));
 
     let letters: Vec<(usize, (f32, f32))> = (0..5)
         .map(|i| (0, (42.5 + 5.0 * i as f32, 792.0 - 654.0)))
         .collect();
-    let (bytes, report) = doc.waiting_applied(&all[..2], &letters).unwrap();
+    let (bytes, report) = doc.waiting_applied(&all[..2], &letters, &[]).unwrap();
     assert_eq!(report.glyphs, 10, "{report:?}");
     let text = readable(&bytes);
     for word in ["Alpha", "Bravo", "/NM(one)", "Popup"] {
@@ -635,7 +635,7 @@ fn a_protected_file_keeps_its_protection_when_a_redaction_is_applied() {
         held.set("Annots", vec![Object::Dictionary(mark)]);
         let all = doc.waiting_redactions().unwrap();
         assert_eq!(all.len(), 1, "{name}");
-        let (bytes, _) = doc.waiting_applied(&all, &[]).unwrap();
+        let (bytes, _) = doc.waiting_applied(&all, &[], &[]).unwrap();
         assert!(PdfDocument::open(bytes.clone(), Some("another")).is_err());
         let again = PdfDocument::open(bytes, Some("warraq")).unwrap();
         assert!(again.was_encrypted());

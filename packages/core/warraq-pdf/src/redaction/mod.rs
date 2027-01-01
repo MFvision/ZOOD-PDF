@@ -73,6 +73,18 @@ pub struct RedactReport {
     pub comments: usize,
     /// And the boxes of a form, with what was filled in.
     pub fields: usize,
+    /// Dots and vowel signs taken out because they stand right between a
+    /// letter that goes and one that stays, and nobody said whose they are.
+    pub between: usize,
+}
+
+/// A dot or a vowel sign of page `page` whose letter is known. Both are where
+/// the pen stood before they were drawn, in points from the page's top-left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SignOf {
+    pub page: usize,
+    pub sign: (f32, f32),
+    pub letter: (f32, f32),
 }
 
 impl RedactReport {
@@ -82,6 +94,7 @@ impl RedactReport {
         self.images += c.images;
         self.images_removed += c.images_removed;
         self.paths += c.paths;
+        self.between += c.between;
     }
 }
 
@@ -143,6 +156,8 @@ struct Work {
     marks: Vec<Rect>,
     /// Points in letters that go though no mark holds enough of them.
     letters: Vec<(f32, f32)>,
+    /// The signs whose letter is known.
+    signs: Vec<walk::Sign>,
     /// Painted over every mark.
     fill: Option<[f32; 3]>,
     /// The waiting redactions applied, by their place among the annotations.
@@ -182,6 +197,18 @@ impl PdfDocument {
         marks: &[RedactMark],
         fill: Option<[f32; 3]>,
     ) -> Result<(Vec<u8>, RedactReport)> {
+        self.redacted_knowing(marks, fill, &[])
+    }
+
+    /// As [`Self::redacted`], with the letters that `signs` belong to known: a
+    /// sign between a letter that goes and one that stays then goes with its
+    /// own, where it would go with either.
+    pub fn redacted_knowing(
+        &self,
+        marks: &[RedactMark],
+        fill: Option<[f32; 3]>,
+        signs: &[SignOf],
+    ) -> Result<(Vec<u8>, RedactReport)> {
         if self.was_encrypted {
             return Err(Error::Edit(
                 "E_PROTECTED: a protected file cannot be redacted without losing its password"
@@ -196,7 +223,22 @@ impl PdfDocument {
             };
             (page, work)
         });
-        self.redact_pages(pages.collect())
+        let mut pages = pages.collect();
+        self.know_signs(&mut pages, signs)?;
+        self.redact_pages(pages)
+    }
+
+    fn know_signs(&self, pages: &mut BTreeMap<usize, Work>, signs: &[SignOf]) -> Result<()> {
+        for of_page in signs.chunk_by(|a, b| a.page == b.page) {
+            let page = of_page[0].page;
+            if let Some(work) = pages.get_mut(&page) {
+                let [cx0, _, _, cy1] = self.display_frame(page)?.crop;
+                let user = |(x, y): (f32, f32)| (cx0 + x, cy1 - y);
+                let signs = of_page.iter().map(|s| (user(s.sign), user(s.letter)));
+                work.signs.extend(signs);
+            }
+        }
+        Ok(())
     }
 
     fn redact_pages(&self, pages: BTreeMap<usize, Work>) -> Result<(Vec<u8>, RedactReport)> {
@@ -287,13 +329,15 @@ impl PdfDocument {
     /// itself (its own colour and words), and gone as an annotation. Those
     /// not chosen still wait. `letters` are points on a page, from its
     /// top-left: a letter that holds one is taken out too, for a mark drawn
-    /// by hand, which takes every letter it touches.
+    /// by hand, which takes every letter it touches. `signs`: see
+    /// [`Self::redacted_knowing`].
     ///
     /// A protected file keeps its own protection.
     pub fn waiting_applied(
         &self,
         chosen: &[WaitingRedaction],
         letters: &[(usize, (f32, f32))],
+        signs: &[SignOf],
     ) -> Result<(Vec<u8>, RedactReport)> {
         if self.was_encrypted && self.sealer.is_none() {
             return Err(Error::Edit(
@@ -322,6 +366,7 @@ impl PdfDocument {
                 work.letters.push((cx0 + x, cy1 - y));
             }
         }
+        self.know_signs(&mut pages, signs)?;
         self.redact_pages(pages)
     }
 
@@ -405,7 +450,7 @@ impl PdfDocument {
         let mut looks = self.looks_of(page_id, &work.applied);
         let content = self.content_as_one(page_id)?;
         let resources = self.page_resources(page_id).cloned().unwrap_or_default();
-        let mut walker = Walker::new(self, &work.marks, &work.letters, seen);
+        let mut walker = Walker::new(self, &work.marks, &work.letters, &work.signs, seen);
         let outcome = walker.walk(&content, &resources, Matrix::IDENTITY, 0)?;
         report.add(walker.counts);
         let inner = std::mem::take(&mut walker.inner);
