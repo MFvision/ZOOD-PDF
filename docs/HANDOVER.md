@@ -104,7 +104,9 @@ was kept is now done first when the next key, turn of the wheel or press comes (
 Seen on Linux, Chromium: 8 random keys up to 25 ms apart, the processor slowed 4 times and the
 machine busy: 9 of 57 runs ended on a wrong page before, 0 of 56 now. Tests, which fail without it:
 `reader-basics.spec.ts` "keys pressed on a busy computer are done in the order they were pressed"
-and one in `journeys.test.ts`. Built on G23's repair (25f05d85). Not run on Windows or a Mac.
+and one in `journeys.test.ts`. An arrow to the side, which EmbedPDF turns the page with, did not wait for
+keys kept before it, and those were then lost (1 more of 57 runs): it waits behind them now (`afterOthers`), with a
+test in both files. Built on G23's repair (e3cc579f). Not run on Windows or a Mac.
 
 ## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
 

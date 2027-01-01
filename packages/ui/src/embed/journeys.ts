@@ -192,7 +192,14 @@ export function installJourneys(registry: PluginRegistry): () => void {
     keep(move);
     return true;
   };
-  setOnItsWay(onItsWay);
+  /** An arrow to the side, which EmbedPDF turns the page with: at once, and those kept before it were lost (L127). */
+  const afterKept = (move: () => void) => {
+    doDue();
+    if (kept.length === 0) return false;
+    keep(move);
+    return true;
+  };
+  setOnItsWay(onItsWay, afterKept);
   // On the way only, since a listener that may refuse the wheel makes scrolling
   // wait for it: the turn that ends the way is taken in, or the browser goes on
   // scrolling from where the view was.
