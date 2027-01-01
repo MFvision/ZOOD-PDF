@@ -161,6 +161,27 @@ export function readingKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaK
   }
 }
 
+/** When the person last moved the pages: the wheel, a finger or a reading key. */
+let movedAt = -Infinity;
+
+/** Notes when the person moves the pages (`movedSince`). Returns the unsubscribe. */
+export function watchMoves(): () => void {
+  const moved = (event: Event) => {
+    if (event instanceof KeyboardEvent && readingKey(event) === null) return;
+    movedAt = performance.now();
+  };
+  const moves = ['wheel', 'touchmove', 'keydown'] as const;
+  for (const move of moves) window.addEventListener(move, moved, { capture: true, passive: true });
+  return () => {
+    for (const move of moves) window.removeEventListener(move, moved, true);
+  };
+}
+
+/** Whether the person has moved the pages since then (`performance.now()`). */
+export function movedSince(time: number): boolean {
+  return movedAt >= time;
+}
+
 /** One press of an arrow key, as a browser scrolls for it. */
 const LINE = 40;
 
@@ -223,6 +244,33 @@ function holdAt(scroller: HTMLElement, place: number): void {
   hold();
 }
 
+/** The longest a browser glides for one press of a key, in milliseconds, and how long it lies still when it is done. */
+const GLIDE_MS = 500;
+const GLIDED_MS = 80;
+
+/** The last key left to the browser, which glides the pages for it. */
+let glide: { scroller: HTMLElement; since: number } | null = null;
+
+/**
+ * Resolves once the pages are where the last key takes them: at once, unless
+ * the browser is gliding there. Another tab clicked within that moment took
+ * down the page the glide started from, and the file came back a page behind
+ * (row G23, 2027-01-01).
+ */
+export async function glided(): Promise<void> {
+  const mine = glide;
+  if (!mine) return;
+  const until = mine.since + GLIDE_MS;
+  let top = mine.scroller.scrollTop;
+  let moved = performance.now();
+  while (performance.now() < until && performance.now() - moved < GLIDED_MS) {
+    await new Promise((resolve) => setTimeout(resolve, 16));
+    if (mine.scroller.scrollTop === top) continue;
+    top = mine.scroller.scrollTop;
+    moved = performance.now();
+  }
+}
+
 /**
  * Does what a reading key asks of the pages; true when it was done here (the
  * key is then taken). `onPages`: the keyboard is already on the pages'
@@ -262,7 +310,10 @@ export function readOn(registry: PluginRegistry, reading: Reading, onPages: bool
     holdAt(scroller, Math.max(0, scroller.scrollTop + (down ? step : -step)));
     return true;
   }
-  if (onPages) return false;
+  if (onPages) {
+    glide = { scroller, since: performance.now() };
+    return false;
+  }
   scroller.scrollTop += down ? step : -step;
   return true;
 }
