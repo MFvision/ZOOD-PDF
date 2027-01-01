@@ -49,6 +49,21 @@ are of those days.
 - What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
   in English.
 
+## The iPad that stopped answering as a file opened (2026-12-31 and 2027-01-01, same branch)
+
+- Held upright, an iPad's three columns were asked for first and put right while they were being laid
+  out. About one start in three, the window and its columns then asked each other for a new layout
+  without end, for up to 80 seconds. `LibraryShell` now builds the split view once the width and the
+  document it opens with are known (`columns(for:)`). Measured on GitHub's simulated iPad (13-inch):
+  19 starts and 72 openings from the Library without it (runs 53071513619, 53076451117). Not tried on
+  a real iPad, nor on the smaller ones.
+- Home and My documents made a bookmark for every row each time it was drawn; now only when it is used.
+- The number pad covered Cancel on Go to page on an iPad: fields for a number use `.digits`.
+- "رقم الفاتورة" (the invoice's number) opened Quick tools: رقم, حول, قسم and فصل are commands only when
+  a page or a file follows (`CommandBook.alsoWords`).
+- To look into such a stop again: `-warraqHoldups <file>` writes down each time the screen did not
+  answer, with how much was computed. Much computed is the app; little is a slow Mac.
+
 ## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
 
 - Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
