@@ -40,10 +40,10 @@ index a20d43e0..ca7183bc 100644
  
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..38d761a4
+index 00000000..505ac72b
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,121 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
@@ -69,6 +69,20 @@ index 00000000..38d761a4
 +  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 +  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
 +  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
++  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder name, int max);
++  public static string All() {
++    var said = new StringBuilder();
++    EnumWindows((hwnd, data) => {
++      if (!IsWindowVisible(hwnd)) return true;
++      uint pid; GetWindowThreadProcessId(hwnd, out pid);
++      var name = new StringBuilder(64); GetClassNameW(hwnd, name, 64);
++      var title = new StringBuilder(128); GetWindowTextW(hwnd, title, 128);
++      string process = "?"; try { process = Process.GetProcessById((int)pid).ProcessName; } catch { }
++      said.Append(process + " [" + name + "] '" + title + "'; ");
++      return true;
++    }, IntPtr.Zero);
++    return said.ToString();
++  }
 +  // Windows' own dialogs have the class #32770, whoever asked for them.
 +  public static IntPtr Find(string process) {
 +    IntPtr found = IntPtr.Zero;
@@ -142,7 +156,9 @@ index 00000000..38d761a4
 +        $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 +        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 +        $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-+        $bitmap.Save($rest); $graphics.Dispose(); $bitmap.Dispose()
++        $bitmap.Save($rest)
++        $small = New-Object System.Drawing.Bitmap $bitmap, ([int]($bounds.Width * 0.7)), ([int]($bounds.Height * 0.7))
++        $small.Save(($rest -replace 'png$', 'jpg'), [System.Drawing.Imaging.ImageFormat]::Jpeg); $small.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
 +        $answers.WriteLine('ok')
 +      }
 +      default { $answers.WriteLine("error no request called $verb") }
@@ -151,10 +167,10 @@ index 00000000..38d761a4
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..2293f342
+index 00000000..a4a7e8ad
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,231 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -373,6 +389,8 @@ index 00000000..2293f342
 +    if (info.status !== info.expectedStatus) {
 +      await hands(`screen ${info.outputPath('screen.png')}`).catch(() => undefined);
 +      console.log(`windows: ${await hands('windows').catch(String)}`);
++      const small = info.outputPath('screen.jpg');
++      if (existsSync(small)) console.log(`PICTURE-BEGIN ${readFileSync(small).toString('base64')} PICTURE-END`);
 +      const log = info.outputPath('app.log');
 +      if (existsSync(log)) console.log(readFileSync(log, 'utf8').split('\n').slice(-25).join('\n'));
 +      await page.screenshot({ path: info.outputPath('page.png') }).catch(() => undefined);
