@@ -4,7 +4,7 @@ use super::columns::Row;
 use super::stacked::is_set_apart;
 
 /// A row's lines stand closer than its neighbours do, by at least this much.
-const LOOSER: f32 = 1.08;
+pub(super) const LOOSER: f32 = 1.08;
 /// The lines of a cell stand at most this far apart, in ems, where no cell of
 /// the page says how far. Cairo's own spacing, the widest of the faces in
 /// common use, is 1.87.
