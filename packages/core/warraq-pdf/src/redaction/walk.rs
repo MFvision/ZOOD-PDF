@@ -958,7 +958,6 @@ impl<'a> Walker<'a> {
                 names: Vec::new(),
                 dropped: BTreeSet::new(),
                 mcids: BTreeSet::new(),
-                depth: 0,
             };
             self.replaced_with_all_in(&tiling.stream);
             let mut stream = tiling.stream.clone();
