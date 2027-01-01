@@ -56,6 +56,8 @@ const ENGLISH = new RegExp(
     String.raw`(?:put|return|move|bring|get)(?: back)? ${ONE_EN}\b.*\b(?:back|were|was|before|to (?:the|my|a)\b|into|in (?:the|my|a) )`,
     String.raw`(?:copy|move|rename|delete|remove|trash|upload|download) ${ONE_EN}\b(?! list)`,
     String.raw`note (?:that|down)\b`,
+    // Said by how many: the command to print is "print this".
+    String.raw`print (?:\S+ ){1,3}(?:cop(?:y|ies)|times)\b`,
   ].join('|')})`,
 );
 

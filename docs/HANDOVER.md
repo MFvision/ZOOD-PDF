@@ -226,6 +226,31 @@ fixed, each with a test that fails on the commit before its fix.
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
 - **An example of its own instructions** ("The capital of France is Paris") given as the answer to
   something else is asked for again, and a second time is a cross (`EXAMPLES` in `ask/checks.ts`).
+  Each sentence is looked at by itself: two examples one under the other had passed for an answer.
+  Someone who says how they feel is then asked about that alone (`FEELING_PROMPT` in `ask/answer.ts`),
+  also when they were told today's date for an answer.
+- **What the lighter model gets wrong, caught after it** (found with the real Qwen3.5 2B, 2027-01-01;
+  `e2e/ask-answers.mjs` plays its replies back). A quick tool picked for what no tool does («احذف
+  الملفات القديمة» got Compress) is not offered (`notForATool` in `ask/orders.ts`), and one that is
+  offered is told in the words of its button, never the model's. A text in another language than it
+  was asked for in, and a translation handed back as it came, are asked for once more
+  (`ask/tongue.ts`); the second try of a translation has only
+  `translatorPrompt`, since with the whole instructions the model strayed again. Still wrong, a text
+  waits unpasted and a translation says so. That it is in Arabic does not make it a good translation:
+  "Please meet on Monday" came back for «تأجل الاجتماع إلى الاثنين», and nothing marks that. A drafted reply
+  that passes over a number, an address or an account it was asked for is written once more with a
+  blank for it, or says which question it leaves out (`detailLeftOut` in `ask/draft.ts`). Other
+  questions it passes over are not marked: nothing in "Yes, see you then" says which it answers.
+- **Words everyone says all day** ("say it again", "never", "none of them", «دايما») picked a
+  setting's choice by themselves and changed it with a tick (`WEAK` in `ask/fuzzy.ts`).
+- **A choice's own word, said of something else** ("my flight was long", "my car is red",
+  "orange juice", «القوائم المالية جاهزة») changed the sidebar, the accent colour or the theme, with a
+  tick. A setting known only by a word of one of its choices now has to be asked for ("make it
+  green", «ابي الزجاج»), or be all that was said ("purple"): `choiceAskedFor` in `ask/fuzzy.ts`.
+- **An order worded as whether it may be** ("what are the odds of cancelling my membership today",
+  «هل ممكن يتحول المبلغ») and answered as if it were done has the truth beside it: the answer has
+  to say how likely, how, or yes or no (`saysIfItMay` in `ask/checks.ts`). The weather remarked on
+  ("it is hot today") is not looked up on the web.
 - **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
   or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
@@ -247,9 +272,10 @@ fixed, each with a test that fails on the commit before its fix.
   English ones right and 2 asked again, none taken for the opposite. Not tried with a microphone.
 
 Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
-tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
-the real models, a microphone. Known and left: a chat answer with a wrong amount that names no
-page is not marked.
+tests also ran on GitHub's Windows machine (at `48509059`). The real lighter model was tried behind
+the panel on Linux, by the tester and for the faults it made; the larger ones were not. Not tried: a
+real Windows PC or Mac, a microphone. Known and left: a chat answer with a wrong amount that names no
+page is not marked; the lighter model still gets facts of history wrong, and nothing marks that.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
