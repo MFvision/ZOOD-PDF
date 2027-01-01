@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetWantedHere, headFor, headedPage, holdPages, pageGoneTo, pageRequests, pagesHeld, releasePages, requestPage, wantedHere, wantedPage } from './pendingPage';
+import { forgetWantedHere, headFor, headedPage, holdPages, letGoOnceSent, onceThere, pageGoneTo, pageRequests, pageSent, pagesHeld, releasePages, requestPage, wantedHere, wantedPage } from './pendingPage';
 
 describe('a page asked for while its file is coming on screen', () => {
   afterEach(() => {
@@ -52,5 +52,28 @@ describe('a page asked for while its file is coming on screen', () => {
     const before = pageRequests();
     pageGoneTo();
     expect(pageRequests()).toBe(before + 1);
+  });
+
+  it('keeps what is pressed meanwhile for when it is there, in order, and never for another page', () => {
+    const done: string[] = [];
+    expect(onceThere(() => done.push('no page is waited for'))).toBe(false);
+    requestPage(40, true);
+    expect(onceThere(() => done.push('for page 40'))).toBe(true);
+    requestPage(7, true);
+    expect(onceThere(() => done.push('Page Down'))).toBe(true);
+    expect(onceThere(() => done.push('Page Up'))).toBe(true);
+    letGoOnceSent();
+    expect(done, 'the view has not been sent there yet').toEqual([]);
+    pageSent();
+    expect(onceThere(() => done.push('on its way')), 'the way itself counts it').toBe(false);
+    letGoOnceSent();
+    expect(done).toEqual(['Page Down', 'Page Up']);
+    requestPage(9, true);
+    onceThere(() => done.push('for a file that was left'));
+    forgetWantedHere();
+    requestPage(9, true);
+    pageSent();
+    letGoOnceSent();
+    expect(done).toEqual(['Page Down', 'Page Up']);
   });
 });

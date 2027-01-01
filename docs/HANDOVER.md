@@ -22,6 +22,15 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **The quick tools (#162)** put every chosen file, page and picture in what they make, or say what
   they left out: more than 500 files, Accessibility past 2,000 pages, a saved page list, the number
   boxes. Quick Convert to PDF says the same things as the Create panel.
+- **Damaged files (#172 and the one after it):** the engine reads a badly written file as the screen
+  does (`warraq-pdf/src/mend.rs`): content with no length, dropped objects, an index that names the
+  wrong places, odd contents lists and page sizes. Before, tools gave blank or empty files or took
+  the wrong page. A damaged JPEG or fax scan is named when it is made into a PDF
+  (`warraq-pdf/src/jpeg.rs`), except in uncompressed scans, BMP and lossy WebP, where nothing in the
+  file shows it. Pictures may have 72 million pixels. Tried on Linux only. A file
+  kept inside a damaged one (in a stream or a string) is never read as part of it: objects are read
+  whole, as PDFium does. `lopdf` is now a patched copy (`packages/core/vendor/lopdf`), as hayro is:
+  a 2 MB file made to waste time took up to a minute to open, and takes under a tenth of a second.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
@@ -29,9 +38,7 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
   uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
 - **Known and waiting:** the pull request's table of what is not in, and the open rows of the bug
-  list. Once in the whole browser run of 950dadbe, on GitHub's machine, Escape did not close the
-  viewer's Print window (`mark-keys.spec.ts`, 916 others passed); more than 50 tries on Linux did
-  not repeat it and the cause is not known.
+  list.
 - **Pages open at the window's width now (#163), so larger:** a browser test that presses near a
   page's foot shows the whole page first (`showWholePage`); one that counts tabs names the strip of
   open documents, as the comments' panel has tabs too.
@@ -39,6 +46,29 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
+
+## Quick Combine says of each file what is true of it (2027-01-01, L27 and L45 of `docs/bugs/BUGS.md`)
+
+Combine makes one file of all it is given, so one file that does not open stops them all. The quick
+window then said the same of each: a plain file was called protected beside one that is, and a good
+one "not a PDF" beside a damaged one.
+
+- **When the engine refuses, each file is tried by itself** (`notCombined` in `quick/runQuick.ts`).
+  The protected one says so, the others wait. With a damaged file among them no password is asked
+  for, and the good ones say that another file could not be opened.
+- **A password typed for one file combines all of them again** (`takenAgain`), in the window, and
+  from the ring and the drop panel, which open that window. With the protected file alone the result
+  would lack every other file, and say "done".
+- **Two files with a password each** are combined once both were typed: the passwords given in the
+  window are kept until it closes, in memory only.
+- **No file is given a password it does not ask for (L50).** A PDF that only limits printing or
+  copying opens for everybody, and refused the password typed for the file beside it: nothing was
+  combined. Each file is tried without one first (`passwordsOf`), as the other quick tools do.
+- **The engine's own line ("E_PASSWORD: …") is no longer shown on hover**, in the quick window, Batch
+  and the Library. It is in the log.
+- **Tried:** `e2e/quick-combine.spec.ts` in a browser on Linux, with the real engine and a stand-in
+  for the desktop (`e2e/quickWindow.ts`, which opens the ring and the drop panel too now). Not tried:
+  the installed app on Windows or a Mac, and a real drag onto the ring.
 
 ## Prepare form: Undo takes back everything, and no words in the browser's language (2026-12-31, pull request 160)
 
@@ -72,6 +102,23 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
   Prepare form's five tools, and the small bar over the page in the Workbench look, showed nothing
   as on: every panel's tools are now drawn by `tools/ToolActions.tsx` (`e2e/one-tool-on.spec.ts`).
   A field renamed and then deleted comes back with Undo under its new name.
+- **What the judges found after that** (rows L19, L37, L38, L39), fixed the same night: Undo of the
+  first choice in a question worked only for its first button, and not at all in a drop-down. Two
+  fields that shared a name in the file became one at Save after a rename that had been undone. A
+  mark like ours that came with a file hid its field and lost it at the next save: each run of the
+  page view now signs its marks, and the engine compares with the file as it was opened
+  (`forms.fix_appearances` takes `view`). The box for the most characters spoke English in Arabic.
+  All in `e2e/form-undo.spec.ts`, `e2e/browser-words.spec.ts`, `settle.rs` and `drawn_states.rs`.
+  Undo pressed while an answer, a new name or a link was still being written took back the step
+  before it (row L42, and the same for ticks and choices on a slow computer): `stepInView` in
+  `AppContext.tsx` now waits for the view to have written, as Save does.
+  In a file over 150 MB, which is saved without that comparison, a mark that came with it is
+  still taken for ours.
+- **A key that was lost** (GitHub's full run of 2027-01-01: the Print window stayed open after
+  Escape, once in 917 tests). EmbedPDF's windows and menus were on the screen for up to 50 ms
+  before they listened for Escape, and a key in between was lost. Two patches in `embedPatches.ts`;
+  the test in `e2e/mark-keys.spec.ts` presses in that very moment and fails every time without
+  them. That this is what happened on GitHub is inferred: it was not seen to fail here by itself.
 - **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
   side by side one read another's file (seen as "redacted words still there"). Each has its own now.
 - **Not done:** while options are being changed the page view answers with an option's words rather
@@ -102,11 +149,47 @@ fixed, each with a test that fails on the commit before its fix.
   search that finds nothing is a cross. `e2e/ask-truth.mjs`.
 - **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
   `ask/coverage.cases.ts` lists what must never be one. "Open my last files at start" is one
-  (`AT_START` in `ask/elsewhere.ts`).
+  (`AT_START` in `ask/elsewhere.ts`). A request that names another program or the computer's own
+  things ("open a new window in Excel", «حوّل الكيبورد للعربي») changes no setting (`asksOfAnother`).
+- **A reminder is only a note.** Nothing in ZOOD speaks up at a time, so "remind me at 9" is kept
+  as a note, gets no tick, and says so (`asksToBeReminded` in `ask/agent.ts`). Real reminders would
+  be a new feature.
+- **What resets, deletes or clears** says exactly what it will do and waits for a yes
+  (`ask/losing.ts`). "Reset all settings", "clear recent files" and "delete chat history" only open
+  Settings at the button, say what it does and that nothing is done yet, and get no tick; the
+  button asks again (Clear recent files did not). Keeping fewer versions, recent files or undo
+  steps, and Flatten form, were done at once: they are said and asked now. Home's own "Clear" link
+  still clears at once, being pressed by hand.
+- **A sentence with a word that no setting has** ("reset my phone") is not a setting
+  (`ask/vocabulary.ts`). By itself that rule lost real settings: "use the gold theme", "turn off the
+  glow, it distracts me". So what is asked for is first read apart from why (`ask/reason.ts`): the
+  part that names a setting by itself, with a new sentence beside it. Measured on wordings written
+  after the rule: 25 of 30 settings found and 29 of 34 requests about something else left alone;
+  the misses were then mended. A new wording can still miss, and then goes to the model. What a
+  setting is not ("not the empty home", «مو الرئيسية») and whatever else is so ("even when the PDF is
+  English") are read apart too: each had changed the wrong setting.
+- **An order said sideways** ("the rent is due today, take care of it") and answered as if it were
+  done has "nothing was sent" beside it. Lists of such orders never held, so none is looked for
+  (`saysHowItIs` in `ask/checks.ts`): all but questions, things to look up, and answers that are only
+  advice or a kind word have the line. Some small talk has it too (5 of 31 tries); it is true there as well.
+- **"Don't listen to my microphone"**, "don't check for updates", «لا تحفظ محادثاتي» were answered
+  "Okay, I won't do that" and nothing changed. What ZOOD does by itself is now turned off (`HABITS`
+  in `ask/negation.ts`), or shown with what is still on: no switch turns off only the microphone, so
+  it says so and lights Ask ZOOD's own. Any other "don't" says that nothing was done and no setting changed.
+- **"Let it see the screen" off means no window is looked at.** A tap (to type, or twice for a reply)
+  took the picture without asking that switch, and a model that sees was shown it; the picture never
+  left the computer. The host now asks it everywhere (`eyes` in `src/ask/mod.rs`). A double tap then
+  says that the switch is off. The switch is shown for the models that only read words as well.
+- **"Should I do it?" is answered with the keys too**: "yes" or «نعم», said or typed, goes on with
+  what was asked; "no", Esc or another request lets go of it (`held` in `Island.tsx`). Only a plain
+  yes counts (`isClearYes`): "why not?", "sure?", "open it", «افتحه» leave the question standing. It
+  says that a step may send, delete, pay or sign only where it may.
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
-- **A reply with a phone or other long number, a web, email or street address, or a date (Hijri
-  too) found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
+- **An example of its own instructions** ("The capital of France is Paris") given as the answer to
+  something else is asked for again, and a second time is a cross (`EXAMPLES` in `ask/checks.ts`).
+- **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
+  or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
   them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
@@ -118,7 +201,12 @@ fixed, each with a test that fails on the commit before its fix.
 - **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in
   `ai.rs`, `ai/device/inert.ts`).
 - **A spoken yes or no**: a short answer is heard in the language of the question
-  (`answerLanguages`); the host reads `langs` (#170). The two were not run together in the real app.
+  (`answerLanguages`); the host reads `langs` (#170). After an English question an answer that is
+  not in Arabic letters is heard a second time as Arabic (`readAgainAs`), and two readings that
+  disagree are asked again (`settledAnswer`). Measured with the app's hearing model (1.7B) on the 137
+  recordings of `artur-muratov/multilingual-speech-commands-15lang` that say yes or no: after an
+  English question 49 of 57 Arabic answers right and 8 asked again (20 right before), 78 of 80
+  English ones right and 2 asked again, none taken for the opposite. Not tried with a microphone.
 
 Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
 tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
@@ -576,7 +664,26 @@ The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows ro
   copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
   places. Each page of such a file is now read by itself; the test gives every page its own width.
 
-## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+What the checker met while testing the second round (G12 to G14, and two tests):
+
+- **"One page at a time" shows one page (G14).** A window wider than the page had the next page in
+  it too, and at 1920 wide two whole ones: the page box said 2 on opening and Space went on by two.
+  `embed/pageStrip.ts` sets the pages of EmbedPDF's strip half a window apart and the page in the
+  middle, and keeps the page when the window, the layout or the turn of the pages changes (choosing
+  this layout on page 40 used to show page 1). Zoomed out by hand, more pages come into view.
+  A page gone to is looked at again when the view lies still and brought to the middle: keys in one
+  breath, or a window resized during a turn, left it beside the middle. Moved sideways by hand the
+  strip stays where it is left.
+- **In Arabic this layout opened a file on its last page (G17)**, since the strip became longer:
+  `holdReadingEdge` keeps the right edge of a wide page in view and took the strip for one. It now
+  leaves the strip alone.
+- **A page key turns the page every time (G13)**: PR 158's fix, taken over as it is.
+- **The key after End or Home (G12)**: for 1.2 seconds after the pages lie still, ZOOD does it itself.
+  On a slowed and busy computer 3 presses of 160 were lost before, none of 160 after.
+- Tests: the end of a text box is reached without a key (`caretToEnd`), as no key does it on both
+  systems, and Ctrl+W is pressed where the page says it is on Windows.
+- Not tried on a real Mac or on Windows.
+
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes

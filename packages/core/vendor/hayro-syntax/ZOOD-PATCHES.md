@@ -17,5 +17,8 @@ allocation is a trap, not an error):
 3. **Picture size cap.** hayro-interpret pads a short picture to the size its
    dictionary claims, so `/Width 4294967295` asked for 12 GB. `Stream::decoded_image`
    now refuses a picture past `MAX_IMAGE_PIXELS` (2^27, `src/object/stream.rs`).
+4. **Whole or real.** `Number::is_integer` (`src/object/number.rs`): an
+   annotation's flags past 31 bits are read by PDFium one way when they are
+   written as a whole number and another when they are a real (2026-12-31).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`.

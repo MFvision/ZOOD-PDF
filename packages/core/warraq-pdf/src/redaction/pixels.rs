@@ -21,7 +21,7 @@ use crate::lex::{Op, Operand};
 use crate::text_walk::Matrix;
 
 /// Pictures larger than this are not decoded (as `tiff`'s limit).
-const MAX_PIXELS: u64 = 64_000_000;
+const MAX_PIXELS: u64 = 72_000_000;
 const MAX_SIDE: i64 = 30_000;
 
 fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {

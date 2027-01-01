@@ -175,13 +175,14 @@ for (const how of ['another number typed', 'Previous page'] as const) {
         async ({ pageNumber, press }) => {
           type Scroll = { getPageChangeState(): { isChanging: boolean } };
           const container = document.querySelector('embedpdf-container') as unknown as {
-            registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; provides(): unknown } }>;
+            registry: Promise<{ getPlugin(id: string): { pageChange$: { emit(event: object): void }; completePageChange(documentId: string): void; provides(): unknown } }>;
           };
           const registry = await container.registry;
           const documentId = (registry.getPlugin('document-manager').provides() as { getActiveDocumentId(): string }).getActiveDocumentId();
           const scroll = registry.getPlugin('scroll');
           const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-          while ((scroll.provides() as Scroll).getPageChangeState().isChanging) await pause(5);
+          // Said here rather than waited for: on a busy computer the view was at rest by the time it was.
+          if ((scroll.provides() as Scroll).getPageChangeState().isChanging) scroll.completePageChange(documentId);
           scroll.pageChange$.emit({ documentId, pageNumber, totalPages: 100 });
           await pause(30);
           if (press) document.querySelector<HTMLElement>('.toolbar-pages button')!.click();
@@ -237,6 +238,74 @@ for (const wait of [390, 840]) {
   });
 }
 
+/**
+ * After End the pages are held at their end until they lie still (`readingKeys.ts`), which a key or a
+ * click ends. A page turned from the phone in that moment is neither, and is gone to all the same.
+ */
+test('a page turned from elsewhere, as by the phone, straight after End is gone to', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openPdf(page, corpus('generated/perf-text-100-pages.pdf'));
+  await page.waitForTimeout(3000);
+  await page.mouse.click(690, 600);
+  await page.keyboard.press('End');
+  // As soon as the page box follows, which is while they are held: before that there is no page before page 1.
+  await page.evaluate(async () => {
+    const box = document.querySelector<HTMLInputElement>('.page-input')!;
+    while (box.value !== '100') await new Promise(requestAnimationFrame);
+    document.querySelector<HTMLButtonElement>('.toolbar-pages button[aria-label="Previous page"]')!.click();
+  });
+  await page.waitForTimeout(3000);
+  const box = page.getByRole('textbox', { name: 'Current page' });
+  const said = Number(await box.inputValue());
+  expect(said).toBeLessThan(100);
+  expect(Math.abs((await pageOnScreen(page, 100)) - said)).toBeLessThanOrEqual(1);
+});
+
+/**
+ * The pages glide to a page asked for. The wheel turned meanwhile moved them on, and the rest of the
+ * glide took that back: 53,284 down the file, then 47,354 again (found by the fourth check on a busy
+ * computer, row G16, 2026-12-31). Used before the page was on screen, the wheel or a key was lost in
+ * going there: End left page 40 on screen.
+ */
+for (const [what, when, left, from, to] of [
+  // 6,000 points are nearly five pages.
+  ['the wheel', 'before the page is on screen', 6000, 44, 46],
+  ['the wheel', 'as the page comes to rest', 200, 44, 46],
+  ['End', 'before the page is on screen', 6000, 100, 100],
+  ['PageUp', 'before the page is on screen', 6000, 39, 39],
+] as const) {
+  test(`the wheel or a key used while the pages glide to a page counts from that page: ${what}, ${when}`, async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, corpus('generated/perf-text-100-pages.pdf'));
+    await page.waitForTimeout(3000);
+    await page.mouse.move(690, 600);
+    await page.evaluate((left) => {
+      const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+      const tall = [...root.querySelectorAll<HTMLElement>('*')].filter((one) => one.scrollHeight > one.clientHeight + 100);
+      const pages = tall.reduce((most, one) => (one.scrollHeight > most.scrollHeight ? one : most));
+      const target = (39 * pages.scrollHeight) / 100;
+      const seen = globalThis as unknown as { __near?: boolean };
+      const look = () => {
+        if (pages.scrollTop > 0 && target - pages.scrollTop < left) seen.__near = true;
+        else requestAnimationFrame(look);
+      };
+      look();
+    }, left);
+    const box = page.getByRole('textbox', { name: 'Current page' });
+    await box.fill('40');
+    await box.press('Enter');
+    // The keyboard is on the pages, as after a press on them; a press now would itself end the way.
+    await box.evaluate((input: HTMLElement) => input.blur());
+    await page.waitForFunction(() => (globalThis as unknown as { __near?: boolean }).__near, null, { polling: 'raf' });
+    if (what === 'the wheel') await page.mouse.wheel(0, 6000);
+    else await page.keyboard.press(what);
+    await page.waitForTimeout(2500);
+    expect(await pageOnScreen(page, 100)).toBeGreaterThanOrEqual(from);
+    expect(await pageOnScreen(page, 100)).toBeLessThanOrEqual(to);
+    expect(Number(await box.inputValue())).toBeGreaterThanOrEqual(from);
+  });
+}
+
 test('a page number selected to be typed over stays selected while the view passes other pages', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
@@ -266,6 +335,37 @@ test('a page number selected to be typed over stays selected while the view pass
   await page.getByRole('button', { name: 'Next page', exact: true }).evaluate((button: HTMLElement) => button.click());
   await expect(box).toHaveValue('8');
 });
+
+/**
+ * The keys and the wheel used while a file just opened still settles and the page asked for waits:
+ * they moved page 1, and were gone when the view went to the page (page 40 on screen, not 41 or
+ * further; the fourth check, 2026-12-31). They count from the page asked for, once it is there.
+ */
+for (const [how, pageLayout, least] of [
+  ['Page Down three times', 'continuous', 41],
+  ['the wheel', 'continuous', 43],
+  ['Page Down three times', 'single', 43],
+  ['the wheel', 'single', 41],
+] as const) {
+  test(`what is pressed while a page asked for at opening is waited for counts from that page: ${how}, ${pageLayout}`, async ({ page, stayLocal: _ }) => {
+    await page.addInitScript((layout) => localStorage.setItem('zood.settings', JSON.stringify({ hiddenHomeSections: [], pageLayout: layout })), pageLayout);
+    await page.goto('/');
+    await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/perf-text-100-pages.pdf'));
+    const box = page.getByRole('textbox', { name: 'Current page' });
+    await box.fill('40');
+    await box.press('Enter');
+    await page.mouse.click(690, 600);
+    if (how === 'the wheel') await page.mouse.wheel(0, 6000);
+    else for (let press = 0; press < 3; press += 1) await page.keyboard.press('PageDown');
+    await expect.poll(async () => Number(await box.inputValue()), { timeout: 15_000 }).toBeGreaterThanOrEqual(least);
+    await page.waitForTimeout(1500);
+    const said = Number(await box.inputValue());
+    // What is on screen, where the pages are one under another: the sideways strip has no height to measure.
+    if (pageLayout === 'continuous') expect(Math.abs((await pageOnScreen(page, 100)) - said)).toBeLessThanOrEqual(1);
+    expect(said).toBeGreaterThanOrEqual(least);
+    expect(said).toBeLessThan(50);
+  });
+}
 
 test('a page asked for in a file left at once is kept for its tab, and the other file is not moved', async ({ page, stayLocal: _ }) => {
   await page.goto('/');

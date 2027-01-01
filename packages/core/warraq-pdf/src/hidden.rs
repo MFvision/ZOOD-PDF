@@ -887,6 +887,7 @@ impl PdfDocument {
                     .into(),
             ));
         }
+        self.has_pages()?;
         let mut copy = self.detached_copy();
         copy.fix_arabic_appearances(font)?;
         let gone = copy.flatten_forms(true);
@@ -899,6 +900,15 @@ impl PdfDocument {
         copy.save_to_vec()
     }
 
+    /// A file written whole holds what the pages lead to: with none found, it
+    /// would be an empty file, given to the person as done (row L34).
+    fn has_pages(&self) -> Result<()> {
+        if self.pages.is_empty() {
+            return Err(Error::Edit("no pages of this file can be read".into()));
+        }
+        Ok(())
+    }
+
     /// A copy of this document without what `remove` names, written whole:
     /// see the module documentation. A protected file is refused, as the
     /// copy would be written without its password.
@@ -908,6 +918,7 @@ impl PdfDocument {
                 "a protected file cannot be written whole without losing its password".into(),
             ));
         }
+        self.has_pages()?;
         let mut copy = self.detached_copy();
         // What is taken off the pages: annotations, and the fields behind
         // widgets. Nothing may still reach them afterwards (see `unreach`).

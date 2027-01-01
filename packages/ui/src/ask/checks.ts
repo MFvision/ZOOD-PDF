@@ -1,5 +1,6 @@
 import { normalize } from '../ai/chat/commands';
 import { translate } from '../i18n/messages';
+import { asksTheWorld } from './content';
 import type { Journal } from './journal';
 import { asksForReply, asksForWords, ordersIt } from './orders';
 import { cellText, splitTable } from './research';
@@ -91,23 +92,38 @@ const OTHER_LANGUAGE =
   /\b(?:arabic|english|french|spanish|german|urdu|hindi|turkish|translate|translation|formula|code|command|email address|link|url)\b|(?:انجليزي|انقليزي|انكليزي|الانجليزيه|عربي|العربيه|فرنسي|اردو|ترجم|ترجمه|معادله|كود|رابط)/;
 
 /** What is wrong with a written answer, when something is. */
-export type AnswerFault = 'empty' | 'time' | 'cut' | 'language';
+export type AnswerFault = 'empty' | 'time' | 'cut' | 'language' | 'example';
+
+/**
+ * The examples a model is given in its instructions (`ANSWER_PROMPT`), and
+ * what a request that they do answer has in it. A small model hands one over
+ * as the answer now and then: «احكي لي عن غزوة أحد» got "The capital of France
+ * is Paris" (the real model, 2026-12-31).
+ */
+const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
+  [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capital|eiffel)\b|فرنس|باريس|عاصم|ايفل/],
+  [/^مرحبا احمد شكرا جزيلا علي مساعدتك قدرتها كثيرا$/, /احمد|شكر|زميل|\b(?:ahmed|ahmad|thank)/],
+];
 
 /**
  * Whether an answer holds: something was written, the engine was not
  * stopped by its time limit, the reply was not cut at its length, and it is
- * in the language the person used (unless they asked for another).
+ * in the language the person used (unless they asked for another), and it
+ * is no example out of its instructions. `before`: the turn it may go on from.
  */
 export function answerFault(
   written: string,
   asked: string,
   language: Language,
-  how: { cutOff?: boolean; timedOut?: boolean } = {},
+  how: { cutOff?: boolean; timedOut?: boolean; before?: string } = {},
 ): AnswerFault | null {
   const text = written.trim();
   if (!text) return 'empty';
   if (how.timedOut) return 'time';
   if (how.cutOff) return 'cut';
+  const said = normalize(text).replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const about = normalize(`${how.before ?? ''} ${asked}`);
+  if (EXAMPLES.some(([example, answers]) => example.test(said) && !answers.test(about))) return 'example';
   if (OTHER_LANGUAGE.test(normalize(asked))) return null;
   const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
   const latin = text.match(LATIN_LETTER)?.length ?? 0;
@@ -130,6 +146,7 @@ export function arabicShare(text: string): number {
 export function answerVerdict(fault: AnswerFault | null, language: Language, minutes = 0): Verdict {
   if (fault === 'empty') return failed(translate(language, 'ask.check.answer.empty'));
   if (fault === 'time') return failed(translate(language, 'ask.check.answer.time', { minutes: Math.max(1, minutes) }));
+  if (fault === 'example') return failed(translate(language, 'ask.check.answer.off'));
   if (fault === 'cut') return failed(translate(language, 'ask.check.answer.cut'));
   return answered();
 }
@@ -220,7 +237,40 @@ export function onlyAnswered(said: string, asked: string, toDo = false): 'claim'
   if (asksForWords(asked)) return null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
   if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
-  return claims || toDo ? 'words' : null;
+  return claims || toDo || saysHowItIs(said, asked) ? 'words' : null;
+}
+
+/** Advice, a wish or an offer: nothing it says is so, or was done. */
+const ADVISES =
+  /\b(?:you (?:can|could|should|may|might|need to|have to)|(?:can|could|shall|may) (?:i|we)|i (?:can|could) (?:help|write|try)|let me|try|maybe|perhaps|if you)\b|^(?:take|try|use|raise|breathe|drink|eat|rest|sleep|keep|make|add|ask|check|open|press|click|go|start|stop|put|write|call|tell|talk|walk|stand|sit|practi[sc]e|consider|avoid|remember|think|see|look|read|choose|pick|do|don t|please)\b|^(?:(?:\S+ )?(?:good (?:morning|evening|afternoon|night|luck|for you|job|question)|hello|hi|hey|welcome|thank|thanks|congratulations|well done|sorry|glad|happy|enjoy|sounds|anytime|wishing)\b)(?! to (?:say|tell|report))|^(?:that|this|it) (?:is|s|makes|must|sounds) (?:\S+ )?(?:normal|good|great|nice|lovely|hard|happy|kind|funny|be|tough|okay|fine)\b|^you (?:are|re) (?:very |so |most )?(?:welcome|right|kind|not alone)\b|^i (?:hope|wish)\b|^i (?:am|m) (?:well|fine|good|sorry|glad|happy|here|zood|just)\b|^(?:خذ|خذي|جرب|جربي|حاول|حاولي|اشرب|ارتاح|استخدم|اضغط|افتح|تاكد|لا ت\S+|تدرب|قم|نام|اكتب|اسال|راجع|العفو|عفوا|اهلا|هلا|مرحبا|حياك|صباح|مساء|بالتوفيق|الف|مبروك|الله|سلامتك|شكرا|اسف|يسعدني|بالعافيه|بالهنا|في خدمتك|ولا يهمك)(?=\s|$)|(?:^|\s)(?:يمكنك|تقدر|ممكن|اقدر|يمكنني|الافضل|انصحك|لو)(?=\s|$)/;
+/** What is looked up, not done: "capital of Japan", "the tallest building in Riyadh", «الفرق بين…». It says nothing of how things are. */
+const TOPIC_EN = /^\S+(?: \S+)?$|^[\d\s+*/x%.-]+$|^\d+ \S+ \d+$|^(?:the |an? )?\S+(?: \S+){0,2} (?:of|for|between) [^,]+$|^(?:the )?\S+(?:est| best| most \S+) \S+ in /;
+const FINITE_EN = /\b(?:i|we|he|she|they|it|you|nobody|someone|somebody|everyone|is|are|am|was|were|s|has|have|had|hasn|isn|aren|need|needs|want|wants|should|must|would|will|can|could|never|still|got|gets|keep|keeps|expects?|\S+ed)\b/;
+const TOPIC_AR = /^(?:عاصمه|عمله|سكان|عكس|عدد|معني|مرادف|ضد|الفرق|فرق|تعريف|سبب|اسباب|افكار|امثله|مثال|تاريخ|طريقه|فوائد|سعر|اسم|اسماء|ا[ء-ي]{3}(?= \S+ (?:في|ب)))(?= )/;
+/** "I haven't sent it", «ما أقدر أرسله»: it says itself that nothing was done. */
+const OWNS_UP = /^(?:i|we) (?:\S+ )?(?:not|never|cannot|can t|couldn t|didn t|haven t|won t|don t|am unable|m unable)\b|^(?:لم|ما|لا|لن) (?:اقدر|استطيع|استطع|يمكنني|ارسل|عندي|املك|افعل|اسوي)/;
+/** Thanks alone, and what was not understood: words are what answers them. */
+const SELF = /^(?:(?:ok|okay|great|perfect|good|nice|many|so|very|much|a lot|you|zood|thanks|thank|cheers|شكرا|مشكور|يعطيك العافيه|جزيلا|يا|زود)(?: |$))+$|^(?:i|we) (?:do not|don t|dont|didn t|can t|cannot) (?:understand|get|follow|know|remember)\b|^(?:ما|مو) (?:فهمت|افهم|فاهم|اعرف|ادري|عرفت)(?=\s|$)/;
+
+/**
+ * Something said of how things are ("the rent is due today", "Huda never got
+ * her payslip", «السواق واقف عند الباب») that no rule knows for an order, and
+ * answered by how they now are: "It went out this morning." Lists of the ways
+ * an order is hidden never held (18 of 44 new ones were missed, the third
+ * judge, 2026-12-31), so none is looked for: whatever is not a question, a
+ * thing to look up or small talk has the truth beside it, unless the answer
+ * is only advice or a kind word. That costs a true line beside some small talk.
+ */
+function saysHowItIs(said: string, asked: string): boolean {
+  const about = normalize(asked.replace(/['’]/g, ' '));
+  if (/[?؟]\s*$/.test(asked) || SELF.test(about) || asksTheWorld(asked)) return false;
+  if (TOPIC_AR.test(about) || (/^[a-z]/.test(about) && TOPIC_EN.test(about) && !FINITE_EN.test(about)) || !/\s/.test(about)) return false;
+  const first = said
+    .split(/(?<=[.!؟?])\s+|\n+/)
+    .filter((one) => one.trim() && !/[?؟]\s*$/.test(one))
+    .slice(0, 2)
+    .map((one) => normalize(one.replace(/^(?:thanks|thank you|sorry|sure|ok(?:ay)?|great|good news|congratulations|شكرا|ابشر|أبشر|طيب|مبروك|العفو)\s*[,،:]\s*(?=\S)/i, '').replace(/['’]/g, ' ')));
+  return first.some((one) => !ADVISES.test(one) && !OWNS_UP.test(one));
 }
 
 /* ------------------------------------------------------------------- search */

@@ -751,6 +751,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             Ok(Reply::of(&serde_json::json!({
                 "pages": report.pages,
                 "leftOut": report.left_out,
+                "tooLarge": report.too_large,
                 "cutShort": report.cut_short,
             }))?
             .with_blob(bytes))

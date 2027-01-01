@@ -123,6 +123,10 @@ pub async fn ask_look_again<R: Runtime>(
 ) -> Result<(), String> {
     let (monitor, window) =
         areas(&state).ok_or_else(|| "E_SCREEN: nothing was looked at".to_string())?;
+    // "Let it see the screen" turned off, perhaps since the last step.
+    if !state.settings.lock().map(|s| s.looks).unwrap_or(false) {
+        return Err("E_SCREEN: the screen is not to be looked at".to_string());
+    }
     super::hide_point(&app);
     let screen = tauri::async_runtime::spawn_blocking(move || {
         // The pointer window goes before the picture is taken.

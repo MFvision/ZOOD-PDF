@@ -4,15 +4,30 @@ import {
   answerLanguages,
   asksBack,
   historyMessages,
+  isClearYes,
   isNo,
   isYes,
   linkIn,
   offeredUrl,
+  readAgainAs,
+  settledAnswer,
   safeSite,
   siteAsked,
   siteName,
   stillFresh,
 } from './followUp';
+
+describe('the answer to "Should I do it?"', () => {
+  it('is a plain yes, and nothing that asks, waits or says more', () => {
+    for (const yes of ['yes', 'Yes.', 'ok', 'sure, go ahead', 'do it', 'yes please', 'yep', 'go ahead', 'نعم', 'إي', 'ايوه', 'تمام', 'يلا سوها', 'أكيد', 'okay do it', 'طيب نفذها', 'zood, yes', 'yes, do it now', 'سوها الحين', 'نعم لو سمحت', 'بالتأكيد', 'موافق', "yes I'm sure", 'ايه متأكد', 'okay fine', 'confirm'])
+      expect([yes, isClearYes(yes)]).toEqual([yes, true]);
+    for (const not of [
+      'open it', 'take me there', 'take me', 'افتحه', 'افتحها', 'ودني', 'خذني', 'why not?', 'why not', 'right?', 'right', 'sure?', 'yes?', 'ok?', 'أي؟', 'correct', 'صح؟', 'let’s go', 'wait', 'ok not now', 'yeah right', 'yes no', 'I guess', 'of course not', 'definitely not', 'do it again', 'ايه لا', 'طيب خلاص', 'ok cancel', 'not now', 'لا الحين', 'yes but keep 10', 'no wait yes', 'not sure', 'do it later', 'ok zood, stop', 'طيب وش بيصير؟',
+      'yes, take me there', 'ايه افتحه', 'ok open the contract', 'please', 'no', 'لا', '',
+    ])
+      expect([not, isClearYes(not)]).toEqual([not, false]);
+  });
+});
 
 describe('siteAsked', () => {
   it('opens the site the owner asked for, the last one when he corrected himself', () => {
@@ -163,5 +178,27 @@ describe('the languages a short spoken answer is heard as', () => {
     expect(answerLanguages(turn('تبيني أكمل؟'), 1, 1000 + 5 * 60_000)).toBeNull();
     expect(answerLanguages(turn('تبيني أكمل؟'), 6, 2000)).toBeNull();
     expect(answerLanguages(turn('تبيني أكمل؟'), Number.NaN, 2000)).toBeNull();
+  });
+  it('an English question answered in Arabic: what was no yes and no no is read once more, as Arabic', () => {
+    // «لا» came out as "La." and "Love.", «نعم» as "Nam." and "Now." (the tester's recordings, 2026-12-31).
+    for (const heard of ['La.', 'Love.', 'Nam.', 'name.', 'Now.', '', 'No.', 'no', 'Yeah.', 'Yes.']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, ['ar']]);
+    for (const heard of ['Sure, go ahead.', 'لا', 'نعم.', 'open the last file instead']) expect([heard, readAgainAs(['ar', 'en'], heard)]).toEqual([heard, null]);
+    expect(readAgainAs(['ar'], 'كلام')).toBeNull();
+    expect(readAgainAs(null, 'La.')).toBeNull();
+  });
+  it('takes only a yes or a no from the second reading, and asks again when the two are opposite', () => {
+    expect(settledAnswer('La.', 'لا.')).toBe('لا.');
+    expect(settledAnswer('Name.', 'نعم.')).toBe('نعم.');
+    expect(settledAnswer('Both.', 'بوث')).toBe('Both.');
+    expect(settledAnswer('', '')).toBe('');
+    // An English "no", read as Arabic: «لا» or "no" again.
+    expect(settledAnswer('No.', 'لا.')).toBe('No.');
+    expect(settledAnswer('No.', 'no.')).toBe('No.');
+    // 5 of 30 people saying «نعم» were heard "No.": the host gives nothing for a «نعم» that English hears as "no".
+    expect(settledAnswer('No.', 'نعم.')).toBe('');
+    expect(settledAnswer('No.', '')).toBe('');
+    // And one «لا» was heard "Yeah." (the third judge's recordings): a no is never taken for a yes.
+    expect(settledAnswer('Yeah.', 'لا.')).toBe('');
+    for (const second of ['yes.', 'نعم.', 'ya', '']) expect(settledAnswer('Yes.', second)).toBe('Yes.');
   });
 });

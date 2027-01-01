@@ -11,7 +11,7 @@
 use hayro_ccitt::{DecodeSettings, DecoderContext, EncodingMode};
 use lopdf::{dictionary, Document, Object, Stream};
 
-use crate::picture::{Picture, PictureInfo, PicturePages};
+use crate::picture::{Picture, PictureInfo, PicturePages, MAX_PIXELS, TOO_LARGE};
 use crate::{Error, Result};
 
 /// Pages taken of one TIFF. A real one of the size a picture may have (64 MB)
@@ -23,7 +23,6 @@ const MAX_PAGES: usize = 50_000;
 /// file could otherwise ask for days of decoding.
 const MAX_ALL_DECODED: u64 = 64 << 30;
 const MAX_SIDE: u32 = 16_384;
-const MAX_PIXELS: u64 = 40_000_000;
 /// Decoded bytes one page may take (CMYK at the pixel limit, 8 bits).
 const MAX_DECODED: u64 = MAX_PIXELS * 4;
 
@@ -222,7 +221,7 @@ fn layout(ifd: &Ifd) -> Result<Layout> {
         return Err(refuse("the picture has no pixels"));
     }
     if width > MAX_SIDE || height > MAX_SIDE || width as u64 * height as u64 > MAX_PIXELS {
-        return Err(refuse("the picture is too large"));
+        return Err(Error::Edit(TOO_LARGE.into()));
     }
     let samples = ifd.value(277).unwrap_or(1).clamp(1, 8);
     let bits = ifd
@@ -527,7 +526,7 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
     let tile_row_bytes = (l.tile_width as u64 * bits_per_pixel).div_ceil(8);
     let plane_bytes = row_bytes * l.height as u64;
     if plane_bytes * planes as u64 > MAX_DECODED {
-        return Err(refuse("the picture is too large"));
+        return Err(Error::Edit(TOO_LARGE.into()));
     }
     progress.take(plane_bytes * planes as u64)?;
     let across = l.width.div_ceil(l.tile_width) as usize;

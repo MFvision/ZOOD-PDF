@@ -186,12 +186,18 @@ describe('drafting a reply', () => {
     'My number is 050.987.6543.', 'My mobile: 50 987 6543.', 'Call me on 551239999.', 'Call us on 920012345.', 'My ID number is 1023456789.', 'Your order number is 77812345.', 'Pay to account 608010167519 at the bank.',
     'I will send it by 14/4.', 'I will send it on the 22nd.', 'It will be ready in April 2027.', 'سيكون جاهزًا في أبريل ٢٠٢٧.', 'سيصلك العقد يوم ٥ رجب ١٤٤٩', 'It will reach you on 5 Rajab 1449.',
     'Our office is at 2457 King Abdullah Road, Riyadh 12271.', 'مكتبنا في شارع التحلية.', 'They are at zood.sa/contract.', 'See contracts.example.com for them.',
-  ])('"%s" is in nothing it was given: it waits', (reply) => expect(unprovenDetails(reply, thread)).not.toEqual([]));
+    // The judge's second round, the same day; the last line written after the rule.
+    'Message me on wa.me/966509876543.', 'The tracking number is SA778123451X.', 'Send it to P.O. Box 4521, Riyadh.', 'My flight is SV 1024 on Sunday.', 'ص.ب ٤٥٢١ الرياض', 'رحلتي SV1024 يوم الأحد.',
+    'Join at meet.example.zone/abc-defg.', 'Your parcel is JD0146000038.', 'رقم الشحنة SMSA29011234.', 'We are in Office 304.', 'The meeting is in room 12.', 'مكتبنا في الدور الثالث، مكتب ٣٠٤', 'Your order number is A-1207.', 'The reference is REF-99120.', 'Postal code 11491.', 'الرمز البريدي ١١٤٩١', 'I fly on XY 330, flight number XY330.', 'You can have it by the 22nd at the latest.', 'It covers 15% of the cost.',
+    // The judge's third round.
+    'The car is ABC 1234.', 'My plate number is KSA 7788.', 'Your booking reference is ZX7Q9K.', 'The confirmation code is 4H7TQ2.', 'لوحة السيارة أ ب ج ١٢٣٤', 'رقم الحجز ZX7Q9K',
+  ])('"%s" is in nothing it was given: it waits', (reply) => expect([...unprovenDetails(reply, thread), ...unprovenMoney(reply, thread)]).not.toEqual([]));
   it.each([
     'Yes, 14 March works.', 'Yes, 14/3 works.', 'The 14th works for me.', 'March 2027 is fine.', 'I will look at www.zood.sa.', 'I will look at zood.sa.', 'I will call you on 551234567.', 'I will call +966 55 123 4567.', 'I will call 055.123.4567.',
     'Order 4500123987 is on its way.', 'We worked together in 2025.', 'I am free 24/7.', 'About 3/4 of it is done, in 2026-2027.', 'I will send 250 copies in 3 days.', 'I will be on King Fahd Road.', 'Please update to version 0.4.45 first.', 'I saw 20 cars on the road.',
     'Let me know the first and the second choice.', 'The file is report.docx.', 'سأكون في شارع عريض.',
-  ])('"%s" holds nothing made up: it is pasted at once', (reply) => expect(unprovenDetails(reply, thread)).toEqual([]));
+    'See you on 14-03-2027.', 'See you on 2027-03-14.', 'Here is the 1st draft, on the 3rd floor we can talk.', 'I agree 100% with you.', 'أوافقك ١٠٠٪', 'This is the 3rd reminder.', 'About invoice INV 20431.', 'About invoice inv20431.', 'Read it and/or call me.', 'We are ISO-27001 certified.', 'I will order 12 chairs.', 'My flight is at 4 pm.', 'We have room for 12 people.', 'The office opens at 9.', 'Use the H264 and MP4 files.', 'My COVID-19 test is fine.', 'رحلة سعيدة', 'The car is ready at 4.', 'We are ISO 9001 certified.', 'The reference is attached.', 'السيارة جاهزة الساعة ٤', 'المكتب مغلق',
+  ])('"%s" holds nothing made up: it is pasted at once', (reply) => expect([...unprovenDetails(reply, thread), ...unprovenMoney(reply, thread)]).toEqual([]));
 
   it('asks for another draft in other words when the person asks again', () => {
     const base = { app: 'WhatsApp', title: 'خالد', sees: false, style: { about: '', examples: '' }, documents: [], today: 'Sunday 15 November 2026', language: 'ar' as const };

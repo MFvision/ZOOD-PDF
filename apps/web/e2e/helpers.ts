@@ -65,6 +65,17 @@ export async function runsOn(page: Page, platform: 'Win32' | 'MacIntel'): Promis
 }
 
 /**
+ * The typing place at the end of a box's words. No one key does it: Ctrl+End
+ * on Windows and Linux, ⌘↓ on a Mac, where ⌘End leaves it where it was.
+ */
+export async function caretToEnd(box: Locator): Promise<void> {
+  await box.evaluate((field: HTMLTextAreaElement | HTMLInputElement) => {
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  });
+}
+
+/**
  * ZOOD_POSE=mac: every page says it is on a Mac and `ControlOrMeta` is ⌘, so
  * a run on Linux finds the tests that hold only where the keys are Ctrl
  * (nine failed on the owner's Mac and nowhere else, December 2026). It is not
