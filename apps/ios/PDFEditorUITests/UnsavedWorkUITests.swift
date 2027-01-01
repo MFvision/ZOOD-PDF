@@ -116,7 +116,9 @@ final class UnsavedWorkUITests: XCTestCase {
         XCTAssertTrue(sign(ui, picturesNamed: "dark"), "the signature is placed")
         ui.app.buttons["document.save"].firstMatch.tap()
         _ = ui.poll(timeout: 20) { self.darkPixels(url) != before }
-        XCTAssertGreaterThan(darkPixels(url), before + 100, "a signature made in dark mode shows on the page")
+        // A thin line, smaller on an iPad's page: 56 dots there (2027-01-01).
+        // One drawn in white adds none.
+        XCTAssertGreaterThan(darkPixels(url), before + 25, "a signature made in dark mode shows on the page")
     }
 
     // MARK: - The file changed somewhere else (P3)

@@ -147,7 +147,9 @@ final class BreakUITests: XCTestCase {
         say("typed-words-button", "the Edit button can be pressed while typing: \(edit.exists && edit.isHittable), Save: \(ui.app.buttons["document.save"].firstMatch.exists)")
         guard edit.exists, edit.isHittable else { return }
         edit.tap()
-        pause(3)
+        // The words go into the page first: on a busy Mac three seconds were
+        // not enough (iPad, 2027-01-01).
+        _ = ui.poll(timeout: 60) { ui.app.alerts.firstMatch.exists || (ui.page.exists && (ui.page.value as? String ?? "").contains("ZQX")) }
         shot("typing-after")
         let asked = ui.app.alerts.firstMatch.exists
         let text = ui.page.value as? String ?? ""

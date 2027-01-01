@@ -88,6 +88,9 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   headphones pulled out (the bar went on saying it was playing). `ReadAloudController.load`.
   Since 2027-01-01 a page a person waits for is read before the library's own reading, which runs
   only when the device has time. Written, not run yet.
+- **Turning an iPad** in Edit PDF could still go from page 3 to page 2: a turn is several new widths, and the
+  place was taken anew for each. It is held until a second after the last one, or until a finger touches the
+  page or another page is asked for. `DocumentPDFView.remember`. Written, not run yet.
 - **Library search** kept its first answer while files were still being read: a scan read a moment later
   was not listed until the words were typed again. It asks again when the index changes. The test that a
   scan is found by its words looked for a word the page does not hold, and had been skipped on every run.
