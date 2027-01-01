@@ -71,12 +71,47 @@ final class PageCopyTests: XCTestCase {
         XCTAssertEqual(UIPasteboard.general.string.map { lines($0) }, ["زودللتقنية"])
     }
 
+    /// Whole pages of other makers' files: what is copied is the core's reading
+    /// with every digit and sign PDFKit has there, or PDFKit's own.
+    func testNoNumberLosesItsSigns() async throws {
+        for name in ["chrome-notonaskh-justified-3pages", "coretext-albayan-tashkeel", "mixed-looks", "lined-words", "doc-tables",
+                     "raw-amiri-cid-identity-tounicode", "ar-invoice", "contract"] {
+            let model = try await PartB.loadedModel(name, in: folder)
+            let view = try view(model)
+            let page = try XCTUnwrap(view.document?.page(at: 0))
+            let all = try XCTUnwrap(page.selection(for: page.bounds(for: .cropBox)))
+            let theirs = all.string ?? ""
+            let ours = await PageCopy.text(of: all) { page, boxes in await model.reading(in: boxes, onPage: page) }
+            print("COPY \(name) \(ours == nil ? "stays PDFKit's" : "is ours"): \((ours ?? theirs).replacingOccurrences(of: "\n", with: " | ").prefix(700))")
+            let digits = { (text: String) in text.filter { $0.isNumber || ".,-/%".contains($0) }.sorted() }
+            if let ours, PageCopy.hasArabic(ours) { XCTAssertEqual(digits(ours), digits(theirs), name) }
+        }
+    }
+
+    /// The ink of a point, a comma and a dash is low or thin: the box asked
+    /// about is as tall as the line, and never goes over a letter not chosen.
+    func testTheBoxesHoldTheMiddlesOfTheLetters() {
+        let line = CGRect(x: 100, y: 700, width: 60, height: 20)
+        let number = [CGRect(x: 100, y: 704, width: 6, height: 9), CGRect(x: 108, y: 703, width: 2, height: 3), CGRect(x: 112, y: 704, width: 6, height: 9)]
+        XCTAssertEqual(PageCopy.runs(of: number, in: line, beside: []), [CGRect(x: 100, y: 703, width: 18, height: 14)])
+        let between = CGRect(x: 107, y: 704, width: 4, height: 9)
+        XCTAssertEqual(PageCopy.runs(of: [number[0], number[2]], in: line, beside: [between]).count, 2, "a letter that was not chosen stays out")
+        XCTAssertEqual(PageCopy.runs(of: [number[0], number[2]], in: line, beside: [between.offsetBy(dx: 0, dy: -24)]).count, 1, "another line's letter is no hindrance")
+        // A page on its side: the line runs up it.
+        func turned(_ box: CGRect) -> CGRect { CGRect(x: box.minY, y: box.minX, width: box.height, height: box.width) }
+        XCTAssertEqual(PageCopy.runs(of: number.map(turned), in: turned(line), beside: []), [turned(CGRect(x: 100, y: 703, width: 18, height: 14))])
+    }
+
     func testWhichReadingIsTaken() {
         func reading(_ text: String, twice: Bool = false) -> PageReading { PageReading(text: text, twice: twice) }
         XCTAssertTrue(PageCopy.prefers(reading("INV-2026-0042"), over: "-2026-0042INV"))
         XCTAssertFalse(PageCopy.prefers(reading("Annual report"), over: "Annual report."))
         XCTAssertFalse(PageCopy.prefers(reading(""), over: "نص"))
         XCTAssertTrue(PageCopy.agrees(reading("Annual", twice: true), with: "AAnnnnuuaall"))
+        // A number without its point or dash is another number.
+        XCTAssertFalse(PageCopy.agrees(reading("الإجمالي المستحق: 345000 ر.س"), with: "الإجمالي المستحق: 3,450.00 ر.س"))
+        XCTAssertFalse(PageCopy.agrees(reading("رقم الفاتورة INV20260042"), with: "رقم الفاتورة INV-2026-0042"))
+        XCTAssertTrue(PageCopy.agrees(reading("(15%) الضريبة"), with: "الضريبة )15%("))
         // Another line's words, where the boxes are not where the letters are.
         XCTAssertFalse(PageCopy.agrees(reading("الإجمالي المستحق"), with: "رقم"))
         // An Arabic letter's shapes in a word are the letter.

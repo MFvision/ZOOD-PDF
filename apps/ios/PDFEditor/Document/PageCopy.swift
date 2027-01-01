@@ -51,15 +51,22 @@ enum PageCopy {
         return reading.text != theirs && letters(reading.text) == letters(theirs)
     }
 
-    /// Whether both have the same letters, a few apart at most: where the
-    /// boxes are not where the letters are, the words read would be others
-    /// than the ones selected. A shadow's letters are counted once in ours.
+    /// Whether both hold the same: every digit and sign, and the letters, a
+    /// few apart at most. Where the boxes are not where the letters are, the
+    /// words read would be others than the ones selected, or a number without
+    /// its point. A font that gives its letters wrong names gives PDFKit as
+    /// many of them, so four in five have to be the same and the number of
+    /// them nearly. A shadow's letters are counted once in ours.
     static func agrees(_ reading: PageReading, with theirs: String) -> Bool {
-        let ours = letters(reading.text), all = letters(theirs)
+        let (ours, signs) = letters(reading.text).split, (all, wantedSigns) = letters(theirs).split
         let count = ours.values.reduce(0, +), wanted = all.values.reduce(0, +)
         let shared = ours.reduce(0) { $0 + min($1.value, all[$1.key] ?? 0) }
-        let held = Double(shared) >= 0.8 * Double(count)
-        return held && (reading.twice || Double(shared) >= 0.8 * Double(wanted))
+        guard Double(shared) >= 0.8 * Double(count) else { return false }
+        if reading.twice {
+            return 2 * count >= wanted && count <= wanted
+                && Set(signs.keys) == Set(wantedSigns.keys) && signs.allSatisfy { 2 * $0.value >= wantedSigns[$0.key] ?? 0 }
+        }
+        return signs == wantedSigns && Double(abs(count - wanted)) <= max(1, 0.03 * Double(wanted))
     }
 
     static func hasArabic(_ text: String) -> Bool {
@@ -71,15 +78,26 @@ enum PageCopy {
         }
     }
 
-    /// How often each letter is there: no spaces, no vowel signs, and the
-    /// shapes an Arabic letter takes in a word counted as the letter.
-    private static func letters(_ text: String) -> [Unicode.Scalar: Int] {
-        var counts: [Unicode.Scalar: Int] = [:]
+    /// How often each letter, digit and sign is there: no spaces, no vowel
+    /// signs, and the shapes an Arabic letter takes in a word counted as the
+    /// letter. A bracket is one whichever way it is turned.
+    private struct Counts: Equatable {
+        var letters: [Unicode.Scalar: Int] = [:]
+        var signs: [Unicode.Scalar: Int] = [:]
+
+        var split: ([Unicode.Scalar: Int], [Unicode.Scalar: Int]) { (letters, signs) }
+    }
+
+    private static func letters(_ text: String) -> Counts {
+        let turned: [Unicode.Scalar: Unicode.Scalar] = [")": "(", "]": "[", "}": "{", ">": "<", "»": "«", "›": "‹"]
+        var counts = Counts()
         for scalar in text.precomposedStringWithCompatibilityMapping.unicodeScalars
         where !scalar.properties.isWhitespace && scalar.value != 0x0640 {
             switch scalar.properties.generalCategory {
             case .nonspacingMark, .format, .control: continue
-            default: counts[scalar, default: 0] += 1
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .privateUse, .unassigned:
+                counts.letters[scalar, default: 0] += 1
+            default: counts.signs[turned[scalar] ?? scalar, default: 0] += 1
             }
         }
         return counts
@@ -99,9 +117,50 @@ enum PageCopy {
     }
 
     private static func letterBoxes(_ selection: PDFSelection, on page: PDFPage) -> [CGRect] {
-        ranges(selection, on: page).flatMap { range in
-            (range.location..<min(NSMaxRange(range), page.numberOfCharacters)).map { page.characterBounds(at: $0) }
-        }.filter { $0.width > 0 && $0.height > 0 && !$0.isInfinite }.map { stored($0, on: page) }
+        let chosen = ranges(selection, on: page)
+        func boxes(_ letters: some Sequence<Int>) -> [CGRect] {
+            letters.map { page.characterBounds(at: $0) }.filter(isDrawn)
+        }
+        let others = boxes((0..<page.numberOfCharacters).lazy.filter { at in !chosen.contains { NSLocationInRange(at, $0) } })
+        return selection.selectionsByLine().filter { $0.pages.contains(page) }.flatMap { line in
+            let letters = boxes(ranges(line, on: page).flatMap { $0.location..<min(NSMaxRange($0), page.numberOfCharacters) })
+            return runs(of: letters, in: line.bounds(for: page), beside: others)
+        }.map { stored($0, on: page) }
+    }
+
+    /// The boxes that hold the letters of one line: those that stand together
+    /// as one box, as tall as the line. PDFKit boxes the ink of a letter and
+    /// the core asks where the letter's middle is, which for a point, a comma
+    /// or a dash lies well above or below its ink: with the ink's own boxes
+    /// 3,450.00 was copied as 345000 (2027-01-01). Two letters are never
+    /// joined over one of `others`, which was not chosen.
+    static func runs(of letters: [CGRect], in line: CGRect, beside others: [CGRect]) -> [CGRect] {
+        // A line that runs up the page, on a page lying on its side.
+        if letters.count > 2, line.height > 1.5 * line.width {
+            func turned(_ box: CGRect) -> CGRect { CGRect(x: box.minY, y: box.minX, width: box.height, height: box.width) }
+            return runs(of: letters.map(turned), in: turned(line), beside: others.map(turned)).map(turned)
+        }
+        guard isDrawn(line) else { return letters }
+        // The line's own middle: its full height may reach into the next one's.
+        let band = line.insetBy(dx: 0, dy: 0.15 * line.height)
+        let near = others.filter { $0.midY > line.minY && $0.midY < line.maxY }
+        var out: [CGRect] = []
+        for letter in letters.sorted(by: { $0.minX < $1.minX }) {
+            if let last = out.last, letter.minX - last.maxX < line.height,
+               !near.contains(where: { $0.midX > last.maxX && $0.midX < letter.minX }) {
+                out[out.count - 1] = last.union(letter)
+            } else {
+                out.append(letter)
+            }
+        }
+        return out.map { run in
+            let low = min(run.minY, band.minY), high = max(run.maxY, band.maxY)
+            return CGRect(x: run.minX, y: low, width: run.width, height: high - low)
+        }
+    }
+
+    private static func isDrawn(_ box: CGRect) -> Bool {
+        box.width > 0 && box.height > 0 && !box.isInfinite && !box.isNull
     }
 
     private static func lineBoxes(_ selection: PDFSelection, on page: PDFPage) -> [CGRect] {
