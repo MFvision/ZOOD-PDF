@@ -1,5 +1,6 @@
 #if DEBUG
 import PDFKit
+import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
@@ -50,13 +51,14 @@ final class TouchLog: UIGestureRecognizer {
             // zoom that one say nothing of ZOOD.
             guard arguments.contains("-warraqBareScroll"), bareWindow == nil, let scene = window.windowScene else { return }
             let controller = UIViewController()
-            controller.view = bare.make(window.bounds)
+            let (whole, scroller) = bare.make(window.bounds)
+            controller.view = whole
             let over = UIWindow(windowScene: scene)
             over.windowLevel = .alert + 1
             over.rootViewController = controller
             over.isHidden = false
             bareWindow = over
-            watch(controller.view)
+            watch(scroller)
         }
     }
 
@@ -106,7 +108,7 @@ final class TouchLog: UIGestureRecognizer {
     }
 
     private func lifted(_ how: String, _ event: UIEvent) {
-        let busy = (event.allTouches?.first?.gestureRecognizers ?? []).filter { $0 !== self && $0.state != .possible && $0.state != .failed }
+        let busy = (event.allTouches?.first?.gestureRecognizers ?? []).filter { $0 !== self && (pressed != nil || ($0.state != .possible && $0.state != .failed)) }
         note("\(how) at \(places(event)) after \(moves) moves\(switched)\(busy.isEmpty ? "" : ", heard by \(busy.map { "\(type(of: $0)) \($0.state.rawValue)" }.joined(separator: ", "))")")
         let down = (event.allTouches ?? []).contains { $0.phase != .ended && $0.phase != .cancelled }
         guard !down else { return }
@@ -161,9 +163,15 @@ final class TouchLog: UIGestureRecognizer {
 @MainActor
 private final class BareScroll: NSObject, UIScrollViewDelegate {
     private let sheet = UIView()
+    private let list = UIHostingController(rootView: BareList())
 
-    func make(_ bounds: CGRect) -> UIScrollView {
-        let scroller = UIScrollView(frame: bounds)
+    /// The scroll view over the upper part, and under it a switch of UIKit's
+    /// and one of SwiftUI's in a list.
+    func make(_ bounds: CGRect) -> (UIView, UIScrollView) {
+        let all = UIView(frame: bounds)
+        all.backgroundColor = .systemBackground
+        let (upper, lower) = bounds.divided(atDistance: bounds.height * 0.6, from: .minYEdge)
+        let scroller = UIScrollView(frame: upper)
         scroller.maximumZoomScale = 5
         scroller.minimumZoomScale = 0.2
         scroller.backgroundColor = .systemBackground
@@ -172,9 +180,23 @@ private final class BareScroll: NSObject, UIScrollViewDelegate {
         scroller.addSubview(sheet)
         scroller.contentSize = sheet.frame.size
         scroller.delegate = self
-        return scroller
+        all.addSubview(scroller)
+        let bare = UISwitch(frame: CGRect(x: 40, y: lower.minY + 20, width: 63, height: 28))
+        bare.accessibilityIdentifier = "bare.switch"
+        all.addSubview(bare)
+        list.view.frame = lower.divided(atDistance: 70, from: .minYEdge).remainder
+        all.addSubview(list.view)
+        return (all, scroller)
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { sheet }
+}
+
+private struct BareList: View {
+    @State private var on = false
+
+    var body: some View {
+        List { Toggle(isOn: $on) { Text(verbatim: "Bare") }.accessibilityIdentifier("bare.toggle") }
+    }
 }
 #endif

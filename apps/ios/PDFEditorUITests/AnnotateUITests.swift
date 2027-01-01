@@ -151,10 +151,9 @@ final class AnnotateUITests: XCTestCase {
     func testThePageScrollsZoomsAndSelectsAfterATool() throws {
         let fingers = try TwoFingers(PartBApp.threePages)
         let ui = fingers.ui
-        var pinches: [(when: String, grew: Bool, counted: Bool)] = []
+        var still: [String] = []
         func zoom(_ when: String) {
-            let one = fingers.zoom(when)
-            pinches.append((when, one.grew, one.counted))
+            if !fingers.zoom(when) { still.append(when) }
         }
         zoom("with no tool")
         ui.app.buttons["document.markup"].tap()
@@ -164,6 +163,7 @@ final class AnnotateUITests: XCTestCase {
         zoom("with the pen")
         ui.tapMarkup("markup.ink")
         zoom("with the bar open and no tool")
+        XCTAssertEqual(still, [], "two fingers zoom, and the pages stood still")
         ui.app.buttons["markup.done"].tap()
         XCTAssertTrue(waitFor { !ui.app.buttons["markup.done"].exists }, "the tool is put away")
 
@@ -177,20 +177,33 @@ final class AnnotateUITests: XCTestCase {
         ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
 
         zoom("after the tool")
-        // Every pinch reached the pages' own zoom, in and back.
-        XCTAssertTrue(pinches.allSatisfy { $0.grew || $0.counted }, "two fingers zoom: \(pinches)")
+        XCTAssertEqual(still, [], "and the page zooms")
         // On a tall iPad the last page never comes to the middle, so page 2
         // is enough.
         for _ in 0..<6 where ui.status.label.contains("Page 1 of") { ui.page.swipeUp() }
         XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
+    }
 
-        // On the iPad's simulator of iOS 26.4.1 no scroll view grows under two
-        // fingers, one of UIKit's with nothing in it neither: it counts the
-        // pinch and stands still (run 53089341680). Pages that stood still are
-        // excused only where that one stands still too.
-        guard !pinches.allSatisfy(\.grew) else { return }
-        let bare = try TwoFingers(PartBApp.threePages, arguments: ["-warraqBareScroll"])
-        XCTAssertFalse(bare.zoom("on a bare scroll view").grew, "this machine zooms a bare scroll view, and not ZOOD's pages: \(pinches)")
+    /// The same fingers on a scroll view and on switches with nothing of
+    /// ZOOD's in them: what the machine itself misses.
+    func testTheMachineItself() throws {
+        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqBareScroll"])
+        print("TOUCH the machine zooms: \(fingers.zoom("on a bare scroll view"))")
+        for name in ["bare.switch", "bare.toggle"] {
+            let whole = fingers.ui.app.switches[name].firstMatch
+            guard whole.waitForExistence(timeout: 5) else { print("TOUCH no \(name)"); continue }
+            let knob = whole.switches.firstMatch.exists ? whole.switches.firstMatch : whole
+            var taken = 0
+            for press in 1...12 {
+                let was = whole.value as? String
+                _ = fingers.window()
+                knob.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
+                let done = fingers.ui.poll(timeout: 3) { whole.value as? String != was }
+                if done { taken += 1 }
+                fingers.window().forEach { print("TOUCH   \(name) \(press) \(done) | \($0)") }
+            }
+            print("TOUCH \(name) took \(taken) of 12 presses")
+        }
     }
 
     /// Two fingers on the pages, and what the app says of them: it writes down
@@ -225,32 +238,35 @@ final class AnnotateUITests: XCTestCase {
 
         private func zoomed(_ line: String?) -> Double { line?.split(separator: " ").last.flatMap { Double($0) } ?? 0 }
 
-        /// What the scroll view counted from the pinch's beginning to its end.
-        private func counted(_ lines: [String]) -> Double {
-            func count(_ word: String) -> Double? {
-                lines.last { $0.hasPrefix("pinch \(word) by ") }.flatMap { Double($0.split(separator: " ")[3]) }
-            }
-            guard let from = count("began"), let to = count("ended"), from > 0 else { return 1 }
-            return to / from
+        /// What the window heard since it was last asked.
+        func window() -> [String] {
+            let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            defer { read = lines.count }
+            return lines.dropFirst(read).filter { $0.hasPrefix("window:") }
         }
 
-        /// Two fingers zoom in and then back out: whether the pages grew and
-        /// shrank, and whether their scroll view counted it. Slowly first: a
-        /// busy simulator hands a quick pinch over in one piece.
-        func zoom(_ when: String) -> (grew: Bool, counted: Bool) {
-            for speed in [0.5, 1.5] as [CGFloat] {
-                middle.pinch(withScale: 2, velocity: speed)
+        /// Whether two fingers zoom in and then back out. Slowly first: a busy
+        /// simulator hands a quick pinch over in one piece. Then farther: the
+        /// test's fingers begin 5 points apart, closer than two fingers can
+        /// be, and on an iPad's simulator the scroll view left those alone as
+        /// long as they stayed within 22 (run 53092744102), while it followed
+        /// two that came from far apart.
+        func zoom(_ when: String) -> Bool {
+            for (scale, speed) in [(2, 0.5), (8, 3), (25, 8)] as [(CGFloat, CGFloat)] {
+                middle.pinch(withScale: scale, velocity: speed)
                 let larger = heard()
-                larger.forEach { print("TOUCH   \(speed) \(when) + \($0)") }
-                guard counted(larger) > 1.2 else { continue }
-                middle.pinch(withScale: 0.5, velocity: -speed / 2)
+                let grew = zoomed(larger.last) > zoomed(larger.first) * 1.2
+                print("TOUCH two fingers by \(scale), \(when): larger \(grew)")
+                larger.forEach { print("TOUCH   \(scale) \(when) + \($0)") }
+                guard grew else { continue }
+                middle.pinch(withScale: 0.5, velocity: -0.25)
                 let smaller = heard()
-                smaller.forEach { print("TOUCH   \(speed) \(when) - \($0)") }
-                let grew = zoomed(larger.last) > zoomed(larger.first) * 1.2 && zoomed(smaller.last) < zoomed(smaller.first) * 0.9
-                print("TOUCH two fingers \(when): grew \(grew), counted \(counted(larger)) and back \(counted(smaller))")
-                return (grew, counted(smaller) < 0.9)
+                let shrank = zoomed(smaller.last) < zoomed(smaller.first) * 0.9
+                print("TOUCH and back, \(when): smaller \(shrank)")
+                smaller.forEach { print("TOUCH   \(scale) \(when) - \($0)") }
+                return shrank
             }
-            return (false, false)
+            return false
         }
     }
 
