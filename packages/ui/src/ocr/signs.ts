@@ -145,12 +145,15 @@ export function withSigns(page: GreyLine, word: LineWord, cell: Box = word.box):
   const arabic = lone && /^[٠-٩]+$/.test(word.text);
   // An m is one piece of ink and wide: only strokes that stand apart, more of them than letters, are 1s.
   const least = !lone || NUMBER.test(bare) ? 0 : STROKES.test(word.text) ? word.text.length + 1 : BROKEN_ONES.test(word.text) ? 2 : 0;
+  // -11 with its minus in its print is no 11 (`edges.ts`).
+  const less = lone && /^-\d[\d.,]*$/.test(word.text);
   const broken = lone && !NUMBER.test(bare) && BROKEN.test(word.text);
   if (!NUMBER.test(bare) && !least && !broken && !arabic) return { word, unclear: false };
   const cut = cutLine(page, [cell[0] - 2, cell[1], cell[2] + 2, cell[3]], false);
   if (!cut || cut.line.data.length > MOST_PIXELS) return { word, unclear: false };
   const { shapes, opens, closes } = withoutBrackets(shapesOf(cut.line).filter((shape) => !isRule(shape, cut.line)));
   const seen = skeletonOf(shapes, bracketed ? 1 : 2);
+  if (less && seen?.digits === word.text.replace(/\D/g, '').length) return { word, unclear: false };
   if (arabic) {
     // Two strokes beside each other were read as one: «١١» came back as ١.
     if (!seen?.apart || seen.digits <= word.text.length) return { word, unclear: false };
@@ -251,12 +254,13 @@ export function isRule(shape: Shape, { width, height: high }: GreyLine): boolean
   const wide = shape.x1 - shape.x0;
   // Two lines that meet are one piece, as large as the cell: beside it the digits were too small to be any, and the 7 that came of 71 stood (2027-01-01).
   const atEdges = (shape.x0 === 0 || shape.x1 === width) && (shape.y0 === 0 || shape.y1 === high);
-  if (atEdges && wide >= CORNER_LONG * width && height(shape) >= CORNER_LONG * high && shape.ink <= CORNER_INK * wide * height(shape)) return true;
-  return (height(shape) >= RULE_LONG * high && wide <= RULE_THIN * height(shape)) || (wide >= RULE_LONG * width && height(shape) <= RULE_THIN * wide && (shape.y0 === 0 || shape.y1 === high));
+  // So are the four sides of a close cell, one piece around all that stands in it: «120كم» there was «0كم».
+  if ((atEdges || !shape.leans) && wide >= CORNER_LONG * width && height(shape) >= CORNER_LONG * high && shape.ink <= CORNER_INK * wide * height(shape)) return true;
+  return (height(shape) >= RULE_LONG * high && wide <= RULE_THIN * height(shape)) || (wide >= RULE_LONG * width && height(shape) <= RULE_THIN * wide && (shape.y0 === 0 || shape.y1 === high || (shape.x0 === 0 && shape.x1 === width)));
 }
 
 /** The pieces without a bracket at either end, and whether one stood there. */
-function withoutBrackets(shapes: readonly Shape[]): { shapes: readonly Shape[]; opens: boolean; closes: boolean } {
+export function withoutBrackets(shapes: readonly Shape[]): { shapes: readonly Shape[]; opens: boolean; closes: boolean } {
   const inOrder = shapes.filter((s) => s.x1 > s.x0).sort((a, b) => a.x0 - b.x0);
   const [first, last] = [inOrder[0], inOrder[inOrder.length - 1]];
   const among = inOrder.slice(1, -1).filter((s) => !s.leans);
