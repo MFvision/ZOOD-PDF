@@ -1,0 +1,184 @@
+//! Words drawn twice to look shadowed or bold are read once.
+//!
+//! A web page's title with a soft shadow (CSS `text-shadow`) was read with
+//! every letter twice, "AAnnnnuuaall rreeppoorrtt", and so was one with a hard
+//! shadow: Chrome writes the shadow as a second copy of the words, in no
+//! strength when it is soft. Search and "Find and redact" missed the words,
+//! and every export had them doubled.
+//!
+//! `tests/fixtures/shadows/shadowed-titles.pdf` holds a page for each kind of
+//! shadow and, last, pages with none, and `shadowed-titles.txt` what was typed
+//! on each.
+use serde_json::{json, Value};
+use warraq_core::{call_static, Document};
+
+/// The first pages of the file have shadows.
+const SHADOWED: usize = 8;
+/// Pages of two titles; the one after them is small text.
+const TITLES: usize = 7;
+
+fn fixture(name: &str) -> Vec<u8> {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
+    std::fs::read(format!("{root}/shadows/{name}")).unwrap()
+}
+
+fn shadowed() -> Vec<u8> {
+    fixture("shadowed-titles.pdf")
+}
+
+fn open(bytes: &[u8]) -> Document {
+    Document::open(bytes.to_vec(), None).unwrap()
+}
+
+fn typed() -> Vec<Vec<String>> {
+    let said = String::from_utf8(fixture("shadowed-titles.txt")).unwrap();
+    let pages = said.trim_end().split("\n---\n");
+    pages
+        .map(|page| page.lines().map(String::from).collect())
+        .collect()
+}
+
+fn lines(doc: &Document, page: usize) -> Vec<String> {
+    let lines = doc.text_lines(page).unwrap().into_iter();
+    lines.map(|l| l.text).collect()
+}
+
+/// A page that draws `content` in Helvetica.
+fn drawn(content: &str) -> Vec<u8> {
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut at = vec![];
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Contents 4 0 R/Resources\
+         <</Font<</F 5 0 R>>/ExtGState<</None<</ca 0>>/Full<</ca 1>>>>>>>>"
+            .to_string(),
+        format!(
+            "<</Length {}>>stream\n{content}\nendstream",
+            content.len() + 1
+        ),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>".to_string(),
+    ];
+    for (k, object) in objects.iter().enumerate() {
+        at.push(pdf.len());
+        pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", k + 1).bytes());
+    }
+    let xref = pdf.len();
+    pdf.extend(b"xref\n0 6\n0000000000 65535 f \n");
+    for place in at {
+        pdf.extend(format!("{place:010} 00000 n \n").bytes());
+    }
+    pdf.extend(format!("trailer<</Size 6/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n").bytes());
+    pdf
+}
+
+fn read(content: &str) -> Vec<String> {
+    lines(&open(&drawn(content)), 0)
+}
+
+#[test]
+fn a_shadowed_title_is_read_once() {
+    let doc = open(&shadowed());
+    for (page, typed) in typed().into_iter().enumerate().take(SHADOWED) {
+        assert_eq!(lines(&doc, page), typed, "page {}", page + 1);
+        let all = doc.all_lines(page).unwrap().into_iter();
+        let all: Vec<String> = all.map(|l| l.text).collect();
+        assert_eq!(all, typed, "page {}, as search reads it", page + 1);
+    }
+}
+
+#[test]
+fn letters_typed_twice_and_words_with_one_unseen_copy_stay() {
+    let doc = open(&shadowed());
+    for (page, typed) in typed().into_iter().enumerate().skip(SHADOWED) {
+        assert_eq!(lines(&doc, page), typed, "page {}", page + 1);
+    }
+}
+
+#[test]
+fn search_finds_a_shadowed_title() {
+    let doc = open(&shadowed());
+    let with_it: Vec<usize> = (0..TITLES).chain([9]).collect();
+    for query in ["Annual report", "التقرير السنوي"] {
+        assert_eq!(doc.search(query), with_it, "{query}");
+    }
+}
+
+/// Words drawn twice a hair apart look bold: whole, word by word, and letter
+/// by letter; and the second copy over the first.
+#[test]
+fn words_drawn_twice_to_look_bold_are_read_once() {
+    let whole = "BT /F 20 Tf 50 100 Td (Total 1100) Tj 0.4 0 Td (Total 1100) Tj ET";
+    let words = "BT /F 20 Tf 50 100 Td (Total) Tj .4 0 Td (Total) Tj \
+                 55 0 Td (1100) Tj .4 0 Td (1100) Tj ET";
+    let letters = "BT /F 20 Tf 50 100 Td (I) Tj .3 0 Td (I) Tj 5.3 0 Td (B) Tj .3 0 Td (B) Tj \
+                   13.1 0 Td (A) Tj .3 0 Td (A) Tj 13.1 0 Td (N) Tj .3 0 Td (N) Tj ET";
+    let unseen_last = "BT /F 20 Tf 50 100 Td (Total 1100) Tj /None gs 3 -3 Td (Total 1100) Tj ET";
+    assert_eq!(read(whole), ["Total 1100"]);
+    assert_eq!(read(words), ["Total 1100"]);
+    assert_eq!(read(letters), ["IBAN"]);
+    assert_eq!(read(unseen_last), ["Total 1100"]);
+}
+
+/// What only looks like a copy: the same words on the next line or beside,
+/// close together, and figures in rows.
+#[test]
+fn the_same_words_in_another_place_are_read_there() {
+    let rows = "BT /F 10 Tf 50 100 Td (0.00) Tj 0 -10 Td (0.00) Tj 0 -10 Td (0.00) Tj ET";
+    assert_eq!(read(rows), ["0.00"; 3]);
+    let unseen_rows = "BT /None gs /F 10 Tf 50 100 Td (0.00) Tj 0 -10 Td (0.00) Tj ET";
+    assert_eq!(read(unseen_rows), ["0.00"; 2]);
+    // Letters set one by one, as some programs write every letter.
+    let one_by_one = "BT /F 10 Tf 50 100 Td (l) Tj 2.2 0 Td (l) Tj 2.2 0 Td (l) Tj \
+                      2.2 0 Td (.) Tj 2.8 0 Td (.) Tj 2.8 0 Td (.) Tj 2.8 0 Td (.) Tj ET";
+    assert_eq!(read(one_by_one), ["lll...."]);
+    let beside = "BT /F 10 Tf 50 100 Td (ll) Tj 4.4 0 Td (ll) Tj 4.4 0 Td (ll) Tj ET";
+    assert_eq!(read(beside), ["llllll"]);
+}
+
+/// Redacted, a title is gone with its copy: one left behind in no strength is
+/// seen by nobody and read by every program.
+#[test]
+fn redacting_a_shadowed_title_takes_its_copies_out() {
+    let bytes = shadowed();
+    let pages: Vec<usize> = (0..TITLES).collect();
+    for word in ["Annual", "report", "2026", "السنوي"] {
+        let mut doc = open(&bytes);
+        let found = doc
+            .call(
+                "redact.find",
+                &json!({ "query": word, "pages": pages }).to_string(),
+                vec![],
+            )
+            .unwrap();
+        let found: Value = serde_json::from_str(&found.json).unwrap();
+        let marks: Vec<Value> = (found["matches"].as_array().unwrap().iter())
+            .map(|m| json!({ "page": m["page"], "rects": m["rects"] }))
+            .collect();
+        let on: Vec<u64> = marks.iter().map(|m| m["page"].as_u64().unwrap()).collect();
+        let once = |n: usize| on.iter().filter(|p| **p == n as u64).count() >= 1;
+        assert!(pages.iter().all(|n| once(*n)), "{word}: found on {on:?}");
+        let marks = json!({ "marks": marks }).to_string();
+        let out = call_static("redact.apply", &marks, vec![bytes.clone()]).unwrap();
+        let after = open(&out.blobs[0]);
+        for page in &pages {
+            let left = lines(&after, *page);
+            // The digits of 2026 are searched in both their forms.
+            let want: Vec<String> = typed()[*page]
+                .iter()
+                .map(|line| {
+                    let line = match word {
+                        "2026" => line.replace("2026", "").replace("٢٠٢٦", ""),
+                        _ => line.replace(word, ""),
+                    };
+                    line.split_whitespace().collect::<Vec<_>>().join(" ")
+                })
+                .collect();
+            let left: Vec<String> = left
+                .iter()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+                .collect();
+            assert_eq!(left, want, "{word}, page {}", page + 1);
+        }
+    }
+}
