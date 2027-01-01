@@ -139,7 +139,14 @@ pub trait RenderDoc {
     fn page_count(&self) -> usize;
     /// Page size in points after rotation.
     fn page_size(&self, index: usize) -> Result<(f32, f32), RenderError>;
+    /// The page as it is shown, for a person.
     fn render(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError>;
+    /// The page drawn for the engine to look at: what is round some words,
+    /// what a picture under them shows, where a scanned form has its blanks.
+    /// The engine that reads the page draws it, whatever paints it for a
+    /// person, or the answer would depend on the system: painted by PDFium, a
+    /// scan had other blanks on a computer than in a browser.
+    fn look(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError>;
     /// Positioned glyphs of a page in content order (page space, y down, points).
     fn glyphs(&self, index: usize) -> Result<Vec<PositionedGlyph>, RenderError>;
     /// `glyphs`, with the marked-content sequences each was drawn in.

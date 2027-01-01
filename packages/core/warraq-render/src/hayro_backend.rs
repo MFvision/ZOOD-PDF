@@ -1039,6 +1039,10 @@ impl RenderDoc for HayroDoc {
         })
     }
 
+    fn look(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
+        self.render(index, scale)
+    }
+
     fn glyphs(&self, index: usize) -> Result<Vec<PositionedGlyph>, RenderError> {
         Ok(self.marked_glyphs(index)?.0)
     }

@@ -274,9 +274,9 @@ impl Document {
         let (width, height) = self.page_size(index)?;
         let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
         let bitmap = Rc::new(if text {
-            self.render_page(index, scale)?
+            self.render.look(index, scale)?
         } else {
-            self.render_without_text(index, scale)?.0
+            self.textless(|render, _| render.look(index, scale))??
         });
         let mut seen = self.seen.borrow_mut();
         seen.retain(|((page, _), _)| *page == index);
@@ -744,6 +744,15 @@ impl Document {
         index: usize,
         scale: f32,
     ) -> Result<(warraq_render::Bitmap, bool), CoreError> {
+        let scale = scale.clamp(0.05, 8.0);
+        self.textless(|render, hidden| {
+            let hidden = hidden.get(index).copied().unwrap_or(false);
+            Ok((render.render(index, scale)?, hidden))
+        })?
+    }
+
+    /// Asks something of the document without its text: see `Textless`.
+    fn textless<T>(&self, ask: impl FnOnce(&dyn RenderDoc, &[bool]) -> T) -> Result<T, CoreError> {
         if self.textless.borrow().is_none() {
             let (bytes, shown) = self.pdf.without_text()?;
             let render = open_renderer(&self.pdf, bytes, None)?;
@@ -752,8 +761,7 @@ impl Document {
         }
         let cached = self.textless.borrow();
         let (render, hidden) = cached.as_ref().expect("made above");
-        let bitmap = render.render(index, scale.clamp(0.05, 8.0))?;
-        Ok((bitmap, hidden.get(index).copied().unwrap_or(false)))
+        Ok(ask(render.as_ref(), hidden))
     }
 
     /// Rebuild the rasterizer from the edited document.
