@@ -825,3 +825,121 @@ fn an_arabic_cell_keeps_the_order_of_its_words() {
     let first = read(table)[0].join(" ");
     assert!(first.contains("محمد سعد"), "{first}");
 }
+
+const PEOPLE: [[&str; 3]; 4] = [
+    ["Name", "Branch", "Salary"],
+    ["Suad", "Riyadh", "9500"],
+    ["Fahad", "Jeddah", "8700"],
+    ["Noura", "Dammam", "9100"],
+];
+
+/// Two tables one under the other, as wide as each other, `heading` between
+/// them, each row with a rule under it when `ruled`. Rows are 20 points high.
+fn two_tables(heading: Option<&str>, ruled: bool) -> Page {
+    let xs = [50.0, 190.0, 330.0, 470.0];
+    let mut page = Page::default();
+    for (n, top) in [(0, 100.0f32), (1, 220.0)] {
+        for (r, row) in PEOPLE.iter().enumerate() {
+            let y = top + 20.0 * r as f32;
+            for (c, text) in row.iter().enumerate() {
+                page.cell(text, (xs[c], xs[c + 1]), y + 13.5, Align::Left);
+            }
+            if ruled {
+                page.rule(true, y + 20.0, xs[0], xs[3]);
+            }
+        }
+        if let Some(heading) = heading.filter(|_| n == 1) {
+            page.text(heading, xs[0], top - 6.0);
+        }
+    }
+    page
+}
+
+/// What a page holds: each table as what its cells say, each line as it is.
+fn said(page: &Page) -> Vec<Vec<Vec<String>>> {
+    let owned = |row: Vec<&str>| row.into_iter().map(String::from).collect();
+    page.items()
+        .iter()
+        .map(|item| match item {
+            PageItem::Table(table) => read(table).into_iter().map(owned).collect(),
+            PageItem::Line { text, .. } => vec![vec![text.clone()]],
+        })
+        .collect()
+}
+
+#[test]
+fn a_heading_between_two_tables_with_lines_under_their_rows_is_of_neither() {
+    let staff = whole(&PEOPLE.iter().map(|r| &r[..]).collect::<Vec<_>>());
+    let line = |text: &str| vec![vec![text.to_string()]];
+    for ruled in [true, false] {
+        let found = said(&two_tables(Some("Branches by city"), ruled));
+        let want = [staff.clone(), line("Branches by city"), staff.clone()];
+        assert_eq!(found, want, "ruled: {ruled}");
+    }
+    // With nothing between them they are two all the same.
+    let found = said(&two_tables(None, true));
+    assert_eq!(found, [staff.clone(), staff]);
+}
+
+#[test]
+fn a_heading_of_two_lines_with_no_rule_over_it_stays_on_its_table() {
+    let xs = [50.0, 190.0, 330.0, 470.0];
+    let mut page = Page::default();
+    for (text, c, y) in [
+        ("Date", 0, 93.0),
+        ("of hire", 0, 105.0),
+        ("Branch", 1, 99.0),
+        ("Staff", 2, 93.0),
+        ("number", 2, 105.0),
+    ] {
+        page.cell(text, (xs[c], xs[c + 1]), y, Align::Left);
+    }
+    page.rule(true, 111.0, xs[0], xs[3]);
+    for (r, row) in PEOPLE[1..].iter().enumerate() {
+        let y = 111.0 + 20.0 * r as f32;
+        for (c, text) in row.iter().enumerate() {
+            page.cell(text, (xs[c], xs[c + 1]), y + 13.5, Align::Left);
+        }
+        page.rule(true, y + 20.0, xs[0], xs[3]);
+    }
+    let found = page.table();
+    let head = vec!["Date of hire", "Branch", "Staff number"];
+    assert_eq!(read(&found)[0], head);
+    assert_eq!(
+        read(&found)[1..],
+        PEOPLE[1..].iter().map(|r| r.to_vec()).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_tall_row_between_rules_does_not_part_its_table() {
+    let xs = [50.0, 190.0, 330.0, 470.0];
+    // Where the lines of the tall row, 80 points high, stand in it: in its
+    // middle, at its foot under a picture, or a long name over two lines.
+    for tall in [
+        &[("Noura", 43.5), ("Dammam", 43.5), ("9100", 43.5)][..],
+        &[("Noura", 73.5), ("Dammam", 73.5), ("9100", 73.5)],
+        &[
+            ("Noura", 37.0),
+            ("Dammam", 43.5),
+            ("9100", 43.5),
+            ("Ali", 50.0),
+        ],
+    ] {
+        let mut page = Page::default();
+        let mut y = 100.0;
+        for row in [0, 1, 2, 3, 1] {
+            let lines: Vec<(&str, f32)> = match row {
+                3 => tall.to_vec(),
+                _ => PEOPLE[row].iter().map(|t| (*t, 13.5)).collect(),
+            };
+            for (k, (text, at)) in lines.into_iter().enumerate() {
+                let c = k % 3;
+                page.cell(text, (xs[c], xs[c + 1]), y + at, Align::Left);
+            }
+            y += if row == 3 { 80.0 } else { 20.0 };
+            page.rule(true, y, xs[0], xs[3]);
+        }
+        assert_eq!(page.table().grid.len(), 5, "{tall:?}");
+    }
+}
