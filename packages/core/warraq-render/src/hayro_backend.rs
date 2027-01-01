@@ -145,6 +145,40 @@ impl<'a> Device<'a> for BoundsDevice {
     fn pop_transparency_group(&mut self) {}
 }
 
+/// A letter that the page draws itself: its font, which it is, and how it is
+/// turned and sized.
+type OwnLetter = (u128, u32, [u64; 4]);
+
+/// The box round what each letter paints that a page draws itself, from where
+/// it starts. Chrome draws all of a variable font's letters so, and a page has
+/// each of them many times: its steps were read again for every one.
+#[derive(Default)]
+struct OwnLetters(HashMap<OwnLetter, Option<Rect>>);
+
+impl OwnLetters {
+    fn bounds<'a>(
+        &mut self,
+        glyph: &hayro_interpret::font::Type3Glyph<'a>,
+        placed: Affine,
+        paint: &Paint<'a>,
+    ) -> Option<Rect> {
+        let c = placed.as_coeffs();
+        let way = [c[0], c[1], c[2], c[3]];
+        let key = (
+            glyph.font_cache_key(),
+            glyph.glyph_id().to_u32(),
+            way.map(f64::to_bits),
+        );
+        let from_start = *self.0.entry(key).or_insert_with(|| {
+            let mut b = BoundsDevice::default();
+            let at_start = Affine::new([c[0], c[1], c[2], c[3], 0.0, 0.0]);
+            glyph.interpret(&mut b, at_start, Affine::IDENTITY, paint);
+            b.any.then(|| Rect::new(b.min.0, b.min.1, b.max.0, b.max.1))
+        });
+        from_start.map(|b| Rect::new(b.x0 + c[4], b.y0 + c[5], b.x1 + c[4], b.y1 + c[5]))
+    }
+}
+
 /// Classify a small blob (bounds in em units, y up) as a combining dot mark; see `dot_mark_from_outline`.
 fn dot_mark_from_bounds(w: f32, h: f32) -> Option<char> {
     if h > 0.22 || w > 0.45 || h < 0.03 {
@@ -541,6 +575,7 @@ fn ends_of(open: &[u32]) -> Vec<u32> {
 
 /// The box round what a glyph paints, `[x0, top, x1, bottom]` in page space.
 fn painted<'a>(
+    own: &mut OwnLetters,
     glyph: &Glyph<'a>,
     transform: Affine,
     glyph_transform: Affine,
@@ -558,12 +593,8 @@ fn painted<'a>(
             ((r.x0, r.y0), (r.x1, r.y1))
         }
         Glyph::Type3(g) => {
-            let mut b = BoundsDevice::default();
-            g.interpret(&mut b, transform, glyph_transform, paint);
-            if !b.any {
-                return None;
-            }
-            (b.min, b.max)
+            let b = own.bounds(g, transform * glyph_transform, paint)?;
+            ((b.x0, b.y0), (b.x1, b.y1))
         }
     };
     let ink = [min.0 as f32, min.1 as f32, max.0 as f32, max.1 as f32];
@@ -600,6 +631,7 @@ struct GlyphDevice {
     shaped_maps: HashMap<u32, HashMap<u32, String>>,
     /// font id → its bytes, kept for the shape-recovery pass
     font_data: HashMap<u32, Vec<u8>>,
+    own_letters: OwnLetters,
     /// Fonts where a dot had to be RECOVERED from an unidentified glyph, which is
     /// what marks a face that builds dotted letters from a skeleton plus dots.
     /// A font whose marks came from its own ToUnicode or cmap is not one of these.
@@ -816,8 +848,7 @@ impl<'a> Device<'a> for GlyphDevice {
                 } else {
                     Affine::rotate(-c[1].atan2(c[0]))
                 };
-                let mut b = BoundsDevice::default();
-                g.interpret(&mut b, turn * transform, glyph_transform, paint);
+                let b = self.own_letters.bounds(g, turn * t, paint);
                 // The pen moves as far as the font's `/Widths` say. What a
                 // glyph paints is narrower or wider than that ("1"), and a
                 // space paints nothing. Guessed from the ink, the box of a thin
@@ -826,19 +857,16 @@ impl<'a> Device<'a> for GlyphDevice {
                     .advance_width()
                     .filter(|w| *w < 10_000.0)
                     .map(|w| w / 1000.0 * size);
-                if b.any && size > 0.0 {
-                    let (w, h) = (
-                        ((b.max.0 - b.min.0) as f32) / size,
-                        ((b.max.1 - b.min.1) as f32) / size,
-                    );
+                if let Some(b) = b.filter(|_| size > 0.0) {
+                    let (w, h) = (b.width() as f32 / size, b.height() as f32 / size);
                     if text.is_none() {
                         if let Some(m) = dot_mark_from_bounds(w, h) {
                             text = Some(m.to_string());
                             self.skeleton_fonts.insert(u32::MAX);
                             let middle = turn.inverse()
                                 * hayro::vello_cpu::kurbo::Point::new(
-                                    (b.min.0 + b.max.0) / 2.0,
-                                    (b.min.1 + b.max.1) / 2.0,
+                                    (b.x0 + b.x1) / 2.0,
+                                    (b.y0 + b.y1) / 2.0,
                                 );
                             center = Some((middle.x as f32, middle.y as f32));
                         }
@@ -862,7 +890,7 @@ impl<'a> Device<'a> for GlyphDevice {
                     let adv = if is_dot {
                         0.0
                     } else {
-                        said.unwrap_or((b.max.0 - b.min.0) as f32 * 1.12)
+                        said.unwrap_or(b.width() as f32 * 1.12)
                     };
                     (u32::MAX, 0, adv)
                 } else {
@@ -876,7 +904,13 @@ impl<'a> Device<'a> for GlyphDevice {
             inks.push(match mode {
                 // A scan's own text layer is drawn so that nobody sees it.
                 GlyphDrawMode::Invisible => None,
-                _ => painted(glyph, transform, glyph_transform, paint),
+                _ => painted(
+                    &mut self.own_letters,
+                    glyph,
+                    transform,
+                    glyph_transform,
+                    paint,
+                ),
             });
         }
         self.marked.inside.push(ends_of(&self.open));
@@ -1109,6 +1143,29 @@ impl RenderDoc for HayroDoc {
         interpret_page(page, &mut ctx, &mut dev);
         interpret_annotations(page, &mut ctx, &mut dev);
         Ok(dev.finish())
+    }
+
+    fn work(&self, index: usize) -> Result<crate::Work, RenderError> {
+        let page = self
+            .pdf
+            .pages()
+            .get(index)
+            .ok_or(RenderError::Page(index))?;
+        let (w, h) = page.render_dimensions();
+        let all = Rect::new(0.0, 0.0, w as f64, h as f64);
+        let cache = InterpreterCache::new();
+        // As `render` has it drawn.
+        let mut ctx = Context::new(
+            page.initial_transform(true).to_kurbo(),
+            all,
+            &cache,
+            page.xref(),
+            InterpreterSettings::default(),
+        );
+        let mut dev = crate::work::WorkDevice::new(all);
+        interpret_page(page, &mut ctx, &mut dev);
+        interpret_annotations(page, &mut ctx, &mut dev);
+        Ok(dev.work)
     }
 
     fn drawing(&self, index: usize) -> Result<crate::Drawing, RenderError> {

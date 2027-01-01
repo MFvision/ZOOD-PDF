@@ -1,21 +1,23 @@
 use crate::StrokeProps;
+use crate::cache::Cache;
 use crate::color::{AlphaColor, ColorComponents, ColorSpace};
 use crate::context::Context;
 use crate::convert::{convert_line_cap, convert_line_join};
-use crate::font::{Font, UNITS_PER_EM};
+use crate::font::{Font, StandardFont, UNITS_PER_EM};
 use crate::function::Function;
 use crate::interpret::text::TextRenderingMode;
 use crate::pattern::Pattern;
-use crate::soft_mask::SoftMask;
+use crate::soft_mask::{MaskSaid, SoftMask};
 use crate::types::BlendMode;
-use crate::util::OptionLog;
+use crate::util::{OptionLog, hash128};
 use hayro_syntax::content::ops::{LineCap, LineJoin};
 use hayro_syntax::object::dict::keys::{FONT, SMASK, TR, TR2};
 use hayro_syntax::object::{Array, Dict, Name, Number, Object};
 use hayro_syntax::page::Resources;
-use kurbo::{Affine, BezPath, Vec2};
-use smallvec::smallvec;
+use kurbo::{Affine, BezPath, Cap, Join, Vec2};
+use smallvec::{SmallVec, smallvec};
 use std::ops::Deref;
+use std::rc::Rc;
 
 /// A transfer function.
 #[derive(Clone, Debug)]
@@ -298,121 +300,258 @@ pub(crate) struct PaintData<'a> {
     pub(crate) transfer_function: Option<ActiveTransferFunction>,
 }
 
-pub(crate) fn handle_gs<'a>(
-    dict: &Dict<'a>,
-    context: &mut Context<'a>,
-    parent_resources: &Resources<'a>,
-) {
-    for key in dict.keys() {
-        handle_gs_single(dict, key.clone(), context, parent_resources).warn_none(&format!(
-            "invalid value in graphics state for {}",
-            key.as_str()
-        ));
+/// ZOOD: one thing a named graphics state (`/GS0 gs`) sets, as it was read.
+enum Setting<'a> {
+    LineWidth(f32),
+    LineCap(Cap),
+    LineJoin(Join),
+    MiterLimit(f32),
+    StrokeAlpha(f32),
+    NonStrokeAlpha(f32),
+    TransferFunction(Option<ActiveTransferFunction>),
+    NoSoftMask,
+    SoftMask(Option<Rc<MaskSaid<'a>>>),
+    BlendMode(BlendMode),
+    Font(Dict<'a>, f32),
+    Dash(f32, SmallVec<[f32; 4]>),
+}
+
+/// ZOOD: a named graphics state, read once and kept (`InterpreterCache`). It
+/// was read from the file again at every `gs`: a page of twenty thousand
+/// letters, each under a state whose `/BM` lists a hundred thousand names,
+/// took minutes.
+pub(crate) struct NamedState<'a>(Vec<Setting<'a>>);
+
+impl<'a> NamedState<'a> {
+    fn read(dict: &Dict<'a>, cache: &Cache) -> Self {
+        Self(
+            dict.keys()
+                .filter_map(|key| {
+                    if matches!(key.as_str(), "Type") {
+                        return None;
+                    }
+                    let setting = Setting::read(dict, key.clone(), cache);
+                    setting.warn_none(&format!(
+                        "invalid or unknown value in graphics state for {}",
+                        key.as_str()
+                    ))
+                })
+                .collect(),
+        )
     }
 }
 
-pub(crate) fn handle_gs_single<'a>(
-    dict: &Dict<'a>,
-    key: Name<'_>,
+/// ZOOD: which `name` in which dictionary of the file. Its bytes stay where
+/// they are for as long as the cache is there, so where a dictionary is says
+/// which one it is.
+pub(crate) fn place(dict: &Dict<'_>, name: &Name<'_>) -> u128 {
+    let data = dict.data();
+    hash128(&(data.as_ptr() as usize, data.len(), name.deref()))
+}
+
+/// ZOOD: the font `name` of these resources or of those round them, and
+/// Helvetica where there is none (which seems to be what other PDF viewers
+/// do). Read once: each `Tf` read the font's dictionary again, its widths with
+/// it, and then looked through all of it for the font it had made of it.
+pub(crate) fn named_font<'a>(
+    name: &Name<'_>,
+    context: &mut Context<'a>,
+    resources: &Resources<'a>,
+) -> Option<TextStateFont<'a>> {
+    let fonts = context.interpreter_cache.named_fonts.clone();
+    let mut resources = Some(resources);
+    while let Some(own) = resources {
+        let key = place(&own.fonts, name);
+        let known = fonts.borrow().get(&key).cloned();
+        let found = known.unwrap_or_else(|| {
+            let read = own
+                .fonts
+                .get::<Dict<'_>>(name.deref())
+                .map(|dict| context.resolve_font(&dict));
+            fonts.borrow_mut().insert(key, read.clone());
+            read
+        });
+        if let Some(font) = found {
+            return font;
+        }
+        resources = own.parent();
+    }
+    Font::new_standard(StandardFont::Helvetica, &context.settings.font_resolver)
+        .map(TextStateFont::Fallback)
+}
+
+/// ZOOD: the graphics state `name` of these resources or of those round them.
+fn named_state<'a>(
+    name: &Name<'_>,
+    context: &Context<'a>,
+    resources: &Resources<'a>,
+) -> Option<Rc<NamedState<'a>>> {
+    let mut resources = Some(resources);
+    while let Some(own) = resources {
+        let key = place(&own.ext_g_states, name);
+        let known = context
+            .interpreter_cache
+            .graphics_states
+            .borrow()
+            .get(&key)
+            .cloned();
+        let found = known.unwrap_or_else(|| {
+            let read = own
+                .ext_g_states
+                .get::<Dict<'_>>(name.deref())
+                .map(|dict| Rc::new(NamedState::read(&dict, &context.interpreter_cache.object_cache)));
+            context
+                .interpreter_cache
+                .graphics_states
+                .borrow_mut()
+                .insert(key, read.clone());
+            read
+        });
+        if found.is_some() {
+            return found;
+        }
+        resources = own.parent();
+    }
+    None
+}
+
+pub(crate) fn handle_gs<'a>(
+    name: &Name<'_>,
     context: &mut Context<'a>,
     parent_resources: &Resources<'a>,
-) -> Option<()> {
-    // TODO Can we use constants here somehow?
-    match key.as_str() {
-        "LW" => context.get_mut().graphics_state.stroke_props.line_width = dict.get::<f32>(key)?,
-        "LC" => {
-            context.get_mut().graphics_state.stroke_props.line_cap =
-                convert_line_cap(LineCap(dict.get::<Number>(key)?));
-        }
-        "LJ" => {
-            context.get_mut().graphics_state.stroke_props.line_join =
-                convert_line_join(LineJoin(dict.get::<Number>(key)?));
-        }
-        "ML" => context.get_mut().graphics_state.stroke_props.miter_limit = dict.get::<f32>(key)?,
-        "CA" => context.get_mut().graphics_state.stroke_alpha = dict.get::<f32>(key)?,
-        "ca" => context.get_mut().graphics_state.non_stroke_alpha = dict.get::<f32>(key)?,
-        "TR" | "TR2" => {
-            let function = match dict
-                .get::<Object<'_>>(TR2)
-                .or_else(|| dict.get::<Object<'_>>(TR))?
-            {
-                Object::Array(array) => {
-                    let mut iter = array.iter::<Object<'_>>();
-                    let functions = [
-                        Function::new(&iter.next()?)?,
-                        Function::new(&iter.next()?)?,
-                        Function::new(&iter.next()?)?,
-                        Function::new(&iter.next()?)?,
-                    ];
+) {
+    let Some(named) = named_state(name, context, parent_resources)
+        .warn_none(&format!("failed to get extgstate {}", name.as_str()))
+    else {
+        return;
+    };
+    for setting in &named.0 {
+        setting.apply(context, parent_resources);
+    }
+}
 
-                    Some(ActiveTransferFunction::Four(functions))
-                }
-                // Only `Identity` and `Default` are valid, which both just reset it.
-                Object::Name(_) => None,
-                o => Some(ActiveTransferFunction::Single(Function::new(&o)?)),
-            };
+impl<'a> Setting<'a> {
+    fn read(dict: &Dict<'a>, key: Name<'_>, cache: &Cache) -> Option<Self> {
+        // TODO Can we use constants here somehow?
+        Some(match key.as_str() {
+            "LW" => Self::LineWidth(dict.get::<f32>(key)?),
+            "LC" => Self::LineCap(convert_line_cap(LineCap(dict.get::<Number>(key)?))),
+            "LJ" => Self::LineJoin(convert_line_join(LineJoin(dict.get::<Number>(key)?))),
+            "ML" => Self::MiterLimit(dict.get::<f32>(key)?),
+            "CA" => Self::StrokeAlpha(dict.get::<f32>(key)?),
+            "ca" => Self::NonStrokeAlpha(dict.get::<f32>(key)?),
+            "TR" | "TR2" => {
+                let function = match dict
+                    .get::<Object<'_>>(TR2)
+                    .or_else(|| dict.get::<Object<'_>>(TR))?
+                {
+                    Object::Array(array) => {
+                        let mut iter = array.iter::<Object<'_>>();
+                        let functions = [
+                            Function::new(&iter.next()?)?,
+                            Function::new(&iter.next()?)?,
+                            Function::new(&iter.next()?)?,
+                            Function::new(&iter.next()?)?,
+                        ];
 
-            context.get_mut().graphics_state.transfer_function = function;
-        }
-        "SMask" => {
-            if let Some(name) = dict.get::<Name<'_>>(SMASK) {
-                if name.deref() == b"None" {
-                    context.get_mut().graphics_state.soft_mask = None;
-                }
-            } else {
-                context.get_mut().graphics_state.soft_mask = dict
-                    .get::<Dict<'_>>(SMASK)
-                    .and_then(|d| SoftMask::new(&d, context, parent_resources.clone()));
-            }
-        }
-        "BM" => {
-            if let Some(name) = dict.get::<Name<'_>>(key.as_ref()) {
-                if let Some(bm) = convert_blend_mode(name.as_str()) {
-                    context.get_mut().graphics_state.blend_mode = bm;
-
-                    return Some(());
-                }
-            } else if let Some(arr) = dict.get::<Array<'_>>(key) {
-                for name in arr.iter::<Name<'_>>() {
-                    if let Some(bm) = convert_blend_mode(name.as_str()) {
-                        context.get_mut().graphics_state.blend_mode = bm;
-
-                        return Some(());
+                        Some(ActiveTransferFunction::Four(functions))
                     }
+                    // Only `Identity` and `Default` are valid, which both just reset it.
+                    Object::Name(_) => None,
+                    o => Some(ActiveTransferFunction::Single(Function::new(&o)?)),
+                };
+
+                Self::TransferFunction(function)
+            }
+            "SMask" => {
+                if let Some(name) = dict.get::<Name<'_>>(SMASK) {
+                    if name.deref() != b"None" {
+                        return None;
+                    }
+                    Self::NoSoftMask
+                } else {
+                    Self::SoftMask(
+                        dict.get::<Dict<'_>>(SMASK)
+                            .and_then(|d| MaskSaid::new(&d, cache))
+                            .map(Rc::new),
+                    )
                 }
             }
+            "BM" => {
+                let mode = if let Some(name) = dict.get::<Name<'_>>(key.as_ref()) {
+                    convert_blend_mode(name.as_str())
+                } else {
+                    dict.get::<Array<'_>>(key).and_then(|arr| {
+                        arr.iter::<Name<'_>>()
+                            .find_map(|name| convert_blend_mode(name.as_str()))
+                    })
+                };
 
-            warn!("unknown blend mode, defaulting to Normal");
-            context.get_mut().graphics_state.blend_mode = BlendMode::Normal;
-        }
-        "Font" => {
-            let arr = dict.get::<Array<'_>>(FONT)?;
-            let mut iter = arr.iter::<Object<'_>>();
-            let font_dict = iter.next()?.into_dict()?;
-            let size = iter.next()?.into_number()?.as_f32();
+                Self::BlendMode(
+                    mode.warn_none("unknown blend mode, defaulting to Normal")
+                        .unwrap_or(BlendMode::Normal),
+                )
+            }
+            "Font" => {
+                let arr = dict.get::<Array<'_>>(FONT)?;
+                let mut iter = arr.iter::<Object<'_>>();
+                let font_dict = iter.next()?.into_dict()?;
+                Self::Font(font_dict, iter.next()?.into_number()?.as_f32())
+            }
+            "D" => {
+                let arr = dict.get::<Array<'_>>(key)?;
+                let mut iter = arr.iter::<Object<'_>>();
+                let dash_array = iter.next()?.into_array()?;
+                let dash_phase = iter.next()?.into_number()?.as_f32();
 
-            let font = context.resolve_font(&font_dict);
-            context.get_mut().text_state.font_size = size;
-            context.get_mut().text_state.font = font;
-        }
-        "D" => {
-            let arr = dict.get::<Array<'_>>(key)?;
-            let mut iter = arr.iter::<Object<'_>>();
-            let dash_array = iter.next()?.into_array()?;
-            let dash_phase = iter.next()?.into_number()?.as_f32();
-
-            context.get_mut().graphics_state.stroke_props.dash_offset = dash_phase;
-            context.get_mut().graphics_state.stroke_props.dash_array = dash_array
-                .iter::<f32>()
-                // kurbo apparently cannot properly deal with offsets that are exactly 0.
-                .map(|n| if n == 0.0 { 0.01 } else { n })
-                .collect();
-        }
-        "Type" => {}
-        _ => {}
+                Self::Dash(
+                    dash_phase,
+                    dash_array
+                        .iter::<f32>()
+                        // kurbo apparently cannot properly deal with offsets that are exactly 0.
+                        .map(|n| if n == 0.0 { 0.01 } else { n })
+                        .collect(),
+                )
+            }
+            _ => return None,
+        })
     }
 
-    Some(())
+    fn apply(&self, context: &mut Context<'a>, parent_resources: &Resources<'a>) {
+        match self {
+            Self::SoftMask(said) => {
+                let mask = said
+                    .as_ref()
+                    .map(|said| SoftMask::new(said, context, parent_resources.clone()));
+                context.get_mut().graphics_state.soft_mask = mask;
+                return;
+            }
+            Self::Font(dict, size) => {
+                let font = context.resolve_font(dict);
+                context.get_mut().text_state.font_size = *size;
+                context.get_mut().text_state.font = font;
+                return;
+            }
+            _ => {}
+        }
+        let state = &mut context.get_mut().graphics_state;
+        match self {
+            Self::LineWidth(width) => state.stroke_props.line_width = *width,
+            Self::LineCap(cap) => state.stroke_props.line_cap = *cap,
+            Self::LineJoin(join) => state.stroke_props.line_join = *join,
+            Self::MiterLimit(limit) => state.stroke_props.miter_limit = *limit,
+            Self::StrokeAlpha(alpha) => state.stroke_alpha = *alpha,
+            Self::NonStrokeAlpha(alpha) => state.non_stroke_alpha = *alpha,
+            Self::TransferFunction(function) => state.transfer_function = function.clone(),
+            Self::NoSoftMask => state.soft_mask = None,
+            Self::BlendMode(mode) => state.blend_mode = *mode,
+            Self::Dash(phase, array) => {
+                state.stroke_props.dash_offset = *phase;
+                state.stroke_props.dash_array = array.clone();
+            }
+            Self::SoftMask(_) | Self::Font(..) => {}
+        }
+    }
 }
 
 fn convert_blend_mode(name: &str) -> Option<BlendMode> {

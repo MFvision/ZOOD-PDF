@@ -131,6 +131,28 @@ boxes round slanted letters, which are mostly their neighbours' room.
 - A page with hundreds of lines on one spot is given up to the large marks past `MAX_LOOKS`.
 - **As before:** a mark drawn by hand on a slant takes what lies under it. Linux only; the Mac's way of drawing by its
   library here, not on a Mac.
+## Edit no longer waits on pages made to be slow (2027-01-01, L85 of `docs/bugs/BUGS.md`)
+
+Four made-up pages took from fifteen seconds to some minutes each time a word was put right. Each
+lost its time to one thing, and the ordinary pages with a little of the same gained too:
+
+- **The page is drawn to look round one line.** Edit draws the page twice to see whether a picture
+  under the words holds them as well, and how much room there is. A page tells now how much work it
+  is before it is drawn (`warraq-render/src/work.rs`); past a second and a half a look
+  (`LONGEST_LOOK`) it is drawn smaller, and one that is still too much is not looked at. Its words
+  are changed all the same. What is lost there: words that are also in a picture under them are not
+  covered, and the text box does not say how far it can grow.
+- **Read again for every letter:** a graphics state, its mask, a font, a colour space (patches 18
+  and 19 in `vendor/hayro-interpret/ZOOD-PATCHES.md`), and the steps of a letter that the page draws
+  itself, as Chrome does with variable fonts (`OwnLetters` in `hayro_backend.rs`).
+- **Looked through again for every letter:** the figures of a line, for one over another
+  (`edit_view.rs`, `line_looks.rs`).
+- **Packed at the slowest setting:** a page's drawing of more than 1 MB (patch 8 in
+  `vendor/lopdf/ZOOD-PATCHES.md`).
+
+A colour formula nested two hundred thousand deep stopped the engine; it is refused now. Tests:
+`no_page_makes_edit_wait_for_minutes` in `hostile.rs` (with `--release`), and
+`a_page_that_takes_long_to_draw_is_looked_at_smaller_or_not_at_all`. Run on Linux only.
 
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 

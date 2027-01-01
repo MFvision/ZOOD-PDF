@@ -94,6 +94,19 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    it). A browser draws text that runs one way in an object of its own, so
    "050 555 0134" drawn whole in one was set from the left, and was read from its
    other end in an Arabic page (2027-01-01). Drawing is unchanged.
+18. **A named graphics state is read once.** `gs` read the state's dictionary
+   from the file each time, its dash, its transfer functions and every name of
+   its `/BM` with it: a page of twenty thousand letters, each under a state that
+   lists a hundred thousand ways to mix colours, took minutes. `NamedState`
+   (`src/interpret/state.rs`) keeps what was read in the `InterpreterCache`
+   (2027-01-01). Its soft mask's dictionary (`MaskSaid`, `src/soft_mask.rs`)
+   the font a `Tf` names (`named_font`) and the colour space of a `cs`
+   (`Context::get_color_space`) are read once too: all were read, and the
+   mask's form unpacked, again for every letter. Drawing is unchanged.
+19. **A function in PostScript has an end.** `parse_procedure`
+   (`src/function/type4.rs`): at most 10 000 operators, 32 procedures deep. One
+   is worked out for every colour painted, and one nested deep enough ended the
+   engine by its stack (2027-01-01).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and

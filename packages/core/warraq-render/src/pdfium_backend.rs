@@ -147,6 +147,9 @@ impl RenderDoc for PdfiumDoc {
     fn looks(&self, index: usize) -> Result<crate::Looks, RenderError> {
         self.text.looks(index)
     }
+    fn work(&self, index: usize) -> Result<crate::Work, RenderError> {
+        self.text.work(index)
+    }
     fn content(&self, index: usize) -> Option<&[u8]> {
         self.text.content(index)
     }

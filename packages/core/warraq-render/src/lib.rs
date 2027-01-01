@@ -4,7 +4,9 @@
 //! (feature `pdfium`, native; the reference rasterizer per ADR-0003).
 pub mod hayro_backend;
 mod looks;
+mod work;
 pub use looks::{GlyphLook, LookLine, Looks};
+pub use work::Work;
 #[cfg(feature = "pdfium")]
 mod fields;
 #[cfg(feature = "pdfium")]
@@ -174,6 +176,8 @@ pub trait RenderDoc {
     fn inked_glyphs(&self, index: usize) -> Result<InkedGlyphs, RenderError>;
     /// What each glyph of the page is set in; none where the backend cannot say.
     fn looks(&self, index: usize) -> Result<Looks, RenderError>;
+    /// How much work the page is to draw.
+    fn work(&self, index: usize) -> Result<Work, RenderError>;
 }
 
 /// `bytes` are shared, not copied: a 268 MB file was held once by the object

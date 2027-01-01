@@ -540,6 +540,10 @@ impl PageText {
 /// A figure that stands off its line is smaller than this much of its size.
 const SMALL: f32 = 0.85;
 
+/// The most figures that are looked at for one over another: a line has a few
+/// at one place, and a made-up page thirty thousand.
+const MAX_OVER: usize = 64;
+
 /// How the characters of a line stand on the page, told by the letters they
 /// are read from, which `back` takes to the frame the line is in.
 fn seen(line: &TextLine, letters: &[Letter], back: Matrix) -> SeenLine {
@@ -558,27 +562,32 @@ fn seen(line: &TextLine, letters: &[Letter], back: Matrix) -> SeenLine {
         .filter(|(x, ..)| (left..=right).contains(x))
         .collect();
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Where among them the figures are, those that stand higher than the
+    // line's letters and those under them.
+    let (high, low): (Vec<usize>, Vec<usize>) = (placed.iter().enumerate())
+        .filter(|(_, (.., letter))| letter.size < SMALL * size)
+        .map(|(i, _)| i)
+        .partition(|i| placed[*i].1 <= baseline);
     let of = |k: usize, c: char| -> Option<Seen> {
         let (x0, x1) = *line.spans.get(k)?;
         let middle = (x0 + x1) / 2.0;
         let next = placed.partition_point(|(x, ..)| *x < middle);
         let off = |x: f32| (x - middle).abs();
-        let near = || placed[next.saturating_sub(1)..].iter();
+        let first = next.saturating_sub(1);
         // Of two figures over each other (SO₄²⁻) the lowered one is said first.
         let (said, to_say) = at_one_place(line, k, middle);
-        let figure = |high: bool| {
-            near()
+        let figure = |of: &[usize]| {
+            (of[of.partition_point(|i| *i < first)..].iter())
+                .map(|i| &placed[*i])
                 .take_while(|(x, ..)| *x <= middle + size)
-                .filter(|(x, _, letter)| {
-                    off(*x) <= letter.advance / 2.0 && letter.size < SMALL * size
-                })
-                .find(|(_, y, _)| (*y <= baseline) == high)
+                .take(MAX_OVER)
+                .find(|(x, _, letter)| off(*x) <= letter.advance / 2.0)
         };
-        let over = (said || to_say).then(|| figure(false).zip(figure(true)));
+        let over = (said || to_say).then(|| figure(&low).zip(figure(&high)));
         let (x, y, letter) = match over.flatten() {
             Some((low, _)) if to_say => low,
             Some((_, high)) => high,
-            None => near()
+            None => (placed[first..].iter())
                 .take(2)
                 .min_by(|a, b| off(a.0).total_cmp(&off(b.0)))?,
         };

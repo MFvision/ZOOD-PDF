@@ -30,6 +30,11 @@ as it is asked, however long it is: a file of two megabytes took a minute to ope
    PDFium ends the data there, and so does `mend.rs`, which reads what is given up.
    What it does recover says where it starts, so that `mend.rs` can give back a last
    byte that was taken for a line end (L125).
+8. **Long streams packed at the usual level.** `Stream::compress`
+   (`src/object.rs`): past 1 MiB (`MAX_BEST`) at flate's usual level, not its
+   best. 20 MB of a page's drawing took 16 s to pack in place of one, each time
+   a word beside it was put right. The three files measured came out the
+   same size, 0.2% and 0.9% larger (L85).
 
 Two of the limits are counted for one thread, so the `rayon` feature stays off.
 
