@@ -1,13 +1,14 @@
 //! Cells of several lines: which lines of a page are one row of a table
 //! without rules between its rows, and how a cell's lines join.
 use super::columns::Row;
+use super::stacked::is_set_apart;
 
 /// A row's lines stand closer than its neighbours do, by at least this much.
 const LOOSER: f32 = 1.08;
 /// The lines of a cell stand at most this far apart, in ems, where no cell of
 /// the page says how far. Cairo's own spacing, the widest of the faces in
 /// common use, is 1.87.
-const WIDEST_SPACING: f32 = 1.9;
+pub(super) const WIDEST_SPACING: f32 = 1.9;
 /// A cell of more lines than this is prose.
 pub(super) const MOST_LINES: usize = 12;
 
@@ -199,7 +200,9 @@ fn part_headings(rows: &[Row], steps: &[f32], groups: &mut Vec<std::ops::Range<u
     let parted = groups.iter().flat_map(|g| {
         let is_title = |k: &usize| {
             let (own, next) = (rows[*k].line.height, rows[k + 1].line.height);
-            (own - next).abs() > 0.05 * next || steps[*k] > within
+            // Over the first row a cell's own letters are not mistaken for it.
+            let other = g.start == 0 && is_set_apart(&rows[*k], &rows[k + 1]);
+            (own - next).abs() > 0.05 * next || other || steps[*k] > within
         };
         let title = (g.start..g.start + lead(g)).rev().find(is_title);
         match title.filter(|_| apart(g)) {

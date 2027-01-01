@@ -18,6 +18,7 @@ use warraq_text::{base_direction, Direction, PositionedGlyph, TextLine};
 use crate::{CoreError, Document};
 
 mod columns;
+mod headed;
 mod ink;
 mod prose;
 mod ruled;
