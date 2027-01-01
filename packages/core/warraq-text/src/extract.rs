@@ -20,6 +20,10 @@ pub struct PositionedGlyph {
     pub text: Option<String>,
     pub gid: u32,
     pub font: u32,
+    /// `text` is what was typed here, as `/ActualText` says, not what is seen:
+    /// of the signs that face each other, right-to-left text shows the one for
+    /// the other.
+    pub typed: bool,
 }
 
 /// Glyphs drawn inside a marked-content sequence with `/ActualText` stand
@@ -93,6 +97,7 @@ pub fn with_actual_text_and_homes(
                 x: left,
                 advance: (right - left).max(0.0),
                 text: Some(text),
+                typed: true,
                 ..base.clone()
             }
         });
@@ -266,6 +271,18 @@ struct Unit {
     class: Class,
 }
 
+/// A character of a line in the order it is read.
+#[derive(Clone, Copy, Debug)]
+struct Said {
+    c: char,
+    /// The visual cluster it came from.
+    src: usize,
+    /// Whether it is in a part that reads from right to left.
+    rtl: bool,
+    /// Whether it is a sign of a pair that was turned round for that.
+    turned: bool,
+}
+
 fn units(visual: &[char]) -> Vec<Unit> {
     units_from_clusters(&visual.iter().map(|c| c.to_string()).collect::<Vec<_>>())
 }
@@ -302,8 +319,9 @@ fn units_from_clusters(clusters: &[String]) -> Vec<Unit> {
 
 /// Reverse a visual char sequence into logical order.
 pub fn visual_to_logical(visual: &[char]) -> (String, Direction) {
-    let (chars, direction) = reorder_units(units(visual));
-    (chars.into_iter().map(|(c, _)| c).collect(), direction)
+    let (mut line, direction) = reorder_units(units(visual));
+    unswap_brackets(&mut line, |_| false);
+    (line.into_iter().map(|said| said.c).collect(), direction)
 }
 
 /// Reverse a visual sequence of clusters into logical order.
@@ -315,10 +333,16 @@ pub fn clusters_to_logical(clusters: &[String]) -> (String, Direction) {
 /// `clusters_to_logical`, each logical char paired with the index of the
 /// visual cluster it came from.
 pub fn clusters_to_logical_mapped(clusters: &[String]) -> (Vec<(char, usize)>, Direction) {
-    reorder_units(units_from_clusters(clusters))
+    let (mut line, direction) = reorder_units(units_from_clusters(clusters));
+    unswap_brackets(&mut line, |_| false);
+    (mapped(&line), direction)
 }
 
-fn reorder_units(units: Vec<Unit>) -> (Vec<(char, usize)>, Direction) {
+fn mapped(line: &[Said]) -> Vec<(char, usize)> {
+    line.iter().map(|said| (said.c, said.src)).collect()
+}
+
+fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
     // Base direction of a visual line: the logical start of an RTL paragraph is its RIGHT end,
     // so the rightmost strong letter decides; a line without RTL letters is LTR. ("The word كتاب"
     // is the known ambiguity: geometry and content order refine this in reconstruct_lines.)
@@ -438,25 +462,35 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<(char, usize)>, Direction) {
             i += 1;
         }
     }
-    let own = |u: &Unit| -> Vec<(char, usize)> {
-        u.chars
-            .iter()
-            .copied()
-            .zip(u.srcs.iter().copied())
-            .collect()
+    let own = |u: &Unit| -> Vec<Said> {
+        let said = |(c, src): (&char, &usize)| Said {
+            c: *c,
+            src: *src,
+            rtl: false,
+            turned: false,
+        };
+        u.chars.iter().zip(&u.srcs).map(said).collect()
     };
-    let mirror = |u: &Unit| -> Vec<(char, usize)> {
-        u.chars
-            .iter()
-            .map(|c| mirror_bracket(*c))
-            .zip(u.srcs.iter().copied())
-            .collect()
+    let mirror = |u: &Unit| -> Vec<Said> {
+        let mut said = own(u);
+        for said in &mut said {
+            said.rtl = true;
+        }
+        // The words that stand for several glyphs are in order already.
+        if let [sign, marks @ ..] = &mut said[..] {
+            let shown = mirror_bracket(sign.c);
+            let alone = (marks.iter()).all(|m| crate::normalize::is_mark_or_control(m.c));
+            if shown != sign.c && alone {
+                (sign.c, sign.turned) = (shown, true);
+            }
+        }
+        said
     };
-    let mut out: Vec<(char, usize)> = Vec::with_capacity(units.len() * 2);
+    let mut out: Vec<Said> = Vec::with_capacity(units.len() * 2);
     match base {
         Direction::Rtl => {
             // reverse everything (mirroring brackets outside embedded runs), then restore embedded LTR runs
-            let mut rev: Vec<(Vec<(char, usize)>, bool)> = units
+            let mut rev: Vec<(Vec<Said>, bool)> = units
                 .iter()
                 .zip(member.iter())
                 .rev()
@@ -498,8 +532,22 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<(char, usize)>, Direction) {
             }
         }
     }
-    unswap_brackets(&mut out);
     (out, base)
+}
+
+/// The signs that come in pairs.
+const PAIRS: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('«', '»'), ('‹', '›')];
+
+/// Where the signs of a kind are on a line, and whether they come out closing
+/// before opening, all of them; nothing when they do not stand in pairs.
+fn pairs_of(line: &[Said], (open, close): (char, char)) -> Option<(Vec<usize>, bool)> {
+    let at: Vec<usize> = (0..line.len())
+        .filter(|&k| line[k].c == open || line[k].c == close)
+        .collect();
+    let opens = |n: usize| line[at[n]].c == open;
+    let backwards = !at.is_empty() && !opens(0);
+    let alternate = (0..at.len()).all(|n| opens(n) == (n.is_multiple_of(2) != backwards));
+    (!at.is_empty() && at.len().is_multiple_of(2) && alternate).then_some((at, backwards))
 }
 
 /// Brackets the wrong way round after reordering: ")FCFS(" for "(FCFS)".
@@ -507,22 +555,92 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<(char, usize)>, Direction) {
 /// some to the one it stands for, so mirroring can come out backwards.
 /// When every bracket of a kind on the line alternates closing then opening,
 /// each pair is turned back round; a line whose brackets already pair is
-/// left as it is.
-fn unswap_brackets(line: &mut [(char, usize)]) {
-    for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
-        let at: Vec<usize> = (0..line.len())
-            .filter(|&k| line[k].0 == open || line[k].0 == close)
-            .collect();
-        let backwards = !at.is_empty()
-            && at.len().is_multiple_of(2)
-            && at
-                .iter()
-                .enumerate()
-                .all(|(n, &k)| line[k].0 == if n.is_multiple_of(2) { close } else { open });
-        if backwards {
+/// left as it is, and one of which `settled` knows how they are named.
+///
+/// Quotation marks only where they were mirrored: German has them »so«.
+fn unswap_brackets(line: &mut [Said], settled: impl Fn(&Said) -> bool) {
+    for pair in PAIRS {
+        let Some((at, true)) = pairs_of(line, pair) else {
+            continue;
+        };
+        let brackets = matches!(pair.0, '(' | '[' | '{');
+        let may = |said: &Said| (brackets || said.turned) && !settled(said);
+        if at.iter().all(|&k| may(&line[k])) {
             for k in at {
-                line[k].0 = if line[k].0 == open { close } else { open };
+                line[k].c = mirror_bracket(line[k].c);
             }
+        }
+    }
+}
+
+/// What draws a visual cluster: its font, and whether it says what was typed.
+#[derive(Clone, Copy)]
+struct By {
+    font: Option<u32>,
+    typed: bool,
+}
+
+impl By {
+    /// Whether `said` is what was typed, past doubt. Where a right-to-left line
+    /// begins with a Latin word it is taken for one that runs the other way,
+    /// and what was typed in it is not in the order it is read.
+    fn is_sure(&self, said: &Said) -> bool {
+        self.typed && said.rtl
+    }
+}
+
+/// A line with signs that were turned round, where it is among the page's.
+struct Signed {
+    number: usize,
+    line: Vec<Said>,
+    /// Where each visual cluster was drawn, and by what.
+    drawn: Vec<(f32, f32)>,
+    by: Vec<By>,
+}
+
+/// Names the signs of right-to-left text as what they stand for, whichever way
+/// their font does.
+///
+/// A font has one way: its glyphs are named once. What the pairs of a page
+/// say of it, those that stand on one line, goes for the signs whose other
+/// half is on the next: a long quotation, or the end of one and the start of
+/// another, which look like a pair that is inside out.
+fn name_signs(lines: &mut [(TextLine, Vec<usize>)], signed: Vec<Signed>) {
+    // How many lines of a font come out right, and how many backwards.
+    let mut ways: std::collections::HashMap<u32, (usize, usize)> = Default::default();
+    for Signed { line, by, .. } in &signed {
+        for (at, backwards) in PAIRS.into_iter().filter_map(|pair| pairs_of(line, pair)) {
+            let font = |k: &usize| by.get(line[*k].src).filter(|_| line[*k].turned)?.font;
+            let Some(first) = at.first().and_then(font) else {
+                continue;
+            };
+            if at.iter().all(|k| font(k) == Some(first)) {
+                let way = ways.entry(first).or_default();
+                way.0 += usize::from(!backwards);
+                way.1 += usize::from(backwards);
+            }
+        }
+    }
+    for signed in signed {
+        let Signed { by, drawn, .. } = &signed;
+        let by = |said: &Said| by.get(said.src);
+        let way = |said: &Said| ways.get(&by(said)?.font?);
+        let mut line = signed.line.clone();
+        for said in line.iter_mut().filter(|said| said.turned) {
+            if way(said).is_some_and(|(right, backwards)| backwards > right) {
+                said.c = mirror_bracket(said.c);
+            }
+        }
+        unswap_brackets(&mut line, |said| {
+            by(said).is_some_and(|by| by.is_sure(said)) || said.turned && way(said).is_some()
+        });
+        if let Some((known, _)) = lines.get_mut(signed.number) {
+            let (text, spans) = finish_line(&mapped(&line), drawn);
+            match &mut known.turned {
+                Some(turned) => turned.spans = spans,
+                None => known.spans = spans,
+            }
+            known.text = text;
         }
     }
 }
@@ -1472,6 +1590,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
 
     let widths = space_widths(glyphs);
     let mut out = vec![];
+    let mut signed = vec![];
     for (li, ((y, size, bases), angle)) in lines.into_iter().zip(line_angles).enumerate() {
         let mut clusters: Vec<Cluster> = bases
             .iter()
@@ -1553,6 +1672,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                 .max(0.25)
         };
         let mut visual: Vec<String> = vec![];
+        let mut by: Vec<By> = vec![];
         // Where each entry of `visual` was drawn, along the baseline: a
         // cluster its own advance, an inserted space the gap it stands for.
         let mut drawn: Vec<(f32, f32)> = vec![];
@@ -1613,10 +1733,19 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                     && !c.text.starts_with(' ')
                 {
                     visual.push(" ".to_string());
+                    by.push(By {
+                        font: None,
+                        typed: false,
+                    });
                     drawn.push((pe, c.x));
                 }
             }
             visual.push(fold_presentation_forms(&c.text));
+            let glyph = glyphs.get(c.ci);
+            by.push(By {
+                font: glyph.map(|g| g.font),
+                typed: glyph.is_some_and(|g| g.typed),
+            });
             let end = c.x + if c.adv > 0.0 { c.adv } else { median_adv };
             drawn.push((c.x, end));
             let reached = match prev_end {
@@ -1625,11 +1754,24 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             };
             prev_end = Some((reached, c.size));
         }
-        let (mapped, direction) = clusters_to_logical_mapped(&visual);
-        let (text, spans) = finish_line(&mapped, &drawn);
+        let (mut line, direction) = reorder_units(units_from_clusters(&visual));
+        // One that is as it was typed is not to be turned round.
+        let sure = |said: &Said| by.get(said.src).is_some_and(|by| by.is_sure(said));
+        for said in line.iter_mut().filter(|said| said.turned && sure(said)) {
+            (said.c, said.turned) = (mirror_bracket(said.c), false);
+        }
+        let sign = line.iter().any(|said| said.turned).then(|| line.clone());
+        unswap_brackets(&mut line, sure);
+        let (text, spans) = finish_line(&mapped(&line), &drawn);
         if text.is_empty() || text.chars().all(|c| c == '\u{FFFD}') {
             continue;
         }
+        signed.extend(sign.map(|line| Signed {
+            number: out.len(),
+            line,
+            drawn,
+            by,
+        }));
         // Boxes along a turned baseline are in the run's own frame, not the
         // page's: a turned line reports them with that frame.
         let (spans, turned) = if angle == 0.0 {
@@ -1683,6 +1825,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             members,
         ));
     }
+    name_signs(&mut out, signed);
     out
 }
 
@@ -1733,6 +1876,7 @@ mod tests {
 
     /// Chrome and Google Docs write the sign that was typed beside each that is
     /// drawn the other way round (`/ActualText`): it was turned round once more.
+    /// One beside capitals is drawn in a shape of its own, which has no name.
     #[test]
     fn a_sign_named_by_what_was_typed_is_not_turned_round() {
         let mut glyphs = page_of(&QUOTED, 0, |c| c);
@@ -1747,10 +1891,31 @@ mod tests {
             if typed != seen {
                 inside.push(texts.len() as u32);
                 texts.push(Some(typed.to_string()));
+                if texts.len().is_multiple_of(3) {
+                    glyph.text = Some('\u{E082}'.to_string());
+                }
             }
         }
         assert_eq!(texts.len(), 9);
         assert_eq!(read(&with_actual_text(glyphs, &inside, &texts)), QUOTED);
+    }
+
+    /// A line that is taken for one that runs the other way, for the Latin word
+    /// it begins with, has its brackets round that word all the same.
+    #[test]
+    fn brackets_face_each_other_round_a_latin_word_that_begins_the_line() {
+        let mut glyphs = page_of(&["(Specific) واضحة التحديد"], 0, |c| c);
+        let mut inside = vec![vec![]; glyphs.len()];
+        let mut texts = vec![];
+        for (glyph, inside) in glyphs.iter_mut().zip(&mut inside) {
+            let seen = glyph.text.as_deref().and_then(|t| t.chars().next());
+            if let Some(seen) = seen.filter(|c| mirror_bracket(*c) != *c) {
+                inside.push(texts.len() as u32);
+                texts.push(Some(mirror_bracket(seen).to_string()));
+            }
+        }
+        let said = read(&with_actual_text(glyphs, &inside, &texts));
+        assert!(said[0].contains("(Specific)"), "{said:?}");
     }
 
     /// InDesign names each sign of a font by what it stands for in
@@ -1805,6 +1970,7 @@ mod tests {
                 text: Some(c.to_string()),
                 gid: 0,
                 font: 0,
+                typed: false,
             })
             .collect()
     }
@@ -1825,6 +1991,7 @@ mod tests {
                     text: Some(c.to_string()),
                     gid: 0,
                     font: 0,
+                    typed: false,
                 });
                 x += size * 0.5;
             }
@@ -2029,6 +2196,7 @@ mod tests {
             text: Some("a".into()),
             gid: 0,
             font: 0,
+            typed: false,
         };
         let heights: Vec<_> = (0..many)
             .map(|i| one(50.0, 60.0 + i as f32 * 5e-4, 1e-3, 1e-3))
@@ -2085,6 +2253,7 @@ mod tests {
                 text: Some(c.to_string()),
                 gid: 0,
                 font: 0,
+                typed: false,
             })
             .collect()
     }
@@ -2205,6 +2374,7 @@ mod tests {
             text: Some("\u{064E}".into()),
             gid: 0,
             font: 0,
+            typed: false,
         });
         let lines = reconstruct_lines(&g);
         assert_eq!(lines[0].spans.len(), lines[0].text.chars().count());
@@ -2251,6 +2421,7 @@ mod tests {
             text: Some("\u{064E}".into()),
             gid: 0,
             font: 0,
+            typed: false,
         });
         let lines = reconstruct_lines(&g);
         assert_eq!(lines[0].text, "كَتب");
@@ -2263,6 +2434,7 @@ mod tests {
             text: Some("\u{FEFB}".into()),
             gid: 0,
             font: 0,
+            typed: false,
         }];
         assert_eq!(reconstruct_lines(&pres)[0].text, "لا");
     }
@@ -2297,6 +2469,7 @@ mod tests {
                         text: Some(c.to_string()),
                         gid: 1,
                         font: 0,
+                        typed: false,
                     }
                 })
                 .collect()
@@ -2325,6 +2498,7 @@ mod tests {
             text: text.map(str::to_string),
             gid: 1,
             font: 0,
+            typed: false,
         };
         let glyphs = vec![
             glyph(0.0, Some("ر")),
@@ -2377,6 +2551,7 @@ mod tests {
             text: Some(text.to_string()),
             gid: 1,
             font: 0,
+            typed: false,
         };
         let mut out = vec![];
         let mut x = 100.0;
@@ -2486,6 +2661,7 @@ mod tests {
             text: Some(text.to_string()),
             gid: 1,
             font: 0,
+            typed: false,
         };
         let g = vec![
             glyph(100.0, 100.0, 5.0, "د"),
@@ -2511,6 +2687,7 @@ mod tests {
                     text: Some(c.to_string()),
                     gid: 1,
                     font: 0,
+                    typed: false,
                 })
                 .collect()
         };
@@ -2540,6 +2717,7 @@ mod tests {
             text: Some(text.to_string()),
             gid: 1,
             font: 0,
+            typed: false,
         };
         let drawn = vec![
             glyph(376.57, 7.38, "،"),
@@ -2592,6 +2770,7 @@ mod tests {
             text: Some(text.to_string()),
             gid: 1,
             font: 0,
+            typed: false,
         };
         let before = vec![
             glyph(500.19, 7.13, "ع"),
@@ -2655,6 +2834,7 @@ mod tests {
                     text: Some(c.to_string()),
                     gid: 0,
                     font: 0,
+                    typed: false,
                 });
                 let white = letters.peek().map_or(after, |_| between);
                 x += advance + 10.0 * white;
@@ -2788,6 +2968,7 @@ mod tests {
                 text: Some("a".into()),
                 gid: 0,
                 font: 0,
+                typed: false,
             },
             PositionedGlyph {
                 x: 30.0,
@@ -2798,6 +2979,7 @@ mod tests {
                 text: Some("b".into()),
                 gid: 0,
                 font: 0,
+                typed: false,
             },
         ];
         assert_eq!(reconstruct_lines(&g)[0].text, "a b");

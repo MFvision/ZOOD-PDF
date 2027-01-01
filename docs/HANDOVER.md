@@ -276,6 +276,31 @@ fail a check rather than add another rule. The table of every rule and what stop
   (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
   their first proof. The bubble's delayed write was compiled, not watched on a screen. The
   release's new first job runs at the next release.
+
+## Arabic quotation marks and brackets are read the way they were typed (2027-01-01)
+
+Every « » of an Arabic page was read inside out, »مرحباً« for «مرحباً»: copied so, written so into
+Word, and turned round on the page itself as soon as another word of its line was corrected. So
+was a bracket whose other half stands on another line. Not released.
+
+- **Why.** In right-to-left text an opening mark is drawn as a closing one. Programs do not agree
+  on what they call it: Chrome and Google Docs write what was typed beside the glyph
+  (`/ActualText`), InDesign gives the glyph itself the name of what it stands for, and Word names
+  what is seen. The reader turned every one of them round, and put only brackets that stood in
+  pairs on one line right again.
+- **The rule now** (`warraq-text/src/extract.rs`): what a file says was typed is taken as it is
+  (`PositionedGlyph::typed`). For the rest, a font has one way for a whole page (`name_signs`): the
+  pairs that stand on one line tell which, and the signs whose other half is on the next line go by
+  it. Quotation marks that were not turned are left: German writes them »so«.
+- **Measured** on 316 files: 630 texts and lines of 67 files read otherwise, each in nothing but
+  which way a mark faces. Of their pairs 500 are better and none worse. The two lines a count calls
+  worse, in `C_lo_bug171737…`, are the end of one quotation and the start of the next, and right.
+- **Tests:** `mirrored_signs.rs` (pages of Chrome, Google Docs and InDesign, and a correction beside
+  the marks), and five in `extract.rs`.
+- **Limit.** A line of an Arabic paragraph that begins with a Latin word is still taken for one that
+  runs the other way, as before: its words can come in the order they are seen.
+- **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
+
 ## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)
 
 A file can store ؤ, ئ, أ, إ and آ as the bare letter and a hamza or madda after it. Every search
