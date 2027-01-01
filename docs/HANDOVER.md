@@ -790,6 +790,12 @@ released.
   Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
   same files. A sign or an emoji none of them has is still an empty box in added text, and the app
   now says so. The sign read from a scan was not tried.
+- **A search hit opens at its page, however long the file takes** (L25). Two causes. A zoom set just
+  after the file opened took the view back to page 1: cured by the page-jump work (J16), which the
+  tree it was found on did not have (28 of 85 openings wrong there, 0 of 89 here). And a file that
+  took over 20 seconds to appear always opened on page 1, with "Page 3" in the toolbar when another
+  file was already open: a page asked for now waits until the file is loaded, five minutes at most.
+  Linux web build only; the slow file is a fast one held back, not a real long one.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app

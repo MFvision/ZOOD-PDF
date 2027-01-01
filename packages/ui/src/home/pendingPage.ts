@@ -28,6 +28,14 @@ let asked = 0;
 let heldUntil = 0;
 /** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
 export const HOLD_MS = 4250;
+/**
+ * And for the file to be loaded at all. A long file on a slow computer takes
+ * more than the seconds above, and its search hit was then shown on page 1
+ * (L25). Not for ever: a page never gone to must not wait for the next file.
+ */
+export const LOAD_MS = 5 * 60_000;
+/** A look at the view, to see whether the page is on it. */
+const LOOK_MS = 250;
 const listeners = new Set<() => void>();
 
 export function requestPage(page: number, here = false): void {
@@ -134,6 +142,8 @@ export function PendingPage(): null {
     if (wanted === null || pages < wanted) return undefined;
     // Up to 20 s: a slow machine can take that long to draw a big file the first time.
     let left = 80;
+    // And before those, the time the file takes to load and settle.
+    let waits = LOAD_MS / LOOK_MS;
     let sent = 0;
     let arrived = false;
     const timer = setInterval(() => {
@@ -143,15 +153,17 @@ export function PendingPage(): null {
         clearInterval(timer);
         return;
       }
-      left -= 1;
+      const shown = pageInView();
+      const coming = pagesHeld() || shown === null;
+      if (coming && waits > 0) waits -= 1;
+      else left -= 1;
       // The file is still settling: going there now would be undone.
-      if (Date.now() < heldUntil && left > 0) return;
+      if (pagesHeld() && left > 0) return;
       // Arrived only when the view really shows it: EmbedPDF reports the page
       // it was sent to at once, even when the view did not move. A page near
       // the end may never come to the top (the view cannot scroll past the
       // last page): on screen after being sent there twice is arrived, so the
       // view is never held there against the person's own scrolling.
-      const shown = pageInView();
       const there = shown !== null && (shown.page === wanted || (sent >= 2 && shown.visible.includes(wanted)));
       // Let go of one look later: until then Next page counts from it, not from
       // the page the toolbar still says while the view settles.
@@ -165,10 +177,11 @@ export function PendingPage(): null {
         for (const listener of listeners) listener();
         return;
       }
-      sent += 1;
+      // With no page on screen nothing moves, so it was not sent there.
+      if (shown !== null) sent += 1;
       sentTo = true;
       goToPage(wanted, 'instant');
-    }, 250);
+    }, LOOK_MS);
     return () => clearInterval(timer);
   }, [goToPage, pageInView, pages, wanted]);
   return null;
