@@ -307,8 +307,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   its size past the word, was taken for the next one's, and stayed in the file when the word was
   redacted on the computer. A sign has the place of the letter it is drawn for now
   (`signs_with_their_letters` in `warraq-core/src/lib.rs`). Of 6,078 marks on 75 files 7 changed.
-  When only part of a word is redacted, a sign that stands right between a letter that goes and one that
-  stays goes too (`goes` in `redaction/walk.rs`): none is left behind.
+- **A sign between a letter that goes and one that stays** (row L132): «كِتَابَ» redacted inside
+  «الْكِتَابَ» took the sukun of the ل too. The engine asks the page's drawing whose such a sign is now
+  (`signs_on` in `tools/redact.rs`, `goes` in `redaction/walk.rs`), only when it meets one. A sign that
+  is not plainly the staying letter's still goes: none of a redacted word is left behind.
 - **Left:** an English label beside an Arabic value on a right-to-left form ("Name: سارة") still reads
   in the wrong order (row L78's work). A number in such a form grows towards its label and wraps
   when it meets it.

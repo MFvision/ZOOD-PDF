@@ -128,19 +128,18 @@ struct GlyphSet {
 /// How much nearer, in ems, a sign stands to its own letter than to another.
 const NEARER: f32 = 0.05;
 
-/// `places` with each dot or vowel sign given the place of the letter it is
-/// drawn for: the nearest of the two that were drawn before and after it. One
-/// that stands as near to both keeps none.
+/// For each dot or vowel sign the letter it is drawn for: the nearest of the
+/// two that were drawn before and after it, and whether it stands over that one
+/// and clear of the other. One that stands as near to both has none.
 ///
 /// Told by its own ink, the tanween at the end of «كِتَابٍ» hangs out of the
 /// word by a thirtieth of its size in Amiri: taken for the next word's, it was
 /// left out of the mark, and how a compiler rounds could decide it (L114,
 /// 2027-01-01).
-fn signs_with_their_letters(
+fn letters_of_signs(
     glyphs: &[warraq_text::PositionedGlyph],
     inks: &[Option<[f32; 4]>],
-    mut places: Vec<Option<(f32, f32)>>,
-) -> Vec<Option<(f32, f32)>> {
+) -> Vec<Option<(usize, bool)>> {
     let blank = |k: usize| {
         glyphs[k]
             .text
@@ -148,10 +147,11 @@ fn signs_with_their_letters(
             .is_some_and(|t| t.trim().is_empty())
     };
     let letters: Vec<usize> = (0..glyphs.len())
-        .filter(|k| places[*k].is_some() && !blank(*k))
+        .filter(|k| moves_the_pen(&glyphs[*k]) && !blank(*k))
         .collect();
+    let mut out = vec![None; glyphs.len()];
     for k in 0..glyphs.len() {
-        let (None, Some(Some(ink))) = (places[k], inks.get(k)) else {
+        let (false, Some(Some(ink))) = (moves_the_pen(&glyphs[k]), inks.get(k)) else {
             continue;
         };
         let sign = ((ink[0] + ink[2]) / 2.0, (ink[1] + ink[3]) / 2.0);
@@ -171,14 +171,20 @@ fn signs_with_their_letters(
             })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let own = match near[..] {
-            [(_, l)] => Some(l),
-            [(a, l), (b, _)] if b - a > NEARER => Some(l),
+        out[k] = match near[..] {
+            [(_, l)] => Some((l, false)),
+            [(a, l), (b, _)] if b - a > NEARER => Some((l, a <= 0.0)),
             _ => None,
         };
-        places[k] = own.and_then(|l| places[l]);
     }
-    places
+    out
+}
+
+/// Whether a glyph has a place of its own in the line, however narrow: Amiri
+/// gives the ح of «الحميد» a thirtieth of its size.
+fn moves_the_pen(g: &warraq_text::PositionedGlyph) -> bool {
+    let half = g.advance / 2.0;
+    half.is_finite() && half.abs() > 1e-3 * g.size.abs()
 }
 
 /// One reading of a page's glyphs.
@@ -422,17 +428,18 @@ impl Document {
         if inks.is_empty() {
             return Ok(vec![]);
         }
+        let middle = |g: &warraq_text::PositionedGlyph| {
+            let half = g.advance / 2.0;
+            (g.x + half * g.angle.cos(), g.y - half * g.angle.sin())
+        };
         let places: Vec<Option<(f32, f32)>> = glyphs
             .iter()
-            .map(|g| {
-                let half = g.advance / 2.0;
-                // However narrow: Amiri gives the ح of «الحميد» a thirtieth
-                // of its size.
-                let wide = half.is_finite() && half.abs() > 1e-3 * g.size.abs();
-                wide.then(|| (g.x + half * g.angle.cos(), g.y - half * g.angle.sin()))
+            .zip(letters_of_signs(&glyphs, &inks))
+            .map(|(g, own)| match own {
+                Some((letter, _)) => Some(middle(&glyphs[letter])),
+                None => moves_the_pen(g).then(|| middle(g)),
             })
             .collect();
-        let places = signs_with_their_letters(&glyphs, &inks, places);
         let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
         let mut out = vec![];
         for set in page.sets {
@@ -456,6 +463,20 @@ impl Document {
             }
         }
         Ok(out)
+    }
+
+    /// The dots and vowel signs of a page that stand near two letters, over
+    /// one and clear of the other: where the pen stood before the sign, and before its
+    /// letter, in the same space as `text_lines`.
+    pub(crate) fn signs_of(&self, index: usize) -> Result<Vec<[(f32, f32); 2]>, CoreError> {
+        let (glyphs, _, inks) = self.render.inked_glyphs(index)?;
+        let pen = |k: usize| (glyphs[k].x, glyphs[k].y);
+        let own = letters_of_signs(&glyphs, &inks);
+        let told = own.iter().enumerate().filter_map(|(k, own)| match own {
+            Some((letter, true)) => Some([pen(k), pen(*letter)]),
+            _ => None,
+        });
+        Ok(told.collect())
     }
 
     fn cached_lines(&self, index: usize, reading: Reading) -> Result<Vec<TextLine>, CoreError> {
