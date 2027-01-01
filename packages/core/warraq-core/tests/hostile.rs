@@ -1743,6 +1743,24 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
             page(&content, "", vec![]),
         );
     }
+    {
+        // Each answer on a form's line of signs is told from that line.
+        let (mut line, mut lines) = (String::from("BT /F1 1 Tf\n"), String::from("BT /F1 1 Tf\n"));
+        for k in 0..15_000 {
+            let x = k as f32 * 0.038;
+            line += &format!("1 0 0 1 {x:.3} 700 Tm (____) Tj 1 0 0 1 {x:.3} 700 Tm (a) Tj\n");
+            let (x, y) = (k / 800 * 30, 840 - k % 800);
+            lines += &format!("1 0 0 1 {x} {y} Tm (________) Tj 1 0 0 1 {x}.5 {y} Tm (a b) Tj\n");
+        }
+        add(
+            "fifteen thousand answers on one line",
+            page(&line, "", vec![]),
+        );
+        add(
+            "fifteen thousand lines with an answer",
+            page(&lines, "", vec![]),
+        );
+    }
     v
 }
 
