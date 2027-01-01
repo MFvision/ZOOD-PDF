@@ -10,7 +10,6 @@ struct LibrarySearchResults: View {
     @Binding var filters: SearchFilters
     @State private var result = SearchResult.empty
     @State private var searching = false
-    @State private var answered: (query: String, filters: SearchFilters)?
     @State private var showingFilters = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -73,8 +72,7 @@ struct LibrarySearchResults: View {
             }
         }
         .accessibilityIdentifier("library.searchResults")
-        .task(id: SearchKey(query: query, filters: filters, reading: library.indexer?.isRunning ?? false,
-                            stats: library.indexer?.stats ?? .empty)) {
+        .task(id: SearchKey(query: query, filters: filters)) {
             await search()
         }
         .sheet(isPresented: $showingFilters) {
@@ -86,24 +84,14 @@ struct LibrarySearchResults: View {
     private struct SearchKey: Hashable {
         let query: String
         let filters: SearchFilters
-        // What the index holds: asked before a scan had been read, the
-        // results went on saying nothing was found after it was (2027-01-01).
-        let reading: Bool
-        let stats: LibraryStats
     }
 
     private func search() async {
-        // The same words asked again, because the index has changed, are
-        // looked up quietly: what is listed stays until the answer comes.
-        searching = answered?.query != query || answered?.filters != filters
+        searching = true
         // A short pause: results narrow as the person types, not on every key.
         try? await Task.sleep(for: .milliseconds(180))
         guard !Task.isCancelled else { return }
-        let asked = (query: query, filters: filters)
-        let found = await library.search(asked.query, filters: asked.filters)
-        guard !Task.isCancelled else { return }
-        result = found
-        answered = asked
+        result = await library.search(query, filters: filters)
         searching = false
     }
 

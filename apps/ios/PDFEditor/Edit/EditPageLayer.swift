@@ -29,8 +29,6 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
     private var hover: CGPoint?
     private var handleViews: [UIView] = []
     private var field: UITextView?
-    /// Where the field goes: over the old text, or where the page was tapped.
-    private var fieldBox: CGRect?
     private lazy var pan = PageDrag(target: self, action: #selector(panned(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     /// What the current drag is doing, worked out when it began.
@@ -231,14 +229,13 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
         }
         let view = field ?? makeField()
         let rightToLeft = wanted.paragraph?.isRightToLeft ?? edit.draftIsRightToLeft
+        view.frame = wanted.box
         view.font = .systemFont(ofSize: max(9, CGFloat(wanted.paragraph?.fontSize ?? edit.size) * viewScale))
         view.textAlignment = alignment(of: wanted.paragraph, rightToLeft: rightToLeft)
         view.semanticContentAttribute = rightToLeft ? .forceRightToLeft : .forceLeftToRight
         if view.text != edit.draft {
             view.text = edit.draft
         }
-        fieldBox = wanted.box
-        fit(view)
         if field == nil {
             field = view
             addSubview(view)
@@ -254,26 +251,6 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
                 let onPage = pdfView.convert(convert(wanted.box, to: pdfView), to: page)
                 DispatchQueue.main.async { pdfView.go(to: onPage.insetBy(dx: 0, dy: -24), on: self.page) }
             }
-        }
-    }
-
-    /// The field is as high as its words need, so that all of them can be read
-    /// while they are typed: it kept the height of the old text, and a word
-    /// added to a heading of one line sent the line's start out of sight
-    /// (2026-12-31). Past what the keyboard leaves of the screen it scrolls.
-    private func fit(_ view: UITextView) {
-        guard let box = fieldBox, box.width > 0 else { return }
-        let needed = view.sizeThatFits(CGSize(width: box.width, height: .greatestFiniteMagnitude)).height.rounded(.up)
-        let onScreen = pdfView.map { convert($0.bounds, from: $0).height * 0.6 } ?? bounds.height
-        let height = max(box.height, min(needed, onScreen, bounds.height))
-        // At the foot of the page it grows upwards.
-        let top = min(box.minY, max(0, bounds.maxY - height))
-        let frame = CGRect(x: box.minX, y: top, width: box.width, height: height)
-        if view.frame != frame { view.frame = frame }
-        if needed <= height, view.contentOffset.y != 0 {
-            view.contentOffset.y = 0
-        } else if needed > height {
-            view.scrollRangeToVisible(view.selectedRange)
         }
     }
 
@@ -304,7 +281,6 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
 
     func textViewDidChange(_ textView: UITextView) {
         edit?.draft = textView.text
-        fit(textView)
     }
 
     // MARK: - The spaces
