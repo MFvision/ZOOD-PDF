@@ -39,3 +39,13 @@ Not done: nothing in the app by clicking (the computer extra judge did that for 
 Windows, a Mac or an iPhone.  My first "after" engine build failed because two of my own builds shared one build folder;
 it was built again alone, and the numbers above are from that build.
 Files: /mnt/project-files/judge-finds/l95-l101/ (make_l101.py, files/, redact.mjs, look.py, l95.py).
+
+Added 2027-01-01 09:40 UTC.  Made sure of the engines.
+At 09:30 UTC I found that one build folder shared by two of my worktrees can hand back a crate the other tree built
+(cargo takes it for fresh).  The WebAssembly engines of sections 2 and 3 had been built in such a shared folder.
+So both engines were built again in a worktree and a build folder that nothing else ever used (wt-d, 5c0d7623 and
+a5b75c04), and sections 2 and 3 were run again:
+   the numbers are the same in every line (before: paths 1, 1,208 and 1,308 dots lost, 8 and 8 wrong;
+   after: paths 0, 218 and 355 dots lost, 0 and 0 wrong), and
+   all 52 saved files (13 files, whole and part, before and after) are the same byte for byte as with the first engines.
+Section 1 (the native tests) was never in doubt: it ran in one worktree only.
