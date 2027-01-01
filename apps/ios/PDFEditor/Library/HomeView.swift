@@ -567,9 +567,9 @@ struct DocumentRow: View {
             library.toggleStar(item.url)
         }
         .accessibilityIdentifier("home.star.\(item.name)")
-        if supportsMultipleWindows, let url = item.url, let reference = DocumentReference(url: url) {
+        if supportsMultipleWindows, let url = item.url {
             Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                openWindow(id: "document", value: reference)
+                openWindow(id: "document", value: DocumentReference(url: url))
             }
         }
         if item.key == nil, let url = item.url, !library.isInLibrary(url) {

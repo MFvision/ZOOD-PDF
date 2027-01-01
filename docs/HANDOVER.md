@@ -839,6 +839,34 @@ holds the test of each fix.
 - What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
   in English.
 
+## The iPad that stopped answering as a file opened (2026-12-31 and 2027-01-01, same branch)
+
+- A fault of iOS 26 itself: SwiftUI works out on a background queue how to compare its values, and
+  until that is ready a `NavigationSplitView` lays its window out without end, which starves that
+  queue. Four starts in seven on GitHub's simulated iPad, up to minutes; an empty split view does it
+  too (runs 53101532554, 53104648873). `Main` in `PDFEditorApp.swift` has the comparing done at once,
+  on an iPad only: 41 layouts at each of 7 starts, against 37 to 10,582 without it. The start itself
+  costs about 1.4 s more of processor time on that slow Mac. Not tried on a real iPad.
+- **For the App Store:** the setting's name (`AG_ASYNC_LAYOUTS`) is not documented by Apple. We know of
+  no refusal for it, and of no published app that says it ships it. If Apple objects, take `Main` out
+  and replace the split view with a `UISplitViewController` of our own.
+- Found on the way: held upright, a shared file opened beside the Library instead of taking the
+  screen. `LibraryShell` now chooses the columns before it builds them (`columns(for:)`).
+- Home and My documents made a bookmark for every row each time it was drawn; now only when it is used.
+- The number pad covered Cancel on Go to page on an iPad: fields for a number use `.digits`.
+- "رقم الفاتورة" (the invoice's number) opened Quick tools: رقم, حول, قسم and فصل are commands only when
+  a page or a file follows (`CommandBook.alsoWords`).
+- To look into such a stop again: `-warraqHoldups <file>` writes down each time the screen did not
+  answer, how much was computed and how often the window was laid out meanwhile. Under 100 times is
+  healthy on any Mac; thousands is a window that never settles.
+- Left as it is, on purpose: as the pages are replaced after a change (a signature, a mark), PDFKit
+  takes the keyboard focus for its new pages while SwiftUI is drawing, and SwiftUI writes "cycle
+  detected" to the log. It happens whether or not the page had the focus, and giving the focus up
+  first does not stop it (run 53087270683). Replacing the pages took at most a third of a second with
+  it, on GitHub's slow Mac. The iPad test that stood still there (01:51 in run 53067641212) was
+  inferred to be waiting for its own log on a Mac with hundreds of jobs in the queue: it used 11% of
+  a processor. Setting the document outside SwiftUI's update does stop it, if it is ever needed.
+
 ## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
 
 - Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not

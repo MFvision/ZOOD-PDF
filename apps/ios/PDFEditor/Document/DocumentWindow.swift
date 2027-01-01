@@ -14,10 +14,14 @@ struct DocumentReference: Codable, Hashable, Transferable {
     let bookmark: Data
     let name: String
 
-    init?(url: URL) {
-        guard let bookmark = try? url.bookmarkData(options: .minimalBookmark) else { return nil }
-        self.bookmark = bookmark
-        self.name = url.deletingPathExtension().lastPathComponent
+    /// Goes to the disk, so it is made when the person asks for the window,
+    /// never while a list draws: each row of Home made one each time it was
+    /// drawn, and that held the screen (sampled on the iPad, 2026-12-31).
+    /// For a file that is gone the bookmark is empty, and the window says it
+    /// cannot be opened.
+    init(url: URL) {
+        bookmark = (try? url.bookmarkData(options: .minimalBookmark)) ?? Data()
+        name = url.deletingPathExtension().lastPathComponent
     }
 
     func resolveURL() -> URL? {

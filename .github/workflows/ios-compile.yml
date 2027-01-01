@@ -192,7 +192,7 @@ jobs:
               -only-testing:PDFEditorUITests/FormTypingUITests -only-testing:PDFEditorUITests/AnnotateUITests \
               "${unsaved[@]}" \
               test-without-building > "ui-test-$kind.log" 2>&1 || status=$?
-            grep -E "Test Case .*(passed|failed)|error:|TYPED|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
+            grep -E "Test Case .*(passed|failed)|error:|TYPED|HOLDUPS|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
             xcrun simctl shutdown "$device" || true
           done
           # The app died: what it was doing, from the simulator's own report.
@@ -226,7 +226,7 @@ jobs:
             log="$1"; shift
             xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor -destination "id=$device" "$@" \
               test-without-building > "$log" 2>&1 || status=$?
-            grep -E "^BREAK|TOUCH|Test Case .*(passed|failed|skipped)|error:|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" "$log" | grep -v "^BREAK old-office-file" | awk '!seen[$0]++' | cut -c1-1200 | head -700 || true
+            grep -E "^BREAK|TOUCH|HOLDUPS|Test Case .*(passed|failed|skipped)|error:|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" "$log" | grep -v "^BREAK old-office-file" | awk '!seen[$0]++' | cut -c1-1200 | head -700 || true
             # A file that did not read back, whole: it must not push the rest out.
             grep "^BREAK old-office-file" "$log" || true
           }
@@ -284,7 +284,7 @@ jobs:
               -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -maximum-test-execution-time-allowance 1500 \
               test-without-building > "every-$KIND-$suite.log" 2>&1 || status=$?
             echo "== $KIND $suite, $(( ($(date +%s) - began) / 60 )) minutes in"
-            grep -E "^BREAK|TYPED|WARRAQ_AI|Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ test|\*\* TEST" "every-$KIND-$suite.log" | awk '!seen[$0]++' | cut -c1-900 | head -120 || true
+            grep -E "^BREAK|TYPED|HOLDUPS|WARRAQ_AI|Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ test|\*\* TEST" "every-$KIND-$suite.log" | awk '!seen[$0]++' | cut -c1-900 | head -120 || true
           done
           exit $status
       # A question put to the Mac by hand: a few tests, in a fraction of the time.
@@ -313,7 +313,7 @@ jobs:
                 test-without-building > "only-$kind.log" 2>&1 || status=$?
               # Every result first. Some four hundred lines of TOUCH came before
               # them once, and half the iPad's results were cut (2027-01-01).
-              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -vE "^BREAK old-office-file|^TOUCH" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TYPED|HOLDUPS|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -vE "^BREAK old-office-file|^TOUCH" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
               grep "TOUCH" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -200 || true
               grep "^BREAK old-office-file" "only-$kind.log" || true
               # The log can be read only when the whole job is over; these sooner.
