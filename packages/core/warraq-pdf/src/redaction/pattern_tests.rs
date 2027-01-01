@@ -67,12 +67,13 @@ fn page(content: &str, pattern: String, more: &[(u32, String)]) -> Vec<u8> {
     file_of(&objects)
 }
 
-/// The mark over the fifth row of a picture 300 points high whose top is
-/// `top` points from the top of the page.
+/// The mark over the whole fifth row of a picture 300 points high whose top is
+/// `top` points from the top of the page, but for half a point. So large a point
+/// stays where more than that of it is seen beside the mark.
 fn row_mark(x: f32, top: f32, width: f32) -> RedactMark {
     RedactMark {
         page: 0,
-        rect: [x, top + 122.0, width, 26.0],
+        rect: [x, top + 120.5, width, 29.0],
     }
 }
 

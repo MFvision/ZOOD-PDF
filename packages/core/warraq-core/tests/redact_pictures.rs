@@ -847,3 +847,47 @@ fn a_large_point_no_one_can_see_any_more_is_gone_from_the_file() {
         .collect();
     assert_eq!(left, want);
 }
+
+/// The same point of colour, its letters in a mask that the page sets for
+/// whatever is drawn next, not one of the picture's own (L119, 2027-01-01).
+#[test]
+fn one_point_seen_through_a_mask_of_the_page_keeps_its_colour() {
+    let mut doc = Lopdf::with_version("1.7");
+    let shape: Vec<u8> = (0..64 * 64u32)
+        .map(|i| if i % 64 / 8 % 2 == 0 { 255 } else { 90 })
+        .collect();
+    let picture = |doc: &mut Lopdf, space: &str, width: i64, rows: &[u8]| {
+        let picture = Stream::new(exact(space, width, rows), deflated(rows));
+        doc.add_object(picture.with_compression(false))
+    };
+    let letters = picture(&mut doc, "DeviceGray", 64, &shape);
+    let colour = picture(&mut doc, "DeviceRGB", 1, &[30, 60, 200]);
+    let form = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+            "Group" => dictionary! { "S" => "Transparency", "CS" => "DeviceGray" },
+            "Resources" => dictionary! { "XObject" => dictionary! { "L" => letters } },
+        },
+        b"/L Do".to_vec(),
+    ));
+    let mask = dictionary! { "S" => "Luminosity", "G" => form };
+    let file = finished(
+        doc,
+        b"q 160 0 0 160 20 20 cm /M gs /P Do Q".to_vec(),
+        dictionary! {
+            "XObject" => dictionary! { "P" => colour },
+            "ExtGState" => dictionary! { "M" => dictionary! { "SMask" => mask } },
+        },
+    );
+    let before = drawn(&file);
+    assert_eq!(at(&before, 24, 30), [30, 60, 200], "the page to begin with");
+    for mark in [[80, 80, 40, 40], [20, 20, 60, 30]] {
+        let after = drawn(&redacted(&file, mark));
+        let (black, elsewhere) = told_apart(&before, &after, mark, 3);
+        assert!(
+            black > 0.99 && elsewhere == 0,
+            "{mark:?}: {black:.2} of the box is black, {elsewhere} points changed elsewhere"
+        );
+    }
+}
