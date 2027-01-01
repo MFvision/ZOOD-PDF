@@ -1935,10 +1935,10 @@ function Island() {
     const whole = how.whole ?? question;
     const language = languageOf(whole);
     const mine = era.current;
-    // A step of a list that asks a file's size.
-    if (how.whole !== undefined && (await still(mine, sizeLane(question, spoken, moment)))) return;
+    // A step of a list that asks a file's size, or a question the planner read first ("is Contract.pdf under 5 MB?").
+    if (await still(mine, sizeLane(question, spoken, moment))) return;
     // Asked about size in other words: the model is told the sizes, or it makes one up.
-    const sized = aboutSize(question) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment))) : null;
+    const sized = aboutSize(question) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment)), question) : null;
     soloIs('answer');
     const prefs = readAskPreferences();
     const memory = await still(mine, machineMemoryGiB());
@@ -2453,7 +2453,7 @@ function Island() {
     const text = general ? '' : await still(mine, wordsOfWindow(moment, model));
     const tapped = !general && (moment.app !== '' || moment.title !== '' || text !== '');
     const documents = await still(mine, lookUp(general ? '' : moment.title, `${text}\n${words}`));
-    const sized = aboutSize(words) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment))) : null;
+    const sized = aboutSize(words) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment)), words) : null;
     const context: Moment = {
       // With nothing chosen they stay none: a quick tool needs a file chosen (`plan.ts`).
       files: moment.files.length ? (sized ?? moment.files) : moment.files,

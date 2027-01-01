@@ -22,7 +22,23 @@ describe('a question about the size of a file', () => {
     expect(sizeAsked(words)?.limit).toEqual({ way, bytes });
   });
 
-  it.each(['how big is this file?', "what's the size of this pdf", "what is the file's size?", 'what size is my document', 'how many MB is this file', 'tell me how big the file is', 'كم حجم الملف؟', 'وش حجم هذا الملف', 'ما هو حجم الملف', 'الملف كم ميجا؟', 'كم ميجا الملف', 'الملف كم حجمه'])('%s', (words) => {
+  // The checker's (2027-01-01), which the lighter model got wrong with the size in front of it, and more of the kind.
+  it.each([
+    ['does the contract exceed 5 MB?', 5], ['does this file go over 10 MB?', 10], ['will this fit in 20 MB?', 20], ['is the contract under 2 MB?', 2],
+    ['the upload limit is 5 MB, is this ok?', 5], ['can I upload this if the limit is 10 MB?', 10], ['is my report less than 3 megabytes', 3],
+    ['هل حجم العقد اقل من ٢ ميجا؟', 2], ['هل يتعدى الملف ٢٠ ميجابايت؟', 20], ['هل يزيد الملف عن ٥ ميجا؟', 5], ['هل العقد أكبر من ١٠ ميجا؟', 10], ['هل الملف يطلع أقل من ٨ ميجا؟', 8],
+    ['حد الرفع ٥ ميجا، هل الملف مناسب؟', 5], ['ينفع أرسله بالإيميل والحد ٢٥ ميجا؟', 25],
+  ])('beside a size: %s', (words, size) => {
+    expect(sizeAsked(words)?.limit).toEqual({ way: 'beside', bytes: size * MB });
+  });
+  it.each(['الملف يتجاوز ٢٥ ميجا؟'])('over: %s', (words) => {
+    expect(sizeAsked(words)?.limit).toEqual({ way: 'over', bytes: 25 * MB });
+  });
+  it.each(['is it small enough to email?', 'is this file too big to email?', 'is the contract too large to send by email', 'الملف كبير على الإيميل؟', 'هل الملف مناسب للإيميل؟'])('by email: %s', (words) => {
+    expect(sizeAsked(words)?.limit).toEqual({ way: 'email', bytes: null });
+  });
+
+  it.each(['whats the file size', 'أبي أعرف حجم الملف', 'كم حجمه؟', 'how big is this file?', "what's the size of this pdf", "what is the file's size?", 'what size is my document', 'how many MB is this file', 'tell me how big the file is', 'كم حجم الملف؟', 'وش حجم هذا الملف', 'ما هو حجم الملف', 'الملف كم ميجا؟', 'كم ميجا الملف', 'الملف كم حجمه'])('%s', (words) => {
     expect(sizeAsked(words)).toMatchObject({ limit: null });
   });
 
@@ -39,6 +55,19 @@ describe('a question about the size of a file', () => {
     'كم صفحة في الملف؟',
     'كبر حجم الخط',
     'is this house over 5 million?',
+    'can this be made smaller than 5 MB?',
+    'can you get it below 5 MB?',
+    'ممكن تصغر الملف الى ٥ ميجا؟',
+    'how do I get this file under 5 MB?',
+    'does Gmail take 25 MB?',
+    // What is written in the file, not how big it is.
+    'does this contract mention a 5 MB limit?',
+    'is the 20 MB limit in the contract per file?',
+    'is this laptop with 16 GB good?',
+    'هل ينص العقد على ٥ ميجا لكل ملف؟',
+    'هل العقد يشمل ١٠ جيجا انترنت؟',
+    'send this file to Ahmed by email',
+    'is it over 5 MB or under 10 MB?',
   ])('not one: %s', (words) => {
     expect(sizeAsked(words)).toBeNull();
   });
@@ -47,7 +76,8 @@ describe('a question about the size of a file', () => {
     const names = ['Contract.pdf', 'The Contract.pdf', 'عقد العمل.pdf'];
     expect(sizeAsked('is Contract.pdf under 5 MB?', names)?.only).toBe('Contract.pdf');
     expect(sizeAsked('كم حجم عقد العمل.pdf؟', names)?.only).toBe('عقد العمل.pdf');
-    expect(sizeAsked('is Budget.pdf under 5 MB?', names)).toBeNull();
+    // Another than those chosen: said so, never answered with the size of a file that was not asked about.
+    expect(sizeAnswer(sizeAsked('is Budget.pdf under 5 MB?', names)!, [{ name: 'Contract.pdf', bytes: MB }], 'en')).toEqual({ say: 'Budget.pdf is not selected, so I have no size to read. Select it, then ask again.', known: false });
   });
 
   it('"it" may be something else when no file is chosen', () => {
@@ -65,6 +95,14 @@ describe('the answer', () => {
     expect(sizeAnswer(ask('is this pdf over 5 MB?'), [contract], 'en').say).toBe('Yes. Contract.pdf is 7.3 MB.');
     expect(sizeAnswer(ask('how big is this pdf?'), [contract], 'en').say).toBe('Contract.pdf is 7.3 MB.');
     expect(sizeAnswer(ask('هل حجم الملف أقل من ٥ ميجا؟'), [contract], 'ar').say).toBe('لا. حجم Contract.pdf هو 7.3 MB.');
+  });
+
+  it('beside a size it says how the two stand, with no yes or no to get wrong', () => {
+    expect(sizeAnswer(ask('does the contract exceed 5 MB?'), [contract], 'en').say).toBe('Contract.pdf is 7.3 MB. That is more than 5 MB.');
+    expect(sizeAnswer(ask('will this fit in 20 MB?'), [contract], 'en').say).toBe('Contract.pdf is 7.3 MB. That is less than 20 MB.');
+    expect(sizeAnswer(ask('هل حجم العقد اقل من ٢ ميجا؟'), [contract], 'ar').say).toBe('حجم Contract.pdf هو 7.3 MB. وهذا أكثر من 2 MB.');
+    expect(sizeAnswer(ask('will these fit in 5 MB?'), [contract, { name: 'b.pdf', bytes: MB }], 'en').say).toBe('The 2 files are 8.3 MB together; the largest is Contract.pdf, 7.3 MB. 1 of the 2 are more than 5 MB.');
+    expect(sizeAnswer(ask('is it small enough to email?'), [contract], 'en').say).toMatch(/^Contract\.pdf is 7\.3 MB\. Many email services/);
   });
 
   it('close to the size it is held to, it says by how much', () => {
@@ -90,4 +128,5 @@ it('a model asked in other words is told the sizes', () => {
   expect(aboutSize('الملف كبير على الإيميل؟')).toBe(true);
   expect(aboutSize('who signed this?')).toBe(false);
   expect(withSizes([{ name: 'a.pdf', bytes: 3 * MB }, { name: 'b.pdf', bytes: null }])).toEqual(['a.pdf (3.0 MB)', 'b.pdf (size not known)']);
+  expect(withSizes([{ name: 'a.pdf', bytes: 7 * MB }], 'is it over 5 MB or under 10 MB?')).toEqual(['a.pdf (7.0 MB, more than 5 MB, less than 10 MB)']);
 });

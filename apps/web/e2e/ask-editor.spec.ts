@@ -89,8 +89,9 @@ test('how big the open document is: as Save would write it now', async ({ page, 
     return answer<{ name: string; bytes: number }>(page, request);
   };
   await open(page, { savePath: 'C:\\Users\\me\\Documents\\Flat.pdf' });
-  expect(await size()).toEqual({ name: 'Form.pdf', bytes: FORM.byteLength });
+  // Open, and its form read: on a busy computer it was asked too soon.
   await expect.poll(async () => (await flattened(page))?.enabled).toBe(true);
+  expect(await size()).toEqual({ name: 'Form.pdf', bytes: FORM.byteLength });
   await command(page, 'flatten', 'Flatten form');
   await expect(page.locator('.toast')).toContainText('The form was flattened');
   const now = await size();

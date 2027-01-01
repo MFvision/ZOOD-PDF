@@ -703,8 +703,11 @@ page is not marked; the lighter model still gets facts of history wrong, and not
 - **How big a file is, is read from the file** (2027-01-01). "Is this pdf under 5 MB?" and «كم حجم الملف؟» were
   answered by a model that had never been told the size, and the lighter one said yes. `ask/fileSize.ts` knows the
   question; the host measures the files chosen (`ask_file_sizes`), and the editor the one open in ZOOD PDF, as Save
-  would write it now (`ask_document`). No model is asked. Asked in other words ("too big to email?"), the model is
-  told each size. With no file chosen it says so. Not tried in the real app on Windows or a Mac, nor with the real
+  would write it now (`ask_document`). No model is asked. A size named in other words ("does the contract
+  exceed 5 MB?", «هل يتعدى الملف ٢٠ ميجا؟») is set beside the file's own, more or less, with no yes or no: the lighter
+  model, told the size, still said that 7.4 is under 2. "Small enough to email?" gets the size and a plain word about
+  what email takes. Whatever still goes to a model carries the comparison already made. A question about a size written
+  in the file ("does it mention a 5 MB limit?") is left to the model. With no file chosen it says so. Not tried in the real app on Windows or a Mac, nor with the real
   model; a file shown in another program and not chosen in File Explorer is not measured.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)

@@ -377,7 +377,11 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       }),
       onHostEvent<{ request: number }>(DOCUMENT_EVENT, ({ request }) => {
         void (async () => {
-          const name = now.current.state.document?.name;
+          // One still opening is waited for: it is the file that is asked about.
+          for (let waited = 0; now.current.state.loadingName !== null && waited < WORKS_MS; waited += 100) await sleep(100);
+          const { document: shown, loadingName } = now.current.state;
+          if (loadingName !== null) return reply(request, { name: loadingName, bytes: null });
+          const name = shown?.name;
           if (name === undefined) return reply(request, null);
           // As Save would write it now, with what was changed since it was opened.
           const bytes = (await now.current.services.readFile().catch(onlyLogged('reading the open document for its size')))?.byteLength ?? null;

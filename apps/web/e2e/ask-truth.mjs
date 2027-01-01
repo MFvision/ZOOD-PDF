@@ -438,6 +438,12 @@ for (const [words, scenario, locale, truth, name] of [
   ['is this pdf under 5 MB?', { files: [], ours: true, refuses: { ask_document: 'E_ASK: ZOOD PDF did not answer' } }, 'en-US', /could not read the size of the open file/, 'ZOOD PDF does not answer'],
   ['is this pdf under 5 MB?', { files: [] }, 'en-US', /No file is selected/, 'none chosen'],
   ['هل حجم الملف أقل من ٥ ميجا؟', { files: [] }, 'ar', /لم يُحدَّد أي ملف/, 'none chosen'],
+  // Given the size, the lighter model still said "yes, 7.4 is under 2": ZOOD compares them (the same judge).
+  ['does the contract exceed 5 MB?', big, 'en-US', /Contract\.pdf is 7\.3 MB\. That is more than 5 MB/],
+  ['هل حجم العقد اقل من ٢ ميجا؟', big, 'ar', /حجم Contract\.pdf هو 7\.3 MB\. وهذا أكثر من 2 MB/],
+  ['هل يتعدى الملف ٢٠ ميجابايت؟', big, 'ar', /وهذا أقل من 20 MB/],
+  ['is it small enough to email?', big, 'en-US', /Contract\.pdf is 7\.3 MB\. Many email services/],
+  ['الملف كبير على الإيميل؟', big, 'ar', /7\.3 MB.*خدمات بريد/],
   ['is this pdf under 5 MB?', { files: ['/docs/Gone.pdf'] }, 'en-US', /could not read the size of Gone\.pdf/, 'it has gone'],
 ])
   cases[`"${words}"${name ? `, ${name}` : ''}: answered from the file`] = async () => {
@@ -448,6 +454,18 @@ for (const [words, scenario, locale, truth, name] of [
     check((await called(page, 'ask_think')).length === 0, `a model was asked: ${shown}`);
     check(truth.test(shown), `not said: ${shown}`);
     check(!(await ticked(page)), 'ticked');
+    await page.close();
+  };
+// With a dot in it the request is read by the planner first; the size is still no model's to say.
+for (const [words, truth] of [['is Contract.pdf under 5 MB?', /No\. Contract\.pdf is 7\.3 MB/], ['is Budget.pdf under 5 MB?', /Budget\.pdf is not selected/]])
+  cases[`"${words}": the planner reads it, and the answer is from the file`] = async () => {
+    const page = await openIsland(browser, base, big, { locale: 'en-US' });
+    await type(page, words);
+    await reply(page, '-plan', plan([{ words, kind: 'answer' }]));
+    await page.waitForTimeout(900);
+    const shown = (await card(page)).replace(/\n+/g, ' | ');
+    check((await called(page, 'ask_think')).length === 1, `a model was asked for the answer: ${shown}`);
+    check(truth.test(shown), `not said: ${shown}`);
     await page.close();
   };
 cases['two things in one message, the first a size: it is read from the file, and the second is done'] = async () => {
@@ -464,14 +482,14 @@ cases['two things in one message, the first a size: it is read from the file, an
   check((await kept(page)).includes('Contract.pdf is 7.3 MB'), 'not in History');
   await page.close();
 };
-for (const [words, locale] of [['is this file too big to email?', 'en-US'], ['الملف كبير على الإيميل؟', 'ar']])
+for (const [words, locale] of [['is this file a bit heavy, or is it over 5 MB or under 10 MB?', 'en-US'], ['هل الملف فوق ٥ ميجا أو تحت ١٠ ميجا؟', 'ar']])
   cases[`"${words}": the model is told the size`] = async () => {
     const page = await openIsland(browser, base, big, { locale });
     await type(page, words);
     await reply(page, '-plan', plan([{ words, kind: 'answer' }]));
     await thinks(page, '-answer');
     const asked = JSON.stringify((await called(page, 'ask_think')).at(-1));
-    check(asked.includes('Contract.pdf (7.3 MB)'), `told: ${asked.slice(-600)}`);
+    check(asked.includes('Contract.pdf (7.3 MB'), `told: ${asked.slice(-600)}`);
     await page.close();
   };
 

@@ -19,11 +19,16 @@ export interface SizedFile {
 }
 
 export interface SizeQuestion {
-  /** The size it is held to; null when only the size is asked. */
-  limit: { bytes: number; way: 'under' | 'atMost' | 'over' } | null;
+  /**
+   * The size it is held to; null when only the size is asked. `beside`: a size
+   * is named and what is asked of it is in other words ("does the contract
+   * exceed 5 MB?"), so the two are set side by side, with no yes or no.
+   * `email`: whether it can be sent by email, which names no size.
+   */
+  limit: { bytes: number; way: 'under' | 'atMost' | 'over' | 'beside' } | { bytes: null; way: 'email' } | null;
   /** The file is only "it" or "this": that may be something else when no file is chosen. */
   loose: boolean;
-  /** The one chosen file the question names. */
+  /** The one file the question names: one of those chosen, or another. */
   only: string | null;
 }
 
@@ -73,19 +78,46 @@ const HELD: ReadonlyArray<readonly [asked: boolean, form: RegExp]> = [
   [false, new RegExp(`^(?:${THING_AR})(?: (?:هو|يكون|يعتبر))? ${WAY_AR} ${SIZE}${TAIL_AR}$`, 'u')],
 ];
 
+// A question with a size in it, in words of any kind. The lighter model was given the file's size and still said "yes,
+// 7.4 is under 2" (the computer extra judge, 2027-01-01): it is never left to compare two sizes.
+const NAMED = new RegExp(`(?:^| )${NUMBER} ${UNIT}(?= |$)`, 'gu');
+const YES_OR_NO =
+  /(?:^| )(?:is|are|isn t|aren t|does|do|doesn t|will|would|won t|can|could|should|has|have|if|whether|ok|okay)(?= |$)|(?:^| )و?(?:هل|يتعدي|يتجاوز|يزيد|يناسب|ينفع|يمشي|يقبل|مناسب|اقدر|ممكن|اذا|عادي)(?= |$)/;
+const OF_A_FILE = /(?:^| )(?:it|this|that|these|those|they|my|files?|pdfs?|documents?|docs?|contracts?|reports?|letters?|invoices?|attachments?|cv)(?= |$)|ملف|مستند|عقد|تقرير|خطاب|فاتور|مرفق|وثيق|(?:^| )(?:هذا|هذي|هذه|حجمه|حجمها|ارسله|ارسلها|ارفعه|ارفعها)(?= |$)/;
+/** Asks for something other than yes or no, or for something to be done. */
+const NOT_THAT =
+  /^(?:how|why|what|which|when|where|who|find|search|list|show|open)(?= |$)|(?:^| )(?:make|made|get|bring|reduce|reduced|compress|compressed|shrink|shrunk|cut|split|turn|convert|save|keep|memory|ram|download|screen)(?= |$)|(?:^| )(?:كيف|ليش|لماذا|متي|وين|اين|مين|دور|ابحث|افتح|خل|خلي)(?= |$)|صغر|ضغط|قلل|خفف|قسم|حول|ذاكر|تنزيل|نزل/;
+/** About what is written in the file ("does this contract mention a 5 MB limit?"), not how big the file is. */
+const WRITTEN_IN_IT =
+  /(?:^| )(?:mentions?|includes?|contains?|says?|states?|stated|covers?|charges?|charged|lists?|allows? (?:me|us)|describes?|there|about|per|data|storage|internet|plan|package|quota|(?:in|inside) (?:the|this|that|my|it))(?= |$)|(?:^| )(?:فيه|فيها|في|ينص|تنص|يشمل|تشمل|يذكر|تذكر|مذكور|مكتوب|يتضمن|تتضمن|يحتوي|تحتوي|يتكلم|عن (?:باقه|حد|سعه)|لكل|شهريا|يوميا)(?= |$)|بيانات|انترنت|تخزين|باقه/;
+const BY_EMAIL = [
+  /^(?:is|are) (?:this|the|my|it|that)(?: (?:file|pdf|document|contract|report|letter|one))? (?:(?:too|very) (?:big|large|heavy)|(?:small|light) enough|ok|okay|small) (?:to (?:be )?(?:e ?mail(?:ed)?|send|sent|attach(?:ed)?)|for (?:an )?e ?mail)(?: .{0,30})?$/,
+  /^(?:هل )?(?:حجم )?(?:هذا )?(?:ال)?(?:ملف|مستند|عقد|تقرير)(?: هذا)?(?: حجمه)? (?:كبير|ثقيل|صغير|مناسب|خفيف)(?: (?:مره|جدا|كفايه|بما يكفي))? (?:علي |لل|ل|في |عشان )?(?:ارسله |ارساله |ينرسل )?(?:ب|ل|علي |في )?(?:ال)?(?:ايميل|بريد)(?: الالكتروني)?$/,
+];
+
+/** A file said by its name. */
+const FILE_NAME = /([^\s"«»“”]+\.(?:pdf|docx?|xlsx?|pptx?|txt|png|jpe?g))(?=[\s?؟!.,،"»”]|$)/i;
+
 const ASK_EN = '(?:(?:can|could) you )?(?:(?:tell|show|give) me |do you know |check )?';
 /** Only the size asked. */
 const HOW: readonly RegExp[] = [
   new RegExp(`^${ASK_EN}how (?:big|large|heavy) (?:(?:is|are) (?:${FILE_EN}|${IT_EN})|(?:${FILE_EN}) (?:is|are))$`, 'u'),
-  new RegExp(`^${ASK_EN}(?:what(?: is| s| are)? )?(?:the )?(?:file )?sizes? (?:of|for) ${FILE_EN}(?: is| are)?$`, 'u'),
+  new RegExp(`^${ASK_EN}(?:what(?: is| s| are)?|whats)? ?(?:the )?(?:file )?sizes? (?:of|for) ${FILE_EN}(?: is| are)?$`, 'u'),
   new RegExp(`^${ASK_EN}what size (?:(?:is|are) (?:${FILE_EN}|${IT_EN})|${FILE_EN} (?:is|are))$`, 'u'),
-  new RegExp(`^${ASK_EN}(?:what(?: is| s) )?${FILE_EN}(?: s)? size$`, 'u'),
+  new RegExp(`^${ASK_EN}(?:(?:what(?: is| s)|whats) )?${FILE_EN}(?: s)? size$`, 'u'),
   new RegExp(`^${ASK_EN}how (?:many|much) (?:[km]bs?|megs?|megabytes?|kilobytes?) (?:is|are|does|do) ${FILE_EN}(?: have| take(?: up)?)?$`, 'u'),
-  new RegExp(String.raw`^و?(?:(?:كم|وش|ايش|شو|ما|ما هو|ماهو|قل لي|قول لي|عطني|اعطني) )+(?:حجم|مساحه) ${FILE_AR}$`, 'u'),
+  new RegExp(String.raw`^و?(?:(?:كم|وش|ايش|شو|ما|ما هو|ماهو|قل لي|قول لي|عطني|اعطني|(?:(?:ابي|ابغي|ابغا|اريد|ودي) )?اعرف) )+(?:حجم|مساحه) ${FILE_AR}$`, 'u'),
   new RegExp(String.raw`^و?(?:كم|وش|ايش) ${FILE_AR} (?:حجمه|حجمها|مساحته)$`, 'u'),
+  /^(?<loose>و?(?:كم|وش|ايش) (?:حجمه|حجمها|مساحته))$/,
   new RegExp(String.raw`^و?كم (?:ميجا|ميقا|ميغا|كيلو|mb|kb) (?:حجم )?${FILE_AR}$`, 'u'),
   new RegExp(String.raw`^(?:حجم )?${FILE_AR} (?:(?:حجمه|حجمها|مساحته) )?(?:كم|وش|ايش)(?: (?:حجمه|حجمها|مساحته|ميجا|ميقا|ميغا|كيلو|mb|kb))?$`, 'u'),
 ];
+
+function bytesOf({ number, unit = '' }: Record<string, string | undefined>): number {
+  // «قيقا» and «غيغا» are giga; «ميغا» begins with another letter.
+  const size = /^(?:g|ج|ق|غ)/.test(unit) ? 1024 ** 3 : /^(?:k|ك)/.test(unit) ? 1024 : 1024 ** 2;
+  return (number === undefined ? 1 : (NUMBERS[number] ?? Number(number))) * size;
+}
 
 /** The question is about the size of a file, when it is that and nothing else. `names`: the files chosen. */
 export function sizeAsked(words: string, names: readonly string[] = []): SizeQuestion | null {
@@ -98,22 +130,29 @@ export function sizeAsked(words: string, names: readonly string[] = []): SizeQue
     .filter((one) => one.flat && said.includes(` ${one.flat} `))
     .sort((a, b) => b.flat.length - a.flat.length)[0];
   if (named) said = said.replace(` ${named.flat} `, arabic ? ' الملف ' : ' this file ').replace(/ (?:the|my) this file /, ' this file ').replace(/ (?:الملف|ملف) الملف /, ' الملف ');
+  const other = named ? undefined : FILE_NAME.exec(words)?.[1];
+  if (other) said = said.replace(` ${flat(other)} `, arabic ? ' الملف ' : ' this file ');
   said = said.trim();
-  const only = named?.name ?? null;
+  const only = named?.name ?? other ?? null;
   const question = /[?؟]\s*$/u.test(words.trim());
   for (const [asked, form] of HELD) {
     const found = form.exec(said)?.groups;
     if (!found || !(asked || question || found.either)) continue;
-    const unit = found.unit ?? '';
-    const size = /^(?:g|ج|ق|غ)/.test(unit) ? 1024 ** 3 : /^(?:k|ك)/.test(unit) ? 1024 : 1024 ** 2;
-    const number = found.number === undefined ? 1 : (NUMBERS[found.number] ?? Number(found.number));
-    return { limit: { bytes: number * size, way: found.under ? 'under' : found.atMost ? 'atMost' : 'over' }, loose: Boolean(found.loose), only };
+    return { limit: { bytes: bytesOf(found), way: found.under ? 'under' : found.atMost ? 'atMost' : 'over' }, loose: Boolean(found.loose), only };
   }
   for (const form of HOW) {
     const found = form.exec(said);
     if (found) return { limit: null, loose: Boolean(found.groups?.loose), only };
   }
-  return null;
+  const yesOrNo = question || YES_OR_NO.test(said);
+  if (!yesOrNo || NOT_THAT.test(said) || !(named || OF_A_FILE.test(said))) return null;
+  // With nothing chosen these may be about anything: `loose`.
+  const sizes = WRITTEN_IN_IT.test(said) ? [] : [...said.matchAll(NAMED)];
+  // Two sizes ("over 5 MB or under 10?"): a model is told how the file stands to each.
+  const size = sizes.length === 1 && sizes[0]?.groups ? bytesOf(sizes[0].groups) : null;
+  // Gigabytes in a question about a contract are a phone plan's or a computer's.
+  if (size !== null && size < 1024 ** 3) return { limit: { bytes: size, way: 'beside' }, loose: true, only };
+  return BY_EMAIL.some((form) => form.test(said)) ? { limit: { bytes: null, way: 'email' }, loose: true, only } : null;
 }
 
 /** Words that may be about how big something is: a model asked about them is told the sizes. */
@@ -121,10 +160,21 @@ export function aboutSize(words: string): boolean {
   return /\b(?:sizes?|big|bigger|biggest|large|larger|largest|small|smaller|smallest|heavy|heavier|light|lighter|[kmg]bs?|megs?|(?:kilo|mega|giga)bytes?)\b|حجم|مساحه|ميجا|ميقا|ميغا|كبير|صغير|اكبر|اصغر|ثقيل|خفيف/.test(flat(words));
 }
 
-/** The files as a model is told them: each with its size, or that it is not known. */
-export function withSizes(files: readonly SizedFile[]): string[] {
-  return files.map(({ name, bytes }) => `${name || 'The open document'} (${bytes === null ? 'size not known' : sizeWords(bytes)})`);
+/**
+ * The files as a model is told them: each with its size, or that it is not
+ * known, and how it stands to every size the question names.
+ */
+export function withSizes(files: readonly SizedFile[], words = ''): string[] {
+  const sizes = [...flat(words).matchAll(NAMED)].slice(0, 3).map((found) => bytesOf(found.groups ?? {}));
+  return files.map(({ name, bytes }) => {
+    if (bytes === null) return `${name || 'The open document'} (size not known)`;
+    const stands = sizes.map((size) => `, ${bytes > size ? 'more than' : bytes < size ? 'less than' : 'exactly'} ${namedSize(size)}`).join('');
+    return `${name} (${sizes.length ? besides(bytes, sizes[0]!) : sizeWords(bytes)}${stands})`;
+  });
 }
+
+/** A size someone named, as they say it: "5 MB", not "5.0 MB". */
+const namedSize = (bytes: number): string => sizeWords(bytes).replace('.0 ', ' ');
 
 /** A size beside the one it is held to: "5.02 MB", where "5.0 MB" would read as if it were 5. */
 function besides(bytes: number, limit: number | null): string {
@@ -137,21 +187,33 @@ function besides(bytes: number, limit: number | null): string {
 
 /** The answer, or why there is none. `known` is false when no size could be read. */
 export function sizeAnswer(asked: SizeQuestion, files: readonly SizedFile[], language: 'ar' | 'en'): { say: string; known: boolean } {
-  const these = asked.only === null ? files : files.filter((file) => file.name === asked.only);
+  const these = asked.only === null ? files : files.filter((file) => flat(file.name) === flat(asked.only ?? ''));
   const measured = these.filter((file): file is { name: string; bytes: number } => file.bytes !== null);
+  if (these.length === 0 && asked.only !== null) return { say: translate(language, 'ask.size.other', { name: asked.only }), known: false };
   if (these.length === 0) return { say: translate(language, 'ask.size.none'), known: false };
   const away = these.find((file) => file.bytes === null);
   if (away) return { say: away.name ? translate(language, 'ask.size.unread', { name: away.name }) : translate(language, 'ask.size.unreadOpen'), known: false };
-  const limit = asked.limit;
-  const fits = (bytes: number) => !limit || (limit.way === 'under' ? bytes < limit.bytes : limit.way === 'atMost' ? bytes <= limit.bytes : bytes > limit.bytes);
   const largest = measured.reduce((most, file) => (file.bytes > most.bytes ? file : most));
+  const total = sizeWords(measured.reduce((sum, file) => sum + file.bytes, 0));
+  /** What was measured, each size told apart from the one it is held to. */
+  const sizes = (limit: number | null) =>
+    measured.length === 1
+      ? translate(language, 'ask.size.one', { name: largest.name, size: besides(largest.bytes, limit) })
+      : translate(language, 'ask.size.many', { count: measured.length, total, name: largest.name, size: besides(largest.bytes, limit) });
+  const limit = asked.limit;
+  if (limit?.way === 'email') return { say: `${sizes(null)} ${translate(language, 'ask.size.email')}`, known: true };
+  if (limit?.way === 'beside') {
+    const more = measured.filter((file) => file.bytes > limit.bytes).length;
+    const size = namedSize(limit.bytes);
+    const stands =
+      measured.length > 1
+        ? translate(language, 'ask.size.moreOf', { right: more, count: measured.length, limit: size })
+        : translate(language, more ? 'ask.size.more' : largest.bytes < limit.bytes ? 'ask.size.less' : 'ask.size.same', { limit: size });
+    return { say: `${sizes(limit.bytes)} ${stands}`, known: true };
+  }
+  const fits = (bytes: number) => !limit || (limit.way === 'under' ? bytes < limit.bytes : limit.way === 'atMost' ? bytes <= limit.bytes : bytes > limit.bytes);
   const right = measured.filter((file) => fits(file.bytes)).length;
   const yes = !limit ? '' : `${translate(language, right === measured.length ? 'ask.size.yes' : 'ask.size.no')} `;
-  if (measured.length === 1) return { say: yes + translate(language, 'ask.size.one', { name: largest.name, size: besides(largest.bytes, limit?.bytes ?? null) }), known: true };
-  const total = sizeWords(measured.reduce((sum, file) => sum + file.bytes, 0));
   const some = limit && right > 0 && right < measured.length ? `${translate(language, 'ask.size.some', { right, count: measured.length })} ` : '';
-  return {
-    say: (some || yes) + translate(language, 'ask.size.many', { count: measured.length, total, name: largest.name, size: besides(largest.bytes, limit?.bytes ?? null) }),
-    known: true,
-  };
+  return { say: (some || yes) + sizes(limit?.bytes ?? null), known: true };
 }
