@@ -225,3 +225,26 @@ AnnotateUITests.testThePageScrollsZoomsAndSelectsAfterATool; OpensWithoutTests 4
 BreakTests.testCombiningTwoFilesThatCannotBeReadSaysBoth; CommandTests.testANounThatLooksLikeACommandIsForTheModel;
 PagePlaceTests.testTheTopStaysTheTop; ReadAloudTests.testACallPausesTheReadingAndItGoesOnAfterwards.
 P9: ScanTests are not in this job; the limit written in the row stands until the last iPad job ends.
+
+================================================================================================
+Part 4. 2027-01-01 04:32 UTC. The iPad failures of part 3 looked at again, after their builder's
+answer (04:30 UTC). Looked at by the judge: the job's pictures
+(/mnt/project-files/iphone-joined/run4/ipad-screens-pictures.tgz) and the test's code at 8991b284.
+
+P1  UnsavedWorkUITests.swift:118 (8991b284):
+      XCTAssertGreaterThan(darkPixels(url), before + 100, ...)
+    The log: "5213 is not greater than 5257". So before = 5157, after = 5213: 56 more dark points
+    (counted on a 600 x 850 drawing of page 1 of the saved file). A white signature adds none.
+    Picture iPad-unsaved-placed-dark.jpg: app dark, page white, the signature a black line across
+    the VAT line of the invoice. So the signature is dark on the iPad; the test's number (100) was
+    not reached. e0e7415d lowers it to 25 (the tester's copy asks the same).
+    The judge's "SENT BACK for the iPad" of part 3 was written from the failed assertion alone,
+    before the picture was looked at: taken back. Not a pass either: no iPad screen test has passed.
+P5  BreakUITests.swift:155: picture iPad-break-typing-after.jpg (3 s after the press): the box with
+    "ZQX" still open on the page, "Cancel" and a spinner in the bar. The test looked once, then.
+    Picture iPad-unsaved-typing-after.jpg (the builder's copy, which waits up to 60 s): "ZQX" is on
+    the page in the heading, with the note "The text was changed".
+    UnsavedWorkUITests.swift:174 ("the field opens"): no picture of the moment; the builder reads
+    it as the Mac not answering for a minute. Inferred by the builder from times; not checked by me.
+Both rows: pass on the iPhone; on the iPad judged again from run 53087769517 (d2137d63), where the
+four tests must pass in both copies.
