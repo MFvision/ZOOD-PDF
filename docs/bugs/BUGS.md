@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 08:52 UTC, 01-01; 396 rows; recounted row by row at 08:52)
+## Count (updated 08:58 UTC, 01-01; 401 rows; recounted row by row at 08:58)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 329 | 1 (C22) | 20 | 27 | 3 (L107, L112, L116) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
+| 332 | 1 (C22) | 23 | 26 | 3 (L107, L112, L119) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -34,7 +34,7 @@ Read from the rows below; right to within two, because some cells hold several v
 10. **L98 and L99: a turned scan page can stop the whole document.** A page holding a JPEG 2000 picture (every Internet Archive scan, and scanner PDFs saved small) crashes the engine when it is drawn turned a quarter; the open document then answers nothing, not even Save (L98). After one such crash pages of other files come out blank until the app is started again (L99). Proven 07:38 UTC by the fourth judge with the engine alone; it tries the real app next. A builder has them since 07:44 UTC. **08:54 UTC:** built in one commit (`34e1f417`) and with the third judge; the same commit mends a damaged JPEG 2000 picture ending the engine (L117).
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (35)
+## Open faults people will meet, in order of harm (42)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -44,48 +44,58 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 2. P34: iPad: the app stops answering after a signature is placed, in Redact, and on a shared file. *being fixed*
 3. L68: Redact: words in a title with running colours (as web pages print them) are covered in black but stay inside the saved file, where another reader prints them (computer and iPhone). *fix built, waiting for a judge*
 4. L76: Redact on the computer: one redacted word can turn the rest of the page black or lose its shadows and gradients (InDesign files, web pages). *fix built, waiting for a judge*
-5. L101: iPhone and batch Redact: a picture only the redacted page drew stays in the saved file when other pages name it (repair built, with its judge). *fix built, waiting for a judge*
+5. L93: Forms with underlined blanks (Name: ____): what was written over the blanks is read letter by letter, so Find, Redact search, copy and Word miss it (being fixed). *fix built, waiting for a judge*
+6. L98: A scan page with a JPEG 2000 picture (every Internet Archive scan) turned a quarter crashes the engine: the open document answers nothing, not even Save (has a builder). *fix built, waiting for a judge*
+7. L101: iPhone and batch Redact: a picture only the redacted page drew stays in the saved file when other pages name it (repair built, with its judge). *fix built, waiting for a judge*
 
 **A feature fails, or its result is wrong where the person can see it**
 
-6. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
-7. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
-8. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *being fixed*
-9. P57: iPhone and iPad, PDF to Word: tables are boxes of text over a picture, not real tables (by reading only). *being fixed*
-10. L95: Redact on the iPhone and in batch: a coloured table heading loses its colour when one of its words is redacted, so the word beside it is white on white (being fixed). *fix built, waiting for a judge*
-11. L97: Arabic lines with a percentage: 15% is read %15, and Edit moves the sign to the other side of the figure. *being fixed*
-12. L100: Edit text: in English tables and forms without drawn lines, correcting a cell moves words into the next row (has a builder). *being fixed*
-13. L103: Edit text: the English column of a page with English beside Arabic is cut into single lines, with commas at the wrong end. *being fixed*
-14. L104: Edit text: an Arabic column of a table without lines is one text, and a correction moves a word up a row. *being fixed*
-15. L105: A phone number in Arabic figures with hyphens is read backwards, so Find and redact miss it. *being fixed*
-16. L106: Groups of Arabic figures alone on a line are read backwards, so Find misses the number. *being fixed*
-17. L108: PDF to Excel and Word: wrapped column titles of an Excel sheet without grid lines become rows of their own. *fix built, waiting for a judge*
-18. L109: Edit text: a text made much longer than the room under it is written over the next text (nobody has it yet). *being fixed*
+8. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
+9. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+10. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *being fixed*
+11. P57: iPhone and iPad, PDF to Word: tables are boxes of text over a picture, not real tables (by reading only). *being fixed*
+12. L95: Redact on the iPhone and in batch: a coloured table heading loses its colour when one of its words is redacted, so the word beside it is white on white (being fixed). *fix built, waiting for a judge*
+13. L97: Arabic lines with a percentage: 15% is read %15, and Edit moves the sign to the other side of the figure. *being fixed*
+14. L99: After one engine crash, pages of other files come out blank until the app is started again (has a builder). *fix built, waiting for a judge*
+15. L100: Edit text: in English tables and forms without drawn lines, correcting a cell moves words into the next row (has a builder). *being fixed*
+16. L103: Edit text: the English column of a page with English beside Arabic is cut into single lines, with commas at the wrong end. *being fixed*
+17. L104: Edit text: an Arabic column of a table without lines is one text, and a correction moves a word up a row. *being fixed*
+18. L105: A phone number in Arabic figures with hyphens is read backwards, so Find and redact miss it. *being fixed*
+19. L106: Groups of Arabic figures alone on a line are read backwards, so Find misses the number. *being fixed*
+20. L108: PDF to Excel and Word: wrapped column titles of an Excel sheet without grid lines become rows of their own. *fix built, waiting for a judge*
+21. L109: Edit text: a text made much longer than the room under it is written over the next text (nobody has it yet). *being fixed*
 
 **Small**
 
-19. K48: Ask ZOOD (lighter model): a feeling is answered by repeating it. *fix built, waiting for a judge*
-20. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *fix built, waiting for a judge*
-21. L80: Edit text: bold Arabic that a browser drew by thickening turns plain when corrected (web-printed PDFs from a computer with no bold Arabic font). *fix built, waiting for a judge*
-22. L81: Edit text on web-font pages: a new word takes its neighbour’s colour. *fix built, waiting for a judge*
-23. L82: Edit text on web-font pages: a typewriter-style word loses its face; a number replaced in a cell can come out smaller. *fix built, waiting for a judge*
-24. L83: Edit text: when a correction moves a linked word, the place one clicks stays where the word was. *fix built, waiting for a judge*
-25. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
-26. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
-27. K49: Ask ZOOD: a file wished smaller in Arabic is offered the ring size, never Compress (has a builder). *fix built, waiting for a judge*
-28. K50: Ask ZOOD, lighter model: a draft answer to an Arabic email takes the sender part (has a builder). *fix built, waiting for a judge*
-29. L107: A long row of lone 1s loses its spaces in some fonts (very rare; nobody has it yet). *nobody on it*
-30. L112: In a browser the same file chosen twice in a blink, then another tab clicked, opens in two tabs (nothing lost; nobody has it yet). *nobody on it*
-31. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
-32. K51: Ask ZOOD: a few short sayings such as "system" said alone can still change a setting (rare). *being fixed*
-33. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-34. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-35. L6: 54 help guide PDFs name the website's old address. *being fixed*
+22. K48: Ask ZOOD (lighter model): a feeling is answered by repeating it. *fix built, waiting for a judge*
+23. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *fix built, waiting for a judge*
+24. L80: Edit text: bold Arabic that a browser drew by thickening turns plain when corrected (web-printed PDFs from a computer with no bold Arabic font). *fix built, waiting for a judge*
+25. L81: Edit text on web-font pages: a new word takes its neighbour’s colour. *fix built, waiting for a judge*
+26. L82: Edit text on web-font pages: a typewriter-style word loses its face; a number replaced in a cell can come out smaller. *fix built, waiting for a judge*
+27. L83: Edit text: when a correction moves a linked word, the place one clicks stays where the word was. *fix built, waiting for a judge*
+28. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
+29. L84: Edit text: underlined words moved onto another underline and then corrected lose their line (rare). *fix built, waiting for a judge*
+30. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
+31. K49: Ask ZOOD: a file wished smaller in Arabic is offered the ring size, never Compress (has a builder). *fix built, waiting for a judge*
+32. K50: Ask ZOOD, lighter model: a draft answer to an Arabic email takes the sender part (has a builder). *fix built, waiting for a judge*
+33. L107: A long row of lone 1s loses its spaces in some fonts (very rare; nobody has it yet). *nobody on it*
+34. L112: In a browser the same file chosen twice in a blink, then another tab clicked, opens in two tabs (nothing lost; nobody has it yet). *nobody on it*
+35. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
+36. K51: Ask ZOOD: a few short sayings such as "system" said alone can still change a setting (rare). *being fixed*
+37. L116: PDF to Word and Excel: two tables one under the other in a Word list style come out as one table (every text right). *being fixed*
+38. L118: A JPEG 2000 picture cut by the corner of a scan page is read blurred (built, with a judge). *fix built, waiting for a judge*
+39. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *being fixed*
+40. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+41. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+42. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
-## Open faults seen only in a made-up file or on a test machine (8)
+## Open faults seen only in a made-up file or on a test machine (11)
 
 Seen only in a file built to break ZOOD, or only in the tests. They stay on the list and are fixed, after the ones above.
 
+- L117: A damaged JPEG 2000 picture ended the engine (built, with a judge). *fix built, waiting for a judge*
+- L119: A one-colour picture under a mask set in the page itself turns black when a part is redacted (nobody has it yet). *nobody on it*
+- L120: Outlined website text goes to Word with single letters bold. *being fixed*
 - L114: Test machine only: a found word on a turned page is marked up to 4 points narrower when the engine is built with a newer compiler. *being fixed*
 - L113: A word tight between two empty brackets on a scan-read page is read with its brackets swapped. *being fixed*
 - L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *being fixed*
