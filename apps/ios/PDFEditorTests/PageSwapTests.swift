@@ -67,18 +67,57 @@ final class PageSwapTests: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         let view = try XCTUnwrap(host.view)
 
-        // The view itself first, then whatever is inside it.
-        for inside in [false, true] {
-            let first = inside ? view.subviews.lazy.compactMap { self.focused(in: $0) }.first : focused(in: view)
-            let holder = try XCTUnwrap(first, "something on the page takes the focus")
+        // MEASURING: who takes and gives up the focus meanwhile, and what is written.
+        FocusLog.start()
+        defer { FocusLog.stop() }
+        for turn in 0..<4 {
+            _ = view.window?.rootViewController?.view.endEditing(true)
+            var holder = "nothing"
+            if turn == 1 { holder = focused(in: view).map { "\(type(of: $0))" } ?? "none" }
+            if turn == 2 { holder = view.subviews.lazy.compactMap { self.focused(in: $0) }.first.map { "\(type(of: $0))" } ?? "none" }
+            try await Task.sleep(for: .seconds(1))
+            FocusLog.lines = []
             let shown = view.document
+            let begun = Date()
             let words = try await said {
-                try await model.replace(bytes: model.bytes)
+                if turn == 3 { view.document = PDFDocument(data: model.bytes) } else { try await model.replace(bytes: model.bytes) }
                 try await Task.sleep(for: .seconds(2))
             }
-            print("SWAP \(type(of: holder)), still \(holder.isFirstResponder): \(words.count) letters, \(words.prefix(600))")
-            XCTAssertFalse(view.document === shown, "the new pages are on screen")
-            XCTAssertFalse(words.localizedCaseInsensitiveContains("cycle"), "SwiftUI goes round in a circle with the focus in \(type(of: holder))")
+            let text = words.replacingOccurrences(of: "\n", with: " / ")
+            XCTFail("SWAP \(turn) \(holder), \(Date().timeIntervalSince(begun)) s, \(words.count) letters, new \(view.document !== shown): \(text.prefix(2500)) ... \(text.suffix(600)) FOCUS \(FocusLog.lines.joined(separator: " | "))")
         }
+    }
+}
+
+/// MEASURING: every call to take or give up the focus, and from where.
+@MainActor
+enum FocusLog {
+    static var lines: [String] = []
+    private static var on = false
+    static func start() { if !on { swap(); on = true } }
+    static func stop() { if on { swap(); on = false } }
+    private static func swap() {
+        for (one, other) in [(#selector(UIResponder.becomeFirstResponder), #selector(UIResponder.loggedBecome)),
+                             (#selector(UIResponder.resignFirstResponder), #selector(UIResponder.loggedResign))] {
+            if let a = class_getInstanceMethod(UIResponder.self, one), let b = class_getInstanceMethod(UIResponder.self, other) { method_exchangeImplementations(a, b) }
+        }
+    }
+    static func note(_ what: String) {
+        let from = Thread.callStackSymbols.dropFirst(2).prefix(40).map { line in
+            line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(3).joined(separator: " ").prefix(60)
+        }
+        lines.append(what + " < " + from.joined(separator: " < "))
+    }
+}
+
+extension UIResponder {
+    @objc fileprivate func loggedBecome() -> Bool {
+        FocusLog.note("BECOME \(type(of: self))")
+        return loggedBecome()
+    }
+
+    @objc fileprivate func loggedResign() -> Bool {
+        FocusLog.note("RESIGN \(type(of: self))")
+        return loggedResign()
     }
 }
