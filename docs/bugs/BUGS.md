@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 10:33 UTC, 01-01; 418 rows; recounted row by row at 10:33)
+## Count (updated 10:38 UTC, 01-01; 420 rows; recounted row by row at 10:38)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 361 | 4 (G23, L106, L108, L124) | 12 | 24 | 1 (K54) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
+| 365 | 4 (G23, L106, L108, L124) | 8 | 24 | 3 (K54, L130, L131) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -35,7 +35,7 @@ Read from the rows below; right to within two, because some cells hold several v
 11. **L129, Edit text: a date, a phone number or an account number written with hyphens in Arabic text is turned round when ANOTHER word of its paragraph is corrected** («14-05-2026» comes out with its parts in the opposite order). Old; proven by the fourth judge 10:19 UTC on PDFs from a browser and from LibreOffice. With "Make ZOOD reliable without a rebuild" since 10:22 UTC; no fix yet.
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (36)
+## Open faults people will meet, in order of harm (34)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -64,25 +64,23 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 **Small**
 
 17. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *sent back*
-18. L80: Edit text: bold Arabic that a browser drew by thickening turns plain when corrected (web-printed PDFs from a computer with no bold Arabic font). *fix built, waiting for a judge*
-19. L81: Edit text on web-font pages: a new word takes its neighbour’s colour. *fix built, waiting for a judge*
-20. L82: Edit text on web-font pages: a typewriter-style word loses its face; a number replaced in a cell can come out smaller. *fix built, waiting for a judge*
-21. L83: Edit text: when a correction moves a linked word, the place one clicks stays where the word was. *fix built, waiting for a judge*
-22. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
-23. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
-24. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
-25. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *being fixed*
-26. L122: Redacting a word beside a bracket in a shadowed title changes the bracket too. *being fixed*
-27. C24: Scans: a value loses its sign with no warning, 15% saved as 15 (rare: 3 pages of 507). *being fixed*
-28. L127: One page at a time: an arrow key sometimes turns two pages or none on a busy computer (2 of 31 runs). *fix built, waiting for a judge*
-29. P61: iPhone and iPad: counts say 1 documents indexed; some Arabic counts use one form for every number. *being fixed*
-30. K54: Ask ZOOD: what is left after the sixth round, such as an order worded as a question answered with a bare it is done (nobody has it yet). *nobody on it*
-31. K55: Ask ZOOD: an Arabic request to make a PDF from a Word file opens a setting (built, waiting for a judge). *fix built, waiting for a judge*
-32. K53: Ask ZOOD says a file is under 5 MB without knowing its size (lighter model). *being fixed*
-33. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
-34. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-35. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-36. L6: 54 help guide PDFs name the website's old address. *being fixed*
+18. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
+19. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
+20. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
+21. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *being fixed*
+22. L122: Redacting a word beside a bracket in a shadowed title changes the bracket too. *being fixed*
+23. C24: Scans: a value loses its sign with no warning, 15% saved as 15 (rare: 3 pages of 507). *being fixed*
+24. L127: One page at a time: an arrow key sometimes turns two pages or none on a busy computer (2 of 31 runs). *fix built, waiting for a judge*
+25. P61: iPhone and iPad: counts say 1 documents indexed; some Arabic counts use one form for every number. *being fixed*
+26. K54: Ask ZOOD: what is left after the sixth round, such as an order worded as a question answered with a bare it is done (nobody has it yet). *nobody on it*
+27. K55: Ask ZOOD: an Arabic request to make a PDF from a Word file opens a setting (built, waiting for a judge). *fix built, waiting for a judge*
+28. L130: Edit text: bold words turn plain in PDFs LibreOffice made with a variable font (nobody has it yet). *nobody on it*
+29. L131: Edit text: a word typed beside a link becomes part of the link (nobody has it yet). *nobody on it*
+30. K53: Ask ZOOD says a file is under 5 MB without knowing its size (lighter model). *being fixed*
+31. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
+32. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+33. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+34. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (5)
 
@@ -690,6 +688,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 10:38 UTC: count moved for **L80 to L83, PASS at `9adcad09`** (the fourth judge's own entry). Its two new small rows L130 and L131, and K54, have no builder yet: said to the coordinator.
 - 01-01 10:35 UTC, fourth judge: **L80 to L83 PASS at `9adcad09`** (PR 179; L80 for browser-printed pages, L83 with a limit). New small rows: L130 (LibreOffice's bold of a variable font still turns plain, the other half of L80) and L131 (a word typed at a link's edge joins the link).
 
 - 2027-01-01 10:33 UTC: **L107 PASS at `ec2179fa`** (the computer extra judge ("Break-test Ask ZOOD and phone connection")). **Sent back:** G23 at `16dc1726` (the other file now and then gets the first one's page number; L115 in the same commit is right and waits with it), L106's scan half at `00332164` (5 of 33 reference numbers after a Latin word newly turned), both by the computer extra judge ("Break-test Ask ZOOD and phone connection"); L124 by the judge "Break-test editing and page tools" (new harm in Arabic: a date broken over two lines gets its parts mixed). K51 passed with a limit (the third judge, its own entry); its new rows K54 (no builder yet) and K55 (built, waiting for a judge). L129: seen by two judges and by clicking; `6d706a75` does not settle all of it. L127 is repaired by "Keep the page intact when correcting text" and will be judged by the checker. L125 built (`23826e5f`), with the fourth judge. C23's commit is being replaced. **Coming:** 13 Redact places from "Fix Split leaving out pages" as rows, to be placed high.
