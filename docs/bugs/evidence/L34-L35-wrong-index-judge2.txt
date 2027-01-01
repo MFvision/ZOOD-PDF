@@ -72,7 +72,8 @@ Builds
    w4 100,000 lone "1 0 obj": refused at once.
 
 6. Neighbours on the head: damaged-pages, create, organize, redact-search, combine, quick-split, save-integrity,
-   lifecycle, form-fill: 120 passed, 0 failed. The engine's whole suite was still running when this was written.
+   lifecycle, form-fill: 120 passed, 0 failed. The engine's whole suite (cargo test --release, packages/core) at 46faa27b ended 2027-01-01 01:28 UTC:
+   39 result lines, 885 passed, 0 failed, 7 ignored.
 
 Not tried: a protected file with a compressed index (the fixer's suggestion; my protected files have a plain
 index), Windows, Mac, the iPhone's copy of the engine.
