@@ -291,11 +291,11 @@ impl Document {
     /// space, `[x0, top, x1, bottom]`. None at all where the renderer cannot
     /// say. Two letters drawn for one text (`/ActualText`) are two boxes.
     pub fn line_inks(&self, index: usize) -> Result<Vec<Vec<[f32; 4]>>, CoreError> {
-        let inks = self.render.inks(index)?;
+        let (glyphs, marked, inks) = self.render.inked_glyphs(index)?;
         if inks.is_empty() {
             return Ok(vec![]);
         }
-        let page = self.read_glyph_sets(index, &[Reading::Content, Reading::Marks])?;
+        let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
         let mut out = vec![];
         for set in page.sets {
             // Each glyph's line, by its place in the set.
@@ -385,6 +385,17 @@ impl Document {
     /// and footers, say — are the page's text like the rest.
     fn read_glyph_sets(&self, index: usize, readings: &[Reading]) -> Result<PageGlyphs, CoreError> {
         let (glyphs, marked) = self.render.marked_glyphs(index)?;
+        self.glyph_sets(index, glyphs, marked, readings)
+    }
+
+    /// `read_glyph_sets`, of a page already read.
+    fn glyph_sets(
+        &self,
+        index: usize,
+        glyphs: Vec<PositionedGlyph>,
+        marked: warraq_render::MarkedGlyphs,
+        readings: &[Reading],
+    ) -> Result<PageGlyphs, CoreError> {
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
                 && sequences.iter().zip(&marked.tags).all(|(s, t)| &s.tag == t)

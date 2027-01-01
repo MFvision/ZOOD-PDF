@@ -559,7 +559,7 @@ fn painted<'a>(
 struct GlyphDevice {
     glyphs: Vec<PositionedGlyph>,
     /// The box round what each of them paints, where it is asked for
-    /// (`RenderDoc::inks`): it costs drawing every letter.
+    /// (`RenderDoc::inked_glyphs`): it costs drawing every letter.
     inks: Option<Vec<Option<[f32; 4]>>>,
     /// The marked-content sequences begun so far, the ones open now, and how
     /// many more are open inside those (`MAX_NESTED`).
@@ -682,6 +682,13 @@ impl GlyphDevice {
             .unwrap_or(0.0);
         self.advance_cache.insert((font, gid), adv);
         adv
+    }
+}
+
+impl GlyphDevice {
+    fn finish(mut self) -> crate::InkedGlyphs {
+        shape_recover(&mut self.glyphs, &self.font_data, &self.skeleton_fonts);
+        (self.glyphs, self.marked, self.inks.unwrap_or_default())
     }
 }
 
@@ -1034,17 +1041,16 @@ impl RenderDoc for HayroDoc {
         index: usize,
     ) -> Result<(Vec<PositionedGlyph>, MarkedGlyphs), RenderError> {
         let dev = self.read(index, GlyphDevice::default())?;
-        let mut glyphs = dev.glyphs;
-        shape_recover(&mut glyphs, &dev.font_data, &dev.skeleton_fonts);
-        Ok((glyphs, dev.marked))
+        let (glyphs, marked, _) = dev.finish();
+        Ok((glyphs, marked))
     }
 
-    fn inks(&self, index: usize) -> Result<Vec<Option<[f32; 4]>>, RenderError> {
+    fn inked_glyphs(&self, index: usize) -> Result<crate::InkedGlyphs, RenderError> {
         let dev = GlyphDevice {
             inks: Some(Vec::new()),
             ..GlyphDevice::default()
         };
-        Ok(self.read(index, dev)?.inks.unwrap_or_default())
+        Ok(self.read(index, dev)?.finish())
     }
 
     fn looks(&self, index: usize) -> Result<crate::Looks, RenderError> {

@@ -122,6 +122,9 @@ pub const MAX_PICTURES: usize = 1000;
 /// print, and only to tell a page of text from a scan.
 pub const MAX_LETTERS: usize = 20_000;
 
+/// A page's glyphs, the marked content they stand in, and what each paints.
+pub type InkedGlyphs = (Vec<PositionedGlyph>, MarkedGlyphs, Vec<Option<[f32; 4]>>);
+
 pub trait RenderDoc {
     fn page_count(&self) -> usize;
     /// Page size in points after rotation.
@@ -142,12 +145,13 @@ pub trait RenderDoc {
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;
-    /// The box round what each glyph of `glyphs` paints, in its order, in page
+    /// `marked_glyphs`, and the box round what each of them paints, in page
     /// space: `[x0, top, x1, bottom]`. `None` for one that paints nothing, a
-    /// space or a letter of a scan's invisible text; empty where the backend
-    /// cannot say.
-    fn inks(&self, _index: usize) -> Result<Vec<Option<[f32; 4]>>, RenderError> {
-        Ok(Vec::new())
+    /// space or a letter of a scan's invisible text; no boxes at all where the
+    /// backend cannot say.
+    fn inked_glyphs(&self, index: usize) -> Result<InkedGlyphs, RenderError> {
+        let (glyphs, marked) = self.marked_glyphs(index)?;
+        Ok((glyphs, marked, Vec::new()))
     }
     /// What each glyph of the page is set in; none where the backend cannot say.
     fn looks(&self, _index: usize) -> Result<Looks, RenderError> {
