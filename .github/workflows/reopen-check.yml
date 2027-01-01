@@ -76,11 +76,15 @@ jobs:
           wasm-pack build packages/core/warraq-core --target web --release --no-opt --out-dir ../../ui/src/core-wasm --out-name warraq_core
 
   clicks:
-    name: clicks in the installed app (Windows)
+    name: clicks in the installed app (Windows, ${{ matrix.shard }})
     needs: [what, engine]
     if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'clicks')) }}
     runs-on: windows-latest
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.specs == '' && '[1, 2, 3, 4, 5, 6]' || '[1, 2]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -115,10 +119,10 @@ jobs:
           cd apps/web
           specs="$SPECS"
           [ -n "$specs" ] || specs="$(grep -v '^#' ../../last-test/scripts/ci/last-test/specs.txt | tr '\n' ' ')"
-          pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" $specs
+          pnpm exec playwright test -c installed.config.ts --trace off --shard ${{ matrix.shard }}/${{ inputs.specs == '' && 6 || 2 }} --output "$RUNNER_TEMP/clicks" $specs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: clicks-failures
+          name: clicks-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/clicks
           retention-days: 7
