@@ -14,6 +14,7 @@ struct PageReading: Decodable, Equatable, Sendable {
     let twice: Bool
 }
 
+@MainActor
 enum PageCopy {
     /// Asks the core what it reads under boxes of a page (stored space).
     typealias Reader = @MainActor (Int, [CGRect]) async -> PageReading?

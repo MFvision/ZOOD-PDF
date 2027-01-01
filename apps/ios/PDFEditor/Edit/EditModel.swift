@@ -724,8 +724,12 @@ enum EditFace: String, CaseIterable, Identifiable {
             }
         }
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if hasArabic || (empty && rightToLeft) { return (fontClass == "sans" ? .cairo : .amiri).able(toWrite: text) }
-        return (fontClass == "serif" ? .amiri : .inter).able(toWrite: text)
+        let nearest: EditFace = if hasArabic || (empty && rightToLeft) {
+            fontClass == "sans" ? .cairo : .amiri
+        } else {
+            fontClass == "serif" ? .amiri : .inter
+        }
+        return nearest.able(toWrite: text)
     }
 }
 
