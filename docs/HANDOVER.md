@@ -56,6 +56,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   How badly made containers end is PDFium's own reading, its odd turns too (`Words` in `mend.rs`):
   12,000 random ones gave the pages the screen shows. Where the screen takes page 2 from inside such
   a container, the tools do as well, so that they work on the page that was seen.
+- **Pages dragged onto another tab (L53)** arrive whatever is done next: showing or closing a tab,
+  opening a file and Quit wait for them (`pageCopies` in `state/AppContext.tsx`). Before, the tab
+  clicked at once had no new pages and the copy was given up. On a long file the click waits until
+  they are there. Linux, web build.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
