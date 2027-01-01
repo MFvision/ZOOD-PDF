@@ -109,6 +109,15 @@ it('a telephone number is written from the group that begins with 0, where print
   expect(read('بتاريخ', '2027-02-01')).toBe('بتاريخ 2027-02-01');
 });
 
+it('a number after a Latin word stands as it is read, whatever Arabic the line has', () => {
+  const read = (said: string) => rangesInOrder(said.split(' ').map((text) => ({ text, box: [0, 0, 10, 10], confidence: 90, line: 0 }))).map((w) => w.text).join(' ');
+  for (const said of ['المرجع Ref 2026-045', 'أمر الشراء PO 4500-012', 'الفاتورة Invoice 2026-012 مدفوعة', 'عقد الصيانة ZOOD 2026-045', 'طابعة المكتب HP 1320-05', 'رقم العقد (CN 2026-014) ساري', 'المقاس Size 12-10', 'الطلب PO 2 : 4500-012']) expect(read(said)).toBe(said);
+  // The last word with letters decides; digits of Arabic are set from the right beside any.
+  expect(read('مكتب ZOOD هاتف 3344-222-011')).toBe('مكتب ZOOD هاتف 011-222-3344');
+  expect(read('مكتب ZOOD مدة 7-5 أيام')).toBe('مكتب ZOOD مدة 5-7 أيام');
+  expect(read('هاتف Tel ٣٣٤٤-٢٢٢-٠١١')).toBe('هاتف Tel ٠١١-٢٢٢-٣٣٤٤');
+});
+
 it('a 1 that was read for two is put back where two stand', () => {
   /** Digits 20 high, each `wide` or thin (a 1), and the signs after them. */
   const drawn = (print: string, rule: boolean | 'corner' = false): GreyLine => {
