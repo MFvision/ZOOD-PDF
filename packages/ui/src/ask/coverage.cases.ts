@@ -131,6 +131,10 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  // Said in passing, or files by when they were (the third judge, 2027-01-01: each was offered a setting).
+  'good night', 'heading home now', 'I am going home', 'take your time', 'الملفات المفتوحة من أمس', "I'm off to bed", 'ok I have to go home', 'see you tomorrow everyone', 'on my way to the office',
+  'leaving for the day', 'take all the time you need', 'when you have time', 'تصبح على خير', 'بروح البيت الحين', 'راجع البيت بعد شوي', 'خذ راحتك', 'على راحتك', 'متى ما فضيت', 'the files I opened yesterday', 'my documents from last week', 'ملفات الأسبوع الماضي',
+  'night night', 'just got home', "can't wait to get home", 'nearly home', 'it was a long night', 'الليلة طويلة',
   'make Word open my last documents', 'have Excel reopen my last files', 'let Chrome start with my last tabs', 'خل وورد يفتح آخر الملفات',
   'set Chrome to open my last tabs', 'ask Siri to read my messages', 'خل كروم يفتح تبويباتي الأخيرة', 'dark mode, in Word', "turn off the lights, I don't need them", 'mute the phone, the meeting started',
   // Another program's start, a page of the file, a text to write again (the third judge's sixth list and my own beside it, 2026-12-31).
