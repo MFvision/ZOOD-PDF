@@ -1461,6 +1461,16 @@ a list or a table changed the lines round it. Not released.
   figures, it still stands a little lower. Sample: `tests/fixtures/edit/web-table.pdf`; tests:
   `edit_web_table.rs`, and in a browser `convert-quality.spec.ts`. The iPhone's Word and Excel ask the
   same engine; not tried there, nor on Windows or a Mac.
+- **Two leftovers of those (L130 and L131, 2027-01-01).** LibreOffice prints a variable font (Cairo, Noto
+  Naskh Arabic) as drawn letters too, calls bold "Regular" and gives it no sign at all: every bold word
+  turned plain when its line was corrected. How thick the letters are is measured now
+  (`warraq-pdf/src/thick.rs`), against the plain font of the same name on the page, or by itself where
+  there is none. Of 376 corrections on such pages 240 lost their bold before, and none now. And a link
+  followed the rule of the line under words: a word typed at its edge became part of it, and a wholly
+  new text kept it. Links have a stricter rule now (`carried_on_words` in `carry.rs`). The colour and the
+  line under the words still go on to a word typed at the end of a text that is all link. Sample:
+  `tests/fixtures/edit/drawn-bold.pdf`; tests: `edit_drawn_bold.rs`, `edit_web_page.rs`. Limit: a
+  weight between plain and bold could not be tried. Not tried on Windows, a Mac or the iPhone.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours
