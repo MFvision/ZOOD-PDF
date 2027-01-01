@@ -403,6 +403,63 @@ index 00000000..d8845f4a
 +  }
 +  if (process.env.ZOOD_RACE === 'must') expect(wrong).toEqual([]);
 +});
+diff --git a/apps/web/e2e/installed-together.spec.ts b/apps/web/e2e/installed-together.spec.ts
+new file mode 100644
+index 00000000..e1fa4e7a
+--- /dev/null
++++ b/apps/web/e2e/installed-together.spec.ts
+@@ -0,0 +1,51 @@
++import { expect, test } from '@playwright/test';
++import { execFileSync, spawn } from 'node:child_process';
++import { existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { INSTALLED, attach, begin, ended } from './installed';
++import { sheets } from './desk';
++
++/**
++ * Several PDFs chosen together with ZOOD closed: Explorer starts ZOOD once for
++ * each, a few milliseconds apart. One ZOOD must run, with every file in it.
++ */
++test.skip(!INSTALLED, 'starts the installed app');
++test.setTimeout(1_200_000);
++const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
++const copies = () => (execFileSync('tasklist', ['/FI', 'IMAGENAME eq warraq-desktop.exe'], { encoding: 'utf8' }).match(/^warraq-desktop/gm) ?? []).length;
++
++test('files chosen together are all in one ZOOD', async ({ baseURL: _ }, info) => {
++  const mine = mkdtempSync(join(tmpdir(), 'together-'));
++  const names = ['one', 'two', 'three'];
++  names.forEach((name, i) => writeFileSync(join(mine, `${name}.pdf`), sheets(3 + 2 * i)));
++  const { page: first } = await begin(info);
++  await first.goto('/');
++  await pause(70_000);
++  await ended('Task Manager');
++  const session = join(process.env.APPDATA ?? '', 'app.warraq.desktop', 'session.json');
++  const wrong: string[] = [];
++  let n = 0;
++  for (const gap of [0, 10, 20, 50, 100, 150, 200, 300, 0, 10, 20, 50, 100, 150, 200, 300]) {
++    writeFileSync(session, '{"tabs":[],"groups":[],"active":null}');
++    n += 1;
++    const logs = names.map((name) => join(mine, `${n}-${name}.log`));
++    for (const [i, name] of names.entries()) {
++      const out = openSync(logs[i]!, 'a');
++      spawn(INSTALLED!, [join(mine, `${name}.pdf`)], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, WARRAQ_DEBUG: '1' } }).unref();
++      if (gap) await pause(gap);
++    }
++    await pause(9000);
++    const running = copies();
++    const { browser } = await attach(info);
++    const windows = browser.contexts().flatMap((one) => one.pages()).filter((one) => one.url() === 'http://tauri.localhost/');
++    const tabs = await Promise.all(windows.map((one) => one.getByRole('tablist', { name: 'Open documents' }).getByRole('tab').allTextContents().catch(() => ['?'])));
++    const good = running === 1 && tabs.length === 1 && tabs[0]!.length === names.length;
++    if (!good) wrong.push(`${gap} ms`);
++    console.log(`TOGETHER ${gap} ms apart: ${running} copies running, tabs ${JSON.stringify(tabs)} ${good ? 'right' : 'WRONG'}`);
++    if (!good && wrong.length <= 2) for (const log of logs) console.log(`--- ${log}\n${existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, 30).join('\n') : 'none'}`);
++    await ended('Task Manager');
++  }
++  console.log(`TOGETHER wrong in ${wrong.length} of ${n}: ${wrong.join(', ')}`);
++  expect(wrong).toEqual([]);
++});
 diff --git a/apps/web/e2e/installed-update.spec.ts b/apps/web/e2e/installed-update.spec.ts
 new file mode 100644
 index 00000000..4989cf26
