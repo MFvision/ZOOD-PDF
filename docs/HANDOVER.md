@@ -1018,6 +1018,21 @@ was a bracket whose other half stands on another line. Not released.
   here, and a correction beside the marks), and six in `extract.rs`.
 - **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
 
+### On a scanned page (L144)
+
+Scan & OCR read «الجنس: ( )ذكر ( )أنثى» from its other end, and "(...)" to fill in came out as ")...(". What was
+recognised was right. A word of signs or figures alone was laid out in the unseen text as one that runs from the left, and
+each bracket named as its other half.
+
+- **Now** (`warraq-pdf/src/ocr.rs`) such a word runs as the words beside it do, or as most of the page where its line has no
+  letters. One recognised with all its brackets turned is put right, unless its neighbours hold the other halves. Signs are
+  named as they are seen, as Edit and Word do it, because Chrome turns each sign of an Arabic line for the reader.
+- **Measured:** 66 lines of the judge's in four ways each, 204 of 264 right before, 232 now, none worse. Through Chrome's
+  reader 23 of 28 lines are right, 6 before. Poppler (`pdftotext`, on Linux) now shows these brackets turned, as it does
+  with what Word writes: the two readers cannot both be served.
+- **Left:** German »so« in an Arabic line, `foo()` in an Arabic line, a row of amounts alone on a page of its own.
+- **Tests:** `scan_brackets.rs`.
+
 ## Lines that mix Arabic and English are read in the order they were typed (2027-01-01, L78, L96 and L97 of `docs/bugs/BUGS.md`)
 
 "Reader ومتصفح Chrome." in an Arabic text was read from its other end, ".Chrome ومتصفح Reader", and

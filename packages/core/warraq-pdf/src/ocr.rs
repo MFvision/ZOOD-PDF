@@ -147,15 +147,113 @@ fn in_arabic_line(words: &[OcrWord], k: usize) -> bool {
         .iter()
         .any(|w| {
             let shared = bottom.min(w.bbox[3]) - top.max(w.bbox[1]);
-            shared > 0.5 * (bottom - top)
-                && w.text.chars().any(|c| {
-                    c.is_alphabetic()
-                        && matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}')
-                })
+            shared > 0.5 * (bottom - top) && w.text.chars().any(is_arabic_letter)
         })
 }
 
+/// The signs that open and close, each with its other half.
+const PAIRS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('«', '»')];
+
+fn is_arabic_letter(c: char) -> bool {
+    c.is_alphabetic() && matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}')
+}
+
+/// Whether word `k`, which has no letters to say so itself, stands among words
+/// that run from the right: those nearest to it on its line, or where they
+/// differ most of the line's. A line without letters says nothing.
+fn among_arabic(words: &[OcrWord], k: usize) -> Option<bool> {
+    let [_, top, _, bottom] = words[k].bbox;
+    let level = |w: &&OcrWord| bottom.min(w.bbox[3]) - top.max(w.bbox[1]) > 0.5 * (bottom - top);
+    let (from, to) = (k.saturating_sub(NEAR), words.len().min(k + NEAR + 1));
+    let before = || words[from..k].iter().rev().filter(level).filter_map(script);
+    let after = || words[k + 1..to].iter().filter(level).filter_map(script);
+    match (before().next(), after().next()) {
+        (Some(one), Some(other)) if one != other => {
+            let (arabic, others): (Vec<bool>, Vec<bool>) =
+                before().chain(after()).partition(|arabic| *arabic);
+            Some(arabic.len() >= others.len())
+        }
+        (one, other) => one.or(other),
+    }
+}
+
+/// Whether a word is Arabic or of another script; nothing where it has no
+/// letters.
+fn script(word: &OcrWord) -> Option<bool> {
+    let arabic = word.text.chars().any(is_arabic_letter);
+    (arabic || word.text.chars().any(char::is_alphabetic)).then_some(arabic)
+}
+
+/// Whether most words of a page are Arabic: its lines of numbers alone, such as
+/// "(011)4561234", are then read from the right as well.
+fn mostly_arabic(words: &[OcrWord]) -> bool {
+    let (arabic, others): (Vec<bool>, Vec<bool>) =
+        words.iter().filter_map(script).partition(|arabic| *arabic);
+    arabic.len() > others.len()
+}
+
+/// Word `k`, its brackets put right where it was recognised with all of them
+/// turned: `)....(` for a blank to fill in, `)1,100(`, `)1(،)2(`. Not where the
+/// words beside it have their other halves, as in tick boxes that stand close
+/// to their words: "( )نعم( )لا".
+fn upright(words: &[OcrWord], k: usize) -> String {
+    let word = spoken(&words[k].text);
+    let half = |c: char| PAIRS.iter().find(|pair| pair.0 == c || pair.1 == c);
+    let (Some(first), Some(last)) = (word.chars().next(), word.chars().next_back()) else {
+        return word;
+    };
+    let closes = |c: char| half(c).is_some_and(|pair| pair.1 == c);
+    let opens = |c: char| half(c).is_some_and(|pair| pair.0 == c);
+    if !closes(first) || !opens(last) {
+        return word;
+    }
+    let beside = |n: Option<usize>| n.and_then(|n| words.get(n)).map(|w| spoken(&w.text));
+    let before = beside(k.checked_sub(1)).and_then(|w| w.chars().next_back());
+    let after = beside(Some(k + 1)).and_then(|w| w.chars().next());
+    if before.is_some_and(opens) || after.is_some_and(closes) {
+        return word;
+    }
+    // German has its quotation marks »so«.
+    let latin = |c: char| c.is_alphabetic() && !is_arabic_letter(c);
+    if word.contains(latin) && word.contains(['«', '»']) {
+        return word;
+    }
+    let turned = |c: char| match half(c) {
+        Some(pair) if pair.0 == c => pair.1,
+        Some(pair) => pair.0,
+        None => c,
+    };
+    let other: String = word.chars().map(turned).collect();
+    if in_pairs(&other) {
+        other
+    } else {
+        word
+    }
+}
+
+/// Whether the brackets of `word` all stand in pairs, one in another or one
+/// after another, and each pair holds something.
+fn in_pairs(word: &str) -> bool {
+    let mut open: Vec<(usize, char)> = vec![];
+    for (at, c) in word.chars().enumerate() {
+        if let Some(pair) = PAIRS.iter().find(|pair| pair.0 == c) {
+            open.push((at, pair.1));
+        } else if PAIRS.iter().any(|pair| pair.1 == c) {
+            match open.pop() {
+                Some((from, other)) if other == c && at > from + 1 => {}
+                _ => return false,
+            }
+        }
+    }
+    open.is_empty()
+}
+
 /// `word` laid out as it stands on the page.
+///
+/// One of signs or figures alone with a bracket in it, `(....)`, `(1)`, or the
+/// half of a tick box, is laid out from the right `among` Arabic words: by
+/// itself it would be one from the left, each of its brackets named as the
+/// other half. Read in its line they came out turned (L144).
 ///
 /// An Arabic-Indic number `in_line` with Arabic words stands in a
 /// right-to-left line, whatever is just beside it: a sign written before it is on its right («+٩٦٦», «٢٥٪»). Numbers
@@ -163,7 +261,11 @@ fn in_arabic_line(words: &[OcrWord], k: usize) -> bool {
 /// and they are read back. But not one that is read back from the left
 /// (`begins_on_the_left`: «٠٥٠-١٢٣٤٥٦٧»): each group of it is laid out alone
 /// and set after the one before.
-fn shape_word(shaper: &Shaper, word: &str, in_line: bool) -> Vec<ShapedGlyph> {
+fn shape_word(shaper: &Shaper, word: &str, in_line: bool, among: bool) -> Vec<ShapedGlyph> {
+    let bracket = |c: char| PAIRS.iter().any(|pair| pair.0 == c || pair.1 == c);
+    if among && word.contains(bracket) && !word.contains(char::is_alphabetic) {
+        return shaper.shape_line_in(word, Some(Direction::Rtl));
+    }
     let digit = |c: char| ('\u{0660}'..='\u{0669}').contains(&c);
     if !word.contains(digit) || word.contains(char::is_alphabetic) {
         return shaper.shape_line(word);
@@ -243,11 +345,27 @@ impl PdfDocument {
         let shaped: Vec<Vec<Vec<ShapedGlyph>>> = todo
             .iter()
             .map(|page| {
+                let arabic = mostly_arabic(&page.words);
                 page.words
                     .iter()
                     .enumerate()
-                    .map(|(k, w)| {
-                        shape_word(&shaper, &spoken(&w.text), in_arabic_line(&page.words, k))
+                    .map(|(k, _)| {
+                        let glyphs = shape_word(
+                            &shaper,
+                            &upright(&page.words, k),
+                            in_arabic_line(&page.words, k),
+                            among_arabic(&page.words, k).unwrap_or(arabic),
+                        );
+                        // A sign is named as it is seen, as in a line of Edit
+                        // and in Word: Chrome turns it for the reader.
+                        let seen = |g: ShapedGlyph| match shaper.turned(&g) {
+                            Some(seen) => ShapedGlyph {
+                                text: seen.to_string(),
+                                ..g
+                            },
+                            None => g,
+                        };
+                        glyphs.into_iter().map(seen).collect()
                     })
                     .collect()
             })
