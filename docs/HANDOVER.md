@@ -289,6 +289,13 @@ LibreOffice and not from Word itself; no result was opened in Word or Excel.
   (`glided` in `embed/readingKeys.ts`), and the page is noted when the other file takes its place.
 
 Tests: `reader-basics.spec.ts`, the last six. Run on Linux only.
+## Brackets that go over the end of a line are read as they stand (2027-01-01)
+
+"31) the party (Windows", a line with the end of one phrase in brackets and the start of another, was
+read with both signs turned round: "31( the party )Windows". In English and in Arabic, and so in copy,
+Find, Edit and every export. A sign that closes before one that opens is now a pair drawn the wrong
+way round only where neither holds a word of its own (`pairs_of` in `warraq-text/src/extract.rs`).
+Linux only.
 
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 

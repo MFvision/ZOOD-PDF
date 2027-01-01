@@ -645,16 +645,30 @@ fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Dire
 /// The signs that come in pairs.
 const PAIRS: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('«', '»'), ('‹', '›')];
 
-/// Where the signs of a kind are on a line, and whether they come out closing
-/// before opening, all of them; nothing when they do not stand in pairs.
+/// Where the signs of a kind are on a line, and whether they are inside out,
+/// all of them; nothing when they do not stand in pairs. One that closes before
+/// one that opens is the end of a pair and the start of another when each holds
+/// its own word: "31) the party (Windows".
 fn pairs_of(line: &[Said], (open, close): (char, char)) -> Option<(Vec<usize>, bool)> {
-    let at: Vec<usize> = (0..line.len())
-        .filter(|&k| line[k].c == open || line[k].c == close)
-        .collect();
+    let sign = |k: usize| line[k].c == open || line[k].c == close;
+    let at: Vec<usize> = (0..line.len()).filter(|&k| sign(k)).collect();
     let opens = |n: usize| line[at[n]].c == open;
     let backwards = !at.is_empty() && !opens(0);
     let alternate = (0..at.len()).all(|n| opens(n) == (n.is_multiple_of(2) != backwards));
-    (!at.is_empty() && at.len().is_multiple_of(2) && alternate).then_some((at, backwards))
+    if at.is_empty() || !at.len().is_multiple_of(2) || !alternate {
+        return None;
+    }
+    let word = |k: Option<usize>| k.is_some_and(|k| k < line.len() && line[k].c != ' ' && !sign(k));
+    let held = |&k: &usize| {
+        let (before, after) = (word(k.checked_sub(1)), word(Some(k + 1)));
+        let (own, other) = match line[k].c == open {
+            true => (after, before),
+            false => (before, after),
+        };
+        i32::from(own) - i32::from(other)
+    };
+    let held: i32 = at.iter().map(held).sum();
+    Some((at, backwards && held <= 0))
 }
 
 /// Brackets the wrong way round after reordering: ")FCFS(" for "(FCFS)".
