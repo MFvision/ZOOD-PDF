@@ -13,6 +13,8 @@ find "$into" -maxdepth 4 | head -30
 dmg="$(find "$into" -name '*.dmg' | head -n 1)"
 [ -n "$dmg" ] || { echo "no disk image in it"; exit 1; }
 echo "disk image: $(basename "$dmg"), $(stat -f %z "$dmg") bytes, sha256 $(shasum -a 256 "$dmg" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+mkdir -p "$RUNNER_TEMP/sums"
+echo "mac|$(basename "$dmg")|$(shasum -a 256 "$dmg" | cut -d' ' -f1)" > "$RUNNER_TEMP/sums/mac-$GITHUB_JOB.sum"
 hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/zood" "$dmg" >/dev/null
 app="$(ls -d "$RUNNER_TEMP"/zood/*.app | head -n 1)"
 rm -rf "/Applications/$(basename "$app")"; cp -R "$app" /Applications/

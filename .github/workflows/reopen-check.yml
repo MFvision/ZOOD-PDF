@@ -131,6 +131,13 @@ jobs:
           retention-days: 7
 
   # A fresh Windows, and only what a person can do there.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-clicks-${{ matrix.shard }}
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
   plain:
     name: a fresh Windows, as a person
     needs: what
@@ -166,6 +173,13 @@ jobs:
 
   # An update as a person lives it: 0.4.45 used for a while, then the new one
   # over it, as the app's own updater puts it there.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-plain
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
   update:
     name: update from ${{ inputs.old || '0.4.45' }} (Windows)
     needs: what
@@ -204,6 +218,12 @@ jobs:
         run: |
           if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
           cd apps/web && pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" e2e/installed-update.spec.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-update
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
 
   mac:
     name: the main things in the installed app (Mac)
@@ -236,3 +256,65 @@ jobs:
       - run: node last-test/scripts/ci/last-test/mac-main.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD" $ONLY
         env:
           ONLY: ${{ inputs.parts == 'mac' && inputs.specs || '' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-mac
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  # A fresh Mac, and only what a person can do there.
+  plain-mac:
+    name: a fresh Mac, as a person
+    needs: what
+    if: ${{ inputs.parts == 'all' || contains(inputs.parts, 'fresh-apple') }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: bash last-test/scripts/ci/last-test/install-mac.sh
+      - run: bash last-test/scripts/ci/last-test/plain-mac.sh "$PWD" "${{ inputs.version }}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-plain-mac
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  # One list, one answer.
+  verdict:
+    needs: [what, engine, clicks, plain, update, mac, plain-mac]
+    if: ${{ !cancelled() && needs.what.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sums-*
+          path: sums
+      - env:
+          COMMIT: ${{ needs.what.outputs.commit }}
+          PARTS: ${{ inputs.parts }}
+          VERSION: ${{ inputs.version }}
+        run: mkdir -p sums && node scripts/ci/last-test/verdict.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verdict
+          path: verdict.json
+          retention-days: 90

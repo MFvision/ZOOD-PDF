@@ -19,6 +19,8 @@ $setup = @(Get-ChildItem $into -Recurse -Filter '*.exe' | Where-Object { $_.Name
 if ($setup.Count -ne 1) { throw "one installer was expected, there are $($setup.Count)" }
 $sum = (Get-FileHash $setup[0].FullName).Hash.ToLower()
 "installer: $($setup[0].Name), $($setup[0].Length) bytes, sha256 $sum" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\sums" | Out-Null
+"windows|$($setup[0].Name)|$sum" | Out-File -Encoding ascii "$env:RUNNER_TEMP\sums\windows-$env:GITHUB_JOB.sum"
 $installs = if ($First) { $First } else { $setup[0].FullName }
 $ran = Start-Process $installs '/S' -Wait -PassThru
 if ($ran.ExitCode -ne 0) { throw "the installer ended with $($ran.ExitCode)" }
