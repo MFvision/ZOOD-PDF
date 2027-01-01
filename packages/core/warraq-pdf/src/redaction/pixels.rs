@@ -20,7 +20,7 @@ use std::io::Write;
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, Stream};
 
-use super::samples::{decode, int, resolve, Samples};
+use super::samples::{decode, resolve, Samples};
 use super::walk::Rect;
 use crate::lex::Op;
 use crate::text_walk::Matrix;
@@ -128,22 +128,10 @@ pub(super) fn paint_image(
     image: &Stream,
     ctm: Matrix,
     marks: &[Rect],
+    seen: &Rect,
 ) -> Option<Painted> {
     let mut samples = decode(doc, image)?;
-    // A few large points of colour under a fine mask, as scanning programs
-    // pack the ink of a page: the letters are in the mask, and a point that
-    // reaches past the mark is seen there. One redacted word turned such a
-    // page black (bug L92, 2027-01-01).
-    let points = (samples.width * samples.height) as i64;
-    let coarse = [b"SMask".as_slice(), b"Mask"].iter().any(|key| {
-        let mask = image.dict.get(key).ok().map(|m| resolve(doc, m));
-        let Some(Object::Stream(mask)) = mask else {
-            return false;
-        };
-        let side = |key| int(doc, &mask.dict, key).unwrap_or(0).clamp(0, 1 << 30);
-        side(b"Width") * side(b"Height") / 4 >= points
-    });
-    samples.blank_marks(ctm, marks, coarse);
+    samples.blank_marks(ctm, marks, seen);
     // Colours given by number to be left out must stay those numbers.
     let held = image.dict.get(b"Mask").ok().map(|m| resolve(doc, m));
     samples.photo &= !matches!(held, Some(Object::Array(_)));
@@ -152,7 +140,7 @@ pub(super) fn paint_image(
     let soft_mask = match image.dict.get(b"SMask").ok().map(|m| resolve(doc, m)) {
         Some(Object::Stream(soft)) => {
             let mut alpha = decode(doc, soft)?;
-            alpha.blank_marks(ctm, marks, false);
+            alpha.blank_marks(ctm, marks, seen);
             Some(rewritten(&soft.dict, &alpha)?)
         }
         _ => match samples.alpha.take() {
@@ -164,7 +152,7 @@ pub(super) fn paint_image(
                     alpha: None,
                     ..samples
                 };
-                alpha.blank_marks(ctm, marks, false);
+                alpha.blank_marks(ctm, marks, seen);
                 let soft = dictionary! { "Type" => "XObject", "Subtype" => "Image" };
                 Some(rewritten(&soft, &alpha)?)
             }
@@ -177,7 +165,7 @@ pub(super) fn paint_image(
         Some(held) => match resolve(doc, held) {
             Object::Stream(stencil) => {
                 let mut bits = decode(doc, stencil)?;
-                bits.blank_marks(ctm, marks, false);
+                bits.blank_marks(ctm, marks, seen);
                 Some(rewritten(&stencil.dict, &bits)?)
             }
             ranges => {
@@ -204,7 +192,7 @@ pub(super) fn paint_inline(
     op: &Op,
     start: usize,
     ctm: Matrix,
-    marks: &[Rect],
+    (marks, seen): (&[Rect], &Rect),
 ) -> Option<Vec<u8>> {
     let from = op.operands.first()?.1.start.checked_sub(start)?;
     let to = op.operands.last()?.1.end.checked_sub(start)?;
@@ -251,7 +239,7 @@ pub(super) fn paint_inline(
         picture.set("ColorSpace", space.clone());
     }
     let mut samples = decode(doc, &Stream::new(picture, data.to_vec()))?;
-    samples.blank_marks(ctm, marks, false);
+    samples.blank_marks(ctm, marks, seen);
 
     let (mut gone, mut now) = (
         vec!["F", "Filter", "DP", "DecodeParms", "L", "Length"],
@@ -293,8 +281,11 @@ pub(super) fn paint_inline(
 
 #[cfg(test)]
 mod tests {
+    use super::super::samples::NOWHERE;
     use super::*;
     use lopdf::dictionary;
+
+    const ALL: Rect = [-1e6, -1e6, 1e6, 1e6];
 
     fn gray(width: i64, height: i64, value: u8) -> Stream {
         Stream::new(
@@ -315,6 +306,7 @@ mod tests {
             &gray(10, 10, 200),
             ctm,
             &[[100.0, 150.0, 150.0, 200.0]],
+            &ALL,
         )
         .unwrap();
         assert!(painted.soft_mask.is_none());
@@ -335,7 +327,7 @@ mod tests {
             vec![0xFF, 0xFF],
         );
         let ctm = Matrix([16.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-        let painted = paint_image(&doc, &image, ctm, &[[4.0, 0.0, 8.0, 1.0]]).unwrap();
+        let painted = paint_image(&doc, &image, ctm, &[[4.0, 0.0, 8.0, 1.0]], &ALL).unwrap();
         assert_eq!(
             painted.image.decompressed_content().unwrap(),
             vec![0xF0, 0xFF]
@@ -366,7 +358,7 @@ mod tests {
             ] {
                 let mut picture = gray(side, side, 200);
                 picture.dict.set(key, Object::Reference(mask));
-                let painted = paint_image(&doc, &picture, ctm, &[mark]).unwrap();
+                let painted = paint_image(&doc, &picture, ctm, &[mark], &ALL).unwrap();
                 assert_eq!(painted.image.decompressed_content().unwrap(), want, "{key}");
                 // The letters go with the mask whatever becomes of the ink.
                 let mask = painted.soft_mask.or(painted.stencil).unwrap();
@@ -377,6 +369,29 @@ mod tests {
         }
     }
 
+    /// A large point that goes on past the mark only where the page cuts the
+    /// picture off is seen nowhere, and stayed in the file (2027-01-01).
+    #[test]
+    fn a_large_point_that_is_cut_off_beside_the_mark_goes() {
+        let doc = Document::with_version("1.7");
+        // Ten points of 30, seen through a strip that shows one row of them.
+        let ctm = Matrix([300.0, 0.0, 0.0, 300.0, 0.0, 0.0]);
+        let left = |mark: Rect, seen: Rect| {
+            let painted = paint_image(&doc, &gray(10, 10, 200), ctm, &[mark], &seen).unwrap();
+            let rows = painted.image.decompressed_content().unwrap();
+            let row = |r: usize| rows[r * 10..][..10].iter().filter(|v| **v != 0).count();
+            (row(4), row(3) + row(5))
+        };
+        let strip = [0.0, 152.0, 300.0, 178.0];
+        assert_eq!(left([0.0, 151.0, 300.0, 179.0], strip), (0, 20));
+        assert_eq!(left([0.0, 152.0, 300.0, 178.0], strip), (0, 20));
+        // Seen beside the mark: above it, and at its end.
+        assert_eq!(left([0.0, 152.0, 300.0, 178.0], ALL), (10, 20));
+        assert_eq!(left([0.0, 151.0, 295.0, 179.0], strip), (1, 20));
+        // Nothing is known of what is seen.
+        assert_eq!(left([0.0, 152.0, 295.0, 178.0], NOWHERE), (0, 20));
+    }
+
     #[test]
     fn a_soft_mask_is_blanked_too_and_an_unreadable_picture_is_refused() {
         let mut doc = Document::with_version("1.7");
@@ -384,7 +399,7 @@ mod tests {
         let mut picture = gray(4, 4, 9);
         picture.dict.set("SMask", Object::Reference(alpha));
         let ctm = Matrix([4.0, 0.0, 0.0, 4.0, 0.0, 0.0]);
-        let painted = paint_image(&doc, &picture, ctm, &[[0.0, 0.0, 4.0, 4.0]]).unwrap();
+        let painted = paint_image(&doc, &picture, ctm, &[[0.0, 0.0, 4.0, 4.0]], &ALL).unwrap();
         assert!(painted
             .soft_mask
             .unwrap()
@@ -396,6 +411,6 @@ mod tests {
         unknown
             .dict
             .set("Filter", Object::Name(b"Unheard".to_vec()));
-        assert!(paint_image(&doc, &unknown, ctm, &[[0.0, 0.0, 4.0, 4.0]]).is_none());
+        assert!(paint_image(&doc, &unknown, ctm, &[[0.0, 0.0, 4.0, 4.0]], &ALL).is_none());
     }
 }

@@ -212,6 +212,60 @@ private notes stayed in the file where another program reads them.
 - **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.
 - **Tried on Linux only,** by clicking in the web app (`e2e/redact-apply.spec.ts`).
 
+## Redact: what says the word a second time, and what two drawings share (2027-01-01, after L126)
+
+After L126 the redaction code was read for other places where a word could stay in the file under the
+black box, with a small page for each (`redaction/leak_tests.rs`). Thirteen of the sixteen places
+did, and no longer do:
+
+- **Said again beside the word** (`/ActualText`, `/Alt`, `/E`), where that stood in a list of the
+  page's resources (written there, or an object of its own), or round a colour seen through a mask of
+  words, a box painted with words, a picture in the content, or a word drawn as shapes.
+- **Said in the structure** of a tagged file, where an element is written within the one above it, and
+  of a link, comment or field that was taken out.
+- **In the tags, besides** (found by the judge's 71 pages): an element's `/ID`, with the tree of all
+  names and the cells that name it as their heading; a table's `/Summary`; `/UserProperties`.
+- **What the page keeps and never shows:** forms, pictures and patterns in its list that nothing on it
+  draws, its `/Metadata`, its script (`/AA`). Where pages share one list, another page's still names them.
+- **An XFA form** holds its words and what was filled in a second time. Any redaction takes the XFA
+  part out; the plain form beside it stays.
+- **Not found under the mark:** a form that takes its stretch, its rise or its line spacing from the
+  page that draws it; a form whose `/Subtype` or `/Matrix` is kept in another object; a mask
+  that draws by the names of whatever sets it, looked at once for two of them.
+
+**Clean as they were:** a form on two pages redacted on both, a form that draws by the page's names,
+and what the structure says of a word, each element an object of its own.
+
+**Limits.** PDFium does not give a form the page's stretch and rise, as the rules and our own engine do:
+a mark drawn by hand over such words on a computer is over another place. None of 400 files has
+such a form. A mask with no list of names, which the page and a form both set for different drawings,
+leaves the form's drawing in the file, drawn nowhere. Bookmarks, the title and attachments are not
+under a mark, and Redact leaves them: a bookmark with the same words still says them.
+
+**Measured:** 728 redactions in real files and test files, before and after: the same picture and
+the same words left on every page; 18 files came out smaller, by an XFA part or by what nothing drew. Of the judge's 52 pages with the word
+under the mark none keeps it (6 before), and of 9 with it among the page's leftovers none (4 before). The computer, the web, several
+files at once and the iPhone all redact here. Run on Linux only.
+
+## Redact: pictures of a few large points, and one mask used twice (2027-01-01, L119 and L92 of `docs/bugs/BUGS.md`)
+
+A picture of one point, stretched over a large piece of the page, is how some programs paint a
+plain colour. Redact blanked the whole point wherever the mark touched it, so the colour beside the
+black box turned black; through a mask set in the page it took everything painted there along.
+
+**What it does now.** A point stays when it is really seen beside the marks: the walk
+(`redaction/walk.rs`) passes on the box a picture can be seen in, and `redaction/samples.rs` looks
+there. A point that is under the mark, or is seen only where the clip or a pattern's edge has cut it
+off, goes as before. For a picture inside a soft mask it is not known what is later painted
+through the mask, so it is taken to be seen wherever its surroundings are.
+
+**Found on the way:** a mask that the page and a pattern both use was looked at once, with the
+page's marks, and a word the pattern drew through it stayed in the file under the black box. Each
+pattern now looks for itself.
+
+**Tests.** `redact_pictures.rs`, `hostile.rs`, `redaction/pattern_tests.rs`, `redaction/tests.rs`. Run
+on Linux only; not tried on Windows, a Mac or an iPhone.
+
 ## Find and redact: the word that was asked for, whole, and nothing else (2027-01-01, pull request 176)
 
 Row L56 and what was found around it. All of it was measured on the Arabic files in `tests/corpus`,

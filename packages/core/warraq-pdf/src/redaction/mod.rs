@@ -215,6 +215,11 @@ impl PdfDocument {
         // A mark that was applied is not one of the page's own annotations.
         report.annotations = gone.len().saturating_sub(applied);
         copy.forget_fields_of(&mut gone);
+        // An XFA form says all its pages say, and what was filled in, a second
+        // time. Without it the form is the plain one every reader shows.
+        if let Some(form) = copy.acroform_mut() {
+            form.remove(b"XFA");
+        }
         copy.forget_originals(&redrawn);
         copy.unreach(&gone);
         for key in [b"Prev".as_slice(), b"XRefStm"] {
@@ -410,6 +415,16 @@ impl PdfDocument {
         for left_out in std::mem::take(&mut walker.unread) {
             redrawn.entry(left_out).or_default();
         }
+        let said = std::mem::take(&mut walker.said);
+        if !said.is_empty() {
+            for object in self.doc.objects.values_mut() {
+                crate::hidden::visit_dicts_mut(object, 0, &mut |d| {
+                    if said.contains(d) {
+                        walk::unsaid(d);
+                    }
+                });
+            }
+        }
         let mut content = outcome.content.unwrap_or(content);
         self.adopt(page_id, &content, &outcome.dropped, outcome.names)?;
         if let Some([r, g, b]) = work.fill {
@@ -427,13 +442,43 @@ impl PdfDocument {
         let id = self.doc.add_object(stream);
         self.set_contents(page_id, Object::Reference(id))?;
         if let Ok(page) = self.doc.get_dictionary_mut(page_id) {
-            page.remove(b"Thumb");
-            page.remove(b"PieceInfo");
+            for key in [b"Thumb".as_slice(), b"PieceInfo", b"Metadata", b"AA"] {
+                page.remove(key);
+            }
         }
+        self.drop_undrawn(page_id)?;
+        let before = gone.len();
         self.drop_annotations_over(page_id, work, gone, report);
-        if !outcome.mcids.is_empty() || !inner.is_empty() {
-            let said: [&[u8]; 4] = [b"ActualText", b"Alt", b"E", b"T"];
-            self.forget_structure(page_id, &outcome.mcids, &inner, &said);
+        if !outcome.mcids.is_empty() || !inner.is_empty() || gone.len() > before {
+            self.forget_structure(page_id, &outcome.mcids, &inner, gone);
+        }
+        Ok(())
+    }
+
+    /// Takes off the page's list the forms, pictures and patterns that nothing
+    /// on it draws. Such a one may be the same words once more, and no mark can
+    /// be put over what is not seen.
+    fn drop_undrawn(&mut self, page_id: ObjectId) -> Result<()> {
+        let drawn = self.drawn_by(&[page_id]);
+        let mut idle: Vec<(walk::Group, Vec<u8>)> = Vec::new();
+        if let Some(resources) = self.page_resources(page_id) {
+            for group in [walk::Group::XObject, walk::Group::Pattern] {
+                let held = resources
+                    .get(group.key())
+                    .ok()
+                    .and_then(|o| self.dict_of(o));
+                for (name, held) in held.into_iter().flatten() {
+                    if held.as_reference().is_ok_and(|id| !drawn.contains(&id)) {
+                        idle.push((group, name.clone()));
+                    }
+                }
+            }
+        }
+        if !idle.is_empty() {
+            self.own_resources(page_id)?;
+            for (group, name) in idle {
+                self.own_group(page_id, group.key())?.remove(&name);
+            }
         }
         Ok(())
     }
@@ -888,16 +933,151 @@ impl PdfDocument {
         reached
     }
 
-    /// Takes `keys` off every structure element that holds one of `mcids` on
-    /// the page, or one of `inner` in a form drawn there, and off the elements
-    /// above it: a replacement text or a title there would still say what was
+    /// The kids of the structure element `id`. Those written within it are made
+    /// objects of their own first, as the rules ask, so that each is looked at.
+    fn structure_kids(&mut self, id: ObjectId) -> Vec<Object> {
+        let held = self.doc.get_dictionary(id).ok();
+        let mut kids: Vec<Object> = match held.and_then(|d| d.get(b"K").ok()) {
+            Some(Object::Array(k)) => k.clone(),
+            Some(Object::Reference(r)) => match self.doc.get_object(*r) {
+                Ok(Object::Array(k)) => k.clone(),
+                _ => vec![Object::Reference(*r)],
+            },
+            Some(k) => vec![k.clone()],
+            None => vec![],
+        };
+        let within = |kid: &Object| {
+            matches!(kid, Object::Dictionary(d)
+                if d.has(b"S") && !d.has(b"MCID") && !d.has(b"Obj"))
+        };
+        if kids.iter().any(within) {
+            for kid in kids.iter_mut().filter(|kid| within(kid)) {
+                *kid = Object::Reference(self.doc.add_object(kid.clone()));
+            }
+            if let Ok(element) = self.doc.get_dictionary_mut(id) {
+                element.set("K", Object::Array(kids.clone()));
+            }
+        }
+        kids
+    }
+
+    /// What the attributes of the element `id` say in words goes: what a table
+    /// is about, and properties a program gave it. How it is set stays. They
+    /// may be shared, so the element gets its own.
+    fn forget_attributes_of(&mut self, id: ObjectId) {
+        let held = self.doc.get_dictionary(id).ok();
+        let Some(held) = held.and_then(|d| d.get(b"A").ok()) else {
+            return;
+        };
+        let resolved = |o: &Object| match o {
+            Object::Reference(id) => self.doc.get_object(*id).cloned().unwrap_or(Object::Null),
+            o => o.clone(),
+        };
+        let held = match resolved(held) {
+            Object::Array(list) => list.iter().map(resolved).collect(),
+            one => vec![one],
+        };
+        let words = |o: &Object| {
+            let d = o.as_dict().ok();
+            d.is_some_and(|d| {
+                let owner = d.get(b"O").and_then(Object::as_name);
+                owner.is_ok_and(|n| n == b"UserProperties") || d.has(b"Summary") || d.has(b"Short")
+            })
+        };
+        if !held.iter().any(words) {
+            return;
+        }
+        let mut left: Vec<Object> = Vec::new();
+        for mut attribute in held {
+            if let Object::Dictionary(d) = &mut attribute {
+                if matches!(d.get(b"O"), Ok(Object::Name(n)) if n == b"UserProperties") {
+                    *d = Dictionary::new();
+                }
+                d.remove(b"Summary");
+                d.remove(b"Short");
+            }
+            left.push(attribute);
+        }
+        if let Ok(element) = self.doc.get_dictionary_mut(id) {
+            element.set("A", Object::Array(left));
+        }
+    }
+
+    /// The names (`/ID`) of the structure elements `own` go, from them, from
+    /// the tree of all names and from the cells that name one as their heading:
+    /// some programs make them of the element's words.
+    fn forget_names_of(&mut self, root: ObjectId, own: &BTreeSet<ObjectId>) {
+        let mut gone: HashSet<Vec<u8>> = HashSet::new();
+        for id in own {
+            if let Ok(element) = self.doc.get_dictionary_mut(*id) {
+                if let Some(Object::String(name, _)) = element.remove(b"ID") {
+                    gone.insert(name);
+                }
+            }
+        }
+        let tree = self.doc.get_dictionary(root).ok();
+        let tree = tree.and_then(|d| d.get(b"IDTree").ok()).cloned();
+        let mut left: Vec<Object> = Vec::new();
+        let mut next: Vec<Object> = tree.iter().cloned().collect();
+        let mut seen: HashSet<ObjectId> = HashSet::new();
+        while let Some(node) = next.pop() {
+            // Each is looked into once, however they name one another.
+            if node.as_reference().is_ok_and(|id| !seen.insert(id)) {
+                continue;
+            }
+            let Some(node) = self.dict_of(&node) else {
+                continue;
+            };
+            let list = |key: &[u8]| -> &[Object] {
+                let held = node.get(key).ok().and_then(|o| match o {
+                    Object::Reference(id) => self.doc.get_object(*id).ok(),
+                    o => Some(o),
+                });
+                held.and_then(|o| o.as_array().ok()).map_or(&[], |a| a)
+            };
+            next.extend(list(b"Kids").iter().rev().cloned());
+            for pair in list(b"Names").as_chunks::<2>().0 {
+                let [Object::String(name, _), held] = pair else {
+                    continue;
+                };
+                if gone.contains(name) || held.as_reference().is_ok_and(|id| own.contains(&id)) {
+                    gone.insert(name.clone());
+                } else {
+                    left.extend(pair.iter().cloned());
+                }
+            }
+        }
+        if gone.is_empty() {
+            return;
+        }
+        if tree.is_some() {
+            // One list, in the order it was: the nodes said their first and
+            // last names too.
+            let mut all = Dictionary::new();
+            all.set("Names", Object::Array(left));
+            if let Ok(d) = self.doc.get_dictionary_mut(root) {
+                d.set("IDTree", Object::Dictionary(all));
+            }
+        }
+        for object in self.doc.objects.values_mut() {
+            crate::hidden::visit_dicts_mut(object, 0, &mut |d| {
+                if let Ok(Object::Array(names)) = d.get_mut(b"Headers") {
+                    names.retain(|n| !matches!(n, Object::String(n, _) if gone.contains(n)));
+                }
+            });
+        }
+    }
+
+    /// Takes what says it again off every structure element that holds one of
+    /// `mcids` on the page, one of `inner` in a form drawn there, or an
+    /// annotation that is `gone`, and off the elements above it: a replacement text or a title there would still say what was
     /// cut.
     fn forget_structure(
         &mut self,
         page_id: ObjectId,
         mcids: &BTreeSet<i64>,
         inner: &BTreeSet<(ObjectId, i64)>,
-        keys: &[&[u8]],
+        gone: &HashSet<ObjectId>,
     ) {
         let held = |n: &i64| mcids.contains(n);
         let Some(root) = self
@@ -914,6 +1094,8 @@ impl PdfDocument {
             vec![(root, None, vec![])];
         let mut seen: HashSet<ObjectId> = HashSet::new();
         let mut hit: BTreeSet<ObjectId> = BTreeSet::new();
+        // Of those, the ones that hold it themselves.
+        let mut holders: BTreeSet<ObjectId> = BTreeSet::new();
         while let Some((id, inherited, above)) = stack.pop() {
             if !seen.insert(id) || seen.len() > MAX_ELEMENTS || above.len() > 64 {
                 continue;
@@ -926,15 +1108,7 @@ impl PdfDocument {
                 .ok()
                 .and_then(|p| p.as_reference().ok())
                 .or(inherited);
-            let kids: Vec<Object> = match elem.get(b"K") {
-                Ok(Object::Array(k)) => k.clone(),
-                Ok(Object::Reference(r)) => match self.doc.get_object(*r) {
-                    Ok(Object::Array(k)) => k.clone(),
-                    _ => vec![Object::Reference(*r)],
-                },
-                Ok(k) => vec![k.clone()],
-                Err(_) => vec![],
-            };
+            let kids = self.structure_kids(id);
             let mut path = above.clone();
             path.push(id);
             for kid in kids {
@@ -944,11 +1118,15 @@ impl PdfDocument {
                         .doc
                         .get_object(*r)
                         .ok()
-                        .filter(|own| matches!(own, Object::Dictionary(d) if d.has(b"MCID"))),
+                        .filter(|own| matches!(own, Object::Dictionary(d) if d.has(b"MCID") || d.has(b"Obj"))),
                     _ => None,
                 };
                 let holds = match own.unwrap_or(&kid) {
                     Object::Integer(n) => page == Some(page_id) && held(n),
+                    Object::Dictionary(d) if d.has(b"Obj") => {
+                        let held = d.get(b"Obj").and_then(Object::as_reference);
+                        held.is_ok_and(|id| gone.contains(&id))
+                    }
                     Object::Dictionary(d) => {
                         let on = d
                             .get(b"Pg")
@@ -971,13 +1149,16 @@ impl PdfDocument {
                     _ => false,
                 };
                 if holds {
+                    holders.insert(id);
                     hit.extend(path.iter().copied());
                 }
             }
         }
+        self.forget_names_of(root, &holders);
         for id in hit {
+            self.forget_attributes_of(id);
             if let Ok(d) = self.doc.get_dictionary_mut(id) {
-                for key in keys {
+                for key in [b"ActualText".as_slice(), b"Alt", b"E", b"T"] {
                     d.remove(key);
                 }
             }
@@ -990,3 +1171,6 @@ mod tests;
 
 #[cfg(test)]
 mod pattern_tests;
+
+#[cfg(test)]
+mod leak_tests;
