@@ -6,6 +6,7 @@ import { IconButton } from '../components/IconButton';
 import { isTauriHost, pickPdfFiles } from '../core/host-tauri';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { asksForPassword } from '../state/openCopy';
 import { isPdf } from '../state/pdfFile';
 import './combine.css';
 
@@ -20,6 +21,8 @@ interface Entry {
   password: string;
   /** The last password tried did not open it. */
   wrong: boolean;
+  /** It asks for a password, which was given: the combined file opens without one, and is said to. */
+  asks: boolean;
 }
 
 /**
@@ -50,11 +53,12 @@ export function CombinePanel() {
     try {
       const doc = await services.client.open(bytes.slice(0), password);
       const pages = doc.pageCount;
+      const asks = asksForPassword(doc, password);
       void doc.free();
-      return { pages, locked: false };
+      return { pages, locked: false, asks };
     } catch (error) {
       const code = (error as { code?: string } | null)?.code;
-      if (code === 'E_PASSWORD') return { pages: null, locked: true };
+      if (code === 'E_PASSWORD') return { pages: null, locked: true, asks: false };
       throw error;
     }
   };
@@ -64,8 +68,8 @@ export function CombinePanel() {
     const bad: string[] = [];
     for (const file of files) {
       try {
-        const { pages, locked } = await probe(file.bytes, file.password);
-        added.push({ key: nextKey.current++, name: file.name, bytes: file.bytes, pages, locked, password: file.password ?? '', wrong: false });
+        const { pages, locked, asks } = await probe(file.bytes, file.password);
+        added.push({ key: nextKey.current++, name: file.name, bytes: file.bytes, pages, locked, password: file.password ?? '', wrong: false, asks });
       } catch {
         bad.push(file.name);
       }
@@ -133,8 +137,8 @@ export function CombinePanel() {
   const unlock = async (key: number) => {
     const entry = entries.find((e) => e.key === key);
     if (!entry || entry.password.length === 0) return;
-    const { pages, locked } = await probe(entry.bytes, entry.password).catch(() => ({ pages: null, locked: true }));
-    setEntries((list) => list.map((e) => (e.key === key ? { ...e, pages, locked, wrong: locked } : e)));
+    const { pages, locked, asks } = await probe(entry.bytes, entry.password).catch(() => ({ pages: null, locked: true, asks: false }));
+    setEntries((list) => list.map((e) => (e.key === key ? { ...e, pages, locked, wrong: locked, asks } : e)));
   };
 
   const move = (index: number, step: -1 | 1) =>
@@ -149,7 +153,7 @@ export function CombinePanel() {
   const combine = async () => {
     setBusy(true);
     await services.combineFiles(
-      entries.map((e) => ({ name: e.name, bytes: e.bytes, password: e.password.length > 0 ? e.password : undefined, pages: e.pages ?? undefined })),
+      entries.map((e) => ({ name: e.name, bytes: e.bytes, password: e.password.length > 0 ? e.password : undefined, pages: e.pages ?? undefined, asks: e.asks })),
       t('combine.fileWord', { count: entries.length }),
     );
     setBusy(false);

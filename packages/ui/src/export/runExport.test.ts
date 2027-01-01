@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ParagraphData, PageSize, RenderedPageData, TextLineData } from '../core/types';
 import { MAX_PAGE_PIXELS, exportCurrentFile } from './runExport';
 import type { ExportRequest, ExportSource, ExportableDocument } from './runExport';
+import type { RemoteDocument } from '../core/client';
 import type { PageItem } from './tables';
 
 /**
@@ -54,9 +55,12 @@ function linesOf(text: string): TextLineData[] {
     .map((line, i) => ({ text: line, x: 300, y: 100 + i * 40, width: 200, height: 16, direction: 'rtl' as const }));
 }
 
-function fakeDocument(name: string, log: string[], failOn?: 'extract_text'): ExportableDocument & { free(): Promise<void> } {
+type Opened = ExportableDocument & Pick<RemoteDocument, 'info'> & { free(): Promise<void> };
+
+function fakeDocument(name: string, log: string[], failOn?: 'extract_text', encrypted = false): Opened {
   const pages = FILES[name] ?? [];
   return {
+    info: { pages: pages.length, encrypted },
     pageCount: pages.length,
     pageSizes: pages.map((page) => page.size ?? [595, 842]),
     extract_text: async (index) => {
@@ -95,7 +99,7 @@ function fakeDocument(name: string, log: string[], failOn?: 'extract_text'): Exp
   };
 }
 
-function source(current: string | null, options: { password?: string; failOn?: 'extract_text' } = {}) {
+function source(current: string | null, options: { password?: string; failOn?: 'extract_text'; encrypted?: boolean } = {}) {
   const log: string[] = [];
   const src: ExportSource & { document: ExportableDocument } = {
     client: {
@@ -103,7 +107,7 @@ function source(current: string | null, options: { password?: string; failOn?: '
         const name = new TextDecoder().decode(bytes);
         log.push(`open ${name} with ${password ?? 'no password'}`);
         if (FILES[name] === undefined) throw Object.assign(new Error('E_PASSWORD: needs a password'), { code: 'E_PASSWORD' });
-        return fakeDocument(name, log, options.failOn);
+        return fakeDocument(name, log, options.failOn, options.encrypted);
       },
     },
     currentFileBytes: async () => (current === null ? null : bytesOf(current)),
@@ -153,6 +157,17 @@ describe('exporting the file as it is now', () => {
     const { src, log } = source('redacted', { password: 'old' });
     await exportCurrentFile(src, request('txt'), 'new');
     expect(log[0]).toBe('open redacted with new');
+  });
+
+  it('says that what it made opens without a password, when the file as it is now asks for one', async () => {
+    const made = async (options: Parameters<typeof source>[1], given?: string) => (await exportCurrentFile(source('redacted', options).src, request('txt'), given))!.open;
+    expect(await made({ password: 'pw', encrypted: true })).toBe(true);
+    // Given in the panel: a password set in Protect a moment ago.
+    expect(await made({ encrypted: true }, 'new')).toBe(true);
+    // An owner's password alone: it opened for everybody, and so does this.
+    expect(await made({ encrypted: true })).toBeUndefined();
+    // Its password was taken off since it was opened with it.
+    expect(await made({ password: 'pw' })).toBeUndefined();
   });
 
   it('lets a wrong password surface as E_PASSWORD, for the panel to ask', async () => {

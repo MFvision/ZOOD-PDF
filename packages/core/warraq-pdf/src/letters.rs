@@ -37,10 +37,11 @@ const MOST_PULLED: f32 = 50.0;
 /// The least width a letter that says something is given (thousandths of an
 /// em). One with none, or that steps the pen back, stands where its
 /// neighbour does, and readers put the two in either order: Amiri's rāʾ
-/// under a kāf made "يتركّز" read "يرتكّز".
-const LEAST_WIDE: f32 = 40.0;
+/// under a kāf made "يتركّز" read "يرتكّز". More than a tenth, because MuPDF
+/// takes the same letter twice within that for bold, and drops one ("ججه").
+const LEAST_WIDE: f32 = 105.0;
 /// The furthest a letter's start is moved out over its neighbour for that.
-const MOST_LEAD: f32 = 90.0;
+const MOST_LEAD: f32 = 155.0;
 
 /// One letter as it is drawn: the glyphs and where they stand from the
 /// letter's start, how far it moves the pen (font units), and its text.
@@ -126,6 +127,7 @@ pub(crate) fn needs_own_glyph(
             && g.x_offset == 0.0
             && g.y_offset == 0.0
             && pulled.abs() <= MOST_PULLED
+            && (g.x_advance >= LEAST_WIDE || says_only_marks(g))
             && plain(g)
         {
             return None;
@@ -262,6 +264,7 @@ pub(crate) fn add_letters(
         texts.push((id as u16, text));
         id as u16
     };
+    let thousandth = u32::from(u16_at(head, 18)? / 1000).max(1);
     let mut made = glyphs;
     for letter in letters {
         if cids.contains_key(letter) {
@@ -320,13 +323,17 @@ pub(crate) fn add_letters(
         let said: Vec<char> = letter.text.chars().rev().collect();
         let is_mark = |c: char| warraq_text::normalize::is_mark_or_control(c);
         let wide = said.iter().filter(|c| !is_mark(**c)).count().max(1) as u32;
-        let share = |k: u32| u32::from(letter.advance) * k / wide;
+        // A mark has a hair of a width: pdfminer lost the order of some with none.
+        let marks = (said.len() as u32).saturating_sub(wide);
+        let hair = thousandth.min(u32::from(letter.advance) / (2 * marks.max(1)));
+        let room = u32::from(letter.advance) - hair * marks;
+        let share = |k: u32| room * k / wide;
         let mut placed = 0u32;
         let mut ids = Vec::with_capacity(said.len());
         for (i, &c) in said.iter().enumerate() {
             let last = i + 1 == said.len();
             let width = if is_mark(c) && !(last && placed == 0) {
-                0
+                hair as u16
             } else {
                 placed += 1;
                 (share(placed) - share(placed - 1)) as u16
