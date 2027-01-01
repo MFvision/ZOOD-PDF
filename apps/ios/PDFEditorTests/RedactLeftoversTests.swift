@@ -137,7 +137,10 @@ final class RedactLeftoversTests: XCTestCase {
     /// out from under its mark: "Had" stayed in the file, said to be redacted.
     func testAMarkItsWordMovedAwayFromByOneLetterIsShownFirst() async throws {
         for (old, new) in [("Labs", "Labss"), ("Labs", "Lab"), ("between", "betwen"), ("Labs", "Labs Co")] {
-            let model = try await PartB.loadedModel("contract", in: folder)
+            // A folder each: the file has one name.
+            let place = folder.appending(path: new, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            let model = try await PartB.loadedModel("contract", in: place)
             let redact = try await marked(model)
             let font = try XCTUnwrap(AppFonts.arabic)
             try await model.applyEdit { core in
