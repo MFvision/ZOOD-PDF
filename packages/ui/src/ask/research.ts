@@ -43,7 +43,7 @@ const LOCAL =
 
 /** "Turn off the web search", «طف البحث في النت»: the search itself, on or off. It was searched for on the web (the third judge, 2027-01-01). */
 const SWITCHED =
-  /^(?!.*\b(?:and|then|about|for(?! (?:the assistant|ask zood|me|now)\b)) )(?:(?:please|zood|hey|can you|could you|i want to|i want you to) )*(?:(?:turn|switch) (?:on|off|the|your|web|internet)|disable|enable|deactivate|activate|stop|pause|no more|let (?:the assistant|ask zood|zood|it|yourself))\b.*\b(?:search(?:es|ing)?|web|internet|online)\b(?! (?:for|about)\b)|^(?:(?:لو سمحت|يا زود|زود|ممكن|ابيك|ابغاك) )*(?:ت?طفي?|اطفي|اطف|وقف|اوقف|توقف|اقفل|قفل|سكر|عطل|الغ|الغي|شغل|شغلي|فعل|شيل|ما ابي|ما ابغي|ما ابغى|لا ت?(?:بحث|دور|ستخدم))(?: |$)(?!.* عن ).*(?:بحث|انترنت|(?:^| )(?:ال)?(?:نت|ويب))/;
+  /^(?!.*\b(?:and|then|about|for(?! (?:the assistant|ask zood|me|now)\b)) )(?:(?:please|zood|hey|can you|could you|i want to|i want you to) )*(?:(?:turn|switch) (?:on|off|the|your|web|internet)|disable|enable|deactivate|activate|stop|pause|no more|(?:let|allow) (?:the assistant|ask zood|zood|it|yourself))\b.*\b(?:search(?:es|ing)?|web|internet|online)\b(?! (?:for|about)\b)|^(?:(?:لو سمحت|يا زود|زود|ممكن|ابيك|ابغاك) )*(?:ت?طفي?|اطفي|اطف|وقف|اوقف|توقف|اقفل|قفل|سكر|عطل|الغ|الغي|شغل|شغلي|فعل|شيل|ما ابي|ما ابغي|ما ابغى|لا ت?(?:بحث|دور|ستخدم))(?: |$)(?!.* عن ).*(?:بحث|انترنت|(?:^| )(?:ال)?(?:نت|ويب))/;
 
 /** Whether `words` ask for something to be looked up on the web. */
 export function researchAsked(words: string): boolean {

@@ -941,7 +941,7 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
     const all = SETTINGS_BOOK.find((entry) => entry.id === 'resetAll');
     if (all) return { entry: all, value: null };
   }
-  let found: { entry: SettingEntry; invert: boolean; length: number } | null = null;
+  let found: { entry: SettingEntry; invert: boolean; name: string } | null = null;
   for (const entry of SETTINGS_BOOK) {
     if (entry.desktop && !desktop) continue;
     const names = entry.unnamed ? entry.names : [...entry.names, translate('en', entry.label), translate('ar', entry.label)];
@@ -949,8 +949,7 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
       const invert = raw.startsWith('!');
       const name = invert ? raw.slice(1) : raw;
       if (!name || !says(said, name)) continue;
-      const length = plain(name).length;
-      if (!found || length > found.length) found = { entry, invert, length };
+      if (!found || plain(name).length > found.name.length) found = { entry, invert, name: plain(name) };
     }
   }
   if (!found) return bareChoice(words, said, desktop) ?? choiceAlone(words, said, desktop);
@@ -958,7 +957,9 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
   if (entry.id === 'wallet' && TYPES_HERE.test(said)) return null;
   const named = entry.kind === 'choice' ? choiceSaid(entry, said) : null;
   // A setting only named in passing ("print my name in bold") is not asked about.
-  if (!named && !asksAboutSetting(words) && found.length / Math.max(1, said.length) < 0.5) return null;
+  // Nor one whose name is also its choice's, in words about something else: «القوائم المالية جاهزة», the accounts are ready.
+  const twice = named !== null && (entry.choices ?? []).some((choice) => choice.value === named && choiceNames(choice).some((name) => plain(name) === found.name));
+  if ((!named || twice) && !asksAboutSetting(words) && found.name.length / Math.max(1, said.length) < 0.5) return null;
   if (entry.kind === 'show') return { entry, value: null };
   const asked = switchOf(words);
   // "Turn off dark mode" names the choice it turns off.
