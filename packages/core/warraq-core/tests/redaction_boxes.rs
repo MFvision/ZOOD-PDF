@@ -58,6 +58,11 @@ fn boxed(name: &str, bytes: &[u8], page: usize, word: &str) {
     let out = call_static("redact.apply", &args, vec![bytes.to_vec()]).unwrap();
     let before = doc.render_page(page, SCALE).unwrap();
     let after = Document::open(out.blobs[0].clone(), None).unwrap();
+    let left = after.all_lines(page).unwrap();
+    assert!(
+        !left.iter().any(|l| l.text.contains(word)),
+        "{name}: {word} is cut"
+    );
     let after = after.render_page(page, SCALE).unwrap();
     let boxes: Vec<[f32; 4]> = (matches.iter())
         .flat_map(|m| m["rects"].as_array().unwrap())
