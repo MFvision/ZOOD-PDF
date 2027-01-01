@@ -233,12 +233,15 @@ export const SOMETHING_ELSE: readonly string[] = [
   'خل الجوال اهتزاز', 'طف التدقيق الإملائي في وورد', 'غير لغة التيمز', 'كبر الشاشة الثانية',
   'my keyboard types in Arabic, switch it to English', 'غير تحية البريد الصوتي', 'change my voicemail greeting',
   // Asked of a word, a name or a title on the page (the computer extra judge, 2027-01-01).
+  'make the heading white', "I'd like the total in red", 'the signature is too big, make it smaller', 'change the picture to black and white', 'make the text black', 'أبي العنوان أبيض', 'خل الأرقام بالعربي', 'خل الصورة أبيض وأسود',
+  'غير لون خط العنوان', 'خل رقم الجوال أسود', 'خل الكلمة هذي غامقة', 'العنوان كبير صغره', 'خل المسافات أكبر',
   'بدل اسم الشركة القديم بالجديد', 'كبر اسم العميل', 'خل العنوان بالعربي والإنجليزي', 'غير لون العنوان إلى أزرق', 'make the amount black', 'put the signature in arabic', 'خل الخانة أسود',
 ];
 
 /** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
 export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   // ZOOD as the program that opens PDFs: each of these got only words (the third judge, 2027-01-01).
+  ['ZOOD should open all my PDFs', 'defaultApp'], ['use ZOOD for all pdfs', 'defaultApp'], ['I want PDFs to open in ZOOD', 'defaultApp'], ['بدل ايدج خل زود يفتح البي دي اف', 'defaultApp'], ['ودي زود يكون الافتراضي', 'defaultApp'],
   ['خل زود يفتح البي دي اف', 'defaultApp'], ['أبي زود يفتح البي دي اف دايم', 'defaultApp'], ['خل زود هو برنامج البي دي اف الافتراضي بدل ايدج', 'defaultApp'], ['أبي البي دي اف يفتح على زود مو ايدج', 'defaultApp'],
   ['خل زود يفتح ال PDF', 'defaultApp'], ['اجعل زود يفتح البي دي اف تلقائياً', 'defaultApp'], ['خل زود الافتراضي', 'defaultApp'], ['let ZOOD open my PDFs', 'defaultApp'], ['خل ملفات بي دي اف تنفتح عند زود', 'defaultApp'],
   // About pages, files and names, and settings all the same (beside `asksOfThePage` and `OF_THE_DOCUMENT`).

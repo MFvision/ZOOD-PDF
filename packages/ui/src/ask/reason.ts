@@ -1,6 +1,6 @@
 import { normalize } from '../ai/chat/commands';
 import { fuzzyPick } from './fuzzy';
-import { settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
+import { opensPdfs, settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
 import { JUDGED, strangeWords } from './vocabulary';
 
 /**
@@ -79,6 +79,8 @@ export function acts(words: string): number {
 
 /** Whether `said` names a setting by itself, in words that are all of ZOOD's. */
 function stands(said: string): boolean {
+  // Another program is named in it («بدل إيدج»), and it is ZOOD's own setting all the same.
+  if (opensPdfs(said)) return true;
   if (strangeWords(said).length > 0) return false;
   const asked = settingAsked(said);
   return Boolean(asked && (asked.value !== null || settingFirst(said))) || Boolean(settingsPageAsked(said)) || fuzzyPick(said, []) !== null;

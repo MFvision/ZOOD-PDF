@@ -3,7 +3,7 @@ import { siteAsked } from './followUp';
 import { refersBack } from './journal';
 import { ASK_TOOLS } from './plan';
 import type { AskTool } from './plan';
-import { settingAsked } from './settingsBook';
+import { opensPdfs, settingAsked } from './settingsBook';
 import { shortcutAsked } from './shortcuts';
 
 /**
@@ -170,7 +170,7 @@ const JOIN_WORD = /^(?:and|then|also|plus|afterwards|ثم|بعدين|وبعدي�
 const LEAD_IN =
   /^(?:(?:and|then|also|plus|so|ok|okay|well|now|first|next|finally|lastly|after that|afterwards|please|pls|kindly|just|can you|could you|would you|will you|i want you to|i need you to|i would like you to|i d like you to|i want to|i need to|lets|let s|hey zood|zood|um|uh|like|basically|actually|what i (?:need|want) is|what i d like is|the first thing is|first of all)(?: |$))+/;
 const LEAD_IN_AR =
-  /^(?:(?:ثم|بعدين|وبعدين|بعدها|وبعدها|كمان|وكمان|طيب|اسمع|اول شي|بعد كذا|لو سمحت|من فضلك|فضلا|ممكن|ابيك|ابغاك|ابي|ابغي|ابغا|بغيت|اريد|اريدك|ودي|تقدر|احتاج|محتاج|نبي|نبغي|نبغا|يا زود|زود|يعني|بس|لو|اممم|امم|اللي ابيه|اللي ابغاه|اللي ابغيه|اللي اريده|اللي احتاجه|اول شي انك|اول شي|انك)(?: |$))+/;
+  /^(?:(?:ثم|بعدين|وبعدين|بعدها|وبعدها|كمان|وكمان|طيب|اسمع|اول شي|بعد كذا|لو سمحت|من فضلك|فضلا|رجاء|رجاءا|ممكن|ابيك|ابغاك|ابي|ابغي|ابغا|بغيت|اريد|اريدك|ودي|تقدر|احتاج|محتاج|نبي|نبغي|نبغا|يا زود|زود|يعني|بس|لو|اممم|امم|اللي ابيه|اللي ابغاه|اللي ابغيه|اللي اريده|اللي احتاجه|اول شي انك|اول شي|انك)(?: |$))+/;
 
 /** The words as they are compared, without the courtesies and joining words in front. */
 function plainOf(words: string): string {
@@ -319,6 +319,8 @@ export function toolsNamed(words: string): AskTool[] {
   const said = withPdf(words);
   const turn = turnedInto(said);
   let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said) || (tool === 'topdf' && turn === 'pdf') || (tool === 'compress' && WANTED_SMALLER.test(plainOf(words))));
+  // «خل ملفات بي دي اف تنفتح عند زود» is about which program opens them.
+  if (opensPdfs(words)) named = named.filter((tool) => tool !== 'topdf');
   const drop = (...tools: AskTool[]) => {
     named = named.filter((tool) => !tools.includes(tool));
   };
@@ -366,7 +368,7 @@ const WANTED_SMALLER = new RegExp(
 const KIND = `(?:(?:هذا|هذه|هذي) )?(?:الي |لملف |ملف |نسخه |بصيغه |ك )*(?:ها|هال|ال|لل|ل|ك)?(?:${NO_PDF}|pdf)`;
 const WANTED_AS = new RegExp(
   [
-    String.raw`^(?:(?:عندي|معي|هذا|خل|خلي|خله|[اتن]?سو|[اتن]?سوي|[اتن]?عمل|[اتن]?حفظ|جهز|طلع|عطني|اعطني|ابي|ابغي|ابغا|اريد|ودي|احتاج|نحتاج|لي|لنا) )*${KIND}(?: (?!و?(?:ال)?pdf)\S+){0,2} (?:(?:من|و?(?:ابي|ابغا|ابغي|اريد|نبي|نبغا)(?:ه|ها|هم)?|[يت](?:صير|كون|تحول|طلع|نحفظ)) )*${KIND}(?: (?:لو سمحت|الحين|الان|بسرعه|من فضلك|(?:عشان|علشان) .*))?$`,
+    String.raw`^(?:(?:عندي|معي|هذا|خل|خلي|خله|[اتن]?سو|[اتن]?سوي|[اتن]?عمل|[اتن]?حفظ|جهز|طلع|عطني|اعطني|ابي|ابغي|ابغا|اريد|ودي|احتاج|نحتاج|لي|لنا) )*${KIND}(?: (?!و?(?:ال)?pdf)\S+){0,2} (?:(?:من|و?(?:ابي|ابغا|ابغي|اريد|نبي|نبغا)(?:ه|ها|هم)?|[يت](?:صير|كون|تحول|طلع|نحفظ)) )*${KIND}(?: (?:لو سمحت|الحين|الان|اليوم|بكره|بسرعه|من فضلك|(?:عشان|علشان|قبل|بعد) .*))?$`,
     String.raw`^(?:(?:i |we )?(?:have|got|want|need|save) )?(?:a|an|the|this|that|my|these|those)? ?(?:word|excel|powerpoint|docx?|xlsx?|pptx?|picture|image|photo)s?(?: files?| documents?| sheets?| presentations?)?(?: (?:and )?(?:i|we) (?:want|need|d like|would like) (?:it|them))? (?:as|to be) (?:a |one )?pdf$`,
   ].join('|'),
   'u',
@@ -374,7 +376,7 @@ const WANTED_AS = new RegExp(
 // Nothing but from what to what: «وورد الى بي دي اف».
 const TURNED_ONLY = new RegExp(`^${KIND} (?=الي |ل(?:لل|ل)?(?:ملف |pdf))${KIND}$`, 'u');
 // A file wanted, and not one said to be there: «الملف وورد مو بي دي اف», «عندي وورد ونسخة بي دي اف».
-const WANTING = /(?:^| )(?:و?(?:ابي|ابغي|ابغا|ابغى|بغيت|اريد|ودي|احتاج|نحتاج|محتاج|نبي|نبغي|نبغا)(?:ه|ها|هم)?|خل|خلي|خله|ت?سو|ت?سوي|[ات]عمل|[ات]حفظ|جهز|طلع|عطني|اعطني)(?= |$)|^(?!.*[\u0600-\u06ff])/u;
+const WANTING = /(?:^| )(?:و?(?:ابي|ابغي|ابغا|ابغى|بغيت|اريد|ودي|احتاج|نحتاج|محتاج|نبي|نبغي|نبغا)(?:ه|ها|هم)?|خل|خلي|خله|ت?سو|ت?سوي|[ات]عمل|[ات]حفظ|جهز|طلع|عطني|اعطني|لو سمحت|من فضلك)(?= |$)|^(?!.*[\u0600-\u06ff])/u;
 const NOT_SO = /(?:^| )(?:و?(?:مو|مهو|ليس|ليست|ما|لا|بدون|او|ولا))(?= |$)/u;
 
 /** The one quick tool these words ask for, when they are a command for it and nothing else. */

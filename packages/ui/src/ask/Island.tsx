@@ -109,7 +109,7 @@ import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
-import { asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
+import { aCommandMayDoIt, asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
 import { arabicShare, languageAsked, translationAsked, writtenInAnother, wrongLanguage } from './tongue';
 import { asksForReply, asksToFind, asksToSayTo, notForATool, ordersIt } from './orders';
@@ -2377,7 +2377,7 @@ function Island() {
     // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
     // «صغر حجم الملف» is Compress, and was offered the ring's size: a quick tool said of the file is no setting.
     const ofTheFile = /\b(?:files?|pdfs?|documents?|word|excel|powerpoint)\b|(?:ملف|مستند|بي دي [اإأ]?ف|وورد|[اإأ]كسل|بوربوينت|صور)/.test(words.toLowerCase()) && toolCommand(words) !== null;
-    if ((setting || (ofThePage && named && !about && moment.ours)) && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours, setting)))) return;
+    if ((setting || (ofThePage && named && !about && moment.ours && aCommandMayDoIt(words))) && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours, setting)))) return;
     // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
     if (setting && unknownSetting(words)) {
       uiLog(`ask: no setting matched "${words}"`);

@@ -4,7 +4,7 @@ import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
 import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
-import { asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
+import { aCommandMayDoIt, asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
@@ -78,7 +78,7 @@ function route(words: string, list: BookEntry[]): string {
     const page = settingsPageAsked(words);
     if (page !== undefined) return `page:${page ?? 'general'}`;
   }
-  if (!question && !asksTheWorld(words)) {
+  if (!question && !asksTheWorld(words) && (!ofThePage || aCommandMayDoIt(words))) {
     const picked = fuzzyPick(words, list, true, !ofThePage);
     if (picked) return picked.kind === 'book' ? `book:${picked.step.id}` : `setting:${picked.ask.entry.id}=${picked.ask.value ?? ''}`;
     const offers = fuzzyOffers(words, list, true, !ofThePage).map((one) => (one.kind === 'book' ? `book:${one.step.id}` : `setting:${one.ask.entry.id}=${one.ask.value ?? ''}`));
@@ -168,6 +168,12 @@ describe('Ask ZOOD reach', () => {
     ['ابي الصفحات صور', 'tool-export'], ['ابي أطمس أرقام الجوالات', 'tool-redact'], ['join these documents', 'tool-combine'], ['ضيف خانات تعبئة على الملف', 'tool-prepareForm'],
     ['fill this form with my details', 'tool-fillSign'], ['حط قفل على هالملف', 'tool-protect'],
   ])('"%s" is %s in ZOOD PDF', (words, id) => expect(route(words, entries('ar'))).toBe(`book:${id}`));
+
+  it('guesses no command for one thing on the page that is to look otherwise, and still finds the one that puts it there', () => {
+    for (const words of ['make this heading bigger', 'align the table to the left', 'move the date up', 'المبلغ خله أحمر', 'لو سمحت كبر الشعار', "change the manager's name to Sara"]) expect(route(words, entries('en')), words).toBe('MODEL');
+    for (const [words, id] of [['put page numbers at the bottom', 'tool-pageMarks'], ['خل الخانات قابلة للتعبئة', 'tool-prepareForm'], ['اخف العنوان', 'tool-redact']] as const) expect(route(words, entries('ar')), words).toBe(`book:${id}`);
+    expect(route('put my signature at the bottom', entries('en'))).toContain('tool-fillSign');
+  });
 
   it('takes nothing that goes on to ask for something as said in passing', () => {
     const asked = ['good morning, make it dark', 'good night mode', 'go home', 'take me home', 'off', 'back', 'night', 'start with the home screen', 'going dark', 'get a bigger text', 'coming back to where I left off', 'الوضع الليلي', 'صباح الخير خل الوضع داكن', 'افتح الرئيسية', 'رجع الإعدادات'];
