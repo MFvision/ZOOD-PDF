@@ -38,6 +38,28 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Find and redact: the word that was asked for, whole, and nothing else (2027-01-01, pull request 176)
+
+Row L56 and what was found around it. All of it was measured on the Arabic files in `tests/corpus`,
+with the engine built for the web, on Linux.
+
+- **A page turned by 90 or 270 degrees.** Its words were measured along the page's own x instead of
+  along their line, wherever a letter stands for an `/ActualText` (Chrome's Arabic) or is a drawing
+  (Type 3). Search and Redact put their boxes up to 14 points beside the word, and some words were
+  cut in two and not found. A page now answers the same whichever way it is turned
+  (`warraq-core/tests/turned_pages.rs`).
+- **The first letter stayed.** Chrome writes variable fonts such as Cairo as drawings, and the box
+  round such a letter was as wide as its ink, so a redaction could leave a thin ا behind. The font's
+  own widths are used now.
+- **The dots stayed, on iPhone and iPad.** Their redaction is the engine's own (`redact.apply`).
+  Programs that draw a letter and its dots apart draw the dots first as often as last; a dot now
+  goes with its letter (`goes` in `redaction/walk.rs`) and the line above keeps its own.
+- **Not solved by this:** in the computer app the page view does the redacting, and it takes every
+  letter its box touches: in lines set close together (a Google Docs file) the ل and ن of the line
+  above go too. Urdu in Nastaliq stands higher than the box, and its first letters stay.
+- **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
+  (row L57, in the reader we carry, `vendor/hayro-syntax`).
+
 ## Prepare form: Undo takes back everything, and no words in the browser's language (2026-12-31, pull request 160)
 
 Found while fixing Undo of a field's name, each proven on a form someone else made
