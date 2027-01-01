@@ -83,10 +83,12 @@ describe('the quick tools, Combine', () => {
   beforeEach(() => vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined }));
 
   /** Files that do not just open: with a password, or not at all. */
-  const OPENS: Record<string, string | null> = { '/locked.pdf': 'warraq', '/other.pdf': 'another', '/broken.pdf': null };
+  const OPENS: Record<string, string | null> = { '/locked.pdf': 'warraq', '/other.pdf': 'another', '/broken.pdf': null, '/limited.pdf': 'owner' };
   const refuse = (path: string, password?: string | null) => {
     const wants = OPENS[path];
     if (wants === null) throw new Error('E_PARSE: trailer not found');
+    // Opens for everybody, and refuses a password that is not its owner's.
+    if (path === '/limited.pdf' && !password) return;
     if (wants !== undefined && wants !== password) throw new Error('E_PASSWORD: the document is encrypted and the password is missing or wrong');
   };
   const pathOf = (bytes: ArrayBuffer) => new TextDecoder().decode(bytes);
@@ -130,6 +132,12 @@ describe('the quick tools, Combine', () => {
   it('says of which file a password is the wrong one', async () => {
     expect(await combine(['/plain.pdf', '/locked.pdf'], 'guess')).toMatchObject([{ state: 'waiting' }, { state: 'failed', key: 'batch.error.wrongPassword' }]);
     expect(await combine(['/other.pdf', '/plain.pdf', '/locked.pdf'], 'warraq')).toMatchObject([{ key: 'batch.error.wrongPassword' }, { state: 'waiting' }, { state: 'waiting' }]);
+  });
+
+  it('gives no password to a file that opens without one', async () => {
+    const states = await combine(['/limited.pdf', '/plain.pdf', '/locked.pdf'], 'warraq');
+    expect(states.map((state) => state.state)).toEqual(['done', 'done', 'done']);
+    expect(states.map((state) => state.state === 'done' && state.leftOut?.map((what) => what.params?.name))).toEqual([undefined, undefined, ['locked.pdf']]);
   });
 
   it('calls only the file that is no PDF so, and says why the others were not combined', async () => {

@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { test } from './helpers';
+import { readFileSync } from 'node:fs';
+import { corpus, test } from './helpers';
 import { core } from './pdfBytes';
 import { pdfOf, say } from './quickHost';
 import type { Lang } from './quickHost';
@@ -83,6 +84,24 @@ test.describe('quick Combine, where one of the files does not open', () => {
     await expect.poll(async () => (await quick.written()).length).toBe(1);
     expect(await pagesIn((await quick.written())[0]!.bytes)).toEqual(['Page 1', 'Page 2', 'Page 3', 'Page 1', 'Page 1', 'Page 2']);
   });
+
+  // Many a bank's statement: it limits printing or copying, and opens for everybody.
+  for (const first of ['limited', 'protected'] as const) {
+    test(`a file that only limits printing is combined with one that asks for a password, the ${first} one first`, async ({ page, stayLocal: _ }) => {
+      const limited: QuickFile = { name: 'limited.pdf', bytes: readFileSync(corpus('generated/variant-encrypted-aes256-owner-only.pdf')) };
+      const files = [limited, await locked('locked.pdf', 2, 'warraq')];
+      const quick = await openQuick(page, { tool: 'combine', files: first === 'limited' ? files : files.reverse() });
+      await expect(row(page, 'limited.pdf')).toHaveText('Waiting');
+      await passwordBox(page).fill('warraq');
+      await page.getByRole('button', { name: 'Run on 2 files' }).click();
+      await expect.poll(async () => (await quick.written()).length).toBe(1);
+      const pages = await pagesIn((await quick.written())[0]!.bytes);
+      expect(pages.filter((text) => /^Page [12]$/.test(text))).toEqual(['Page 1', 'Page 2']);
+      expect(pages.length).toBeGreaterThan(2);
+      await expect(page.getByRole('status')).toContainText('“locked.pdf” asks for a password. The combined file opens without one.');
+      await expect(page.getByRole('status')).not.toContainText('limited.pdf');
+    });
+  }
 
   test('only the damaged file is called damaged, and no password is asked for', async ({ page, stayLocal: _ }) => {
     const quick = await openQuick(page, { tool: 'combine', files: [PLAIN, DAMAGED, await locked('locked.pdf', 2, 'warraq')] });
