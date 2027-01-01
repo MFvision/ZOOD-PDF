@@ -57,9 +57,9 @@ final class SwitchTaps: UIGestureRecognizer {
             return
         }
         let found = Self.control(under: touch.view)
-        let gliding = found.map { glides(around: $0, at: touch.timestamp) } ?? false
+        let gliding = glides(around: touch.view, at: touch.timestamp)
         #if DEBUG
-        if let found { note(found, gliding, touch) } else { TouchLog.say("down on \(touch.view.map { "\(type(of: $0))" } ?? "nothing")") }
+        note(touch, on: found, gliding)
         #endif
         follow(touch.view)
         guard let found, found.isEnabled, !gliding else {
@@ -124,37 +124,64 @@ final class SwitchTaps: UIGestureRecognizer {
     }
 
     /// A list still gliding is stopped by the finger, and nothing in it is pressed.
-    private func glides(around control: UISwitch, at time: TimeInterval) -> Bool {
-        if Self.lists(around: control).contains(where: { $0.isDecelerating || $0.isDragging }) { return true }
-        guard let moved, control.isDescendant(of: moved) else { return false }
+    private func glides(around view: UIView?, at time: TimeInterval) -> Bool {
+        let around = Self.lists(around: view)
+        if around.contains(where: { $0.isDecelerating || $0.isDragging }) { return true }
+        guard let moved, around.contains(moved) else { return false }
         return time - movedAt < Self.atRest
     }
 
     /// Remembers when the lists around a finger move, also after it is gone.
     private func follow(_ view: UIView?) {
+        #if DEBUG
+        glideTold = false
+        #endif
         lists = Self.lists(around: view).map { list in
             list.observe(\.contentOffset, options: [.old, .new]) { [weak self] list, change in
                 guard change.oldValue != change.newValue else { return }
                 MainActor.assumeIsolated {
-                    self?.moved = list
-                    self?.movedAt = CACurrentMediaTime()
+                    guard let self else { return }
+                    self.moved = list
+                    self.movedAt = CACurrentMediaTime()
+                    #if DEBUG
+                    if list.isDecelerating, !self.glideTold {
+                        self.glideTold = true
+                        TouchLog.glideBegins()
+                    }
+                    #endif
                 }
             }
         }
     }
 
     #if DEBUG
-    /// For a test that asks what a finger on a switch met.
-    private func note(_ control: UISwitch, _ gliding: Bool, _ touch: UITouch) {
-        let around = Self.lists(around: control)
+    private var glideTold = false
+
+    /// For a test that asks what a finger met, and whether the switch under
+    /// it turned. A list that glides may take the finger for itself, so the
+    /// switch is looked for by its place as well.
+    private func note(_ touch: UITouch, on found: UISwitch?, _ gliding: Bool) {
+        let around = Self.lists(around: touch.view)
+        let under = found ?? around.first.flatMap { Self.drawn(in: $0, under: touch) }
+        let met = found != nil ? "on a switch" : under != nil ? "over a switch" : "beside every switch"
         let ago = movedAt.isFinite ? "\(Int((touch.timestamp - movedAt) * 1000)) ms ago" : "never"
-        let was = control.isOn
-        TouchLog.say("down on a switch, \(gliding ? "gliding" : "at rest"), decelerating \(around.contains(where: \.isDecelerating)), dragging \(around.contains(where: \.isDragging)), moved \(ago)")
-        Task { [weak control] in
+        let taker = touch.view.map { String(describing: type(of: $0)).prefix(40) } ?? "nothing"
+        TouchLog.say("finger \(met), \(gliding ? "gliding" : "at rest"), decelerating \(around.contains(where: \.isDecelerating)), dragging \(around.contains(where: \.isDragging)), moved \(ago), given to \(taker)")
+        guard let under else { return }
+        let was = under.isOn
+        Task { [weak under] in
             try? await Task.sleep(for: .seconds(1))
-            guard let control else { return TouchLog.say("the switch is gone") }
-            TouchLog.say("the switch \(control.isOn == was ? "stayed" : "turned")")
+            guard let under else { return TouchLog.say("the switch is gone") }
+            TouchLog.say("the switch \(under.isOn == was ? "stayed" : "turned")")
         }
+    }
+
+    private static func drawn(in view: UIView, under touch: UITouch) -> UISwitch? {
+        for one in view.subviews where !one.isHidden {
+            if let control = one as? UISwitch, control.bounds.contains(touch.location(in: control)) { return control }
+            if let inside = drawn(in: one, under: touch) { return inside }
+        }
+        return nil
     }
     #endif
 
