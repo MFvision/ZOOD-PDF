@@ -15,6 +15,7 @@ mod carry;
 mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod filled_in;
 mod ground;
 mod in_picture;
 mod indents;
@@ -101,19 +102,20 @@ enum Reading {
     Own,
 }
 
-/// The glyphs a reading takes.
 /// What one letter of a line paints, and where it stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LetterInk {
     /// The box of its ink, in page space, `[x0, top, x1, bottom]`.
     pub ink: [f32; 4],
-    /// The middle of the room the line gives it, on the baseline; none for a
-    /// dot or a vowel sign, which is given no room of its own. In some fonts
+    /// The middle of the room the line gives it, on the baseline; for a dot or
+    /// a vowel sign, which is given no room of its own, that of its letter,
+    /// and none where that cannot be told. In some fonts
     /// a letter's ink lies well beside it: Amiri draws the ح of «الحداد»
     /// under the ل before it.
     pub place: Option<(f32, f32)>,
 }
 
+/// The glyphs a reading takes.
 #[derive(Default)]
 struct GlyphSet {
     glyphs: Vec<PositionedGlyph>,
