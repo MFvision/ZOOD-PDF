@@ -6,7 +6,9 @@
 //! on one line), and a column of a table slid up out of its rows.
 //!
 //! `tests/fixtures/edit/line-ends.pdf` holds a letter and two tables in
-//! English and in Arabic, and `line-ends.txt` what was typed on each page.
+//! English and in Arabic, and `line-ends.txt` what was typed on each page;
+//! `browser-lists.pdf` lists whose bullets are shapes and no letters, as a
+//! browser prints them.
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
@@ -24,10 +26,10 @@ fn open(bytes: &[u8]) -> Document {
     Document::open(bytes.to_vec(), None).unwrap()
 }
 
-/// What was typed on each page of `line-ends.pdf`: each paragraph, each cell
+/// What was typed on each page of a file: each paragraph, each item, each cell
 /// and each line ended with the Enter key.
-fn typed() -> Vec<Vec<String>> {
-    let said = String::from_utf8(fixture("edit/line-ends.txt")).unwrap();
+fn typed(name: &str) -> Vec<Vec<String>> {
+    let said = String::from_utf8(fixture(&format!("edit/{name}.txt"))).unwrap();
     let pages = said.trim_end().split("\n---\n");
     pages
         .map(|page| page.lines().map(String::from).collect())
@@ -113,10 +115,24 @@ fn with_a_word_twice(line: &str) -> String {
 
 #[test]
 fn edit_knows_every_line_its_writer_ended() {
-    let doc = open(&fixture("edit/line-ends.pdf"));
-    for (page, typed) in typed().into_iter().enumerate() {
-        let found = texts(&doc, page).into_iter().flatten();
-        assert_eq!(sorted(found), sorted(typed), "page {}", page + 1);
+    for name in ["line-ends", "browser-lists"] {
+        let doc = open(&fixture(&format!("edit/{name}.pdf")));
+        for (page, typed) in typed(name).into_iter().enumerate() {
+            let found = texts(&doc, page).into_iter().flatten();
+            assert_eq!(sorted(found), sorted(typed), "{name}, page {}", page + 1);
+        }
+    }
+}
+
+/// A browser draws the bullet of an item as a shape beside its first line.
+#[test]
+fn an_item_with_a_drawn_bullet_is_a_text_of_its_own() {
+    let doc = open(&fixture("edit/browser-lists.pdf"));
+    for page in [0, 1] {
+        let shared: Vec<_> = (texts(&doc, page).into_iter())
+            .filter(|text| text.len() > 1)
+            .collect();
+        assert_eq!(shared, Vec::<Vec<String>>::new(), "page {}", page + 1);
     }
 }
 
@@ -134,15 +150,15 @@ fn a_cell_of_a_table_is_a_text_of_its_own() {
 /// Every line of a page corrected, each in the file as it was: the page says
 /// the new line and all the old ones, on the lines it had, and no letter of
 /// another text has moved.
-fn each_line_corrected(page: usize) {
-    let bytes = fixture("edit/line-ends.pdf");
+fn each_line_corrected(name: &str, page: usize) {
+    let bytes = fixture(&format!("edit/{name}.pdf"));
     let doc = open(&bytes);
     let before = letters(&doc, page);
     let stood = baselines(&doc, page);
     let was = texts(&doc, page);
     let paragraphs = doc.paragraphs(page).unwrap();
     let mut wrong = vec![];
-    for line in &typed()[page] {
+    for line in &typed(name)[page] {
         let new = with_a_word_twice(line);
         let Some((text, at)) = find(&was, line) else {
             wrong.push(format!("{line:?} is no line of its own"));
@@ -187,22 +203,32 @@ fn each_line_corrected(page: usize) {
 
 #[test]
 fn correcting_a_line_of_a_letter_leaves_the_others() {
-    each_line_corrected(0);
+    each_line_corrected("line-ends", 0);
 }
 
 #[test]
 fn correcting_a_line_of_an_arabic_letter_leaves_the_others() {
-    each_line_corrected(2);
+    each_line_corrected("line-ends", 2);
 }
 
 #[test]
 fn correcting_a_cell_leaves_the_others() {
-    each_line_corrected(1);
+    each_line_corrected("line-ends", 1);
 }
 
 #[test]
 fn correcting_a_cell_of_an_arabic_table_leaves_the_others() {
-    each_line_corrected(3);
+    each_line_corrected("line-ends", 3);
+}
+
+#[test]
+fn correcting_an_item_with_a_drawn_bullet_leaves_the_others() {
+    each_line_corrected("browser-lists", 0);
+}
+
+#[test]
+fn correcting_an_arabic_item_with_a_drawn_bullet_leaves_the_others() {
+    each_line_corrected("browser-lists", 1);
 }
 
 /// The lines of a paragraph still make room for each other.
@@ -255,7 +281,7 @@ fn a_column_of_a_ruled_table_keeps_its_rows() {
 fn a_moved_address_keeps_its_lines() {
     for (page, by) in [(0, 40.0), (2, -40.0)] {
         let mut doc = open(&fixture("edit/line-ends.pdf"));
-        let typed = typed().swap_remove(page);
+        let typed = typed("line-ends").swap_remove(page);
         let (text, _) = find(&texts(&doc, page), &typed[0]).unwrap();
         let args = json!({"page": page, "para": text, "by": [by, 12.0]});
         doc.call("text.move", &args.to_string(), vec![]).unwrap();
