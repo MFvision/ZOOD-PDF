@@ -36,3 +36,9 @@ Linux only, the engine natively (Rust 1.100.1).  Nothing in an app, nothing on W
    already has and the patches do not touch; with that one lint left aside: exit 0.
 
 Files: /mnt/project-files/judge-finds/l58/ (make_l58.py, files/, pdfium.txt, judge_l58.rs).
+
+Added 2027-01-01 10:02 UTC.  The same on version 1.0 as joined (PR 165 at 4185ca92), in a worktree and build folder of its own:
+   both patches go on with git am, without a clash;
+   drawn_states: 11 passed, 0 failed;
+   my 250 cases: no panic, none slow, and not one line differs from the repaired 26274657.
+   (The whole engine's tests were not run again there.)
