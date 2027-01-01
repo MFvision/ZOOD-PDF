@@ -1,5 +1,6 @@
 // Writes filled-blanks.pdf: a form whose fields are rows of underlined spaces,
-// as Word and web forms make them, with what was filled in drawn on top.
+// as Word and web forms make them, with what was filled in drawn on top; and
+// filled-lines.pdf: the same with underscores, dots and dashes to write on.
 // Run with Playwright's Chromium and the open fonts of a Linux machine:
 //   NODE_PATH=$(npm root -g) node make_filled_blanks.cjs
 const { chromium } = require('playwright');
@@ -7,22 +8,29 @@ const path = require('node:path');
 
 const blanks = (n) => `<u>${'&nbsp;'.repeat(n)}</u>`;
 const over = (words, x, side) => `<span style="position:absolute;${side}:${x}px;top:0">${words}</span>`;
-const field = (label, n, words, x, side = 'left') =>
-  `<p style="position:relative">${label} ${blanks(n)}${over(words, x, side)}</p>`;
+const field = (label, row, words, x, side = 'left') =>
+  `<p style="position:relative;white-space:nowrap">${label} ${row}${over(words, x, side)}</p>`;
 
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
-  const form = `
-    ${field('Name:', 50, 'Sara Al Ali', 62)}
-    ${field('Job:', 50, 'Site engineer', 90)}
+  const form = (row, end) => `
+    ${field('Name:', row, 'Sara Al Ali', 62)}
+    ${field('Job:', row, 'Site engineer', 90)}
     <div dir="rtl">
-      ${field('الاسم:', 50, 'سارة محمد العلي', 64, 'right')}
-      ${field('الجوال:', 50, '0551234567', 90, 'right')}
+      ${field('الاسم:', row, 'سارة محمد العلي', 64, 'right')}
+      ${field('الجوال:', row, '0551234567', 90, 'right')}
     </div>
-    <p>Blanks &nbsp; &nbsp; with nothing on them</p>`;
-  const set = (font) => `<div style="font:16px '${font}';break-after:page">${form}</div>`;
-  await page.setContent(`<body style="margin:0">${set('Liberation Sans')}${set('DejaVu Sans')}`);
-  await page.pdf({ path: path.join(__dirname, 'filled-blanks.pdf') });
+    <p>${end}</p>`;
+  const write = async (name, forms) => {
+    const fonts = ['Liberation Sans', 'DejaVu Sans'];
+    const pages = forms.map((form, i) => `<div style="font:16px '${fonts[i % 2]}';break-after:page">${form}</div>`);
+    await page.setContent(`<body style="margin:0">${pages.join('')}`);
+    await page.pdf({ path: path.join(__dirname, name) });
+  };
+  const spaces = form(blanks(50), 'Blanks &nbsp; &nbsp; with nothing on them');
+  await write('filled-blanks.pdf', [spaces, spaces]);
+  const ruled = ['_'.repeat(40), '.'.repeat(70), '_ '.repeat(25), '-'.repeat(50)];
+  await write('filled-lines.pdf', ruled.map((row) => form(row, 'Wait... a_b_c, 1.2.3 -- and ___ or ... alone')));
   await browser.close();
 })();
