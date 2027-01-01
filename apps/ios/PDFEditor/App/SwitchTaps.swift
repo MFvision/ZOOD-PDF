@@ -8,7 +8,8 @@ import UIKit.UIGestureRecognizerSubclass
 /// before the timer has had its turn, the switch drops the press and says
 /// nothing. On an iPad's simulator Autofill's switch lost 19 of 34 quick
 /// presses that way and none of 48 longer ones (2027-01-01, run 53114493321),
-/// and so did "Scans only" in the search's filters. Other apps met the same.
+/// and so did "Scans only" in the search's filters: 13 of 16 without this and
+/// none with it (run 53122389617). Other apps met the same.
 ///
 /// This looks on at every window's touches and takes none of them. When a
 /// quick press on a switch ends and the switch never began to hear it, the
@@ -42,9 +43,8 @@ final class SwitchTaps: UIGestureRecognizer {
         super.touchesBegan(touches, with: event)
         // A second finger, or one beside every switch, is none of this.
         guard control == nil, (event.allTouches ?? touches).count == 1, let touch = touches.first,
-              let found = Self.control(under: touch.view), found.isEnabled else {
-            control = nil
-            state = .failed
+              let found = Self.control(under: touch.view), found.isEnabled, !Self.listMoves(under: found) else {
+            giveUp()
             return
         }
         control = found
@@ -55,13 +55,13 @@ final class SwitchTaps: UIGestureRecognizer {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesMoved(touches, with: event)
         guard let at = touches.first?.location(in: view) else { return }
-        if hypot(at.x - began.x, at.y - began.y) > Self.reach { state = .failed }
+        if hypot(at.x - began.x, at.y - began.y) > Self.reach { giveUp() }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesEnded(touches, with: event)
         defer { state = .failed }
-        guard let control, let touch = touches.first, !Self.heard(touch, by: control) else { return }
+        guard let control, let touch = touches.first, !Self.taken(touch, from: control) else { return }
         let wasOn = wasOn
         Task { @MainActor [weak control] in
             try? await Task.sleep(for: Self.patience)
@@ -73,6 +73,11 @@ final class SwitchTaps: UIGestureRecognizer {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesCancelled(touches, with: event)
+        giveUp()
+    }
+
+    private func giveUp() {
+        control = nil
         state = .failed
     }
 
@@ -90,10 +95,21 @@ final class SwitchTaps: UIGestureRecognizer {
         return nil
     }
 
-    /// Whether the switch's own press or drag has begun.
-    private static func heard(_ touch: UITouch, by control: UISwitch) -> Bool {
+    /// A list still gliding is stopped by the finger, and nothing in it is pressed.
+    private static func listMoves(under control: UISwitch) -> Bool {
+        var at = control.superview
+        while let one = at {
+            if let list = one as? UIScrollView, list.isDecelerating || list.isDragging { return true }
+            at = one.superview
+        }
+        return false
+    }
+
+    /// Whether the press is another's: the switch's own press or drag has
+    /// begun, or the list around it took the finger to scroll.
+    private static func taken(_ touch: UITouch, from control: UISwitch) -> Bool {
         (touch.gestureRecognizers ?? []).contains { one in
-            guard let on = one.view, on.isDescendant(of: control) else { return false }
+            guard let on = one.view, on.isDescendant(of: control) || one is UIPanGestureRecognizer else { return false }
             return [.began, .changed, .ended].contains(one.state)
         }
     }

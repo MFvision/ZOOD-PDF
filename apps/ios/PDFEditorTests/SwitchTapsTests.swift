@@ -5,7 +5,7 @@ import XCTest
 
 /// A quick press on a switch counts once: also when the switch, busy as the
 /// finger landed, never heard it (iOS 26). What a real finger does is in
-/// LibraryUITests and AIAndReadAloudTests.
+/// SwitchUITests and AIAndReadAloudTests.
 @MainActor
 final class SwitchTapsTests: XCTestCase {
     /// A finger the test moves: UIKit makes none for a unit test.
@@ -25,6 +25,19 @@ final class SwitchTapsTests: XCTestCase {
             get { got }
             set { got = newValue }
         }
+    }
+
+    private final class Scroll: UIPanGestureRecognizer {
+        override var state: State {
+            get { .began }
+            set {}
+        }
+    }
+
+    /// A list that still glides from the flick before.
+    private final class Gliding: UIScrollView {
+        var glides = true
+        override var isDecelerating: Bool { glides }
     }
 
     private final class Count: NSObject {
@@ -84,16 +97,51 @@ final class SwitchTapsTests: XCTestCase {
         XCTAssertEqual(count.turns, 0)
     }
 
+    /// A finger put down to stop a gliding list, and one the list took to
+    /// scroll, press nothing in it.
+    func testAFingerThatStopsOrScrollsTheListTurnsNothing() async throws {
+        let list = Gliding(frame: window.bounds)
+        window.addSubview(list)
+        list.addSubview(control)
+        taps.touchesBegan([finger], with: event)
+        taps.touchesEnded([finger], with: event)
+        try await wait()
+        XCTAssertFalse(control.isOn, "the list was gliding")
+        taps.reset()
+
+        list.glides = false
+        let scroll = Scroll()
+        list.addGestureRecognizer(scroll)
+        finger.hearing = [scroll]
+        taps.touchesBegan([finger], with: event)
+        taps.touchesEnded([finger], with: event)
+        try await wait()
+        XCTAssertFalse(control.isOn, "the list had the finger")
+        taps.reset()
+
+        finger.hearing = []
+        taps.touchesBegan([finger], with: event)
+        taps.touchesEnded([finger], with: event)
+        try await wait()
+        XCTAssertTrue(control.isOn, "a list at rest keeps nothing from its switch")
+        XCTAssertEqual(count.turns, 1)
+    }
+
     func testADragACancelledTouchADisabledSwitchAndATouchElsewhereTurnNothing() async throws {
         taps.touchesBegan([finger], with: event)
         finger.at = CGPoint(x: 0, y: 30)
         taps.touchesMoved([finger], with: event)
-        XCTAssertEqual(taps.state, .failed, "a list is scrolled from a switch")
+        taps.touchesEnded([finger], with: event)
+        try await wait()
+        XCTAssertFalse(control.isOn, "a list is scrolled from a switch")
         taps.reset()
 
         finger.at = .zero
         taps.touchesBegan([finger], with: event)
         taps.touchesCancelled([finger], with: event)
+        taps.touchesEnded([finger], with: event)
+        try await wait()
+        XCTAssertFalse(control.isOn, "the system took the finger back")
         taps.reset()
 
         control.isEnabled = false

@@ -124,6 +124,16 @@ joined with PR 160. Each has a test committed before its fix.
   tool. Nothing was changed in the app for it. An earlier note here blamed the iPad's simulator, and
   that was wrong: the test's two fingers began 5 points apart and stayed within 22, which UIKit's own
   scroll view leaves alone on an iPad as well. The test now opens them farther.
+- **A quick press on a switch always counts** (2027-01-01, `App/SwitchTaps.swift`). On the iPad's
+  simulator Autofill's ticks and "Scans only" stayed as they were under many quick presses. Cause:
+  since iOS 26 a switch begins to listen by a timer a moment after the finger lands. If the app is
+  busy just then and the finger is gone first, the press is dropped. What kept it busy, measured,
+  was the system working out where a keyboard's focus should go. ZOOD now looks on at every window
+  and turns a switch whose quick press was dropped; it takes no touch and leaves alone a press the
+  switch heard, a drag, and a finger that stops or scrolls a list. Run 53122389617, iPad: 13 of 16
+  quick presses lost without it, 0 of 16 with it, and 0 of 9 on Autofill's tick; the iPhone lost
+  none either way. Not tried on a real iPad. Before this is taken out for a newer iOS, run
+  `SwitchUITests` without it on an iPad.
 - **A drag on the page starts where the finger came down** (`PageDrag`): highlights, redactions, links and
   new fields began up to 14 points late, so the first letters could be left out.
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
