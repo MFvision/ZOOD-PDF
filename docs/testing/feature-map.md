@@ -85,7 +85,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8 | none found | low |
+| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8; before they have arrived: copy-to-tab.spec | none found | low |
 | Tab groups: name, fold, move | tab bar | **click spec**: tabs.spec:45 | none found | low |
 | Tab comes back on the page it was left on | tab bar | **click spec**: tabs.spec:111 | none found | low |
 | Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **click spec**: open-save.spec (B2, B3), against a stand-in host. A session that fails to save is said: failures-are-told.spec; session.rs and drives.rs unit tests | Desktop only; a real network drive is untested | high |
