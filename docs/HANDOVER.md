@@ -896,40 +896,6 @@ a list or a table changed the lines round it. Not released.
   table in one of PowerPoint's other built-in styles that the file does not describe (files made
   by other programs) stays plain with grey lines; the faces the app does not carry are stood in for; the
   iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
-- **Scans.** Numbers in a table and numbers beside names are read (a second look at the page had
-  lost them all), with English ticked or not. Arabic digits (٤٥٨) are read for the first time, by
-  a small network of our own (`packages/ui/models/README.md`: how it was made, what it reads and
-  what it does not). Words have spaces between them when copied. A page with small print along its
-  foot is still a scan, and a page deleted while the scan is read stays deleted. Dirt on a page is
-  not read as words or numbers, and a blank page with only dirt on it is named as not read.
-  Tables of short names and small quantities are read (Tesseract dropped most of their lines,
-  before this work too), 91.1 no longer comes back as 911, and a page with print too unclear to
-  read is named in the result, in Scan & OCR and in a batch.
-  Dates and numbers made of 1s (11/11/2026, 11,111) keep them all: a 1 that was not read is put
-  back where its stroke stands in the picture, and the page is named. In the Inter typeface some
-  dates such as 11/11/2011 are still misread, on pages that are named.
-- **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
-  Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
-  and get no borders; tables without lines keep every row when their cells wrap.
-- **Sort** puts files away only when the one PDF made of them holds all of each.
-- **Where it was proven.** Linux, web build. The invoice number his Mac doubled
-  (INV-2026-0042), 22,144.29, 11/11/2026 and the Arabic numbers also on GitHub's Apple-silicon Mac. Nothing on Windows, and
-  the iPhone app reads scans with Apple's reader: of this it only gets the spaces between words
-  and the kept signs, which the engine writes, and that was not tried there.
-- **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
-  and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
-  the test page by a pixel or two shows the same misses on Linux: do that before calling a change
-  to `ocr/lines.ts` done, and read pages nobody tuned it on: a repair of «V» and «IV» once made
-  a whole column of sevens into them, and only a judge's fresh page showed it.
-- **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
-  not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
-  cell is not seen. A V, IV or II alone, or an S that is a 5, can be read as the other; the page is
-  then named. A code or an unsure number alone in its cell is read three more times and the
-  readings compared (`ocr/codes.ts`); an L alone in a cell is often not read, and the page is named.
-  Lengths with an Arabic unit («4م», «40م») are read in part, and the page is named for the rest.
-  `pdftotext` joins a number to the Arabic word after it («911غرام») in any PDF, one
-  printed by Chrome too; Chrome's own reader and ZOOD give «911 غرام». A number read wrong
-  with as many digits as the print has is not noticed: amounts off a poor scan need checking.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
@@ -993,6 +959,9 @@ unread. Not released.
   Tables of short names and small quantities are read (Tesseract dropped most of their lines,
   before this work too), 91.1 no longer comes back as 911, and a page with print too unclear to
   read is named in the result, in Scan & OCR and in a batch.
+  Dates and numbers made of 1s (11/11/2026, 11,111) keep them all: a 1 that was not read is put
+  back where its stroke stands in the picture, and the page is named. In the Inter typeface some
+  dates such as 11/11/2011 are still misread, on pages that are named.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.
@@ -1004,10 +973,16 @@ unread. Not released.
 - **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
   and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
   the test page by a pixel or two shows the same misses on Linux: do that before calling a change
-  to `ocr/lines.ts` done.
+  to `ocr/lines.ts` done, and read pages nobody tuned it on: a repair of «V» and «IV» once made
+  a whole column of sevens into them, and only a judge's fresh page showed it.
 - **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
   not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
-  cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
+  cell is not seen. A V, IV or II alone, or an S that is a 5, can be read as the other; the page is
+  then named. A code or an unsure number alone in its cell is read three more times and the
+  readings compared (`ocr/codes.ts`); an L alone in a cell is often not read, and the page is named.
+  Lengths with an Arabic unit («4م», «40م») are read in part, and the page is named for the rest.
+  `pdftotext` joins a number to the Arabic word after it («911غرام») in any PDF, one
+  printed by Chrome too; Chrome's own reader and ZOOD give «911 غرام». A number read wrong
   with as many digits as the print has is not noticed: amounts off a poor scan need checking.
 - **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
   without the limits that make no sense, or left out and counted.
