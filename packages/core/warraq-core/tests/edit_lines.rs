@@ -133,8 +133,8 @@ fn a_cell_of_a_table_is_a_text_of_its_own() {
 
 /// Every line of a page corrected, each in the file as it was: the page says
 /// the new line and all the old ones, on the lines it had, and no letter of
-/// another text has moved. The first `but` lines are left out.
-fn each_line_corrected(page: usize, but: usize) {
+/// another text has moved.
+fn each_line_corrected(page: usize) {
     let bytes = fixture("edit/line-ends.pdf");
     let doc = open(&bytes);
     let before = letters(&doc, page);
@@ -142,7 +142,7 @@ fn each_line_corrected(page: usize, but: usize) {
     let was = texts(&doc, page);
     let paragraphs = doc.paragraphs(page).unwrap();
     let mut wrong = vec![];
-    for line in typed()[page].iter().skip(but) {
+    for line in &typed()[page] {
         let new = with_a_word_twice(line);
         let Some((text, at)) = find(&was, line) else {
             wrong.push(format!("{line:?} is no line of its own"));
@@ -187,24 +187,22 @@ fn each_line_corrected(page: usize, but: usize) {
 
 #[test]
 fn correcting_a_line_of_a_letter_leaves_the_others() {
-    each_line_corrected(0, 0);
+    each_line_corrected(0);
 }
 
 #[test]
 fn correcting_a_line_of_an_arabic_letter_leaves_the_others() {
-    each_line_corrected(2, 0);
+    each_line_corrected(2);
 }
 
 #[test]
 fn correcting_a_cell_leaves_the_others() {
-    // All but the head of the first table: it is a dark band, narrow about
-    // its words, and has its own tests.
-    each_line_corrected(1, 4);
+    each_line_corrected(1);
 }
 
 #[test]
 fn correcting_a_cell_of_an_arabic_table_leaves_the_others() {
-    each_line_corrected(3, 0);
+    each_line_corrected(3);
 }
 
 /// The lines of a paragraph still make room for each other.
