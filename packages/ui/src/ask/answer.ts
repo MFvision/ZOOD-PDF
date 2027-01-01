@@ -4,6 +4,8 @@ import { stillFresh } from './followUp';
 import type { LastTurn } from './followUp';
 import type { DocumentLine } from './draft';
 import type { Decision } from './plan';
+import { asksAGeneralQuestion, asksForText } from './content';
+import { asksBack, asksForWords, ordersIt } from './orders';
 
 /**
  * Ask ZOOD's answers, in plain words.
@@ -146,8 +148,20 @@ export function saysAFeeling(words: string): boolean {
 }
 
 /**
- * The whole instructions of a second try, where someone said how they feel
- * and got an example out of `ANSWER_PROMPT`. Asked again with the same
+ * Whether how they feel is all the person says: nothing asked for, nothing
+ * asked. "I am tired, make a plan for my day" is a plan to be made.
+ */
+export function onlyAFeeling(words: string): boolean {
+  const asks = (said: string) => asksBack(said) || ordersIt(said) || asksForText(said) || asksAGeneralQuestion(said) || asksForWords(said);
+  return saysAFeeling(words) && !asks(words) && !words.split(/[,.;:!\n،؛]/).some((part) => part.trim() && asks(part.trim()));
+}
+
+/**
+ * The whole instructions for someone who says how they feel: the lighter
+ * model's first, and a second try for the others that gave an example out of
+ * `ANSWER_PROMPT`. With that one the lighter model's first answer was poor
+ * ten times of ten (the day's date, the feeling said back), and with this
+ * good every time it was asked (the real model, 2027-01-01). Asked again with the same
  * instructions, the lighter model told a person worried about tomorrow's
  * meeting today's date; with these few lines it answered the worry, six
  * times of six (the real model, 2027-01-01). Given to other requests it
