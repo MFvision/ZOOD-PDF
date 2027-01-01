@@ -5,6 +5,7 @@ import type { Journal } from './journal';
 import { asksForReply, asksForWords, ordersIt } from './orders';
 import { cellText, splitTable } from './research';
 import type { WebHit, WebPage } from './research';
+import { wrongLanguage } from './tongue';
 
 /**
  * The proof behind each tick.
@@ -85,12 +86,6 @@ export function sizeWords(bytes: number): string {
 
 /* ------------------------------------------------------------------ answers */
 
-const ARABIC_LETTER = /[ء-ي]/g;
-const LATIN_LETTER = /[A-Za-z]/g;
-// The request itself asks for another language, or for something written in one: its answer may be in it.
-const OTHER_LANGUAGE =
-  /\b(?:arabic|english|french|spanish|german|urdu|hindi|turkish|translate|translation|formula|code|command|email address|link|url)\b|(?:انجليزي|انقليزي|انكليزي|الانجليزيه|عربي|العربيه|فرنسي|اردو|ترجم|ترجمه|معادله|كود|رابط)/;
-
 /** What is wrong with a written answer, when something is. */
 export type AnswerFault = 'empty' | 'time' | 'cut' | 'language' | 'example';
 
@@ -150,22 +145,7 @@ export function answerFault(
   if (how.timedOut) return 'time';
   if (how.cutOff) return 'cut';
   if (withoutExamples(text, asked, how.before) !== text) return 'example';
-  if (OTHER_LANGUAGE.test(normalize(asked))) return null;
-  const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
-  const latin = text.match(LATIN_LETTER)?.length ?? 0;
-  // A few words say little about the language: a name, a shortcut, a number.
-  if (arabic + latin < 80) return null;
-  const share = arabic / (arabic + latin);
-  if (language === 'ar' && share < 0.15) return 'language';
-  if (language === 'en' && share > 0.6) return 'language';
-  return null;
-}
-
-/** The share of Arabic letters in `text`: which of two answers is nearer the person's language. */
-export function arabicShare(text: string): number {
-  const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
-  const latin = text.match(LATIN_LETTER)?.length ?? 0;
-  return arabic + latin === 0 ? 0 : arabic / (arabic + latin);
+  return wrongLanguage(text, asked, language) ? 'language' : null;
 }
 
 /** An answer's end: words, which get no tick, or a cross that says what is wrong with them. */

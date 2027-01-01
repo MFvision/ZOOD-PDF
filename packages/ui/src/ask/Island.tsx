@@ -104,6 +104,7 @@ import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
 import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
+import { arabicShare, languageAsked, writtenInAnother, wrongLanguage } from './tongue';
 import { asksForReply, asksToFind, asksToSayTo, notForATool, ordersIt } from './orders';
 import { asksToSee, leftToThePerson, takesAway } from './losing';
 import { getSettings } from '../state/settings';
@@ -125,7 +126,6 @@ import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './jou
 import {
   answerFault,
   answerVerdict,
-  arabicShare,
   bestPick,
   bestPickGrammar,
   bestPickMessages,
@@ -417,7 +417,7 @@ function baseName(path: string): string {
 }
 
 /** Why a draft waits, by what it waits for; the two with details in their words are said where they are shown. */
-const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder' } as const;
+const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder', notArabic: 'ask.heldNotArabic', notEnglish: 'ask.heldNotEnglish' } as const;
 
 type Phase =
   | { kind: 'idle' }
@@ -451,8 +451,8 @@ type Phase =
   /**
    * A draft pasted where the cursor was; `held`: not pasted yet, shown first (it quotes the Library, the
    * window is a terminal, it names amounts, `unsure`, that nothing the model was given holds, it
-   * speaks to the person as an assistant where their own message was wanted, or something was to be
-   * done, not written: `order`).
+   * speaks to the person as an assistant where their own message was wanted, something was to be
+   * done, not written: `order`, or it came out in another language than it was asked for in).
    */
   | {
       kind: 'placed';
@@ -460,7 +460,7 @@ type Phase =
       say: string;
       text: string;
       app: string;
-      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order';
+      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order' | 'notArabic' | 'notEnglish';
       unsure?: string;
     }
   | { kind: 'ideas'; draft: Draft }
@@ -1182,14 +1182,16 @@ function Island() {
    * the amount is the model's own. So is a reply (`reply`) that speaks to
    * the person as an assistant: it is not a message to send. Nor is what is
    * written for "turn off the Wi-Fi" or "email this to Ahmed", which only
-   * their own hands can do. Written or shown, it is never a thing done: its
+   * their own hands can do; nor a text in another language than it was
+   * asked for in (`wrong`: the one it was to be in). Written or shown, it is never a thing done: its
    * line gets no tick and says that nothing was sent.
    */
-  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false) => {
+  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | null = null) => {
     if (plan.current) verdict.current = answered(translate(languageOf(words), 'ask.check.wrote'));
     if (TERMINAL.test(app)) return setPhase({ kind: 'placed', words, say, text, app, held: 'terminal' });
     if (quotes) return setPhase({ kind: 'placed', words, say, text, app, held: 'library' });
     if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
+    if (wrong) return setPhase({ kind: 'placed', words, say, text, app, held: wrong === 'ar' ? 'notArabic' : 'notEnglish' });
     if (reply && speaksAsAssistant(text)) return setPhase({ kind: 'placed', words, say, text, app, held: 'assistant' });
     if (reply && ordersIt(words) && !asksForReply(words) && !asksToSayTo(words)) return setPhase({ kind: 'placed', words, say, text, app, held: 'order' });
     await act(mine, 'ask_paste', { text });
@@ -1932,16 +1934,19 @@ function Island() {
     const last = lastTurn.current;
     const before = stillFresh(last, Date.now()) ? `${last.words} ${last.say}` : '';
     let fault = answerFault(cleanAnswer(got.text), whole, language, { ...got, before });
+    // The language it is to be in: the one asked for by name ("translate to Arabic"), or the person's own.
+    const named = languageAsked(whole);
+    const wanting = named ?? language;
     // An answer that does not hold is written once more: an empty one without the notes, a cut one
     // shorter, one in the wrong language told its language again.
     const again = secondTry(fault, got.timedOut);
     if (again && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
       uiLog(`ask: the answer did not hold (${fault ?? ''}): writing it once more`);
       try {
-        const next = await write(again !== 'plain', retryLine(again, language));
+        const next = await write(again !== 'plain', retryLine(again, wanting));
         if (era.current !== mine) return;
         const nextFault = answerFault(cleanAnswer(next.text), whole, language, { ...next, before });
-        const closer = language === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);
+        const closer = wanting === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);
         if (nextFault === null || (fault === 'empty' && nextFault !== 'empty') || (fault === 'example' && nextFault !== 'empty' && withoutExamples(cleanAnswer(next.text), whole, before)) || (fault === 'language' && nextFault === 'language' && closer)) {
           got = next;
           fault = nextFault;
@@ -1973,8 +1978,11 @@ function Island() {
     }
     const all = [decision.say, decision.text].filter(Boolean).join('\n');
     if (answeredOnly(whole, decision, spoken)) return;
-    // The wrong language alone is never a cross: the answer is there to read.
-    const held = answerVerdict(fault === 'language' ? null : fault, language, minutes);
+    // The wrong language alone is never a cross: the answer is there to read. Asked for by name and not given, it is said.
+    const held =
+      fault === 'language'
+        ? answered(named ? translate(language, named === 'ar' ? 'ask.check.answer.notArabic' : 'ask.check.answer.notEnglish') : '')
+        : answerVerdict(fault, language, minutes);
     // A summary of a file made from the window alone says so: it is of what was showing, not of every page.
     const screenOnly = held.end === 'answered' && summaryOfScreenOnly(whole, tapped ? { app: moment.app, title: moment.title, text } : null, roomy ? 2400 : 1200);
     verdict.current = {
@@ -2344,27 +2352,55 @@ function Island() {
       documents,
       language: languageOf(words),
     };
-    const done = await think(
-      `${id}-think`,
-      {
-        model: model.id,
-        messages: [
-          { role: 'system', content: withMemory(systemPrompt(context), words, context.language ?? 'en') },
-          // A reply or another general question sees the answer before it.
-          ...(replying || general ? historyMessages(fresh ? last : null, Date.now()) : []),
-          { role: 'user', content: before ? `${words}\n\n${anotherDraft(before)}` : words },
-        ],
-        grammar: decisionGrammar(context),
-        maxTokens: 700,
-        contextTokens: 8192,
-        screen: context.screen,
-      },
-      DECISION_MS,
-    );
-    wanted(mine);
+    const decide = async (call: string, extra = ''): Promise<Decision | null> => {
+      const done = await think(
+        call,
+        {
+          model: model.id,
+          messages: [
+            { role: 'system', content: withMemory(systemPrompt(context), words, context.language ?? 'en') },
+            // A reply or another general question sees the answer before it.
+            ...(replying || general ? historyMessages(fresh ? last : null, Date.now()) : []),
+            { role: 'user', content: [words, before ? anotherDraft(before) : '', extra].filter(Boolean).join('\n\n') },
+          ],
+          grammar: decisionGrammar(context),
+          maxTokens: 700,
+          contextTokens: 8192,
+          screen: context.screen,
+        },
+        DECISION_MS,
+      );
+      wanted(mine);
+      return done.timedOut ? null : readDecision(done.text, context);
+    };
+    let decision = await decide(`${id}-think`);
     // A reply that is no decision is no reason to say "I didn't catch that": the request is answered in plain words.
-    const decision = done.timedOut ? null : readDecision(done.text, context);
     if (!decision) return await answerNow(words, spoken, moment, { general, history });
+    // Written in another language than it was asked for in: asked once more, and never pasted as if it were right (`tongue.ts`).
+    const wrongIn = async (one: Decision): Promise<'ar' | 'en' | null> => {
+      const language = languageOf(words);
+      if (one.act === 'answer') return wrongLanguage(`${one.say}\n${one.text}`, words, language);
+      if (one.act !== 'write') return null;
+      const wrong = writtenInAnother(one.text, words, language, text);
+      if (!wrong || text || !screen || !moment.readable) return wrong;
+      // The model saw the window as a picture: its words say which language a reply there is in.
+      windowText.current ??= readWindow().catch(() => '');
+      return writtenInAnother(one.text, words, language, await still(mine, windowText.current));
+    };
+    let wrong = await wrongIn(decision);
+    if (wrong && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
+      uiLog('ask: written in another language than it was asked for in: asking once more');
+      const again = await decide(`${id}-again-think`, retryLine('language', wrong)).catch((error: unknown) => {
+        if (era.current !== mine || skipping.current) throw error;
+        uiLog(`ask: the second writing failed: ${String(error)}`);
+        return null;
+      });
+      const left = again?.act === decision.act ? await wrongIn(again) : wrong;
+      if (again && !left) {
+        decision = again;
+        wrong = null;
+      }
+    }
     if (decision.act === 'show' || decision.act === 'do' || decision.act === 'explain')
       return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
     // What it writes beside something that is done or shown never says more than was done (`checks.ts`).
@@ -2385,7 +2421,7 @@ function Island() {
     else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
     if (decision.act === 'write') {
       const unsure = await still(mine, unsureParts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen));
-      return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true);
+      return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true, wrong);
     }
     if (decision.act === 'tool')
       return setPhase({
