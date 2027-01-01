@@ -1,0 +1,78 @@
+L34, L35, L40, L41: PR 174 at 229d2988 (tests 9613165c, fix 229d2988 on top of 46faa27b). Second judge, 2027-01-01 02:40 UTC.
+Linux only: the engine natively and as the web build, and the real screen of the web app in Chromium.
+Not built or run: the desktop app, the iPhone app. (cargo tree shows the desktop host takes the same patched library copy.)
+Tools, files and full tables: /mnt/project-files/judge-finds/l40/ (and l34/ for the first round).
+
+VERDICT: PASS for ordinary files, with two limits that have rows of their own (L47, L48), both only on files
+built to break ZOOD. Judged by the order for all judges of 02:36 UTC: a repair that is right for ordinary files and
+does no new harm passes with its limit written in; the built-file leftover gets its own row.
+
+1. The fixer's tests
+   9613165c (tests only, old code): damaged_pages 3 passed, 12 failed. hostile: hand_made_nasties_never_panic_hang_or_balloon
+   did not end; I stopped the suite after 15 minutes.
+   229d2988: damaged_pages 15 passed; hostile 8 passed (227 s, release build); tool_create 42 passed.
+   The fix commit also changes tests (git diff 9613165c 229d2988 -- packages/core/warraq-core/tests apps/web/e2e):
+   two damaged_pages cases are written shorter with the same bytes in mind, create.spec.ts asks for a longer sentence,
+   and three time-waster cases are made SMALLER (a list of an eighth of a megabyte for half a megabyte). I made the
+   sizes of the tests commit myself (x01, x03, x05 below): they open in 0.3 to 0.7 s on the web build of the fix, so the
+   smaller sizes hide nothing there.
+
+2. The patched library (packages/core/vendor/lopdf, every file is opened through it)
+   Compared with the published lopdf 0.45.0 in cargo's registry (diff -r): only src/reader.rs and src/parser/mod.rs
+   differ (144 changed lines, all read), Cargo.toml loses the examples and test dependencies, and examples/, tests/
+   and the changelog are left out. The rayon feature is off (default-features = false); two of the five limits keep
+   their count in a thread-local and a cache that would not hold across threads, so it must stay off (a remark, not
+   a fault).
+
+3. Sound files: the same before and after
+   284 files (the repository's 257 PDFs and 27 of mine with unusual but lawful insides: lengths kept in other
+   objects and in an object stream, places that point at 300 blanks or a remark of 300 bytes before the object,
+   remarks 20 dictionaries deep, generation 1, objects in backward order, four updates, an attached PDF, files
+   written by MuPDF and pypdf with object streams, AES-256, AES-128 and RC4, 3,000 pages) through open and every
+   page's words, rotate, delete, hidden information, flatten, combine, header, protect and save on the web engines
+   of 46faa27b and 229d2988 (j.same.test.ts): 2,516 results, every one the same in pages and words. Sizes differ
+   only where a password is put on (random each time).
+
+4. Damaged files (each through 13 things in the engine; S = as PDFium, the app's screen, shows the file)
+   a. The 81 files of the first round: d12 and d13 (L40's files) are S in every column now; the other 79 lines are
+      the same as at 46faa27b.
+   b. 33 fresh files (mk3.py; engine-33-fresh-files.txt), on three engines:
+        as the screen in everything: before the whole work 6, at 46faa27b 16, at 229d2988 32
+        16 go from wrong at 46faa27b to right; none the other way; some tool refuses in 23 files before the work, in 2 now
+        (the two are one protected file: three tools refuse its sound copy, five its damaged copy; a refusal, nothing wrong written).
+      Left: e06, in c.
+   c. 30 more fresh files built to break it (mk4.py; engine-30-badly-made-containers.txt): every place in the index
+      wrong, page objects written inside a stream or a string, and that stream's dictionary or the object around the
+      string itself badly made. At 229d2988: 22 as the screen in everything, 8 not (g02 a string in the dictionary
+      closed too early, g03 the dictionary never closed, g04 closed with one bracket, g05 a key with no value,
+      g12 the length a real number, g20 the word stream on one line with its data, g21 the dictionary inside a list,
+      g29 a hex string never closed). In these eight, and in e06 (= g02), nine tools write page 2 with other words
+      than the screen shows (in g03, g04, g05, g20, g29 the screen takes the inner page and the engine does not;
+      in g02, g12, g21 the other way round). PDFium, MuPDF and poppler do not agree with each other on these files.
+      Before the whole work (what version 1.0 holds): the tools refuse these files, EXCEPT Flatten form and Combine,
+      which write a file that differs from the screen in all 30 (and in 25 of the 33 of b). So the harm is not new
+      with PR 174; it is in fewer files (9 of 63 for 55 of 63) and through more tools in those nine. Row L47.
+   d. The real screen (j-l34.spec.ts: open, Redact > Check the file > Remove, save; Organize > delete page 2, save;
+      screen-229d2988.txt): d12, d13 as shown (wrong at 46faa27b); e00, e05, e17, e20, e25, e27 as shown;
+      e06, g02, g03, g04, g05, g12, g20, g21, g29: Remove hidden information writes a page 2 that is not the one
+      shown; Delete as shown in all. 27 and 18 probe tests ran.
+
+5. Files made to waste time (run-one.mjs: one file a process, the web engine, open then rotate and save)
+   w1 (L41's file): 18.0 s at 46faa27b, 0.25 s now. w2 0.6 s, w3 0.3 s, w4 refused at once.
+   20 fresh ones (mkx.py; time-wasters-*.txt): 17 open in 0.01 to 2.5 s now, also in the sizes of the tests commit and
+   four times larger. x01 (50,000 places of one list of a megabyte) ENDED the engine of 46faa27b after 10.8 s
+   ("unreachable"); now 0.7 s.
+   Three still take long, before the work just the same, so they are old (row L48):
+     x07 no index, 50,000 objects each a string never closed, then a megabyte: 98 s before the work, 96 s at 46faa27b, 76 s now
+     x18 no index, a megabyte of the word endstream, then 50,000 streams with no length: 69 s, 70 s, 84 s
+     x19 no index, 200,000 trailers (6.8 MB): 163 s, 161 s, not ended in 120 s now
+   (the machine was busy with other runs; take the times as rough). They open in the end, with one page.
+
+6. Neighbouring browser tests on the web build of 229d2988
+   damaged-pages, create, organize, redact-search, combine, quick-split, save-integrity, lifecycle, form-fill,
+   protect, compress: 122 passed, 1 failed. The one: form-fill.spec.ts:574 (a choice or a tick is calculated with at
+   once; Undo takes back both), once, while the engine's suite ran beside it. Alone, eight times each: 8 of 8 on the
+   build of 229d2988 and 8 of 8 on the build of 46faa27b. Not counted against the repair.
+
+7. The engine's whole suite at 229d2988: still running when this was written; added below when it ends.
+   (At 46faa27b: 885 passed, 0 failed, 7 ignored. The fixer reports 885 passed at 229d2988.)
