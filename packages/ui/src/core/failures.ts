@@ -50,6 +50,7 @@ export const FAILURE_KINDS = [
   'radioJoin',
   'phonePageOld',
   'redactApply',
+  'takenOut',
 ] as const;
 
 export type FailureKind = (typeof FAILURE_KINDS)[number];

@@ -138,7 +138,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Save a copy to this device (cloud file) | File menu | **click spec**: cloud.spec | none found | low |
 | Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **click spec**: quit-unsaved.spec (6, a stand-in host: a letter, a pen stroke, a deleted page, words not applied, nothing changed); quit.rs 4 tests, updates/unsaved.test | Web close prompt driven by hand; the desktop one by hand on Linux only (2026-12-31), never on Windows or a Mac | high |
 | Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (3), open-save.spec (A12 to A14), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
-| Versions… (earlier saves, restore) | File menu | **click spec**: versions.spec, open-save.spec (A15, A16) | English and Arabic | high |
+| Versions… (earlier saves, restore; gone once a redacted file is saved) | File menu | **click spec**: versions.spec, open-save.spec (A15, A16), redact-copies.spec | English and Arabic | high |
 | Output place and name pattern for tool results *(desktop only)* | Settings > General; quick/output.ts | **unit tests only**: quick/output.test | none found | medium |
 
 ### Edit

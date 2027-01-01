@@ -74,7 +74,7 @@ export function HistoryEffects() {
     if (!settings.autosave) return;
     const timer = setInterval(() => {
       const { document } = stateRef.current;
-      const { activeTab, canUndo, readForSave, documentGeneration } = servicesRef.current;
+      const { activeTab, canUndo, readForSave, documentGeneration, takenOutUnsaved } = servicesRef.current;
       // The tabs behind the one on screen, too: work done in a tab and left
       // within the minute had no copy at all (launch review, 2026-11-15).
       // Each tab's parked document is kept once, not every minute.
@@ -84,7 +84,7 @@ export function HistoryEffects() {
         keptParked.current.add(parked);
         void parked
           .arrayBuffer()
-          .then((bytes) => keepRecovery(recoveryKey(tab.key), { name: tab.name, bytes, path: tab.path }))
+          .then((bytes) => keepRecovery(recoveryKey(tab.key), { name: tab.name, bytes, path: tab.path, ...(takenOutUnsaved(tab.key) && { takenOut: true }) }))
           .then(autosaveWorked, (error: unknown) => {
             // Tried again next time round.
             keptParked.current.delete(parked);
@@ -106,7 +106,7 @@ export function HistoryEffects() {
         const { bytes, generation } = read;
         if (await isSaved(activeTab, bytes)) await dropRecovery(recoveryKey(activeTab));
         else {
-          await keepRecovery(recoveryKey(activeTab), { name, bytes: bytes.buffer, path });
+          await keepRecovery(recoveryKey(activeTab), { name, bytes: bytes.buffer, path, ...(takenOutUnsaved(activeTab) && { takenOut: true }) });
           autosaveWorked();
         }
         // Only now: a copy that could not be kept is tried again next time round.
@@ -142,7 +142,7 @@ export function HistoryEffects() {
     await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
       recent: false,
       unsaved: true,
-      recovered: { copy: first.tab, beside: t('recovery.beside', { name: documentStem(first.name) }) },
+      recovered: { copy: first.tab, beside: t('recovery.beside', { name: documentStem(first.name) }), takenOut: first.takenOut },
     });
   };
   // Only what was offered. The store also holds the copies of the documents

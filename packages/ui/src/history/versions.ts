@@ -33,6 +33,11 @@ export interface Recovery {
   bytes: ArrayBuffer;
   /** Where the file was on the computer, when the desktop app knows. */
   path?: string;
+  /**
+   * Something was taken out of it for good (Redact) and it was not saved yet:
+   * once it is, the copies from before go, though the app was closed between.
+   */
+  takenOut?: boolean;
 }
 
 const versions = keyValueStore<Version>('zood-versions');
@@ -46,13 +51,40 @@ export function fileKey(name: string, path?: string): string {
 // The store copies what it is given as it writes it: a copy made here as well
 // was one more of the whole file, at the moment there are the most of them.
 
+/**
+ * Versions are written and deleted one after the other: a large file's, still
+ * being kept when the next save deletes them all (`forgetVersions`), would
+ * otherwise be there after it.
+ */
+let inTurn: Promise<unknown> = Promise.resolve();
+const goOn = () => undefined;
+function afterTheOthers<T>(work: () => Promise<T>): Promise<T> {
+  const done = inTurn.then(work);
+  // One that failed is its caller's to say; the next goes on.
+  inTurn = done.then(goOn, goOn);
+  return done;
+}
+
 /** Keeps `bytes` (the file before this save) as a version of `key`, if versions are on. */
-export async function keepVersion(key: string, name: string, bytes: ArrayBuffer): Promise<void> {
-  const limit = getSettings().versions;
-  if (limit === 0 || bytes.byteLength === 0) return;
-  await versions.put(`${key}\u0000${Date.now()}`, { name, bytes });
-  const kept = await versions.list(`${key}\u0000`);
-  for (const old of kept.slice(limit)) await versions.delete(old.key);
+export function keepVersion(key: string, name: string, bytes: ArrayBuffer): Promise<void> {
+  return afterTheOthers(async () => {
+    const limit = getSettings().versions;
+    if (limit === 0 || bytes.byteLength === 0) return;
+    await versions.put(`${key}\u0000${Date.now()}`, { name, bytes });
+    const kept = await versions.list(`${key}\u0000`);
+    for (const old of kept.slice(limit)) await versions.delete(old.key);
+  });
+}
+
+/**
+ * Every version of `key` goes: the file was saved with something taken out
+ * for good (Redact), and each of them still holds it. By name as well as by
+ * what is in them: a damaged one is deleted too.
+ */
+export function forgetVersions(key: string): Promise<void> {
+  return afterTheOthers(async () => {
+    for (const one of await versions.list(`${key}\u0000`)) await versions.delete(one.key);
+  });
 }
 
 /** A kept copy that can be opened: a damaged or foreign entry in the store is passed over. */
@@ -102,7 +134,7 @@ export async function adoptRecovery(from: string, tab: number, copy: Recovery): 
 /** What a run that did not end well left behind, newest first. */
 export async function pendingRecoveries(): Promise<(Recovery & { tab: string; at: number })[]> {
   const kept = (await recovery.list()).filter((entry) => isCopy(entry.value));
-  return kept.map((entry) => ({ name: entry.value.name, bytes: entry.value.bytes, path: typeof entry.value.path === 'string' ? entry.value.path : undefined, tab: entry.key, at: entry.at }));
+  return kept.map((entry) => ({ name: entry.value.name, bytes: entry.value.bytes, path: typeof entry.value.path === 'string' ? entry.value.path : undefined, ...(entry.value as Partial<Recovery>).takenOut === true && { takenOut: true }, tab: entry.key, at: entry.at }));
 }
 
 export function clearRecovery(): Promise<void> {

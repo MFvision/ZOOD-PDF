@@ -103,7 +103,7 @@ test.describe('Apply redactions', () => {
     await expect(said).toContainText('Comments taken off with the words, because they were under a mark: 1.');
     await expect(said).toContainText('Form fields taken off with the words, because they were under a mark: 1.');
     await page.screenshot({ path: info.outputPath('said.png') });
-    const unsaved = 'Your original file still has them until you save.';
+    const unsaved = 'Your original file and its earlier versions still have them until you save.';
     await expect(said).toContainText(unsaved);
     const raw = readable(readFileSync(await save(page, info.outputPath('saved.pdf'))));
     await expect(said).not.toContainText(unsaved);

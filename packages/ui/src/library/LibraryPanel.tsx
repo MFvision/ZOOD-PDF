@@ -34,6 +34,7 @@ import type { IngestFile, IngestProgress, IngestRun, IngestedFile } from './inge
 import { storedLedger } from './ledger';
 import { LIBRARY_KINDS, coreLibrary, missingLibraryEngine } from './ops';
 import type { IndexedDocument, LibraryStats, SearchHit, TagRule } from './ops';
+import { libraryAtRest, whileLibraryIsOpen } from './reread';
 import { announceLibraryChanged, onLibraryRequest, takeLibraryRequest } from './request';
 import { addRule, parseTags, removeRule, ruleKey, ruleWords } from './rules';
 import { snippet } from './snippet';
@@ -190,6 +191,8 @@ export function LibraryPanel() {
         // panel shows (below), never "an empty Library": opened empty, the
         // next file added was written over the whole index, and the next
         // tag over every tag and star.
+        // (And not while a file just saved is read into it: `reread.ts`.)
+        await libraryAtRest();
         const kept = await quietly(() => store.current.readIndex());
         const kept2 = await quietly(() => store.current.readMeta());
         const { handle: id } = await library.open(kept ?? undefined);
@@ -631,6 +634,8 @@ export function LibraryPanel() {
     });
     return () => off();
   }, [forgetKeys, watching?.watching]);
+  // A file saved with something redacted while the Library is open: read here, where the index is held.
+  useEffect(() => (handle === null ? undefined : whileLibraryIsOpen((file) => runWatched.current([file]))), [handle]);
   // The watcher is the host's, and outlives this panel unless it is stopped.
   useEffect(() => () => void stopNativeWatch().catch(() => undefined), []);
 
