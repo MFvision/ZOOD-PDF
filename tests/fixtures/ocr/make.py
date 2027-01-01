@@ -61,13 +61,17 @@ def columns(name):
 ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس']
 
 
-def listed(quantities, latin, face=None, direction=None):
+def listed(quantities, latin, face=None, direction=None, ruled=False):
     im = Image.new('L', (W, H), 255)
     d = ImageDraw.Draw(im)
     arabic = ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42)
     for k, (item, quantity) in enumerate(zip(ITEMS, quantities)):
         d.text((W - 190, 260 + 120 * k), item, font=arabic, fill=0, direction='rtl', anchor='ra')
-        d.text((400, 260 + 120 * k), quantity, font=face or (ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 37) if latin else arabic), fill=0, direction=direction)
+        face_here = face or (ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 37) if latin else arabic)
+        d.text((400, 260 + 120 * k), quantity, font=face_here, fill=0, direction=direction)
+        if ruled:  # the cell's lines, close to the number
+            x0, y0, _, y1 = d.textbbox((400, 260 + 120 * k), quantity, font=face_here)
+            d.rectangle((x0 - 14, y0 - 22, x0 + 330, y1 + 22), outline=0, width=2)
     return im
 
 
@@ -162,4 +166,6 @@ write('signs.pdf', [listed(['7.5', '1/2', '3.14', '21.5', '5-7', '10.25', '1,500
                     listed(['6م', '12م', '3م', '9م', '15م', '10م', '6م', '15م', '9م', '12م', '3م', '10م'], False, cairo, 'rtl'),
                     listed(['4م', '6م', '40م', '3م', '7كغ', '9م', '15م', '6م', '12م', '9م', '4م', '10م'], False, cairo, 'rtl'),
                     # Two pixels to the right and down: there 11,111 was saved as letters, and no page was named.
-                    ImageChops.offset(listed(['11/11/2026', '1/11/2026', '11/1/2026', '1/1/2026', '12/11/2026', '11/12/2026', '10/11/2026', '1/12/2026', '1,100', '11.1', '110', '11,111'], True), 2, 2)], grey=True)
+                    ImageChops.offset(listed(['11/11/2026', '1/11/2026', '11/1/2026', '1/1/2026', '12/11/2026', '11/12/2026', '10/11/2026', '1/12/2026', '1,100', '11.1', '110', '11,111'], True), 2, 2),
+                    # Inside the lines of a table 11,100.00 was saved as 11,700.00, and brackets were turned round or lost.
+                    ImageChops.offset(listed(['110', '(1,100)', '11,100.00', '(11)', '1110', '(45)', '1100', '(110)', '211.10', '(7.50)', '71', '(1,711)'], True, ruled=True), 2, 2)], grey=True)

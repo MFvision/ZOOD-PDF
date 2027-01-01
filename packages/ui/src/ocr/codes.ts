@@ -138,19 +138,33 @@ const LENGTH = /^\d{1,4}[\u0621-\u064A]{1,3}$/;
  */
 export function settleLengths(byLine: readonly LineWord[][]): { byLine: LineWord[][]; unclear: number } {
   const plain = (word: LineWord) => word.text.replace(/[\u200E\u200F]/g, '');
-  const alone = byLine.flatMap((words) => (words.length === 1 ? words : []));
+  // «12م» came in two: the 2, which stands on the right, and «1م».
+  const whole = byLine.map((words) => {
+    const [last, first] = words;
+    if (words.length !== 2 || !/^\d{1,2}$/.test(plain(last!)) || !/^\d{1,2}[\u0621-\u064A]{1,3}$/.test(plain(first!))) return [...words];
+    const gap = last!.box[0] - first!.box[2];
+    const high = first!.box[3] - first!.box[1];
+    if (Math.abs(gap) > 0.3 * high) return [...words];
+    const [, digits, unit] = /^(\d+)(.+)$/.exec(plain(first!))!;
+    const box: Box = [first!.box[0], Math.min(first!.box[1], last!.box[1]), last!.box[2], Math.max(first!.box[3], last!.box[3])];
+    return [{ ...first!, text: `${digits}${plain(last!)}${unit}`, box, confidence: Math.min(first!.confidence, last!.confidence) }];
+  });
+  const alone = whole.flatMap((words) => (words.length === 1 ? words : []));
   const lengths = alone.filter((word) => LENGTH.test(plain(word)));
   const like = alone.filter((word) => /^p\d{1,3}$/.test(word.text));
   let unclear = 0;
-  const out = byLine.map((words) => {
+  const out = whole.map((words, k) => {
     const [word] = words;
+    if (words.length === 1 && word && byLine[k]!.length === 2) return lengths.some((other) => other !== word && beside(other, word)) || like.some((other) => beside(other, word)) ? [word] : [...byLine[k]!];
     if (words.length !== 1 || !word || LENGTH.test(plain(word))) return [...words];
     const mates = lengths.filter((other) => beside(other, word)).length;
     if (mates === 0 || mates + like.filter((other) => other !== word && beside(other, word)).length < 2) return [word];
     if (like.includes(word)) return [{ ...word, text: `${word.text.slice(1)}م` }];
     // Codes among them are another matter (`settleCodes`), and so is a column with as many plain numbers or words.
     const others = alone.filter((other) => beside(other, word)).length;
-    if (!isCode(plain(word)) && !ANSWER.test(plain(word)) && mates + like.filter((other) => beside(other, word)).length >= others / 2) unclear += 1;
+    // «pS» was «9م»: a code is one among others.
+    const code = isCode(plain(word)) && alone.some((other) => other !== word && !like.includes(other) && isCode(plain(other)) && beside(other, word));
+    if (!code && !ANSWER.test(plain(word)) && mates + like.filter((other) => beside(other, word)).length >= others / 2) unclear += 1;
     return [word];
   });
   return { byLine: out, unclear };
@@ -160,9 +174,13 @@ export function settleLengths(byLine: readonly LineWord[][]): { byLine: LineWord
 export function strayCells(byLine: readonly LineWord[][]): number[] {
   const alone = byLine.flatMap((words) => (words.length === 1 ? words : []));
   return byLine.flatMap(([word, more], k) => {
-    if (!word || more || word.confidence >= 92 || ANSWER.test(word.text) || !/^[\u0621-\u064A]{1,6}$/.test(word.text.replace(/[\u200E\u200F]/g, ''))) return [];
+    if (!word || more) return [];
+    const junk = word.confidence < 92 && !ANSWER.test(word.text) && /^[\u0621-\u064A]{1,6}$/.test(word.text.replace(/[\u200E\u200F]/g, ''));
+    // «Ivy» was taken for ١٧ and written IV.
+    if (!junk && !/^[AVI]{2,3}$/.test(word.text)) return [];
     const mates = alone.filter((other) => other !== word && beside(other, word));
-    const english = mates.filter((other) => /^[A-Za-z]{2,}$/.test(other.text) && other.confidence >= 80).length;
+    // Among Roman numbers IV is one.
+    const english = mates.filter((other) => (junk ? /^[A-Za-z]{2,}$/ : /^[A-Z][a-z]+$/).test(other.text) && other.confidence >= 80).length;
     return english >= 3 && english > 0.5 * mates.length ? [k] : [];
   });
 }
@@ -172,10 +190,11 @@ export function settleStrays(byLine: readonly LineWord[][], cells: readonly numb
   const out = byLine.map((words) => [...words]);
   let unclear = 0;
   cells.forEach((line, k) => {
-    const others = again.flatMap((reading) => (reading[k]?.length === 1 && /^[A-Z][a-z]+$/.test(reading[k]![0]!.text) ? reading[k]! : []));
+    const word = byLine[line]![0]!;
+    const others = again.flatMap((reading) => (reading[k]?.length === 1 && /^[A-Z][a-z]+$/.test(reading[k]![0]!.text) && reading[k]![0]!.text.toUpperCase() !== word.text ? reading[k]! : []));
     const best = [...others].sort((a, b) => b.confidence - a.confidence).find((other) => other.confidence >= 90 || (other.confidence >= 50 && others.filter((one) => one.text === other.text).length >= 2));
-    if (best) out[line] = [{ ...byLine[line]![0]!, text: best.text, confidence: best.confidence }];
-    else unclear += 1;
+    if (best) out[line] = [{ ...word, text: best.text, confidence: best.confidence }];
+    else if (!again.some((reading) => reading[k]?.length === 1 && reading[k]![0]!.text === word.text && reading[k]![0]!.confidence >= 90)) unclear += 1;
   });
   return { byLine: out, unclear };
 }

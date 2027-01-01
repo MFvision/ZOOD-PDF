@@ -16,6 +16,9 @@ const NUMBER = /^\d(?:[\d.,:/-]*\d)?$/;
 const STROKES = /^(?=.*[mnhuMNH])[A-Za-z1|!\],.]{1,5}$/;
 /** 1s with other marks among them: «11آ11» came of 11,111 and «1]11» of 11/11/11. */
 const BROKEN_ONES = /^(?=.*1)[17آاأل\][|!,.:/-]{2,}$/;
+/** A number with such marks between its digits: «1آ10» came of 1:10 (2027-01-01). */
+const BROKEN = /^\d[\dآاأل\][|!,.:/-]*\d$/;
+const BRACKETS = /^[()[\]]+|[()[\]]+$/g;
 /** An amount, a range, a time, a part or a date. What comes of the signs seen has to be one: dirt between the digits makes «9,9.9». */
 const WELL_FORMED = /^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\d+[-:]\d+|\d+(?:\.\d+){2}|\d{1,2}(?::\d{2}){2}|\d{1,4}(?:[/-]\d{1,4}){1,2})$/;
 /** A number's picture is a few thousand pixels. One far larger is not looked at. */
@@ -29,6 +32,18 @@ const DIGIT_WIDE = 0.85;
 const DIGIT_LEVEL = 0.88;
 /** A 1 in a face with a plain one (Inter, Cairo, Noto Sans) is no wider, and no other digit is as thin in any of 75 faces. In the others nothing is put back. */
 const ONE_WIDE = 0.48;
+/** A digit that is no 1 is this much wider than a 1, or more, in a face with a plain one. */
+const WIDER = 1.3;
+/** From the middle of one digit to the middle of the next it is less than this, in parts of their height, unless a space or a sign stands between: 0.94 at most in 74 faces upright, 1.02 and more with a space in most. */
+const SPACED = 0.97;
+/** A phone number in groups has more digits: it is the same without its spaces. */
+const MOST_SPACED = 6;
+/** A bracket is bent outwards by this much or more, and stands this much taller than the digits, or more. */
+const BENT = 0.06;
+const BRACKET_TALL = 1.08;
+/** A rule of a table is this thin beside its length, and runs through all of the line, or nearly. */
+const RULE_THIN = 0.1;
+const RULE_LONG = 0.8;
 /** How large a dot is, and how far from the digits' feet it stands; a comma hangs lower. */
 const DOT_LEAST = 0.05;
 const DOT_MOST = 0.3;
@@ -46,20 +61,24 @@ interface Skeleton {
   signs: Map<number, Sign>;
   /** Whether each digit stands apart from the next, so that their number is sure. */
   apart: boolean;
+  /** How wide each digit is, in parts of the tallest's height. */
+  wide: number[];
   /** For each digit whether it is as thin as a 1; empty where one of the shapes may be none (a rule beside the number). */
   thin: boolean[];
+  /** Whether two of them stand as far apart as two numbers do. */
+  spaced: boolean;
 }
 
 /** The skeleton of the number in `shapes`; its signs left out where something stands between the digits that is none. */
-function skeletonOf(shapes: readonly Shape[]): Skeleton | null {
+function skeletonOf(shapes: readonly Shape[], least = 2): Skeleton | null {
   const tallest = Math.max(0, ...shapes.filter((s) => !s.leans).map(height));
   const isTall = (s: Shape) => !s.leans && height(s) >= DIGIT_TALL * tallest;
   const tall = shapes.filter(isTall).sort((a, b) => middle(a) - middle(b));
-  if (tall.length < 2) return null;
+  if (tall.length < least) return null;
   const among = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!;
   const foot = among(tall.map((s) => s.y1));
   const head = among(tall.map((s) => s.y0));
-  const without: Skeleton = { digits: tall.length, signs: new Map(), apart: false, thin: [] };
+  const without: Skeleton = { digits: tall.length, signs: new Map(), apart: false, wide: [], thin: [], spaced: false };
   const found = new Map<number, (Sign | 'above')[]>();
   for (const shape of shapes) {
     const at = tall.filter((t) => middle(t) < middle(shape)).length;
@@ -85,7 +104,8 @@ function skeletonOf(shapes: readonly Shape[]): Skeleton | null {
     else return without;
   }
   const digits = tall.every((s, k) => height(s) >= DIGIT_LEVEL * tallest && Math.abs(s.y1 - foot) <= (1 - DIGIT_LEVEL) * tallest && (k === 0 || s.x0 - tall[k - 1]!.x1 <= tallest));
-  return { digits: tall.length, signs, apart: tall.every((s) => s.x1 - s.x0 <= DIGIT_WIDE * tallest), thin: digits ? tall.map((s) => s.x1 - s.x0 <= ONE_WIDE * tallest) : [] };
+  const spaced = tall.some((s, k) => k > 0 && !signs.has(k) && middle(s) - middle(tall[k - 1]!) >= SPACED * tallest);
+  return { digits: tall.length, signs, spaced, apart: tall.every((s) => s.x1 - s.x0 <= DIGIT_WIDE * tallest), wide: tall.map((s) => (s.x1 - s.x0) / tallest), thin: digits ? tall.map((s) => s.x1 - s.x0 <= ONE_WIDE * tallest) : [] };
 }
 
 /**
@@ -114,21 +134,56 @@ function withOnes(figures: string, thin: readonly boolean[]): string | null {
  * left out of its box is seen (911 came back as 11).
  */
 export function withSigns(page: GreyLine, word: LineWord, cell: Box = word.box): { word: LineWord; unclear: boolean } {
-  const as = (text: string) => ({ word: text === word.text || !WELL_FORMED.test(text) ? word : { ...word, text }, unclear: false });
-  const number = NUMBER.test(word.text);
+  const bare = word.text.replace(BRACKETS, '');
+  const bracketed = bare !== word.text && NUMBER.test(bare);
+  const lone = cell !== word.box;
+  const arabic = lone && /^[٠-٩]+$/.test(word.text);
   // An m is one piece of ink and wide: only strokes that stand apart, more of them than letters, are 1s.
-  const least = number || cell === word.box ? 0 : STROKES.test(word.text) ? word.text.length + 1 : BROKEN_ONES.test(word.text) ? 2 : 0;
-  if (!number && !least) return as(word.text);
+  const least = !lone || NUMBER.test(bare) ? 0 : STROKES.test(word.text) ? word.text.length + 1 : BROKEN_ONES.test(word.text) ? 2 : 0;
+  const broken = lone && !NUMBER.test(bare) && BROKEN.test(word.text);
+  if (!NUMBER.test(bare) && !least && !broken && !arabic) return { word, unclear: false };
   const cut = cutLine(page, [cell[0] - 2, cell[1], cell[2] + 2, cell[3]], false);
-  if (!cut || cut.line.data.length > MOST_PIXELS) return as(word.text);
-  const shapes = shapesOf(cut.line);
-  const seen = skeletonOf(shapes);
-  if (!seen) return as(word.text);
+  if (!cut || cut.line.data.length > MOST_PIXELS) return { word, unclear: false };
+  const { shapes, opens, closes } = withoutBrackets(shapesOf(cut.line).filter((shape) => !isRule(shape, cut.line)));
+  const seen = skeletonOf(shapes, bracketed ? 1 : 2);
+  if (arabic) {
+    // Two strokes beside each other were read as one: «١١» came back as ١.
+    if (!seen?.apart || seen.digits <= word.text.length) return { word, unclear: false };
+    const ones = /^١+$/.test(word.text) && seen.signs.size === 0 && seen.thin.length > 0 && seen.thin.every(Boolean);
+    return { word: ones ? { ...word, text: '١'.repeat(seen.digits) } : word, unclear: true };
+  }
+  if (!bracketed) {
+    const plain = checked(word, seen, shapes, least, broken);
+    // «(11)», a loss, came back as 11.
+    return lone && opens && closes && NUMBER.test(plain.word.text) ? { word: { ...plain.word, text: `(${plain.word.text})` }, unclear: true } : plain;
+  }
+  // One digit in brackets: «(7)» came back as «(07)» and «(1)» as «(0)».
+  if (seen?.digits === 1 && seen.signs.size === 0 && bare !== '1' && (seen.thin[0] || bare.length > 1)) return { word, unclear: true };
+  const inner = checked({ ...word, text: bare }, seen, shapes, 0, false);
+  // Arabic turns brackets round, and «(1,100)» came back as «)1100(»: both are seen, so the number stands in them.
+  const [open, close] = /[[\]]/.test(word.text) ? '[]' : '()';
+  const text = opens && closes ? open + inner.word.text + close! : inner.word.text === bare ? word.text : '';
+  return { word: text && text !== word.text ? { ...word, text } : word, unclear: inner.unclear || !text };
+}
+
+/** `word`, a number or what came of one, checked against what its print shows (`withSigns`). */
+function checked(word: LineWord, seen: Skeleton | null, shapes: readonly Shape[], least: number, broken: boolean): { word: LineWord; unclear: boolean } {
+  const as = (text: string) => ({ word: text === word.text || !WELL_FORMED.test(text) ? word : { ...word, text }, unclear: false });
+  if (!seen) return { word, unclear: broken };
   const written = (digits: string, signs: ReadonlyMap<number, string>) => [...digits].map((c, k) => c + (signs.get(k + 1) ?? '')).join('');
   if (least) {
     const text = seen.thin.length >= least && seen.thin.every(Boolean) ? written('1'.repeat(seen.digits), seen.signs) : '';
-    return WELL_FORMED.test(text) ? { word: { ...word, text }, unclear: true } : as(word.text);
+    if (WELL_FORMED.test(text)) return { word: { ...word, text }, unclear: true };
   }
+  if (broken) {
+    // Its parts may stand in turned order: «10آ1» came of 110. Where the 1s stand tells which.
+    const parts = word.text.match(/\d+/g)!;
+    const fits = (digits: string) => digits.length === seen.digits && seen.thin.length > 0 && seen.thin.every((thin, k) => thin === (digits[k] === '1'));
+    const found = [parts.join(''), [...parts].reverse().join('')].find(fits);
+    const text = found && seen.apart ? written(found, seen.signs) : '';
+    return { word: WELL_FORMED.test(text) ? { ...word, text } : word, unclear: true };
+  }
+  if (least) return { word, unclear: false };
   const figures = word.text.replace(/\D/g, '');
   const said = new Map<number, string>();
   let count = 0;
@@ -137,7 +192,18 @@ export function withSigns(page: GreyLine, word: LineWord, cell: Box = word.box):
     else said.set(count, (said.get(count) ?? '') + c);
   }
 
+  // «12 15» came back as 1215.
+  if (figures.length === seen.digits && seen.spaced && said.size === 0 && seen.digits <= MOST_SPACED) return { word, unclear: true };
   if (figures.length === seen.digits) {
+    // 11,100.00 came back as 11,700.00 from a ruled table: what is as thin as a 1 is no 7.
+    // Only beside a wider one: in a narrow face every digit is thin.
+    const wrong = seen.thin.flatMap((thin, k) => (thin && figures[k] !== '1' && Math.max(...seen.wide) >= WIDER * seen.wide[k]! ? [k] : []));
+    if (wrong.length > 0) {
+      const signs = new Map([...seen.signs, ...said]);
+      const text = written([...figures].map((c, k) => (wrong.includes(k) ? '1' : c)).join(''), signs);
+      const sure = seen.apart && [...said.keys()].every((at) => seen.signs.has(at)) && seen.thin.every((thin, k) => thin || figures[k] !== '1');
+      return { word: sure && WELL_FORMED.test(text) ? { ...word, text } : word, unclear: true };
+    }
     // A sign was read where none is seen: the picture does not tell this one better.
     if ([...said.keys()].some((at) => !seen.signs.has(at))) return as(word.text);
     const signs = new Map(said);
@@ -168,6 +234,24 @@ export function withSigns(page: GreyLine, word: LineWord, cell: Box = word.box):
     if (WELL_FORMED.test(text)) return { word: { ...word, text }, unclear: true };
   }
   return { word, unclear: digits(word.text) < seen.digits || seen.apart };
+}
+
+/** Whether a piece of ink is a line of the table, and none of the number's. */
+function isRule(shape: Shape, { width, height: high }: GreyLine): boolean {
+  const wide = shape.x1 - shape.x0;
+  return (height(shape) >= RULE_LONG * high && wide <= RULE_THIN * height(shape)) || (wide >= RULE_LONG * width && height(shape) <= RULE_THIN * wide && (shape.y0 === 0 || shape.y1 === high));
+}
+
+/** The pieces without a bracket at either end, and whether one stood there. */
+function withoutBrackets(shapes: readonly Shape[]): { shapes: readonly Shape[]; opens: boolean; closes: boolean } {
+  const inOrder = shapes.filter((s) => s.x1 > s.x0).sort((a, b) => a.x0 - b.x0);
+  const [first, last] = [inOrder[0], inOrder[inOrder.length - 1]];
+  const among = inOrder.slice(1, -1).filter((s) => !s.leans);
+  const tallest = Math.max(0, ...among.map(height));
+  const stands = (s: Shape | undefined) => s !== undefined && !s.leans && tallest > 0 && height(s) >= BRACKET_TALL * tallest && s.x1 - s.x0 <= 0.5 * height(s);
+  const opens = stands(first) && first!.bow >= BENT;
+  const closes = stands(last) && last!.bow <= -BENT;
+  return { shapes: shapes.filter((s) => !(opens && s === first) && !(closes && s === last)), opens, closes };
 }
 
 /** How many pieces of ink as tall as a letter stand in a word's print; 0 where its picture cannot be cut out. */
@@ -207,6 +291,8 @@ interface Shape {
   y1: number;
   /** A thin line from low on the left to high on the right: a stroke, not a 1 or a 7. */
   leans: boolean;
+  /** How far its middle lies to the left of its ends, beside its height, where it is one thin line from top to foot; 0 elsewhere. */
+  bow: number;
 }
 
 const height = (s: Shape) => s.y1 - s.y0;
@@ -228,7 +314,7 @@ function shapesOf(line: GreyLine): Shape[] {
   for (let start = 0; start < ink.length; start += 1) {
     if (ink[start] !== 1) continue;
     const mark = out.length + 2;
-    const shape: Shape = { x0: width, y0: height, x1: 0, y1: 0, leans: false };
+    const shape: Shape = { x0: width, y0: height, x1: 0, y1: 0, leans: false, bow: 0 };
     ink[start] = mark;
     queue.push(start);
     while (queue.length > 0) {
@@ -258,6 +344,8 @@ function shapesOf(line: GreyLine): Shape[] {
     };
     const rows = [0.05, 0.275, 0.5, 0.725, 0.95].map(row);
     const [top, , , , foot] = rows.map(([from, to]) => (from + to) / 2);
+    const line = rows.every(([from, to]) => to - from <= LEAN_THIN * tall);
+    shape.bow = line ? ((top! + foot!) / 2 - (rows[2]![0] + rows[2]![1]) / 2) / tall : 0;
     shape.leans =
       tall >= height / 4 &&
       top! - foot! >= LEAN * tall &&
