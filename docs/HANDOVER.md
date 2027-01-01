@@ -471,11 +471,19 @@ was a bracket whose other half stands on another line. Not released.
   (`PositionedGlyph::typed`). For the rest, a font has one way for a whole page (`name_signs`): the
   pairs that stand on one line tell which, and the signs whose other half is on the next line go by
   it. Quotation marks that were not turned are left: German writes them »so«.
+- **A page that ZOOD read from a scan** has its words written one by one as they were recognised, and
+  some amounts come with both of their brackets turned, `)1,100(`. Going by the font alone left those
+  turned (the checker found it: a search for `(1,100)` found nothing). A pair that is inside out
+  right about what it holds is now turned back by itself, whichever way its font goes
+  (`turn_about_words`). The end of one pair and the start of another on one line, «نعم» قال «لا», have
+  their words on the other side, and stay.
 - **Measured** on 316 files: 630 texts and lines of 67 files read otherwise, each in nothing but
   which way a mark faces. Of their pairs 500 are better and none worse. The two lines a count calls
   worse, in `C_lo_bug171737…`, are the end of one quotation and the start of the next, and right.
-- **Tests:** `mirrored_signs.rs` (pages of Chrome, Google Docs and InDesign, and a correction beside
-  the marks), and five in `extract.rs`.
+  On eight scanned statements all 158 amounts in brackets are right (20 were turned by the first
+  repair). Of 354 made-up scanned rows 214 were right before any of this, all are now.
+- **Tests:** `mirrored_signs.rs` (pages of Chrome, Google Docs and InDesign, a scan that was read
+  here, and a correction beside the marks), and six in `extract.rs`.
 - **Limit.** A line of an Arabic paragraph that begins with a Latin word is still taken for one that
   runs the other way, as before: its words can come in the order they are seen.
 - **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
