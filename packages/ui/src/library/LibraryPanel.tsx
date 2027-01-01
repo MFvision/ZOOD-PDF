@@ -98,7 +98,6 @@ export function LibraryPanel() {
   const [opening, setOpening] = useState(true);
   const [engine, setEngine] = useState<'ready' | 'missing' | 'failed'>('ready');
   const [error, setError] = useState<string | null>(null);
-  /** The engine's own words behind the sentence in `error`, for its tooltip only. */
   const [meta, setMeta] = useState<LibraryMeta>(emptyMeta);
   const [stats, setStats] = useState<LibraryStats | null>(null);
 

@@ -2390,6 +2390,8 @@
   "quick.tryAgain": "Try again",
   "quick.openResult": "Open in the editor",
   "quick.onePdf": "Put them all in one PDF",
+  "quick.needsPassword": "The file is protected: type its password below.",
+  "quick.wrongPassword": "This password does not open the file.",
   "quick.combine.another": "Not combined: another file here could not be opened.",
   "quick.combineOrder": "The files are combined in the order shown, into one file beside the first.",
   "quick.password": "Password (only if the files are locked)",

@@ -39,6 +39,8 @@ export interface QuickRun {
   files: readonly QuickFile[];
   options: unknown;
   password?: string;
+  /** Passwords given before this one: Combine takes its files all at once, and two of them can have one each. */
+  earlier?: readonly string[];
   /** Convert to PDF: one PDF of all the files. */
   onePdf?: boolean;
   client: CoreClient;
@@ -127,7 +129,7 @@ async function asksOnItsOwn(client: CoreClient, path: string): Promise<boolean> 
 }
 
 /** What keeps a file from being read, by itself and with the password given; null when nothing does. */
-async function whyClosed(client: CoreClient, path: string, password?: string): Promise<FileState | null> {
+async function whyClosed(client: CoreClient, path: string, password?: string | null): Promise<FileState | null> {
   let phase: FailedPhase = 'read';
   try {
     const bytes = await readBatchFile(path);
@@ -146,9 +148,12 @@ async function whyClosed(client: CoreClient, path: string, password?: string): P
  * the others wait for a password with it, and where no password will do they
  * are told that it was another of them.
  */
-async function notCombined({ files, client, password }: QuickRun, error: unknown): Promise<FileState[]> {
+async function notCombined({ files, client, signal }: QuickRun, passwords: readonly (string | null)[], error: unknown): Promise<FileState[]> {
   const why: (FileState | null)[] = [];
-  for (const file of files) why.push(await whyClosed(client, file.path, password));
+  for (const [key, file] of files.entries()) {
+    if (signal.aborted) return files.map(() => ({ state: 'cancelled' }));
+    why.push(await whyClosed(client, file.path, passwords[key]));
+  }
   const closed = why.filter((state) => state !== null);
   if (closed.length === 0) return files.map(() => failure(error));
   const waits = closed.every(wantsPassword);
@@ -158,14 +163,31 @@ async function notCombined({ files, client, password }: QuickRun, error: unknown
   });
 }
 
+/** Which of the passwords given opens each file: the last one, or one given before for another file. */
+async function passwordsOf({ files, client, password, earlier = [], signal }: QuickRun): Promise<(string | null)[]> {
+  const last = password || null;
+  const found = files.map(() => last);
+  if (!last || earlier.length === 0) return found;
+  for (const [key, file] of files.entries()) {
+    for (const tried of [last, ...earlier]) {
+      if (signal.aborted) return found;
+      if (await whyClosed(client, file.path, tried)) continue;
+      found[key] = tried;
+      break;
+    }
+  }
+  return found;
+}
+
 /** Every file into one, in the order given, beside the first. */
 async function combineAll(run: QuickRun, suffix: string, out: Output) {
   const { files, client, password, signal, onState, onOutput } = run;
   files.forEach((_, key) => onState(key, { state: 'working', step: 0 }));
+  const passwords = await passwordsOf(run);
   let made = false;
   try {
     const blobs = await Promise.all(files.map((file) => readBatchFile(file.path)));
-    const { blobs: combined } = await client.callStatic<{ pageCount: number }>('pages.combine', { passwords: files.map(() => password || null) }, blobs);
+    const { blobs: combined } = await client.callStatic<{ pageCount: number }>('pages.combine', { passwords }, blobs);
     const bytes = combined[0];
     if (!bytes) throw new Error('E_COMBINE: nothing came back');
     made = true;
@@ -179,7 +201,7 @@ async function combineAll(run: QuickRun, suffix: string, out: Output) {
       onState(key, { state: 'done', output: baseName(written), ...(asks && { leftOut: [{ key: 'openCopy.combined' as const, params: { name: file.name } }] }) });
     }
   } catch (error) {
-    const states = made ? files.map(() => failure(error)) : await notCombined(run, error);
+    const states = made ? files.map(() => failure(error)) : await notCombined(run, passwords, error);
     states.forEach((state, key) => onState(key, signal.aborted ? { state: 'cancelled' } : state));
   }
 }
@@ -307,4 +329,13 @@ export function cutShort(state: FileState): boolean {
 /** Whether a failed file only wants its password: the quick window can ask for it. */
 export function wantsPassword(state: FileState | undefined): boolean {
   return state?.state === 'failed' && (state.key === 'batch.error.needsPassword' || state.key === 'batch.error.wrongPassword');
+}
+
+/**
+ * What a tool takes again when `some` of its files did not work: those alone,
+ * or `all` of them where one file is made of all. Combine with the protected
+ * file by itself would make a PDF without the others.
+ */
+export function takenAgain<T>(tool: QuickTool, some: readonly T[], all: readonly T[]): T[] {
+  return tool.id === 'combine' && some.length > 0 ? [...all] : [...some];
 }

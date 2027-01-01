@@ -40,6 +40,26 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Quick Combine says of each file what is true of it (2027-01-01, L27 and L45 of `docs/bugs/BUGS.md`)
+
+Combine makes one file of all it is given, so one file that does not open stops them all. The quick
+window then said the same of each: a plain file was called protected beside one that is, and a good
+one "not a PDF" beside a damaged one.
+
+- **When the engine refuses, each file is tried by itself** (`notCombined` in `quick/runQuick.ts`).
+  The protected one says so, the others wait. With a damaged file among them no password is asked
+  for, and the good ones say that another file could not be opened.
+- **A password typed for one file combines all of them again** (`takenAgain`), in the window, and
+  from the ring and the drop panel, which open that window. With the protected file alone the result
+  would lack every other file, and say "done".
+- **Two files with a password each** are combined once both were typed: the passwords given in the
+  window are kept until it closes, in memory only.
+- **The engine's own line ("E_PASSWORD: …") is no longer shown on hover**, in the quick window, Batch
+  and the Library. It is in the log.
+- **Tried:** `e2e/quick-combine.spec.ts` in a browser on Linux, with the real engine and a stand-in
+  for the desktop (`e2e/quickWindow.ts`, which opens the ring and the drop panel too now). Not tried:
+  the installed app on Windows or a Mac, and a real drag onto the ring.
+
 ## Prepare form: Undo takes back everything, and no words in the browser's language (2026-12-31, pull request 160)
 
 Found while fixing Undo of a field's name, each proven on a form someone else made

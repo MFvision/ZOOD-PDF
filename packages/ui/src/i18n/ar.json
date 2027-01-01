@@ -2390,6 +2390,8 @@
   "quick.tryAgain": "أعد المحاولة",
   "quick.openResult": "فتح في المحرر",
   "quick.onePdf": "ضعها كلها في ملف PDF واحد",
+  "quick.needsPassword": "الملف محمي: اكتب كلمة مروره في الأسفل.",
+  "quick.wrongPassword": "كلمة المرور هذه لا تفتح الملف.",
   "quick.combine.another": "لم يُدمج، لأن ملفًا آخر هنا تعذّر فتحه.",
   "quick.combineOrder": "تُدمج الملفات بالترتيب الظاهر في ملف واحد بجانب الملف الأول.",
   "quick.password": "كلمة المرور (فقط إن كانت الملفات مقفلة)",
