@@ -1,9 +1,11 @@
 // Writes filled-blanks.pdf: a form whose fields are rows of underlined spaces,
 // as Word and web forms make them, with what was filled in drawn on top; and
-// filled-lines.pdf: the same with underscores, dots and dashes to write on.
+// filled-lines.pdf: the same with underscores, dots and dashes to write on;
+// and filled-dots.pdf: dots in Amiri, which are large.
 // Run with Playwright's Chromium and the open fonts of a Linux machine:
 //   NODE_PATH=$(npm root -g) node make_filled_blanks.cjs
 const { chromium } = require('playwright');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const blanks = (n) => `<u>${'&nbsp;'.repeat(n)}</u>`;
@@ -32,5 +34,10 @@ const field = (label, row, words, x, side = 'left') =>
   await write('filled-blanks.pdf', [spaces, spaces]);
   const ruled = ['_'.repeat(40), '.'.repeat(70), '_ '.repeat(25), '-'.repeat(50)];
   await write('filled-lines.pdf', ruled.map((row) => form(row, 'Wait... a_b_c, 1.2.3 -- and ___ or ... alone')));
+  const amiri = fs.readFileSync(path.join(__dirname, '../../fonts/Amiri-Regular.ttf')).toString('base64');
+  const dots = form('.'.repeat(70), 'Thank you.');
+  await page.setContent(`<style>@font-face{font-family:Amiri;src:url(data:font/ttf;base64,${amiri})}</style><body style="margin:0;font:16px Amiri">${dots}`);
+  await page.evaluate(() => document.fonts.ready);
+  await page.pdf({ path: path.join(__dirname, 'filled-dots.pdf') });
   await browser.close();
 })();
