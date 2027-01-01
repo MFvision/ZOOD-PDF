@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use warraq_pdf::Hidden;
-use warraq_text::{find_in_lines, SearchNormalization, TextLine};
+use warraq_text::{find_in_lines, PositionedGlyph, SearchNormalization, TextLine};
 
 use super::patterns::{Finder, Kind};
 use super::{args, Reply};
@@ -209,6 +209,29 @@ pub(crate) fn match_boxes(line: &TextLine, start: usize, end: usize) -> Vec<Rect
     pieces.iter().map(|(_, quads)| bounds(quads)).collect()
 }
 
+/// A box round letters, made to reach round the second copies of them too:
+/// what a mark leaves of a title's shadow can still be read.
+fn with_copies(r: Rect, copies: &[((f32, f32), PositionedGlyph)]) -> Rect {
+    let first = copies.partition_point(|((_, y), _)| *y < r.y);
+    let (mut left, mut top, mut right, mut foot) = (r.x, r.y, r.x + r.width, r.y + r.height);
+    for (_, copy) in copies[first..]
+        .iter()
+        .take_while(|((_, y), _)| *y <= r.y + r.height)
+        .filter(|((x, _), _)| (r.x..=r.x + r.width).contains(x))
+    {
+        for (x, y) in crate::glyph_corners(copy) {
+            (left, right) = (left.min(x), right.max(x));
+            (top, foot) = (top.min(y), foot.max(y));
+        }
+    }
+    Rect {
+        x: left,
+        y: top,
+        width: right - left,
+        height: foot - top,
+    }
+}
+
 /// A box from the page as shown (after `/Rotate`, `shown` its size) to the
 /// page as stored, turned back by `rotation` degrees clockwise.
 pub fn unrotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
@@ -266,7 +289,9 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
         // watermark), which carry names and numbers as much as the page.
         let body = doc.text_lines(page)?;
         let first_mark = body.len();
-        let lines: Vec<TextLine> = body.into_iter().chain(doc.mark_lines(page)?).collect();
+        // A shadowed title is on the page twice, and is read once.
+        let (marks, copies) = doc.mark_lines_and_copies(page)?;
+        let lines: Vec<TextLine> = body.into_iter().chain(marks).collect();
         let shown = doc.page_size(page)?;
         let rotation = doc.pdf.page_rotation(page).unwrap_or(0);
         let texts: Vec<String> = lines.iter().map(|l| l.text.clone()).collect();
@@ -297,7 +322,7 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
             let slice = |from: usize, to: usize| -> String { chars[from..to].iter().collect() };
             let rects = match_boxes(&lines[li], start, end)
                 .into_iter()
-                .map(|r| unrotate(r, rotation, shown))
+                .map(|r| unrotate(with_copies(r, &copies), rotation, shown))
                 .collect();
             found.push(Found {
                 page,

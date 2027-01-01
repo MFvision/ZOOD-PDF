@@ -806,6 +806,11 @@ impl<'a> Device<'a> for GlyphDevice {
         self.marked
             .drawn_by
             .push((self.marked.shows.len() as u32).saturating_sub(1));
+        self.marked.unseen.push(match (mode, paint) {
+            (GlyphDrawMode::Invisible, _) => true,
+            (_, Paint::Color(color)) => color.to_rgba().components()[3] <= 0.0,
+            _ => false,
+        });
         self.glyphs.push(PositionedGlyph {
             x: center.map(|p| p.0).unwrap_or(c[4] as f32),
             y: center.map(|p| p.1).unwrap_or(c[5] as f32),
